@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -72,6 +73,10 @@ func routeOf(r *http.Request) route {
 	return routeOther
 }
 
+const messageSearchPath = "/open-apis/im/v1/messages/search"
+
+var docxBlockChildrenDelete = regexp.MustCompile(`^/open-apis/docx/v1/documents/[^/]+/blocks/[^/]+/children/batch_delete$`)
+
 // Classify (gateway.Provider): a Feishu call needs the one level, "full",
 // and names no resource, unless the blocklist refuses it.
 func (g *Gateway) Classify(r *http.Request, _ *gateway.Lease) (gateway.Need, *gateway.Denial) {
@@ -82,6 +87,13 @@ func (g *Gateway) Classify(r *http.Request, _ *gateway.Lease) (gateway.Need, *ga
 	path := pathOf(r)
 	switch {
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
+	case r.Method == http.MethodPost && path == messageSearchPath:
+		// A search reads messages; it carries its query in a POST body.
+	case r.Method == http.MethodDelete && docxBlockChildrenDelete.MatchString(path):
+		// Removing blocks is how a document's content is rewritten (replace
+		// a section, move a paragraph): an edit like PATCH, kept in the
+		// document's history, not deleting the document.
+		need.Write = true
 	case r.Method == http.MethodDelete:
 		need.Write = true
 		need.Risk = "delete"
@@ -146,7 +158,7 @@ func (g *Gateway) Refuse(w http.ResponseWriter, r *http.Request, denial *gateway
 	case gateway.ReasonConnectorRead:
 		return answer(http.StatusForbidden, 99991672, "Foundry gateway: the assistant has read-only access to this Feishu account; the person changes that in Assistant settings → Connectors")
 	case gateway.ReasonNeedsConfirmation:
-		return answer(http.StatusForbidden, 99991672, "Foundry gateway: this change needs the person's confirmation first ("+denial.Summary+"; proposal "+denial.ProposalID+")")
+		return answer(http.StatusForbidden, 99991672, "Foundry gateway: this change waits for approval ("+denial.Summary+"; proposal "+denial.ProposalID+"); this session is told the answer")
 	case gateway.ReasonWriteOutsideGrant:
 		return answer(http.StatusForbidden, 99991672, "Foundry gateway: "+denial.Message)
 	case gateway.ReasonTooLarge:

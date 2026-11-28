@@ -358,6 +358,9 @@ const (
 	PersonalAgentViaWeb    = "web"
 	PersonalAgentViaFeishu = "feishu"
 	PersonalAgentViaReply  = "reply"
+	// PersonalAgentViaAssistant: the assistant allowed a connector write,
+	// citing the person's own words that ask for it (needs_you resolve).
+	PersonalAgentViaAssistant = "assistant"
 )
 
 // PersonalAgentProposal is an action waiting for the person's yes (table

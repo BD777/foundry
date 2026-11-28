@@ -103,6 +103,7 @@ PA 目录只有：`AGENTS.md`（顶部 Foundry 维护的块 + 本人的说明，
 **确认（一键，Server 执行）。** 策略为“先问”时，写工具不执行，而是创建 `pa_proposals` 行（`kind`、`spec_json`、人话摘要、`status` = `pending / accepted / declined / expired / applied / failed`、24 小时过期）并返回 `needs_confirmation`。Server 在助理首页的对话里和飞书单聊里渲染一张卡片：“要我把『旧博客』收起来吗？里面的东西都会保留，随时能拿回来。［好的］［不用了］”。
 
 - 接受只能由本人：Web 上用登录 cookie（`POST /api/personal-agent/proposals/{id}/accept`），飞书上是该单聊配对的那个飞书用户点卡片按钮。**会话令牌和设备凭证都不能接受**（设备凭证能被未沙箱的会话读到，见[安全边界](security.md#known-risk-the-device-credential-is-readable-by-unsandboxed-agents)），沿用职责分离。
+- 例外（DEV-335，本人 2026-11-28 选定）：助理帮手的连接器写入（不在消息通道血统里）先交给助理。助理只能凭本人在助理对话里的原话批准（`needs_you resolve`，`answer: "Approve"` + `personQuote`，Foundry 按 create_session 的同一规则核对原话确实出自本人的消息），也可以拒绝或转交本人；记录为 `decidedVia: assistant`，事项时间线带上原话。助理自己对话和消息通道里的写入仍只由本人批准。
 - 人没点按钮而是在同一对话里回了“好 / 好的 / 可以 / 行 / ok / yes”或“不 / 不用 / 不用了 / 算了 / no / no thanks”（卡片按钮上的字也在其中），渠道层在模型之前按这个固定词表处理该提议；其他文字照常交给助理，提议保持待定。
 - 接受后 Server 执行并把结果作为一条输入送回发起它的助理会话，由助理接着做。
 

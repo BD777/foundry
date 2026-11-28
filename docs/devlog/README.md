@@ -4,6 +4,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-11-28 Web + Server：[DEV-335 助理首页：一回合里两段回答之间有工具调用时前一段被顶掉；交给助理的事：飞书搜消息、文档删块不再算风险写入，帮手的写入先给助理，助理凭本人原话（Foundry 核对）批准](DEV-335-assistant-answers-and-helper-writes.md)。
+
 2026-11-25 Worker：[DEV-333 Worker 发布后，正在跑的会话的 feishu-cli profile 被新运行器删掉](DEV-333-rollover-reaps-live-profiles.md)。`sess_1795423194895939999` 在 04:01 发布 Worker 后报“profile 只剩 default”，飞书写入失败，授权本身没掉。原因：新宿主接管设备共享工作时，把退役宿主还在用的 profile 和会话工具目录当成残留删掉了；空闲会话交接时，旧宿主延迟到 5 秒后才释放，也可能删掉新宿主刚写的同名 profile。修复：有其他宿主活着时不清理会话残留；关闭空闲 agent 时同步释放。已部署 dev（Worker `…1795580477`，byte-dev / Mac mini / sg-chaos 已更新），byte-dev 实机切换后 profile 仍在；旧宿主退出后没有残留、在用的 profile 都在（08:30Z 补验）。已合入（#319 `1c23d4f1`），现为 Worker `0.5.7-dev.415.g7600d2fc`。人工验收待确认。
 
 2026-11-24 Worker + Server + Web：[DEV-331 会话只认 Foundry 的 Skill；草稿优先并可发布；本地 Skill 只作导入来源](DEV-331-foundry-only-skills.md)：已合并（#315 `ae6e8a8f`）并部署 dev（Server `8fcaf301394a`、Worker `…1795524555`、Web `a2886d5d717f92e0`）；验收步骤 1 已过，2–5 待本人在 project_a 迭代 feishu-structured-doc 时验收。

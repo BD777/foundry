@@ -357,7 +357,7 @@ func (s *Service) DecideProposal(ctx context.Context, agent store.PersonalAgent,
 		return proposal, err
 	}
 	s.channel.PersonalAgentProposalChanged(proposal)
-	say := s.proposalNoticeSayer(ctx, agent)
+	say := s.proposalNoticeSayer(ctx, agent, via)
 	if !accept {
 		s.tell(ctx, proposal.SessionID, store.NoticeKindProposalOutcome, say("declined", proposal.Summary))
 		return proposal, nil
@@ -451,11 +451,30 @@ var proposalNoticeTexts = map[string][2]string{
 		"The person accepted, but nothing was sent: %s Reason: %s"},
 }
 
-// proposalNoticeSayer renders proposalNoticeTexts in the person's language.
-func (s *Service) proposalNoticeSayer(ctx context.Context, agent store.PersonalAgent) func(key string, args ...any) string {
+// proposalNoticeTextsByAssistant replace proposalNoticeTexts when the
+// assistant answered a connector write (PersonalAgentViaAssistant).
+var proposalNoticeTextsByAssistant = map[string][2]string{
+	"declined": {"助理没有同意：%s", "The assistant declined: %s"},
+	"connectorSent": {"助理按本人的原话同意了：%s 请求已发出（%s）。",
+		"The assistant accepted, citing the person's words: %s The write was sent (%s)."},
+	"connectorApproved": {"助理按本人的原话同意了：%s 这次批准只覆盖再发一次完全相同的请求。",
+		"The assistant accepted, citing the person's words: %s The approval covers one repeat of that exact connector request."},
+	"connectorSentWithout": {"助理按本人的原话同意了：%s 请求已发出。",
+		"The assistant accepted, citing the person's words: %s The write was sent."},
+	"connectorNotSent": {"助理按本人的原话同意了，但没有发出：%s 原因：%s",
+		"The assistant accepted, citing the person's words, but nothing was sent: %s Reason: %s"},
+}
+
+// proposalNoticeSayer renders proposalNoticeTexts in the person's language,
+// in the words of whoever answered (via).
+func (s *Service) proposalNoticeSayer(ctx context.Context, agent store.PersonalAgent, via string) func(key string, args ...any) string {
 	language := personalagent.LanguageOf(agent.Settings, s.AccountLocale(ctx, agent.UserID))
 	return func(key string, args ...any) string {
-		return fmt.Sprintf(proposalNoticeTexts[key][languageIndex(language)], args...)
+		texts := proposalNoticeTexts[key]
+		if byAssistant, ok := proposalNoticeTextsByAssistant[key]; ok && via == store.PersonalAgentViaAssistant {
+			texts = byAssistant
+		}
+		return fmt.Sprintf(texts[languageIndex(language)], args...)
 	}
 }
 

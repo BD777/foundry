@@ -142,3 +142,88 @@ func TestGenericConnectorWriteItemNamesTheOperationAndShowsTheBody(t *testing.T)
 		t.Fatalf("the generic item = %+v", detail)
 	}
 }
+
+// A helper's held connector write goes to its assistant (handled by it, told
+// to it), and the assistant allows it only with the person's own words that
+// ask for it; it declines with a reason. The assistant's own conversation's
+// write stays the person's to allow.
+func TestAssistantAllowsAHelpersWriteWithThePersonsWords(t *testing.T) {
+	f := newHelperFixture(t, "对账方案3.4里面有写怎么extract出明细吗？没写的话补充一下")
+	ctx := context.Background()
+	agent, err := f.server.store.AssistantForSession(ctx, f.conversation.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	propose := func(sessionID string) store.PersonalAgentProposal {
+		t.Helper()
+		spec, err := json.Marshal(connectors.ConnectorConfirmationSpec{
+			AccountID: "xacc_feishu", AccountName: "Alice", Connector: "feishu",
+			Method: "DELETE", Path: "/open-apis/drive/v1/files/file_1", Risk: "delete",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		proposal, err := f.server.store.CreatePersonalAgentProposal(ctx, store.PersonalAgentProposal{
+			UserID: f.aliceID, AssistantID: agent.ID, SessionID: sessionID, Kind: store.PersonalAgentProposalConnectorWrite,
+			WorkspaceID: "ws_alice", Spec: spec, Summary: "Delete a file",
+			ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.server.connectorProposalCreated(proposal)
+		return proposal
+	}
+	itemOf := func(proposal store.PersonalAgentProposal) store.PendingItem {
+		t.Helper()
+		items, err := f.server.store.ListPendingItems(ctx, f.aliceID, []string{store.PendingOpen, store.PendingDone}, "", 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			if item.Key == connectorWritePendingKey(proposal.ID) {
+				return item
+			}
+		}
+		t.Fatalf("proposal %s has no item", proposal.ID)
+		return store.PendingItem{}
+	}
+	call := f.caller(t, f.conversation)
+
+	helperWrite := propose(f.helper.ID)
+	item := itemOf(helperWrite)
+	if item.Handler != store.PendingHandlerAssistant || item.State != store.PendingOpen {
+		t.Fatalf("a helper's write is not the assistant's to handle: %+v", item)
+	}
+	if text, failed := call("needs_you", map[string]any{"op": "resolve", "itemId": item.ID, "answer": "Approve"}); !failed || !strings.Contains(text, "needs personQuote") {
+		t.Fatalf("approve without the person's words = %v %s", failed, text)
+	}
+	if text, failed := call("needs_you", map[string]any{"op": "resolve", "itemId": item.ID, "answer": "Approve", "personQuote": "删掉这个文件"}); !failed || !strings.Contains(text, "personQuote is not in") {
+		t.Fatalf("approve with words the person did not write = %v %s", failed, text)
+	}
+	text, failed := call("needs_you", map[string]any{"op": "resolve", "itemId": item.ID, "answer": "Approve", "personQuote": "没写的话补充一下"})
+	if failed || !strings.Contains(text, `"write": "accepted"`) {
+		t.Fatalf("approve with the person's words = %v %s", failed, text)
+	}
+	if decided, err := f.server.store.GetPersonalAgentProposal(ctx, agent.ID, helperWrite.ID); err != nil || decided.DecidedVia != store.PersonalAgentViaAssistant {
+		t.Fatalf("the write's proposal = %+v (%v)", decided, err)
+	}
+	if closed := itemOf(helperWrite); closed.State != store.PendingDone || closed.Outcome != store.PendingOutcomeAssistantAnswered ||
+		!strings.Contains(closed.Answer, "> 没写的话补充一下") {
+		t.Fatalf("the allowed write's item = %+v", closed)
+	}
+
+	declined := propose(f.helper.ID)
+	if text, failed := call("needs_you", map[string]any{"op": "resolve", "itemId": itemOf(declined).ID, "reason": "只让补充 3.4，没让删文件"}); failed || !strings.Contains(text, `"write": "declined"`) {
+		t.Fatalf("decline = %v %s", failed, text)
+	}
+
+	own := propose(f.conversation.ID)
+	ownItem := itemOf(own)
+	if ownItem.Handler != store.PendingHandlerPerson {
+		t.Fatalf("the assistant's own write is not the person's: %+v", ownItem)
+	}
+	if text, failed := call("needs_you", map[string]any{"op": "resolve", "itemId": ownItem.ID, "answer": "Approve", "personQuote": "没写的话补充一下"}); !failed || !strings.Contains(text, "only the person allows") {
+		t.Fatalf("the assistant allowing its own write = %v %s", failed, text)
+	}
+}

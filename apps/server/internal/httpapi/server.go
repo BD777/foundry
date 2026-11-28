@@ -330,7 +330,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.connectors.ServerHeld.ExtensionDeviceRequest = server.extensionDeviceRequest
 	server.connectors.ServerHeld.ExtensionDevices = server.extensionDevices
 	if server.connectors.Confirmations != nil {
-		server.connectors.Confirmations.OnCreated = server.assistant.ProposalCreated
+		server.connectors.Confirmations.OnCreated = server.connectorProposalCreated
 		server.connectors.Confirmations.OnChanged = server.assistant.ProposalChanged
 	}
 	server.assistant.ConnectorReplay = server.connectors.Extensions.ReplayConfirmedWrite
