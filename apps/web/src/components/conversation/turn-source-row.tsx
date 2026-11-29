@@ -230,31 +230,27 @@ function SourceBody({
   const { t } = useTranslation("conversation");
   const [open, setOpen] = useState(false);
   const long = isLongBody(text);
+  // The body fills the row: a shrink-to-fit body would take the width of a
+  // table or code block in the text and push the row's prose out of view.
   return (
-    <div className="grid min-w-0 justify-items-start gap-1">
-      {markdown ? (
-        <div
-          className={cn(
-            "min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]",
-            long && !open && "max-h-[122px] overflow-hidden",
-          )}
-        >
+    <div className="grid min-w-0 gap-1">
+      <div
+        className={cn(
+          "min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]",
+          !markdown && "leading-[1.45] whitespace-pre-wrap",
+          long && !open && "max-h-[122px] overflow-hidden",
+        )}
+      >
+        {markdown ? (
           <MarkdownContent compact>{text}</MarkdownContent>
-        </div>
-      ) : (
-        <div
-          className={cn(
-            "min-w-0 text-sm leading-[1.45] whitespace-pre-wrap text-ink-muted [overflow-wrap:anywhere]",
-            long && !open && "max-h-[122px] overflow-hidden",
-          )}
-        >
+        ) : (
           <AnnotatedText text={text} />
-        </div>
-      )}
+        )}
+      </div>
       {long ? (
         <Button
           aria-expanded={open}
-          className="font-semibold text-ink-muted"
+          className="justify-self-start font-semibold text-ink-muted"
           onClick={() => setOpen((value) => !value)}
           size="inline"
           variant="link"
