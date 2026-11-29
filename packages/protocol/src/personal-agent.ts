@@ -398,7 +398,8 @@ export type PersonalAgentProposalStatus =
   "pending" | "accepted" | "declined" | "expired" | "applied" | "failed";
 
 /** Where the person answered a proposal. */
-export type PersonalAgentProposalChannel = "web" | "feishu" | "reply" | "assistant";
+export type PersonalAgentProposalChannel =
+  "web" | "feishu" | "reply" | "assistant";
 
 /** An action waiting for the person's yes (table pa_proposals). */
 export interface PersonalAgentProposal {
