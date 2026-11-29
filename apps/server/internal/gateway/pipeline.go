@@ -354,7 +354,7 @@ func grantDenialMessage(access permission.Access, account store.ExternalAccount,
 		message = "write_outside_grant: this session may write only to " + strings.Join(granted, ", ") + " on account " + name
 	}
 	if proposalID != "" {
-		message += "; the write waits for the person's confirmation (proposal " + proposalID + ")"
+		message += "; the write waits for approval (proposal " + proposalID + "); this session is told the answer"
 	}
 	return message + "."
 }

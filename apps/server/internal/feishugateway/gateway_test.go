@@ -43,6 +43,10 @@ func TestClassifyMarksWritesAndRiskWrites(t *testing.T) {
 		{http.MethodPost, "/open-apis/im/v1/messages", true, true},
 		{http.MethodDelete, "/open-apis/drive/v1/files/file_1", true, true},
 		{http.MethodPost, "/open-apis/contact/v3/users/batch_get_id", true, false},
+		{http.MethodPost, "/open-apis/im/v1/messages/search", false, false},
+		{http.MethodPost, "/open-apis/im/v1/messages/om_1/reply", true, true},
+		{http.MethodDelete, "/open-apis/docx/v1/documents/doc_1/blocks/doc_1/children/batch_delete", true, false},
+		{http.MethodDelete, "/open-apis/docx/v1/documents/doc_1", true, true},
 	} {
 		request := httptest.NewRequest(tc.method, tc.path, nil)
 		need, denial := g.Classify(request, &gateway.Lease{})

@@ -2807,10 +2807,11 @@
       "anthropic/searchHint": "person list & memory: needs-you list, ask, hand over, tell, close items",
       "anthropic/alwaysLoad": true
     },
-    "description": "The person's one list of what waits for them (questions, approvals, failed turns, steps only they can take, stuck helpers), each item handled by you or by them. Your items stay yours until you decide. op list: the open items, yours (handler assistant) and the person's (also from chats they started themselves). op ask: a question only the person can answer, with options (2 to 4, optional) when they are short choices; it does not block, and their answer comes back to this conversation as a message naming the question. op hand_over: give one of your items to the person with note, one sentence in their language saying what is needed; with sessionId and no open item (a helper asked in its answer, without a question card) it adds one, with options (2 to 4, optional) when the answer is a short choice. Their answer in the list reaches the helper. op tell: put a short note in the person's list when there is something they should know but nothing to decide; it needs no answer, never reaches a helper, and the person dismisses it. sessionId names the conversation that has the news (default: this one). op resolve: close one of your items; alone, on a question you asked (op ask, or a question card in one of your own conversations), it withdraws the question; the person's next message does not answer such a question, their answer on its card does. A helper waiting on it needs answer (sent to the helper as send_message sends one) or reason (sent to the helper: it gets no answer, and why); an item nobody waits on closes bare. Answering a helper with send_message, or a new dispatch to it, closes its items by itself.",
+    "description": "The person's one list of what waits for them (questions, approvals, failed turns, steps only they can take, stuck helpers), each item handled by you or by them. Your items stay yours until you decide. op list: the open items, yours (handler assistant) and the person's (also from chats they started themselves). op ask: a question only the person can answer, with options (2 to 4, optional) when they are short choices; it does not block, and their answer comes back to this conversation as a message naming the question. op hand_over: give one of your items to the person with note, one sentence in their language saying what is needed; with sessionId and no open item (a helper asked in its answer, without a question card) it adds one, with options (2 to 4, optional) when the answer is a short choice. Their answer in the list reaches the helper. op tell: put a short note in the person's list when there is something they should know but nothing to decide; it needs no answer, never reaches a helper, and the person dismisses it. sessionId names the conversation that has the news (default: this one). op resolve: close one of your items; alone, on a question you asked (op ask, or a question card in one of your own conversations), it withdraws the question; the person's next message does not answer such a question, their answer on its card does. A helper waiting on it needs answer (sent to the helper as send_message sends one) or reason (sent to the helper: it gets no answer, and why); an item nobody waits on closes bare. A helper's connector write (source connector_write) is allowed with answer \"Approve\" and personQuote, the person's own words in this conversation that ask for that write; Foundry checks them, sends the write's approval to the helper and shows the person who allowed it and why; reason declines it; without such words, hand it over. Answering a helper with send_message, or a new dispatch to it, closes its items by itself.",
     "summary": "Lists, asks, hands over, tells and closes the items in the person's \"needs you\" list.",
     "limits": [
       "Only the items of the assistant's own person; hand_over and resolve only items of its own helpers, and resolve the questions it asked.",
+      "A connector write from a message channel's session or from your own conversation is the person's to allow.",
       "op ask and op tell only from the assistant's own conversations (this one or a message channel's).",
       "Only the person's assistant (a personal_agent session) has it."
     ],
@@ -2848,7 +2849,11 @@
         },
         "reason": {
           "type": "string",
-          "description": "resolve: why the helper gets no answer, when it waits on one and you do not answer (at most 600 characters)."
+          "description": "resolve: why the helper gets no answer, when it waits on one and you do not answer (at most 600 characters); on a connector write, why it is declined."
+        },
+        "personQuote": {
+          "type": "string",
+          "description": "resolve with answer \"Approve\" on a connector write: the person's own words, from one of their messages in this conversation, that ask for that write. Words not found refuse the call. At most 500 characters; mark words left out with …."
         }
       },
       "required": ["op"]

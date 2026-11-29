@@ -121,16 +121,21 @@ export function AnnotationChip({
   );
 }
 
-/** A sent message's annotations, listed under its text as a disclosure. */
+/**
+ * A sent message's annotations, listed under its text as a disclosure; open
+ * when they are all the message says.
+ */
 export function SentAnnotations({
   annotations,
+  open = false,
 }: {
   annotations: readonly ConversationAnnotation[];
+  open?: boolean;
 }) {
   const { t } = useTranslation("conversation");
   if (annotations.length === 0) return null;
   return (
-    <details className="mt-1.5 text-xs">
+    <details className="mt-1.5 text-xs" open={open || undefined}>
       <summary className="inline-flex cursor-pointer items-center gap-1.5 rounded-md text-ink-muted hover:text-ink">
         <MessageSquareText aria-hidden className="size-3.5" />
         {t("annotations.sentCount", { count: annotations.length })}

@@ -16,7 +16,10 @@ import {
   sessionEventLabels,
   sessionSources,
 } from "@bd777/foundry-protocol";
-import { agentSessionDisplayEvents } from "../../lib/agent-session-events";
+import {
+  agentSessionDisplayEvents,
+  shouldDisplayAgentSessionEvent,
+} from "../../lib/agent-session-events";
 import type { ConversationAnnotation } from "../../components/conversation/annotations";
 import {
   receivedAnnotations,
@@ -333,16 +336,31 @@ export function assistantLines(sessions: AgentSession[]): AssistantLine[] {
     // The turn's handoffs are shown under its answer, outside the steps the
     // home does not show at all (DEV-250).
     let steps: TurnHandoffToolStep[] = [];
-    const flush = () => {
-      if (answer) {
-        const handoffs = toolHandoffs(steps, session.id);
-        if (handoffs.length) answer.handoffs = handoffs;
+    // An answer a later step ended; the turn's handoffs still go under its
+    // last answer.
+    let closed: AssistantLine | undefined;
+    const close = () => {
+      if (answer?.text.trim()) {
+        lines.push(answer);
+        closed = answer;
       }
-      if (answer?.text.trim()) lines.push(answer);
       answer = undefined;
+    };
+    const flush = () => {
+      const last = answer?.text.trim() ? answer : (closed ?? answer);
+      if (last) {
+        const handoffs = toolHandoffs(steps, session.id);
+        if (handoffs.length) last.handoffs = handoffs;
+      }
+      close();
+      closed = undefined;
       steps = [];
     };
     for (const event of withInputEvent(session)) {
+      // A step the chat shows ends the answer before it, as in the chat
+      // (sessionTranscriptEntries): the turn's next response stream is
+      // another answer, not a later snapshot of this one.
+      if (answer && separatesAnswers(event)) close();
       if (event.message?.kind === "tool" && event.message.text)
         steps.push({
           id: event.message.id,
@@ -375,7 +393,10 @@ export function assistantLines(sessions: AgentSession[]): AssistantLine[] {
         // inputSource keeps it out of the person's bubble (DEV-246).
         const unattributable =
           Boolean(event.metadata?.sentBySessionId) && !inputSource;
-        if ((text.trim() || attachments?.length) && !unattributable)
+        if (
+          (text.trim() || attachments?.length || annotations?.length) &&
+          !unattributable
+        )
           lines.push({
             id: `${session.id}:${event.message?.id ?? event.id}`,
             role: "person",
@@ -424,6 +445,27 @@ export function assistantLines(sessions: AgentSession[]): AssistantLine[] {
       lines[start] = { ...lines[start]!, startsConversation: true };
   });
   return lines;
+}
+
+/**
+ * An event the chat shows as a step of its own between two answers; usage,
+ * file and frame records belong to steps and show nowhere by themselves.
+ */
+function separatesAnswers(event: AgentSessionEvent): boolean {
+  if (event.label === sessionEventLabels.userMessage) return false;
+  const isAnswer = event.message
+    ? event.message.kind === "assistant"
+    : event.label === sessionEventLabels.responseStream;
+  if (isAnswer) return false;
+  const metadata = event.metadata;
+  if (
+    metadata?.requestUsage ||
+    metadata?.sessionFile ||
+    metadata?.toolFrame ||
+    (metadata?.contextUsage && !metadata.contextUsage.compaction)
+  )
+    return false;
+  return Boolean(event.message) || shouldDisplayAgentSessionEvent(event);
 }
 
 /**

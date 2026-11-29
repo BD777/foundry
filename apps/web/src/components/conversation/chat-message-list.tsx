@@ -561,7 +561,10 @@ export const ChatMessageRow = memo(
           )}
           {user ? null : attachments}
           {user ? (
-            <SentAnnotations annotations={message.annotations ?? []} />
+            <SentAnnotations
+              annotations={message.annotations ?? []}
+              open={typeof message.text === "string" && !message.text.trim()}
+            />
           ) : null}
           <TurnHandoffRows handoffs={message.handoffs} />
           {message.origin ? (

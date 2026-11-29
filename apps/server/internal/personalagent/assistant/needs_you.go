@@ -144,6 +144,10 @@ func (s *Service) NotifyPendingItem(ctx context.Context, agent store.PersonalAge
 	question := textcut.Excerpt(strings.TrimSpace(item.Title), 240)
 	line := fmt.Sprintf(pendingNoticeTexts[languageIndex(language)],
 		helper, session.ID, question, item.ID)
+	if write := item.ConnectorWrite; item.Source == store.PendingSourceConnectorWrite && write != nil {
+		line = fmt.Sprintf(pendingConnectorWriteNoticeTexts[languageIndex(language)],
+			helper, session.ID, textcut.Excerpt(strings.TrimSpace(write.Operation), 240), write.AccountName, item.ID)
+	}
 	target := s.SignalTarget(ctx, session, session.ParentSessionID)
 	if target.Queued() {
 		return s.queueNotice(ctx, target, session.ID, store.NoticeKindHelperQuestion, line, "needs_you:"+item.ID)
@@ -245,6 +249,13 @@ var channelItemNoticeTexts = [2]string{
 var pendingNoticeTexts = [2]string{
 	"帮手“%s”（%s）的问题：%s。事项 %s。",
 	"Helper %q (%s) asks: %s. Item %s.",
+}
+
+// pendingConnectorWriteNoticeTexts tell the assistant of a helper's write
+// that waits for approval: the operation and the account it writes as.
+var pendingConnectorWriteNoticeTexts = [2]string{
+	"帮手“%s”（%s）的写入等批准：%s（以 %s 的身份）。事项 %s。",
+	"Helper %q (%s) has a write waiting for approval: %s (as %s). Item %s.",
 }
 
 func firstLineOf(text string) string {

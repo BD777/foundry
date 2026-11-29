@@ -603,10 +603,13 @@ export function MarkdownContent({
     return <>{children}</>;
   }
   const content = typedText ? preserveLiteralListMarkers(children) : children;
+  // The text takes its container's width even where the host aligns its
+  // children to the start, so a table or code block scrolls inside its own
+  // frame instead of widening the text past the container.
   return (
     <div
       className={cn(
-        "fdy-markdown min-w-0 [overflow-wrap:anywhere]",
+        "fdy-markdown w-full min-w-0 [overflow-wrap:anywhere]",
         !typedText && (compact ? "leading-[1.45]" : "leading-[1.65]"),
       )}
     >

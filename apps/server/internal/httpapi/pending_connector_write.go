@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/connectors"
+	"github.com/foundry-dev/foundry/apps/server/internal/permission"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/foundry-dev/foundry/apps/server/internal/textcut"
 )
@@ -131,11 +136,15 @@ func (s *Server) connectorWritePendingItem(ctx context.Context, proposal store.P
 		}
 	}
 	workspaceID := proposal.WorkspaceID
+	handler := store.PendingHandlerPerson
 	if session, err := s.store.GetAgentSessionSummary(ctx, proposal.SessionID); err == nil {
 		if session.WorkspaceID != "" {
 			workspaceID = session.WorkspaceID
 		}
 		detail.FromHelper = session.ParentSessionID != ""
+		if s.assistantAllowsConnectorWrites(ctx, agent, session) {
+			handler = store.PendingHandlerAssistant
+		}
 		if origin := session.Input.ChannelOrigin; origin != nil {
 			detail.ChannelName = origin.ChannelName
 			detail.ConversationKind = string(origin.Conversation.Kind)
@@ -148,8 +157,97 @@ func (s *Server) connectorWritePendingItem(ctx context.Context, proposal store.P
 		SessionID: proposal.SessionID, Source: store.PendingSourceConnectorWrite,
 		Key: key, EventID: key, Title: name,
 		Excerpt:        textcut.Excerpt(spec.Text, pendingExcerptLimit),
+		Handler:        handler,
 		ConnectorWrite: detail,
 	}
+}
+
+// assistantAllowsConnectorWrites reports whether a write session holds goes
+// to agent first (docs/assistant-orchestration.md §h): session is a helper
+// agent handed work to, outside any message channel. The assistant allows
+// it only with the person's own words asking for it (needs_you resolve);
+// a channel's writes stay the person's (DEV-265).
+func (s *Server) assistantAllowsConnectorWrites(ctx context.Context, agent store.PersonalAgent, session store.AgentSession) bool {
+	responsible := s.assistant.ResponsibleFor(ctx, session)
+	if responsible.Party != assistant.ResponsibleAssistant || responsible.Assistant.ID != agent.ID {
+		return false
+	}
+	access, err := permission.Resolve(ctx, s.store, session)
+	return err == nil && access.Channel == nil
+}
+
+// connectorProposalCreated records a new connector write's item at once,
+// so its handler (the person, or the assistant for its helper) hears of it
+// without waiting for someone to open Needs you.
+func (s *Server) connectorProposalCreated(proposal store.PersonalAgentProposal) {
+	s.assistant.ProposalCreated(proposal)
+	if proposal.Kind != store.PersonalAgentProposalConnectorWrite {
+		return
+	}
+	ctx := context.Background()
+	agent, err := s.store.GetAssistant(ctx, proposal.AssistantID)
+	if err != nil || agent.UserID != proposal.UserID {
+		return
+	}
+	if _, _, err := s.recordPendingItem(ctx, s.connectorWritePendingItem(ctx, proposal, agent)); err != nil {
+		log.Printf("record connector write %s: %v", proposal.ID, err)
+	}
+}
+
+// resolveConnectorWrite is needs_you resolve on a connector write of one of
+// the assistant's helpers. answer "Approve" with personQuote (the person's
+// own words in this conversation asking for the write, checked as
+// create_session checks them) allows it; reason declines it. Without the
+// person's words the assistant hands it over instead.
+func (s *Server) resolveConnectorWrite(call mcpCall, scope assistant.Scope, item store.PendingItem) (string, error) {
+	ctx := call.r.Context()
+	if item.State != store.PendingOpen {
+		return "", &statusError{http.StatusConflict, fmt.Errorf("item %s is %s, no longer open", item.ID, item.State)}
+	}
+	if item.ConnectorWrite == nil || item.ConnectorWrite.ProposalID == "" || item.AssistantID != scope.Agent.ID {
+		return "", &statusError{http.StatusForbidden, fmt.Errorf("only items of your own helpers: the person handles the others in their list")}
+	}
+	session, err := s.store.GetAgentSessionSummary(ctx, item.SessionID)
+	if err != nil || !s.assistantAllowsConnectorWrites(ctx, scope.Agent, session) {
+		return "", &statusError{http.StatusForbidden, fmt.Errorf("only the person allows this write: it is not from one of your helpers outside a message channel; hand it over")}
+	}
+	if s.channelSessionOfAssistant(ctx, scope.Agent, scope.SessionID) {
+		return "", &statusError{http.StatusForbidden, fmt.Errorf("a connector write is allowed from your own conversation, not from a message channel's")}
+	}
+	answer := strings.TrimSpace(mcpArgString(call.args, "answer"))
+	reason := strings.TrimSpace(mcpArgString(call.args, "reason"))
+	var allow bool
+	var closedWith string
+	switch {
+	case answer != "" && reason != "":
+		return "", &statusError{http.StatusBadRequest, fmt.Errorf("resolve takes an answer or a reason, not both")}
+	case reason != "":
+		if utf8.RuneCountInString(reason) > needsYouNoteLimit {
+			return "", &statusError{http.StatusBadRequest, fmt.Errorf("reason must be 1 to %d characters", needsYouNoteLimit)}
+		}
+		closedWith = reason
+	case strings.EqualFold(answer, "approve"):
+		fact, err := s.personQuoteFact(ctx, call.actor, call.args)
+		if err != nil {
+			return "", err
+		}
+		if fact == "" {
+			return "", &statusError{http.StatusBadRequest, fmt.Errorf("allowing a connector write needs personQuote: the person's own words in this conversation that ask for it; without them hand it over")}
+		}
+		allow, closedWith = true, withPersonQuoteFact(answer, fact)
+	default:
+		return "", &statusError{http.StatusBadRequest, fmt.Errorf("a connector write is resolved with answer \"Approve\" and personQuote, which allows it, or with reason, which declines it")}
+	}
+	proposal, err := s.assistant.DecideProposal(ctx, scope.Agent, item.ConnectorWrite.ProposalID, allow, store.PersonalAgentViaAssistant)
+	if err != nil {
+		return "", err
+	}
+	closed, err := s.store.ResolvePendingItem(ctx, scope.Agent.UserID, item.ID, store.PendingDone, store.PendingOutcomeAssistantAnswered,
+		store.PendingAnswer{Text: closedWith, By: store.PendingAnsweredByAssistant})
+	if err != nil {
+		return "", err
+	}
+	return encodeJSON(map[string]any{"resolved": []needsYouLine{s.needsYouLineOf(ctx, closed)}, "write": proposal.Status})
 }
 
 // handleDecidePendingItem answers one connector-write item: allow sends the
