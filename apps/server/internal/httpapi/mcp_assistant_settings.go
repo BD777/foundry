@@ -11,6 +11,8 @@ import (
 
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/prompt"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/rollover"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -87,8 +89,19 @@ func (s *Server) assistantSettingsForMCP(call mcpCall) (string, error) {
 		return s.assistantNotifyFindChat(ctx, scope.Agent, call.args)
 	case "notify_test":
 		return s.assistantNotifyTest(ctx, scope.Agent, call.args)
+	case "new_context":
+		if scope.SessionID == "" || scope.Workspace != "" {
+			return "", assistant.ErrNotAssistant
+		}
+		if _, err := s.assistant.RequestNewConversation(ctx, scope.Agent, scope.SessionID, rollover.Assistant, mcpArgString(call.args, "note")); err != nil {
+			return "", err
+		}
+		return encodeJSON(map[string]string{
+			"next": "The person's next message starts a fresh context; this turn and your work in progress go on as before.",
+			"file": prompt.PreviousConversationPath + " in the next part holds your note and this part's last exchanges.",
+		})
 	default:
-		return "", invalid("op is get, update, notify_instances, notify_find_chat or notify_test, not %q", op)
+		return "", invalid("op is get, update, notify_instances, notify_find_chat, notify_test or new_context, not %q", op)
 	}
 }
 

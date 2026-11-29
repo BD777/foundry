@@ -689,3 +689,39 @@ func TestChildReportStatesWhatTheTurnDid(t *testing.T) {
 		}
 	}
 }
+
+// A helper of a part of the assistant's conversation that a later part took
+// over reports to the later part, saying an earlier part created it; the
+// earlier part is not woken again (DEV-336).
+func TestChildReportGoesToThePartThatTookTheConversationOver(t *testing.T) {
+	f := newChildReportFixture(t)
+	ctx := context.Background()
+	next, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		WorkspaceID: "ws_lineage", AgentID: "agent_lineage", Provider: "claude", Prompt: "next topic", Source: "chat",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.RecordConversationBreak(ctx, store.ConversationBreak{
+		SessionID: f.parent.ID, AssistantID: "asst_lineage", Reason: "idle", NextSessionID: next.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.finish("The build passes on main.")
+	if got := len(f.reports()); got != 0 {
+		t.Fatalf("the earlier part got %d reports", got)
+	}
+	items, err := f.db.SessionInboxItems(ctx, next.ID, time.Now().Add(-time.Hour), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report *store.SessionInboxItem
+	for index := range items {
+		if items[index].SenderSessionID == f.child.ID {
+			report = &items[index]
+		}
+	}
+	if report == nil || !strings.Contains(report.Prompt, "which an earlier part of this conversation created") {
+		t.Fatalf("the later part's report = %+v", report)
+	}
+}

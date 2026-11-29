@@ -102,4 +102,33 @@ type PersonalAgentInboxStore interface {
 	UnresolvedPersonalAgentInboxResults(context.Context, int) ([]PersonalAgentInboxEntry, error)
 	RetryPersonalAgentInbox(context.Context, string, string, int64, PersonalAgentInboxEntry) (PersonalAgentInboxEntry, error)
 	DismissPersonalAgentInbox(context.Context, string, string, int64, string) (PersonalAgentInboxEntry, error)
+	// Conversation breaks (DEV-336).
+	RequestConversationBreak(context.Context, ConversationBreak) (ConversationBreak, error)
+	PendingConversationBreak(context.Context, string) (ConversationBreak, error)
+	RecordConversationBreak(context.Context, ConversationBreak) (ConversationBreak, error)
+	ConversationBreakBefore(context.Context, string) (ConversationBreak, error)
+	ConversationBreakAfter(context.Context, string) (ConversationBreak, error)
+	ListConversationBreaks(context.Context, string, int) ([]ConversationBreak, error)
+	AgentSessionContextTokens(context.Context, string) (int64, error)
+	AgentSessionConversationTail(context.Context, string) (string, error)
+}
+
+// ConversationBreak is where the assistant's conversation went on in a new
+// session (DEV-336): SessionID is the part it ended, NextSessionID the one
+// it started (empty while it is only asked for), and why.
+type ConversationBreak struct {
+	SessionID   string `json:"sessionId"`
+	AssistantID string `json:"-"`
+	// Reason is a rollover reason (idle, context_full, assistant, person,
+	// model_changed, restarted).
+	Reason string `json:"reason"`
+	// Note is the assistant's handoff for the next part (reason assistant).
+	Note          string `json:"note,omitempty"`
+	RequestedAt   string `json:"requestedAt,omitempty"`
+	NextSessionID string `json:"nextSessionId,omitempty"`
+	// IdleSeconds is how long the conversation was quiet before the next
+	// part; ContextTokens the ended part's context size.
+	IdleSeconds   int64  `json:"idleSeconds,omitempty"`
+	ContextTokens int64  `json:"contextTokens,omitempty"`
+	At            string `json:"at,omitempty"`
 }

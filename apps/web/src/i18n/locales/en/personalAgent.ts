@@ -503,7 +503,34 @@ export const personalAgent = {
     waitingForComputer: "Waiting for {{computer}} to come online",
     waitingForComputerDetail:
       "I'll pick this up by myself once {{computer}} is back online.",
-    newConversation: "New conversation",
+    /** The conversation went on in a fresh context (DEV-336). */
+    contextStart: {
+      title: "Fresh context",
+      pendingTitle: "Your next message starts a fresh context",
+      idle: "quiet for {{duration}}",
+      contextFull: "the earlier context reached {{tokens}} tokens",
+      assistant: "your assistant closed the matter",
+      person: "you started a new topic",
+      modelChanged: "your assistant changed model or account",
+      restarted: "the earlier part did not finish",
+      unknown: "a new session began",
+      toggle: "Why the context changed and what carried over",
+      reason: "Why",
+      started: "Started",
+      previousSize: "Earlier part",
+      carried: "Carried over",
+      carriedValue:
+        "Your rules, confirmed facts, list and work in progress; the earlier part's last exchanges word for word (without tool output)",
+      history: "Full history",
+      historyValue: "Still above; your assistant reads it when it needs to",
+      rule: "When it changes",
+      ruleValue:
+        "After 4 quiet hours, once the context passes 150k tokens, when your assistant closes a matter, or when you start a new topic, the next message starts a fresh context.",
+      note: "Your assistant's handoff note",
+    },
+    newTopic: "New topic",
+    newTopicFailed: "Couldn't start a new topic",
+    earlier: "Show earlier conversation ({{count}} more)",
     emptyTitle: "What can I do for you?",
     emptyBody:
       "For example: “Make a small web page to track our family spending” or “Remind me tomorrow at 9 to pay the rent”.",

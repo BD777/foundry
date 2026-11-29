@@ -83,6 +83,7 @@ func (s *Service) RunFor(ctx context.Context, session store.AgentSession) (run R
 	// refreshes what the sweep last wrote (DEV-252). A channel workspace
 	// gets only the project facts above.
 	input.Upkeep = s.upkeepFileFor(ctx, agent, time.Now())
+	input.PreviousConversation = s.previousConversation(ctx, session, s.PersonLocation(ctx, agent))
 	// The default instructions an AGENTS.md first starts from, so a newer
 	// default is offered to the person, never applied (DEV-223).
 	if st, ok := s.store.(store.WorkspaceFileStore); ok {

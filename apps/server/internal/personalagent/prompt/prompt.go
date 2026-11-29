@@ -91,6 +91,10 @@ const ProjectIndexPath = ".foundry/project-index.md"
 // summaries); the managed block points there.
 const UpkeepPath = ".foundry/upkeep.md"
 
+// PreviousConversationPath is where Foundry writes how the conversation's
+// earlier part ended, for a run of a later part (DEV-336).
+const PreviousConversationPath = ".foundry/previous-conversation.md"
+
 // AgentsFileMaxBytes bounds AgentsFile: Codex reads at most 32 KiB of
 // AGENTS.md files in all (project_doc_max_bytes), the person's own global
 // one included.
@@ -134,6 +138,9 @@ type Input struct {
 	// Upkeep is the content of UpkeepPath for this run; empty when the run
 	// writes no such file (a channel workspace).
 	Upkeep string
+	// PreviousConversation is the content of PreviousConversationPath for a
+	// run of a later part of the conversation (DEV-336); empty otherwise.
+	PreviousConversation string
 	// Places are those devices' labels and detected facts, by device id.
 	Places map[string]store.DevicePlacement
 	// MemoryPublications are the ids of the confirmed-memory publications
@@ -256,6 +263,9 @@ func ManagedBlock(in Input) string {
 	}
 	out.WriteString("\n# Where the upkeep facts are\n\n")
 	fmt.Fprintf(&out, "- %s: suggested changes waiting for them, failed or stalled reviews, and summaries that are due.\n", UpkeepPath)
+	if in.PreviousConversation != "" {
+		fmt.Fprintf(&out, "- %s: this conversation goes on from an earlier part; how it ended and its last exchanges.\n", PreviousConversationPath)
+	}
 	names := map[string]string{}
 	for _, digest := range in.Workspaces {
 		names[digest.WorkspaceID] = digest.Name
@@ -432,6 +442,9 @@ func RunFiles(in Input) []personalagent.WorkspaceFile {
 	files = append(files, ProjectFilesAndIndex(in)...)
 	if in.Upkeep != "" {
 		files = append(files, personalagent.WorkspaceFile{Path: UpkeepPath, Content: in.Upkeep})
+	}
+	if in.PreviousConversation != "" {
+		files = append(files, personalagent.WorkspaceFile{Path: PreviousConversationPath, Content: in.PreviousConversation})
 	}
 	for _, skill := range assistantSkills {
 		files = append(files, personalagent.WorkspaceFile{

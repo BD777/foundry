@@ -6,6 +6,8 @@
 
 2026-11-30 Web：[DEV-337 “来自会话”的消息里有表格时，对话区可以左右滑](DEV-337-chat-content-horizontal-overflow.md)：来源行正文按内容收缩、被表格撑宽；改为铺满，共用的 `MarkdownContent` 总取容器宽度，表格和代码块在自己的框里滚动。dev Web `875e4b7d72921993`；待本人验收。
 
+2026-11-29 Server + Web：[DEV-336 助理的对话在新的上下文里继续](DEV-336-assistant-conversation-context-rollover.md)：首页对话原来一个会话用到底（本人的已 37 万 tokens、12 天，期间读进的一份脚本让 safeguards 反复截断无关回答）。现在安静 4 小时、上下文超过 15 万、助理判断告一段落（`assistant_settings new_context`）或本人点“开新话题”时，下一条消息开新会话，带上一段结尾的原文与交接说明（`.foundry/previous-conversation.md`）；首页分隔线写明原因、点开看带过去了什么。调研见 `docs/research/assistant-context-lifecycle-20261129.md`。
+
 2026-11-28 Web + Server：[DEV-335 助理首页：一回合里两段回答之间有工具调用时前一段被顶掉；交给助理的事：飞书搜消息、文档删块不再算风险写入，帮手的写入先给助理，助理凭本人原话（Foundry 核对）批准](DEV-335-assistant-answers-and-helper-writes.md)。
 
 2026-11-25 Worker：[DEV-333 Worker 发布后，正在跑的会话的 feishu-cli profile 被新运行器删掉](DEV-333-rollover-reaps-live-profiles.md)。`sess_1795423194895939999` 在 04:01 发布 Worker 后报“profile 只剩 default”，飞书写入失败，授权本身没掉。原因：新宿主接管设备共享工作时，把退役宿主还在用的 profile 和会话工具目录当成残留删掉了；空闲会话交接时，旧宿主延迟到 5 秒后才释放，也可能删掉新宿主刚写的同名 profile。修复：有其他宿主活着时不清理会话残留；关闭空闲 agent 时同步释放。已部署 dev（Worker `…1795580477`，byte-dev / Mac mini / sg-chaos 已更新），byte-dev 实机切换后 profile 仍在；旧宿主退出后没有残留、在用的 profile 都在（08:30Z 补验）。已合入（#319 `1c23d4f1`），现为 Worker `0.5.7-dev.415.g7600d2fc`。人工验收待确认。
