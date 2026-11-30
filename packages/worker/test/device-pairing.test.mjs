@@ -61,13 +61,15 @@ test("the system account fingerprint follows the account, not the state root", (
     process.env.FOUNDRY_STATE_ROOT = stateRoot;
   }
   // Another account's home is another system account on the same machine.
-  const home = process.env.HOME;
-  process.env.HOME = otherRoot;
+  const homeKey = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const home = process.env[homeKey];
+  process.env[homeKey] = otherRoot;
   try {
     assert.notEqual(osAccountFingerprint(), account);
     assert.equal(hostFingerprint(), host);
   } finally {
-    process.env.HOME = home;
+    if (home === undefined) delete process.env[homeKey];
+    else process.env[homeKey] = home;
   }
   assert.ok(
     !account.includes(userInfo().username),

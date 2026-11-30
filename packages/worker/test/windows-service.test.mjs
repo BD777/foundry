@@ -261,3 +261,27 @@ test("Windows launchers follow activation and rollback and capture service logs 
     assert.deepEqual(JSON.parse(result.stdout).args, ["status", "two words"]);
   }
 });
+
+test(
+  "Task Scheduler registers, queries and removes a sign-in task for the current user",
+  { skip: process.platform !== "win32", timeout: 90_000 },
+  (t) => {
+    const root = mkdtempSync(join(tmpdir(), "Foundry task 工具 "));
+    const task = (operation) => runWindowsTask(operation, { root });
+    t.after(() => {
+      try {
+        task("unregister");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+    const { name, state } = task("register");
+    assert.match(name, /^Foundry Worker S-1-.* [a-f0-9]{24}$/);
+    assert.equal(state, "ready");
+    const status = task("status");
+    assert.equal(status.name, name);
+    assert.equal(status.state, "ready");
+    assert.deepEqual(task("unregister"), { name });
+    assert.deepEqual(task("status"), { name });
+  },
+);

@@ -403,9 +403,16 @@ test(
   "Windows compute stops three process generations on timeout, cancel, and lease revocation",
   { skip, timeout: 60_000 },
   async (t) => {
+    const unrelated = spawn(
+      process.execPath,
+      ["-e", "setInterval(() => {}, 1000)"],
+      { stdio: "ignore" },
+    );
+    t.after(() => unrelated.kill());
+    await once(unrelated, "spawn");
     const root = scratch();
     const file = treeFixture(root);
-    for (const mode of ["timeout", "cancel", "revoke"]) {
+    for (const mode of ["cancel", "timeout", "revoke"]) {
       const dir = scratch();
       const session = await compute(root);
       t.after(() => session.close());
@@ -422,7 +429,7 @@ test(
         controller.signal,
       );
       const pids = await treePids(dir, role);
-      assert.ok(pids.slice(1).every(running));
+      assert.ok((mode === "revoke" ? pids.slice(1) : pids).every(running));
       if (mode === "cancel") controller.abort();
       const result = await run;
       if (mode === "timeout")
@@ -437,6 +444,7 @@ test(
         pids.every((pid) => !running(pid)),
         mode,
       );
+      assert.ok(running(unrelated.pid), mode);
       await session.close();
     }
   },

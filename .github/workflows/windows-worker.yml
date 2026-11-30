@@ -38,3 +38,13 @@ jobs:
           node scripts/run-worker-tests.mjs --
           checkout-state-root.test.mjs platform-paths.test.mjs state-root.test.mjs
           session-path.test.mjs storage.test.mjs windows-exec.test.mjs
+
+      - name: Test Windows process trees, compute, pairing, and services
+        working-directory: packages/worker
+        env:
+          FOUNDRY_WORKER_TESTS_NO_SANDBOX: "1"
+        run: >-
+          node scripts/run-worker-tests.mjs --
+          windows-process.test.mjs compute.test.mjs device-pairing.test.mjs
+          worker-install.test.mjs service-stack.test.mjs foundry-command.test.mjs
+          windows-service.test.mjs

@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { devNull, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
 import { deflateRawSync } from "node:zlib";
 import { computeBackend, computeOperations } from "@bd777/foundry-protocol";
@@ -25,6 +25,11 @@ import {
   runDetector,
   unpackArchive,
 } from "../dist/resources/index.js";
+
+const windows = process.platform === "win32";
+const posixShell = { skip: windows && "requires POSIX shell syntax and tools" };
+const node = (code) => [process.execPath, "-e", code];
+const pwd = node("console.log(process.cwd())");
 
 function harness({ allowed = true, workspaces = [], env = process.env } = {}) {
   const root = mkdtempSync(join(tmpdir(), "compute-"));
@@ -96,50 +101,61 @@ test("compute runs commands in its scratch folder and answers exit code and tail
   assert.equal(argv.value.stderr.trim(), "warn");
   assert.equal(argv.outcome.exitCode, 3);
   assert.equal(argv.outcome.cwd, "scratch default");
-
-  const shell = await operate("run", {
-    scratch: "build",
-    command:
-      'mkdir -p out && echo "$GREETING" > out/a.txt && printf 0123456789',
-    env: { GREETING: "hi" },
-    tailBytes: 4,
-    saveOutput: "out/all.log",
-  });
-  assert.equal(shell.value.exitCode, 0);
-  assert.equal(shell.value.stdout, "6789");
-  assert.equal(shell.value.stdoutCut, true);
-  assert.equal(shell.value.stdoutBytes, 10);
-  assert.equal(
-    readFileSync(join(scratch, "build", "out", "a.txt"), "utf8"),
-    "hi\n",
-  );
-  assert.equal(
-    readFileSync(join(scratch, "build", "out", "all.log"), "utf8"),
-    "0123456789",
-  );
-
-  const sub = await operate("run", {
-    scratch: "build",
-    cwd: "out",
-    argv: ["ls"],
-  });
-  assert.match(sub.value.stdout, /a\.txt/);
 });
+
+test(
+  "POSIX compute captures a shell tail and saves the full output",
+  posixShell,
+  async () => {
+    const { operate, scratch } = harness();
+    const shell = await operate("run", {
+      scratch: "build",
+      command:
+        'mkdir -p out && echo "$GREETING" > out/a.txt && printf 0123456789',
+      env: { GREETING: "hi" },
+      tailBytes: 4,
+      saveOutput: "out/all.log",
+    });
+    assert.equal(shell.value.exitCode, 0);
+    assert.equal(shell.value.stdout, "6789");
+    assert.equal(shell.value.stdoutCut, true);
+    assert.equal(shell.value.stdoutBytes, 10);
+    assert.equal(
+      readFileSync(join(scratch, "build", "out", "a.txt"), "utf8"),
+      "hi\n",
+    );
+    assert.equal(
+      readFileSync(join(scratch, "build", "out", "all.log"), "utf8"),
+      "0123456789",
+    );
+
+    const sub = await operate("run", {
+      scratch: "build",
+      cwd: "out",
+      argv: ["ls"],
+    });
+    assert.match(sub.value.stdout, /a\.txt/);
+  },
+);
 
 test("compute keeps commands inside the folder and refuses bad arguments", async () => {
   const { operate, scratch } = harness();
   assert.equal(
-    (await operate("run", { cwd: "..", argv: ["pwd"] })).errorCode,
+    (await operate("run", { cwd: "..", argv: pwd })).errorCode,
     "path_outside",
   );
   assert.equal(
-    (await operate("run", { cwd: "/tmp", argv: ["pwd"] })).errorCode,
+    (await operate("run", { cwd: tmpdir(), argv: pwd })).errorCode,
     "path_outside",
   );
   mkdirSync(join(scratch, "default"), { recursive: true });
-  symlinkSync(tmpdir(), join(scratch, "default", "out"));
+  symlinkSync(
+    tmpdir(),
+    join(scratch, "default", "out"),
+    windows ? "junction" : "dir",
+  );
   assert.equal(
-    (await operate("run", { cwd: "out", argv: ["pwd"] })).errorCode,
+    (await operate("run", { cwd: "out", argv: pwd })).errorCode,
     "path_outside",
   );
   assert.equal(
@@ -147,15 +163,15 @@ test("compute keeps commands inside the folder and refuses bad arguments", async
     "path_outside",
   );
   assert.equal(
-    (await operate("run", { scratch: "../x", argv: ["pwd"] })).errorCode,
+    (await operate("run", { scratch: "../x", argv: pwd })).errorCode,
     "invalid_args",
   );
   assert.equal(
-    (await operate("run", { argv: ["pwd"], command: "pwd" })).errorCode,
+    (await operate("run", { argv: pwd, command: "pwd" })).errorCode,
     "invalid_args",
   );
   assert.equal(
-    (await operate("run", { argv: ["pwd"], env: { "A-B": "1" } })).errorCode,
+    (await operate("run", { argv: pwd, env: { "A-B": "1" } })).errorCode,
     "invalid_args",
   );
   assert.equal(
@@ -163,7 +179,7 @@ test("compute keeps commands inside the folder and refuses bad arguments", async
     "command_not_found",
   );
   assert.equal(
-    (await operate("run", { workspaceId: "ws_1", argv: ["pwd"] })).errorCode,
+    (await operate("run", { workspaceId: "ws_1", argv: pwd })).errorCode,
     "invalid_args",
   );
 });
@@ -171,20 +187,20 @@ test("compute keeps commands inside the folder and refuses bad arguments", async
 test("compute runs nothing while remote commands are off", async () => {
   const off = harness({ allowed: false });
   assert.equal(
-    (await off.operate("run", { argv: ["pwd"] })).errorCode,
+    (await off.operate("run", { argv: pwd })).errorCode,
     "remote_commands_off",
   );
 
   const on = harness();
-  assert.equal((await on.operate("run", { argv: ["true"] })).ok, true);
+  assert.equal((await on.operate("run", { argv: node("") })).ok, true);
   on.settings.allowRemoteCommands = false;
   assert.equal(
-    (await on.operate("run", { argv: ["true"] })).errorCode,
+    (await on.operate("run", { argv: node("") })).errorCode,
     "remote_commands_off",
   );
 });
 
-test("a run past its timeout is stopped and says so", async () => {
+test("a run past its timeout is stopped and says so", posixShell, async () => {
   const { operate } = harness();
   const started = Date.now();
   const result = await operate("run", {
@@ -198,21 +214,25 @@ test("a run past its timeout is stopped and says so", async () => {
   assert.ok(Date.now() - started < 10_000);
 });
 
-test("a background job outlives its run and stops when the lease ends", async () => {
-  const { operate, reset, scratch } = harness();
-  const started = await operate("run", {
-    command: "nohup sleep 30 > job.log 2>&1 & echo $!",
-    timeoutSec: 10,
-  });
-  assert.equal(started.ok, true);
-  const pid = Number(started.value.stdout.trim());
-  assert.ok(pid > 0);
-  assert.doesNotThrow(() => process.kill(pid, 0));
-  assert.ok(existsSync(join(scratch, "default", "job.log")));
-  await reset();
-  await new Promise((done) => setTimeout(done, 200));
-  assert.throws(() => process.kill(pid, 0));
-});
+test(
+  "a background job outlives its run and stops when the lease ends",
+  posixShell,
+  async () => {
+    const { operate, reset, scratch } = harness();
+    const started = await operate("run", {
+      command: "nohup sleep 30 > job.log 2>&1 & echo $!",
+      timeoutSec: 10,
+    });
+    assert.equal(started.ok, true);
+    const pid = Number(started.value.stdout.trim());
+    assert.ok(pid > 0);
+    assert.doesNotThrow(() => process.kill(pid, 0));
+    assert.ok(existsSync(join(scratch, "default", "job.log")));
+    await reset();
+    await new Promise((done) => setTimeout(done, 200));
+    assert.throws(() => process.kill(pid, 0));
+  },
+);
 
 test("put_files takes a file in pieces and unpacks a tar.gz, refusing a wrong offset", async () => {
   const { operate, scratch } = harness();
@@ -241,40 +261,48 @@ test("put_files takes a file in pieces and unpacks a tar.gz, refusing a wrong of
     readFileSync(join(scratch, "default", "in", "patch.diff"), "utf8"),
     "hello world",
   );
-
-  const source = mkdtempSync(join(tmpdir(), "compute-src-"));
-  mkdirSync(join(source, "a", "b"), { recursive: true });
-  writeFileSync(join(source, "a", "b", "c.txt"), "deep");
-  writeFileSync(join(source, "run.sh"), "#!/bin/sh\n", { mode: 0o755 });
-  symlinkSync("a/b/c.txt", join(source, "link"));
-  const archive = execFileSync(
-    "tar",
-    ["-czf", "-", "-C", source, "a", "run.sh", "link"],
-    { env: { ...process.env, COPYFILE_DISABLE: "1" } },
-  );
-  const unpacked = await operate("put_files", {
-    upload: "t",
-    offset: 0,
-    data: archive.toString("base64"),
-    done: true,
-    format: "tar.gz",
-    dest: "repo",
-  });
-  assert.equal(unpacked.ok, true, unpacked.error);
-  assert.equal(unpacked.value.files, 2);
-  assert.equal(
-    readFileSync(join(scratch, "default", "repo", "a", "b", "c.txt"), "utf8"),
-    "deep",
-  );
-  assert.equal(
-    readlinkSync(join(scratch, "default", "repo", "link")),
-    "a/b/c.txt",
-  );
-  assert.equal(
-    (await operate("run", { cwd: "repo", argv: ["./run.sh"] })).value.exitCode,
-    0,
-  );
 });
+
+test(
+  "put_files unpacks a POSIX tar.gz with a file symlink and executable",
+  posixShell,
+  async () => {
+    const { operate, scratch } = harness();
+    const source = mkdtempSync(join(tmpdir(), "compute-src-"));
+    mkdirSync(join(source, "a", "b"), { recursive: true });
+    writeFileSync(join(source, "a", "b", "c.txt"), "deep");
+    writeFileSync(join(source, "run.sh"), "#!/bin/sh\n", { mode: 0o755 });
+    symlinkSync("a/b/c.txt", join(source, "link"));
+    const archive = execFileSync(
+      "tar",
+      ["-czf", "-", "-C", source, "a", "run.sh", "link"],
+      { env: { ...process.env, COPYFILE_DISABLE: "1" } },
+    );
+    const unpacked = await operate("put_files", {
+      upload: "t",
+      offset: 0,
+      data: archive.toString("base64"),
+      done: true,
+      format: "tar.gz",
+      dest: "repo",
+    });
+    assert.equal(unpacked.ok, true, unpacked.error);
+    assert.equal(unpacked.value.files, 2);
+    assert.equal(
+      readFileSync(join(scratch, "default", "repo", "a", "b", "c.txt"), "utf8"),
+      "deep",
+    );
+    assert.equal(
+      readlinkSync(join(scratch, "default", "repo", "link")),
+      "a/b/c.txt",
+    );
+    assert.equal(
+      (await operate("run", { cwd: "repo", argv: ["./run.sh"] })).value
+        .exitCode,
+      0,
+    );
+  },
+);
 
 test("get_file reads a file, in ranges", async () => {
   const { operate, scratch } = harness();
@@ -306,12 +334,9 @@ test("a workspace is used only when the worker serves its folder", async () => {
   const inside = await operate("run", {
     workspaceId: "ws_1",
     workspacePath: workspace,
-    argv: ["pwd"],
+    argv: pwd,
   });
-  assert.equal(
-    inside.value.stdout.trim().endsWith(workspace.split("/").pop()),
-    true,
-  );
+  assert.equal(inside.value.stdout.trim().endsWith(basename(workspace)), true);
   assert.equal(inside.outcome.cwd, "workspace ws_1");
   const other = mkdtempSync(join(tmpdir(), "compute-other-"));
   assert.equal(
@@ -319,7 +344,7 @@ test("a workspace is used only when the worker serves its folder", async () => {
       await operate("run", {
         workspaceId: "ws_2",
         workspacePath: other,
-        argv: ["pwd"],
+        argv: pwd,
       })
     ).errorCode,
     "workspace_not_served",
@@ -377,30 +402,34 @@ test("git_sync takes https remotes without credentials only", async () => {
   );
 });
 
-test("git_sync ignores the device's global Git configuration", async () => {
-  const root = mkdtempSync(join(tmpdir(), "compute-git-env-"));
-  const bin = join(root, "bin");
-  const receipt = join(root, "calls");
-  mkdirSync(bin);
-  writeFileSync(
-    join(bin, "git"),
-    `#!/bin/sh
+test(
+  "git_sync ignores the device's global Git configuration",
+  posixShell,
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), "compute-git-env-"));
+    const bin = join(root, "bin");
+    const receipt = join(root, "calls");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh
 printf '%s|%s|%s\\n' "$GIT_CONFIG_GLOBAL" "$GIT_CONFIG_NOSYSTEM" "$GIT_TERMINAL_PROMPT" >> "$RECEIPT"
 case "$*" in *"rev-parse HEAD") echo synthetic-head ;; esac
 `,
-    { mode: 0o755 },
-  );
-  const { operate } = harness({
-    env: { PATH: bin, RECEIPT: receipt },
-  });
-  const result = await operate("git_sync", {
-    url: "https://example.com/r.git",
-  });
-  assert.equal(result.ok, true, result.error);
-  const calls = readFileSync(receipt, "utf8").trim().split("\n");
-  assert.ok(calls.length >= 4);
-  assert.deepEqual(new Set(calls), new Set([`${devNull}|1|0`]));
-});
+      { mode: 0o755 },
+    );
+    const { operate } = harness({
+      env: { PATH: bin, RECEIPT: receipt },
+    });
+    const result = await operate("git_sync", {
+      url: "https://example.com/r.git",
+    });
+    assert.equal(result.ok, true, result.error);
+    const calls = readFileSync(receipt, "utf8").trim().split("\n");
+    assert.ok(calls.length >= 4);
+    assert.deepEqual(new Set(calls), new Set([`${devNull}|1|0`]));
+  },
+);
 
 /** A tar entry: a 512-byte ustar header and its padded body. */
 function tarEntry(name, body = "", type = "0", link = "") {
@@ -438,7 +467,7 @@ test("unpacking refuses entries that leave the folder", async () => {
   // A link already in the folder that points out is not written through.
   const dest = mkdtempSync(join(tmpdir(), "unpack-"));
   const outside = mkdtempSync(join(tmpdir(), "outside-"));
-  symlinkSync(outside, join(dest, "ext"));
+  symlinkSync(outside, join(dest, "ext"), windows ? "junction" : "dir");
   await assert.rejects(
     unpackArchive(
       Buffer.concat([tarEntry("ext/new/file.txt", "x"), end]),
@@ -612,61 +641,69 @@ function sharedHarness() {
   };
 }
 
-test("shared leases run side by side; a newer one does not fence an older one", async () => {
-  const { operate, operations } = sharedHarness();
-  const order = [];
-  const slow = operate("lease_a", 1, "run", {
-    command: "sleep 1; echo a",
-  }).then((result) => (order.push("a"), result));
-  await new Promise((done) => setTimeout(done, 100));
-  const fast = await operate("lease_b", 2, "run", { command: "echo b" });
-  order.push("b");
-  const first = await slow;
-  assert.equal(fast.ok, true);
-  assert.equal(first.ok, true, JSON.stringify(first));
-  assert.deepEqual(order, ["b", "a"]);
-  assert.equal(
-    (await operate("lease_a", 1, "run", { command: "true" })).ok,
-    true,
-  );
-  await operations.closeAll();
-});
+test(
+  "shared leases run side by side; a newer one does not fence an older one",
+  posixShell,
+  async () => {
+    const { operate, operations } = sharedHarness();
+    const order = [];
+    const slow = operate("lease_a", 1, "run", {
+      command: "sleep 1; echo a",
+    }).then((result) => (order.push("a"), result));
+    await new Promise((done) => setTimeout(done, 100));
+    const fast = await operate("lease_b", 2, "run", { command: "echo b" });
+    order.push("b");
+    const first = await slow;
+    assert.equal(fast.ok, true);
+    assert.equal(first.ok, true, JSON.stringify(first));
+    assert.deepEqual(order, ["b", "a"]);
+    assert.equal(
+      (await operate("lease_a", 1, "run", { command: "true" })).ok,
+      true,
+    );
+    await operations.closeAll();
+  },
+);
 
-test("ending one shared lease stops only its commands and its temporary folder", async () => {
-  const { operate, endLease, operations } = sharedHarness();
-  const jobs = {};
-  const tmps = {};
-  for (const [lease, generation] of [
-    ["lease_a", 1],
-    ["lease_b", 2],
-  ]) {
-    const started = await operate(lease, generation, "run", {
-      command: 'nohup sleep 30 > /dev/null 2>&1 & echo "$! $TMPDIR"',
-      timeoutSec: 10,
-    });
-    assert.equal(started.ok, true);
-    const [pid, tmp] = started.value.stdout.trim().split(" ");
-    jobs[lease] = Number(pid);
-    tmps[lease] = tmp;
-  }
-  assert.notEqual(tmps.lease_a, tmps.lease_b);
-  assert.ok(existsSync(tmps.lease_a));
-  const result = await endLease(1);
-  assert.equal(result.error, undefined);
-  await new Promise((done) => setTimeout(done, 200));
-  assert.throws(() => process.kill(jobs.lease_a, 0));
-  assert.doesNotThrow(() => process.kill(jobs.lease_b, 0));
-  assert.equal(existsSync(tmps.lease_a), false);
-  const stale = await operate("lease_a", 1, "run", { command: "true" });
-  assert.equal(stale.errorCode, "stale_lease");
-  assert.equal(
-    (await operate("lease_b", 2, "run", { command: "true" })).ok,
-    true,
-  );
-  await operations.closeAll();
-  await new Promise((done) => setTimeout(done, 200));
-  assert.throws(() => process.kill(jobs.lease_b, 0));
-});
+test(
+  "ending one shared lease stops only its commands and its temporary folder",
+  posixShell,
+  async () => {
+    const { operate, endLease, operations } = sharedHarness();
+    const jobs = {};
+    const tmps = {};
+    for (const [lease, generation] of [
+      ["lease_a", 1],
+      ["lease_b", 2],
+    ]) {
+      const started = await operate(lease, generation, "run", {
+        command: 'nohup sleep 30 > /dev/null 2>&1 & echo "$! $TMPDIR"',
+        timeoutSec: 10,
+      });
+      assert.equal(started.ok, true);
+      const [pid, tmp] = started.value.stdout.trim().split(" ");
+      jobs[lease] = Number(pid);
+      tmps[lease] = tmp;
+    }
+    assert.notEqual(tmps.lease_a, tmps.lease_b);
+    assert.ok(existsSync(tmps.lease_a));
+    const result = await endLease(1);
+    assert.equal(result.error, undefined);
+    await new Promise((done) => setTimeout(done, 200));
+    assert.throws(() => process.kill(jobs.lease_a, 0));
+    assert.doesNotThrow(() => process.kill(jobs.lease_b, 0));
+    assert.equal(existsSync(tmps.lease_a), false);
+    const stale = await operate("lease_a", 1, "run", { command: "true" });
+    assert.equal(stale.errorCode, "stale_lease");
+    assert.equal(
+      (await operate("lease_b", 2, "run", { command: "true" })).ok,
+      true,
+    );
+    await operations.closeAll();
+    await new Promise((done) => setTimeout(done, 200));
+    assert.throws(() => process.kill(jobs.lease_b, 0));
+  },
+);
 
 test("idle session scratch folders are removed, other and used ones kept", async () => {
   const root = mkdtempSync(join(tmpdir(), "compute-sweep-"));
