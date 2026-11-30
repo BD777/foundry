@@ -5,6 +5,8 @@ import {
   Bot,
   ChevronLeft,
   ExternalLink,
+  FolderOpen,
+  MessageSquare,
   Sparkles,
   Trash2,
   User,
@@ -29,6 +31,7 @@ import {
   ContextList,
   ContextRowCopy,
 } from "../../components/ui/context-card";
+import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import { TextInput } from "../../components/ui/field";
 import { RowMenu } from "../../components/ui/row-menu";
 import { Subheading } from "../../components/ui/subheading";
@@ -36,17 +39,17 @@ import { serverErrorText } from "../../lib/errors";
 import { chatHref } from "../../lib/in-app-navigation";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import { ItemPlan } from "./person-list-plan";
-import { ItemHome } from "./items-home";
+import { FollowingLink, HomeChooser, WorkspaceName } from "./items-home";
 import { ItemNeedsYou } from "./items-needs-you";
 import {
   helperStatusLabel,
   itemStatusLabel,
   originLabel,
-  ownerLabel,
-  stateLabel,
+  statusWords,
+  whenLabel,
   workspaceLabel,
 } from "./items-marks";
-import { shortWhen } from "./items-model";
+import { itemMark, shortWhen } from "./items-model";
 import { personalItemActions } from "./use-personal-items";
 
 export interface ItemDetailProps {
@@ -60,6 +63,7 @@ export interface ItemDetailProps {
   onBack: () => void;
   /** Back to the assistant's conversation, after asking it to continue. */
   onOpenAssistant: () => void;
+  onOpenChat?: () => void;
   /** After a change: the lists and this item read again. */
   onChanged: () => Promise<void>;
   /** After the person deleted it: the selection clears. */
@@ -67,10 +71,10 @@ export interface ItemDetailProps {
 }
 
 /**
- * One item in full: its words, who has it, the status actions, where it
- * lives (its home, the workspaces it touches, the chat following it), where
- * it came from, its summary, the work on it, its plan (editable while open) and
- * its timeline, one line per event.
+ * One item in full, its words first: the person's own words, then what is
+ * happening now, the decisions they made, the helpers working on it, its plan,
+ * and its history folded away. The status line says who has it, when, where
+ * it lives and whether a chat follows it; the actions sit in the header menu.
  */
 export function ItemDetail({
   assistantId,
@@ -81,6 +85,7 @@ export function ItemDetail({
   workspaces,
   onBack,
   onOpenAssistant,
+  onOpenChat,
   onChanged,
   onDeleted,
 }: ItemDetailProps) {
@@ -89,6 +94,7 @@ export function ItemDetail({
   const [actionError, setActionError] = useState("");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [choosingHome, setChoosingHome] = useState(false);
 
   if (!detail) {
     return (
@@ -128,6 +134,10 @@ export function ItemDetail({
     run(() => personalItemActions.setArchived(assistantId, item, archived));
   const changeHome = (workspaceId: string) =>
     run(() => personalItemActions.setHome(assistantId, item, workspaceId));
+  const chooseHome = async (workspaceId: string) => {
+    if (workspaceId === item.homeWorkspaceId || (await changeHome(workspaceId)))
+      setChoosingHome(false);
+  };
   const changeOwner = () =>
     run(() =>
       personalItemActions.setOwner(
@@ -191,18 +201,52 @@ export function ItemDetail({
     }
   };
 
-  const origin = originLabel(item, t);
+  // Only a channel names someone else; the person's own web and self-chat items need no source line.
+  const origin = item.origin?.kind === "channel" ? originLabel(item, t) : "";
+  const quoteShown =
+    Boolean(item.quote?.trim()) && item.quote?.trim() !== item.text.trim();
   const language = i18n.language;
-  const ownerChange =
-    item.owner === "person"
-      ? t("items.detail.changeToAssistant")
-      : t("items.detail.changeToMe");
+  const sorted = [...events].sort(
+    (a, b) => Date.parse(a.at) - Date.parse(b.at),
+  );
+  const decided = decisionsOf(sorted);
+  const infoParts: ReactNode[] = [
+    ...statusWords(item, t),
+    whenLabel(item, language, t),
+    item.homeWorkspaceId ? (
+      <WorkspaceName
+        key="home"
+        workspaceId={item.homeWorkspaceId}
+        workspaces={workspaces}
+      />
+    ) : (
+      ""
+    ),
+    item.holderSessionId ? (
+      <FollowingLink key="holder" sessionId={item.holderSessionId} />
+    ) : (
+      ""
+    ),
+  ];
   return (
     <article
       aria-labelledby="fdy-items-detail-title"
       className="grid content-start gap-5"
     >
-      <BackButton onBack={onBack} t={t} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <BackButton onBack={onBack} t={t} />
+        {onOpenChat ? (
+          <Button
+            className="ms-auto"
+            onClick={onOpenChat}
+            size="sm"
+            variant="secondary"
+          >
+            <MessageSquare aria-hidden="true" size={15} />
+            {t("items.chat.open")}
+          </Button>
+        ) : null}
+      </div>
       <header className="grid gap-1.5">
         <div className="flex min-w-0 items-start gap-2">
           {editing ? (
@@ -252,9 +296,22 @@ export function ItemDetail({
                         },
                       ]
                     : []),
+                  ...(open && !item.archivedAt
+                    ? [
+                        {
+                          key: "home",
+                          label: t("items.detail.changeHome"),
+                          icon: <FolderOpen aria-hidden="true" size={15} />,
+                          onSelect: () => setChoosingHome(true),
+                        },
+                      ]
+                    : []),
                   {
                     key: "owner",
-                    label: ownerChange,
+                    label:
+                      item.owner === "person"
+                        ? t("items.detail.changeToAssistant")
+                        : t("items.detail.changeToMe"),
                     icon:
                       item.owner === "person" ? (
                         <Bot aria-hidden="true" size={15} />
@@ -281,12 +338,41 @@ export function ItemDetail({
             </>
           )}
         </div>
-        <p className="text-sm text-ink-muted">
-          {[ownerLabel(item.owner, t), stateLabel(item, t), origin]
-            .filter(Boolean)
-            .join(" · ")}
+        <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-sm text-ink-muted wrap-anywhere">
+          {joinParts(infoParts)}
         </p>
+        {item.touches?.length ? (
+          <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs wrap-anywhere">
+            <span className="text-ink-muted">{t("items.home.touches")}</span>
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+              {joinParts(
+                item.touches.map((workspaceId) => (
+                  <WorkspaceName
+                    key={workspaceId}
+                    workspaceId={workspaceId}
+                    workspaces={workspaces}
+                  />
+                )),
+              )}
+            </span>
+          </p>
+        ) : null}
+        {choosingHome ? (
+          <HomeChooser
+            home={item.homeWorkspaceId ?? ""}
+            onCancel={() => setChoosingHome(false)}
+            onChoose={(workspaceId) => void chooseHome(workspaceId)}
+            pending={pending}
+            workspaces={workspaces}
+          />
+        ) : null}
       </header>
+      {quoteShown ? (
+        <blockquote className="border-s-2 border-line ps-4 text-base leading-relaxed wrap-anywhere text-ink">
+          {item.quote}
+        </blockquote>
+      ) : null}
+      {origin ? <p className="text-xs text-ink-faint">{origin}</p> : null}
       {actionError ? (
         <Alert title={t("items.detail.actionFailed")} tone="error">
           {actionError}
@@ -302,82 +388,18 @@ export function ItemDetail({
         />
       </div>
       <ItemNeedsYou item={item} />
-      <DetailSection title={t("items.home.title")}>
-        <ItemHome
-          item={item}
-          onChangeHome={changeHome}
-          pending={pending}
-          workspaces={workspaces}
-        />
-      </DetailSection>
-      {item.origin || item.quote ? (
-        <DetailSection title={t("items.detail.origin")}>
-          {origin ? <p className="text-sm text-ink-muted">{origin}</p> : null}
-          {item.quote ? (
-            <blockquote className="border-s border-line-soft ps-3 text-sm wrap-anywhere text-ink-muted">
-              {item.quote}
-            </blockquote>
-          ) : null}
+      <ItemNow
+        item={item}
+        onAskContinue={() => void askToContinue()}
+        pending={pending}
+      />
+      {decided.length ? (
+        <DetailSection title={t("items.detail.decisions")}>
+          <ItemDecisions decided={decided} language={language} t={t} />
         </DetailSection>
       ) : null}
-      <DetailSection title={t("items.detail.times")}>
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-          <TimeRow
-            label={t("items.detail.created")}
-            language={language}
-            value={item.createdAt}
-          />
-          <TimeRow
-            label={t("items.detail.updated")}
-            language={language}
-            value={item.updatedAt}
-          />
-          {item.closedAt ? (
-            <TimeRow
-              label={t("items.detail.closed")}
-              language={language}
-              value={item.closedAt}
-            />
-          ) : null}
-          {item.archivedAt ? (
-            <TimeRow
-              label={t("items.detail.archived")}
-              language={language}
-              value={item.archivedAt}
-            />
-          ) : null}
-        </dl>
-      </DetailSection>
-      <DetailSection title={t("items.detail.summary")}>
-        {item.summary ? (
-          <div className="text-sm text-ink">
-            <MarkdownContent>{item.summary}</MarkdownContent>
-          </div>
-        ) : (
-          <p className="text-sm text-ink-faint">
-            {t("items.detail.noSummary")}
-          </p>
-        )}
-      </DetailSection>
-      <DetailSection title={t("items.detail.decisions")}>
-        <ItemDecisions events={events} language={language} t={t} />
-      </DetailSection>
-      {item.plan ? (
-        <DetailSection title={t("items.plan.title")}>
-          <ItemPlan
-            className="ps-0 justify-items-start"
-            detailsOpen
-            assistantId={assistantId}
-            item={item}
-            items={items}
-            onRefresh={onChanged}
-            onSave={open ? savePlan : undefined}
-            operations={operations}
-          />
-        </DetailSection>
-      ) : null}
-      <DetailSection title={t("items.detail.work")}>
-        {item.helpers.length ? (
+      {item.helpers.length ? (
+        <DetailSection title={t("items.detail.progress")}>
           <ContextList className="list-none gap-1">
             {item.helpers.map((helper) => (
               <div key={helper.sessionId}>
@@ -406,15 +428,29 @@ export function ItemDetail({
               </div>
             ))}
           </ContextList>
-        ) : (
-          <p className="text-sm text-ink-faint">{t("items.detail.noWork")}</p>
-        )}
-      </DetailSection>
-      <DetailSection title={t("items.detail.timeline")}>
-        <ol className="grid gap-1.5 text-sm">
-          {[...events]
-            .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-            .map((event) => (
+        </DetailSection>
+      ) : null}
+      {item.plan ? (
+        <DetailSection title={t("items.plan.title")}>
+          <ItemPlan
+            className="ps-0 justify-items-start"
+            detailsOpen
+            assistantId={assistantId}
+            item={item}
+            items={items}
+            onRefresh={onChanged}
+            onSave={open ? savePlan : undefined}
+            operations={operations}
+          />
+        </DetailSection>
+      ) : null}
+      {sorted.some((event) => event.kind !== "created") ? (
+        <Disclosure>
+          <DisclosureSummary>
+            {t("items.detail.history", { count: sorted.length })}
+          </DisclosureSummary>
+          <ol className="grid gap-1.5 text-sm">
+            {sorted.map((event) => (
               <TimelineRow
                 event={event}
                 key={event.id}
@@ -423,8 +459,35 @@ export function ItemDetail({
                 workspaces={workspaces}
               />
             ))}
-        </ol>
-      </DetailSection>
+          </ol>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+            <TimeRow
+              label={t("items.detail.created")}
+              language={language}
+              value={item.createdAt}
+            />
+            <TimeRow
+              label={t("items.detail.updated")}
+              language={language}
+              value={item.updatedAt}
+            />
+            {item.closedAt ? (
+              <TimeRow
+                label={t("items.detail.closed")}
+                language={language}
+                value={item.closedAt}
+              />
+            ) : null}
+            {item.archivedAt ? (
+              <TimeRow
+                label={t("items.detail.archived")}
+                language={language}
+                value={item.archivedAt}
+              />
+            ) : null}
+          </dl>
+        </Disclosure>
+      ) : null}
     </article>
   );
 }
@@ -438,6 +501,102 @@ function choiceOf(plan: PersonalAgentItemPlan): PersonalAgentItemPlanChoice {
     route: plan.route?.kind,
     dependencies: plan.dependencies,
   };
+}
+
+/** The decisions the person made on the item, oldest first. */
+function decisionsOf(events: PersonalAgentItemEvent[]) {
+  return events.filter(
+    (event) => event.kind === "decided" && event.detail?.decision,
+  );
+}
+
+/** Parts on one line, separated by a middle dot; empty parts are skipped. Their container is a flex row. */
+function joinParts(parts: ReactNode[]): ReactNode {
+  return parts
+    .filter((part) => part !== "" && part !== null && part !== undefined)
+    .map((part, index) => (
+      // Each part is a flex item carrying its own separator, so a line break never leaves a dot behind.
+      <span className="min-w-0 wrap-anywhere" key={index}>
+        {index ? "· " : null}
+        {part}
+      </span>
+    ));
+}
+
+/**
+ * What is happening now: the assistant's summary (Markdown, folded when long),
+ * the plan's progress, next step and waiting; or, for an assistant item nobody
+ * has started, the one line and the button that asks it to start. Nothing
+ * when neither applies.
+ */
+function ItemNow({
+  item,
+  onAskContinue,
+  pending,
+}: {
+  item: PersonalAgentItem;
+  onAskContinue: () => void;
+  pending: boolean;
+}) {
+  const { t } = useTranslation("personalAgent");
+  const plan = item.plan;
+  const open = item.status === "open";
+  const progress =
+    plan?.progress && plan.progress !== "inbox"
+      ? t(`planning.progress.${plan.progress}` as never)
+      : "";
+  const lines = [
+    progress ? t("items.detail.progressLine", { progress }) : "",
+    open && plan?.nextAction
+      ? t("planning.next", { action: plan.nextAction })
+      : "",
+    plan?.waitingFor
+      ? t("planning.waitingFor", { reason: plan.waitingFor })
+      : "",
+  ].filter(Boolean);
+  const mark = itemMark(item);
+  const notStarted =
+    open &&
+    mark.kind === "assistant" &&
+    mark.state === "idle" &&
+    !item.holderSessionId &&
+    !item.summary &&
+    lines.length === 0;
+  if (!item.summary && lines.length === 0 && !notStarted) return null;
+  return (
+    <DetailSection title={t("items.detail.now")}>
+      {item.summary ? (
+        <ClampedText
+          as="div"
+          className="whitespace-normal text-ink"
+          clamp={6}
+          tone="ink"
+        >
+          <MarkdownContent>{item.summary}</MarkdownContent>
+        </ClampedText>
+      ) : null}
+      {lines.map((line, index) => (
+        <p className="text-sm text-ink" key={index}>
+          {line}
+        </p>
+      ))}
+      {notStarted ? (
+        <div className="grid justify-items-start gap-2">
+          <p className="text-sm text-ink-muted">
+            {t("items.detail.notStarted")}
+          </p>
+          <Button
+            disabled={pending}
+            onClick={onAskContinue}
+            size="sm"
+            variant="secondary"
+          >
+            {t("items.detail.askContinue")}
+          </Button>
+        </div>
+      ) : null}
+    </DetailSection>
+  );
 }
 
 function BackButton({
@@ -561,28 +720,19 @@ function TimeRow({
   );
 }
 
-/** One event on one line: when · who · what. */
 /**
  * The person's decisions on the item, oldest first, each with their own words;
  * one a later decision superseded is struck through.
  */
 function ItemDecisions({
-  events,
+  decided,
   language,
   t,
 }: {
-  events: PersonalAgentItemEvent[];
+  decided: PersonalAgentItemEvent[];
   language: string;
   t: TFunction<"personalAgent">;
 }) {
-  const decided = events
-    .filter((event) => event.kind === "decided" && event.detail?.decision)
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  if (!decided.length) {
-    return (
-      <p className="text-sm text-ink-faint">{t("items.detail.noDecisions")}</p>
-    );
-  }
   const superseded = new Set(
     decided.map((event) => event.detail?.supersedes).filter(Boolean),
   );

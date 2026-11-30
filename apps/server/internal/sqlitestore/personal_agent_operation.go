@@ -241,6 +241,11 @@ func (s *Store) checkPAOperationInput(ctx context.Context, id string, revision i
 		if !store.IsActiveSessionStatus(session.Status) {
 			continue
 		}
+		// A session that reads its workspace only (an item's conversation,
+		// a message channel's) writes nothing there, so it is no writer.
+		if session.WorkspaceAccess == store.SessionWorkspaceAccessRead {
+			continue
+		}
 		// A session running a read-only step's input is not a writer.
 		var readOnly bool
 		if e := s.reader().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pa_operations WHERE input_id=? AND json_extract(payload_json,'$.readOnly')=1)`, session.Input.ID).Scan(&readOnly); e != nil {

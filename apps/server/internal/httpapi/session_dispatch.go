@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -32,6 +33,8 @@ func (h *DaemonHub) DispatchAgentSession(session store.AgentSession) error {
 	return connection.dispatchAgentSession(session)
 }
 
+var errItemConversationWorkerUpdate = errors.New("item conversation requires an updated worker with read-only session support")
+
 func (c *daemonConnection) dispatchAgentSession(session store.AgentSession) error {
 	// Reserve the input before resolving anything: concurrent dispatchers
 	// (a claim and the queued-session sweep on hello) send it once.
@@ -44,7 +47,22 @@ func (c *daemonConnection) dispatchAgentSession(session store.AgentSession) erro
 	c.dispatchedMu.Unlock()
 	if err := c.sendAgentSession(session); err != nil {
 		c.clearDispatchedSession(session.ID)
-		return err
+		if !errors.Is(err, errItemConversationWorkerUpdate) {
+			return err
+		}
+		// A queued input may reach a different worker than the one inbox
+		// admission checked. Settle it so it can be retried, and keep the
+		// queued sweep free to deliver other types of sessions.
+		ctx := context.Background()
+		reason := "Update the worker on this computer and retry, or move the assistant to a computer that supports read-only item conversations."
+		if user, lookupErr := c.hub.store.GetUser(ctx, session.CreatedByUserID); lookupErr == nil && strings.HasPrefix(strings.ToLower(user.Locale), "zh") {
+			reason = "请更新这台电脑的实际执行组件后重试，或将助理迁移到支持只读事项对话的电脑。"
+		}
+		failed, failErr := c.hub.store.FailAgentSession(ctx, session.ID, reason)
+		if failErr != nil {
+			return failErr
+		}
+		c.hub.sessions.Changed(ctx, sessions.Completed, failed)
 	}
 	return nil
 }
@@ -81,6 +99,22 @@ func (c *daemonConnection) sendAgentSession(session store.AgentSession) error {
 // input: the server profile and credential, skills, the Issue it works on,
 // a session token and the external accounts it may act as.
 func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.AgentSession) (wsRunSessionPayload, error) {
+	var assistantRun assistant.Run
+	var isAssistant bool
+	var assistantConversation wsAssistantConversation
+	if c.hub.assistantRun != nil {
+		var err error
+		assistantRun, isAssistant, err = c.hub.assistantRun(ctx, session)
+		if err != nil {
+			return wsRunSessionPayload{}, fmt.Errorf("prepare the assistant's instructions: %w", err)
+		}
+		if isAssistant && assistantRun.ItemConversation {
+			if !c.hasCapability(store.DaemonCapabilityReadOnlyAssistantItemSessions) {
+				return wsRunSessionPayload{}, errItemConversationWorkerUpdate
+			}
+			assistantConversation = wsAssistantItemConversation
+		}
+	}
 	if err := session.CheckSubscriptionChat(); err != nil {
 		return wsRunSessionPayload{}, err
 	}
@@ -177,24 +211,17 @@ func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.
 		log.Printf("mint session token for %s: %v", session.ID, tokenErr)
 		sessionToken = ""
 	}
-	// The person's assistant runs as one, with its folder's files and the
-	// turn's context, every run.
 	var assistantFiles []wsSetupWorkspaceFile
-	if c.hub.assistantRun != nil {
-		run, isAssistant, err := c.hub.assistantRun(ctx, session)
-		if err != nil {
-			return wsRunSessionPayload{}, fmt.Errorf("prepare the assistant's instructions: %w", err)
-		}
-		if isAssistant {
-			session.Role = store.AgentSessionRolePersonalAgent
-			assistantFiles = assistantSetupFiles(run.Files, c.hasCapability)
-			session.Input = assistant.WithTurnContext(session.Input, run.TurnContext)
-		}
+	if isAssistant {
+		session.Role = store.AgentSessionRolePersonalAgent
+		assistantFiles = assistantSetupFiles(assistantRun.Files, c.hasCapability)
+		session.Input = assistant.WithTurnContext(session.Input, assistantRun.TurnContext)
 	}
 	return wsRunSessionPayload{
 		Session: session, Profile: profile, Credential: credential, SessionToken: sessionToken, Issue: issue,
 		UserFiles: userFiles, Clarification: clarification, ExternalAccounts: connectorUses.ExternalAccounts,
 		DeviceConnectors: connectorUses.DeviceConnectors, PersonalAgentFiles: assistantFiles, ToolPins: toolPins,
+		AssistantConversation: assistantConversation,
 	}, nil
 }
 

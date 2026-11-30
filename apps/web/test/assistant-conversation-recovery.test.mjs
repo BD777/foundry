@@ -99,6 +99,11 @@ globalThis.fetch = async (url, init = {}) => {
     if (holdSessionRead) await holdSessionRead.promise;
     return json(answer);
   }
+  if (
+    method === "GET" &&
+    target.pathname.endsWith("/item-conversation-sessions")
+  )
+    return json([]);
   if (method === "GET" && target.pathname.endsWith("/inbox")) return json([]);
   if (method === "GET" && target.pathname.endsWith("/channels"))
     return json([]);

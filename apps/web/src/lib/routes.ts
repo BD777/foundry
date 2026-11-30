@@ -50,6 +50,7 @@ export interface AppRoute {
   assistantSection?: AssistantSettingsSection;
   /** The item whose detail the items page shows. */
   selectedItemId?: string;
+  itemConversation?: true;
   chatView?: "active" | "archived";
   selectedChatId?: string;
   selectedIssueId?: string;
@@ -72,10 +73,13 @@ function encodePathSegment(value: string): string {
 }
 
 /** The items page, at one item's detail when `itemId` names one. */
-function itemsRoute(itemId: string | undefined): AppRoute {
+function itemsRoute(itemId: string | undefined, pane?: string): AppRoute {
   return {
     view: "items",
     ...(itemId ? { selectedItemId: decodePathSegment(itemId) } : {}),
+    ...(itemId && pane === "conversation"
+      ? { itemConversation: true as const }
+      : {}),
   };
 }
 
@@ -111,7 +115,7 @@ export function parseAppRoute(pathname: string): AppRoute {
         : { view: "assistant" };
     }
     case "items":
-      return itemsRoute(id);
+      return itemsRoute(id, segments[2]);
     case "locations":
       // /locations/<device> brings that device's workspaces into view.
       return id
@@ -213,7 +217,7 @@ export function pathForAppRoute(route: AppRoute): string {
           : "/assistant/settings";
     case "items":
       return route.selectedItemId
-        ? `/items/${encodePathSegment(route.selectedItemId)}`
+        ? `/items/${encodePathSegment(route.selectedItemId)}${route.itemConversation ? "/conversation" : ""}`
         : "/items";
     case "assistants":
       return "/assistants";

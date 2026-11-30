@@ -24,6 +24,7 @@ import { activeRuntimeKey } from "../dist/session/runner/active-runtimes.js";
 import {
   forgetPersonalAgentFiles,
   personalAgentFilesRevision,
+  withPersonalAgentSkills,
   writePersonalAgentFiles,
 } from "../dist/session/personal-agent-files.js";
 import { commitIdentity, git } from "../dist/candidate-store/execution-git.js";
@@ -617,6 +618,60 @@ test("a read-only channel workspace takes Foundry's project facts only", (t) => 
     readFileSync(join(dir, ".foundry", "project-index.md"), "utf8"),
     "# Projects, revised\n",
   );
+});
+
+test("item runs provision current home rules and skills without a home turn", (t) => {
+  const dir = scratch(t);
+  const session = {
+    id: "sess_pa_item",
+    workspaceId: "ws_pa_item",
+    role: "personal_agent",
+    workspaceAccess: "read",
+    assistantConversation: "item",
+  };
+  t.after(() => forgetPersonalAgentFiles(session.workspaceId));
+  const handoff = ".foundry/previous-conversation.md";
+  const upkeep = {
+    path: ".foundry/upkeep.md",
+    content: "Current upkeep facts.",
+  };
+  writePersonalAgentFiles(session, dir, [
+    ...files,
+    upkeep,
+    { path: handoff, content: "Item-specific handoff." },
+  ]);
+  assert.equal(readFileSync(join(dir, "AGENTS.md"), "utf8"), files[0].content);
+  assert.equal(readFileSync(join(dir, upkeep.path), "utf8"), upkeep.content);
+  assert.equal(existsSync(join(dir, handoff)), false);
+  const first = personalAgentFilesRevision(session.id);
+  const skillFile = join(dir, files[2].path);
+  const inode = statSync(skillFile).ino;
+  writePersonalAgentFiles(session, dir, files);
+  assert.equal(statSync(skillFile).ino, inode);
+
+  writeFileSync(join(dir, handoff), "Home-only handoff.");
+  const rule = {
+    path: "AGENTS.md",
+    content:
+      "<!-- foundry:managed:start -->\nUpdated rules.\n<!-- foundry:managed:end -->",
+    managedBlock: true,
+  };
+  const skill = { ...files[2], content: files[2].content + "\nNew procedure." };
+  writePersonalAgentFiles(session, dir, [rule, skill]);
+  const rules = readFileSync(join(dir, rule.path), "utf8");
+  assert.ok(rules.includes("Updated rules."));
+  assert.ok(rules.includes(files[0].content));
+  assert.notEqual(personalAgentFilesRevision(session.id), first);
+  assert.equal(readFileSync(join(dir, handoff), "utf8"), "Home-only handoff.");
+  const managed = withPersonalAgentSkills({ pluginDir: "", skills: [] }, dir);
+  assert.deepEqual(
+    managed.skills.map(({ name, source }) => [name, source]),
+    [["assistant-projects", "assistant"]],
+  );
+  for (const root of [".claude", ".agents"]) {
+    const native = join(dir, root, "skills", "assistant-projects", "SKILL.md");
+    assert.equal(readFileSync(native, "utf8"), skill.content);
+  }
 });
 
 test("only a personal_agent session takes the assistant's files", (t) => {

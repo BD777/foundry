@@ -1,0 +1,412 @@
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { ChevronDown } from "lucide-react";
+import type {
+  ChatAttachment,
+  DeviceProjection,
+  PersonalAgent,
+  PersonalAgentInboxEntry,
+  PersonalAgentItem,
+  PersonalAgentProposal,
+  WorkspaceProjection,
+} from "@bd777/foundry-protocol";
+import { ApiError } from "../../api";
+import { Conversation } from "../../components/conversation/conversation";
+import { conversationStoragePrefixes } from "../../components/conversation/conversation-storage";
+import { useChatAttachments } from "../../components/conversation/use-chat-attachments";
+import type { ChatMessageItem } from "../../components/conversation/conversation-types";
+import type { ConversationAnnotation } from "../../components/conversation/annotations";
+import {
+  viewHandoff,
+  type TurnHandoff,
+} from "../../components/conversation/turn-handoffs";
+import { Alert } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
+import { EmptyState } from "../../components/ui/empty-state";
+import { Skeleton } from "../../components/ui/loading";
+import type { ToastTone } from "../../components/ui/toast";
+import {
+  assistantActivity,
+  type AssistantLine,
+  placeProposals,
+  waitingReasonKey,
+  withoutRetiredUpkeepTurns,
+} from "./assistant-model";
+import { contextStartOf } from "./conversation-breaks";
+import { ProposalCard } from "./proposal-card";
+import type { useAssistantConversation } from "./use-assistant-conversation";
+
+/**
+ * What the home says after a turn that ended without an answer (DEV-267):
+ * a stop by the person stays quiet, a Foundry run limit says why, and a
+ * failure carries its reason.
+ */
+function endedTurnText(
+  ended: NonNullable<AssistantLine["ended"]>,
+  t: TFunction<"personalAgent">,
+): string {
+  if (ended.status === "failed") {
+    const reason = ended.reason?.split("\n")[0]?.trim() ?? "";
+    return reason
+      ? t("conversation.turnUnfinished", { reason })
+      : t("conversation.turnUnfinishedNoReason");
+  }
+  // A stop by the person or the stop switch records why it stopped; the
+  // line stays quiet either way.
+  return t("conversation.turnStopped");
+}
+
+/** Why a retry was refused, in the person's words (DEV-254's codes). */
+function retryFailureText(
+  reason: unknown,
+  t: TFunction<"personalAgent">,
+): string {
+  const code = reason instanceof ApiError ? reason.code : undefined;
+  if (code === "inbox_retry_not_settled")
+    return t("conversation.retryNotSettled");
+  if (code === "inbox_retry_changed") return t("conversation.retryChanged");
+  return t("conversation.retryFailed");
+}
+
+type ProposalActions = {
+  proposals: PersonalAgentProposal[];
+  onAnswer: (proposal: PersonalAgentProposal, accept: boolean) => Promise<void>;
+};
+
+const noProposals: PersonalAgentProposal[] = [];
+
+export function AssistantConversation({
+  agent,
+  answerCommand,
+  conversation,
+  devices,
+  itemId,
+  knownItems,
+  notify,
+  proposalActions,
+  readOnly,
+  workspaces,
+}: {
+  agent: PersonalAgent;
+  answerCommand?: (text: string) => Promise<boolean>;
+  conversation: ReturnType<typeof useAssistantConversation>;
+  devices: DeviceProjection[];
+  itemId?: string;
+  knownItems: PersonalAgentItem[];
+  notify: (message: string, tone?: ToastTone) => Promise<void>;
+  proposalActions?: ProposalActions;
+  readOnly?: boolean;
+  workspaces: WorkspaceProjection[];
+}) {
+  const { t } = useTranslation("personalAgent");
+  const proposals = proposalActions?.proposals ?? noProposals;
+  const onAnswerProposal = proposalActions?.onAnswer;
+  // The same inbox retry as the Needs you item (DEV-267). A ref keeps the
+  // transcript's memo from rebuilding whenever the hook returns.
+  const retryRef = useRef(conversation.retryInbox);
+  retryRef.current = conversation.retryInbox;
+  const retrySaved = useCallback(
+    async (entry: PersonalAgentInboxEntry) => {
+      try {
+        await retryRef.current(entry);
+      } catch (reason) {
+        throw new Error(retryFailureText(reason, t));
+      }
+    },
+    [t],
+  );
+  // A handoff names a helper the assistant started or messaged: its project
+  // list holds that session's title and status, and the item a dispatch works
+  // on is named by its words (DEV-250).
+  const handoffOf = useCallback(
+    (handoff: TurnHandoff) => {
+      const sessionsById = new Map(
+        conversation.knownSessions.map((session) => [session.id, session]),
+      );
+      return viewHandoff(handoff, {
+        session: (sessionId) => {
+          const session = sessionsById.get(sessionId);
+          return session
+            ? {
+                title: session.title,
+                workspaceId: session.workspaceId,
+                status: session.status,
+              }
+            : undefined;
+        },
+        childSession: (parentId, title, workspaceId) => {
+          const child = conversation.knownSessions
+            .filter(
+              (session) =>
+                session.parentSessionId === parentId &&
+                session.title.trim() === title.trim() &&
+                (!workspaceId || session.workspaceId === workspaceId),
+            )
+            .sort(
+              (left, right) =>
+                Date.parse(left.startedAt ?? left.lastActivityAt ?? "") -
+                Date.parse(right.startedAt ?? right.lastActivityAt ?? ""),
+            )
+            .at(-1);
+          return child
+            ? {
+                sessionId: child.id,
+                title: child.title,
+                workspaceId: child.workspaceId,
+                status: child.status,
+              }
+            : undefined;
+        },
+        workspace: (workspaceId) =>
+          workspaces.find((entry) => entry.id === workspaceId)?.name,
+        item: (itemId) => knownItems.find((item) => item.id === itemId)?.text,
+      });
+    },
+    [knownItems, conversation.knownSessions, workspaces],
+  );
+  // Files for the next message, uploaded to the assistant's home workspace
+  // and carried into its inbox entry, exactly as a chat's composer does.
+  const attachments = useChatAttachments({
+    notify,
+    workspaceId: agent.workspaceId,
+  });
+  const { reset: resetAttachments } = attachments;
+  useEffect(() => {
+    resetAttachments();
+  }, [agent.id, resetAttachments]);
+  async function send(
+    text: string,
+    queuedAttachments?: ChatAttachment[],
+    options?: {
+      idempotencyKey?: string;
+      annotations?: ConversationAnnotation[];
+    },
+  ): Promise<true | "replied" | false> {
+    if (itemId && conversation.state !== "ready") return false;
+    const files = queuedAttachments ?? attachments.attachments;
+    if (attachments.uploading) {
+      await notify(t("conversation.uploadingWait"));
+      return false;
+    }
+    if (files.length === 0 && (await answerCommand?.(text))) return "replied";
+    await conversation.send(
+      text,
+      options?.idempotencyKey ?? crypto.randomUUID(),
+      files,
+      options?.annotations,
+    );
+    if (!queuedAttachments) attachments.removeSent(files);
+    return true;
+  }
+
+  const messages = useMemo(() => {
+    const firstAt = conversation.lines[0]?.at ?? "";
+    const shown = proposals.filter(
+      (proposal) =>
+        proposal.status === "pending" ||
+        (firstAt !== "" && proposal.createdAt >= firstAt),
+    );
+    const items: ChatMessageItem[] = [];
+    const visibleLines = withoutRetiredUpkeepTurns(conversation.lines);
+    // Where each later part of the conversation began, and why (DEV-336).
+    const breakBefore = new Map(
+      conversation.breaks
+        .filter((entry) => entry.nextSessionId)
+        .map((entry) => [entry.nextSessionId!, entry]),
+    );
+    if (conversation.earlierCount > 0)
+      items.push({
+        id: "assistant-earlier",
+        role: "bot",
+        kind: "boundary",
+        text: (
+          <Button
+            onClick={() => conversation.showEarlier()}
+            size="sm"
+            variant="ghost"
+          >
+            <ChevronDown aria-hidden="true" size={14} />
+            {t("conversation.earlier", { count: conversation.earlierCount })}
+          </Button>
+        ),
+      });
+    for (const entry of placeProposals(visibleLines, shown)) {
+      if ("proposal" in entry) {
+        if (!onAnswerProposal) continue;
+        const { proposal } = entry;
+        items.push({
+          id: `proposal:${proposal.id}`,
+          role: "bot",
+          at: proposal.createdAt,
+          text: (
+            <ProposalCard
+              onAnswer={(accept) => onAnswerProposal(proposal, accept)}
+              proposal={proposal}
+            />
+          ),
+        });
+        continue;
+      }
+      const { line } = entry;
+      if (line.ended) {
+        const ended = line.ended;
+        const saved = ended.inputId
+          ? conversation.inbox.find((item) => item.inputId === ended.inputId)
+          : undefined;
+        items.push({
+          id: `${line.id}:stopped`,
+          role: "bot",
+          kind: "stopped",
+          text: endedTurnText(ended, t),
+          ...(saved ? { onRetry: () => retrySaved(saved) } : {}),
+        });
+        continue;
+      }
+      if (line.startsConversation)
+        items.push({
+          id: `${line.id}:boundary`,
+          role: "bot",
+          kind: "boundary",
+          text: t("conversation.contextStart.title"),
+          at: breakBefore.get(line.startsConversation)?.at,
+          contextStart: contextStartOf(
+            breakBefore.get(line.startsConversation),
+            t,
+          ),
+        });
+      items.push({
+        id: line.id,
+        clientId: line.clientId,
+        role: line.role === "person" ? "user" : "bot",
+        text: line.text,
+        annotations: line.annotations,
+        attachments: line.attachments,
+        copyText: line.text,
+        at: line.at,
+        streaming: line.streaming,
+        handoffs: line.handoffs?.map(handoffOf),
+        inputSource: line.inputSource,
+      });
+    }
+    const last = conversation.lines[conversation.lines.length - 1];
+    if (conversation.pendingBreak)
+      items.push({
+        id: `assistant-pending-break:${conversation.pendingBreak.sessionId}`,
+        role: "bot",
+        kind: "boundary",
+        text: t("conversation.contextStart.pendingTitle"),
+        contextStart: contextStartOf(
+          { ...conversation.pendingBreak, at: undefined },
+          t,
+        ),
+      });
+    if (conversation.waitingInbox.length) {
+      const reason = conversation.waitingInbox[0]?.waitingReason;
+      items.push({
+        id: "assistant-inbox-receipt",
+        role: "bot",
+        kind: "waiting",
+        text: t("inbox.received", { count: conversation.waitingInbox.length }),
+        title: t(waitingReasonKey(reason)),
+      });
+    }
+    const activity = assistantActivity(
+      conversation.latestSession,
+      devices,
+      Boolean(last?.streaming),
+    );
+    if (activity && activity !== "working")
+      items.push({
+        id: "assistant-waiting",
+        role: "bot",
+        kind: "waiting",
+        text: t("conversation.waitingForComputerDetail", {
+          computer: activity.waitingFor.label,
+        }),
+        title: t("conversation.waitingForComputer", {
+          computer: activity.waitingFor.label,
+        }),
+      });
+    else if (activity === "working")
+      items.push({
+        id: "assistant-working",
+        role: "bot",
+        kind: "process",
+        text: "",
+        title: t("conversation.working"),
+        streaming: true,
+      });
+    return items;
+  }, [
+    conversation.lines,
+    conversation.breaks,
+    conversation.earlierCount,
+    conversation.pendingBreak,
+    conversation.showEarlier,
+    conversation.latestSession,
+    conversation.waitingInbox,
+    conversation.inbox,
+    devices,
+    handoffOf,
+    retrySaved,
+    proposals,
+    onAnswerProposal,
+    t,
+  ]);
+
+  const historyNotice =
+    conversation.state === "loading" ? (
+      <Skeleton label={t("loading")} rows={3} />
+    ) : conversation.state === "failed" ? (
+      <Alert tone="error" title={t("conversation.loadFailed")}>
+        <p>{conversation.error}</p>
+        <Button onClick={() => void conversation.retry()} size="sm">
+          {t("retry")}
+        </Button>
+      </Alert>
+    ) : messages.length === 0 ? (
+      <EmptyState
+        body={t(itemId ? "items.chat.emptyBody" : "conversation.emptyBody")}
+        title={t(itemId ? "items.chat.emptyTitle" : "conversation.emptyTitle")}
+      />
+    ) : undefined;
+  // In the transcript's column, as wide as its messages.
+  const history = historyNotice ? (
+    <div className="mx-auto w-full max-w-[calc(var(--fdy-chat-content-max)+2*var(--fdy-chat-content-padding))] px-(--fdy-chat-content-padding)">
+      {historyNotice}
+    </div>
+  ) : undefined;
+
+  return (
+    <Conversation
+      active={conversation.working}
+      activeExecutionId={conversation.latestTurnId}
+      attachmentUploading={attachments.uploading}
+      attachments={attachments.attachments}
+      canSendDuringExecution={() => true}
+      composer={{ mode: "plain" }}
+      disabled={Boolean(itemId && conversation.state !== "ready")}
+      history={history}
+      onAttachmentsAdd={(files) => void attachments.add(files)}
+      onAttachmentsRestore={attachments.restore}
+      onAttachmentRemove={attachments.remove}
+      inputLabel={t("conversation.inputLabel")}
+      messages={messages}
+      onSend={send}
+      onStop={() => conversation.stopReply()}
+      placeholder={t(
+        itemId ? "items.chat.placeholder" : "conversation.placeholder",
+      )}
+      readOnly={readOnly}
+      sendLabel={t("conversation.send")}
+      stopLabel={t("conversation.stopReply")}
+      storageKeyPrefix={conversationStoragePrefixes.chat}
+      threadKey={
+        itemId
+          ? JSON.stringify(["assistant-item", agent.id, itemId])
+          : `assistant:${agent.workspaceId}`
+      }
+    />
+  );
+}

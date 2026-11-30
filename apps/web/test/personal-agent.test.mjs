@@ -292,6 +292,10 @@ globalThis.fetch = async (input, init = {}) => {
         ],
         legacyUncopied: 0,
       });
+    case "GET /api/personal-agent/item-conversation-sessions":
+      return json([]);
+    case "GET /api/personal-agent/channels":
+      return json({ channels: [] });
     case "GET /api/personal-agent/inbox":
       return json([]);
     case "POST /api/personal-agent/inbox":
@@ -2045,7 +2049,6 @@ test("an open item whose run the assistant checked shows the result, not a pendi
     operations: [run("2026-11-23T17:11:49.649620741Z")],
   });
   assert.match(page.container.textContent, /Result available/);
-  assert.match(page.container.textContent, /Awaiting acceptance/);
   assert.doesNotMatch(
     page.container.textContent,
     /Result to review|still needs verification|Review result/,

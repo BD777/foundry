@@ -560,11 +560,20 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 	bot := s.cachedNoticeBot()
 	for _, item := range items {
 		view := pendingItemView{PendingItem: item, AssistantName: assistantNames[item.AssistantID]}
+		link := links[item.SessionID]
 		if item.Source == store.PendingSourceAssistantInbox {
-			view.MessageAt = s.inboxMessageAt(ctx, user, item)
+			if _, entry, err := s.inboxItemEntry(ctx, user, item); err == nil {
+				view.MessageAt = entry.CreatedAt
+				if entry.ItemID != "" {
+					link = s.pendingInboxItemLink(ctx, entry)
+				}
+			}
 		}
 		if item.WaitItemID != "" {
 			view.ItemID, view.ItemAssistantID, view.ItemText = item.WaitItemID, item.AssistantID, item.Context
+		}
+		if link.ItemID != "" {
+			view.ItemID, view.ItemAssistantID, view.ItemText = link.ItemID, link.AssistantID, link.Text
 		}
 		if item.SessionID != "" {
 			session, seen := sessions[item.SessionID]
@@ -589,9 +598,6 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 			view.ConversationAssistant = conversations[item.SessionID]
 			if item.State == store.PendingOpen {
 				view.Origin = s.pendingOrigin(ctx, item, *session)
-			}
-			if link, linked := links[item.SessionID]; linked {
-				view.ItemID, view.ItemAssistantID, view.ItemText = link.ItemID, link.AssistantID, link.Text
 			}
 		}
 		name, seen := workspaces[item.WorkspaceID]

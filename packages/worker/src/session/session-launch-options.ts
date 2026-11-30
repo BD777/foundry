@@ -54,6 +54,8 @@ import {
   clarificationFoundryTools,
   claudeRoleOptions,
   isClarificationSession,
+  isPersonalAgentChannelSession,
+  isPersonalAgentItemSession,
   isUtilitySession,
   isVerificationSession,
 } from "./session-roles.js";
@@ -263,23 +265,25 @@ function personChoseInstructionFiles(configDir: string): boolean {
 }
 
 /**
- * A message channel's session runs in a folder nested inside the assistant
- * home (DEV-251). The agents-md plugin loads AGENTS.md where CLAUDE.md would
- * load, ancestors included, so it would take the home's AGENTS.md along with
- * the channel's. A channel follows only its own rules: its run loads
- * CLAUDE.md alone, and the channel workspace's generated CLAUDE.md imports
- * its own AGENTS.md.
+ * Channel workspaces are nested inside the assistant home. Their CLAUDE.md
+ * imports the channel's own AGENTS.md (DEV-251). An item runs in the home
+ * itself and needs its AGENTS.md even when that folder has a CLAUDE.md too.
  */
-export function personalAgentChannelInstructionFileSettings(
-  session: Pick<AgentSession, "role" | "workspaceAccess">,
+export function personalAgentInstructionFileSettings(
+  session: Parameters<typeof isPersonalAgentChannelSession>[0],
 ): Record<string, unknown> {
-  if (session.role !== "personal_agent" || session.workspaceAccess !== "read")
-    return {};
-  return {
-    pluginConfigs: {
-      [agentsMdPluginId]: { options: { instructionFiles: "claude-md" } },
-    },
-  };
+  const instructionFiles = isPersonalAgentItemSession(session)
+    ? "claude-md-and-agents-md"
+    : isPersonalAgentChannelSession(session)
+      ? "claude-md"
+      : undefined;
+  return instructionFiles
+    ? {
+        pluginConfigs: {
+          [agentsMdPluginId]: { options: { instructionFiles } },
+        },
+      }
+    : {};
 }
 
 /**
@@ -417,8 +421,7 @@ export function buildClaudeLaunchPlan(input: {
   const settings = {
     ...foundryClaudeSettings(profile, session, managedSkills),
     ...nativeInstructionFileSettings(workspacePath, env),
-    // A channel's own rules replace the assistant home's above it (DEV-251).
-    ...personalAgentChannelInstructionFileSettings(session),
+    ...personalAgentInstructionFileSettings(session),
   };
   const role = claudeRoleOptions(session);
   const tools = foundryToolsEndpoint(session);

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type {
+  DeviceProjection,
   PersonalAgentItem,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
@@ -28,6 +29,7 @@ import {
   rangePresets,
   type RangePreset,
 } from "./items-model";
+import { ItemConversation } from "./item-conversation";
 import { ItemDetail } from "./items-detail";
 import { homeOptions } from "./items-home";
 import { ItemsList } from "./items-list";
@@ -49,6 +51,9 @@ export interface AssistantItemsPageProps {
   assistantId?: string;
   /** The item whose detail is open; the URL names it. */
   selectedItemId?: string;
+  itemConversation?: true;
+  devices?: DeviceProjection[];
+  onItemConversationChange?: (open: boolean) => void;
   onSelectItem: (itemId: string | undefined) => void;
   /** Back to the assistant's conversation, e.g. after asking for a summary. */
   onOpenAssistant: () => void;
@@ -68,6 +73,9 @@ export interface AssistantItemsPageProps {
  */
 export function AssistantItemsPage({
   assistantId,
+  devices = [],
+  itemConversation,
+  onItemConversationChange,
   selectedItemId,
   onSelectItem,
   onOpenAssistant,
@@ -114,6 +122,7 @@ export function AssistantItemsPage({
         },
   );
   const detail = usePersonalItemDetail(assistantId, selectedItemId);
+  const chatOpen = Boolean(itemConversation && selectedItemId && !reviewing);
   const operations = usePersonalOperations(assistantId);
   const review = usePersonalItemReport(
     assistantId,
@@ -213,10 +222,19 @@ export function AssistantItemsPage({
   ];
 
   const listError = list.error || detail.error;
+  const closeItemConversation = () => {
+    onItemConversationChange?.(false);
+    void detail.reload();
+  };
   const shown = list.items.length;
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
-      <header className="grid grid-cols-[minmax(0,1fr)] gap-2.5 border-b border-line px-5.5 pt-4.5 pb-3.5 max-sidebar:px-4 max-sidebar:pt-3.5 max-sidebar:pb-3">
+      <header
+        className={cn(
+          "grid grid-cols-[minmax(0,1fr)] gap-2.5 border-b border-line px-5.5 pt-4.5 pb-3.5 max-sidebar:px-4 max-sidebar:pt-3.5 max-sidebar:pb-3",
+          selectedItemId && !reviewing && "max-sidebar:hidden",
+        )}
+      >
         <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2">
           <h1 className="text-2xl leading-tight font-semibold wrap-anywhere text-ink">
             {t("items.title")}
@@ -278,7 +296,7 @@ export function AssistantItemsPage({
           />
         </div>
       ) : (
-        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] sidebar:grid-cols-[minmax(300px,400px)_minmax(0,1fr)]">
+        <div className="row-start-2 grid min-h-0 grid-cols-[minmax(0,1fr)] sidebar:grid-cols-[minmax(300px,400px)_minmax(0,1fr)]">
           <div
             className={cn(paneClass, selectedItemId && "max-sidebar:hidden")}
           >
@@ -340,12 +358,25 @@ export function AssistantItemsPage({
           </div>
           <div
             className={cn(
-              paneClass,
+              chatOpen && detail.value ? "min-h-0 min-w-0" : paneClass,
               "sidebar:border-s sidebar:border-line",
               !selectedItemId && "max-sidebar:hidden",
             )}
           >
-            {selectedItemId ? (
+            {chatOpen && detail.value ? (
+              <ItemConversation
+                assistantId={detail.value.assistantId}
+                devices={devices}
+                item={detail.value.item}
+                key={JSON.stringify([
+                  detail.value.assistantId ?? "",
+                  selectedItemId,
+                ])}
+                onBack={closeItemConversation}
+                refreshItem={detail.reload}
+                workspaces={workspaces}
+              />
+            ) : selectedItemId ? (
               <ItemDetail
                 assistantId={assistantId}
                 detail={detail.value}
@@ -355,6 +386,11 @@ export function AssistantItemsPage({
                 onBack={() => onSelectItem(undefined)}
                 onChanged={reloadAll}
                 onOpenAssistant={onOpenAssistant}
+                onOpenChat={
+                  onItemConversationChange
+                    ? () => onItemConversationChange(true)
+                    : undefined
+                }
                 onDeleted={() => {
                   onSelectItem(undefined);
                   void list.reload();

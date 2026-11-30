@@ -26,6 +26,7 @@ export interface UseAppRouteSyncInput {
   selectedAssistantId?: string;
   selectedIssueId: string;
   selectedItemId: string;
+  itemConversation?: true;
   selectedDeviceId?: string;
   deviceSection?: AppRoute["deviceSection"];
 }
@@ -52,6 +53,7 @@ export function useAppRouteSync({
   chatView,
   selectedIssueId,
   selectedItemId,
+  itemConversation,
   selectedDeviceId,
   deviceSection,
 }: UseAppRouteSyncInput): AppRouteSelection {
@@ -112,6 +114,7 @@ export function useAppRouteSync({
             ? {
                 view: "items",
                 selectedItemId: selectedItemId || undefined,
+                itemConversation,
               }
             : activeView === "devices"
               ? { view: "devices", selectedDeviceId, deviceSection }
@@ -154,6 +157,7 @@ export function useAppRouteSync({
     chatView,
     selectedIssueId,
     selectedItemId,
+    itemConversation,
     selectedDeviceId,
     deviceSection,
     connectorTab,

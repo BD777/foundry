@@ -3639,6 +3639,8 @@ interface components {
     };
     /** @description GET /api/personal-agent/items/{id}: the item, its timeline and its helpers. */
     PersonalAgentItemDetail: {
+      /** @description The assistant whose ledger owns the item. */
+      assistantId?: string;
       item: components["schemas"]["PersonalAgentItem"];
       events: components["schemas"]["PersonalAgentItemEvent"][];
     };

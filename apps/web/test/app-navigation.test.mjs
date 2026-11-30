@@ -568,3 +568,17 @@ test("boundary message prefers the error text and never renders empty", () => {
   assert.equal(errorBoundaryMessage("boom"), "The view stopped responding.");
   assert.equal(errorBoundaryMessage(undefined), "The view stopped responding.");
 });
+
+test("an item conversation round trips on the existing Items view", () => {
+  const route = parseAppRoute("/items/item%20one/conversation");
+  assert.deepEqual(route, {
+    view: "items",
+    selectedItemId: "item one",
+    itemConversation: true,
+  });
+  assert.equal(pathForAppRoute(route), "/items/item%20one/conversation");
+  assert.deepEqual(parseAppRoute("/items/item%20one"), {
+    view: "items",
+    selectedItemId: "item one",
+  });
+});

@@ -460,6 +460,12 @@ export class ExecutionHostFleet {
       ...this.retiringSlots().filter((slot) => !slot.stopping),
     ].find((slot) => slot.client.owns(sessionId, inputId));
     const home = owner ?? (await this.homeFor(sessionId));
+    // A retiring or fallback host can predate the daemon's item-conversation
+    // capability. Keep its native work, but never send it a marked turn.
+    if (payload.assistantConversation === "item" && home !== this.active)
+      throw new Error(
+        "The previous worker still holds this conversation. Retry after it finishes and the updated worker is ready.",
+      );
     try {
       await home.client.run(workspacePath, payload);
     } catch (error) {

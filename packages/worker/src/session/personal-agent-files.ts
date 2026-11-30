@@ -28,6 +28,10 @@ import type {
   ManagedSkill,
 } from "../skills/skill-materializer.js";
 import { within } from "../platform/paths.js";
+import {
+  isPersonalAgentChannelSession,
+  isPersonalAgentItemSession,
+} from "./session-roles.js";
 
 /** The only files Foundry writes into the assistant's folder for a run. */
 const assistantFilePath =
@@ -69,21 +73,24 @@ const revisionBySession = new Map<
  * its content changed, and keeps their revision for the session's runtime
  * key: new instructions start a new runtime, which reads them. A run
  * without files (a timer's turn, a continuation) keeps the last revision.
- * Any other session's files are ignored. A read-only workspace (a message
- * channel's) takes only Foundry's own facts under .foundry/, never the
- * person's AGENTS.md or the assistant's skills: the sessions there still
- * may not write their workspace.
+ * Channels take only their own setup files and project facts. Item runs
+ * share the home setup, but their conversation handoffs travel in the
+ * turn context because the shared file belongs to the home conversation.
  */
 export function writePersonalAgentFiles(
-  session: AgentSession,
+  session: Pick<AgentSession, "id" | "workspaceId"> &
+    Parameters<typeof isPersonalAgentChannelSession>[0],
   workspacePath: string,
   files: SetupWorkspaceFile[] | undefined,
 ): void {
   if (session.role !== "personal_agent" || !session.id || !files?.length)
     return;
-  const writable =
-    session.workspaceAccess === "read"
-      ? files.filter((file) => foundryFactPath.test(file.path))
+  const writable = isPersonalAgentChannelSession(session)
+    ? files.filter((file) => foundryFactPath.test(file.path))
+    : isPersonalAgentItemSession(session)
+      ? files.filter(
+          (file) => file.path !== ".foundry/previous-conversation.md",
+        )
       : files;
   if (!writable.length) return;
   for (const file of writable) {
@@ -155,20 +162,27 @@ export function withPersonalAgentSkills(
     if (!entry.isDirectory() || names.has(name.toLowerCase())) continue;
     if (!lstatSync(join(dir, "SKILL.md"), { throwIfNoEntry: false })?.isFile())
       continue;
-    const installed = runtimeSkillRoots.every((parts) => {
-      const link = join(workspace, ...parts, name);
-      return (
-        existsSync(link) &&
-        isFoundryManagedSkillPath(link, workspace) &&
-        realpathSync(link) === dir
-      );
-    });
-    if (installed) {
+    if (assistantSkillLinksMatch(workspace, name, dir)) {
       names.add(name.toLowerCase());
       skills.push({ name, dir, source: "assistant" });
     }
   }
   return { ...managed, skills };
+}
+
+function assistantSkillLinksMatch(
+  workspace: string,
+  name: string,
+  target: string,
+): boolean {
+  return runtimeSkillRoots.every((parts) => {
+    const link = join(workspace, ...parts, name);
+    return (
+      existsSync(link) &&
+      isFoundryManagedSkillPath(link, workspace) &&
+      realpathSync(link) === target
+    );
+  });
 }
 
 /** Removes summary files of projects the manifest no longer lists. */
@@ -270,8 +284,28 @@ function syncAssistantSkills(
   workspacePath: string,
   skills: AssistantSkillFile[],
 ): void {
-  const canonicalRoot = join(workspacePath, ...assistantSkillsRoot);
-  clearAssistantSkills(workspacePath, canonicalRoot);
+  const workspace = realpathSync(workspacePath);
+  const canonicalRoot = join(workspace, ...assistantSkillsRoot);
+  // Home and item agents discover these links concurrently. Leave a current
+  // set in place so the next turn cannot briefly hide it from another run.
+  if (
+    lstatSync(canonicalRoot, { throwIfNoEntry: false })?.isDirectory() &&
+    realpathSync(canonicalRoot) === canonicalRoot &&
+    readdirSync(canonicalRoot).length === skills.length &&
+    skills.every(({ name, content }) => {
+      const dir = join(canonicalRoot, name);
+      const file = join(dir, "SKILL.md");
+      return (
+        lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() &&
+        readdirSync(dir).length === 1 &&
+        lstatSync(file, { throwIfNoEntry: false })?.isFile() &&
+        readIfPresent(file) === content &&
+        assistantSkillLinksMatch(workspace, name, dir)
+      );
+    })
+  )
+    return;
+  clearAssistantSkills(workspace, canonicalRoot);
   for (const skill of skills) {
     const target = join(workspacePath, skill.path);
     writeFileAtomic(target, skill.content, {

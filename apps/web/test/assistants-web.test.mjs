@@ -340,6 +340,8 @@ async function fixtureFetch(input, init = {}) {
     method === "GET" &&
     [
       "/api/assistants/asst_default/inbox",
+      "/api/assistants/asst_default/item-conversation-sessions",
+      "/api/assistants/asst_default/channels",
       "/api/assistants/asst_default/proposals",
       "/api/assistants/asst_default/tasks",
       "/api/assistants/asst_default/list",

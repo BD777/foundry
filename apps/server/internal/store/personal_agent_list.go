@@ -301,6 +301,7 @@ type PersonalAgentListStore interface {
 	// the holder it replaced ("" for none). Claiming an item already held by
 	// sessionID changes nothing.
 	ClaimPersonalAgentItem(ctx context.Context, actor, assistantID, id, sessionID string) (PersonalAgentListItem, string, error)
+	ClaimPersonalAgentItemConversation(ctx context.Context, assistantID, id, sessionID, previousID string) (PersonalAgentListItem, string, error)
 	// DecidePersonalAgentItem appends the person's decision to the item's
 	// timeline for actor (detail decision, quote, supersedes) and moves its
 	// revision: a decision changes what the item is. It returns the saved

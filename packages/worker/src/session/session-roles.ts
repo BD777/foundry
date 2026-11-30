@@ -13,6 +13,7 @@ import {
   isUtilitySessionSource,
   sessionSources,
   type AgentSession,
+  type RunSessionPayload,
 } from "@bd777/foundry-protocol";
 import { codexDisabledFeatures } from "./read-only-policy.js";
 
@@ -59,16 +60,30 @@ export function isReadOnlyWorkspaceSession(
   return session.workspaceAccess === "read";
 }
 
+/** The server's run marker is local to execution, never a stored session field. */
+type AssistantSession = Pick<AgentSession, "role" | "workspaceAccess"> &
+  Pick<RunSessionPayload, "assistantConversation">;
+
+export function isPersonalAgentItemSession(session: AssistantSession): boolean {
+  return (
+    session.role === "personal_agent" &&
+    isReadOnlyWorkspaceSession(session) &&
+    session.assistantConversation === "item"
+  );
+}
+
 /**
  * The assistant's message channel session (DEV-251): its workspace is a
  * channel folder nested inside the assistant home, and it follows only that
  * channel's rules.
  */
 export function isPersonalAgentChannelSession(
-  session: Pick<AgentSession, "role" | "workspaceAccess">,
+  session: AssistantSession,
 ): boolean {
   return (
-    session.role === "personal_agent" && session.workspaceAccess === "read"
+    session.role === "personal_agent" &&
+    isReadOnlyWorkspaceSession(session) &&
+    !isPersonalAgentItemSession(session)
   );
 }
 

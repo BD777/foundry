@@ -421,8 +421,13 @@ type wsProviderKeyReadPayload struct {
 	wsReplyError
 }
 
+type wsAssistantConversation string
+
+const wsAssistantItemConversation wsAssistantConversation = "item"
+
 type wsRunSessionPayload struct {
-	Session store.AgentSession `json:"session"`
+	AssistantConversation wsAssistantConversation `json:"assistantConversation,omitempty"`
+	Session               store.AgentSession      `json:"session"`
 	// Profile is the authoritative server-owned definition for sessions that
 	// run a server profile. Without it the daemon falls back to its local
 	// profiles file, which would silently drop baseUrl and send the credential

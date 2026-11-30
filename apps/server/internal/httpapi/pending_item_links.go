@@ -56,6 +56,19 @@ func (s *Server) openItemsBySession(ctx context.Context, userID string) (map[str
 	return links, nil
 }
 
+// pendingInboxItemLink uses the original inbox item's scope even if its
+// turn has not started or a different session has since taken over.
+func (s *Server) pendingInboxItemLink(ctx context.Context, entry store.PersonalAgentInboxEntry) pendingItemLink {
+	if entry.ItemID == "" {
+		return pendingItemLink{}
+	}
+	item, err := s.store.GetPersonalAgentItem(ctx, entry.AssistantID, entry.ItemID)
+	if err != nil || item.UserID != entry.UserID || item.ArchivedAt != "" || item.Status != store.PersonalAgentItemOpen {
+		return pendingItemLink{}
+	}
+	return pendingItemLink{AssistantID: entry.AssistantID, ItemID: item.ID, Text: item.Text}
+}
+
 // waitsOnPerson is a request the person has to act on now: open and theirs to
 // handle, not their assistant's, and not a note that asks for nothing. Every
 // count of Needs you counts these.
@@ -85,8 +98,13 @@ func (s *Server) needsYouByItem(ctx context.Context, userID string) (map[string]
 			continue
 		}
 		itemID := item.WaitItemID
-		if link, linked := links[item.SessionID]; itemID == "" && item.SessionID != "" && linked {
-			itemID = link.ItemID
+		if itemID == "" {
+			itemID = links[item.SessionID].ItemID
+			if item.Source == store.PendingSourceAssistantInbox {
+				if _, entry, err := s.inboxItemEntry(ctx, userID, item); err == nil && entry.ItemID != "" {
+					itemID = s.pendingInboxItemLink(ctx, entry).ItemID
+				}
+			}
 		}
 		if itemID == "" {
 			continue

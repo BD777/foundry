@@ -1,10 +1,6 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  PersonalAgentItem,
-  SessionLink,
-  WorkspaceProjection,
-} from "@bd777/foundry-protocol";
+import type { SessionLink, WorkspaceProjection } from "@bd777/foundry-protocol";
 import { getSessionLink, isNotFoundForCaller } from "../../api";
 import { AppLink } from "../../components/ui/app-link";
 import { Button } from "../../components/ui/button";
@@ -15,7 +11,7 @@ import {
 import { chatHref, workspaceHref } from "../../lib/in-app-navigation";
 import { workspaceLabel } from "./items-marks";
 
-const linkClass =
+export const linkClass =
   "text-ink underline decoration-line underline-offset-2 hover:text-brand";
 
 /** The workspaces an item may live in: the person's own, never an assistant's home. */
@@ -37,103 +33,46 @@ export function homeOptions(
 }
 
 /**
- * Where an item lives: its home (a link, or the assistant's inbox), the
- * other workspaces it touches and the chat that follows it. The home changes
- * here while the item is open; `onChangeHome` "" moves it to the inbox.
+ * The workspace choice that moves an item's home, opened from the item's
+ * menu. "" is the assistant's inbox.
  */
-export function ItemHome({
-  item,
-  workspaces,
+export function HomeChooser({
+  home,
+  onCancel,
+  onChoose,
   pending,
-  onChangeHome,
+  workspaces,
 }: {
-  item: PersonalAgentItem;
-  workspaces: WorkspaceProjection[];
+  home: string;
+  onCancel: () => void;
+  onChoose: (workspaceId: string) => void;
   pending: boolean;
-  /** Saves the new home; resolves true once it is saved. */
-  onChangeHome: (workspaceId: string) => Promise<boolean>;
+  workspaces: WorkspaceProjection[];
 }) {
   const { t } = useTranslation("personalAgent");
-  const [choosing, setChoosing] = useState(false);
-  const home = item.homeWorkspaceId ?? "";
-  const changeable = item.status === "open" && !item.archivedAt;
-  const touches = item.touches ?? [];
-  const choose = async (workspaceId: string) => {
-    if (workspaceId === home || (await onChangeHome(workspaceId)))
-      setChoosing(false);
-  };
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 text-sm">
-      <dt className="text-ink-muted">{t("items.home.home")}</dt>
-      <dd className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        {choosing ? (
-          <>
-            <SelectMenu
-              ariaLabel={t("items.home.choose")}
-              busy={pending}
-              className="w-64 max-w-full"
-              disabled={pending}
-              onChange={(workspaceId) => void choose(workspaceId)}
-              options={[
-                { value: "", label: t("items.home.inbox") },
-                ...homeOptions(workspaces),
-              ]}
-              value={home}
-            />
-            <Button
-              disabled={pending}
-              onClick={() => setChoosing(false)}
-              size="sm"
-              variant="ghost"
-            >
-              {t("items.home.cancel")}
-            </Button>
-          </>
-        ) : (
-          <>
-            <WorkspaceName workspaceId={home} workspaces={workspaces} />
-            {changeable ? (
-              <Button
-                onClick={() => setChoosing(true)}
-                size="sm"
-                variant="secondary"
-              >
-                {t("items.home.change")}
-              </Button>
-            ) : null}
-          </>
-        )}
-      </dd>
-      {touches.length ? (
-        <>
-          <dt className="text-ink-muted">{t("items.home.touches")}</dt>
-          <dd className="min-w-0 wrap-anywhere">
-            {touches.map((workspaceId, index) => (
-              <Fragment key={workspaceId}>
-                {index ? ", " : null}
-                <WorkspaceName
-                  workspaceId={workspaceId}
-                  workspaces={workspaces}
-                />
-              </Fragment>
-            ))}
-          </dd>
-        </>
-      ) : null}
-      {item.holderSessionId ? (
-        <>
-          <dt className="text-ink-muted">{t("items.home.holder")}</dt>
-          <dd className="min-w-0 wrap-anywhere">
-            <HolderLink sessionId={item.holderSessionId} />
-          </dd>
-        </>
-      ) : null}
-    </dl>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <SelectMenu
+        ariaLabel={t("items.home.choose")}
+        busy={pending}
+        className="w-64 max-w-full"
+        disabled={pending}
+        onChange={onChoose}
+        options={[
+          { value: "", label: t("items.home.inbox") },
+          ...homeOptions(workspaces),
+        ]}
+        value={home}
+      />
+      <Button disabled={pending} onClick={onCancel} size="sm" variant="ghost">
+        {t("items.home.cancel")}
+      </Button>
+    </div>
   );
 }
 
 /** A workspace by name, linked to its page while the person can see it. */
-function WorkspaceName({
+export function WorkspaceName({
   workspaceId,
   workspaces,
 }: {
@@ -152,21 +91,18 @@ function WorkspaceName({
   );
 }
 
-/** The holder as its chat's title, linked to the chat in its workspace. */
-function HolderLink({ sessionId }: { sessionId: string }) {
+/**
+ * The chat that follows an item, named 「跟进中」: a link to the chat while the
+ * person may view it; plain text while it is read or when it is hidden.
+ */
+export function FollowingLink({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation("personalAgent");
   const link = useSessionLink(sessionId);
-  if (link === undefined)
-    return (
-      <span className="text-ink-faint">{t("items.home.holderLoading")}</span>
-    );
-  if (link === null)
-    return (
-      <span className="text-ink-muted">{t("items.home.holderHidden")}</span>
-    );
+  const label = t("items.detail.following");
+  if (!link) return <span className="text-ink-muted">{label}</span>;
   return (
     <AppLink className={linkClass} href={chatHref(link.id, link.workspaceId)}>
-      {link.title.trim() || t("items.actor.session")}
+      {label}
     </AppLink>
   );
 }

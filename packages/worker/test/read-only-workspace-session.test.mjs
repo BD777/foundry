@@ -233,6 +233,10 @@ test("the worker declares read-only sessions exactly when the verifier's sandbox
   const ready = sandboxReady("readonly_agent");
   assert.equal(capabilities.includes("read_only_workspace_sessions"), ready);
   assert.equal(capabilities.includes("verification_sessions"), ready);
+  assert.equal(
+    capabilities.includes("read_only_assistant_item_sessions"),
+    ready,
+  );
   assert.ok(capabilities.includes("workspace_file_write"));
 });
 
@@ -306,12 +310,14 @@ test("the person's assistant files are never written into a read-only session's 
 });
 
 test(
-  "a read-only session's sandbox refuses writes to the workspace and allows its temporary directory",
+  "an item session's sandbox refuses workspace writes and allows its temporary directory",
   { skip: !sandboxAvailable("writable_tree") },
   async () => {
     const path = workspace();
     writeFileSync(join(path, "AGENTS.md"), "rules\n");
     const session = readOnly("claude");
+    session.role = "personal_agent";
+    session.assistantConversation = "item";
     const execution = readOnlySessionExecution(
       session,
       path,

@@ -28,6 +28,8 @@ export interface PersonalAgentInboxEntry {
   attachments?: ChatAttachment[];
   /** The answer passages a web message annotates; its text carries their wrapper. */
   annotations?: SessionInputAnnotation[];
+  /** The item an item conversation's message is about; empty for the home. */
+  itemId?: string;
 }
 
 export interface PersonalAgentInboxFailure {
@@ -51,6 +53,8 @@ export interface PersonalAgentInboxCapture {
   text: string;
   attachments?: ChatAttachment[];
   annotations?: SessionInputAnnotation[];
+  /** Makes the message one for an item's conversation. */
+  itemId?: string;
 }
 
 /** Why the assistant's conversation went on in a fresh context (DEV-336). */

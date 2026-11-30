@@ -383,6 +383,9 @@ type PersonalAgentItem struct {
 
 // PersonalAgentItemDetail GET /api/personal-agent/items/{id}: the item, its timeline and its helpers.
 type PersonalAgentItemDetail struct {
+	// AssistantID The assistant whose ledger owns the item.
+	AssistantID string `json:"assistantId,omitempty"`
+
 	// Item One thing someone wants done or plans, in their words, as the side card and the items page show it. The assistant's list owns the content; Foundry fills times, derived helper state and archive.
 	Item   PersonalAgentItem                      `json:"item"`
 	Events jsonempty.List[PersonalAgentItemEvent] `json:"events"`

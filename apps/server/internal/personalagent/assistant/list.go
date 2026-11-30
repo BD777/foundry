@@ -85,6 +85,9 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	var item store.PersonalAgentListItem
 	switch spec.Op {
 	case "add":
+		if err := checkConversationItemScope(scope, ""); err != nil {
+			return write, err
+		}
 		if id != "" {
 			return write, invalid("add makes a new item and takes no item.id; to change one, use update")
 		}
@@ -352,6 +355,9 @@ func itemActorOf(scope Scope) string {
 // holds it: one on the assistant's own list, or for a workspace session one
 // on the person's ledger whose home is that workspace.
 func (s *Service) scopeItem(ctx context.Context, scope Scope, id string) (store.PersonalAgentListItem, store.PersonalAgent, error) {
+	if err := checkConversationItemScope(scope, id); err != nil {
+		return store.PersonalAgentListItem{}, scope.Agent, err
+	}
 	notFound := refuse(store.PersonalAgentRefusalInvalid, http.StatusNotFound, "no item %q on the person's list (read_list shows them)", id)
 	if scope.Workspace == "" {
 		item, err := s.store.GetPersonalAgentItem(ctx, scope.Agent.ID, id)
@@ -1039,6 +1045,11 @@ func (s *Service) rehomeItem(ctx context.Context, agent store.PersonalAgent, ite
 // last talked in: where a reminder or the digest reaches them. "" when
 // there is none.
 func (s *Service) latestConversation(ctx context.Context, agent store.PersonalAgent) string {
+	itemSessions, err := s.store.PersonalAgentItemConversationSessions(ctx, agent.ID, agent.UserID, "")
+	if err != nil {
+		log.Printf("personal agent %s: list item conversations: %v", agent.UserID, err)
+		return ""
+	}
 	sessions, err := s.store.ListAgentSessionSummaries(ctx, agent.WorkspaceID)
 	if err != nil {
 		log.Printf("personal agent %s: list conversations: %v", agent.UserID, err)
@@ -1046,14 +1057,20 @@ func (s *Service) latestConversation(ctx context.Context, agent store.PersonalAg
 	}
 	latest, latestAt := "", ""
 	for _, session := range sessions {
+		if itemSessions[session.ID] {
+			continue
+		}
 		if _, ok := s.Conversation(ctx, session); !ok {
+			continue
+		}
+		if itemID, err := s.conversationItemID(ctx, agent, session); err != nil || itemID != "" {
 			continue
 		}
 		if at := cmp.Or(session.ActivityAt, session.LastActivityAt, session.StartedAt); latest == "" || at > latestAt {
 			latest, latestAt = session.ID, at
 		}
 	}
-	return latest
+	return s.CurrentPart(ctx, latest)
 }
 
 // listNoticeTexts are the reminder's and the digest's notices, [Chinese,
@@ -1139,7 +1156,18 @@ func (s *Service) SendReminders(ctx context.Context, now time.Time) error {
 		if err != nil || agent.State != store.PersonalAgentActive {
 			continue
 		}
-		conversation := cmp.Or(s.latestConversation(ctx, agent), item.SourceSessionID)
+		conversation := s.CurrentPart(ctx, item.HolderSessionID)
+		if !s.liveFollower(ctx, conversation, "") {
+			conversation = s.latestConversation(ctx, agent)
+		}
+		if conversation == "" && item.SourceSessionID != "" {
+			source := s.CurrentPart(ctx, item.SourceSessionID)
+			if session, err := s.store.GetAgentSessionSummary(ctx, source); err == nil && session.CreatedByUserID == agent.UserID {
+				if itemID, err := s.conversationItemID(ctx, agent, session); err == nil && (itemID == "" || itemID == item.ID) {
+					conversation = source
+				}
+			}
+		}
 		if conversation == "" {
 			continue
 		}

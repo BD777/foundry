@@ -53,6 +53,10 @@ type PersonalAgentInboxEntry struct {
 	// Annotations are the answer passages a web message annotates; its text
 	// already carries their wrapper, so they are display structure only.
 	Annotations []SessionInputAnnotation `json:"annotations,omitempty"`
+	// ItemID is the item a message in the item's conversation is about
+	// (DEV-340); empty for the assistant's home. Its conversation continues
+	// only with the messages of the same item.
+	ItemID string `json:"itemId,omitempty"`
 }
 
 // Channel routing and resource references are server-owned provenance, never
@@ -78,6 +82,8 @@ type PersonalAgentInboxCapture struct {
 	Text        string                   `json:"text"`
 	Attachments []ChatAttachment         `json:"attachments,omitempty"`
 	Annotations []SessionInputAnnotation `json:"annotations,omitempty"`
+	// ItemID makes the message one for an item's conversation (DEV-340).
+	ItemID string `json:"itemId,omitempty"`
 }
 
 type PersonalAgentInboxAction struct {
@@ -92,11 +98,21 @@ type PersonalAgentInboxStore interface {
 	CapturePersonalAgentInbox(context.Context, PersonalAgentInboxEntry) (PersonalAgentInboxEntry, error)
 	GetPersonalAgentInbox(context.Context, string, string) (PersonalAgentInboxEntry, error)
 	ListPersonalAgentInbox(context.Context, string, int) ([]PersonalAgentInboxEntry, error)
+	ListPersonalAgentConversationInbox(ctx context.Context, assistantID, itemID string, limit int) ([]PersonalAgentInboxEntry, error)
 	DuePersonalAgentInbox(context.Context, string, int) ([]PersonalAgentInboxEntry, error)
-	PersonalAgentInboxAwaitsTurn(context.Context, string) (bool, error)
-	ReleasePersonalAgentInboxBusy(context.Context, string) error
+	PersonalAgentInboxAwaitsTurn(ctx context.Context, assistantID, itemID string) (bool, error)
+	ReleasePersonalAgentInboxBusy(ctx context.Context, assistantID, itemID string) error
 	SavePersonalAgentInbox(context.Context, PersonalAgentInboxEntry) (PersonalAgentInboxEntry, error)
 	PersonalAgentInboxSession(context.Context, string, string) (string, error)
+	// PersonalAgentItemInboxSession is the session an item's conversation
+	// continues in: keyed by assistant, channel and item (DEV-340).
+	PersonalAgentItemInboxSession(ctx context.Context, assistantID, channel, itemID string) (string, error)
+	// PersonalAgentItemConversationSessions are the sessions any part of an
+	// item's conversation ran in, keyed by assistant (DEV-340).
+	PersonalAgentItemConversationSessions(ctx context.Context, assistantID, userID, itemID string) (map[string]bool, error)
+	// PersonalAgentConversationItem returns the item binding from a session's
+	// receipts or its current input, including before the first receipt.
+	PersonalAgentConversationItem(ctx context.Context, assistantID, sessionID, inputID string) (string, error)
 	PersonalAgentInboxByInput(context.Context, string, string) (PersonalAgentInboxEntry, error)
 	PendingPersonalAgentInboxNotifications(context.Context, string, int) ([]PersonalAgentInboxEntry, error)
 	UnresolvedPersonalAgentInboxResults(context.Context, int) ([]PersonalAgentInboxEntry, error)

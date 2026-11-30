@@ -31,6 +31,8 @@ import (
 
 // Run is what a run of the person's assistant is given.
 type Run struct {
+	// ItemConversation comes from the durable assistant inbox binding.
+	ItemConversation bool
 	// Files are written into the assistant's folder before the run.
 	Files []personalagent.WorkspaceFile
 	// TurnContext goes with the turn's input.
@@ -70,6 +72,17 @@ func (s *Service) RunFor(ctx context.Context, session store.AgentSession) (run R
 		}
 		turnContext = strings.Replace(turnContext, prompt.TurnContextEnd, receipt+prompt.TurnContextEnd, 1)
 	}
+	itemID, err := s.conversationItemID(ctx, agent, session)
+	if err != nil {
+		return run, true, err
+	}
+	if itemID != "" {
+		facts, err := s.itemFacts(ctx, agent, itemID)
+		if err != nil {
+			return run, true, err
+		}
+		turnContext = strings.Replace(turnContext, prompt.TurnContextEnd, facts+prompt.TurnContextEnd, 1)
+	}
 	// A message channel's session runs in the channel's workspace, whose
 	// instructions are the person's (DEV-203): Foundry adds only its own
 	// facts there, the same project index and summary files as the home, so
@@ -83,7 +96,16 @@ func (s *Service) RunFor(ctx context.Context, session store.AgentSession) (run R
 	// refreshes what the sweep last wrote (DEV-252). A channel workspace
 	// gets only the project facts above.
 	input.Upkeep = s.upkeepFileFor(ctx, agent, time.Now())
-	input.PreviousConversation = s.previousConversation(ctx, session, s.PersonLocation(ctx, agent))
+	if itemID == "" {
+		input.PreviousConversation = s.previousConversation(ctx, session, s.PersonLocation(ctx, agent))
+	} else if session.NativeSessionID == "" {
+		// Item parts share the home folder, and the read-only worker does
+		// not install PreviousConversationPath. Carry this part's handoff
+		// only on its first native turn, through the turn context.
+		if handoff := s.previousConversation(ctx, session, s.PersonLocation(ctx, agent)); handoff != "" {
+			turnContext = strings.Replace(turnContext, prompt.TurnContextEnd, "\n"+handoff+prompt.TurnContextEnd, 1)
+		}
+	}
 	// The default instructions an AGENTS.md first starts from, so a newer
 	// default is offered to the person, never applied (DEV-223).
 	if st, ok := s.store.(store.WorkspaceFileStore); ok {
@@ -93,7 +115,7 @@ func (s *Service) RunFor(ctx context.Context, session store.AgentSession) (run R
 			}
 		}
 	}
-	return Run{Files: prompt.RunFiles(input), TurnContext: turnContext}, true, nil
+	return Run{Files: prompt.RunFiles(input), TurnContext: turnContext, ItemConversation: itemID != ""}, true, nil
 }
 
 // ProjectFiles are the assistant's one summary file per project, from the

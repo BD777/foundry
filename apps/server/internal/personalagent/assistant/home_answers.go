@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strings"
 	"time"
@@ -15,8 +16,8 @@ import (
 // helper's report included, and the person's own messages never do.
 
 // RecordHomeAnswer notes a home-conversation turn that ended with an
-// answer. A helper's session (a child), a message channel's session and a
-// utility session are not the person's home conversation.
+// answer in the person's general conversation. Helpers, message channels,
+// item conversations and utility sessions have their own destinations.
 func (s *Service) RecordHomeAnswer(ctx context.Context, session store.AgentSession) {
 	if session.ParentSessionID != "" || strings.TrimSpace(session.Response) == "" {
 		return
@@ -29,6 +30,13 @@ func (s *Service) RecordHomeAnswer(ctx context.Context, session store.AgentSessi
 	}
 	agent, err := s.store.AssistantForHomeConversation(ctx, session.WorkspaceID)
 	if err != nil || agent.UserID != session.CreatedByUserID {
+		return
+	}
+	_, err = s.store.PersonalAgentConversationItem(ctx, agent.ID, session.ID, session.Input.ID)
+	if !errors.Is(err, store.ErrNotFound) {
+		if err != nil {
+			log.Printf("personal agent %s: resolve home answer conversation: %v", agent.ID, err)
+		}
 		return
 	}
 	at := session.CompletedAt

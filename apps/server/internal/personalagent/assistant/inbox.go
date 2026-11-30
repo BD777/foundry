@@ -32,9 +32,15 @@ func (s *Service) CaptureInboxOrigin(ctx context.Context, agent store.PersonalAg
 	if err := flow.Capture(userID, channel, input.MessageID, input.Text, len(attachments) > 0); err != nil {
 		return store.PersonalAgentInboxEntry{}, &personalagent.Refusal{Status: http.StatusBadRequest, Err: err}
 	}
+	if err := s.checkItemOfMessage(ctx, agent, input.ItemID); err != nil {
+		return store.PersonalAgentInboxEntry{}, err
+	}
 	// The default assistant keeps the ids it had before there were several.
 	id := flow.Key("inbox", userID, channel, input.MessageID)
-	if !agent.IsDefault {
+	switch {
+	case input.ItemID != "":
+		id = flow.Key("inbox", userID, agent.ID, channel, input.ItemID, input.MessageID)
+	case !agent.IsDefault:
 		id = flow.Key("inbox", userID, agent.ID, channel, input.MessageID)
 	}
 	entry, err := s.store.CapturePersonalAgentInbox(ctx, store.PersonalAgentInboxEntry{
@@ -43,6 +49,7 @@ func (s *Service) CaptureInboxOrigin(ctx context.Context, agent store.PersonalAg
 		Origin:      origin,
 		Attachments: attachments,
 		Annotations: annotations,
+		ItemID:      input.ItemID,
 		Timezone:    s.PersonLocation(ctx, agent).String(),
 	})
 	if errors.Is(err, store.ErrIdempotencyConflict) {
@@ -165,6 +172,10 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 		save("waiting", "assistant_unavailable", "")
 		return
 	}
+	if err := s.checkItemOfMessage(ctx, agent, entry.ItemID); err != nil {
+		save("waiting", "item_unavailable", "")
+		return
+	}
 	if agent.State == store.PersonalAgentStopped {
 		save("waiting", "assistant_paused", "")
 		return
@@ -178,7 +189,15 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 		save("waiting", "session_unavailable", "")
 		return
 	}
-	previousID, _ := s.store.PersonalAgentInboxSession(ctx, entry.AssistantID, entry.Channel)
+	// An item's conversation continues its own session (DEV-340); the home's
+	// continues the home's.
+	itemEntry := entry.ItemID != ""
+	var previousID string
+	if itemEntry {
+		previousID, _ = s.store.PersonalAgentItemInboxSession(ctx, entry.AssistantID, entry.Channel, entry.ItemID)
+	} else {
+		previousID, _ = s.store.PersonalAgentInboxSession(ctx, entry.AssistantID, entry.Channel)
+	}
 	if entry.Origin != nil {
 		previousID = entry.Origin.ThreadSessionID
 	}
@@ -186,7 +205,7 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 	// session; the person's messages do not wait for channel sessions.
 	channelEntry := IsChannelInbox(entry.Channel)
 	channelSessions := map[string]bool{}
-	if !channelEntry && s.messageChannels != nil {
+	if !channelEntry && !itemEntry && s.messageChannels != nil {
 		ids, err := s.messageChannels.MessageChannelSessions(ctx, agent.ID, "")
 		if err != nil {
 			save("waiting", "session_unavailable", "")
@@ -226,12 +245,39 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 		}
 		workspaceSessions = nil
 	}
+	if itemEntry {
+		// A channel-capable worker still uses channel instructions for these
+		// runs. Start only on a worker that knows the item's launch policy.
+		if !s.canRunItemConversation(agent.HomeDeviceID) {
+			save("waiting", "worker_update_needed", "")
+			return
+		}
+		// An item's conversation waits only for its own session (DEV-340): the
+		// home and the other items do not wait for it.
+		workspaceSessions = nil
+		if previousID != "" {
+			session, err := s.store.GetAgentSessionSummary(ctx, previousID)
+			if err == nil && session.CreatedByUserID == entry.UserID && session.ArchivedAt == "" &&
+				session.WorkspaceID == agent.WorkspaceID && session.WorkspaceAccess == store.SessionWorkspaceAccessRead {
+				if store.IsActiveSessionStatus(session.Status) {
+					save("waiting", "assistant_busy", "")
+					return
+				}
+				previous = &session
+			}
+		}
+	}
 	for _, session := range workspaceSessions {
 		conversation, own := s.Conversation(ctx, session)
 		if !own || conversation.ID != agent.ID || session.CreatedByUserID != entry.UserID {
 			continue
 		}
 		if channelEntry && session.ID != previousID || channelSessions[session.ID] {
+			continue
+		}
+		// A read-only session (an item's conversation, a channel's) writes
+		// nothing in the workspace and does not make the home wait (DEV-340).
+		if session.WorkspaceAccess == store.SessionWorkspaceAccessRead {
 			continue
 		}
 		if store.IsActiveSessionStatus(session.Status) {
@@ -284,7 +330,7 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 	if channelEntry {
 		attachments = append(attachments, target.Attachments...)
 	}
-	beforeDispatch := func(ctx context.Context, _ store.AgentSession) error {
+	beforeDispatch := func(ctx context.Context, session store.AgentSession) error {
 		if channelEntry {
 			sessionID, err := s.store.WorkRunInputSession(ctx, entry.InputID)
 			if err != nil {
@@ -294,6 +340,14 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 				return err
 			}
 			return target.OnSession(ctx, sessionID)
+		}
+		if itemEntry {
+			if err := s.checkItemOfMessage(ctx, agent, entry.ItemID); err != nil {
+				return err
+			}
+			if session.ID != previousID {
+				return s.claimItem(ctx, agent, entry.ItemID, session.ID, previousID)
+			}
 		}
 		if entry.Origin == nil {
 			return nil
@@ -343,6 +397,10 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 		}
 	}
 	if continued {
+		if itemEntry && !s.canRunItemConversation(previous.DeviceID) {
+			save("waiting", "worker_update_needed", "")
+			return
+		}
 		s.recordInboxResult(ctx, *previous)
 		session, err = s.sessions.Send(ctx, previous.ID, store.SendAgentSessionInput{
 			ExecutionBudget: run.ExecutionBudget(snapshot), Prompt: prompt, Attachments: attachments, Annotations: entry.Annotations, InputID: entry.InputID, RequireIdle: true,
@@ -353,6 +411,9 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 		input.Attachments = attachments
 		input.Annotations = entry.Annotations
 		input.ChannelOrigin = channelOrigin
+		if itemEntry {
+			input.WorkspaceAccess = store.SessionWorkspaceAccessRead
+		}
 		if channelEntry {
 			input.WorkspaceID, input.Title, input.WorkspaceAccess = target.WorkspaceID, target.Title, store.SessionWorkspaceAccessRead
 		}
@@ -434,7 +495,11 @@ func (s *Service) wakeInboxFor(ctx context.Context, session store.AgentSession) 
 	if !own {
 		return
 	}
-	if err := s.store.ReleasePersonalAgentInboxBusy(ctx, agent.ID); err != nil {
+	itemID, err := s.conversationItemID(ctx, agent, session)
+	if err == nil {
+		err = s.store.ReleasePersonalAgentInboxBusy(ctx, agent.ID, itemID)
+	}
+	if err != nil {
 		log.Printf("personal agent inbox %s: release busy waits: %v", agent.ID, err)
 	}
 	select {
@@ -452,7 +517,12 @@ func (s *Service) PersonFirst(ctx context.Context, session store.AgentSession) b
 	if !own {
 		return false
 	}
-	waiting, err := s.store.PersonalAgentInboxAwaitsTurn(ctx, agent.ID)
+	itemID, err := s.conversationItemID(ctx, agent, session)
+	if err != nil {
+		log.Printf("personal agent inbox %s: resolve conversation: %v", agent.ID, err)
+		return false
+	}
+	waiting, err := s.store.PersonalAgentInboxAwaitsTurn(ctx, agent.ID, itemID)
 	if err != nil {
 		log.Printf("personal agent inbox %s: read waiting messages: %v", agent.ID, err)
 	}
@@ -557,6 +627,13 @@ func (s *Service) RetryInbox(ctx context.Context, agent store.PersonalAgent, ent
 	userID := agent.UserID
 	if input.Action != "retry" || input.RequestID == "" || len(input.RequestID) > 100 || input.Revision < 1 {
 		return store.PersonalAgentInboxEntry{}, &personalagent.Refusal{Status: http.StatusBadRequest, Err: errors.New("retry requires requestId and the current revision")}
+	}
+	current, err := s.store.GetPersonalAgentInbox(ctx, agent.ID, entryID)
+	if err != nil {
+		return store.PersonalAgentInboxEntry{}, &personalagent.Refusal{Status: http.StatusConflict, Err: err}
+	}
+	if err := s.checkItemOfMessage(ctx, agent, current.ItemID); err != nil {
+		return store.PersonalAgentInboxEntry{}, err
 	}
 	id := flow.Key("inbox", userID, "retry", entryID, input.RequestID)
 	entry, err := s.store.RetryPersonalAgentInbox(ctx, agent.ID, entryID, input.Revision, store.PersonalAgentInboxEntry{

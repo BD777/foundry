@@ -67,6 +67,7 @@ type Store interface {
 	store.SessionConnectorGrantStore
 	store.PersonalAgentListStore
 	store.PersonalAgentInboxStore
+	store.SessionInboxStore
 	store.PersonalAgentRuntimeStore
 	store.PersonalAgentRunControlStore
 	store.PersonalAgentOperationStore
