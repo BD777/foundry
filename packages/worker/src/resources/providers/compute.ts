@@ -21,8 +21,12 @@
 // named one once unused for two weeks. A lease's temporary folder or upload
 // that outlived it (the worker stopped mid-lease) goes after a day.
 
-import { spawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, type WriteStream } from "node:fs";
+import {
+  spawn,
+  type ChildProcess,
+  type SpawnOptions,
+} from "node:child_process";
+import { createWriteStream } from "node:fs";
 import { devNull } from "node:os";
 import {
   appendFile,
@@ -38,7 +42,15 @@ import {
   unlink,
   utimes,
 } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+  win32,
+} from "node:path";
 import {
   computeBackend,
   type ResourceAction,
@@ -46,6 +58,15 @@ import {
   type ResourceSourceSettings,
 } from "@bd777/foundry-protocol";
 import { signalChildGroup } from "../../platform/process/process-group.js";
+import {
+  spawnWindowsJob,
+  windowsJob,
+} from "../../platform/process/windows-job.js";
+import {
+  isWindowsShim,
+  windowsEnv,
+  windowsShimInvocation,
+} from "../../platform/windows.js";
 import { foundryStatePath } from "../../platform/state-root.js";
 import { ArchiveError, unpackArchive, type ArchiveFormat } from "../archive.js";
 import { resourceSettings } from "../compute-settings.js";
@@ -87,6 +108,7 @@ export interface ComputeProviderOptions {
   /** The environment commands start from. */
   env?: () => NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
+  windowsLaunch?: typeof spawn;
   /** How long a session's own scratch folder outlives its last use. */
   sessionScratchIdleMs?: number;
   now?: () => number;
@@ -113,6 +135,7 @@ export function createComputeProvider(
   const context: ComputeContext = {
     root,
     platform: options.platform ?? process.platform,
+    windowsLaunch: options.windowsLaunch,
     workspacePaths: options.workspacePaths ?? (() => []),
     env: options.env ?? (() => process.env),
   };
@@ -163,6 +186,7 @@ export function createComputeProvider(
 interface ComputeContext {
   root: string;
   platform: NodeJS.Platform;
+  windowsLaunch?: typeof spawn;
   workspacePaths: () => string[];
   env: () => NodeJS.ProcessEnv;
 }
@@ -242,8 +266,9 @@ export async function removeLeaseLeftovers(
 
 class ComputeSession implements ProviderSession {
   alive = true;
-  /** Process groups (or processes on Windows) this lease started. */
+  /** Process groups and Windows jobs this lease started. */
   private readonly started = new Set<ChildProcess>();
+  private stopGeneration = 0;
   private readonly uploads = new Set<string>();
   /** Scratch folders this lease used, by name. */
   private readonly used = new Set<string>();
@@ -305,8 +330,15 @@ class ComputeSession implements ProviderSession {
    * its temporary folder.
    */
   async stop(): Promise<void> {
-    for (const child of this.started) signalChildGroup(child, "SIGKILL");
+    this.stopGeneration++;
+    const waits: Promise<void>[] = [];
+    for (const child of this.started) {
+      signalChildGroup(child, "SIGKILL");
+      const job = windowsJob(child);
+      if (job) waits.push(job.closed);
+    }
     this.started.clear();
+    const jobs = await Promise.allSettled(waits);
     await Promise.all(
       [...this.uploads].map((path) => rm(path, { force: true })),
     );
@@ -318,6 +350,8 @@ class ComputeSession implements ProviderSession {
         () => undefined,
       );
     this.tmp = undefined;
+    const failed = jobs.find((result) => result.status === "rejected");
+    if (failed?.status === "rejected") throw failed.reason;
   }
 
   /** The scratch folders this lease used. */
@@ -338,6 +372,7 @@ class ComputeSession implements ProviderSession {
     args: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<ResourceActionResult> {
+    const generation = this.stopGeneration;
     const folder = await this.folder(args);
     const cwd = await inside(folder.base, args.cwd, "cwd");
     if (!(await stat(cwd).catch(() => undefined))?.isDirectory())
@@ -360,6 +395,17 @@ class ComputeSession implements ProviderSession {
       maxTailBytes,
       "tailBytes",
     );
+    const group = this.context.platform !== "win32";
+    const abortError = () =>
+      signal.reason instanceof ProviderError
+        ? signal.reason
+        : new ProviderError("aborted", "the run was stopped");
+    const assertRunning = () => {
+      if (signal.aborted) throw abortError();
+      if (generation !== this.stopGeneration || !this.alive)
+        throw new ProviderError("aborted", "the run was stopped");
+    };
+    assertRunning();
     const tmp = await this.tmpFolder();
     const env = {
       ...this.context.env(),
@@ -370,23 +416,68 @@ class ComputeSession implements ProviderSession {
       FOUNDRY_COMPUTE_FOLDER: folder.base,
       FOUNDRY_COMPUTE_LEASE: this.lease.id,
     };
-    let saved: { path: string; stream: WriteStream } | undefined;
-    if (args.saveOutput !== undefined) {
-      const path = await inside(folder.base, args.saveOutput, "saveOutput");
-      await mkdir(dirname(path), { recursive: true });
-      saved = { path, stream: createWriteStream(path) };
+    const commandEnv = group
+      ? env
+      : Object.fromEntries(
+          Object.entries(env).map(([key, value]) => [key.toUpperCase(), value]),
+        );
+    let invocation:
+      | {
+          command: string;
+          args: string[];
+          env?: NodeJS.ProcessEnv;
+          windowsVerbatimArguments?: boolean;
+        }
+      | undefined;
+    if (!group && !verbatim) {
+      const candidate = /[\\/:]/.test(command)
+        ? win32.resolve(cwd, command)
+        : command;
+      const resolved = findOnPath(candidate, commandEnv, "win32");
+      if (resolved && isWindowsShim(resolved))
+        invocation = windowsShimInvocation(resolved, params, commandEnv);
+      else if (resolved) invocation = { command: resolved, args: params };
     }
+    let savePath: string | undefined;
+    if (args.saveOutput !== undefined) {
+      savePath = await inside(folder.base, args.saveOutput, "saveOutput");
+      await mkdir(dirname(savePath), { recursive: true });
+    }
+    assertRunning();
     const started = Date.now();
-    const group = this.context.platform !== "win32";
-    const child = spawn(command, params, {
+    const options: SpawnOptions = {
       cwd,
-      env,
+      env: invocation?.env ?? commandEnv,
       stdio: ["ignore", "pipe", "pipe"],
       detached: group,
       windowsHide: true,
-      windowsVerbatimArguments: verbatim,
-    });
+      windowsVerbatimArguments:
+        invocation?.windowsVerbatimArguments ?? verbatim,
+    };
+    const executable = invocation?.command ?? command;
+    const arguments_ = invocation?.args ?? params;
+    const child = group
+      ? spawn(executable, arguments_, options)
+      : spawnWindowsJob(
+          executable,
+          arguments_,
+          options,
+          true,
+          this.context.windowsLaunch,
+        );
+    const saved =
+      savePath === undefined
+        ? undefined
+        : {
+            path: savePath,
+            stream: createWriteStream(savePath),
+          };
     this.started.add(child);
+    const job = windowsJob(child);
+    if (job) {
+      const forget = () => this.started.delete(child);
+      void job.closed.then(forget, forget);
+    }
     const stdout = new Tail(tailBytes);
     const stderr = new Tail(tailBytes);
     child.stdout!.on("data", (chunk: Buffer) => {
@@ -401,15 +492,16 @@ class ComputeSession implements ProviderSession {
     let stopped: ProviderError | undefined;
     const timer = setTimeout(() => {
       timedOut = true;
-      signalChildGroup(child, "SIGTERM");
-      setTimeout(() => signalChildGroup(child, "SIGKILL"), killGraceMs).unref();
+      signalChildGroup(child, group ? "SIGTERM" : "SIGKILL");
+      if (group)
+        setTimeout(
+          () => signalChildGroup(child, "SIGKILL"),
+          killGraceMs,
+        ).unref();
     }, timeoutSec * 1000);
     timer.unref();
     const onAbort = (): void => {
-      stopped =
-        signal.reason instanceof ProviderError
-          ? signal.reason
-          : new ProviderError("aborted", "the run was stopped");
+      stopped = abortError();
       signalChildGroup(child, "SIGKILL");
     };
     signal.addEventListener("abort", onAbort, { once: true });
@@ -437,7 +529,11 @@ class ComputeSession implements ProviderSession {
     // The group stays known while background jobs it left may run; only a
     // command that never started is forgotten.
     if (exit instanceof Error) this.started.delete(child);
-    if (saved) await new Promise<void>((done) => saved!.stream.end(done));
+    if (saved) await new Promise<void>((done) => saved.stream.end(done));
+    if (job && (timedOut || stopped || exit instanceof Error))
+      await job.closed.catch((error) => {
+        if (!(exit instanceof Error)) throw error;
+      });
     if (exit instanceof Error) {
       const missing = (exit as NodeJS.ErrnoException).code === "ENOENT";
       throw new ProviderError(
@@ -450,7 +546,7 @@ class ComputeSession implements ProviderSession {
     if (stopped) throw stopped;
     const durationMs = Date.now() - started;
     const outcome = {
-      exitCode: exit.code,
+      exitCode: !group && timedOut ? null : exit.code,
       ...(exit.signal ? { signal: exit.signal } : {}),
       timedOut,
       durationMs,
@@ -502,11 +598,7 @@ class ComputeSession implements ProviderSession {
     }
     if (typeof line === "string" && line.trim()) {
       if (this.context.platform === "win32")
-        return {
-          command: process.env.ComSpec ?? "cmd.exe",
-          params: ["/d", "/s", "/c", `"${line}"`],
-          verbatim: true,
-        };
+        return windowsComputeCommand(line, this.context.env());
       return { command: "/bin/sh", params: ["-c", line], verbatim: false };
     }
     throw new ProviderError(
@@ -807,6 +899,18 @@ class ComputeSession implements ProviderSession {
   }
 }
 
+/** A shell line is cmd syntax; preserve its quoting through Node's spawn. */
+export function windowsComputeCommand(line: string, env: NodeJS.ProcessEnv) {
+  return {
+    command:
+      windowsEnv(env, "ComSpec") ??
+      windowsEnv(process.env, "ComSpec") ??
+      "cmd.exe",
+    params: ["/d", "/v:off", "/s", "/c", `"${line}"`],
+    verbatim: true,
+  };
+}
+
 /**
  * A path inside base (relative, "." by default), refused when it leaves
  * base, also through a link: the nearest part of it that exists must be
@@ -820,7 +924,11 @@ export async function inside(
   const path = value === undefined || value === "" ? "." : value;
   if (typeof path !== "string")
     throw new ProviderError("invalid_args", `${what} must be a relative path`);
-  if (isAbsolute(path) || /^[A-Za-z]:/.test(path))
+  if (
+    isAbsolute(path) ||
+    /^[A-Za-z]:/.test(path) ||
+    (process.platform === "win32" && path.includes(":"))
+  )
     throw new ProviderError(
       "path_outside",
       `${what} must be relative to the folder, not ${path}`,

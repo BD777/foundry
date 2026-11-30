@@ -67,13 +67,13 @@ export interface Detector {
   platforms: NodeJS.Platform[];
   /** How often it runs after the scan at connect. */
   intervalMs: number;
-  /** Its time limit per run: 3 s usually, at most 10 s. */
+  /** Its time limit per run: 3 s usually, at most 20 s. */
   timeoutMs: number;
   detect(context: DetectContext): Promise<DetectedInstance[]>;
 }
 
 /** The longest any detector may take. */
-export const maxDetectorTimeoutMs = 10_000;
+export const maxDetectorTimeoutMs = 20_000;
 
 /** A detector as instances and reports name it: "<id>@<version>". */
 export function detectorName(detector: Detector): string {

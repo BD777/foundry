@@ -160,7 +160,11 @@ export function readinessText(readiness: ResourceReadiness): string {
   return !readiness.ready && readiness.reason
     ? i18n.t("resources:readiness.withReason", {
         readiness: words,
-        reason: readiness.reason,
+        reason: readiness.missing?.[0]?.startsWith("cua_driver_windows_")
+          ? i18n.t(`resources:missing.${readiness.missing[0]}`, {
+              defaultValue: readiness.reason,
+            })
+          : readiness.reason,
       })
     : words;
 }

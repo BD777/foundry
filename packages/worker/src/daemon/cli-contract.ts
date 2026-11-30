@@ -650,6 +650,39 @@ export const cliCommands: CliCommandContract[] = [
     path: ["doctor"],
   },
   {
+    id: "computer-use-allow-window",
+    path: ["computer-use", "allow-window"],
+    brief: "Approve one exact Windows window on this device.",
+    description:
+      "Shows the window title and process in a local confirmation dialog. Approval replaces the previous window.",
+    arguments: [
+      {
+        name: "HWND",
+        required: true,
+        description: "Positive window handle, in decimal or hexadecimal.",
+      },
+    ],
+    examples: [
+      {
+        command: "foundry-worker computer-use allow-window 123456",
+        description: "Confirm control of this window at the Windows device.",
+      },
+    ],
+  },
+  {
+    id: "computer-use-deny-window",
+    path: ["computer-use", "deny-window"],
+    brief: "Revoke Windows window approval on this device.",
+    description:
+      "Subsequent Foundry Computer Use calls will require a new local approval.",
+    examples: [
+      {
+        command: "foundry-worker computer-use deny-window",
+        description: "Revoke the current window approval.",
+      },
+    ],
+  },
+  {
     brief: "Show local Claude and Codex configuration metadata.",
     description:
       "Reports provider readiness without printing secrets. Use --workspace to include workspace-specific configuration context.",

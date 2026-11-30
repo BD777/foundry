@@ -20,45 +20,49 @@ const chromium = (path) => ({
   attributes: { path },
 });
 
-test("playwright-cli starts the session's launcher for the device's Playwright Chromium", () => {
-  const resources = [
-    {
-      id: "browser:google-chrome",
-      kind: "browser",
-      name: "Google Chrome",
-      available: true,
-      attributes: { path: "/opt/google/chrome/chrome" },
-    },
-    chromium("/cache/ms-playwright/chromium-1246/chrome-linux64/chrome"),
-  ];
-  const env = sessionBrowserToolEnvironment({}, "sess_dev077", resources);
-  const launcher = env.PLAYWRIGHT_MCP_EXECUTABLE_PATH;
-  assert.match(launcher, /\/bin\/playwright-chromium$/);
-  const script = readFileSync(launcher, "utf8");
-  assert.match(script, /Foundry lease: Chromium \(Playwright\)/);
-  assert.match(script, /chromium-1246\/chrome-linux64\/chrome/);
+test(
+  "playwright-cli starts the session's launcher for the device's Playwright Chromium",
+  { skip: process.platform === "win32" },
+  () => {
+    const resources = [
+      {
+        id: "browser:google-chrome",
+        kind: "browser",
+        name: "Google Chrome",
+        available: true,
+        attributes: { path: "/opt/google/chrome/chrome" },
+      },
+      chromium("/cache/ms-playwright/chromium-1246/chrome-linux64/chrome"),
+    ];
+    const env = sessionBrowserToolEnvironment({}, "sess_dev077", resources);
+    const launcher = env.PLAYWRIGHT_MCP_EXECUTABLE_PATH;
+    assert.match(launcher, /\/bin\/playwright-chromium$/);
+    const script = readFileSync(launcher, "utf8");
+    assert.match(script, /Foundry lease: Chromium \(Playwright\)/);
+    assert.match(script, /chromium-1246\/chrome-linux64\/chrome/);
 
-  // Without a scratch directory the session gets the browser itself.
-  assert.equal(
-    sessionBrowserToolEnvironment({}, undefined, resources)
-      .PLAYWRIGHT_MCP_EXECUTABLE_PATH,
-    "/cache/ms-playwright/chromium-1246/chrome-linux64/chrome",
-  );
-  // A browser the session already names wins; everyday Chrome alone is
-  // what playwright-cli finds by itself.
-  assert.deepEqual(
-    sessionBrowserToolEnvironment(
-      { PLAYWRIGHT_MCP_EXECUTABLE_PATH: "/mine" },
-      undefined,
-      resources,
-    ),
-    {},
-  );
-  assert.deepEqual(
-    sessionBrowserToolEnvironment({}, undefined, [resources[0]]),
-    {},
-  );
-});
+    // Without a scratch directory the session gets the browser itself.
+    assert.equal(
+      sessionBrowserToolEnvironment({}, undefined, resources)
+        .PLAYWRIGHT_MCP_EXECUTABLE_PATH,
+      "/cache/ms-playwright/chromium-1246/chrome-linux64/chrome",
+    );
+    // A browser the session already names wins; everyday Chrome alone is
+    // what playwright-cli finds by itself.
+    assert.deepEqual(
+      sessionBrowserToolEnvironment(
+        { PLAYWRIGHT_MCP_EXECUTABLE_PATH: "/mine" },
+        undefined,
+        resources,
+      ),
+      {},
+    );
+    assert.deepEqual(
+      sessionBrowserToolEnvironment({}, undefined, [resources[0]]),
+      {},
+    );
+  },
+);
 
 test("agent-browser gets the proxy credential as its own variables, never in the URL", () => {
   const env = sessionBrowserToolEnvironment(

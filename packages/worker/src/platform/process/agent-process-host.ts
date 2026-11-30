@@ -19,6 +19,7 @@ import {
 } from "./agent-processes.js";
 import { signalChildGroup, signalProcessGroup } from "./process-group.js";
 import { errorMessage } from "../utils.js";
+import { spawnWindowsJob, windowsJob } from "./windows-job.js";
 
 const [registry, command, ...args] = process.argv.slice(2);
 if (!registry || !command) {
@@ -26,8 +27,11 @@ if (!registry || !command) {
   process.exit(2);
 }
 const worker = process.ppid;
-const workerIdentity = processIdentity(worker);
-const child = spawn(command, args, { stdio: "inherit", detached: true });
+const windows = process.platform === "win32";
+const workerIdentity = windows ? undefined : processIdentity(worker);
+const child = windows
+  ? spawnWindowsJob(command, args, { stdio: "inherit" })
+  : spawn(command, args, { stdio: "inherit", detached: true });
 const pid = child.pid;
 if (pid && workerIdentity) {
   try {
@@ -50,22 +54,35 @@ const forward = (signal: NodeJS.Signals): void => {
 };
 for (const signal of stopSignals) process.on(signal, forward);
 
-const watchdog = setInterval(() => {
-  if (process.ppid === worker) return;
-  if (pid) {
-    signalProcessGroup(pid, "SIGKILL");
-    forgetAgentProcess(registry, pid);
-  }
-  process.exit(1);
-}, 500);
-watchdog.unref();
+const watchdog = windows
+  ? undefined
+  : setInterval(() => {
+      if (process.ppid === worker) return;
+      if (pid) {
+        signalProcessGroup(pid, "SIGKILL");
+        forgetAgentProcess(registry, pid);
+      }
+      process.exit(1);
+    }, 500);
+watchdog?.unref();
 
 child.once("error", (error) => {
   console.error(error.message);
   process.exitCode = 127;
 });
-child.once("exit", (code, signal) => {
+child.once("exit", async (code, signal) => {
   clearInterval(watchdog);
+  const job = windowsJob(child);
+  if (job) {
+    job.stop();
+    try {
+      await job.closed;
+    } catch (error) {
+      console.error(errorMessage(error));
+      process.exit(1);
+    }
+    process.exit(code ?? 1);
+  }
   if (pid) forgetAgentProcess(registry, pid);
   if (signal) {
     for (const name of stopSignals) process.removeListener(name, forward);

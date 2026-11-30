@@ -2,15 +2,37 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, mkdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import {
-  insidePath,
-  isInside,
-  relativeInside,
+  canonical,
+  insidePath as inside,
+  isInside as isInsidePath,
+  relativeInside as isRelativeInside,
   samePath,
-  tildePath,
-  within,
+  tildePath as showPath,
+  within as isWithin,
 } from "../dist/platform/paths.js";
+
+const isInside = (root, path) => isInsidePath(root, path, posix);
+const insidePath = (root, path) => inside(root, path, posix);
+const within = (root, path) => isWithin(root, path, posix);
+const relativeInside = (path) => isRelativeInside(path, posix);
+const tildePath = (path, home) => showPath(path, home, posix);
+
+test("Windows paths compare drive letters, case and path segments", () => {
+  const root = win32.join("D:\\", "用户 One", ".foundry");
+  const child = win32.join(root, "..cache", "log");
+  assert.equal(
+    inside(root.toUpperCase(), child, win32),
+    win32.join("..cache", "log"),
+  );
+  assert.equal(isWithin(root, root.toUpperCase(), win32), true);
+  assert.equal(isInsidePath(root, `${root}-other\\log`, win32), false);
+  assert.equal(isInsidePath(root, child.replace(/^D:/, "E:"), win32), false);
+  assert.equal(isRelativeInside("../outside", win32), false);
+  assert.equal(isRelativeInside("E:outside", win32), false);
+  assert.equal(showPath(child, win32.dirname(root), win32), child);
+});
 
 test("isInside compares by segment and excludes the root itself", () => {
   assert.equal(isInside("/a/b", "/a/b/c"), true);
@@ -62,7 +84,15 @@ test("samePath follows a linked path to the directory it names", async (t) => {
   const other = join(root, "other");
   await mkdir(real);
   await mkdir(other);
-  await symlink(real, linked);
+  await symlink(
+    real,
+    linked,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  assert.equal(
+    canonical(join(linked, "待创建")),
+    join(canonical(real), "待创建"),
+  );
   assert.equal(samePath(real, real), true);
   assert.equal(samePath(real, `${real}/`), true);
   assert.equal(samePath(linked, real), true);

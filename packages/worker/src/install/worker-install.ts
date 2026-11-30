@@ -1,5 +1,5 @@
 import { removeSkillSnapshotTree } from "../skills/skill-snapshot-permissions.js";
-import { daemonCameOnline } from "../daemon/daemon-health.js";
+import { daemonCameOnline, readDaemonHealth } from "../daemon/daemon-health.js";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setWorkerProxy } from "../platform/server-link/server-proxy.js";
@@ -32,7 +32,7 @@ import {
   stopHostsForDowngradeVariable,
 } from "../execution-host/rollback.js";
 import { pinnedHostEntries } from "../execution-host/roots.js";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -45,6 +45,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import type { WorkerRelease } from "@bd777/foundry-protocol";
@@ -55,7 +56,6 @@ import { removeWorkerApp } from "./mac-worker-app.js";
 import {
   reinstallService,
   serviceInstalled,
-  status,
   stopDaemonProcess,
   uninstallService,
 } from "./service.js";
@@ -76,11 +76,19 @@ import {
 import { errorMessage, optionEnabled, optionValue } from "../platform/utils.js";
 import {
   ownPackage,
+  localWorkerInvocation,
   type PackageIdentity,
   runtimeRoot,
   workerShimPath,
 } from "./worker-identity.js";
-import { tildePath } from "../platform/paths.js";
+import { windowsEnv, windowsShimInvocation } from "../platform/windows.js";
+import {
+  activateWindowsRuntime,
+  readWindowsRuntime,
+  rollbackWindowsRuntime,
+  writeWindowsCommand,
+} from "./windows-runtime.js";
+import { runWindowsTask } from "./windows-service.js";
 import { installFoundryCommand, writeCommandShim } from "./foundry-command.js";
 
 export { ownPackage, runtimeRoot, workerShimPath };
@@ -88,7 +96,13 @@ export type { PackageIdentity };
 
 /** The worker CLI of the runtime in use; the service starts this path. */
 export function currentRuntimeCli(name: string): string {
-  return join(runtimeRoot(), "current", "node_modules", name, "dist", "cli.js");
+  const root = runtimeRoot();
+  const directory =
+    process.platform === "win32"
+      ? readWindowsRuntime(root)?.current
+      : "current";
+  if (!directory) throw new Error("No active Foundry Worker runtime");
+  return join(root, directory, "node_modules", name, "dist", "cli.js");
 }
 
 /**
@@ -100,6 +114,8 @@ export function writeWorkerShim(
   name: string,
   node: string = process.execPath,
 ): string | undefined {
+  if (process.platform === "win32")
+    return writeWindowsCommand(workerShimPath(), name, "worker");
   if (process.platform !== "darwin" && process.platform !== "linux")
     return undefined;
   return writeCommandShim(workerShimPath(), {
@@ -112,7 +128,7 @@ export function writeWorkerShim(
 function reportWorkerShim(name: string): void {
   const path = writeWorkerShim(name);
   if (!path) return;
-  const shown = tildePath(path);
+  const shown = localWorkerInvocation(path);
   console.log(
     `Run \`${shown} doctor\` to check this device, \`${shown} update\` to update it.`,
   );
@@ -125,7 +141,7 @@ export function currentRuntimeVersion(name: string): string | undefined {
     return (
       JSON.parse(
         readFileSync(
-          join(runtimeRoot(), "current", "node_modules", name, "package.json"),
+          join(dirname(currentRuntimeCli(name)), "..", "package.json"),
           "utf8",
         ),
       ) as PackageIdentity
@@ -207,7 +223,15 @@ export async function withDownloadedWorkerPackages<T>(
 const installDownloadedRuntime = (name: string, specs: string[]) =>
   withDownloadedWorkerPackages(specs, (local) => installRuntime(name, local));
 
-function npmInvocation(args: string[]): { command: string; args: string[] } {
+function npmInvocation(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): {
+  command: string;
+  args: string[];
+  env?: NodeJS.ProcessEnv;
+  windowsVerbatimArguments?: boolean;
+} {
   const nodeDirectory = dirname(process.execPath);
   const cli = [
     join(nodeDirectory, "node_modules", "npm", "bin", "npm-cli.js"),
@@ -229,27 +253,70 @@ function npmInvocation(args: string[]): { command: string; args: string[] } {
     nodeDirectory,
     process.platform === "win32" ? "npm.cmd" : "npm",
   );
-  if (existsSync(executable)) return { command: executable, args };
+  if (existsSync(executable))
+    return process.platform === "win32"
+      ? windowsShimInvocation(executable, args, env)
+      : { command: executable, args };
   throw new Error(
     `npm is not installed beside ${process.execPath}; install a Node.js distribution that includes npm`,
   );
 }
 
-function runNpm(args: string[], cwd?: string) {
-  const invocation = npmInvocation(args);
-  return spawnSync(invocation.command, invocation.args, {
-    cwd,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      PATH: [dirname(process.execPath), process.env.PATH]
-        .filter(Boolean)
-        .join(delimiter),
+function npmCommand(args: string[], cwd?: string) {
+  const env = { ...process.env };
+  const path =
+    process.platform === "win32" ? windowsEnv(env, "PATH") : env.PATH;
+  if (process.platform === "win32")
+    for (const key of Object.keys(env))
+      if (key.toUpperCase() === "PATH") delete env[key];
+  env.PATH = [dirname(process.execPath), path].filter(Boolean).join(delimiter);
+  const invocation = npmInvocation(args, env);
+  return {
+    ...invocation,
+    options: {
+      cwd,
+      encoding: "utf8" as const,
+      env: invocation.env ?? env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+      ...(process.platform === "win32" ? { windowsHide: true } : {}),
     },
+  };
+}
+
+function runNpm(args: string[], cwd?: string) {
+  const { command, args: argv, options } = npmCommand(args, cwd);
+  return spawnSync(command, argv, options);
+}
+
+interface NpmResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  error?: Error;
+}
+
+function installWithNpm(args: string[], cwd: string): Promise<NpmResult> {
+  const { command, args: argv, options } = npmCommand(args, cwd);
+  // npm can run for longer than the Server's HTTP keep-alive timeout. Keep
+  // processing socket events so setup can reconnect before it pairs.
+  return new Promise((resolve) => {
+    execFile(
+      command,
+      argv,
+      { ...options, maxBuffer: 1024 * 1024 },
+      (error, stdout, stderr) => {
+        resolve({
+          status: error ? null : 0,
+          stdout,
+          stderr,
+          ...(error ? { error } : {}),
+        });
+      },
+    );
   });
 }
 
-function npmOutput(result: ReturnType<typeof runNpm>): string {
+function npmOutput(result: NpmResult): string {
   return redactSecrets(
     [result.stdout, result.stderr, result.error?.message]
       .filter(Boolean)
@@ -257,7 +324,7 @@ function npmOutput(result: ReturnType<typeof runNpm>): string {
   ).trim();
 }
 
-function npmFailureDetail(result: ReturnType<typeof runNpm>): string {
+function npmFailureDetail(result: NpmResult): string {
   const output = npmOutput(result);
   if (!output) return "";
   return "\n" + output.split(/\r?\n/).slice(-40).join("\n");
@@ -268,19 +335,25 @@ function npmFailureDetail(result: ReturnType<typeof runNpm>): string {
  * Specs are what npm installs: `<name>@<version>` from the registry, or local
  * tarballs (`--from`). Returns the installed version.
  */
-export function installRuntime(name: string, specs: string[]): string {
+export async function installRuntime(
+  name: string,
+  specs: string[],
+): Promise<string> {
   mkdirSync(runtimeRoot(), { recursive: true, mode: 0o700 });
   const staging = join(runtimeRoot(), `.staging-${process.pid}-${Date.now()}`);
   mkdirSync(staging, { recursive: true });
   // A package.json keeps npm from walking up to an unrelated project.
-  runNpm(["init", "-y"], staging);
-  const install = (packages: string[]) => {
-    const result = runNpm([...runtimeInstallArgs(staging), ...packages]);
+  writeFileSync(join(staging, "package.json"), '{"private":true}\n');
+  const install = async (packages: string[]) => {
+    const result = await installWithNpm(
+      [...runtimeInstallArgs(staging), ...packages],
+      staging,
+    );
     const output = npmOutput(result);
     if (output) process.stderr.write(`${output}\n`);
     return result;
   };
-  let result = install(specs);
+  let result = await install(specs);
   if (result.status !== 0) {
     rmSync(staging, { recursive: true, force: true });
     throw new Error(
@@ -293,7 +366,7 @@ export function installRuntime(name: string, specs: string[]): string {
   ) as RuntimeManifest;
   const { required } = runtimeCompanions(manifest);
   if (required.length) {
-    result = install(required);
+    result = await install(required);
     if (result.status !== 0) {
       rmSync(staging, { recursive: true, force: true });
       throw new Error(
@@ -302,6 +375,18 @@ export function installRuntime(name: string, specs: string[]): string {
     }
   }
   const version = manifest.version;
+  if (process.platform === "win32") {
+    try {
+      for (const entry of ["cli.js", "foundry-cli.js"]) {
+        if (!existsSync(join(staging, "node_modules", name, "dist", entry)))
+          throw new Error(`The prepared Worker runtime is missing ${entry}`);
+      }
+      activateWindowsRuntime(runtimeRoot(), staging, version);
+      return version;
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
+  }
   const current = join(runtimeRoot(), "current");
   let inUse: string | undefined;
   try {
@@ -487,6 +572,32 @@ export function serverPackageSpecs(
   );
 }
 
+function checkWindowsInstallPrerequisites(): void {
+  const missing: string[] = [];
+  if (Number(process.versions.node.split(".")[0]) < 22)
+    missing.push("Install Node.js 22 or newer (with npm).");
+  let npmAvailable = false;
+  try {
+    npmAvailable = runNpm(["--version"]).status === 0;
+  } catch {
+    // npmInvocation throws when Node's npm launcher is missing.
+  }
+  if (!npmAvailable)
+    missing.push("Install npm using a Node.js distribution that includes it.");
+  const git = spawnSync("git.exe", ["--version"], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  if (git.status !== 0)
+    missing.push("Install Git for Windows and make sure git is on PATH.");
+  if (missing.length)
+    throw new Error(
+      "Foundry Worker cannot install on Windows yet.\n" +
+        missing.map((hint) => `- ${hint}`).join("\n") +
+        "\nOpen a new PowerShell window, then run the install command again.",
+    );
+}
+
 export async function installCommand(args: string[]): Promise<void> {
   const serverURL = optionValue(args, "--server")?.replace(/\/+$/, "");
   if (!serverURL)
@@ -506,6 +617,8 @@ export async function installCommand(args: string[]): Promise<void> {
     throw new Error(
       `This machine is not paired with ${serverURL} yet; pairing needs a one-time token. Copy the command from Devices → Add device on ${serverURL} and run it here.`,
     );
+  if (process.platform === "win32" && decision === "install")
+    checkWindowsInstallPrerequisites();
   const proxy = optionValue(args, "--proxy");
   if (proxy) setWorkerProxy(proxy, optionValue(args, "--no-proxy"));
   if (decision === "already-installed") {
@@ -534,12 +647,20 @@ export async function installCommand(args: string[]): Promise<void> {
   console.log(`Installed ${self.name} ${version}.`);
   await setup(
     [
-      ...withoutOption(args, "--from"),
+      ...withoutOption(
+        process.platform === "win32" &&
+          existing.paired &&
+          existing.serverURL === serverURL
+          ? withoutOption(args, "--token")
+          : args,
+        "--from",
+      ),
       ...(workspace ? ["--workspace", workspace] : []),
     ],
     {
       cliPath: currentRuntimeCli(self.name),
       macApp: process.platform === "darwin",
+      ...(process.platform === "win32" ? { windowsRuntime: true } : {}),
     },
   );
   reportWorkerShim(self.name);
@@ -737,6 +858,7 @@ async function runUpdate(args: string[]): Promise<void> {
         ? release.version
         : latestPublishedVersion(self.name);
     if (
+      process.platform !== "win32" &&
       release.source === "server" &&
       (await handOffToServedBuild(release, serverURL!))
     )
@@ -755,18 +877,50 @@ async function runUpdate(args: string[]): Promise<void> {
   }
   const reuseInstalled = handedOff(current) || target === current;
   if (!reuseInstalled) recordSelfUpdateStep("downloading", { version: target });
+  const windowsBefore =
+    process.platform === "win32"
+      ? readWindowsRuntime(runtimeRoot())
+      : undefined;
   const version = reuseInstalled
     ? current
     : await installDownloadedRuntime(self.name, specs);
   const restartedAt = Date.now();
   recordSelfUpdateStep("restarting", { version });
-  const restarted = await reinstallService({
+  const host = {
     cliPath: currentRuntimeCli(self.name),
     macApp: process.platform === "darwin",
-  });
-  // Installed is not done: the new worker must come online, connected and
-  // with its session runner answering (or being reclaimed).
-  if (restarted) await awaitWorkerOnline(version, restartedAt);
+    ...(process.platform === "win32" ? { windowsRuntime: true } : {}),
+  };
+  const activation =
+    process.platform === "win32"
+      ? readWindowsRuntime(runtimeRoot())
+      : undefined;
+  const restarted = activation
+    ? await restartWindowsWorkerRuntime(
+        runtimeRoot(),
+        activation.current !== windowsBefore?.current || handedOff(current)
+          ? activation
+          : undefined,
+        async () => {
+          const startedAt = Date.now();
+          if (
+            !(await reinstallService({
+              ...host,
+              cliPath: currentRuntimeCli(self.name),
+            }))
+          )
+            throw new Error("The Windows Worker task did not restart");
+          return startedAt;
+        },
+        (since) => awaitWorkerOnline(version, since),
+        (restored, since) =>
+          awaitWorkerOnline(
+            currentRuntimeVersion(self.name) ?? runtimeVersion(restored),
+            since,
+          ),
+      )
+    : await reinstallService(host);
+  if (!activation && restarted) await awaitWorkerOnline(version, restartedAt);
   // A handed-off run's runtime was switched by the build that handed off.
   const before =
     (handedOff(current) && process.env.FOUNDRY_WORKER_PREVIOUS) || current;
@@ -782,6 +936,39 @@ async function runUpdate(args: string[]): Promise<void> {
   reportWorkerShim(self.name);
 }
 
+/** Restart the task and commit activation only when the new owner is ready.
+ * On failure, switch the launcher back before restarting the retained build. */
+export async function restartWindowsWorkerRuntime(
+  root: string,
+  activation: ReturnType<typeof readWindowsRuntime>,
+  restart: () => Promise<number>,
+  waitReady: (since: number) => Promise<void>,
+  waitRestored: (runtime: string, since: number) => Promise<void>,
+): Promise<true> {
+  try {
+    await waitReady(await restart());
+    return true;
+  } catch (error) {
+    if (
+      activation?.previous &&
+      rollbackWindowsRuntime(root, activation.current)
+    ) {
+      try {
+        await waitRestored(activation.previous, await restart());
+        console.error(
+          `Restored Worker ${runtimeVersion(activation.previous)} after activation failed.`,
+        );
+      } catch (rollbackError) {
+        throw new AggregateError(
+          [error, rollbackError],
+          `Worker activation failed: ${errorMessage(error)}. Could not restart the retained runtime: ${errorMessage(rollbackError)}`,
+        );
+      }
+    }
+    throw error;
+  }
+}
+
 async function awaitWorkerOnline(
   version: string,
   since: number,
@@ -792,10 +979,20 @@ async function awaitWorkerOnline(
     detail: "Waiting for the new worker to connect",
   });
   const deadline = Date.now() + timeoutMs;
-  let outcome = daemonCameOnline(version, since);
+  const check = () => {
+    const health = readDaemonHealth();
+    const online = daemonCameOnline(version, since, health);
+    if (process.platform === "win32" && online.ok && health?.runner !== "ready")
+      return {
+        ok: false as const,
+        reason: "the execution host has not answered",
+      };
+    return online;
+  };
+  let outcome = check();
   while (!outcome.ok && Date.now() < deadline) {
     await new Promise((done) => setTimeout(done, 1000));
-    outcome = daemonCameOnline(version, since);
+    outcome = check();
   }
   if (!outcome.ok)
     throw new Error(
@@ -804,6 +1001,11 @@ async function awaitWorkerOnline(
 }
 
 export async function uninstallCommand(args: string[]): Promise<void> {
+  if (process.platform === "win32")
+    runWindowsTask("unregister", {
+      role: "Worker Update",
+      root: foundryStatePath("worker-update"),
+    });
   if (serviceInstalled()) uninstallService();
   await stopDaemonProcess();
   await stopExecutionHost();

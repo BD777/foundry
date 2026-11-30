@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { activateWindowsRuntime } from "../dist/install/windows-runtime.js";
 import { runtimeRoot } from "../dist/install/worker-identity.js";
 import {
   foundryCommandPath,
@@ -205,5 +206,48 @@ test(
     assert.match(lines[0], /not a Foundry command; left it alone/);
     assert.equal(readFileSync(path, "utf8"), "#!/bin/sh\necho not foundry\n");
     assert.equal(existsSync(join(dir, "foundry")), false);
+  },
+);
+
+test(
+  "Windows install leaves foreign commands alone and launches its own foundry.cmd",
+  { skip: process.platform !== "win32" },
+  (t) => {
+    const command = foundryCommandPath();
+    mkdirSync(dirname(command), { recursive: true });
+    t.after(() => rmSync(command, { force: true }));
+    const foreign = "@echo off\r\necho other tool\r\n";
+    writeFileSync(command, foreign);
+    assert.match(installFoundryCommand("fake-foundry")[0], /left it alone/);
+    assert.equal(readFileSync(command, "utf8"), foreign);
+    rmSync(command);
+
+    const staging = join(runtimeRoot(), ".fake-foundry");
+    const cli = join(
+      staging,
+      "node_modules",
+      "fake-foundry",
+      "dist",
+      "foundry-cli.js",
+    );
+    mkdirSync(dirname(cli), { recursive: true });
+    writeFileSync(cli, "console.log(JSON.stringify(process.argv.slice(2)));");
+    activateWindowsRuntime(runtimeRoot(), staging, "1.0.0");
+    assert.match(
+      installFoundryCommand("fake-foundry")[0],
+      /Run foundry in PowerShell/,
+    );
+    assert.match(
+      installFoundryCommand("fake-foundry")[0],
+      /Run foundry in PowerShell/,
+    );
+
+    const result = spawnSync(
+      process.env.ComSpec,
+      ["/d", "/s", "/c", `""${command}" session "two words""`],
+      { encoding: "utf8", windowsVerbatimArguments: true },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), ["session", "two words"]);
   },
 );

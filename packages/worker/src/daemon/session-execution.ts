@@ -255,9 +255,13 @@ export async function executeAgentSession(
   // turn left running may still use them; a later input's end reclaims them.
   const reclaimResources = async (): Promise<void> => {
     if (sessionHasRunningBackgroundTasks(session.id)) return;
-    const reclaimed = reclaimSessionResources(session.id);
-    if (reclaimed.length)
-      await emit("Closed leftover browser processes", reclaimed.join(", "));
+    try {
+      const reclaimed = await reclaimSessionResources(session.id);
+      if (reclaimed.length)
+        await emit("Closed leftover browser processes", reclaimed.join(", "));
+    } catch (error) {
+      await emit("Browser cleanup failed", errorMessage(error), "warning");
+    }
   };
 
   const reportedNativeSessionIds = new Set<string>();

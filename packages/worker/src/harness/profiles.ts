@@ -934,6 +934,7 @@ export function baseProcessEnvironment(
       "CLAUDE_CONFIG_DIR",
       "CLAUDE_SECURESTORAGE_CONFIG_DIR",
       "CLAUDE_CODE_TMPDIR",
+      ...(process.platform === "win32" ? ["CLAUDE_CODE_GIT_BASH_PATH"] : []),
       ...(profile.connectionType === "env"
         ? credentialEnvNames(profile.runtime)
         : []),

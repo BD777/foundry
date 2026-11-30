@@ -63,6 +63,7 @@ export class McpStdioClient {
   private exitError: McpError | undefined;
   private exited = false;
   tools = new Map<string, McpTool>();
+  initialization?: unknown;
 
   constructor(private readonly options: McpStdioOptions) {}
 
@@ -113,7 +114,7 @@ export class McpStdioClient {
         ),
       );
     });
-    await this.request(
+    this.initialization = await this.request(
       "initialize",
       {
         protocolVersion: mcpProtocolVersion,

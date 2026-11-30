@@ -69,6 +69,19 @@ export const resources: Translation<typeof en> = {
     remote_ops: "经 Foundry 操作",
   },
   missing: {
+    cua_driver_windows_unsupported: "固定版本的驱动需要 Windows x64",
+    cua_driver_windows_invalid: "需要重新安装驱动",
+    cua_driver_windows_console_unavailable: "请登录 Windows 交互会话",
+    cua_driver_windows_screen_locked: "请解锁 Windows 桌面",
+    cua_driver_windows_worker_elevated: "请以普通权限运行 Worker",
+    cua_driver_windows_window_not_approved: "请在 Windows 设备上批准一个窗口",
+    cua_driver_windows_target_closed: "已批准的窗口已关闭",
+    cua_driver_windows_target_changed: "窗口身份已变化",
+    cua_driver_windows_target_unavailable: "Windows 无法验证桌面或目标窗口",
+    cua_driver_windows_target_elevated:
+      "Windows UIPI 阻止访问已提权或完整性级别更高的窗口",
+    cua_driver_windows_background_unavailable:
+      "请在当前 Windows 桌面上恢复该窗口",
     cua_driver_not_installed: "未安装 cua-driver",
     cua_driver_not_running: "cua-driver 未运行",
     cua_driver_awaiting_approval: "等待在 Mac 上同意",
@@ -125,6 +138,15 @@ export const resources: Translation<typeof en> = {
     done_one: "已释放 {{device}} 上的 {{count}} 个租用。",
     done_other: "已释放 {{device}} 上的 {{count}} 个租用。",
     none: "{{device}} 上没有被占用的资源。",
+  },
+  windows: {
+    refresh: "检查窗口访问权限",
+    checking: "正在检查窗口访问权限…",
+    approval:
+      "在 Windows 设备上用 PowerShell 的 Get-Process 查看窗口句柄（MainWindowHandle）。运行 foundry-worker computer-use allow-window <HWND>，并在该设备上确认。运行 foundry-worker computer-use deny-window 可撤销访问。",
+    installDescription: "为当前登录用户安装固定版本的 Windows cua-driver。",
+    installSource:
+      "Foundry 从 GitHub 下载官方版本，并在 {{device}} 上验证校验和及 Windows 签名。",
   },
   install: {
     action: "安装 cua-driver",

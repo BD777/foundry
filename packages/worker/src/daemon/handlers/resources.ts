@@ -27,6 +27,7 @@ import {
   ResourceOperations,
   ResourceScanner,
 } from "../../resources/index.js";
+import { cuaDriverWindowsDetector } from "../../resources/detectors/computer-use-windows-cua-driver.js";
 import { foundryTokenEnvName } from "../../session/session-ambient.js";
 import { trySendWebSocket } from "../../transport/transport.js";
 import type { DaemonContext } from "../context.js";
@@ -48,6 +49,10 @@ const resourceScanner = new ResourceScanner();
  */
 async function requestAccessOnDevice(requested: string): Promise<string[]> {
   if (!requested) return [];
+  if (process.platform === "win32" && requested === cuaDriverBackend) {
+    await resourceScanner.scanOne(cuaDriverWindowsDetector.id);
+    return [];
+  }
   const recheckCuaDriver = () =>
     void resourceScanner.scanOne(cuaDriverScreenControlDetector.id);
   if (requested === cuaDriverLeasePrepareRequest) {

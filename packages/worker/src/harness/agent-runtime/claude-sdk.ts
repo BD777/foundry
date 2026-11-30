@@ -1,5 +1,6 @@
-import { claudeAgentSpawn } from "../../platform/process/agent-processes.js";
+import { nativeClaudeSpawn } from "./claude-spawn.js";
 /** One SDK entry point; every query pins the selected immutable SDK generation. */
+import { windowsClaudeBash } from "../native/native-invocation.js";
 import { pathToFileURL } from "node:url";
 import { acquireRuntime } from "./maintenance.js";
 import { runtimeDescriptor } from "./state.js";
@@ -52,7 +53,7 @@ export async function loadClaudeSdk(): Promise<any> {
       let disposing: Promise<void> | undefined;
       const spawn =
         input.options?.spawnClaudeCodeProcess ??
-        claudeAgentSpawn(input.options?.stderr, true)!;
+        nativeClaudeSpawn(input.options?.stderr, true)!;
 
       const ready = (async () => {
         try {
@@ -79,10 +80,15 @@ export async function loadClaudeSdk(): Promise<any> {
               abort.abort(connection.signal.reason);
           }
           abort.signal.throwIfAborted();
-          const env = {
+          const env: NodeJS.ProcessEnv = {
             ...(connection?.env ?? options.env),
             DISABLE_AUTOUPDATER: "1",
           };
+          if (process.platform === "win32") {
+            const { path } = windowsClaudeBash(env);
+            if (path && !env.CLAUDE_CODE_GIT_BASH_PATH)
+              env.CLAUDE_CODE_GIT_BASH_PATH = path;
+          }
           // The runner learns the environment the process starts with.
           if (typeof onProcessEnvironment === "function")
             onProcessEnvironment(env);
@@ -94,7 +100,7 @@ export async function loadClaudeSdk(): Promise<any> {
               env,
               spawnClaudeCodeProcess: (
                 options: Parameters<
-                  NonNullable<ReturnType<typeof claudeAgentSpawn>>
+                  NonNullable<ReturnType<typeof nativeClaudeSpawn>>
                 >[0],
               ) => {
                 const child = spawn(options);

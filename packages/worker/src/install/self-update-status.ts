@@ -7,6 +7,7 @@
 
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import type { WorkerUpdateStep } from "@bd777/foundry-protocol";
+import { processIdentity } from "../platform/process/agent-processes.js";
 import { redactSecrets } from "../platform/secret-redaction.js";
 import { foundryStatePath } from "../platform/state-root.js";
 import {
@@ -23,6 +24,7 @@ export interface SelfUpdateRecord {
   updatedAt: string;
   /** The update command's process; absent until it runs (systemd starts it). */
   pid?: number;
+  processStartTime?: string;
   /** The version it installs, once known. */
   version?: string;
   /** What the step is waiting on, e.g. a retry. */
@@ -95,6 +97,14 @@ export function recordSelfUpdateStep(
       startedAt: previous?.startedAt ?? now,
       updatedAt: now,
       pid: process.pid,
+      ...(process.platform === "win32"
+        ? {
+            processStartTime:
+              previous?.pid === process.pid
+                ? previous.processStartTime
+                : processIdentity(process.pid)?.startTime,
+          }
+        : {}),
       version: fields.version ?? previous?.version,
       detail: fields.detail,
     },
@@ -195,7 +205,9 @@ export function readWorkerUpdateStatus(
   const alive =
     record.pid === undefined
       ? now - Date.parse(record.updatedAt) < startGraceMs
-      : processAlive(record.pid);
+      : record.processStartTime
+        ? processIdentity(record.pid)?.startTime === record.processStartTime
+        : processAlive(record.pid);
   return alive
     ? { ...common, state: "running", detail: record.detail }
     : { ...common, state: "none", logTail: selfUpdateLogTail(log) };

@@ -176,43 +176,47 @@ test("one update at a time: the lock holds until released or until its window pa
   assert.equal(lock.selfUpdateInProgress(), undefined);
 });
 
-test("the stable app launcher runs its execution role without overwriting that job environment", async (t) => {
-  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { execFileSync } = await import("node:child_process");
-  const root = mkdtempSync(join(tmpdir(), "execution-app-role-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const entry = join(root, "execution.mjs");
-  writeFileSync(
-    entry,
-    "console.log(JSON.stringify({account:process.env.CODEX_HOME,server:process.argv[2]}))",
-  );
-  const launcher = join(root, "worker.sh");
-  writeFileSync(
-    launcher,
-    workerLauncherScript({
-      command: ["/bin/false"],
-      env: { CODEX_HOME: "wrong-account" },
-      logs: { out: join(root, "out"), err: join(root, "err") },
-    }),
-  );
-  const server = "https://example.test/a $(not-a-command)";
-  const result = JSON.parse(
-    execFileSync("/bin/sh", [launcher], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        FOUNDRY_SERVICE_ROLE: "execution",
-        FOUNDRY_EXECUTION_NODE: process.execPath,
-        FOUNDRY_EXECUTION_ENTRY: entry,
-        FOUNDRY_EXECUTION_SERVER: server,
-        CODEX_HOME: "selected-account",
-      },
-    }),
-  );
-  assert.deepEqual(result, { account: "selected-account", server });
-});
+test(
+  "the stable app launcher runs its execution role without overwriting that job environment",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { execFileSync } = await import("node:child_process");
+    const root = mkdtempSync(join(tmpdir(), "execution-app-role-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const entry = join(root, "execution.mjs");
+    writeFileSync(
+      entry,
+      "console.log(JSON.stringify({account:process.env.CODEX_HOME,server:process.argv[2]}))",
+    );
+    const launcher = join(root, "worker.sh");
+    writeFileSync(
+      launcher,
+      workerLauncherScript({
+        command: ["/bin/false"],
+        env: { CODEX_HOME: "wrong-account" },
+        logs: { out: join(root, "out"), err: join(root, "err") },
+      }),
+    );
+    const server = "https://example.test/a $(not-a-command)";
+    const result = JSON.parse(
+      execFileSync("/bin/sh", [launcher], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          FOUNDRY_SERVICE_ROLE: "execution",
+          FOUNDRY_EXECUTION_NODE: process.execPath,
+          FOUNDRY_EXECUTION_ENTRY: entry,
+          FOUNDRY_EXECUTION_SERVER: server,
+          CODEX_HOME: "selected-account",
+        },
+      }),
+    );
+    assert.deepEqual(result, { account: "selected-account", server });
+  },
+);
 
 test(
   "retrying an installed server version completes service activation without reinstalling packages",
@@ -294,40 +298,47 @@ exit 0
   },
 );
 
-test("pruning keeps the execution host runtime when HOME uses a symlink", async () => {
-  const { pruneRuntimes } = await import("../dist/install/worker-install.js");
-  const { existsSync, symlinkSync } = await import("node:fs");
-  const root = mkdtempSync(join(tmpdir(), "runtime-pin-"));
-  const previousState = process.env.FOUNDRY_STATE_ROOT;
-  const physical = join(root, "physical");
-  const alias = join(root, "home-alias");
-  mkdirSync(physical);
-  symlinkSync(physical, alias, "dir");
-  process.env.FOUNDRY_STATE_ROOT = alias;
-  try {
-    for (const name of [
-      "active-host",
-      "current-version",
-      "previous-version",
-      "unused",
-    ])
-      mkdirSync(join(physical, "runtime", name), { recursive: true });
-    const entry = join(physical, "runtime", "active-host", "main.js");
-    writeFileSync(entry, "");
-    mkdirSync(join(physical, "execution-host"));
-    writeFileSync(
-      join(physical, "execution-host", "identity.json"),
-      JSON.stringify({ entry }),
-    );
-    symlinkSync("current-version", join(physical, "runtime", "current"));
-    pruneRuntimes("current-version", "previous-version");
-    assert(existsSync(entry), "live host's physical directory must survive");
-    assert(existsSync(join(alias, "runtime", "current")));
-    assert(existsSync(join(alias, "runtime", "previous-version")));
-    assert(!existsSync(join(alias, "runtime", "unused")));
-  } finally {
-    if (previousState === undefined) delete process.env.FOUNDRY_STATE_ROOT;
-    else process.env.FOUNDRY_STATE_ROOT = previousState;
-    removeSkillSnapshotTree(root);
-  }
-});
+test(
+  "pruning keeps the execution host runtime when HOME uses a symlink",
+  {
+    skip:
+      process.platform === "win32" && "uses the POSIX runtime symlink layout",
+  },
+  async () => {
+    const { pruneRuntimes } = await import("../dist/install/worker-install.js");
+    const { existsSync, symlinkSync } = await import("node:fs");
+    const root = mkdtempSync(join(tmpdir(), "runtime-pin-"));
+    const previousState = process.env.FOUNDRY_STATE_ROOT;
+    const physical = join(root, "physical");
+    const alias = join(root, "home-alias");
+    mkdirSync(physical);
+    symlinkSync(physical, alias, "dir");
+    process.env.FOUNDRY_STATE_ROOT = alias;
+    try {
+      for (const name of [
+        "active-host",
+        "current-version",
+        "previous-version",
+        "unused",
+      ])
+        mkdirSync(join(physical, "runtime", name), { recursive: true });
+      const entry = join(physical, "runtime", "active-host", "main.js");
+      writeFileSync(entry, "");
+      mkdirSync(join(physical, "execution-host"));
+      writeFileSync(
+        join(physical, "execution-host", "identity.json"),
+        JSON.stringify({ entry }),
+      );
+      symlinkSync("current-version", join(physical, "runtime", "current"));
+      pruneRuntimes("current-version", "previous-version");
+      assert(existsSync(entry), "live host's physical directory must survive");
+      assert(existsSync(join(alias, "runtime", "current")));
+      assert(existsSync(join(alias, "runtime", "previous-version")));
+      assert(!existsSync(join(alias, "runtime", "unused")));
+    } finally {
+      if (previousState === undefined) delete process.env.FOUNDRY_STATE_ROOT;
+      else process.env.FOUNDRY_STATE_ROOT = previousState;
+      removeSkillSnapshotTree(root);
+    }
+  },
+);

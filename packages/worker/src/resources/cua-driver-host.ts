@@ -15,6 +15,10 @@ import {
   parseCuaDriverPermissions,
   type CuaDriverPermissions,
 } from "./cua-driver-permissions.js";
+import {
+  resolveWindowsCuaBinary,
+  windowsCuaHome,
+} from "./cua-driver-windows.js";
 import { errorMessage } from "../platform/utils.js";
 
 export const cuaDriverAppPath = "/Applications/CuaDriver.app";
@@ -27,6 +31,7 @@ export function resolveCuaDriverBinary(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
+  if (platform === "win32") return resolveWindowsCuaBinary(env);
   const home = env.HOME || homedir();
   for (const candidate of [
     join(home, ".local", "bin", "cua-driver"),
@@ -42,9 +47,13 @@ export function resolveCuaDriverBinary(
  */
 export function cuaDriverEnv(
   env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
   return {
     ...env,
+    ...(platform === "win32"
+      ? { CUA_DRIVER_RS_HOME: join(windowsCuaHome(env), "runtime") }
+      : {}),
     DO_NOT_TRACK: "1",
     CUA_DRIVER_RS_TELEMETRY_ENABLED: "false",
     CUA_DRIVER_NO_MODIFY_PATH: "1",

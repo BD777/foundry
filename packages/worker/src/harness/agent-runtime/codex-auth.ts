@@ -11,7 +11,9 @@ function sourceAuth(source: string): any {
     return JSON.parse(readFileSync(resolve(source, "auth.json"), "utf8"));
   } catch {
     throw new Error(
-      "The selected Codex login is unavailable. Sign in using its native CLI.",
+      process.platform === "win32"
+        ? "The selected Codex file login is unavailable. Set cli_auth_credentials_store to file in Codex config and run codex login as the Windows user running the Worker."
+        : "The selected Codex login is unavailable. Sign in using its native CLI.",
     );
   }
 }
@@ -33,6 +35,19 @@ async function refresh(source: string, command: string): Promise<void> {
         ...Object.fromEntries(
           [
             "PATH",
+            ...(process.platform === "win32"
+              ? [
+                  "SystemRoot",
+                  "USERPROFILE",
+                  "LOCALAPPDATA",
+                  "APPDATA",
+                  "TEMP",
+                  "TMP",
+                  "PATHEXT",
+                  "ComSpec",
+                  "ProgramData",
+                ]
+              : []),
             "HOME",
             "USER",
             "LOGNAME",

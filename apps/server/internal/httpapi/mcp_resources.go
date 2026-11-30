@@ -255,6 +255,9 @@ func (s *Server) acquireResourceForMCP(r *http.Request, actor Actor, args map[st
 		summaries = append(summaries, summarizeResource(instance))
 	}
 	next := "Call operate_resource with this leaseId: take a screenshot first (with pid and window_id from list_windows to get one window and its coordinate space), then act. Call release_resource as soon as you are done."
+	if instances[0].Type == "computer_use" && instances[0].Platform == "windows" {
+		next = "Use list_windows to find the locally approved window, then select_window with its pid and window_id. For a pixel click, take a screenshot and pass its frameId as frame_id. Background typing requires an element_token from the selected window's UI tree. Release the lease when done."
+	}
 	if instances[0].Type == "compute" {
 		next = "Call operate_resource with this leaseId: put_files or git_sync what you need into a scratch folder (this session's own unless you name scratch), then run commands there (a run blocks up to its timeoutSec; start long jobs in the background and collect their output with a later run). Call release_resource as soon as you are done."
 	}
@@ -528,7 +531,11 @@ func (s *Server) operateResourceForMCP(r *http.Request, actor Actor, args map[st
 	}
 	for _, action := range actions {
 		if action.Op == "select_window" && !supportsWindowScope(ticket.Instance) {
-			return refuse(&statusError{http.StatusBadRequest, errors.New("only the macOS cua-driver backend supports select_window")})
+			return refuse(&statusError{http.StatusBadRequest, errors.New("select_window requires the macOS or Windows cua-driver backend")})
+		}
+		if ticket.Instance.Type == "computer_use" && ticket.Instance.Platform == "windows" &&
+			!slices.Contains(windowsWindowOperations, action.Op) {
+			return refuse(&statusError{http.StatusBadRequest, fmt.Errorf("%s is unavailable for Windows window control", action.Op)})
 		}
 		if _, ok := ticket.Spec.Operation(action.Op); !ok {
 			return refuse(&statusError{http.StatusBadRequest, fmt.Errorf("%s has no operation %q; it has %s", ticket.Instance.Name, action.Op, strings.Join(ticket.Spec.OperationNames(), ", "))})
@@ -793,14 +800,21 @@ func mcpResourceHolder(instance store.ResourceInstance) (*store.ResourceHolder, 
 }
 
 func supportsWindowScope(instance store.ResourceInstance) bool {
-	return instance.Platform == "macos" &&
+	return (instance.Platform == "macos" || instance.Platform == "windows") &&
 		slices.ContainsFunc(instance.Backends, func(backend store.ResourceBackend) bool {
 			return backend.ID == "cua-driver" && backend.Mode == "remote_ops"
 		})
 }
 
+var windowsWindowOperations = []string{"list_windows", "select_window", "screenshot", "get_ui_tree", "find_elements", "click", "type_text", "wait"}
+
 func resourceOperationNames(instance store.ResourceInstance, spec resources.TypeSpec) []string {
 	names := spec.OperationNames()
+	if instance.Type == "computer_use" && instance.Platform == "windows" {
+		return slices.DeleteFunc(names, func(name string) bool {
+			return !slices.Contains(windowsWindowOperations, name) || (name == "select_window" && !supportsWindowScope(instance))
+		})
+	}
 	if !supportsWindowScope(instance) {
 		names = slices.DeleteFunc(names, func(name string) bool { return name == "select_window" })
 	}

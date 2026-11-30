@@ -11,7 +11,10 @@ import {
   startExecutionHost,
   stopExecutionHost,
 } from "./execution-host/fleet.js";
-import { writePrivateJSONAtomic } from "./platform/storage.js";
+import {
+  ensureWindowsPrivateStorageDirectory,
+  writePrivateJSONAtomic,
+} from "./platform/storage.js";
 import { registerKnownSecret } from "./platform/secret-redaction.js";
 import { startStallMonitor } from "./platform/stall-monitor.js";
 import { startSessionScratchSweeps } from "./resources/resource-pool.js";
@@ -54,7 +57,7 @@ import {
   optionValue,
   sleep,
 } from "./platform/utils.js";
-import { foundryStatePath } from "./platform/state-root.js";
+import { foundryStatePath, foundryStateRoot } from "./platform/state-root.js";
 import { acquireDaemonLock } from "./device/device-pairing.js";
 import {
   processIdentity,
@@ -212,6 +215,8 @@ function refreshFoundryCommand(): void {
 }
 
 export async function connect(args: string[]): Promise<void> {
+  if (process.platform === "win32")
+    ensureWindowsPrivateStorageDirectory(foundryStateRoot());
   // Automatic service starts must never resurrect a removed device or
   // reconnect-loop against the tombstone. Only an explicit pair/setup clears
   // this state.
