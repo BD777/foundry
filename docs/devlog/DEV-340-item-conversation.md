@@ -26,9 +26,13 @@
 
 2026-12-01 02:06–02:11（UTC+8），`e2e-alice` 在 Chromium 上验收了无跟进者和已有跟进者两件合成事项。打开时保留原跟进状态，分别在事项内发出首条消息后，Claude Agent SDK 回答并将进展写回。返回详情可见写回，重开对话可读历史，助理首页保持自己的历史。已有跟进者收到了移交通知。
 
-390px 浅色和深色页面均无横向溢出。验证了键盘打开、焦点、选中，以及浏览器粘贴 50 字节文本附件。助理读到了附件内容并在回复里引用。图片粘贴和操作系统剪贴板未单独实测。两件合成事项和三段会话已归档，独立 Worker 和它的执行宿主已停止。
+390px 浅色和深色页面均无横向溢出。验证了键盘打开、焦点、选中，以及浏览器粘贴 50 字节文本附件。助理读到了附件内容并在回复里引用。
 
-部署详情在 `.foundry/attachments/dev340/release/README.md`，浏览器记录和截图在 `.foundry/attachments/dev340/acceptance/acceptance.md`。表结构变更为加列。回滚到旧 Server 后，新版中已经写入的事项收件可能出现在旧版首页收件列表中。
+02:20（UTC+8）完成桌面补测。1440×900 浅色、深色都显示全局事项列表、选中项、「助理在跟」、详情入口、图片与 608 字的助理回复。通过实际剪贴板和 Chromium 的 Control+V 粘贴 PNG，上传和发送成功。重开对话可见图片，Claude 正确读出只存在于图片里的文字和向下的白色三角形。
+
+三个合成事项和五段会话已归档，独立 Worker 和它的执行宿主已停止。部署详情在 `.foundry/attachments/dev340/release/README.md`，窄屏记录在 `.foundry/attachments/dev340/acceptance/acceptance.md`，桌面和图片粘贴证据在 `.foundry/attachments/dev340/acceptance/desktop-follow-up.md`。
+
+表结构变更为加列。回滚到旧 Server 后，新版中已经写入的事项收件可能出现在旧版首页收件列表中。
 
 ## Dev 验收步骤
 
