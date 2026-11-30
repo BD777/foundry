@@ -237,7 +237,7 @@ func (s *Server) acquireResourceForMCP(r *http.Request, actor Actor, args map[st
 		}
 		if choice == "list" {
 			if result.Windows == nil {
-				result.Windows = []windowsWindowChoice{}
+				result.Windows = []store.WindowsWindowChoice{}
 			}
 			return encodeJSON(map[string]any{
 				"windows": result.Windows,

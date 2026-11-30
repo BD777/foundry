@@ -68,6 +68,11 @@ async function windowsWindowAccess(
         "Install cua-driver on the Windows PC first.",
       );
     if (payload.action === "list") return windowsAccess.list(signal);
+    if (typeof payload.choice !== "string")
+      throw new ProviderError(
+        "invalid_args",
+        "Choose a window from the current list",
+      );
     await windowsAccess.request(payload.choice, signal);
   }
   await resourceScanner.scanOne(cuaDriverWindowsDetector.id, true);

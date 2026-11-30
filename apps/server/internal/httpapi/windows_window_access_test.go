@@ -64,18 +64,18 @@ func TestWindowsWindowAccessForLeaseRequiresLocalConsent(t *testing.T) {
 		wsWindowsWindowAccessType: func(payload json.RawMessage) (string, any) {
 			switch string(payload) {
 			case `{"action":"list"}`:
-				return wsWindowsWindowAccessResultType, windowsWindowAccessResult{OK: true,
-					Windows: []windowsWindowChoice{{ID: choice, Title: "Blank document", App: "Notepad"}}}
+				return wsWindowsWindowAccessResultType, store.WindowsWindowAccessResult{OK: true,
+					Windows: []store.WindowsWindowChoice{{ID: choice, Title: "Blank document", App: "Notepad"}}}
 			case `{"action":"request","choice":"` + choice + `"}`:
-				return wsWindowsWindowAccessResultType, windowsWindowAccessResult{ErrorCode: "approval_declined", Error: "The PC user chose Deny."}
+				return wsWindowsWindowAccessResultType, store.WindowsWindowAccessResult{ErrorCode: "approval_declined", Error: "The PC user chose Deny."}
 			case `{"action":"request","choice":"48f8d964-f695-4cbc-ad46-4365f1833685"}`:
 				if err := report(store.ResourceReadiness{Ready: true, Level: "permitted"}); err != nil {
 					t.Error(err)
 				}
-				return wsWindowsWindowAccessResultType, windowsWindowAccessResult{OK: true}
+				return wsWindowsWindowAccessResultType, store.WindowsWindowAccessResult{OK: true}
 			default:
 				t.Errorf("unexpected Worker request %s", payload)
-				return wsWindowsWindowAccessResultType, windowsWindowAccessResult{}
+				return wsWindowsWindowAccessResultType, store.WindowsWindowAccessResult{}
 			}
 		},
 	})

@@ -468,3 +468,22 @@ type ResourceBackendInstallResult struct {
 	Error   string   `json:"error,omitempty"`
 	Missing []string `json:"missing,omitempty"`
 }
+
+// Windows window access requests and outcomes carry opaque choices over the wire.
+type WindowsWindowAccessRequest struct {
+	Action string `json:"action"`
+	Choice string `json:"choice,omitempty"`
+}
+
+type WindowsWindowChoice struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	App   string `json:"app"`
+}
+
+type WindowsWindowAccessResult struct {
+	OK        bool                  `json:"ok"`
+	Windows   []WindowsWindowChoice `json:"windows,omitempty"`
+	Error     string                `json:"error,omitempty"`
+	ErrorCode string                `json:"errorCode,omitempty"`
+}

@@ -30,10 +30,12 @@ function useAccessResult() {
 
 export function WindowsWindowActions({
   device,
+  canChoose,
   disabled,
   onChanged,
 }: {
   device: ResourceInstance["source"];
+  canChoose: boolean;
   disabled: boolean;
   onChanged: () => void;
 }) {
@@ -73,14 +75,16 @@ export function WindowsWindowActions({
   return (
     <>
       <ButtonRow>
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={list}
-          disabled={disabled || Boolean(action.running)}
-        >
-          {t("windows.choose")}
-        </Button>
+        {canChoose ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={list}
+            disabled={disabled || Boolean(action.running)}
+          >
+            {t("windows.choose")}
+          </Button>
+        ) : null}
         <Button
           size="sm"
           variant="ghost"

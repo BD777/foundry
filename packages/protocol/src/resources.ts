@@ -424,8 +424,10 @@ export const cuaDriverBackend = "cua-driver";
 
 export const windowsWindowAccessCapability = "windows_window_access_v1";
 
-export type WindowsWindowAccessRequest =
-  { action: "list" | "revoke" } | { action: "request"; choice: string };
+export interface WindowsWindowAccessRequest {
+  action: "list" | "request" | "revoke";
+  choice?: string;
+}
 
 export interface WindowsWindowChoice {
   id: string;

@@ -23,6 +23,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { windowsWindowAccessCapability } from "@bd777/foundry-protocol";
 import type {
   AgentModelOption,
   AgentProfileProjection,
@@ -35,7 +36,6 @@ import type {
   WorkspaceFileEntry,
   WorkspaceFileRead,
   WorkspaceProjection,
-  windowsWindowAccessCapability,
 } from "@bd777/foundry-protocol";
 import { nativeChatSnapshotForWorkspace } from "../session/chat/native-chat.js";
 import {

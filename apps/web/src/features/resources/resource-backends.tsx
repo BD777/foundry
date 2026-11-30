@@ -143,10 +143,9 @@ function CuaDriverSetup({
   const canInstall =
     missing.includes("cua_driver_not_installed") ||
     missing.includes("cua_driver_windows_invalid");
-  const canRefresh =
-    windows &&
-    !canInstall &&
-    !missing.includes("cua_driver_windows_unsupported");
+  const windowsAccess =
+    windows && !missing.includes("cua_driver_windows_unsupported");
+  const canRefresh = windowsAccess && !canInstall;
   const canRequest =
     !canInstall &&
     !missing.includes("cua_driver_awaiting_approval") &&
@@ -300,8 +299,9 @@ function CuaDriverSetup({
           label={t("install.wait", { device: device.label })}
         />
       ) : null}
-      {canRefresh ? (
+      {windowsAccess ? (
         <WindowsWindowActions
+          canChoose={canRefresh}
           device={device}
           disabled={disabled || Boolean(action.running)}
           onChanged={onChanged}

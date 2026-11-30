@@ -121,7 +121,7 @@ var inboundHandlers = map[string]inboundHandler{
 	wsWorkspaceMigrationAbortedType:         refusable[wsReplyError],
 	wsWorkspaceMigrationPurgedType:          refusable[wsWorkspaceMigrationPurgedPayload],
 	wsResourceOperatedType:                  answer[store.ResourceOperateResult],
-	wsWindowsWindowAccessResultType:         answer[windowsWindowAccessResult],
+	wsWindowsWindowAccessResultType:         answer[store.WindowsWindowAccessResult],
 	wsResourceBackendInstalledType:          answer[store.ResourceBackendInstallResult],
 	wsResourceSettingsAppliedType:           answer[store.ResourceSourceSettings],
 	wsAttachmentWrittenType:                 answer[wsAttachmentWrittenPayload],
