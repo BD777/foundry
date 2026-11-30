@@ -382,7 +382,7 @@ func (s *Server) handleListPersonalAgentInbox(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	items, err := s.store.ListPersonalAgentInbox(r.Context(), agent.ID, 200)
+	items, err := s.assistant.ListConversationInbox(r.Context(), agent, r.URL.Query().Get("itemId"))
 	if err != nil {
 		writeResult(w, items, err)
 		return
@@ -392,6 +392,15 @@ func (s *Server) handleListPersonalAgentInbox(w http.ResponseWriter, r *http.Req
 		views[index] = inboxViewOf(entry)
 	}
 	writeJSON(w, http.StatusOK, views)
+}
+
+func (s *Server) handleItemConversationSessions(w http.ResponseWriter, r *http.Request) {
+	agent, ok := s.personalAgentOf(w, r)
+	if !ok {
+		return
+	}
+	ids, err := s.assistant.ItemConversationSessions(r.Context(), agent, r.URL.Query().Get("itemId"))
+	writeResult(w, ids, err)
 }
 
 // personalAgentInboxView is an inbox entry as the assistant's home reads

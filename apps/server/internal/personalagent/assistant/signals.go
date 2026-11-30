@@ -69,8 +69,13 @@ func (s *Service) SignalTarget(ctx context.Context, session store.AgentSession, 
 		log.Printf("signal of %s: read its item: %v", session.ID, err)
 	}
 	item, onItem := s.liveItem(ctx, ref)
-	if onItem && s.liveFollower(ctx, item.HolderSessionID, session.ID) {
-		return SignalTarget{SessionID: item.HolderSessionID, Via: SignalViaHolder, AssistantID: item.AssistantID, ItemID: item.ID}
+	if onItem {
+		// The holder follows its conversation: a part a break led to takes
+		// the signal (DEV-336), in the home's chain as in an item's.
+		if holder := s.CurrentPart(ctx, item.HolderSessionID); s.liveFollower(ctx, holder, session.ID) {
+			return SignalTarget{SessionID: holder, Via: SignalViaHolder, AssistantID: item.AssistantID, ItemID: item.ID,
+				TookOver: holder != item.HolderSessionID}
+		}
 	}
 	target := SignalTarget{}
 	if onItem {
@@ -104,8 +109,9 @@ func (s *Service) ItemSignalTarget(ctx context.Context, ref store.PersonalAgentI
 	if err != nil {
 		return target
 	}
-	if s.liveFollower(ctx, item.HolderSessionID, "") {
-		target.SessionID, target.Via = item.HolderSessionID, SignalViaHolder
+	if holder := s.CurrentPart(ctx, item.HolderSessionID); s.liveFollower(ctx, holder, "") {
+		target.SessionID, target.Via = holder, SignalViaHolder
+		target.TookOver = holder != item.HolderSessionID
 	} else if conversation := s.itemConversation(ctx, item.AssistantID, ""); conversation != "" {
 		target.SessionID, target.Via = conversation, SignalViaAssistant
 	}
@@ -142,8 +148,9 @@ func (s *Service) liveFollower(ctx context.Context, sessionID, self string) bool
 		(session.Role == "" || session.Role == store.AgentSessionRolePersonalAgent)
 }
 
-// itemConversation is the latest conversation of the assistant whose list
-// holds an item, when one is live.
+// itemConversation is the assistant's fallback for a signal no holder takes:
+// the current part of its latest home conversation, when that is live. An
+// item's conversation is never the fallback (DEV-340).
 func (s *Service) itemConversation(ctx context.Context, assistantID, self string) string {
 	agent, err := s.store.GetAssistant(ctx, assistantID)
 	if err != nil {

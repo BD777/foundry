@@ -78,6 +78,10 @@ globalThis.fetch = async (input, init = {}) => {
       headers: { "Content-Type": "application/json" },
     });
   const route = `${method} ${url.pathname}`;
+  if (route === "GET /api/personal-agent/item-conversation-sessions")
+    return json([]);
+  if (route === "GET /api/personal-agent/channels")
+    return json({ channels: [] });
   if (route === "GET /api/personal-agent/inbox") return json(inbox);
   if (route === "POST /api/personal-agent/inbox") {
     const existing = inbox.find((e) => e.messageId === body.messageId);

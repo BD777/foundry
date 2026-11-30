@@ -80,7 +80,7 @@ func connectDigestDaemonReporting(t *testing.T, live *httptest.Server, connector
 		device["connectors"] = connectors
 	}
 	writeWSForTest(t, conn, "hello", map[string]any{
-		"capabilities":     []string{"role_run_budgets_v1", "exact_input_cancel_v1", "context_files_v1", store.DaemonCapabilityWorkspaceFileWrite, store.DaemonCapabilityWorkspaceFileManage},
+		"capabilities":     []string{"role_run_budgets_v1", "exact_input_cancel_v1", "context_files_v1", store.DaemonCapabilityReadOnlyWorkspaceSessions, store.DaemonCapabilityReadOnlyAssistantItemSessions, store.DaemonCapabilityWorkspaceFileWrite, store.DaemonCapabilityWorkspaceFileManage},
 		"activeSessionIds": []string{},
 		"device":           device,
 		"workspace":        map[string]any{"id": "ws_pa", "name": "Assistant", "localPath": "/home/me/Foundry/personal-agent"},

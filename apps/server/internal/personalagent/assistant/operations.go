@@ -41,6 +41,9 @@ func (s *Service) DispatchItem(ctx context.Context, scope Scope, args map[string
 	if err := DecodeArgs(args, &spec); err != nil {
 		return store.PersonalAgentOperation{}, err
 	}
+	if err := checkConversationItemScope(scope, spec.ItemID); err != nil {
+		return store.PersonalAgentOperation{}, err
+	}
 	if strings.TrimSpace(spec.StepKey) == "" || len(spec.StepKey) > 100 || strings.TrimSpace(spec.Prompt) == "" || len(spec.Prompt) > 128*1024 {
 		return store.PersonalAgentOperation{}, invalid("a stable stepKey and bounded prompt are required")
 	}

@@ -215,7 +215,15 @@ export function ActiveView({
       return (
         <AssistantItemsPage
           onOpenAssistant={() => location.setActiveView("assistant")}
-          onSelectItem={(itemId) => location.setSelectedItemId(itemId ?? "")}
+          devices={data.devices}
+          itemConversation={location.itemConversation}
+          onItemConversationChange={(open) =>
+            location.setItemConversation(open ? true : undefined)
+          }
+          onSelectItem={(itemId) => {
+            location.setSelectedItemId(itemId ?? "");
+            location.setItemConversation(undefined);
+          }}
           selectedItemId={location.selectedItemId || undefined}
           workspaces={data.workspaces}
           workspacesLoaded={workspaceData.apiState !== "loading"}

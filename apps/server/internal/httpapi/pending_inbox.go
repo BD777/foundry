@@ -345,14 +345,3 @@ func inboxRetryRefusal(err error) (string, int) {
 	}
 	return inboxRetryFailedCode, http.StatusInternalServerError
 }
-
-// inboxMessageAt is when the unprocessed message was sent: its inbox entry's
-// own time. An item recorded later does not carry it. Empty when the message
-// is gone (DEV-254).
-func (s *Server) inboxMessageAt(ctx context.Context, userID string, item store.PendingItem) string {
-	_, entry, err := s.inboxItemEntry(ctx, userID, item)
-	if err != nil {
-		return ""
-	}
-	return entry.CreatedAt
-}

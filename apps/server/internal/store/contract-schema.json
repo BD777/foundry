@@ -6978,6 +6978,10 @@
       "required": ["item", "events"],
       "additionalProperties": false,
       "properties": {
+        "assistantId": {
+          "description": "The assistant whose ledger owns the item.",
+          "type": "string"
+        },
         "item": { "$ref": "#/$defs/PersonalAgentItem" },
         "events": {
           "type": "array",

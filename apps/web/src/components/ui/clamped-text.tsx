@@ -1,5 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import {
+  createElement,
   useId,
   useLayoutEffect,
   useRef,
@@ -49,6 +50,8 @@ export interface ClampedTextProps extends VariantProps<
   typeof clampedTextVariants
 > {
   children: ReactNode;
+  /** The element holding the text: a paragraph, or a block for Markdown. */
+  as?: "p" | "div";
   /** Lines shown while collapsed. */
   clamp?: ClampLines;
   className?: string;
@@ -64,6 +67,7 @@ export interface ClampedTextProps extends VariantProps<
  * overflows the clamp, and reports its state with `aria-expanded`.
  */
 export function ClampedText({
+  as = "p",
   children,
   clamp = 3,
   size,
@@ -73,7 +77,7 @@ export function ClampedText({
   lessLabel,
 }: ClampedTextProps) {
   const { t } = useTranslation("ui");
-  const text = useRef<HTMLParagraphElement>(null);
+  const text = useRef<HTMLElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const id = useId();
@@ -104,18 +108,20 @@ export function ClampedText({
   }, [children, clamp, expanded]);
   return (
     <div className="fdy-clamped-text grid min-w-0 justify-items-start gap-0.5">
-      <p
-        className={cn(
-          clampedTextVariants({ size, tone }),
-          !expanded && clampClass[clamp],
-          className,
-        )}
-        data-clamped={!expanded && overflows ? "true" : "false"}
-        id={id}
-        ref={text}
-      >
-        {children}
-      </p>
+      {createElement(
+        as,
+        {
+          className: cn(
+            clampedTextVariants({ size, tone }),
+            !expanded && clampClass[clamp],
+            className,
+          ),
+          "data-clamped": !expanded && overflows ? "true" : "false",
+          id,
+          ref: text,
+        },
+        children,
+      )}
       {overflows ? (
         <Button
           aria-controls={id}

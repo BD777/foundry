@@ -7,7 +7,7 @@ import type {
 } from "@bd777/foundry-protocol";
 import { ContextRowIcon } from "../../components/ui/context-card";
 import { Checkbox } from "../../components/ui/field";
-import { itemMark } from "./items-model";
+import { itemMark, shortWhen } from "./items-model";
 
 /** Who has the item, in the person's words. */
 export function ownerLabel(
@@ -15,6 +15,36 @@ export function ownerLabel(
   t: TFunction<"personalAgent">,
 ): string {
   return t(owner === "person" ? "items.card.you" : "items.owner.assistant");
+}
+
+/**
+ * The item's status in the person's words: their own to-do, or what the
+ * assistant follows and, while it works, what it is doing.
+ */
+export function statusWords(
+  item: PersonalAgentItem,
+  t: TFunction<"personalAgent">,
+): string[] {
+  if (item.status !== "open") return [stateLabel(item, t)];
+  if (item.owner === "person") return [t("items.detail.yourTodo")];
+  const mark = itemMark(item);
+  const doing =
+    mark.kind === "assistant" && mark.state !== "idle"
+      ? stateLabel(item, t)
+      : "";
+  return [t("items.detail.assistantFollowing"), doing].filter(Boolean);
+}
+
+/** When the person said the item happens: their words, with the local time when it is known. */
+export function whenLabel(
+  item: PersonalAgentItem,
+  language: string,
+  t: TFunction<"personalAgent">,
+): string {
+  const at = shortWhen(item.at, language);
+  if (item.when && at)
+    return t("items.detail.whenBoth", { when: item.when, at });
+  return item.when || at;
 }
 
 /** Where the item started, in names the person knows; never ids. */

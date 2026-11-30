@@ -1012,6 +1012,9 @@ components:
         - events
       additionalProperties: false
       properties:
+        assistantId:
+          description: The assistant whose ledger owns the item.
+          type: string
         item:
           $ref: "#/components/schemas/PersonalAgentItem"
         events:

@@ -10,7 +10,7 @@ import {
   foundryClaudeSettings,
   resolvedClaudeCredential,
   codexSessionSecretsConfig,
-  personalAgentChannelInstructionFileSettings,
+  personalAgentInstructionFileSettings,
 } from "../dist/session/session-launch-options.js";
 import { claudeRootBypassRefusal } from "../dist/session/runner/claude-options.js";
 import { codexRoleOptions } from "../dist/session/session-roles.js";
@@ -38,19 +38,32 @@ const compatibleProfile = (overrides = {}) => ({
 // home's above it; a home session keeps what it loads today (DEV-251).
 test("only a channel's Claude run loads CLAUDE.md alone", () => {
   const channel = { id: "s", role: "personal_agent", workspaceAccess: "read" };
-  assert.deepEqual(personalAgentChannelInstructionFileSettings(channel), {
+  assert.deepEqual(personalAgentInstructionFileSettings(channel), {
     pluginConfigs: {
       "cc-plugin-agents-md@builtin": {
         options: { instructionFiles: "claude-md" },
       },
     },
   });
+  const item = { ...session, ...channel, assistantConversation: "item" };
+  const plan = buildClaudeLaunchPlan({
+    workspacePath,
+    session: item,
+    profile: compatibleProfile(),
+  });
+  assert.deepEqual(plan.settings.pluginConfigs, {
+    "cc-plugin-agents-md@builtin": {
+      options: { instructionFiles: "claude-md-and-agents-md" },
+    },
+  });
+  assert.equal(plan.sdk.systemPrompt, undefined);
+
   for (const session of [
     { id: "s", role: "personal_agent" },
     { id: "s", role: "personal_agent", workspaceAccess: "write" },
     { id: "s", workspaceAccess: "read" },
   ]) {
-    assert.deepEqual(personalAgentChannelInstructionFileSettings(session), {});
+    assert.deepEqual(personalAgentInstructionFileSettings(session), {});
   }
 });
 
@@ -70,6 +83,15 @@ test("a channel's Codex thread has no project root above it", () => {
     ".foundry-channel-root",
   ]);
   assert.equal(channel.thread.sandboxMode, "danger-full-access");
+
+  const item = codexRoleOptions({
+    id: "s",
+    role: "personal_agent",
+    workspaceAccess: "read",
+    assistantConversation: "item",
+  });
+  assert.equal(item.config.project_root_markers, undefined);
+  assert.equal(item.thread.sandboxMode, "danger-full-access");
 });
 
 test("Foundry flag settings pin auto-compaction on regardless of local user config", () => {

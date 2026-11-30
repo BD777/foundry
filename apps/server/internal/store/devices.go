@@ -28,6 +28,10 @@ const DaemonCapabilityDispatchRetry = "dispatch_retry"
 // that sandbox is ready.
 const DaemonCapabilityReadOnlyWorkspaceSessions = "read_only_workspace_sessions"
 
+// DaemonCapabilityReadOnlyAssistantItemSessions requires the read-only sandbox
+// and native assistant-home instructions and skills for item conversations.
+const DaemonCapabilityReadOnlyAssistantItemSessions = "read_only_assistant_item_sessions"
+
 // DaemonCapabilityWorkspaceFileWrite: the worker writes one text file in a
 // workspace on the server's request (write_file).
 const DaemonCapabilityWorkspaceFileWrite = "workspace_file_write"

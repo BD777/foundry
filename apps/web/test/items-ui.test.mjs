@@ -302,10 +302,10 @@ test("open items read To do; In progress only where a helper is running", async 
     onTick: () => {},
   });
   const text = page.container.textContent;
-  assert.match(text, /You · To do/);
-  assert.match(text, /Assistant · In progress/);
-  assert.match(text, /Assistant · To do/);
-  assert.doesNotMatch(text, /You · In progress/);
+  assert.match(text, /Your to-do/);
+  assert.match(text, /Assistant is on it · In progress/);
+  assert.match(text, /Assistant is on it/);
+  assert.doesNotMatch(text, /Your to-do · In progress/);
   await page.unmount();
 });
 
@@ -361,7 +361,7 @@ test("a channel item names who asked on its detail line, not in a chip", async (
     onTick: () => {},
   });
   const row = page.container.querySelector("[data-selected]");
-  assert.match(row.textContent, /You · To do · .*Alex/);
+  assert.match(row.textContent, /Your to-do · Feishu · Alex/);
   assert.equal(page.container.querySelector(".fdy-badge"), null);
   await page.unmount();
 });
@@ -453,6 +453,8 @@ test("the detail shows its plan and its helper opens in a new tab", async () => 
   assert.match(text, /ship the items page/);
   assert.match(text, /Assistant · OpenLark · Zhang|OpenLark · Zhang/);
   assert.match(text, /please ship it/);
+  assert.match(text, /Progress: In progress/);
+  assert.match(text, /Next: wait for review/);
   assert.match(text, /the foundry project/);
   assert.match(text, /Started “items page”/);
   const helperLink = page.container.querySelector('a[href*="sess_helper"]');
@@ -559,7 +561,25 @@ function detailProps(detail) {
   };
 }
 
-test("the detail shows where the item lives, what it touches and the chat that follows it", async () => {
+// The header menu's labels, opened the way the keyboard opens it.
+async function openMenu(container, name) {
+  const trigger = container.querySelector(
+    `button[aria-label="More actions for “${name}”"]`,
+  );
+  assert.ok(trigger, "the item has a more-actions menu");
+  await act(async () =>
+    trigger.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  return [...window.document.querySelectorAll("[role=menuitem]")];
+}
+
+test("the status line says where the item lives and which chat follows it; its home changes from the menu", async () => {
   answer = (method, url) =>
     method === "GET" && url.pathname === "/api/agent-sessions/sess_holder/link"
       ? { id: "sess_holder", workspaceId: "ws_home", title: "Ledger web" }
@@ -623,17 +643,17 @@ test("the detail shows where the item lives, what it touches and the chat that f
   const holder = page.container.querySelector(
     'a[href="/chats/sess_holder?workspace=ws_home"]',
   );
-  assert.ok(holder, "the holder links to its chat");
-  assert.equal(holder.textContent, "Ledger web");
+  assert.ok(holder, "the chat that follows the item links to it");
+  assert.equal(holder.textContent, "Following");
   assert.match(text, /Workspace: Assistant's inbox → Foundry/);
   assert.match(text, /A chat started following it/);
   assert.match(text, /Another chat took it over/);
   assert.match(text, /The chat stopped following it/);
-  assert.match(text, /A chat/);
-  const change = [...page.container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Change",
+  const menu = await openMenu(page.container, "item ledger");
+  const change = menu.find(
+    (option) => option.textContent === "Change workspace",
   );
-  assert.ok(change, "an open item's home can be changed");
+  assert.ok(change, "an open item's home can be changed from its menu");
   await act(async () => change.click());
   assert.ok(
     page.container.querySelector('[aria-label^="Choose the workspace"]'),
@@ -642,21 +662,95 @@ test("the detail shows where the item lives, what it touches and the chat that f
   await page.unmount();
 });
 
-test("an item without a home lives in the assistant's inbox; a closed one keeps it", async () => {
+test("a closed item says it is done and its home is not changed", async () => {
   const page = await mount(
     ItemDetail,
     detailProps({
-      item: item("closed", { status: "done", closedAt: nowIso }),
+      item: item("closed", {
+        text: "item closed",
+        status: "done",
+        closedAt: nowIso,
+      }),
       events: [],
     }),
   );
-  assert.match(page.container.textContent, /Assistant's inbox/);
+  assert.match(page.container.textContent, /Done/);
+  const menu = await openMenu(page.container, "item closed");
   assert.ok(
-    ![...page.container.querySelectorAll("button")].some(
-      (button) => button.textContent === "Change",
-    ),
+    !menu.some((option) => option.textContent === "Change workspace"),
     "a closed item's home is not changed",
   );
+  await page.unmount();
+});
+
+test("the person's own item shows its words, not empty sections", async () => {
+  const page = await mount(
+    ItemDetail,
+    detailProps({
+      item: item("mine", {
+        text: "收拾工位",
+        quote: "去公司收拾工位上的东西",
+        origin: { kind: "web" },
+        when: "今天下班前",
+      }),
+      events: [
+        {
+          id: "e1",
+          itemId: "mine",
+          at: nowIso,
+          actor: "person",
+          kind: "created",
+        },
+      ],
+    }),
+  );
+  const text = page.container.textContent;
+  assert.match(text, /Your to-do\W*今天下班前/);
+  assert.equal(
+    page.container.querySelector("blockquote")?.textContent,
+    "去公司收拾工位上的东西",
+  );
+  assert.doesNotMatch(text, /\bWeb\b|From|Times|Where it lives|Summary|Work/);
+  assert.equal(page.container.querySelector("details"), null);
+  await page.unmount();
+});
+
+test("an assistant item nobody has started offers to start it; its history folds", async () => {
+  const at = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+  const page = await mount(
+    ItemDetail,
+    detailProps({
+      item: item("waiting", { owner: "assistant", text: "check the batch" }),
+      events: [
+        {
+          id: "e1",
+          itemId: "waiting",
+          at: at(60),
+          actor: "person",
+          kind: "created",
+        },
+        {
+          id: "e2",
+          itemId: "waiting",
+          at: at(5),
+          actor: "assistant",
+          kind: "summary_updated",
+        },
+      ],
+    }),
+  );
+  const text = page.container.textContent;
+  assert.match(text, /The assistant hasn't started on it yet\./);
+  assert.ok(
+    [...page.container.querySelectorAll("button")].some(
+      (button) => button.textContent === "Ask the assistant to continue",
+    ),
+    "the not-started item offers to ask the assistant",
+  );
+  const history = page.container.querySelector("details");
+  assert.ok(history, "a history beyond Created folds away");
+  assert.equal(history.querySelector("summary").textContent, "History (2)");
+  assert.equal(history.open, false);
   await page.unmount();
 });
 

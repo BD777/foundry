@@ -6,7 +6,7 @@
 
 2026-12-01 Worker + Web：DEV-341 Foundry Worker 支持 Windows（进行中）：本人要求 Worker 能跑在 Windows 上，资源至少有 shell/compute 和 Browser Use，尽量做 Computer Use；配置指引写进 Web 的添加设备。调研与 10 个切片见 [docs/research/windows-worker-20261201.md](../research/windows-worker-20261201.md)（`sess_1796055273518688083`）。默认取舍（编排者定）：Windows 11 x64、登录后自启、需要 Foundry 沙箱的会话在 Windows 上照旧拒绝、Computer Use 只做后台窗口级操作。执行模型：Codex 订阅 gpt-6.2-sol xhigh（本人指定）。
 
-2026-11-30 Web + Server：DEV-340 事项页改版与「在事项里接着聊」（进行中）：本人认为详情页字段信息量低，且同时跟进多个事项时要反复声明「这段话说哪件事」。已批准：详情页去掉空栏与重复（原话置顶、「现在」合并摘要与计划、历史折叠、按待办/助理在跟区分）；事项内对话 = 绑定事项的助理会话，首条消息时创建并接手跟进（已有跟进会话时新开并接手，方案 a），进展写回事项。任务说明 `.foundry/briefs/dev340-*.md`；会话 sess_1796009154513619734（服务端方案调研）、sess_1796009156567906663（详情页改版与设计稿）。
+2026-12-01 Web + Server + Worker：DEV-340 [事项详情与「聊聊这件事」](DEV-340-item-conversation.md)（已部署、自测通过，待本人验收）。详情突出原话与「现在」，首次在事项内发消息时开专属对话并接手跟进。已用真实浏览器验证两种跟进场景、附件和进展写回。
 
 2026-11-30 Server + Worker：[DEV-338 助理看得到哪台电脑能用哪些账号与工具；默认只规划](DEV-338-assistant-capability-map.md)：能力地图写进助理文件，说明改为默认规划、取信息派到信息所在处，助理不再继承本人默认技能。前两次上线回滚（digest 报错的 7 分钟事故；回合启动文件被老 Worker 拒绝），收尾加 Worker 白名单与 `assistant_computer_files` 能力声明，评测栈真实助理回合通过后上线。dev Server `861c416a0f83`、Worker `0.5.7-dev.422`（Mac mini、byte-dev、sg-chaos 已更新）；已合入（#322 `27096c48`，含模块边界修正：摘要账号表移入 Connectors 的 HTTP 文件）；待本人验收。
 

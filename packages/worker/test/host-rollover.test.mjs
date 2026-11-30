@@ -377,6 +377,30 @@ test("the next turn of a session resumes on the new host with its native session
   );
 });
 
+test("a marked item turn stays off the retiring host", async (t) => {
+  const d = await device(t);
+  d.old.claims = [{ sessionId: "item-held", inputId: "i1" }];
+  await d.boot();
+  await d.fleet.refresh();
+  await assert.rejects(
+    d.fleet.run("/tmp", {
+      ...payload("item-held", "i2", "native-item"),
+      assistantConversation: "item",
+    }),
+    /previous worker still holds/,
+  );
+  await d.fleet.run("/tmp", {
+    ...payload("item-fresh", "f1"),
+    assistantConversation: "item",
+  });
+  assert.equal(
+    d.old.requests.some((request) => request.method === "run"),
+    false,
+  );
+  const run = d.newHost().requests.find((request) => request.method === "run");
+  assert.equal(run.payload.assistantConversation, "item");
+});
+
 test("a host without the rollover capability is routed around, not asked", async (t) => {
   const d = await device(t, { capable: false });
   d.old.claims = [{ sessionId: "running", inputId: "r1" }];

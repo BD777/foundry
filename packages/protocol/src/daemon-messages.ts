@@ -856,6 +856,8 @@ export interface ExternalConnectionRequestPayload {
 /** run_session */
 export interface RunSessionPayload {
   session: AgentSession;
+  /** Durable assistant item binding, set only on a read-only item run. */
+  assistantConversation?: "item";
   /** Server-held credential for the session's profile; memory-only. */
   credential?: string;
   /** One-time bearer token for the spawned agent's MCP/CLI surface. */

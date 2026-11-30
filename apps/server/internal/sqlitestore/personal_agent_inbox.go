@@ -44,6 +44,9 @@ func (s *Store) setupPersonalAgentInbox(ctx context.Context) error {
 		// A web message keeps the files uploaded for it across retries.
 		`ALTER TABLE pa_inbox ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE pa_inbox ADD COLUMN annotations_json TEXT NOT NULL DEFAULT '[]'`,
+		// An item's conversation keys its messages by item (DEV-340); the home has ''.
+		`ALTER TABLE pa_inbox ADD COLUMN item_id TEXT NOT NULL DEFAULT ''`,
+		`CREATE INDEX IF NOT EXISTS idx_pa_inbox_conversation ON pa_inbox(assistant_id, item_id, created_at DESC, id)`,
 	} {
 		if _, err := s.conn().ExecContext(ctx, statement); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 			return fmt.Errorf("migrate personal agent inbox: %w", err)
@@ -52,7 +55,7 @@ func (s *Store) setupPersonalAgentInbox(ctx context.Context) error {
 	return nil
 }
 
-const inboxColumns = `id,user_id,assistant_id,channel,message_id,text,status,revision,input_id,session_id,waiting_reason,lease_until,created_at,updated_at,origin_json,root_id,result_status,result_text,result_error,result_truncated,notify_pending,timezone,dismissed_by,dismissed_at,attachments_json,annotations_json`
+const inboxColumns = `id,user_id,assistant_id,channel,message_id,text,status,revision,input_id,session_id,waiting_reason,lease_until,created_at,updated_at,origin_json,root_id,result_status,result_text,result_error,result_truncated,notify_pending,timezone,dismissed_by,dismissed_at,attachments_json,annotations_json,item_id`
 
 func scanInbox(row interface{ Scan(...any) error }) (store.PersonalAgentInboxEntry, error) {
 	var entry store.PersonalAgentInboxEntry
@@ -61,7 +64,7 @@ func scanInbox(row interface{ Scan(...any) error }) (store.PersonalAgentInboxEnt
 		&entry.Status, &entry.Revision, &entry.InputID, &entry.SessionID, &entry.WaitingReason,
 		&entry.LeaseUntil, &entry.CreatedAt, &entry.UpdatedAt, &origin, &entry.RootID,
 		&entry.ResultStatus, &entry.ResultText, &entry.ResultError, &entry.ResultTruncated, &entry.NotificationPending, &entry.Timezone,
-		&entry.DismissedBy, &entry.DismissedAt, &attachments, &annotations)
+		&entry.DismissedBy, &entry.DismissedAt, &attachments, &annotations, &entry.ItemID)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = store.ErrNotFound
 	}
@@ -91,7 +94,7 @@ func (s *Store) CapturePersonalAgentInbox(ctx context.Context, entry store.Perso
 			WHERE user_id=? AND channel=? AND message_id=?`, entry.UserID, entry.Channel, entry.MessageID))
 		if err == nil {
 			if existing.Text != entry.Text || existing.InputID != entry.InputID || !reflect.DeepEqual(existing.Origin, entry.Origin) ||
-				!slices.Equal(existing.Attachments, entry.Attachments) || !reflect.DeepEqual(existing.Annotations, entry.Annotations) {
+				!slices.Equal(existing.Attachments, entry.Attachments) || !reflect.DeepEqual(existing.Annotations, entry.Annotations) || existing.ItemID != entry.ItemID {
 				return store.ErrIdempotencyConflict
 			}
 			saved = existing
@@ -120,10 +123,10 @@ func (s *Store) CapturePersonalAgentInbox(ctx context.Context, entry store.Perso
 		if err != nil {
 			return err
 		}
-		_, err = tx.conn().ExecContext(ctx, `INSERT INTO pa_inbox (`+inboxColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		_, err = tx.conn().ExecContext(ctx, `INSERT INTO pa_inbox (`+inboxColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			entry.ID, entry.UserID, entry.AssistantID, entry.Channel, entry.MessageID, entry.Text, entry.Status, entry.Revision,
 			entry.InputID, entry.SessionID, entry.WaitingReason, entry.LeaseUntil, entry.CreatedAt, entry.UpdatedAt, string(origin),
-			entry.RootID, "", "", "", false, false, entry.Timezone, entry.DismissedBy, entry.DismissedAt, string(attachments), string(annotations))
+			entry.RootID, "", "", "", false, false, entry.Timezone, entry.DismissedBy, entry.DismissedAt, string(attachments), string(annotations), entry.ItemID)
 		saved = entry
 		return err
 	})
@@ -145,8 +148,64 @@ func (s *Store) UnresolvedPersonalAgentInboxResults(ctx context.Context, limit i
 	return s.queryInbox(ctx, `status='delivered' AND session_id<>'' AND (result_status='' OR result_status='canceled') ORDER BY created_at LIMIT ?`, min(max(limit, 1), 100))
 }
 
+// PersonalAgentInboxSession is the session the home conversation continues in.
 func (s *Store) PersonalAgentInboxSession(ctx context.Context, assistantID, channel string) (string, error) {
-	rowID, found, err := timeEdgeRowID(ctx, s.reader(), "pa_inbox", "created_at", "assistant_id=? AND channel=? AND session_id<>''", []any{assistantID, channel}, true)
+	return s.inboxChainSession(ctx, assistantID, channel, "")
+}
+
+func (s *Store) PersonalAgentItemInboxSession(ctx context.Context, assistantID, channel, itemID string) (string, error) {
+	if itemID == "" {
+		return "", store.ErrNotFound
+	}
+	return s.inboxChainSession(ctx, assistantID, channel, itemID)
+}
+
+// PersonalAgentItemConversationSessions reads the sessions of every item's
+// conversation of the assistant, each part of it (DEV-340).
+func (s *Store) PersonalAgentItemConversationSessions(ctx context.Context, assistantID, userID, itemID string) (map[string]bool, error) {
+	// The input event is committed with the session, before the creation
+	// event is published or the inbox dispatcher saves its receipt.
+	query := `SELECT DISTINCT COALESCE(NULLIF(inbox.session_id,''), event.session_id)
+		FROM pa_inbox AS inbox LEFT JOIN agent_session_events AS event
+			ON inbox.session_id='' AND event.id=? || inbox.input_id
+		WHERE inbox.assistant_id=? AND inbox.user_id=? AND inbox.item_id<>''
+			AND (inbox.session_id<>'' OR event.session_id IS NOT NULL)`
+	args := []any{store.SessionInputEventID(""), assistantID, userID}
+	if itemID != "" {
+		query += ` AND item_id=?`
+		args = append(args, itemID)
+	}
+	rows, err := s.reader().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list item conversation sessions: %w", err)
+	}
+	defer rows.Close()
+	sessionIDs := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan item conversation session: %w", err)
+		}
+		sessionIDs[id] = true
+	}
+	return sessionIDs, rows.Err()
+}
+
+func (s *Store) PersonalAgentConversationItem(ctx context.Context, assistantID, sessionID, inputID string) (string, error) {
+	var itemID string
+	err := s.reader().QueryRowContext(ctx, `SELECT item_id FROM pa_inbox
+		WHERE assistant_id=? AND item_id<>'' AND ((session_id<>'' AND session_id=?) OR input_id=?) LIMIT 1`,
+		assistantID, sessionID, inputID).Scan(&itemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = store.ErrNotFound
+	}
+	return itemID, err
+}
+
+// inboxChainSession is the latest session of one conversation: the home
+// (itemID "") or one item's.
+func (s *Store) inboxChainSession(ctx context.Context, assistantID, channel, itemID string) (string, error) {
+	rowID, found, err := timeEdgeRowID(ctx, s.reader(), "pa_inbox", "created_at", "assistant_id=? AND channel=? AND item_id=? AND session_id<>''", []any{assistantID, channel, itemID}, true)
 	if err != nil {
 		return "", err
 	}
@@ -180,9 +239,14 @@ func (s *Store) queryInbox(ctx context.Context, where string, args ...any) ([]st
 }
 
 func (s *Store) ListPersonalAgentInbox(ctx context.Context, assistantID string, limit int) ([]store.PersonalAgentInboxEntry, error) {
-	// Message channel entries (DEV-203) are the channel's own record, not
-	// the person's conversation.
+	// The person's aggregate inbox feeds Needs You across all conversations.
 	return s.queryInbox(ctx, `assistant_id=? AND channel NOT LIKE 'mc:%' ORDER BY created_at DESC,id LIMIT ?`, assistantID, min(max(limit, 1), 200))
+}
+
+func (s *Store) ListPersonalAgentConversationInbox(ctx context.Context, assistantID, itemID string, limit int) ([]store.PersonalAgentInboxEntry, error) {
+	// Message channel entries (DEV-203) are the channel's own record, not
+	// the person's conversation; an item's messages belong to its item (DEV-340).
+	return s.queryInbox(ctx, `assistant_id=? AND channel NOT LIKE 'mc:%' AND item_id=? ORDER BY created_at DESC,id LIMIT ?`, assistantID, itemID, min(max(limit, 1), 200))
 }
 
 func (s *Store) DuePersonalAgentInbox(ctx context.Context, now string, limit int) ([]store.PersonalAgentInboxEntry, error) {
@@ -190,8 +254,10 @@ func (s *Store) DuePersonalAgentInbox(ctx context.Context, now string, limit int
 		AND (lease_until='' OR julianday(lease_until)<=julianday(?))
 		AND NOT EXISTS (SELECT 1 FROM pa_inbox AS earlier
 			WHERE earlier.assistant_id=pa_inbox.assistant_id AND earlier.status IN ('pending','waiting','dispatching')
-			-- One at a time per message channel conversation (mc:…, DEV-203), and
-			-- one at a time among the person's own messages.
+			-- One at a time per conversation: an item's messages keep their own
+			-- order (DEV-340); one at a time per message channel conversation
+			-- (mc:…, DEV-203), and among the person's own messages.
+			AND earlier.item_id=pa_inbox.item_id
 			AND (earlier.channel=pa_inbox.channel OR (earlier.channel NOT LIKE 'mc:%' AND pa_inbox.channel NOT LIKE 'mc:%'))
 			AND (earlier.created_at<pa_inbox.created_at OR
 				(earlier.created_at=pa_inbox.created_at AND earlier.rowid<pa_inbox.rowid)))
@@ -202,18 +268,18 @@ func (s *Store) DuePersonalAgentInbox(ctx context.Context, now string, limit int
 // messages to the assistant (not a message channel's, DEV-203) waits only
 // for its conversation's next turn: not tried yet, being delivered, or
 // waiting because the assistant was busy.
-func (s *Store) PersonalAgentInboxAwaitsTurn(ctx context.Context, assistantID string) (bool, error) {
+func (s *Store) PersonalAgentInboxAwaitsTurn(ctx context.Context, assistantID, itemID string) (bool, error) {
 	var waiting bool
-	err := s.reader().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pa_inbox WHERE assistant_id=? AND channel NOT LIKE 'mc:%'
-		AND (status IN ('pending','dispatching') OR (status='waiting' AND waiting_reason='assistant_busy')))`, assistantID).Scan(&waiting)
+	err := s.reader().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pa_inbox WHERE assistant_id=? AND channel NOT LIKE 'mc:%' AND item_id=?
+		AND (status IN ('pending','dispatching') OR (status='waiting' AND waiting_reason='assistant_busy')))`, assistantID, itemID).Scan(&waiting)
 	return waiting, err
 }
 
 // ReleasePersonalAgentInboxBusy makes the person's messages that waited for
 // the busy assistant due at once. The lease only schedules the next try, so
 // the revision a dispatcher may hold stays as it is.
-func (s *Store) ReleasePersonalAgentInboxBusy(ctx context.Context, assistantID string) error {
-	_, err := s.conn().ExecContext(ctx, `UPDATE pa_inbox SET lease_until='' WHERE assistant_id=? AND status='waiting' AND waiting_reason='assistant_busy' AND lease_until<>''`, assistantID)
+func (s *Store) ReleasePersonalAgentInboxBusy(ctx context.Context, assistantID, itemID string) error {
+	_, err := s.conn().ExecContext(ctx, `UPDATE pa_inbox SET lease_until='' WHERE assistant_id=? AND item_id=? AND status='waiting' AND waiting_reason='assistant_busy' AND lease_until<>''`, assistantID, itemID)
 	return err
 }
 
@@ -302,7 +368,7 @@ func (s *Store) RetryPersonalAgentInbox(ctx context.Context, assistantID, id str
 			}
 		}
 		next.UserID, next.AssistantID, next.Channel, next.Text, next.Origin, next.RootID = current.UserID, assistantID, current.Channel, current.Text, current.Origin, current.RootID
-		next.Attachments, next.Annotations, next.Timezone = current.Attachments, current.Annotations, current.Timezone
+		next.Attachments, next.Annotations, next.Timezone, next.ItemID = current.Attachments, current.Annotations, current.Timezone, current.ItemID
 		if current.SessionID != "" {
 			control, e := scanPARunControl(tx.reader().QueryRowContext(ctx, `SELECT user_id,assistant_id,payload_json FROM pa_run_controls WHERE assistant_id=? AND input_id=?`, assistantID, current.InputID))
 			if e != nil {

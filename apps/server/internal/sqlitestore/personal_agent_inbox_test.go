@@ -295,7 +295,7 @@ func TestInboxAwaitsTurnAndReleasesBusyWaits(t *testing.T) {
 	assistantID := "asst_person-a"
 	awaits := func() bool {
 		t.Helper()
-		waiting, err := db.PersonalAgentInboxAwaitsTurn(ctx, assistantID)
+		waiting, err := db.PersonalAgentInboxAwaitsTurn(ctx, assistantID, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -347,7 +347,7 @@ func TestInboxAwaitsTurnAndReleasesBusyWaits(t *testing.T) {
 	if due := webDue(); len(due) != 0 {
 		t.Fatalf("busy wait due before its lease: %+v", due)
 	}
-	if err := db.ReleasePersonalAgentInboxBusy(ctx, assistantID); err != nil {
+	if err := db.ReleasePersonalAgentInboxBusy(ctx, assistantID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if due := webDue(); len(due) != 1 || due[0].ID != entry.ID || due[0].Revision != entry.Revision {
@@ -357,5 +357,81 @@ func TestInboxAwaitsTurnAndReleasesBusyWaits(t *testing.T) {
 	save("delivered", "", "")
 	if awaits() {
 		t.Fatal("a delivered message still holds the conversation")
+	}
+}
+
+func TestItemInboxMigrationKeepsLegacyHomeRowsAndRetryKeepsItsItem(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "inbox.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Recreate the previous inbox schema and insert a receipt with the
+	// previous binary's explicit columns.
+	for _, sql := range []string{
+		`DROP INDEX idx_pa_inbox_conversation`,
+		`ALTER TABLE pa_inbox DROP COLUMN item_id`,
+		`INSERT INTO pa_inbox (id,user_id,assistant_id,channel,message_id,text,status,revision,input_id,session_id,created_at,updated_at)
+			VALUES ('old','person','asst_person','web','old','Hello','delivered',1,'old-input','home-part','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')`,
+	} {
+		if _, err := db.conn().ExecContext(ctx, sql); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const assistantID = "asst_person"
+	home, err := db.ListPersonalAgentInbox(ctx, assistantID, 20)
+	if err != nil || len(home) != 1 || home[0].ItemID != "" || home[0].SessionID != "home-part" {
+		t.Fatalf("legacy inbox = %+v (%v)", home, err)
+	}
+	// The previous binary's explicit-column writes still work after the
+	// additive migration and receive the same home default.
+	if _, err := db.conn().ExecContext(ctx, `INSERT INTO pa_inbox
+		(id,user_id,assistant_id,channel,message_id,text,status,revision,input_id,created_at,updated_at)
+		VALUES ('old-writer','person','asst_person','web','next','Hi','pending',1,'next-input','2026-11-01T00:00:01Z','2026-11-01T00:00:01Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if read, err := db.GetPersonalAgentInbox(ctx, assistantID, "old-writer"); err != nil || read.ItemID != "" {
+		t.Fatalf("legacy write = %+v (%v)", read, err)
+	}
+	var oldText string
+	if err := db.reader().QueryRowContext(ctx, `SELECT text FROM pa_inbox WHERE assistant_id=? AND id='old'`, assistantID).Scan(&oldText); err != nil || oldText != "Hello" {
+		t.Fatalf("legacy read = %q (%v)", oldText, err)
+	}
+
+	first := inboxFixture("person", "web", "item")
+	first.ItemID = "item-1"
+	first, err = db.CapturePersonalAgentInbox(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := inboxFixture("person", "web", "retry")
+	retry, err := db.RetryPersonalAgentInbox(ctx, assistantID, first.ID, first.Revision, next)
+	if err != nil || retry.ItemID != first.ItemID || retry.RootID != first.ID {
+		t.Fatalf("item retry = %+v (%v)", retry, err)
+	}
+	if wait, err := db.PersonalAgentInboxAwaitsTurn(ctx, assistantID, first.ItemID); err != nil || !wait {
+		t.Fatalf("item retry is missing from its queue: %v (%v)", wait, err)
+	}
+	items, err := db.ListPersonalAgentConversationInbox(ctx, assistantID, first.ItemID, 20)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("item inbox = %+v (%v)", items, err)
+	}
+	home, err = db.ListPersonalAgentConversationInbox(ctx, assistantID, "", 20)
+	if err != nil || len(home) != 2 {
+		t.Fatalf("item entries reached the home inbox: %+v (%v)", home, err)
+	}
+	aggregate, err := db.ListPersonalAgentInbox(ctx, assistantID, 20)
+	if err != nil || len(aggregate) != len(home)+len(items) {
+		t.Fatalf("aggregate inbox lost item entries: %+v (%v)", aggregate, err)
 	}
 }

@@ -91,6 +91,7 @@ export function App() {
     selectedAssistantId: location.selectedAssistantId,
     selectedIssueId,
     selectedItemId: location.selectedItemId,
+    itemConversation: location.itemConversation,
     selectedDeviceId,
     deviceSection: location.deviceSection,
     chatView: location.chatView,

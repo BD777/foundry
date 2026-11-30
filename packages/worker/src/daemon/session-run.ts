@@ -24,7 +24,10 @@ export async function runAgentSession(
   transport: ReliableSessionTransport,
   payload: RunSessionPayload,
 ): Promise<void> {
-  const { session } = payload;
+  const session = {
+    ...payload.session,
+    assistantConversation: payload.assistantConversation,
+  };
   attachSessionWork(session, workspacePath);
   const untrackWork = trackScheduledWork(
     session.id,

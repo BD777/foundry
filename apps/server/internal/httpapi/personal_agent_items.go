@@ -278,7 +278,7 @@ func (s *Server) handleGetPersonalAgentItem(w http.ResponseWriter, r *http.Reque
 		writeResult(w, nil, err)
 		return
 	}
-	writeResult(w, store.PersonalAgentItemDetail{Item: view, Events: events}, nil)
+	writeResult(w, store.PersonalAgentItemDetail{AssistantID: agent.ID, Item: view, Events: events}, nil)
 }
 
 // handleReportPersonalAgentItems answers the review of [from, to)

@@ -63,6 +63,27 @@ func TestHomeAnswerUnreadFollowsThePersonLastView(t *testing.T) {
 	if seen, _ := unread(); seen {
 		t.Fatal("a helper's answer marked the home conversation unread")
 	}
+	item := addConversationItem(t, f.digestFixture, agent, f.aliceID, "Draft the reply", store.PersonalAgentItemOwnerPerson)
+	entry, err := f.server.assistant.CaptureInbox(ctx, agent, "web", store.PersonalAgentInboxCapture{
+		MessageID: "scoped-answer", Text: "What is the draft?", ItemID: item.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		CreatedByUserID: f.aliceID, WorkspaceID: agent.WorkspaceID, AgentID: "agent_pa", Provider: "claude",
+		Source: store.SessionSourceChat, WorkspaceAccess: store.SessionWorkspaceAccessRead, Prompt: entry.Text, InputID: entry.InputID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The scope is durable even before the inbox handler saves its receipt.
+	answer("A draft for this item.", func(session *store.AgentSession) {
+		session.ID, session.Input, session.WorkspaceAccess = part.ID, part.Input, part.WorkspaceAccess
+	})
+	if seen, _ := unread(); seen {
+		t.Fatal("an item answer marked the home conversation unread")
+	}
 	// A turn that ended without an answer changes nothing.
 	answer("", nil)
 	if seen, _ := unread(); seen {

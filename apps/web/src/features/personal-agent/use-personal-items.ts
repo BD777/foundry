@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   PersonalAgentItem,
-  PersonalAgentItemDetail,
   PersonalAgentItemList,
   PersonalAgentItemOwner,
   PersonalAgentItemPlanChoice,
@@ -41,6 +40,7 @@ interface LiveRead<T> {
 function useLiveRead<T>(
   load: (() => Promise<T>) | undefined,
   loadKey: string,
+  keepValueOnError = false,
 ): LiveRead<T> {
   const [state, setState] = useState<{
     key: string;
@@ -63,9 +63,16 @@ function useLiveRead<T>(
         setState({ key: loadKey, value, error: "" });
     } catch (reason) {
       if (mine === sequence.current)
-        setState({ key: loadKey, error: serverErrorText(reason) });
+        setState((previous) => ({
+          key: loadKey,
+          value:
+            keepValueOnError && previous.key === loadKey
+              ? previous.value
+              : undefined,
+          error: serverErrorText(reason),
+        }));
     }
-  }, [loadKey]);
+  }, [loadKey, keepValueOnError]);
 
   useEffect(() => {
     void reload();
@@ -233,11 +240,36 @@ export function usePagedPersonalItems(
 export function usePersonalItemDetail(
   assistantId: string | undefined,
   itemId: string | undefined,
-): LiveRead<PersonalAgentItemDetail> {
-  return useLiveRead(
+) {
+  const detail = useLiveRead(
     itemId ? () => getPersonalAgentItem(assistantId, itemId) : undefined,
     JSON.stringify([assistantId ?? "", itemId ?? null]),
+    true,
   );
+  const { reload } = detail;
+  const item = detail.value?.item;
+  const followed = JSON.stringify([
+    item?.holderSessionId,
+    ...(item?.helpers.map((helper) => helper.sessionId) ?? []),
+  ]);
+  useEffect(() => {
+    if (!itemId || followed === "[null]") return;
+    const sessions = new Set<string>(JSON.parse(followed));
+    let timer: number | undefined;
+    const stop = onStreamEvent("agent_session_event", (event) => {
+      if (sessions.has(event.sessionId) && timer === undefined) {
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          void reload();
+        }, refreshDelayMs);
+      }
+    });
+    return () => {
+      window.clearTimeout(timer);
+      stop();
+    };
+  }, [followed, itemId, reload]);
+  return detail;
 }
 
 /** The deterministic review of a range; `range` undefined reads nothing. */

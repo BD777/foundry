@@ -45,6 +45,7 @@ import {
 } from "../session/session-helpers.js";
 import {
   isReadOnlyWorkspaceSession,
+  isPersonalAgentChannelSession,
   isVerificationSession,
   isUtilitySession,
 } from "../session/session-roles.js";
@@ -382,7 +383,7 @@ export async function executeAgentSession(
     }
     if (
       session.role === "personal_agent" &&
-      !isReadOnlyWorkspaceSession(session)
+      !isPersonalAgentChannelSession(session)
     )
       managedSkills = withPersonalAgentSkills(managedSkills, execution.cwd);
     if (managedSkills.skills.length > 0) {

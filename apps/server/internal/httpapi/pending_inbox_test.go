@@ -146,10 +146,55 @@ func TestUnprocessedMessageShowsWhenItWasSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := f.server.inboxMessageAt(ctx, f.aliceID, store.PendingItem{
+	_, source, err := f.server.inboxItemEntry(ctx, f.aliceID, store.PendingItem{
 		UserID: f.aliceID, AssistantID: agent.ID, Source: store.PendingSourceAssistantInbox, Key: "inbox:" + entry.ID,
 	})
-	if got == "" || got != saved.CreatedAt {
-		t.Fatalf("message time = %q, want the entry's %q", got, saved.CreatedAt)
+	if err != nil || source.CreatedAt == "" || source.CreatedAt != saved.CreatedAt {
+		t.Fatalf("message time = %q (%v), want the entry's %q", source.CreatedAt, err, saved.CreatedAt)
+	}
+}
+
+func TestFailedItemInboxAttemptStaysInNeedsYouAfterHandoffAndClosesOnRecovery(t *testing.T) {
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	item := addConversationItem(t, f, agent, f.aliceID, "Prepare the report", store.PersonalAgentItemOwnerPerson)
+	entry, err := f.server.assistant.CaptureInbox(ctx, agent, "web", store.PersonalAgentInboxCapture{
+		MessageID: "failed-scoped", Text: "Draft the report", ItemID: item.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.server.assistant.DrainInbox(ctx)
+	run := f.daemon.nextChatRun()
+	holder := s2Session(t, f, agent, "Take over the report.")
+	if _, _, err := f.db.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorPerson, agent.ID, item.ID, holder.ID); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := f.db.GetPersonalAgentInbox(ctx, agent.ID, entry.ID)
+	if err != nil || failed.SessionID != run.Session.ID {
+		t.Fatalf("dispatch receipt = %+v (%v)", failed, err)
+	}
+	failed.ResultStatus, failed.ResultError, failed.WaitingReason = "failed", "API Error: 429 rate_limit_error", "execution_failed"
+	saved, err := f.db.SavePersonalAgentInbox(ctx, failed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.server.reconcileInboxPending(ctx, f.aliceID, map[string]bool{}) {
+		t.Fatal("item-scoped failure is missing from aggregate Needs You")
+	}
+	linked, err := f.server.needsYouByItem(ctx, f.aliceID)
+	if err != nil || len(linked[item.ID]) != 1 || linked[item.ID][0].SessionID != run.Session.ID {
+		t.Fatalf("Needs You links after handoff = %+v (%v)", linked, err)
+	}
+	pendingID := linked[item.ID][0].ID
+	saved.Status, saved.ResultStatus, saved.WaitingReason = "resolved", "completed", ""
+	if _, err := f.db.SavePersonalAgentInbox(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	f.server.reconcileInboxPending(ctx, f.aliceID, map[string]bool{inboxPendingKey(entry): true})
+	closed, err := f.db.GetPendingItem(ctx, f.aliceID, pendingID)
+	if err != nil || closed.State != store.PendingDone {
+		t.Fatalf("recovered item turn Needs You record = %+v (%v)", closed, err)
 	}
 }

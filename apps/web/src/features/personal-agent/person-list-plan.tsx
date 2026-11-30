@@ -64,7 +64,6 @@ export function ItemPlan({
   const dependencies = (plan?.dependencies ?? [])
     .map((id) => items.find((i) => i.id === id))
     .filter((i) => i !== undefined);
-  const progress = plan?.progress ?? "inbox";
   // Only work handed to the assistant earns a line; "just noted" is the
   // default and says nothing.
   const executing = item.status === "open" && plan?.mode === "execute";
@@ -124,12 +123,7 @@ export function ItemPlan({
       {meta || executing ? (
         <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs leading-[1.45] text-ink-muted">
           {meta}
-          {executing ? (
-            <span>
-              {t("planning.execute")}
-              {` · ${t(`planning.progress.${progress}` as never)}`}
-            </span>
-          ) : null}
+          {executing ? <span>{t("planning.execute")}</span> : null}
         </div>
       ) : null}
       <div
@@ -145,12 +139,6 @@ export function ItemPlan({
               <FieldHint>{t("planning.clarify")}</FieldHint>
             ) : null}
           </>
-        ) : null}
-        {item.status === "open" && plan?.nextAction ? (
-          <p>{t("planning.next", { action: plan.nextAction })}</p>
-        ) : null}
-        {plan?.waitingFor ? (
-          <p>{t("planning.waitingFor", { reason: plan.waitingFor })}</p>
         ) : null}
         {dependencies.length ? (
           <ul>

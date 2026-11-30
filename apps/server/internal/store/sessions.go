@@ -111,7 +111,10 @@ const (
 	NoticeKindDeviceBack      = "device_back"
 	NoticeKindOperation       = "operation"
 	NoticeKindSupervision     = "supervision"
-	NoticeKindUpkeep          = "upkeep"
+	// NoticeKindItemHandover: an item the session followed is now followed by
+	// another conversation (DEV-340).
+	NoticeKindItemHandover = "item_handover"
+	NoticeKindUpkeep       = "upkeep"
 	// NoticeKindQuestionAnswer: the person answered a question the assistant
 	// asked (needs_you ask, DEV-293); the answer names the question.
 	NoticeKindQuestionAnswer = "question_answer"

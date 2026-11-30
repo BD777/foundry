@@ -300,6 +300,17 @@ func (s *Store) SweepArchiveFinishedItems(ctx context.Context, now time.Time, af
 }
 
 func (s *Store) ClaimPersonalAgentItem(ctx context.Context, actor, assistantID, id, sessionID string) (store.PersonalAgentListItem, string, error) {
+	return s.claimPersonalAgentItem(ctx, actor, assistantID, id, sessionID, nil)
+}
+
+// ClaimPersonalAgentItemConversation lets the first part take over an active
+// item. A rollover keeps an existing claim only if it still belongs to the
+// previous part.
+func (s *Store) ClaimPersonalAgentItemConversation(ctx context.Context, assistantID, id, sessionID, previousID string) (store.PersonalAgentListItem, string, error) {
+	return s.claimPersonalAgentItem(ctx, store.PersonalAgentActorFoundry, assistantID, id, sessionID, &previousID)
+}
+
+func (s *Store) claimPersonalAgentItem(ctx context.Context, actor, assistantID, id, sessionID string, previousID *string) (store.PersonalAgentListItem, string, error) {
 	if sessionID == "" {
 		return store.PersonalAgentListItem{}, "", fmt.Errorf("%w: a claim names the session that holds the item", store.ErrPersonalAgentItemInvalid)
 	}
@@ -313,7 +324,10 @@ func (s *Store) ClaimPersonalAgentItem(ctx context.Context, actor, assistantID, 
 		if item.Text == "" {
 			return store.ErrNotFound
 		}
-		if item.HolderSessionID == sessionID {
+		if previousID != nil && item.ArchivedAt != "" {
+			return fmt.Errorf("%w: item is archived", store.ErrPersonalAgentItemInvalid)
+		}
+		if item.HolderSessionID == sessionID || (previousID != nil && *previousID != "" && item.HolderSessionID != *previousID) {
 			saved = item
 			return nil
 		}

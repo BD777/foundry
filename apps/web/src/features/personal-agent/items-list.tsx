@@ -16,8 +16,8 @@ import { ItemNeedsYouBadge } from "./items-needs-you";
 import {
   ItemLead,
   originLabel,
-  ownerLabel,
-  stateLabel,
+  statusWords,
+  whenLabel,
   workspaceLabel,
 } from "./items-marks";
 
@@ -117,7 +117,7 @@ function ItemListRow({
   workspaces: WorkspaceProjection[];
   workspacesLoaded: boolean;
 }) {
-  const { t } = useTranslation("personalAgent");
+  const { t, i18n } = useTranslation("personalAgent");
   // Only a channel names someone else; the person's own web and self-chat items need no origin.
   const origin = item.origin?.kind === "channel" ? originLabel(item, t) : "";
   return (
@@ -131,8 +131,8 @@ function ItemListRow({
       >
         <ContextRowCopy
           detail={[
-            ownerLabel(item.owner, t),
-            stateLabel(item, t),
+            ...statusWords(item, t),
+            whenLabel(item, i18n.language, t),
             // The inbox is where an item lives by default; only a workspace is named.
             item.homeWorkspaceId
               ? workspaceLabel(
@@ -142,6 +142,7 @@ function ItemListRow({
                   workspacesLoaded,
                 )
               : "",
+            item.holderSessionId ? t("items.detail.following") : "",
             origin,
           ]
             .filter(Boolean)

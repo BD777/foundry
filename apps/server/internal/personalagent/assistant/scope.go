@@ -22,6 +22,8 @@ type Scope struct {
 	// SessionID is the assistant conversation the tool call came from.
 	SessionID string
 	Turn      store.SessionInput
+	// ItemID binds item actions to this conversation's item.
+	ItemID string
 	// Workspace, when set, makes this the scope of a session the person
 	// started in that workspace, not of their assistant (WorkspaceScopeFor):
 	// it reads all the person's items, narrowed to any workspace the person
@@ -45,7 +47,11 @@ func (s *Service) ScopeFor(ctx context.Context, agent store.PersonalAgent, sessi
 	if user, err := s.store.GetUser(ctx, agent.UserID); err != nil || !user.Active() {
 		return Scope{}, ErrNotAssistant
 	}
-	scope := Scope{Agent: agent, SessionID: sessionID, Turn: turn, owned: map[string]bool{}, role: map[string]string{}}
+	itemID, err := s.store.PersonalAgentConversationItem(ctx, agent.ID, sessionID, turn.ID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return Scope{}, err
+	}
+	scope := Scope{Agent: agent, SessionID: sessionID, Turn: turn, ItemID: itemID, owned: map[string]bool{}, role: map[string]string{}}
 	roles, err := s.store.WorkspaceRolesForUser(ctx, agent.UserID)
 	if err != nil {
 		return Scope{}, err

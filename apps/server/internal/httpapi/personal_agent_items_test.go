@@ -240,8 +240,16 @@ func TestPersonalAgentItemDetailShowsHelpersAndTimeline(t *testing.T) {
 
 	recorder := doAuthCall(t, f.handler, f.as(f.alice, http.MethodGet, "/api/personal-agent/items/"+item.ID, ""))
 	expectStatus(t, recorder, http.StatusOK, "detail")
-	expectNoForbiddenItemKeys(t, recorder.Body.String())
 	body := decodeItemBody(t, recorder)
+	if got := body["assistantId"]; got != agent.ID {
+		t.Fatalf("assistantId = %v, want %s", got, agent.ID)
+	}
+	delete(body, "assistantId")
+	remaining, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectNoForbiddenItemKeys(t, string(remaining))
 	shown, _ := body["item"].(map[string]any)
 	if shown["id"] != item.ID || shown["owner"] != store.PersonalAgentItemOwnerAssistant {
 		t.Fatalf("item = %v", shown)

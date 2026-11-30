@@ -147,7 +147,7 @@ func (s *Service) previousConversation(ctx context.Context, session store.AgentS
 func PreviousConversationFile(b store.ConversationBreak, tail string, location *time.Location) string {
 	var out strings.Builder
 	out.WriteString("# How the earlier part of this conversation ended\n\n")
-	out.WriteString("Foundry writes this file when a conversation goes on in a fresh context. Your rules, confirmed facts,\n")
+	out.WriteString("Foundry carries this forward when a conversation goes on in a fresh context. Your rules, confirmed facts,\n")
 	out.WriteString("the person's list and your tasks carry over as before; this is the end of what was said.\n\n")
 	fmt.Fprintf(&out, "- Earlier part: session %s (read_context on it has everything said there).\n", b.SessionID)
 	if at, err := time.Parse(time.RFC3339Nano, b.At); err == nil {

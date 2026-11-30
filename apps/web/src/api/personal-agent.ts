@@ -207,8 +207,27 @@ export function capturePersonalAgentInbox(
 
 export function listPersonalAgentInbox(
   assistantId?: string,
+  itemId?: string,
 ): Promise<PersonalAgentInboxEntry[]> {
-  return request("GET", `${personalAgentApiBase(assistantId)}/inbox`);
+  return request(
+    "GET",
+    `${personalAgentApiBase(assistantId)}/inbox${itemConversationQuery(itemId)}`,
+  );
+}
+
+/** Stable IDs of the parts of an item's conversation, or of all item conversations. */
+export function listItemConversationSessions(
+  assistantId?: string,
+  itemId?: string,
+): Promise<string[]> {
+  return request(
+    "GET",
+    `${personalAgentApiBase(assistantId)}/item-conversation-sessions${itemConversationQuery(itemId)}`,
+  );
+}
+
+function itemConversationQuery(itemId: string | undefined): string {
+  return itemId ? `?${new URLSearchParams({ itemId })}` : "";
 }
 
 export function actOnPersonalAgentInbox(

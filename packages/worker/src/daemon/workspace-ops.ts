@@ -502,7 +502,11 @@ export function availableDaemonCapabilities(): string[] {
     // read_only_workspace_sessions: a session with workspaceAccess "read"
     // runs in the verifier's sandbox, so it needs the same.
     ...(sandboxReady("readonly_agent")
-      ? ["verification_sessions", "read_only_workspace_sessions"]
+      ? [
+          "verification_sessions",
+          "read_only_workspace_sessions",
+          "read_only_assistant_item_sessions",
+        ]
       : []),
     // workspace_file_write: write_file replaces one text file in a
     // workspace (the person's edits of a channel workspace's AGENTS.md).
