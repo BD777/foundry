@@ -38,6 +38,7 @@ Worker 的安装、账号发现、进程清理和资源探测原先主要依赖 
 
 - **合并前集成。** Linux Worker 类型检查通过、177 通过、15 跳过，Go 资源和技能检查 8/8，协议 91/91，连接器扩展 23/23。契约、生成契约、模块边界和格式检查通过。后续针对 MCP 说明限制的 4 项 Go 测试与探测预算和窗口操作的 12 项 Worker 测试通过。
 - **最终集成。** PR #324 的 Go、Web、packages 和 Windows 检查通过。最终提交 709064ab 的两次手动 Windows 运行各 111 通过、19 跳过、0 失败，各通过 4 项打包冒烟检查。[PR 检查](https://github.com/BD777/foundry/actions/runs/46484777398) · [PR Windows CI](https://github.com/BD777/foundry/actions/runs/46484777528) · [Windows 复跑 1](https://github.com/BD777/foundry/actions/runs/46484765197) · [Windows 复跑 2](https://github.com/BD777/foundry/actions/runs/46484771472)
+- **窗口批准（9b）。** 分支 `work/win-cua-approve` 的代码提交 `c78bc4a8` 通过 Windows CI，119 项通过、19 项跳过、0 项失败，另通过 4 项打包冒烟检查。真实 Windows 测试验证列窗、本机拒绝、超时、允许、对获批窗口截图、后台输入和撤销。Linux Worker 51/51、Go 9/9、Web 35/35，Worker 与 Web 类型检查、Web 生产构建、契约和模块审计通过。Chromium 使用合成设备核验键盘操作、等待与结果反馈，以及 390px 英文深色和中文浅色布局。[Windows CI](https://github.com/BD777/foundry/actions/runs/46500958625)
 
 ## 部署
 
