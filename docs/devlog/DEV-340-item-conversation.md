@@ -34,6 +34,12 @@
 
 表结构变更为加列。回滚到旧 Server 后，新版中已经写入的事项收件可能出现在旧版首页收件列表中。
 
+## 合入与联合部署复核
+
+[PR #325](https://github.com/BD777/foundry/pull/325) 在 Web、Packages、Go、打包和 Windows Worker 检查全部通过后合入 `main`，合并提交 `6a706674`。
+
+2026-12-01 03:18（UTC+8）在 DEV-340、DEV-341 联合部署上复测了两轮。助理首页回复并创建合成事项，事项内的助理回复、接手并保留原摘要追加进展。浏览器显示了写回结果。复测版本为 Server `176f035a0eb9`、Web `a31d53f10c86fff9`、Worker `0.5.7-dev.484.gc9835cfe`。测试事项和新会话已归档，原有助理首页历史保留。证据在 `.foundry/attachments/dev340/acceptance/combined-build-smoke.md`。
+
 ## Dev 验收步骤
 
 1. 用隔离的 `e2e-alice` 打开合成事项。确认原话和「现在」可读、历史默认折叠，宽屏和 390px 都能直接看到「聊聊这件事」。打开后返回时，事项的跟进者和会话记录应保持原样。
