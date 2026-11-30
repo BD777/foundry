@@ -100,7 +100,8 @@ func TestReplayConfirmedWriteSendsTheRecordedRequest(t *testing.T) {
 	spec, err := json.Marshal(ConnectorConfirmationSpec{
 		AccountID: instance.AccountID, AccountName: "OpenLark channel", Connector: "openlark",
 		DeviceID: "device-alice", Method: http.MethodPost,
-		Path: "/agent/v1/conversations/oc_own/messages", Body: []byte(`{"text":"hello"}`),
+		// The confirmation records the gateway request's path, as the pipeline does.
+		Path: ExtensionGatewayPath(descriptor.Kind) + "/agent/v1/conversations/oc_own/messages", Body: []byte(`{"text":"hello"}`),
 	})
 	if err != nil {
 		t.Fatal(err)
