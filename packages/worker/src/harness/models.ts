@@ -20,7 +20,7 @@ import {
   type AgentProfileLocalConfig,
 } from "./profiles.js";
 import { nativeCliInvocation } from "./native/native-invocation.js";
-import { findOnPath } from "../resources/exec.js";
+import { findOnPath } from "../platform/executable-path.js";
 import { codexCommandCandidates } from "./native/native-cli.js";
 import {
   readClaudeCatalog,

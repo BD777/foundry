@@ -1,6 +1,9 @@
 import type { SpawnOptions } from "node:child_process";
 import { win32 } from "node:path";
-import { findOnPath, isExecutableFile } from "../../resources/exec.js";
+import {
+  findOnPath,
+  isExecutableFile,
+} from "../../platform/executable-path.js";
 import {
   isWindowsShim,
   windowsEnv,

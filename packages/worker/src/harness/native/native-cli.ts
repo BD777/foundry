@@ -8,7 +8,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, win32 } from "node:path";
 import type { NativeCli } from "@bd777/foundry-protocol";
-import { findOnPath } from "../../resources/exec.js";
+import { findOnPath } from "../../platform/executable-path.js";
 import { windowsEnv } from "../../platform/windows.js";
 import { nativeCliInvocation } from "./native-invocation.js";
 import { errorMessage } from "../../platform/utils.js";
