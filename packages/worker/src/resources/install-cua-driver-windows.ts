@@ -2,10 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { win32 } from "node:path";
-import { windowsPowerShell } from "../platform/process/windows-job.js";
 import {
   windowsCuaBinary,
   windowsCuaHome,
+  windowsCuaPowerShell,
   windowsCuaRelease,
 } from "./cua-driver-windows.js";
 import { execBounded, findOnPath } from "./exec.js";
@@ -26,8 +26,8 @@ export async function installWindowsCuaDriver(
   const archive = win32.join(work, windowsCuaRelease.asset);
   const extracted = win32.join(work, "extracted");
   const download = async (asset: string, destination: string) => {
-    const [command, args] = windowsPowerShell(
-      "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; " +
+    const [command, args] = windowsCuaPowerShell(
+      "$ErrorActionPreference = 'Stop'; " +
         "Invoke-WebRequest -UseBasicParsing -Uri $env:FOUNDRY_CUA_URL -OutFile $env:FOUNDRY_CUA_DEST",
     );
     const result = await execBounded(command, args, {
@@ -79,7 +79,7 @@ export async function installWindowsCuaDriver(
         );
     }
 
-    const [command, args] = windowsPowerShell(String.raw`
+    const [command, args] = windowsCuaPowerShell(String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory($env:FOUNDRY_CUA_ARCHIVE, $env:FOUNDRY_CUA_EXTRACTED)

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { windowsPowerShell } from "../../platform/process/windows-job.js";
+import { windowsCuaPowerShell } from "../cua-driver-windows.js";
 import { execBounded } from "../exec.js";
 import { ProviderError } from "../provider.js";
 import type { ImageEncoder } from "./cua-driver.js";
@@ -17,7 +17,7 @@ export const windowsJpegEncoder: ImageEncoder = async (image, mimeType) => {
   const destination = join(folder, "out.jpg");
   try {
     await writeFile(source, image);
-    const [command, args] = windowsPowerShell(String.raw`
+    const [command, args] = windowsCuaPowerShell(String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $bitmap = [Drawing.Image]::FromFile($env:FOUNDRY_CUA_PNG)

@@ -11,11 +11,11 @@ import {
   probeWindowsWindow,
   windowsCuaBinary,
   windowsCuaHome,
+  windowsCuaPowerShell,
 } from "../dist/resources/cua-driver-windows.js";
 import { cuaDriverEnv } from "../dist/resources/cua-driver-host.js";
 import { createCuaDriverProvider } from "../dist/resources/providers/cua-driver.js";
 import { McpStdioClient } from "../dist/resources/providers/mcp-stdio.js";
-import { windowsPowerShell } from "../dist/platform/process/windows-job.js";
 
 assert.equal(process.platform, "win32");
 const temp = await mkdtemp(join(tmpdir(), "foundry-cua-ci-"));
@@ -65,7 +65,7 @@ try {
   assert.ok(driver.tools.get("click").inputSchema.properties.capture_id);
   console.log("MCP initialized and published the expected Windows schemas.");
 
-  const [command, args] = windowsPowerShell(String.raw`
+  const [command, args] = windowsCuaPowerShell(String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $form = New-Object Windows.Forms.Form

@@ -7,6 +7,14 @@ import { windowsEnv } from "../platform/windows.js";
 import { execBounded } from "./exec.js";
 import { ProviderError } from "./provider.js";
 
+export function windowsCuaPowerShell(script: string): [string, string[]] {
+  // A parent pwsh can pass its PowerShell 7 module path into Windows
+  // PowerShell 5.1. Resolve built-in commands from the executable we launch.
+  return windowsPowerShell(`$env:PSModulePath = Join-Path $PSHOME 'Modules'
+$ProgressPreference = 'SilentlyContinue'
+${script}`);
+}
+
 export const windowsCuaRelease = {
   version: "0.69.2",
   asset: "cua-driver-rs-0.69.2-windows-x86_64-binary.zip",
@@ -204,7 +212,7 @@ export async function probeWindowsWindow(
     (!Number.isSafeInteger(windowId) || windowId <= 0)
   )
     throw new ProviderError("invalid_args", "HWND must be a positive integer");
-  const [command, args] = windowsPowerShell(
+  const [command, args] = windowsCuaPowerShell(
     `$handleValue = ${windowId ?? 0}\n$confirmWindow = $${confirm}\n${desktopProbe}`,
   );
   const result = await execBounded(command, args, {
