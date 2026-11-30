@@ -209,7 +209,9 @@ public static class FoundryForeignPipeProbe {
 '@
 $name = 'Fdy' + [Guid]::NewGuid().ToString('N').Substring(0, 15)
 $password = 'Ab#1' + [Guid]::NewGuid().ToString('N')
-$null = New-LocalUser -Name $name -Password (ConvertTo-SecureString $password -AsPlainText -Force)
+$secure = [Security.SecureString]::new()
+foreach ($char in $password.ToCharArray()) { $secure.AppendChar($char) }
+$null = New-LocalUser -Name $name -Password $secure
 try { [FoundryForeignPipeProbe]::Verify($name, $password, $env:FOUNDRY_TEST_PIPE) }
 finally { Remove-LocalUser -Name $name }
 `;
@@ -446,6 +448,13 @@ test(
         execFileSync(command, args, {
           env: {
             ...process.env,
+            PSModulePath: join(
+              process.env.SystemRoot,
+              "System32",
+              "WindowsPowerShell",
+              "v1.0",
+              "Modules",
+            ),
             FOUNDRY_TEST_PIPE: old.socket.split("\\").at(-1),
           },
           timeout: 30_000,
