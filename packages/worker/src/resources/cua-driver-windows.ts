@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { WindowsWindowAccessResult } from "@bd777/foundry-protocol";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { windowsPowerShell } from "../platform/process/windows-job.js";
 import { windowsEnv } from "../platform/windows.js";
@@ -90,7 +98,13 @@ export const windowsDesktopProbeTimeoutMs = 15_000;
 // token's integrity RID is stronger than inferring elevation from a process name.
 const desktopProbe = String.raw`
 $ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
+# A standard-integrity process can still have an enabled Administrators SID.
+# Give CodeDOM a private scratch location instead of its high-integrity preset.
+$compiler = [CodeDom.Compiler.CompilerParameters]::new()
+$compiler.GenerateInMemory = $true
+$compiler.TempFiles = [CodeDom.Compiler.TempFileCollection]::new($env:FOUNDRY_CUA_PROBE_DIR, $false)
+[void]$compiler.ReferencedAssemblies.Add('System.dll')
+Add-Type -CompilerParameters $compiler -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -343,18 +357,20 @@ ${desktopProbe}`;
   const [command, args] = windowsCuaPowerShell(
     "& ([ScriptBlock]::Create($env:FOUNDRY_CUA_DESKTOP_PROBE))",
   );
+  const directory = await mkdtemp(join(tmpdir(), "foundry-desktop-probe-"));
   const result = await execBounded(command, args, {
     signal,
     env: {
       ...process.env,
       FOUNDRY_CUA_DESKTOP_PROBE: script,
+      FOUNDRY_CUA_PROBE_DIR: directory,
       FOUNDRY_CUA_EXPECTED_WINDOW: mode.expected
         ? JSON.stringify(mode.expected)
         : undefined,
     },
     timeoutMs: mode.confirm ? 80_000 : windowsDesktopProbeTimeoutMs,
     maxOutputBytes: mode.list ? 256 * 1024 : 4096,
-  });
+  }).finally(() => rm(directory, { recursive: true, force: true }));
   signal?.throwIfAborted();
   if (result.timedOut) {
     if (mode.confirm)
