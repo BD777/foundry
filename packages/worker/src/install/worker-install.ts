@@ -32,7 +32,7 @@ import {
   stopHostsForDowngradeVariable,
 } from "../execution-host/rollback.js";
 import { pinnedHostEntries } from "../execution-host/roots.js";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -181,12 +181,6 @@ export function installDecision(
     : "other-server";
 }
 
-// Installing with npm blocks Node's event loop. On Windows, close bootstrap
-// connections before running npm so setup cannot reuse a socket that the
-// server closed while the event loop was blocked.
-const bootstrapFetchHeaders =
-  process.platform === "win32" ? { Connection: "close" } : undefined;
-
 /** Download Foundry tarballs with the same transport as control traffic. npm sees local paths. */
 export async function withDownloadedWorkerPackages<T>(
   specs: string[],
@@ -203,7 +197,6 @@ export async function withDownloadedWorkerPackages<T>(
         continue;
       }
       const response = await serverFetch(spec, {
-        headers: bootstrapFetchHeaders,
         signal: AbortSignal.timeout(5 * 60_000),
       });
       if (!response.ok || !response.body) {
@@ -268,7 +261,7 @@ function npmInvocation(
   );
 }
 
-function runNpm(args: string[], cwd?: string) {
+function npmCommand(args: string[], cwd?: string) {
   const env = { ...process.env };
   const path =
     process.platform === "win32" ? windowsEnv(env, "PATH") : env.PATH;
@@ -277,16 +270,52 @@ function runNpm(args: string[], cwd?: string) {
       if (key.toUpperCase() === "PATH") delete env[key];
   env.PATH = [dirname(process.execPath), path].filter(Boolean).join(delimiter);
   const invocation = npmInvocation(args, env);
-  return spawnSync(invocation.command, invocation.args, {
-    cwd,
-    encoding: "utf8",
-    env: invocation.env ?? env,
-    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
-    ...(process.platform === "win32" ? { windowsHide: true } : {}),
+  return {
+    ...invocation,
+    options: {
+      cwd,
+      encoding: "utf8" as const,
+      env: invocation.env ?? env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+      ...(process.platform === "win32" ? { windowsHide: true } : {}),
+    },
+  };
+}
+
+function runNpm(args: string[], cwd?: string) {
+  const { command, args: argv, options } = npmCommand(args, cwd);
+  return spawnSync(command, argv, options);
+}
+
+interface NpmResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  error?: Error;
+}
+
+function installWithNpm(args: string[], cwd: string): Promise<NpmResult> {
+  const { command, args: argv, options } = npmCommand(args, cwd);
+  // npm can run for longer than the Server's HTTP keep-alive timeout. Keep
+  // processing socket events so setup can reconnect before it pairs.
+  return new Promise((resolve) => {
+    execFile(
+      command,
+      argv,
+      { ...options, maxBuffer: 1024 * 1024 },
+      (error, stdout, stderr) => {
+        resolve({
+          status: error ? null : 0,
+          stdout,
+          stderr,
+          ...(error ? { error } : {}),
+        });
+      },
+    );
   });
 }
 
-function npmOutput(result: ReturnType<typeof runNpm>): string {
+function npmOutput(result: NpmResult): string {
   return redactSecrets(
     [result.stdout, result.stderr, result.error?.message]
       .filter(Boolean)
@@ -294,7 +323,7 @@ function npmOutput(result: ReturnType<typeof runNpm>): string {
   ).trim();
 }
 
-function npmFailureDetail(result: ReturnType<typeof runNpm>): string {
+function npmFailureDetail(result: NpmResult): string {
   const output = npmOutput(result);
   if (!output) return "";
   return "\n" + output.split(/\r?\n/).slice(-40).join("\n");
@@ -305,19 +334,25 @@ function npmFailureDetail(result: ReturnType<typeof runNpm>): string {
  * Specs are what npm installs: `<name>@<version>` from the registry, or local
  * tarballs (`--from`). Returns the installed version.
  */
-export function installRuntime(name: string, specs: string[]): string {
+export async function installRuntime(
+  name: string,
+  specs: string[],
+): Promise<string> {
   mkdirSync(runtimeRoot(), { recursive: true, mode: 0o700 });
   const staging = join(runtimeRoot(), `.staging-${process.pid}-${Date.now()}`);
   mkdirSync(staging, { recursive: true });
   // A package.json keeps npm from walking up to an unrelated project.
-  runNpm(["init", "-y"], staging);
-  const install = (packages: string[]) => {
-    const result = runNpm([...runtimeInstallArgs(staging), ...packages]);
+  writeFileSync(join(staging, "package.json"), '{"private":true}\n');
+  const install = async (packages: string[]) => {
+    const result = await installWithNpm(
+      [...runtimeInstallArgs(staging), ...packages],
+      staging,
+    );
     const output = npmOutput(result);
     if (output) process.stderr.write(`${output}\n`);
     return result;
   };
-  let result = install(specs);
+  let result = await install(specs);
   if (result.status !== 0) {
     rmSync(staging, { recursive: true, force: true });
     throw new Error(
@@ -330,7 +365,7 @@ export function installRuntime(name: string, specs: string[]): string {
   ) as RuntimeManifest;
   const { required } = runtimeCompanions(manifest);
   if (required.length) {
-    result = install(required);
+    result = await install(required);
     if (result.status !== 0) {
       rmSync(staging, { recursive: true, force: true });
       throw new Error(
@@ -487,7 +522,6 @@ export async function serverWorkerRelease(
     let failure: string;
     try {
       response = await serverFetch(`${serverURL}/api/worker/release`, {
-        headers: bootstrapFetchHeaders,
         signal: AbortSignal.timeout(requestTimeoutMs),
       });
       if (response.ok) return (await response.json()) as WorkerRelease;
