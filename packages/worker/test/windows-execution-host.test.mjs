@@ -331,24 +331,25 @@ test(
       for (const client of ws.clients) client.terminate();
       ws.close();
       await new Promise((done) => server.close(done));
-      const operations = [
-        () =>
-          task("unregister", {
-            role: "Worker Update",
-            root: join(state, "worker-update"),
-          }),
-        () => task("unregister"),
-        ...knownHostRoots().map(
-          (root) => () => task("unregister", { role: "Execution Host", root }),
-        ),
-      ];
       const cleanupFailures = [];
-      for (const operation of operations) {
-        try {
-          operation();
-        } catch (error) {
-          cleanupFailures.push(error);
-        }
+      try {
+        // Task Scheduler may stop the launcher while a child still holds
+        // the fixture's cwd. The real uninstaller also stops recorded owners.
+        const installer = new URL(
+          "../dist/install/worker-install.js",
+          import.meta.url,
+        ).href;
+        execFileSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `import { uninstallCommand } from ${JSON.stringify(installer)}; await uninstallCommand([]);`,
+          ],
+          { env: process.env, timeout: 50_000, windowsHide: true },
+        );
+      } catch (error) {
+        cleanupFailures.push(error);
       }
       if (failure || cleanupFailures.length) {
         for (const log of [
