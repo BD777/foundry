@@ -216,8 +216,19 @@ async function install(options, command, version, workspace = "") {
         existsSync(join(env.TEST_WORKSPACE, ".foundry", "workspace.json")),
       );
   } finally {
-    if (existsSync(join(env.USERPROFILE, ".foundry/bin/foundry-worker.cmd")))
-      await success(`${localWorker} uninstall --purge`, options);
+    const state = join(env.USERPROFILE, ".foundry");
+    if (existsSync(join(state, "bin", "foundry-worker.cmd"))) {
+      await success(`${localWorker} uninstall`, options);
+      assert.match(
+        await success(`${localWorker} status`, options),
+        /Service: not installed/,
+      );
+    }
+    // Run purge from the npm cache so cmd.exe keeps its running batch file.
+    if (existsSync(state)) {
+      await success(`${command} uninstall --purge`, options);
+      assert.ok(!existsSync(state), "purge removes the disposable state root");
+    }
   }
 }
 

@@ -73,8 +73,8 @@ export function windowsCommandShim(role: "worker" | "foundry"): string {
     stamp,
     "setlocal DisableDelayedExpansion",
     "set NoDefaultCurrentDirectoryInExePath=1",
-    // Parse the exit before running Node: uninstall --purge deletes this shim.
-    `node.exe "%~dp0${launcher}" ${role} %* & exit /b`,
+    `node.exe "%~dp0${launcher}" ${role} %*`,
+    "exit /b %errorlevel%",
     "",
   ].join("\r\n");
 }
