@@ -76,6 +76,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Foundry CUA CI fixture'
+# Keep the disposable fixture above the runner's console after the prompt closes.
+$form.TopMost = $true
+$form.StartPosition = 'Manual'
+$form.Location = New-Object Drawing.Point 36,36
 $form.ClientSize = New-Object Drawing.Size 400,240
 $edit = New-Object Windows.Forms.TextBox
 $edit.AccessibleName = 'Foundry test input'
