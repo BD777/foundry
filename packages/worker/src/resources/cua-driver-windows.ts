@@ -71,6 +71,8 @@ const windowErrors = {
   target_changed:
     "The window identity changed. Approve the live window again on the device.",
   approval_declined: "Window approval was declined on the device.",
+  capture_occluded:
+    "Move overlapping windows away from the approved window and take a fresh screenshot.",
 } as const;
 
 // Query the calling session and the actual HWND owner. The Windows process
@@ -98,6 +100,9 @@ public static class FoundryWindow {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out uint value, uint size);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)]
   public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int capacity);
@@ -127,6 +132,23 @@ public static class FoundryWindow {
       return GetUserObjectInformation(desktop, 2, name, 512, out needed) &&
         String.Equals(name.ToString(), "Default", StringComparison.OrdinalIgnoreCase) ? "" : "screen_locked";
     } finally { CloseDesktop(desktop); }
+  }
+  // The pinned driver can crop the desktop if PrintWindow and WGC both
+  // fail. Check overlapping windows before and after image capture.
+  public static bool CaptureUnobscured(IntPtr target) {
+    Rect area;
+    if (!GetWindowRect(target, out area) || area.left >= area.right || area.top >= area.bottom)
+      return false;
+    IntPtr other = GetWindow(target, 3); // GW_HWNDPREV, higher in z-order.
+    for (int i = 0; other != IntPtr.Zero && i < 10000; i++, other = GetWindow(other, 3)) {
+      if (!IsWindowVisible(other) || IsIconic(other)) continue;
+      uint cloaked;
+      if (DwmGetWindowAttribute(other, 14, out cloaked, 4) == 0 && cloaked != 0) continue;
+      Rect rect;
+      if (GetWindowRect(other, out rect) && rect.left < area.right && rect.right > area.left &&
+          rect.top < area.bottom && rect.bottom > area.top) return false;
+    }
+    return other == IntPtr.Zero;
   }
   public static int Integrity(uint pid) {
     IntPtr process = OpenProcess(0x1000, false, pid);
@@ -172,6 +194,7 @@ if (-not [FoundryWindow]::IsWindowVisible($hwnd) -or [FoundryWindow]::IsIconic($
     ([FoundryWindow]::DwmGetWindowAttribute($hwnd, 14, [ref]$cloaked, 4) -eq 0 -and $cloaked)) {
   Refuse 'background_unavailable'
 }
+if ($captureWindow -and -not [FoundryWindow]::CaptureUnobscured($hwnd)) { Refuse 'capture_occluded' }
 $started = $process.StartTime.ToUniversalTime().Ticks.ToString()
 if ($confirmWindow) {
   $title = New-Object Text.StringBuilder 512
@@ -201,6 +224,7 @@ export async function probeWindowsWindow(
   windowId?: number,
   signal?: AbortSignal,
   confirm = false,
+  capture = false,
 ): Promise<WindowsWindow | undefined> {
   if (process.platform !== "win32")
     throw new ProviderError(
@@ -213,7 +237,7 @@ export async function probeWindowsWindow(
   )
     throw new ProviderError("invalid_args", "HWND must be a positive integer");
   const [command, args] = windowsCuaPowerShell(
-    `$handleValue = ${windowId ?? 0}\n$confirmWindow = $${confirm}\n${desktopProbe}`,
+    `$handleValue = ${windowId ?? 0}\n$confirmWindow = $${confirm}\n$captureWindow = $${capture}\n${desktopProbe}`,
   );
   const result = await execBounded(command, args, {
     signal,
@@ -271,6 +295,7 @@ export function sameWindow(a: WindowsWindow, b: WindowsWindow): boolean {
 export async function approvedWindowsWindow(
   env = process.env,
   signal?: AbortSignal,
+  capture = false,
 ): Promise<WindowsWindow> {
   const file = win32.join(windowsCuaHome(env), "approved-window.json");
   const data = await readFile(file, "utf8").then(
@@ -287,7 +312,12 @@ export async function approvedWindowsWindow(
       windowErrors.window_not_approved,
     );
   }
-  const current = await probeWindowsWindow(data.window_id, signal);
+  const current = await probeWindowsWindow(
+    data.window_id,
+    signal,
+    false,
+    capture,
+  );
   if (!current || !sameWindow(data, current))
     throw new ProviderError("target_changed", windowErrors.target_changed);
   return current;

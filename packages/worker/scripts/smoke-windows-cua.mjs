@@ -91,7 +91,8 @@ $form.Add_Shown({ [IO.File]::WriteAllText($env:FOUNDRY_CUA_HWND, $form.Handle.To
         FOUNDRY_CUA_HWND: hwndFile,
         FOUNDRY_CUA_EFFECT: effectFile,
       },
-      windowsHide: true,
+      // SW_HIDE can suppress the WinForms fixture's first ShowWindow call.
+      windowsHide: false,
       stdio: ["ignore", "ignore", "pipe"],
     },
   );
@@ -136,20 +137,25 @@ $form.Add_Shown({ [IO.File]::WriteAllText($env:FOUNDRY_CUA_HWND, $form.Handle.To
     )
       throw error;
   }
-  if (!hwnd || !window) {
+  if (!window) {
     assert.ok(
       evidence.desktop,
       `Interactive desktop detected but fixture not found: ${windowError}`,
     );
-    evidence.fixture = { hwnd, error: windowError };
+    evidence.fixture = {
+      hwnd,
+      error: windowError,
+      listing: listed.content?.find((block) => block.type === "text")?.text,
+    };
     console.log(
       `Windows fixture unavailable: hwnd=${hwnd}, matching window=${Boolean(window)}, ${windowError}`,
     );
-  } else {
+  }
+  if (hwnd) {
     const shot = await driver.callTool(
       "get_window_state",
       {
-        pid: window.pid,
+        pid: windowProcess.pid,
         window_id: hwnd,
         include_accessibility_tree: true,
         include_screenshot: true,
@@ -162,19 +168,24 @@ $form.Add_Shown({ [IO.File]::WriteAllText($env:FOUNDRY_CUA_HWND, $form.Handle.To
     evidence.windowState = {
       isError: shot.isError,
       structured: state,
+      error:
+        !image && shot.content?.find((block) => block.type === "text")?.text,
       image: image && {
         type: image.type,
         mimeType: image.mimeType,
         base64Length: image.data.length,
       },
     };
-    assert.ok(
-      !shot.isError && image && state?.capture_id,
-      JSON.stringify(shot.content?.filter((item) => item.type === "text")),
-    );
-    console.log(
-      `Captured test window at ${state.screenshot_width}×${state.screenshot_height}.`,
-    );
+    if (shot.isError || !image || !state?.capture_id) {
+      assert.ok(evidence.desktop, JSON.stringify(evidence.windowState));
+      console.log(
+        `Window capture unavailable: ${evidence.windowState.error || JSON.stringify(state)}`,
+      );
+    } else {
+      console.log(
+        `Captured test window at ${state.screenshot_width}×${state.screenshot_height}.`,
+      );
+    }
 
     if (live) {
       // Provision synthetic local approval without requiring a person to click
@@ -227,8 +238,38 @@ $form.Add_Shown({ [IO.File]::WriteAllText($env:FOUNDRY_CUA_HWND, $form.Handle.To
       );
     } else {
       console.log(
-        "Foundry provider window control requires a normal interactive user session.",
+        "The Foundry provider requires a normal interactive user session.",
       );
+      // On an elevated hosted runner, test the upstream background path
+      // against the disposable form. Foundry itself still refuses this token.
+      const edit = state?.elements?.find(
+        (element) => element.label === "Foundry test input",
+      );
+      if (evidence.desktop?.code === "worker_elevated" && edit?.element_token) {
+        const text = await driver.callTool(
+          "type_text",
+          {
+            pid: windowProcess.pid,
+            window_id: hwnd,
+            element_token: edit.element_token,
+            text: "Foundry smoke input",
+            delivery_mode: "background",
+          },
+          15_000,
+        );
+        const effect = await readFile(effectFile, "utf8").catch(
+          () => undefined,
+        );
+        evidence.upstreamBackground = {
+          outcome: text,
+          verified: effect === "Foundry smoke input",
+        };
+        console.log(
+          evidence.upstreamBackground.verified
+            ? "Upstream background typing changed the fixture's value."
+            : `Upstream background typing did not confirm a value change: ${JSON.stringify(text)}`,
+        );
+      }
     }
   }
 } finally {

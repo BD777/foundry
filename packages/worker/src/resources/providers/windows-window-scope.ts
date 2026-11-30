@@ -75,7 +75,10 @@ export class WindowsWindowScope {
     if (action.op === "list_windows") return action;
     let allowed: WindowsWindow;
     try {
-      allowed = await this.approved(this.env, signal);
+      const capture =
+        action.op === "screenshot" ||
+        (action.op === "get_ui_tree" && args.include_screenshot === true);
+      allowed = await this.approved(this.env, signal, capture);
     } catch (error) {
       this.clearObservation();
       throw error;
@@ -232,8 +235,9 @@ export class WindowsWindowScope {
     allowed: WindowsWindow,
     result: McpToolResult,
     signal: AbortSignal,
+    capture = false,
   ): Promise<void> {
-    const live = await this.approved(this.env, signal);
+    const live = await this.approved(this.env, signal, capture);
     if (
       !sameWindow(live, allowed) ||
       (!result.isError &&
@@ -289,7 +293,12 @@ export class WindowsWindowScope {
     }
     const result = await this.call(tool, args, signal);
     if (tool === "get_window_state") {
-      await this.verifyResult(selected, result, signal);
+      await this.verifyResult(
+        selected,
+        result,
+        signal,
+        args.include_screenshot === true,
+      );
       if (
         !result.isError &&
         args.include_screenshot &&
