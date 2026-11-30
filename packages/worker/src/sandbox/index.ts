@@ -123,7 +123,9 @@ function prepare(
   if (!backend?.kinds.includes(profile.kind))
     throw new SandboxError(
       "unsupported_platform",
-      `${profile.kind} isolation is not available on ${process.platform}`,
+      process.platform === "win32"
+        ? "This operation requires Foundry isolation, which is unavailable on Windows. Run it on an isolation-capable device."
+        : `${profile.kind} isolation is not available on ${process.platform}`,
     );
   return profile.kind === "readonly_agent"
     ? { backend, ...readonlyAgent(profile, command) }

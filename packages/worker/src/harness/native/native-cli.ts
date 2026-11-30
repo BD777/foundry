@@ -6,8 +6,11 @@ import {
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, win32 } from "node:path";
 import type { NativeCli } from "@bd777/foundry-protocol";
+import { findOnPath } from "../../resources/exec.js";
+import { windowsEnv } from "../../platform/windows.js";
+import { nativeCliInvocation } from "./native-invocation.js";
 import { errorMessage } from "../../platform/utils.js";
 
 import { antigravityBinDir } from "./antigravity.js";
@@ -24,8 +27,14 @@ export const nativeCliInstallCommands: Record<Runtime, string> = {
     const dir = antigravityBinDir().replaceAll("'", "'\\''");
     return `curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir '${dir}'`;
   },
-  claude: "curl -fsSL https://claude.ai/install.sh | bash -s stable",
-  codex: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+  claude:
+    process.platform === "win32"
+      ? "winget install Anthropic.ClaudeCode"
+      : "curl -fsSL https://claude.ai/install.sh | bash -s stable",
+  codex:
+    process.platform === "win32"
+      ? "npm.cmd install -g @openai/codex"
+      : "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
 };
 
 /**
@@ -38,6 +47,10 @@ export function nativeCliUpdateCommand(
 ): string {
   if (runtime === "antigravity") return "agy update";
   if (runtime === "claude") return "claude update";
+  if (process.platform === "win32")
+    return /\.(cmd|bat)$/i.test(command)
+      ? "npm.cmd install -g @openai/codex@latest"
+      : "Update Codex using its original Windows installer.";
   let path = command;
   try {
     path = realpathSync(commandPath(command));
@@ -53,6 +66,7 @@ export function nativeCliUpdateCommand(
 
 /** A bare command name's location on PATH. */
 function commandPath(command: string): string {
+  if (process.platform === "win32") return findOnPath(command) ?? command;
   if (command.includes("/")) return command;
   for (const dir of (process.env.PATH ?? "").split(":")) {
     const candidate = join(dir, command);
@@ -208,8 +222,11 @@ export function outdatedNote(
 export function claudeCommandCandidates(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
+  platform = process.platform,
 ): string[] {
   if (env.FOUNDRY_CLAUDE_BIN?.trim()) return [env.FOUNDRY_CLAUDE_BIN.trim()];
+  if (platform === "win32")
+    return windowsCommandCandidates("claude", env, home);
   return [
     env.FOUNDRY_CLAUDE_BIN,
     runtimeDescriptor("claude")?.executable,
@@ -236,9 +253,11 @@ export function resolveClaudeCommand(): string {
 export function codexCommandCandidates(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
+  platform = process.platform,
 ): string[] {
   const pinned = env.FOUNDRY_CODEX_BIN?.trim() || env.CODEX_CLI_PATH?.trim();
   if (pinned) return [pinned];
+  if (platform === "win32") return windowsCommandCandidates("codex", env, home);
   return [
     env.FOUNDRY_CODEX_BIN,
     env.CODEX_CLI_PATH,
@@ -255,6 +274,28 @@ export function codexCommandCandidates(
       ),
     ),
   ].filter((value): value is string => Boolean(value));
+}
+
+function windowsCommandCandidates(
+  runtime: ManagedRuntime,
+  env: NodeJS.ProcessEnv,
+  home: string,
+): string[] {
+  const local = windowsEnv(env, "LOCALAPPDATA");
+  const roaming = windowsEnv(env, "APPDATA");
+  const managed =
+    process.platform === "win32"
+      ? runtimeDescriptor(runtime)?.executable
+      : undefined;
+  return [
+    ...(managed ? [managed] : []),
+    runtime,
+    win32.join(home, ".local", "bin", `${runtime}.exe`),
+    ...(local
+      ? [win32.join(local, "Microsoft", "WinGet", "Links", `${runtime}.exe`)]
+      : []),
+    ...(roaming ? [win32.join(roaming, "npm", `${runtime}.cmd`)] : []),
+  ];
 }
 
 export function resolveCodexCommand(): string {
@@ -289,7 +330,15 @@ const deviceCommands = new Map<
 export function resolveDeviceCommand(
   candidates: string[],
 ): DeviceCommand | undefined {
-  const key = JSON.stringify([candidates, process.env.PATH]);
+  const windows = process.platform === "win32";
+  const path = windows ? windowsEnv(process.env, "PATH") : process.env.PATH;
+  const key = JSON.stringify([
+    candidates,
+    path,
+    windows ? windowsEnv(process.env, "PATHEXT") : undefined,
+  ]);
+  if (windows)
+    candidates = candidates.flatMap((candidate) => findOnPath(candidate) ?? []);
   const cached = deviceCommands.get(key);
   if (cached && cached.until > Date.now()) return cached.found;
   if (cached) {
@@ -299,7 +348,11 @@ export function resolveDeviceCommand(
   let found: DeviceCommand | undefined;
   let slow: string | undefined;
   for (const candidate of candidates) {
-    const result = spawnSync(candidate, ["--version"], {
+    const invocation = nativeCliInvocation(candidate, ["--version"]);
+    const result = spawnSync(invocation.command, invocation.args, {
+      env: invocation.env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+      windowsHide: true,
       encoding: "utf8",
       stdio: "pipe",
       timeout: probeTimeouts().first,
@@ -362,10 +415,17 @@ type Probe =
 
 function probeVersion(candidate: string): Promise<Probe> {
   return new Promise((resolveProbe) => {
+    const invocation = nativeCliInvocation(candidate, ["--version"]);
     execFile(
-      candidate,
-      ["--version"],
-      { encoding: "utf8", timeout: probeTimeouts().background },
+      invocation.command,
+      invocation.args,
+      {
+        encoding: "utf8",
+        env: invocation.env,
+        windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+        windowsHide: true,
+        timeout: probeTimeouts().background,
+      },
       (error, stdout, stderr) =>
         resolveProbe(
           !error

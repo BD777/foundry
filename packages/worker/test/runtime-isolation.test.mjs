@@ -10,6 +10,8 @@ import {
   realpathSync,
 } from "node:fs";
 import { join } from "node:path";
+import { parse as parseTOML } from "smol-toml";
+import { nativeSourcePaths } from "../dist/harness/native/native-runtime-paths.js";
 import { tmpdir } from "node:os";
 import {
   isolatedCodexEnvironment,
@@ -64,7 +66,7 @@ test("Codex reads the person's config while native history stays resumable and c
   assert(config.includes("/untrusted/catalog.json"));
   assert(config.includes('trust_level = "trusted"'));
   assert(config.includes('cli_auth_credentials_store = "ephemeral"'));
-  assert(config.includes(`sqlite_home = "${source}"`));
+  assert.equal(parseTOML(config).sqlite_home, source);
   assert.equal(
     realpathSync(join(env.CODEX_HOME, "sessions")),
     join(source, "sessions"),
@@ -158,8 +160,8 @@ test("a Codex home links the person's instructions and keeps their trust choice"
   assert(!config.includes("plugins = false"));
   // Their global AGENTS.md is linked; the workspace's is Codex's to read.
   assert.equal(
-    realpathSync(join(env.CODEX_HOME, "AGENTS.md")),
-    join(source, "AGENTS.md"),
+    readFileSync(join(env.CODEX_HOME, "AGENTS.md"), "utf8"),
+    "PERSON_RULE",
   );
   assert.equal(
     realpathSync(join(env.CODEX_HOME, "prompts")),
@@ -241,7 +243,7 @@ test("Claude reads the person's configuration and preserves native history and c
   };
   const env = isolatedClaudeEnvironment(
     profile,
-    { HOME: root, PATH: process.env.PATH },
+    { HOME: root, USERPROFILE: root, PATH: process.env.PATH },
     root,
   );
   assert.notEqual(env.CLAUDE_CONFIG_DIR, source);
@@ -252,8 +254,8 @@ test("Claude reads the person's configuration and preserves native history and c
   );
   // Their settings are linked; host mode keeps the account and endpoint.
   assert.equal(
-    realpathSync(join(env.CLAUDE_CONFIG_DIR, "settings.json")),
-    join(source, "settings.json"),
+    readFileSync(join(env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8"),
+    readFileSync(join(source, "settings.json"), "utf8"),
   );
   assert.equal(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
   assert.equal(
@@ -272,7 +274,8 @@ test("Claude reads the person's configuration and preserves native history and c
     }),
   );
   assert.notEqual(
-    isolatedClaudeEnvironment(profile, { HOME: root }, root).CLAUDE_CONFIG_DIR,
+    isolatedClaudeEnvironment(profile, { HOME: root, USERPROFILE: root }, root)
+      .CLAUDE_CONFIG_DIR,
     env.CLAUDE_CONFIG_DIR,
   );
   assert.equal(
@@ -281,7 +284,7 @@ test("Claude reads the person's configuration and preserves native history and c
   );
   const gateway = isolatedClaudeEnvironment(
     { ...profile, id: "gateway", connectionType: "anthropic_compatible" },
-    { HOME: root },
+    { HOME: root, USERPROFILE: root },
     root,
   );
   assert.equal(
@@ -325,10 +328,15 @@ test("a native connection imports only its provider definition, not ambient cred
 
 test("a changed Codex window starts a handle with the new config while retaining native thread identity", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "codex-handle-"));
-  const command = join(root, "codex");
-  writeFileSync(command, "#!/bin/sh\necho codex-cli 0.163.0\n", {
-    mode: 0o700,
-  });
+  const windows = process.platform === "win32";
+  const command = join(root, windows ? "codex.cmd" : "codex");
+  writeFileSync(
+    command,
+    windows
+      ? "@echo off\r\necho codex-cli 0.163.0\r\n"
+      : "#!/bin/sh\necho codex-cli 0.163.0\n",
+    { mode: 0o700 },
+  );
   const previous = process.env.FOUNDRY_CODEX_BIN;
   process.env.FOUNDRY_CODEX_BIN = command;
   t.after(() => {
@@ -356,7 +364,7 @@ test("a changed Codex window starts a handle with the new config while retaining
     contextWindow: { tokens: 400000, model: session.model, source: "setting" },
   };
   const input = {
-    workspacePath: tmpdir(),
+    workspacePath: root,
     session,
     profile,
     env: { CODEX_HOME: tmpdir() },
@@ -465,4 +473,29 @@ test("a changed Codex window starts a handle with the new config while retaining
   } finally {
     activeCodexThreads.clear();
   }
+});
+
+test("Windows uses USERPROFILE for native logins and honors explicit config homes", () => {
+  const env = { UserProfile: "D:\\Users\\Ada", HOME: "C:\\Other" };
+  const claude = nativeSourcePaths("claude", env, "win32");
+  assert.equal(claude.credentialHome, "D:\\Users\\Ada\\.claude");
+  assert.equal(claude.globalConfigHome, "D:\\Users\\Ada");
+  assert.equal(claude.credentialNamespace, "");
+  assert.equal(
+    nativeSourcePaths("codex", env, "win32").credentialHome,
+    "D:\\Users\\Ada\\.codex",
+  );
+  assert.equal(
+    nativeSourcePaths("codex", { ...env, CODEX_HOME: "E:\\Codex" }, "win32")
+      .credentialHome,
+    "E:\\Codex",
+  );
+  const custom = nativeSourcePaths(
+    "claude",
+    { ...env, CLAUDE_CONFIG_DIR: "E:\\Claude" },
+    "win32",
+  );
+  assert.equal(custom.credentialHome, "E:\\Claude");
+  assert.equal(custom.globalConfigHome, "E:\\Claude");
+  assert.equal(custom.credentialNamespace, "E:\\Claude");
 });

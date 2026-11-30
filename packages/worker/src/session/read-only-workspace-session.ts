@@ -61,10 +61,13 @@ export function readOnlySessionExecution(
   ambient: SessionAmbientEnv,
   store = new ExecutionStore(),
   ready = sandboxReady("readonly_agent"),
+  platform = process.platform,
 ): { cwd: string; stateRoot: string; sandbox: WorkspaceSandbox } {
   if (!ready)
     throw new Error(
-      "This session's workspace is read-only, and this device cannot sandbox it (on Linux it needs bubblewrap with user namespaces); the message was not run.",
+      platform === "win32"
+        ? "This read-only workspace session requires Foundry isolation, which is unavailable on Windows. Run it on an isolation-capable device."
+        : "This session's workspace is read-only, and this device cannot sandbox it (on Linux it needs bubblewrap with user namespaces); the message was not run.",
     );
   return readOnlyWorkspaceExecution(
     readOnlySessionDirectory(session.workspaceId, session.id, store),
@@ -103,10 +106,13 @@ export function channelLineageSessionExecution(
   ambient: SessionAmbientEnv,
   store = new ExecutionStore(),
   ready = sandboxReady("writable_tree"),
+  platform = process.platform,
 ): { cwd: string; stateRoot: string; sandbox: WorkspaceSandbox } {
   if (!ready)
     throw new Error(
-      "This session works for a message channel, and this device cannot sandbox its files (on Linux it needs bubblewrap with user namespaces); the message was not run.",
+      platform === "win32"
+        ? "This message channel session requires Foundry isolation, which is unavailable on Windows. Run it on an isolation-capable device."
+        : "This session works for a message channel, and this device cannot sandbox its files (on Linux it needs bubblewrap with user namespaces); the message was not run.",
     );
   return writableWorkspaceExecution(
     readOnlySessionDirectory(session.workspaceId, session.id, store),
