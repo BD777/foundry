@@ -45,6 +45,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import type { WorkerRelease } from "@bd777/foundry-protocol";
