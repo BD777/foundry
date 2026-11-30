@@ -24,11 +24,20 @@ import {
   nativeSourcePaths,
 } from "../harness/native/native-runtime-paths.js";
 import { executionHostPaths } from "./paths.js";
-import { writeFileAtomic } from "../platform/storage.js";
+import {
+  ensureWindowsPrivateStorageDirectory,
+  writeFileAtomic,
+} from "../platform/storage.js";
+import {
+  runWindowsTask,
+  startWindowsBackgroundTask,
+} from "../install/windows-service.js";
+import { foundryStateRoot } from "../platform/state-root.js";
 import { errorMessage } from "../platform/utils.js";
 
 export function executionServiceSupported(): boolean {
   return (
+    process.platform === "win32" ||
     process.platform === "darwin" ||
     (process.platform === "linux" && !!process.env.XDG_RUNTIME_DIR)
   );
@@ -92,6 +101,10 @@ export function executionServiceEnvironment(
 
 export function prepareExecutionSocket(paths = executionHostPaths()): void {
   const { root, socketRoot } = paths;
+  if (paths.windows) {
+    ensureWindowsPrivateStorageDirectory(root);
+    return;
+  }
   for (const path of new Set([root, socketRoot])) {
     mkdirSync(path, { recursive: true, mode: 0o700 });
     const info = lstatSync(path);
@@ -179,6 +192,22 @@ export async function launchExecutionService(
 ): Promise<void> {
   prepareExecutionSocket(paths);
   const env = executionServiceEnvironment();
+  if (paths.windows) {
+    Object.assign(env, {
+      FOUNDRY_STATE_ROOT: foundryStateRoot(),
+      ...(process.env.USERPROFILE
+        ? { USERPROFILE: process.env.USERPROFILE }
+        : {}),
+    });
+    startWindowsBackgroundTask(
+      "Execution Host",
+      paths.root,
+      [entry, serverURL, ...rootArguments(paths)],
+      env,
+      resolve(paths.root, "service.log"),
+    );
+    return;
+  }
   if (process.platform === "darwin") {
     const domain = `gui/${process.getuid!()}`;
     // An existing job may be restarting itself. Never boot it out just
@@ -267,6 +296,14 @@ export async function launchExecutionService(
 export async function stopExecutionService(
   paths = executionHostPaths(),
 ): Promise<void> {
+  if (paths.windows) {
+    runWindowsTask("unregister", { role: "Execution Host", root: paths.root });
+    await reclaimExecutionService(
+      async () => {},
+      resolve(paths.root, "identity.json"),
+    );
+    return;
+  }
   if (process.platform === "darwin") {
     // The app's PID and the Node execution owner's PID are not the same.
     // launchd removes the job, then any surviving recorded owner is stopped

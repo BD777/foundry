@@ -48,3 +48,9 @@ jobs:
           windows-process.test.mjs compute.test.mjs device-pairing.test.mjs
           worker-install.test.mjs service-stack.test.mjs foundry-command.test.mjs
           windows-service.test.mjs
+
+      - name: Test Windows execution-host rollover and Worker update
+        working-directory: packages/worker
+        env:
+          FOUNDRY_WORKER_TESTS_NO_SANDBOX: "1"
+        run: node scripts/run-worker-tests.mjs -- windows-execution-host.test.mjs
