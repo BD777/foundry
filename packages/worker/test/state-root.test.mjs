@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { homedir, tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { resolve, win32 } from "node:path";
+import { isInside } from "../dist/platform/paths.js";
 import {
   existsSync,
   mkdirSync,
@@ -14,7 +15,38 @@ import {
   foundryStateRoot,
   foundryStackSuffix,
   foundryStatePath,
+  stateRootFor,
 } from "../dist/platform/state-root.js";
+
+test("Windows uses USERPROFILE and keeps named stacks on a distinct path", () => {
+  const home = win32.join("D:\\", "用户 One");
+  const explicit = win32.join("E:\\", "Foundry State", "工作");
+  assert.equal(
+    stateRootFor({ UserProfile: home }, "win32", "C:\\Fallback"),
+    win32.join(home, ".foundry"),
+  );
+  assert.equal(
+    stateRootFor(
+      { UserProfile: home, Foundry_Stack: " 实验 1 " },
+      "win32",
+      home,
+    ),
+    win32.join(home, ".foundry-stacks", "实验 1"),
+  );
+  assert.equal(
+    stateRootFor(
+      { FOUNDRY_STACK: "lab", Foundry_State_Root: explicit },
+      "win32",
+      home,
+    ),
+    explicit,
+  );
+  for (const stack of ["..", "..\\outside", "E:\\outside", "NUL.log", "lab."])
+    assert.throws(
+      () => stateRootFor({ FOUNDRY_STACK: stack }, "win32", home),
+      /valid Windows directory name/,
+    );
+});
 
 test("each stack resolves its own private state root", (t) => {
   const original = {
@@ -104,11 +136,7 @@ test("every private worker path follows the stack root", async (t) => {
     config.daemonConfigPath(),
     service.daemonLogDir,
   ])
-    assert.equal(
-      path.startsWith(`${root}/`),
-      true,
-      `${path} escaped the stack root`,
-    );
+    assert.equal(isInside(root, path), true, `${path} escaped the stack root`);
   assert.equal(service.serviceLabel(), "dev.foundry.probe.worker");
 });
 

@@ -30,6 +30,7 @@ import {
 import { devicePath, getDevice } from "./device.js";
 import { foundryStatePath, foundryStateRoot } from "../platform/state-root.js";
 import { writeJSON, writePublicTextIfMissing } from "../platform/storage.js";
+import { probeWindowsProcess } from "../platform/process/windows-identity.js";
 
 const fallbackMachineIdPath = foundryStatePath("machine-id.local");
 
@@ -247,14 +248,26 @@ function isFoundryDaemon(pid: number): boolean {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EPERM") return false;
   }
+  if (process.platform === "win32") {
+    const identity = probeWindowsProcess(pid);
+    // Preserve the lock if a live process could not be inspected.
+    return (
+      identity === null || Boolean(identity && daemonCommand(identity.command))
+    );
+  }
   const ps = spawnSync("ps", ["-o", "command=", "-p", String(pid)], {
     encoding: "utf8",
     timeout: 5_000,
   });
   // Cannot tell (no ps): keep the lock rather than start a second daemon.
   if (ps.error || ps.status === null) return true;
-  const command = ps.stdout.trim();
   return /(?:cli\.js|foundry-worker)\s+(?:daemon|connect)(?:\s|$)/.test(
+    ps.stdout.trim(),
+  );
+}
+
+function daemonCommand(command: string): boolean {
+  return /(?:cli\.js|foundry-worker)(?:"|')?\s+(?:"|')?(?:daemon|connect)(?:"|')?(?:\s|$)/i.test(
     command,
   );
 }

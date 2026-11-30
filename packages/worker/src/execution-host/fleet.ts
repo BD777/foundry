@@ -11,7 +11,13 @@
  * host until it is gone, see server.ts) is shared.
  */
 import { randomBytes } from "node:crypto";
-import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -37,6 +43,7 @@ import {
   type IssueEnvironmentRequest,
 } from "./client.js";
 import { hasUnfinishedWork } from "./adoption.js";
+import { hardenPrivateFile } from "../platform/storage.js";
 import { executionHostPaths } from "./paths.js";
 import { hostRolloverCapability, type HostSnapshot } from "./protocol.js";
 import {
@@ -98,6 +105,7 @@ export function systemHostDriver(serverURL: string): HostDriver {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       }
+      if (paths.windows) hardenPrivateFile(paths.token);
       return {
         socket: paths.socket,
         token: readFileSync(paths.token, "utf8").trim(),
@@ -107,7 +115,8 @@ export function systemHostDriver(serverURL: string): HostDriver {
       launchExecutionService(entry, serverURL, executionHostPaths(root)),
     stop: async (root) => {
       await stopExecutionService(executionHostPaths(root));
-      markHostStopped(root);
+      if (process.platform !== "win32" || existsSync(root))
+        markHostStopped(root);
     },
     reclaim: (root) =>
       reclaimExecutionService(
@@ -733,10 +742,15 @@ export async function startExecutionHost(
 
 export async function stopExecutionHost(): Promise<void> {
   const driver = systemHostDriver("");
-  const any = driver.roots().some((root) => driver.live(root));
-  if (!current && !any) return;
+  const roots = driver.roots();
+  if (
+    process.platform !== "win32" &&
+    !current &&
+    !roots.some((root) => driver.live(root))
+  )
+    return;
   await current?.shutdown();
-  for (const root of driver.roots()) {
+  for (const root of roots) {
     await driver.stop(root);
     // A host that left unfinished work keeps its identity: a Worker that runs
     // this feature adopts the root (reports the inputs interrupted, delivers

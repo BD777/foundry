@@ -32,6 +32,8 @@ import { setPriority } from "node:os";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { signalProcessGroup } from "./process-group.js";
+import { probeWindowsProcess } from "./windows-identity.js";
+import { spawnWindowsJob, windowsJob } from "./windows-job.js";
 import { foundryStatePath } from "../state-root.js";
 import { writeFileAtomic, writePrivateJSONAtomic } from "../storage.js";
 import { errorMessage } from "../utils.js";
@@ -53,6 +55,8 @@ export interface AgentProcessRecord {
   startTime: string;
   /** The command line it was started with. */
   argv: string[];
+  /** Observed Windows command line, including the job launcher identity. */
+  commandLine?: string;
   /** The Foundry turn this process group serves, when known. */
   context?: AgentProcessContext;
   /** The worker that started it. */
@@ -98,6 +102,8 @@ export function processIdentity(pid: number): ProcessIdentity | undefined {
       return undefined;
     }
   }
+  if (process.platform === "win32")
+    return probeWindowsProcess(pid) ?? undefined;
   // macOS: ps, with a fixed zone and locale so the time reads the same later.
   const ps = (column: string): string =>
     spawnSync("/bin/ps", ["-ww", "-o", `${column}=`, "-p", String(pid)], {
@@ -118,6 +124,7 @@ export function processIdentity(pid: number): ProcessIdentity | undefined {
 function stillRuns(record: AgentProcessRecord): boolean {
   const live = processIdentity(record.pid);
   if (!live || live.startTime !== record.startTime) return false;
+  if (process.platform === "win32") return live.command === record.commandLine;
   const [program = "", ...args] = record.argv;
   return args.length > 0
     ? live.command.endsWith(` ${args.join(" ")}`)
@@ -141,6 +148,7 @@ export function recordAgentProcess(
     pid,
     startTime: identity.startTime,
     argv,
+    ...(process.platform === "win32" ? { commandLine: identity.command } : {}),
     ...(context ? { context } : {}),
     owner,
   };
@@ -174,6 +182,8 @@ export function readAgentProcessRecords(
         Number.isInteger(record.pid) &&
         record.pid > 0 &&
         typeof record.startTime === "string" &&
+        (record.commandLine === undefined ||
+          typeof record.commandLine === "string") &&
         Array.isArray(record.argv) &&
         record.argv.every((value) => typeof value === "string") &&
         Number.isInteger(record.owner?.pid) &&
@@ -216,6 +226,13 @@ export async function reapLeftoverAgentProcesses(
 ): Promise<number[]> {
   const reaped: number[] = [];
   for (const record of readAgentProcessRecords(registry)) {
+    if (process.platform === "win32") {
+      // The Job Object reaps on owner death. Never terminate a recovered PID.
+      const live = probeWindowsProcess(record.pid);
+      if (live !== null && (!live || live.startTime !== record.startTime))
+        forgetAgentProcess(registry, record.pid);
+      continue;
+    }
     const owner = processIdentity(record.owner.pid);
     if (owner?.startTime === record.owner.startTime) continue; // Its worker runs.
     if (stillRuns(record)) {
@@ -252,9 +269,11 @@ export async function superviseAgentProcesses(): Promise<void> {
     return;
   }
   supervisor = { registry: agentProcessRegistry(), identity };
-  process.on("exit", stopOwnAgentProcessesNow);
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
-    process.on(signal, stopOnSignal);
+  if (process.platform !== "win32") {
+    process.on("exit", stopOwnAgentProcessesNow);
+    for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+      process.on(signal, stopOnSignal);
+  }
   const reaped = await reapLeftoverAgentProcesses(supervisor.registry);
   if (reaped.length > 0)
     console.log(
@@ -362,6 +381,15 @@ export function spawnAgentProcess(
   options: SpawnOptions,
   context?: AgentProcessContext,
 ): ChildProcess {
+  if (process.platform === "win32") {
+    const child = spawnWindowsJob(command, args, options);
+    child.once("close", () => closedProcesses.add(child));
+    const job = windowsJob(child);
+    if (supervisor && job) {
+      recordWindowsAgentJob(job, command, args, supervisor, context);
+    }
+    return child;
+  }
   if (!supervisor) {
     const child = spawn(command, args, options);
     lowerAgentPriority(child.pid);
@@ -415,6 +443,42 @@ export function spawnAgentProcess(
   return child;
 }
 
+function recordWindowsAgentJob(
+  job: NonNullable<ReturnType<typeof windowsJob>>,
+  command: string,
+  args: string[],
+  { registry, identity }: NonNullable<typeof supervisor>,
+  context?: AgentProcessContext,
+): void {
+  if (job.pid === undefined) return;
+  const pid = job.pid;
+  try {
+    recordAgentProcess(
+      registry,
+      pid,
+      [command, ...args],
+      {
+        pid: process.pid,
+        startTime: identity.startTime,
+      },
+      context,
+    );
+  } catch (error) {
+    console.error(
+      `Recording Windows agent job ${pid} failed: ${errorMessage(error)}`,
+    );
+    return;
+  }
+  const forget = () => forgetAgentProcess(registry, pid);
+  void job.closed
+    .then(forget, forget)
+    .catch((error) =>
+      console.error(
+        `Removing Windows agent job ${pid} failed: ${errorMessage(error)}`,
+      ),
+    );
+}
+
 /** The niceness agent processes run at on Unix-like hosts. */
 export function agentNiceValue(
   platform: NodeJS.Platform = process.platform,
@@ -442,6 +506,11 @@ function lowerAgentPriority(pid: number | undefined): void {
  * when it leads its own group: TERM, then KILL after graceMs.
  */
 export function stopAgentProcess(child: ChildProcess, graceMs = 5000): void {
+  const job = windowsJob(child);
+  if (job) {
+    job.stop();
+    return;
+  }
   const pid = child.pid;
   const group = pid !== undefined && groupLeaders.has(child);
   const send = (signal: NodeJS.Signals): void => {
@@ -498,6 +567,11 @@ export function stopAgentProcessAndWait(
   const pending = processStops.get(child);
   if (pending) return pending;
   const stopped = (async () => {
+    const job = windowsJob(child);
+    if (job) {
+      job.stop();
+      await job.closed;
+    }
     const pid = child.pid;
     const group = pid !== undefined && groupLeaders.has(child);
     const gone = () =>
@@ -575,7 +649,7 @@ const hostScript = fileURLToPath(
  * worker, a launcher that runs it through agent-process-host; else command.
  */
 export function codexAgentExecutable(command: string): string {
-  if (!supervisor) return command;
+  if (!supervisor || process.platform === "win32") return command;
   const { registry } = supervisor;
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   const script = [

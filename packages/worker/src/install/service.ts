@@ -1,5 +1,5 @@
 /**
- * Service installation — launchd (macOS) and systemd (Linux) setup.
+ * Service installation — launchd (macOS), systemd (Linux) and Task Scheduler (Windows).
  */
 
 import { spawnSync } from "node:child_process";
@@ -33,6 +33,13 @@ import {
   foundryStateRoot,
 } from "../platform/state-root.js";
 import { writeFileAtomic } from "../platform/storage.js";
+import { windowsEnv } from "../platform/windows.js";
+import { readWindowsRuntime } from "./windows-runtime.js";
+import {
+  installWindowsService,
+  readWindowsServiceEnvironment,
+  runWindowsTask,
+} from "./windows-service.js";
 
 export const daemonLogDir = foundryStatePath("logs");
 
@@ -75,6 +82,8 @@ export function serviceLogPaths(): { err: string; out: string } {
 export interface ServiceHost {
   cliPath?: string;
   macApp?: boolean;
+  /** Launch the active runtime through the stable Windows launcher. */
+  windowsRuntime?: boolean;
   /**
    * An update rewrites the service with the settings it already has and
    * never reads them from the invoking shell, which may be a session's
@@ -99,26 +108,29 @@ export function serviceEnvironment(
   { fromShell = true }: { fromShell?: boolean } = {},
 ): Record<string, string> {
   const user = process.env.USER ?? basename(homedir());
-  const env: Record<string, string> = {
-    ...stackEnvironment(),
-    HOME: homedir(),
-    LOGNAME: process.env.LOGNAME ?? user,
-    PATH: servicePath(
-      process.env.PATH ??
-        [
-          resolve(homedir(), ".local", "bin"),
-          dirname(process.execPath),
-          "/opt/homebrew/bin",
-          "/usr/local/bin",
-          "/usr/bin",
-          "/bin",
-          "/usr/sbin",
-          "/sbin",
-        ].join(":"),
-    ),
-    SHELL: process.env.SHELL ?? "/bin/bash",
-    USER: user,
-  };
+  const env: Record<string, string> =
+    process.platform === "win32"
+      ? stackEnvironment()
+      : {
+          ...stackEnvironment(),
+          HOME: homedir(),
+          LOGNAME: process.env.LOGNAME ?? user,
+          PATH: servicePath(
+            process.env.PATH ??
+              [
+                resolve(homedir(), ".local", "bin"),
+                dirname(process.execPath),
+                "/opt/homebrew/bin",
+                "/usr/local/bin",
+                "/usr/bin",
+                "/bin",
+                "/usr/sbin",
+                "/sbin",
+              ].join(":"),
+          ),
+          SHELL: process.env.SHELL ?? "/bin/bash",
+          USER: user,
+        };
 
   // A Foundry session's shell carries that session's proxy and native homes,
   // not settings the person gave the service, and an update keeps what the
@@ -128,7 +140,13 @@ export function serviceEnvironment(
       ? { HOME: process.env.HOME }
       : process.env;
   for (const key of passthroughKeys) {
-    let value = shell[key] ?? installed[key];
+    // Windows sessions get their login PATH from Task Scheduler.
+    let value =
+      process.platform === "win32"
+        ? key === key.toUpperCase()
+          ? (windowsEnv(shell, key) ?? windowsEnv(installed, key))
+          : undefined
+        : (shell[key] ?? installed[key]);
     // A gateway's per-run proxy (a local port with its credential) belongs
     // to the session that ran it, never to the service, wherever it came
     // from: a shell or a service installed before this was checked.
@@ -238,6 +256,7 @@ const passthroughKeys = [
 
 /** The environment of this stack's installed service, if there is one. */
 export function installedServiceEnvironment(): Record<string, string> {
+  if (process.platform === "win32") return readWindowsServiceEnvironment();
   try {
     if (process.platform === "darwin") {
       const plutil = spawnSync(
@@ -368,6 +387,23 @@ export function installService(
   const noStart = optionEnabled(args, "--no-start");
   mkdirSync(daemonLogDir, { recursive: true });
   const logs = serviceLogPaths();
+
+  if (process.platform === "win32") {
+    const [cli, ...daemonArgs] = serviceArgs(config, host.cliPath);
+    const runtime =
+      host.windowsRuntime ??
+      (host.cliPath === undefined &&
+        readWindowsRuntime(foundryStatePath("runtime")) !== undefined);
+    return installWindowsService(
+      {
+        ...(runtime ? {} : { cli }),
+        args: daemonArgs,
+        env,
+        logs,
+      },
+      noStart,
+    );
+  }
 
   if (process.platform === "darwin") {
     const plistPath = launchdPlistPath();
@@ -517,15 +553,15 @@ WantedBy=default.target
     return false;
   }
 
-  throw new Error(
-    "install-service currently supports macOS launchd and Linux systemd user services.",
-  );
+  throw new Error("install-service supports macOS, Linux and Windows.");
 }
 
 /** Whether this stack has a login service installed. */
 export function serviceInstalled(): boolean {
   if (process.platform === "darwin") return existsSync(launchdPlistPath());
   if (process.platform === "linux") return existsSync(systemdUnitPath());
+  if (process.platform === "win32")
+    return runWindowsTask("status").state !== undefined;
   return false;
 }
 
@@ -586,6 +622,11 @@ function reportLingerOff(): void {
 
 /** Rewrites the service for a new runtime; says whether the worker restarted. */
 export async function reinstallService(host: ServiceHost): Promise<boolean> {
+  if (process.platform === "win32") {
+    runWindowsTask("stop");
+    await stopDaemonProcess();
+    return installService([], { ...host, keepSettings: true });
+  }
   if (process.platform === "darwin") {
     if (typeof process.getuid === "function")
       launchctl(["bootout", `gui/${process.getuid()}`, launchdPlistPath()], {
@@ -613,6 +654,11 @@ export async function reinstallService(host: ServiceHost): Promise<boolean> {
 }
 
 export function uninstallService(): void {
+  if (process.platform === "win32") {
+    const { name } = runWindowsTask("unregister");
+    console.log(`Removed Task Scheduler task: ${name}`);
+    return;
+  }
   if (process.platform === "darwin") {
     const plistPath = launchdPlistPath();
     const watchdogPath = resolve(
@@ -640,17 +686,18 @@ export function uninstallService(): void {
     return;
   }
 
-  throw new Error("uninstall-service currently supports macOS and Linux.");
+  throw new Error("uninstall-service supports macOS, Linux and Windows.");
 }
 export function status(): void {
   const config = readDaemonConfig();
   console.log(`Config: ${config ? daemonConfigPath() : "not paired"}`);
   // Set when installed with `install`; a source checkout has no runtime.
   try {
-    const version = readlinkSync(foundryStatePath("runtime", "current")).split(
-      "+",
-    )[0];
-    console.log(`Installed version: ${version}`);
+    const directory =
+      process.platform === "win32"
+        ? readWindowsRuntime(foundryStatePath("runtime"))?.current
+        : readlinkSync(foundryStatePath("runtime", "current"));
+    if (directory) console.log(`Installed version: ${directory.split("+")[0]}`);
   } catch {
     // Not installed from npm.
   }
@@ -694,6 +741,17 @@ export function status(): void {
       },
     );
     console.log(`Systemd: ${(result.stdout || "unknown").trim()}`);
+    return;
+  }
+
+  if (process.platform === "win32") {
+    console.log(`Logs: ${daemonLogDir}`);
+    const task = runWindowsTask("status");
+    console.log(`Service: ${task.state ? task.name : "not installed"}`);
+    if (task.state)
+      console.log(
+        `Task Scheduler: ${task.state} (last result ${task.lastResult})`,
+      );
     return;
   }
 

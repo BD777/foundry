@@ -7,13 +7,13 @@ import {
   existsSync,
   mkdirSync,
   symlinkSync,
+  statSync,
   readlinkSync,
   readFileSync,
   realpathSync,
   rmSync,
 } from "node:fs";
-import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { resolve, win32 } from "node:path";
 import {
   codexHome,
   claudeConfigDir,
@@ -25,6 +25,7 @@ import type { AgentProfileLocalConfig } from "./profiles.js";
 import { privateConfigurationVersion } from "./agent-runtime/private-identity.js";
 import {
   nativeSourcePaths,
+  nativeUserHome,
   type NativeExecutionPaths,
 } from "./native/native-runtime-paths.js";
 
@@ -78,14 +79,35 @@ function withGeneratedHome<T>(home: string, prepare: () => T): T {
   }
 }
 
+function readLink(path: string): string | undefined {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+function sameLink(current: string | undefined, target: string): boolean {
+  if (process.platform !== "win32" || current === undefined)
+    return current === target;
+  return (
+    win32.toNamespacedPath(current).toLowerCase() ===
+    win32.toNamespacedPath(target).toLowerCase()
+  );
+}
+
 function historyLink(link: string, target: string): void {
   mkdirSync(target, { recursive: true, mode: 0o700 });
   try {
-    symlinkSync(target, link, "dir");
+    symlinkSync(
+      target,
+      link,
+      process.platform === "win32" ? "junction" : "dir",
+    );
   } catch (error) {
     if (
       (error as NodeJS.ErrnoException).code !== "EEXIST" ||
-      readlinkSync(link) !== target
+      !sameLink(readLink(link), target)
     )
       throw new Error("Managed native history path changed unexpectedly.");
   }
@@ -97,13 +119,6 @@ function historyLink(link: string, target: string): void {
  * history are not among them (those have their own paths). A name the
  * source lacks is left out; a stale link Foundry made is replaced.
  */
-function readLegacySkillLink(path: string): string | undefined {
-  try {
-    return readlinkSync(path);
-  } catch {
-    return undefined;
-  }
-}
 
 function linkNativeConfiguration(
   home: string,
@@ -112,25 +127,28 @@ function linkNativeConfiguration(
 ): void {
   if (!source || resolve(source) === resolve(home)) return;
   const legacyLink = resolve(home, "skills");
-  if (readLegacySkillLink(legacyLink) === resolve(source, "skills"))
+  if (sameLink(readLink(legacyLink), resolve(source, "skills")))
     rmSync(legacyLink);
   for (const name of names) {
     const target = resolve(source, name),
       link = resolve(home, name);
-    let current: string | undefined;
-    try {
-      current = readlinkSync(link);
-    } catch {
-      /* Not a link: absent, or a file the CLI wrote itself. */
-    }
+    const current = readLink(link);
     if (!existsSync(target)) {
       if (current !== undefined) rmSync(link, { force: true });
       continue;
     }
-    if (current === target) continue;
+    if (sameLink(current, target)) continue;
     if (current !== undefined) rmSync(link, { force: true });
     else if (existsSync(link)) rmSync(link, { recursive: true, force: true });
-    symlinkSync(target, link);
+    if (process.platform !== "win32") symlinkSync(target, link);
+    else if (statSync(target).isDirectory())
+      symlinkSync(target, link, "junction");
+    else
+      // Creating file symlinks requires extra privileges on Windows.
+      writeFileAtomic(link, readFileSync(target), {
+        hardenParent: false,
+        fsync: false,
+      });
   }
 }
 
@@ -148,7 +166,7 @@ function personsClaudeConfiguration(
   const own = env.CLAUDE_CONFIG_DIR?.trim();
   return own && !resolve(own).startsWith(foundry)
     ? own
-    : resolve(env.HOME?.trim() || homedir(), ".claude");
+    : resolve(nativeUserHome(env), ".claude");
 }
 
 /** What Claude Code reads from its configuration directory. */

@@ -1,53 +1,68 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import path from "node:path";
 
 /**
  * Whether `path` is inside `root`, not `root` itself. Both are resolved
  * first, and the comparison is by path segment: `/a/bc` is not inside `/a/b`,
  * and a name that merely begins with dots (`/a/..cache`) is inside `/a`.
  */
-export function isInside(root: string, path: string): boolean {
-  return relativeInside(relative(resolve(root), resolve(path)));
+export function isInside(
+  root: string,
+  candidate: string,
+  paths = path,
+): boolean {
+  return insidePath(root, candidate, paths) !== undefined;
 }
 
 /**
  * Whether `path` is `root` or inside it, for checks where the root itself
  * counts: a sandbox or search root, a process working directory, an ancestor.
  */
-export function within(root: string, path: string): boolean {
-  const suffix = relative(resolve(root), resolve(path));
-  return suffix === "" || relativeInside(suffix);
+export function within(root: string, candidate: string, paths = path): boolean {
+  const suffix = paths.relative(root, candidate);
+  return suffix === "" || relativeInside(suffix, paths);
 }
 
 /** `path` relative to `root` when it is inside it (see isInside). */
-export function insidePath(root: string, path: string): string | undefined {
-  const suffix = relative(resolve(root), resolve(path));
-  return relativeInside(suffix) ? suffix : undefined;
+export function insidePath(
+  root: string,
+  candidate: string,
+  paths = path,
+): string | undefined {
+  const suffix = paths.relative(root, candidate);
+  return relativeInside(suffix, paths) ? suffix : undefined;
 }
 
 /** Whether a `relative()` result names a path strictly inside its base. */
-export function relativeInside(suffix: string): boolean {
+export function relativeInside(suffix: string, paths = path): boolean {
   return (
     suffix !== "" &&
-    !isAbsolute(suffix) &&
+    paths.parse(suffix).root === "" &&
     suffix !== ".." &&
-    !suffix.startsWith(`..${sep}`)
+    !suffix.startsWith(`..${paths.sep}`) &&
+    (paths.sep !== "\\" || !suffix.startsWith("../"))
   );
 }
 
-/** `~/…` for a path in the home folder, as a person types or reads it. */
-export function tildePath(path: string, home = homedir()): string {
-  if (resolve(path) === resolve(home)) return "~";
-  const suffix = insidePath(home, path);
-  return suffix === undefined ? path : `~${sep}${suffix}`;
+/** Show home-relative paths on Unix and native paths on Windows. */
+export function tildePath(
+  candidate: string,
+  home = homedir(),
+  paths = path,
+): string {
+  if (paths.sep === "\\") return candidate;
+  if (paths.resolve(candidate) === paths.resolve(home)) return "~";
+  const suffix = insidePath(home, candidate, paths);
+  return suffix === undefined ? candidate : `~${paths.sep}${suffix}`;
 }
 
-export function canonical(path: string): string {
-  if (existsSync(path)) return realpathSync(path);
-  const parent = dirname(resolve(path));
-  if (parent === resolve(path)) throw new Error(`Cannot resolve ${path}`);
-  return resolve(canonical(parent), relative(parent, resolve(path)));
+export function canonical(candidate: string): string {
+  if (existsSync(candidate)) return realpathSync(candidate);
+  const absolute = path.resolve(candidate);
+  const parent = path.dirname(absolute);
+  if (parent === absolute) throw new Error(`Cannot resolve ${candidate}`);
+  return path.resolve(canonical(parent), path.relative(parent, absolute));
 }
 
 /**
@@ -57,8 +72,8 @@ export function canonical(path: string): string {
  */
 export function samePath(a: string, b: string): boolean {
   if (!a || !b) return false;
-  const left = resolve(a);
-  const right = resolve(b);
+  const left = path.resolve(a);
+  const right = path.resolve(b);
   if (left === right) return true;
   try {
     if (canonical(left) === canonical(right)) return true;

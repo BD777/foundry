@@ -5,9 +5,12 @@ import test from "node:test";
 register("./bundler-resolve.mjs", import.meta.url);
 
 const {
+  browserWorkerSetupPlatform,
   loadWorkerRelease,
   npxUpdateCommand,
   npxWorkerCommand,
+  workerCommandPrompt,
+  workerPairingCommand,
   workerReleaseReuseMs,
 } = await import("../src/lib/worker-commands.ts");
 const { workerBehind } =
@@ -86,6 +89,79 @@ test("the bootstrap runs the worker the server names", () => {
       "https://dev.example.com",
     ),
     "npx -y --prefer-offline --package=https://dev.example.com/api/worker/packages/latest/foundry-protocol.tgz --package=https://dev.example.com/api/worker/packages/latest/foundry-worker.tgz foundry-worker",
+  );
+});
+
+test("the browser platform selects the default setup guide and its prompt", () => {
+  for (const [browserPlatform, platform, prompt] of [
+    ["Win32", "windows", "PS>"],
+    ["MacIntel", "macos", "$"],
+    ["Linux x86_64", "linux", "$"],
+    ["", "linux", "$"],
+  ]) {
+    assert.equal(browserWorkerSetupPlatform(browserPlatform), platform);
+    assert.equal(workerCommandPrompt(platform), prompt);
+  }
+});
+
+test("macOS and Linux keep their existing pairing command", () => {
+  const url = "https://foundry.example.com";
+  for (const platform of ["macos", "linux"]) {
+    for (const release of [{ source: "npm" }, served]) {
+      assert.equal(
+        workerPairingCommand(release, url, "example", platform),
+        `${npxWorkerCommand(release, url)} install --server ${url} --token example`,
+      );
+    }
+  }
+});
+
+test("the Windows npm command quotes PowerShell arguments and omits an empty workspace", () => {
+  assert.equal(
+    workerPairingCommand(
+      { source: "npm" },
+      "https://foundry.example.com",
+      "example",
+      "windows",
+      "",
+    ),
+    "npx.cmd -y @bd777/foundry-worker@latest install --server 'https://foundry.example.com' --token 'example'",
+  );
+  assert.equal(
+    workerPairingCommand(
+      { source: "npm" },
+      "https://foundry.example.com/team's-$lab",
+      'example\' "$token" ` value',
+      "windows",
+      "C:\\Projects\\O'Brien’s `$lab",
+    ),
+    "npx.cmd -y @bd777/foundry-worker@latest install --server 'https://foundry.example.com/team''s-$lab' --token 'example'' \"$token\" ` value' --workspace 'C:\\Projects\\O''Brien’’s `$lab'",
+  );
+});
+
+test("the Windows server command quotes relative and absolute tarball arguments", () => {
+  const release = {
+    ...served,
+    packages: [
+      {
+        name: "@bd777/foundry-protocol",
+        url: "/api/worker/packages/p.tgz",
+        latestUrl: "/api/worker/packages/latest/client's protocol.tgz",
+      },
+      {
+        ...served.packages[0],
+        latestUrl: "https://releases.example.com/worker's `$latest.tgz",
+      },
+    ],
+  };
+  assert.equal(
+    workerPairingCommand(
+      release,
+      "https://dev.example.com",
+      "example",
+      "windows",
+    ),
+    "npx.cmd -y --prefer-offline '--package=https://dev.example.com/api/worker/packages/latest/client''s protocol.tgz' '--package=https://releases.example.com/worker''s `$latest.tgz' foundry-worker install --server 'https://dev.example.com' --token 'example'",
   );
 });
 

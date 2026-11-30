@@ -7,6 +7,7 @@ import {
   type AgentProcessContext,
 } from "../../platform/process/agent-processes.js";
 
+import { nativeCliInvocation } from "../native/native-invocation.js";
 import { ControlOutcomeUnknownError } from "./control-error.js";
 import { PendingReplies } from "../../platform/pending-replies.js";
 
@@ -67,12 +68,18 @@ export class CodexAppServer {
       controlMs: 30_000,
       ...timeouts,
     };
-    this.child = spawnAgentProcess(
+    const invocation = nativeCliInvocation(
       command,
       ["app-server", "--listen", "stdio://", ...args],
+      env,
+    );
+    this.child = spawnAgentProcess(
+      invocation.command,
+      invocation.args,
       {
         cwd,
-        env,
+        env: invocation.env,
+        windowsVerbatimArguments: invocation.windowsVerbatimArguments,
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
       },

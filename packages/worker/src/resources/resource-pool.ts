@@ -29,6 +29,10 @@ import { foundryStatePath } from "../platform/state-root.js";
 import { writePrivateJSONAtomic } from "../platform/storage.js";
 import { errorMessage } from "../platform/utils.js";
 import { registerKnownSecret } from "../platform/secret-redaction.js";
+import {
+  reclaimWindowsBrowserLeases,
+  writeWindowsBrowserLaunchers,
+} from "./windows-browser-leases.js";
 
 /**
  * The variable naming a session's browser launchers (sessionBrowserLaunchers),
@@ -187,7 +191,7 @@ function ownDirectory(path: string): string | undefined {
 /** Unix socket and profile paths stay short; TMPDIR can be deep. */
 function shortTemporaryRoot(): string {
   const root = tmpdir();
-  return root.length <= 64 ? root : "/tmp";
+  return process.platform === "win32" || root.length <= 64 ? root : "/tmp";
 }
 
 /**
@@ -338,16 +342,18 @@ function leaseFile(scratch: string): string {
  * id in the session's lease file and then becomes the browser (exec keeps the
  * id), so the session's browsers are known exactly, whatever the browser
  * later does to its environment and wherever its profile lives. Returns the
- * launcher path by resource id; none on Windows or for undispatched sessions.
+ * launcher path by resource id. Windows launchers own a Job Object and
+ * return a loopback CDP URL to attach to.
  */
 export function sessionBrowserLaunchers(
   sessionId: string,
   browsers: DeviceResource[],
 ): Record<string, string> {
-  if (process.platform === "win32") return {};
   const scratch = sessionScratchDirectory(sessionId);
   const bin = join(scratch, "bin");
   mkdirSync(bin, { recursive: true, mode: 0o700 });
+  if (process.platform === "win32")
+    return writeWindowsBrowserLaunchers(scratch, bin, browsers);
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   const launchers: Record<string, string> = {};
   for (const browser of browsers) {
@@ -397,7 +403,10 @@ export function sessionBrowserToolEnvironment(
   resources: DeviceResource[] = discoverBrowsers(),
 ): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = {};
-  if (!env.PLAYWRIGHT_MCP_EXECUTABLE_PATH) {
+  // Windows tools attach to the CDP URL printed by the .cmd launcher.
+  // Playwright's executablePath needs an executable that speaks its pipe
+  // protocol, so it must not point at a batch launcher.
+  if (process.platform !== "win32" && !env.PLAYWRIGHT_MCP_EXECUTABLE_PATH) {
     const browsers = resources.filter(
       (resource) =>
         resource.kind === "browser" &&
@@ -634,9 +643,16 @@ function clearLeases(scratch: string): void {
  * The agent runtime and anything else the session started are left alone.
  * Returns the executables that were closed.
  */
-export function reclaimSessionResources(sessionId: string): string[] {
+export async function reclaimSessionResources(
+  sessionId: string,
+): Promise<string[]> {
   if (!sessionId) return [];
   const scratch = knownSessionScratchDirectory(sessionId);
+  if (process.platform === "win32") {
+    if (!scratch) return [];
+    recordScratchUse(sessionId, scratch);
+    return reclaimWindowsBrowserLeases(scratch);
+  }
   const { browsers } = sessionProcesses(sessionId, scratch);
   if (scratch) {
     clearLeases(scratch);
@@ -715,7 +731,12 @@ export async function sweepSessionScratchDirectories(
     };
     try {
       let processes = processesOf();
-      const closed = closeProcesses(processes.browsers.values());
+      const closed =
+        process.platform === "win32"
+          ? (
+              await Promise.all(directories.map(reclaimWindowsBrowserLeases))
+            ).flat()
+          : closeProcesses(processes.browsers.values());
       const deadline = Date.now() + browserExitWaitMs;
       while (processes.browsers.size > 0 && Date.now() < deadline) {
         await new Promise((done) => setTimeout(done, 100));

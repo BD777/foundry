@@ -27,6 +27,7 @@ import {
   runningTurnSessions,
   type DrainDecision,
 } from "./drain.js";
+import { verifyExecutionPipe } from "./windows-pipe.js";
 import { processIdentity } from "../platform/process/agent-processes.js";
 import type { SessionGoalAction } from "../session/goals.js";
 import type { ReliableSessionTransport } from "../transport/transport.js";
@@ -303,6 +304,12 @@ export class ExecutionHostClient {
     if (this.closed) {
       socket.destroy();
       throw new Error("Execution host client is closed.");
+    }
+    try {
+      await verifyExecutionPipe(socket, this.socketPath, this.token);
+    } catch (error) {
+      socket.destroy();
+      throw error;
     }
     this.socket = socket;
     const lines = createInterface({ input: socket });

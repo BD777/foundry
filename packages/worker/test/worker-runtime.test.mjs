@@ -69,11 +69,14 @@ const installed = () =>
 test(
   "reinstalling the running version from a local build really installs it",
   { timeout: 120000 },
-  () => {
-    assert.equal(installRuntime("fake-worker", [pack("first")]), "1.0.0");
+  async () => {
+    assert.equal(await installRuntime("fake-worker", [pack("first")]), "1.0.0");
     assert.equal(installed(), "first");
     const running = readlinkSync(join(runtimeRoot(), "current"));
-    assert.equal(installRuntime("fake-worker", [pack("second")]), "1.0.0");
+    assert.equal(
+      await installRuntime("fake-worker", [pack("second")]),
+      "1.0.0",
+    );
     assert.equal(installed(), "second", "the new build replaced the old one");
     assert.notEqual(
       readlinkSync(join(runtimeRoot(), "current")),
@@ -99,14 +102,14 @@ test(
 test(
   "runtime install uses npm beside the running node when PATH has no npm",
   { timeout: 120000 },
-  () => {
+  async () => {
     const spec = pack("no-path");
     const originalPath = process.env.PATH;
     const emptyPath = join(root, "empty-path");
     mkdirSync(emptyPath, { recursive: true });
     process.env.PATH = emptyPath;
     try {
-      assert.equal(installRuntime("fake-worker", [spec]), "1.0.0");
+      assert.equal(await installRuntime("fake-worker", [spec]), "1.0.0");
       assert.equal(installed(), "no-path");
     } finally {
       process.env.PATH = originalPath;
@@ -117,8 +120,8 @@ test(
 test(
   "npm install failure carries the last 40 npm stderr lines",
   { timeout: 120000 },
-  () => {
-    assert.throws(
+  async () => {
+    await assert.rejects(
       () => installRuntime("fake-worker", [packFailingWorker()]),
       (error) => {
         assert.match(error.message, /npm could not install/);

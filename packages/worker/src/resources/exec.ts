@@ -1,11 +1,13 @@
-// Bounded, asynchronous program runs for detectors: no shell, capped
-// output, and the whole process group killed on timeout or abort, so a hung
+// Bounded, asynchronous program runs for detectors: capped output and
+// the process group killed on timeout or abort where supported, so a hung
 // tool never blocks the worker's event loop or outlives its detector.
 
 import { spawn } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { findOnPath } from "../platform/executable-path.js";
 import { signalChildGroup } from "../platform/process/process-group.js";
+import { isWindowsShim, windowsShimInvocation } from "../platform/windows.js";
+
+export { findOnPath, isExecutableFile } from "../platform/executable-path.js";
 
 export interface ExecOptions {
   timeoutMs?: number;
@@ -45,12 +47,38 @@ export function execBounded(
       });
       return;
     }
-    const child = spawn(command, args, {
-      env: options.env ?? process.env,
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: process.platform !== "win32",
-      windowsHide: true,
-    });
+    const env = options.env ?? process.env;
+    let invocation;
+    try {
+      if (process.platform === "win32") {
+        const resolved = findOnPath(command, env);
+        if (resolved) {
+          command = resolved;
+          if (isWindowsShim(command))
+            invocation = windowsShimInvocation(command, args, env);
+        }
+      }
+    } catch (error) {
+      resolveRun({
+        code: null,
+        stdout: "",
+        stderr: String(error),
+        timedOut: false,
+        missing: false,
+      });
+      return;
+    }
+    const child = spawn(
+      invocation?.command ?? command,
+      invocation?.args ?? args,
+      {
+        env: invocation?.env ?? env,
+        windowsVerbatimArguments: invocation?.windowsVerbatimArguments,
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32",
+        windowsHide: true,
+      },
+    );
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     let stdoutBytes = 0;
@@ -100,45 +128,6 @@ export function execBounded(
       }),
     );
   });
-}
-
-/**
- * The program's path on PATH (with PATHEXT on Windows), or undefined: a
- * file check, so looking for a tool that is not there starts nothing.
- */
-export function findOnPath(
-  name: string,
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
-): string | undefined {
-  const extensions =
-    platform === "win32"
-      ? ["", ...(env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";")]
-      : [""];
-  const directories = isAbsolute(name)
-    ? [""]
-    : (env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean);
-  for (const directory of directories)
-    for (const extension of extensions) {
-      const candidate = directory
-        ? join(directory, name + extension)
-        : name + extension;
-      if (isExecutableFile(candidate, platform)) return candidate;
-    }
-  return undefined;
-}
-
-export function isExecutableFile(
-  path: string,
-  platform: NodeJS.Platform = process.platform,
-): boolean {
-  try {
-    if (!statSync(path).isFile()) return false;
-    if (platform !== "win32") accessSync(path, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** The first line of a program's output, trimmed. */

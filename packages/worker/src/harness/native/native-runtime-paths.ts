@@ -1,7 +1,8 @@
 /** Native login/data sources and execution homes are different inputs. */
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { resolve as resolvePath, win32 } from "node:path";
 import { readFileSync } from "node:fs";
+import { windowsEnv } from "../../platform/windows.js";
 
 export type NativeRuntime = "claude" | "codex";
 
@@ -49,7 +50,7 @@ export function isManagedNativeRuntimePath(path: string | undefined): boolean {
     return true;
   try {
     const record = JSON.parse(
-      readFileSync(resolve(path, ".foundry-native-execution.json"), "utf8"),
+      readFileSync(resolvePath(path, ".foundry-native-execution.json"), "utf8"),
     );
     return (
       record.version === 1 &&
@@ -61,11 +62,26 @@ export function isManagedNativeRuntimePath(path: string | undefined): boolean {
   }
 }
 
+export function nativeUserHome(
+  env: NodeJS.ProcessEnv,
+  platform = process.platform,
+  fallback = homedir(),
+): string {
+  return (
+    (platform === "win32"
+      ? windowsEnv(env, "USERPROFILE")
+      : env.HOME
+    )?.trim() || fallback
+  );
+}
+
 export function nativeSourcePaths(
   runtime: NativeRuntime,
   env: NodeJS.ProcessEnv,
+  platform = process.platform,
 ): NativeSourcePaths {
-  const home = env.HOME?.trim() || homedir();
+  const home = nativeUserHome(env, platform);
+  const resolve = platform === "win32" ? win32.resolve : resolvePath;
   const custom = (
     runtime === "codex" ? env.CODEX_HOME : env.CLAUDE_CONFIG_DIR
   )?.trim();
@@ -186,7 +202,7 @@ export function withNativeSourceOverrides(
       const prior = nativeSourcePaths("claude", base);
       env.FOUNDRY_NATIVE_CLAUDE_SOURCE_HOME =
         overrides.CLAUDE_SECURESTORAGE_CONFIG_DIR ||
-        resolve(env.HOME || homedir(), ".claude");
+        resolvePath(nativeUserHome(env), ".claude");
       env.FOUNDRY_NATIVE_CLAUDE_CONFIG_HOME =
         overrides.CLAUDE_CONFIG_DIR || prior.configurationSourceHome;
       env.FOUNDRY_NATIVE_CLAUDE_DATA_HOME =
@@ -228,7 +244,10 @@ export function nativeServiceHome(
   if (
     !explicit &&
     source ===
-      resolve(env.HOME || homedir(), runtime === "codex" ? ".codex" : ".claude")
+      resolvePath(
+        nativeUserHome(env),
+        runtime === "codex" ? ".codex" : ".claude",
+      )
   )
     return undefined;
   return source !== selected && !isManagedNativeRuntimePath(source)

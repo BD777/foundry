@@ -6,7 +6,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, openSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import { serviceInstalled } from "./service.js";
 import { isManagedNativeRuntimePath } from "../harness/native/native-homes.js";
@@ -25,6 +25,9 @@ import {
 } from "./self-update-status.js";
 import { currentRuntimeCli, currentRuntimeVersion } from "./worker-install.js";
 import { ownPackage } from "./worker-identity.js";
+import { foundryStatePath, foundryStateRoot } from "../platform/state-root.js";
+import { errorMessage } from "../platform/utils.js";
+import { startWindowsBackgroundTask } from "./windows-service.js";
 
 /** Environment the update needs to find this stack, npm and the agents. */
 const carriedEnvironment = [
@@ -95,6 +98,42 @@ export function startSelfUpdate(serverURL: string): { log: string } {
     "--server",
     serverURL,
   ];
+  if (process.platform === "win32") {
+    try {
+      startWindowsBackgroundTask(
+        "Worker Update",
+        foundryStatePath("worker-update"),
+        command.slice(1),
+        {
+          ...Object.fromEntries(
+            [
+              ...carriedEnvironment,
+              "USERPROFILE",
+              "FOUNDRY_UPDATE_ONLINE_TIMEOUT_MS",
+            ]
+              .filter((key) => environment[key] !== undefined)
+              .map((key) => [key, environment[key]!]),
+          ),
+          FOUNDRY_STATE_ROOT: foundryStateRoot(),
+          [selfUpdateStatusVariable]: status,
+        },
+        log,
+      );
+    } catch (error) {
+      writeSelfUpdateRecord(
+        {
+          state: "failed",
+          step: "starting",
+          startedAt: startedAt.toISOString(),
+          updatedAt: new Date().toISOString(),
+          error: errorMessage(error),
+        },
+        status,
+      );
+      throw error;
+    }
+    return { log };
+  }
   const output = openSync(log, "a");
   const systemdRun =
     process.platform === "linux" &&
@@ -132,6 +171,7 @@ export function startSelfUpdate(serverURL: string): { log: string } {
         env: environment,
         stdio: ["ignore", output, output],
       });
+  closeSync(output);
   child.unref();
   return { log };
 }

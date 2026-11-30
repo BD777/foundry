@@ -41,6 +41,11 @@ export async function runEvidenceCommand(
       invocation.args,
     );
   } catch (error) {
+    if (
+      process.platform === "win32" &&
+      isSandboxError(error, "unsupported_platform")
+    )
+      throw error;
     if (isSandboxError(error))
       throw new Error("verification_isolation_unavailable");
     throw error;

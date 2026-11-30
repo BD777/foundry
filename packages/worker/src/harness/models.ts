@@ -19,6 +19,8 @@ import {
   profileID,
   type AgentProfileLocalConfig,
 } from "./profiles.js";
+import { nativeCliInvocation } from "./native/native-invocation.js";
+import { findOnPath } from "../platform/executable-path.js";
 import { codexCommandCandidates } from "./native/native-cli.js";
 import {
   readClaudeCatalog,
@@ -256,17 +258,22 @@ async function discoverCodexModels(
   // `--version` first: a second process buys nothing, and a slow-starting CLI
   // under launchd used to read as "not installed".
   const command =
-    candidates.find(
-      (candidate) => isAbsolute(candidate) && isExecutableFile(candidate),
-    ) ?? candidates.find((candidate) => !isAbsolute(candidate));
+    process.platform === "win32"
+      ? candidates.map((candidate) => findOnPath(candidate)).find(Boolean)
+      : (candidates.find(
+          (candidate) => isAbsolute(candidate) && isExecutableFile(candidate),
+        ) ?? candidates.find((candidate) => !isAbsolute(candidate)));
   if (!command)
     throw new Error(
       `Codex CLI is not available (looked in ${candidates.join(", ")})`,
     );
   let result: { stdout: string };
   try {
-    result = await execFileAsync(command, ["debug", "models"], {
+    const invocation = nativeCliInvocation(command, ["debug", "models"]);
+    result = await execFileAsync(invocation.command, invocation.args, {
       encoding: "utf8",
+      env: invocation.env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
       // The first spawn of a large signed binary under launchd waits on the
       // system's code-signing check; 15s used to time that out.
       timeout: 75000,

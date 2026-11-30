@@ -12,6 +12,7 @@ import (
 // bundled file changes, not just SKILL.md, for both native runtimes.
 func TestFoundrySkillPackageHasARecordedRevision(t *testing.T) {
 	revisions := map[int]string{
+		49: "53001dce9ea30e141a713fd5d6569218f9cc13c01174cd7e8ee60cd7b4a9fc24", // DEV-341: Windows Browser Use and per-session profiles
 		48: "6b2440052110c3178ce537005cac8e4609c681349fc3870cdfc624a4714faa53", // DEV-331: session skills come from Foundry; library skills are read-only, checkout_skill then publish_skill
 		47: "a5398260492bff727a4a791adef8b37a87447e99fe931202fefcd61451991366", // helpers read their parent chain; personQuote travels as a checked fact; reports carry the turn's facts
 		46: "5225d3b4a993384fe53f88cbdd5608f034ede468cc71d313dfe6a912469a5113", // a workspace session reads all the person's items; the items section states the capability, not a duty

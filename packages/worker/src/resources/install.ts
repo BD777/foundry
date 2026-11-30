@@ -19,6 +19,8 @@ import {
   runBounded,
   type CommandRunner,
 } from "./cua-driver-host.js";
+import { installWindowsCuaDriver } from "./install-cua-driver-windows.js";
+import { cuaDriverWindowsDetector } from "./detectors/computer-use-windows-cua-driver.js";
 import { runDetector } from "./detector.js";
 import { cuaDriverScreenControlDetector } from "./detectors/computer-use-cua-driver.js";
 
@@ -62,8 +64,20 @@ async function install(
       ok: false,
       error: `Foundry cannot install ${backend || "(unnamed)"}`,
     };
+  if (platform === "win32") {
+    const env = cuaDriverEnv(options.env ?? process.env, platform);
+    const output = await installWindowsCuaDriver(env);
+    const missing = await (
+      options.missing ?? (() => cuaDriverMissing(platform))
+    )();
+    return { backend, ok: true, output, missing };
+  }
   if (platform !== "darwin")
-    return { backend, ok: false, error: "cua-driver installs on macOS only" };
+    return {
+      backend,
+      ok: false,
+      error: "cua-driver installs on macOS and Windows x64",
+    };
   const run = options.run ?? runBounded;
   const env = cuaDriverEnv(options.env ?? process.env);
   const folder = await (
@@ -128,9 +142,12 @@ async function install(
 
 /** What the cua-driver detector still reports missing. */
 async function cuaDriverMissing(platform: NodeJS.Platform): Promise<string[]> {
-  const outcome = await runDetector(cuaDriverScreenControlDetector, {
-    platform,
-  });
+  const outcome = await runDetector(
+    platform === "win32"
+      ? cuaDriverWindowsDetector
+      : cuaDriverScreenControlDetector,
+    { platform },
+  );
   return outcome.instances[0]?.readiness.missing ?? [];
 }
 

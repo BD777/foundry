@@ -4,6 +4,26 @@ import { getWorkerRelease, workerServerURL } from "../api";
 
 /** The command a device already set up runs to check or update itself. */
 export const localWorkerCommand = "~/.foundry/bin/foundry-worker";
+export const localWorkerCommandWindows =
+  '& "$env:USERPROFILE\\.foundry\\bin\\foundry-worker.cmd"';
+
+export type WorkerSetupPlatform = "macos" | "linux" | "windows";
+
+export function browserWorkerSetupPlatform(
+  platform = globalThis.navigator?.platform ?? "",
+): WorkerSetupPlatform {
+  if (/^win/i.test(platform)) return "windows";
+  if (/^mac/i.test(platform)) return "macos";
+  return "linux";
+}
+
+export function workerCommandPrompt(platform: WorkerSetupPlatform): string {
+  return platform === "windows" ? "PS>" : "$";
+}
+
+function quotePowerShell(value: string): string {
+  return `'${value.replace(/['‘’‚‛]/g, "$&$&")}'`;
+}
 
 /**
  * The bootstrap for a machine without the local command: pairing a new one,
@@ -14,13 +34,37 @@ export const localWorkerCommand = "~/.foundry/bin/foundry-worker";
 export function npxWorkerCommand(
   release: WorkerRelease,
   serverURL: string,
+  platform?: WorkerSetupPlatform,
 ): string {
-  if (release.source !== "server") return `npx -y ${workerPackageName}@latest`;
-  const packages = release.packages.map(
-    (pkg) =>
-      `--package=${pkg.latestUrl.startsWith("/") ? `${serverURL}${pkg.latestUrl}` : pkg.latestUrl}`,
-  );
-  return `npx -y --prefer-offline ${packages.join(" ")} foundry-worker`;
+  const windows = platform === "windows";
+  const npx = windows ? "npx.cmd" : "npx";
+  if (release.source !== "server")
+    return `${npx} -y ${workerPackageName}@latest`;
+  const packages = release.packages.map(({ latestUrl }) => {
+    const url = latestUrl.startsWith("/")
+      ? `${serverURL}${latestUrl}`
+      : latestUrl;
+    const flag = `--package=${url}`;
+    return windows ? quotePowerShell(flag) : flag;
+  });
+  return `${npx} -y --prefer-offline ${packages.join(" ")} foundry-worker`;
+}
+
+export function workerPairingCommand(
+  release: WorkerRelease,
+  serverURL: string,
+  token: string,
+  platform: WorkerSetupPlatform,
+  workspacePath?: string,
+): string {
+  const bootstrap = npxWorkerCommand(release, serverURL, platform);
+  if (platform !== "windows")
+    return `${bootstrap} install --server ${serverURL} --token ${token}`;
+
+  const workspace = workspacePath
+    ? ` --workspace ${quotePowerShell(workspacePath)}`
+    : "";
+  return `${bootstrap} install --server ${quotePowerShell(serverURL)} --token ${quotePowerShell(token)}${workspace}`;
 }
 
 /**

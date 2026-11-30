@@ -14,7 +14,7 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { dirname, isAbsolute, posix, resolve } from "node:path";
+import path, { posix, win32 } from "node:path";
 import { within } from "../platform/paths.js";
 
 export type ArchiveFormat = "tar" | "tar.gz" | "zip";
@@ -64,9 +64,11 @@ export async function unpackArchive(
   const root = await realpath(dest);
   let files = 0;
   for (const entry of entries) {
-    const target = entryTarget(root, entry.name);
+    const target = archiveEntryTarget(root, entry.name);
     if (target === root) continue;
-    await ensureFolder(root, dirname(target), entry.name);
+    const parent = path.dirname(target);
+    await checkExistingAncestor(root, parent, entry.name);
+    await mkdir(parent, { recursive: true });
     const existing = await lstat(target).catch(() => undefined);
     if (entry.kind === "directory") {
       if (existing?.isSymbolicLink()) await unlink(target);
@@ -78,11 +80,14 @@ export async function unpackArchive(
     if (existing) await unlink(target);
     if (entry.kind === "symlink") {
       const link = entry.linkTarget ?? "";
-      if (!link || isAbsolute(link) || isAbsolute(posix.normalize(link)))
-        throw new ArchiveError(`${entry.name} links to an absolute path`);
-      const resolved = resolve(dirname(target), link);
-      if (!within(root, resolved))
-        throw new ArchiveError(`${entry.name} links outside the folder`);
+      const resolved = archiveLinkTarget(
+        root,
+        path.dirname(target),
+        entry.name,
+        link,
+      );
+      if (process.platform === "win32")
+        await checkExistingAncestor(root, resolved, entry.name);
       await symlink(link, target);
       continue;
     }
@@ -99,21 +104,65 @@ function isGzip(data: Buffer): boolean {
 }
 
 /** Where an entry goes; refuses names that leave the folder. */
-function entryTarget(root: string, name: string): string {
+export function archiveEntryTarget(
+  root: string,
+  name: string,
+  paths = path,
+): string {
   const normalized = name.replace(/\\/g, "/");
   if (normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized))
     throw new ArchiveError(`${name} is an absolute path`);
   const parts = normalized.split("/").filter((part) => part && part !== ".");
   if (parts.includes(".."))
     throw new ArchiveError(`${name} goes up out of the folder`);
-  return resolve(root, ...parts);
+  if (paths.sep === win32.sep) checkWindowsComponents(name, parts);
+  return paths.resolve(root, ...parts);
+}
+
+export function archiveLinkTarget(
+  root: string,
+  parent: string,
+  name: string,
+  link: string,
+  paths = path,
+): string {
+  if (
+    !link ||
+    paths.parse(link).root ||
+    posix.isAbsolute(posix.normalize(link))
+  )
+    throw new ArchiveError(`${name} links to an absolute path`);
+  if (paths.sep === win32.sep)
+    checkWindowsComponents(
+      name,
+      link
+        .split(/[\\/]/)
+        .filter((part) => part && part !== "." && part !== ".."),
+    );
+  const target = paths.resolve(parent, link);
+  if (!within(root, target, paths))
+    throw new ArchiveError(`${name} links outside the folder`);
+  return target;
+}
+
+function checkWindowsComponents(name: string, parts: string[]): void {
+  if (
+    parts.some(
+      (part) =>
+        /[<>:"|?*\x00-\x1f]|[. ]$/.test(part) ||
+        /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?: *\.|$)/i.test(part),
+    )
+  )
+    throw new ArchiveError(
+      `${name} contains an invalid Windows path component`,
+    );
 }
 
 /**
- * Creates folder under root, refusing first when its nearest existing
- * ancestor is a link out of root, so nothing is created outside.
+ * Verify the nearest existing ancestor before writing through a symlink
+ * or Windows junction.
  */
-async function ensureFolder(
+async function checkExistingAncestor(
   root: string,
   folder: string,
   name: string,
@@ -131,11 +180,10 @@ async function ensureFolder(
         throw new ArchiveError(`${name} would be written outside the folder`);
       break;
     }
-    const parent = dirname(existing);
+    const parent = path.dirname(existing);
     if (parent === existing) break;
     existing = parent;
   }
-  await mkdir(folder, { recursive: true });
 }
 
 // --- tar ----------------------------------------------------------------

@@ -5,6 +5,7 @@ import { foundryStatePath } from "../platform/state-root.js";
 import { isolatedClaudeEnvironment } from "../harness/runtime-isolation.js";
 import { withManagedTools } from "../skills/managed-tools.js";
 import { loginShellPath } from "./login-path.js";
+import { windowsEnv } from "../platform/windows.js";
 import { joinPaths, servicePath } from "../platform/path-list.js";
 import { sessionToolsFolder } from "../skills/session-tools.js";
 import type { AgentSession } from "@bd777/foundry-protocol";
@@ -177,7 +178,12 @@ export function sessionEnvironment(
     // then the login shell's PATH (Codex runs commands without a login
     // shell, which would rebuild it), then the service's own.
     PATH: withManagedTools(
-      servicePath(joinPaths(loginShellPath(), base.PATH)),
+      servicePath(
+        joinPaths(
+          loginShellPath(),
+          process.platform === "win32" ? windowsEnv(base, "PATH") : base.PATH,
+        ),
+      ),
       sessionToolsFolder(session?.id),
     ),
     ...profileRuntimeEnvironment(profile, session),
@@ -200,6 +206,9 @@ export function sessionEnvironment(
   };
   // What the session's connectors add: their variables, git settings joined
   // to its own, and the folder of the tools linked for it first on PATH.
+  if (process.platform === "win32")
+    for (const name of Object.keys(env))
+      if (name !== "PATH" && name.toUpperCase() === "PATH") delete env[name];
   Object.assign(env, withSessionConnectors(env, session?.id));
   if (
     profile.connectionType === "external" &&

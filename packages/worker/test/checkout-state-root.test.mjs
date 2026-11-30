@@ -3,16 +3,17 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
-const proxyModule = resolve(
-  import.meta.dirname,
-  "../dist/platform/server-link/server-proxy.js",
-);
+const proxyModule = pathToFileURL(
+  resolve(import.meta.dirname, "../dist/platform/server-link/server-proxy.js"),
+).href;
 
 /** A plain `node` running Worker code from this checkout, as a repro script would. */
 function runFromCheckout(home, extra = {}) {
-  const env = { ...process.env, HOME: home, ...extra };
+  const homeVar = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  const env = { ...process.env, [homeVar]: home, ...extra };
   for (const name of [
     "NODE_TEST_CONTEXT",
     "FOUNDRY_STATE_ROOT",
@@ -39,7 +40,8 @@ test("Worker code from a checkout keeps its state out of the real ~/.foundry", (
   const run = runFromCheckout(home);
   assert.equal(run.status, 0, run.stderr);
   const written = run.stdout.trim();
-  assert.match(written, /foundry-checkout-state-[^/]+\/worker-proxy\.json$/);
+  assert.equal(basename(written), "worker-proxy.json");
+  assert.match(basename(dirname(written)), /^foundry-checkout-state-/);
   assert.ok(existsSync(written));
   assert.equal(existsSync(join(home, ".foundry", "worker-proxy.json")), false);
   assert.match(run.stderr, /keeps its state in .*foundry-checkout-state-/);

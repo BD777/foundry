@@ -69,6 +69,22 @@ export const resources = {
     remote_ops: "operated through Foundry",
   },
   missing: {
+    cua_driver_windows_unsupported: "The pinned driver requires Windows x64",
+    cua_driver_windows_invalid: "The installed driver needs to be reinstalled",
+    cua_driver_windows_console_unavailable:
+      "Sign in to an interactive Windows session",
+    cua_driver_windows_screen_locked: "Unlock the Windows desktop",
+    cua_driver_windows_worker_elevated: "Run the Worker without elevation",
+    cua_driver_windows_window_not_approved:
+      "Approve a window on the Windows device",
+    cua_driver_windows_target_closed: "The approved window closed",
+    cua_driver_windows_target_changed: "The window identity changed",
+    cua_driver_windows_target_unavailable:
+      "Windows could not verify the desktop or target",
+    cua_driver_windows_target_elevated:
+      "Windows UIPI blocks the elevated or higher-integrity window",
+    cua_driver_windows_background_unavailable:
+      "Restore the window on the current Windows desktop",
     cua_driver_not_installed: "cua-driver is not installed",
     cua_driver_not_running: "cua-driver is not running",
     cua_driver_awaiting_approval: "approval on the Mac",
@@ -129,6 +145,16 @@ export const resources = {
     done_one: "Released {{count}} lease on {{device}}.",
     done_other: "Released {{count}} leases on {{device}}.",
     none: "Nothing on {{device}} was held.",
+  },
+  windows: {
+    refresh: "Check window access",
+    checking: "Checking window access…",
+    approval:
+      "On the Windows device, find the window handle with Get-Process in PowerShell (MainWindowHandle). Run foundry-worker computer-use allow-window <HWND> and confirm the window there. Revoke access with foundry-worker computer-use deny-window.",
+    installDescription:
+      "Install the pinned Windows cua-driver release for the signed-in user.",
+    installSource:
+      "Foundry downloads the official release from GitHub and checks its checksum and Windows signature on {{device}}.",
   },
   install: {
     action: "Install cua-driver",

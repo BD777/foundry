@@ -6,7 +6,7 @@ import { errorMessage } from "../../platform/utils.js";
 import type { UUID } from "node:crypto";
 import { processLabels, sessionEventLabels } from "@bd777/foundry-protocol";
 import { ClaudeBackgroundTaskTracker } from "../tasks/agent-background-tasks.js";
-import { claudeAgentSpawn } from "../../platform/process/agent-processes.js";
+import { nativeClaudeSpawn } from "../../harness/agent-runtime/claude-spawn.js";
 import { ClaudeTimerTracker, claudeTimeZone } from "../tasks/agent-timers.js";
 import { ClaudeContextTracker } from "../usage/context-usage.js";
 import { configuredWindow } from "../../harness/context-window.js";
@@ -328,7 +328,7 @@ function attachClaudeProcessOutput(
   options.stderr = onStderr;
   // In the daemon the CLI leads a process group that dies with the
   // worker; the SDK then hands stderr to this spawn, not to the option.
-  const spawnAgent = claudeAgentSpawn(onStderr, false, {
+  const spawnAgent = nativeClaudeSpawn(onStderr, false, {
     runtime: "claude",
     sessionId: run.session.id,
     workspaceId: run.session.workspaceId,

@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   builtinDetectors,
   execBounded,
+  maxDetectorTimeoutMs,
   ResourceScanner,
   runDetector,
   scannerVersion,
@@ -269,7 +270,7 @@ test("every built-in detector is bounded and runs on every desktop platform it n
     assert.ok(!ids.has(detector.id), `${detector.id} twice`);
     ids.add(detector.id);
     assert.ok(
-      detector.timeoutMs > 0 && detector.timeoutMs <= 10_000,
+      detector.timeoutMs > 0 && detector.timeoutMs <= maxDetectorTimeoutMs,
       detector.id,
     );
     assert.ok(detector.intervalMs >= 60_000, detector.id);
