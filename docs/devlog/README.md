@@ -4,7 +4,7 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
-2026-12-01 Worker + Web：DEV-341 Foundry Worker 支持 Windows（进行中）：本人要求 Worker 能跑在 Windows 上，资源至少有 shell/compute 和 Browser Use，尽量做 Computer Use；配置指引写进 Web 的添加设备。调研与 10 个切片见 [docs/research/windows-worker-20261201.md](../research/windows-worker-20261201.md)（`sess_1796055273518688083`）。默认取舍（编排者定）：Windows 11 x64、登录后自启、需要 Foundry 沙箱的会话在 Windows 上照旧拒绝、Computer Use 只做后台窗口级操作。执行模型：Codex 订阅 gpt-6.2-sol xhigh（本人指定）。
+2026-12-01 Server + Web + Worker：[DEV-341 Foundry Worker 支持 Windows](DEV-341-windows-worker.md)：已合入 #324 并部署 dev，Server `176f035a0eb9`、Web `a31d53f10c86fff9`、Worker `0.5.7-dev.484.gc9835cfe`。待本人在 Windows 上验收。
 
 2026-12-01 Web + Server + Worker：DEV-340 [事项详情与「聊聊这件事」](DEV-340-item-conversation.md)（已部署、自测通过，待本人验收）。详情突出原话与「现在」，首次在事项内发消息时开专属对话并接手跟进。已用真实浏览器验证两种跟进场景、附件和进展写回。
 
