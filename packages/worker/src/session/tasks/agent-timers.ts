@@ -590,7 +590,9 @@ export class ClaudeTimerTracker {
         known && known.length > reported.length && clippedFrom(reported, known)
           ? known
           : reported;
-      const recurring = job.recurring !== false;
+      // CronList names `recurring: true` only for a recurring job and leaves
+      // it out of a one-time one (a wake-up); session_crons always sets it.
+      const recurring = job.recurring === true;
       next.set(
         id,
         toScheduledTask(
