@@ -48,3 +48,22 @@ jobs:
           windows-process.test.mjs compute.test.mjs device-pairing.test.mjs
           worker-install.test.mjs service-stack.test.mjs foundry-command.test.mjs
           windows-service.test.mjs
+
+      - name: Set up Sigstore cosign
+        uses: sigstore/cosign-installer@v3.9.2
+      - name: Test Windows window-scope mapping
+        working-directory: packages/worker
+        env:
+          FOUNDRY_WORKER_TESTS_NO_SANDBOX: "1"
+        run: node scripts/run-worker-tests.mjs -- windows-cua-driver.test.mjs
+      - name: Verify pinned Cua Driver and exercise its Windows MCP
+        working-directory: packages/worker
+        env:
+          FOUNDRY_CUA_SMOKE_RECORD: ${{ runner.temp }}/windows-cua-mcp.json
+        run: node scripts/smoke-windows-cua.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-cua-mcp
+          path: ${{ runner.temp }}/windows-cua-mcp.json
+          if-no-files-found: warn
