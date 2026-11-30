@@ -14,6 +14,7 @@ import {
   resolveCodexCommand,
   timedOut,
 } from "./native-cli.js";
+import { nativeCliInvocation } from "./native-invocation.js";
 import { nativeLoginEnvironment } from "./native-login-environment.js";
 import { claudeAccount, codexAccount } from "./native-account.js";
 
@@ -280,6 +281,7 @@ type StatusStep =
       options: {
         encoding: "utf8";
         maxBuffer: number;
+        windowsVerbatimArguments?: boolean;
         env: NodeJS.ProcessEnv;
       };
     };
@@ -317,14 +319,20 @@ function loginStatusStep(runtime: "claude" | "codex"): StatusStep {
           "Claude Code's stored login is due for renewal; it renews on its next request. Online account validity has not been verified.",
       },
     };
-  return {
+  const env = { ...process.env, ...nativeLoginEnvironment(runtime) };
+  const invocation = nativeCliInvocation(
     command,
-    args:
-      runtime === "claude" ? ["auth", "status", "--json"] : ["login", "status"],
+    runtime === "claude" ? ["auth", "status", "--json"] : ["login", "status"],
+    env,
+  );
+  return {
+    command: invocation.command,
+    args: invocation.args,
     options: {
       encoding: "utf8",
       maxBuffer: 65536,
-      env: { ...process.env, ...nativeLoginEnvironment(runtime) },
+      env: invocation.env ?? env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     },
   };
 }
@@ -389,6 +397,11 @@ function statusAnswer(
 
 /** How to install a runtime's native CLI on a device that lacks it. */
 function installHint(runtime: "claude" | "codex"): string {
+  if (process.platform === "win32") {
+    const login =
+      runtime === "claude" ? "claude auth login" : "codex.cmd login";
+    return `Run ${nativeCliInstallCommands[runtime]} in PowerShell, then open a new terminal and run ${login} as the Windows user running the Worker.`;
+  }
   return runtime === "claude"
     ? `Claude Code is not installed on this device. Install it from this device's page in Foundry, or run ${nativeCliInstallCommands.claude}; then sign in with \`claude\` and check again.`
     : `Codex is not installed on this device. Install it from this device's page in Foundry, or run ${nativeCliInstallCommands.codex}; then sign in with \`codex login\` and check again.`;

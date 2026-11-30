@@ -6,6 +6,8 @@ import {
   nativeCliWithUpdate,
   outdatedNote,
 } from "./native/native-cli.js";
+import { nativeLoginHealth } from "./native/native-login.js";
+import { windowsClaudeBash } from "./native/native-invocation.js";
 import { officialSkills } from "./official-skills.js";
 import type { ProviderHealth, WorkerRuntimeId } from "@bd777/foundry-protocol";
 
@@ -21,7 +23,17 @@ export function providerHealthData(): ProviderHealth[] {
   const legacy = (["claude", "codex"] as const).map((provider) => {
     const cli = nativeCliWithUpdate(provider);
     const health = providerHealthFor(provider, cli.installed);
-    const note = outdatedNote(provider, cli);
+    const outdated = outdatedNote(provider, cli);
+    const note = [
+      outdated && !health.statusDetail?.includes(outdated)
+        ? outdated
+        : undefined,
+      process.platform === "win32" && provider === "claude" && cli.installed
+        ? windowsClaudeBash().note
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ");
     const official = officialSkills(provider);
     return {
       ...health,
@@ -63,6 +75,7 @@ function providerHealthFor(
       : process.env.OPENAI_API_KEY;
 
   if (provider === "claude" && !apiKey) {
+    if (process.platform === "win32") return nativeLoginHealth("claude");
     const localHealth = claudeLocalAuthHealth();
     if (!runnable) {
       return {

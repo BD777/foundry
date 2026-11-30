@@ -14,6 +14,11 @@ import type {
   NativeSignInStep,
 } from "@bd777/foundry-protocol";
 import { resolveClaudeCommand, resolveCodexCommand } from "./native-cli.js";
+import {
+  spawnAgentProcess,
+  stopAgentProcess,
+} from "../../platform/process/agent-processes.js";
+import { nativeCliInvocation } from "./native-invocation.js";
 import { nativeLoginEnvironment } from "./native-login-environment.js";
 import { clearNativeLoginHealth } from "./native-login.js";
 import { foundryStatePath } from "../../platform/state-root.js";
@@ -183,6 +188,7 @@ function recordSignInPid(runtime: Runtime, pid: number | undefined): void {
 
 /** Ends a sign-in an earlier worker left, if that pid is still one. */
 function endLeftSignIn(runtime: Runtime): void {
+  if (process.platform === "win32") return;
   const pid = signInPids()[runtime];
   if (!Number.isInteger(pid) || !pid || pid <= 1) return;
   const args = spawnSync("ps", ["-o", "args=", "-p", String(pid)], {
@@ -267,13 +273,22 @@ class NativeSignIn {
         env: environment(this.runtime),
       };
     }
-    const child = spawn(launch.command, launch.args, {
-      env: launch.env,
+    const windows = process.platform === "win32";
+    const invocation = nativeCliInvocation(
+      launch.command,
+      launch.args,
+      launch.env,
+    );
+    const start = windows ? spawnAgentProcess : spawn;
+    const child = start(invocation.command, invocation.args, {
+      env: invocation.env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+      windowsHide: windows,
       stdio: ["pipe", "pipe", "pipe"],
       // Its own process group, so ending it ends whatever it started too.
-      detached: true,
+      detached: !windows,
     });
-    recordSignInPid(this.runtime, child.pid);
+    if (!windows) recordSignInPid(this.runtime, child.pid);
     this.operationId = operationId;
     this.child = child;
     this.output = "";
@@ -422,7 +437,8 @@ class NativeSignIn {
     if (this.child && this.exit === undefined) {
       const pid = this.child.pid;
       try {
-        if (pid) process.kill(-pid, "SIGTERM");
+        if (process.platform === "win32") stopAgentProcess(this.child);
+        else if (pid) process.kill(-pid, "SIGTERM");
         else this.child.kill("SIGTERM");
       } catch {
         this.child.kill("SIGTERM");
@@ -453,8 +469,14 @@ const signIns: Record<Runtime, NativeSignIn> = {
 /** Runs the CLI's own logout; the login it removes is the worker's. */
 function signOut(runtime: OriginalRuntime): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command(runtime), signOutArgs[runtime], {
-      env: environment(runtime),
+    const invocation = nativeCliInvocation(
+      command(runtime),
+      signOutArgs[runtime],
+      environment(runtime),
+    );
+    const child = spawn(invocation.command, invocation.args, {
+      env: invocation.env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";

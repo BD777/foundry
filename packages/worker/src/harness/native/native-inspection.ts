@@ -27,7 +27,21 @@ import { claudeConfigDir, codexHome } from "./native-homes.js";
 import { claudeRenewalPending, isNativeAccountStatus } from "./native-login.js";
 import { CodexAppServer } from "../agent-runtime/codex-client.js";
 
-const exec = promisify(execFile);
+import { nativeCliInvocation } from "./native-invocation.js";
+
+const execFileAsync = promisify(execFile);
+function exec(
+  command: string,
+  args: string[],
+  options: { env: NodeJS.ProcessEnv; timeout: number; maxBuffer: number },
+) {
+  const invocation = nativeCliInvocation(command, args, options.env);
+  return execFileAsync(invocation.command, invocation.args, {
+    ...options,
+    env: invocation.env,
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+  });
+}
 export function nativeSources(runtime: "codex" | "claude"): string[] {
   const primary =
     runtime === "codex"
