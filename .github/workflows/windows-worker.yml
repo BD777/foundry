@@ -6,14 +6,39 @@ on:
     paths:
       - "packages/worker/**"
       - "packages/protocol/**"
+      - "scripts/pack-worker-release.mjs"
+      - "scripts/test-windows-worker-packages.mjs"
       - ".github/workflows/windows-worker.yml"
 
 permissions:
   contents: read
 
 jobs:
+  pack-server-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Pack the Server release artifacts
+        env:
+          WORKER_RELEASE_VERSION: "0.0.0-dev.windows"
+        run: node scripts/pack-worker-release.mjs --out "$RUNNER_TEMP/server-worker-packages"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-worker-packages
+          path: ${{ runner.temp }}/server-worker-packages
+          if-no-files-found: error
+
   windows-worker:
     runs-on: windows-latest
+    needs: pack-server-release
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -98,3 +123,14 @@ jobs:
           FOUNDRY_WORKER_TESTS_NO_SANDBOX: "1"
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}\foundry browser cache
         run: node scripts/run-worker-tests.mjs -- windows-browser.test.mjs
+
+      - name: Pack the npm release artifacts
+        run: |
+          pnpm --filter '@bd777/foundry-protocol' pack --pack-destination "$env:RUNNER_TEMP/npm-worker-packages"
+          pnpm --filter '@bd777/foundry-worker' pack --pack-destination "$env:RUNNER_TEMP/npm-worker-packages"
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-worker-packages
+          path: ${{ runner.temp }}/server-worker-packages
+      - name: Install both releases from clean Windows profiles
+        run: node scripts/test-windows-worker-packages.mjs "$env:RUNNER_TEMP/server-worker-packages" "$env:RUNNER_TEMP/npm-worker-packages"

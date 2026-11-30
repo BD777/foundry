@@ -32,7 +32,7 @@ import {
   stopHostsForDowngradeVariable,
 } from "../execution-host/rollback.js";
 import { pinnedHostEntries } from "../execution-host/roots.js";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -45,6 +45,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import type { WorkerRelease } from "@bd777/foundry-protocol";
@@ -261,7 +262,7 @@ function npmInvocation(
   );
 }
 
-function runNpm(args: string[], cwd?: string) {
+function npmCommand(args: string[], cwd?: string) {
   const env = { ...process.env };
   const path =
     process.platform === "win32" ? windowsEnv(env, "PATH") : env.PATH;
@@ -270,16 +271,52 @@ function runNpm(args: string[], cwd?: string) {
       if (key.toUpperCase() === "PATH") delete env[key];
   env.PATH = [dirname(process.execPath), path].filter(Boolean).join(delimiter);
   const invocation = npmInvocation(args, env);
-  return spawnSync(invocation.command, invocation.args, {
-    cwd,
-    encoding: "utf8",
-    env: invocation.env ?? env,
-    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
-    ...(process.platform === "win32" ? { windowsHide: true } : {}),
+  return {
+    ...invocation,
+    options: {
+      cwd,
+      encoding: "utf8" as const,
+      env: invocation.env ?? env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+      ...(process.platform === "win32" ? { windowsHide: true } : {}),
+    },
+  };
+}
+
+function runNpm(args: string[], cwd?: string) {
+  const { command, args: argv, options } = npmCommand(args, cwd);
+  return spawnSync(command, argv, options);
+}
+
+interface NpmResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  error?: Error;
+}
+
+function installWithNpm(args: string[], cwd: string): Promise<NpmResult> {
+  const { command, args: argv, options } = npmCommand(args, cwd);
+  // npm can run for longer than the Server's HTTP keep-alive timeout. Keep
+  // processing socket events so setup can reconnect before it pairs.
+  return new Promise((resolve) => {
+    execFile(
+      command,
+      argv,
+      { ...options, maxBuffer: 1024 * 1024 },
+      (error, stdout, stderr) => {
+        resolve({
+          status: error ? null : 0,
+          stdout,
+          stderr,
+          ...(error ? { error } : {}),
+        });
+      },
+    );
   });
 }
 
-function npmOutput(result: ReturnType<typeof runNpm>): string {
+function npmOutput(result: NpmResult): string {
   return redactSecrets(
     [result.stdout, result.stderr, result.error?.message]
       .filter(Boolean)
@@ -287,7 +324,7 @@ function npmOutput(result: ReturnType<typeof runNpm>): string {
   ).trim();
 }
 
-function npmFailureDetail(result: ReturnType<typeof runNpm>): string {
+function npmFailureDetail(result: NpmResult): string {
   const output = npmOutput(result);
   if (!output) return "";
   return "\n" + output.split(/\r?\n/).slice(-40).join("\n");
@@ -298,19 +335,25 @@ function npmFailureDetail(result: ReturnType<typeof runNpm>): string {
  * Specs are what npm installs: `<name>@<version>` from the registry, or local
  * tarballs (`--from`). Returns the installed version.
  */
-export function installRuntime(name: string, specs: string[]): string {
+export async function installRuntime(
+  name: string,
+  specs: string[],
+): Promise<string> {
   mkdirSync(runtimeRoot(), { recursive: true, mode: 0o700 });
   const staging = join(runtimeRoot(), `.staging-${process.pid}-${Date.now()}`);
   mkdirSync(staging, { recursive: true });
   // A package.json keeps npm from walking up to an unrelated project.
-  runNpm(["init", "-y"], staging);
-  const install = (packages: string[]) => {
-    const result = runNpm([...runtimeInstallArgs(staging), ...packages]);
+  writeFileSync(join(staging, "package.json"), '{"private":true}\n');
+  const install = async (packages: string[]) => {
+    const result = await installWithNpm(
+      [...runtimeInstallArgs(staging), ...packages],
+      staging,
+    );
     const output = npmOutput(result);
     if (output) process.stderr.write(`${output}\n`);
     return result;
   };
-  let result = install(specs);
+  let result = await install(specs);
   if (result.status !== 0) {
     rmSync(staging, { recursive: true, force: true });
     throw new Error(
@@ -323,7 +366,7 @@ export function installRuntime(name: string, specs: string[]): string {
   ) as RuntimeManifest;
   const { required } = runtimeCompanions(manifest);
   if (required.length) {
-    result = install(required);
+    result = await install(required);
     if (result.status !== 0) {
       rmSync(staging, { recursive: true, force: true });
       throw new Error(
@@ -529,6 +572,32 @@ export function serverPackageSpecs(
   );
 }
 
+function checkWindowsInstallPrerequisites(): void {
+  const missing: string[] = [];
+  if (Number(process.versions.node.split(".")[0]) < 22)
+    missing.push("Install Node.js 22 or newer (with npm).");
+  let npmAvailable = false;
+  try {
+    npmAvailable = runNpm(["--version"]).status === 0;
+  } catch {
+    // npmInvocation throws when Node's npm launcher is missing.
+  }
+  if (!npmAvailable)
+    missing.push("Install npm using a Node.js distribution that includes it.");
+  const git = spawnSync("git.exe", ["--version"], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  if (git.status !== 0)
+    missing.push("Install Git for Windows and make sure git is on PATH.");
+  if (missing.length)
+    throw new Error(
+      "Foundry Worker cannot install on Windows yet.\n" +
+        missing.map((hint) => `- ${hint}`).join("\n") +
+        "\nOpen a new PowerShell window, then run the install command again.",
+    );
+}
+
 export async function installCommand(args: string[]): Promise<void> {
   const serverURL = optionValue(args, "--server")?.replace(/\/+$/, "");
   if (!serverURL)
@@ -548,6 +617,8 @@ export async function installCommand(args: string[]): Promise<void> {
     throw new Error(
       `This machine is not paired with ${serverURL} yet; pairing needs a one-time token. Copy the command from Devices → Add device on ${serverURL} and run it here.`,
     );
+  if (process.platform === "win32" && decision === "install")
+    checkWindowsInstallPrerequisites();
   const proxy = optionValue(args, "--proxy");
   if (proxy) setWorkerProxy(proxy, optionValue(args, "--no-proxy"));
   if (decision === "already-installed") {
