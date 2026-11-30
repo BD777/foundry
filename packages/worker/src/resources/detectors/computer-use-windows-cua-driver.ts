@@ -54,7 +54,7 @@ export const cuaDriverWindowsDetector: Detector = {
             "The installed driver did not report the pinned version. Reinstall it.",
           );
         } else {
-          await approvedWindowsWindow(context.env);
+          await approvedWindowsWindow(context.env, context.signal);
         }
       }
     } catch (error) {

@@ -45,7 +45,7 @@ export interface WindowsWindow {
   thread: number;
 }
 
-const windowErrors: Record<string, string> = {
+const windowErrors = {
   console_unavailable: "Run the Worker in an active Windows sign-in session.",
   screen_locked: "Unlock the Windows session and return to its normal desktop.",
   worker_elevated:
@@ -63,7 +63,7 @@ const windowErrors: Record<string, string> = {
   target_changed:
     "The window identity changed. Approve the live window again on the device.",
   approval_declined: "Window approval was declined on the device.",
-};
+} as const;
 
 // Query the calling session and the actual HWND owner. The Windows process
 // token's integrity RID is stronger than inferring elevation from a process name.
@@ -78,6 +78,10 @@ public static class FoundryWindow {
   [DllImport("wtsapi32.dll", SetLastError=true)]
   static extern bool WTSQuerySessionInformation(IntPtr server, int session, int info, out IntPtr value, out int size);
   [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr value);
+  [DllImport("user32.dll")] static extern IntPtr GetProcessWindowStation();
+  [DllImport("user32.dll", EntryPoint="GetUserObjectInformationW")]
+  static extern bool GetUserObjectFlags(IntPtr station, int index, out StationFlags value, uint length, out uint needed);
+  [StructLayout(LayoutKind.Sequential)] struct StationFlags { public int inherit, reserved, flags; }
   [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
   [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)]
@@ -85,6 +89,8 @@ public static class FoundryWindow {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out uint value, uint size);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)]
   public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int capacity);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)]
@@ -102,6 +108,10 @@ public static class FoundryWindow {
       return "console_unavailable";
     try { if (size < 4 || Marshal.ReadInt32(value) != 0) return "console_unavailable"; }
     finally { WTSFreeMemory(value); }
+    StationFlags flags; uint required;
+    IntPtr station = GetProcessWindowStation();
+    if (station == IntPtr.Zero || !GetUserObjectFlags(station, 1, out flags, 12, out required) ||
+        (flags.flags & 1) == 0) return "console_unavailable";
     IntPtr desktop = OpenInputDesktop(0, false, 1);
     if (desktop == IntPtr.Zero) return "screen_locked";
     try {
@@ -143,13 +153,15 @@ if ($handleValue -eq 0) { '{}' ; exit }
 $hwnd = [IntPtr]$handleValue
 [uint32]$owner = 0
 $thread = [FoundryWindow]::GetWindowThreadProcessId($hwnd, [ref]$owner)
-if (-not $thread) { Refuse 'target_closed' }
+if (-not $thread -or [FoundryWindow]::GetAncestor($hwnd, 2) -ne $hwnd) { Refuse 'target_closed' }
 $process = Get-Process -Id $owner -ErrorAction SilentlyContinue
 if (-not $process -or $process.SessionId -ne $current.SessionId) { Refuse 'target_closed' }
 $integrity = [FoundryWindow]::Integrity($owner)
 if ($integrity -lt 0) { Refuse 'target_unavailable' }
 if ($integrity -ge 12288 -or $integrity -gt $ourIntegrity) { Refuse 'target_elevated' }
-if (-not [FoundryWindow]::IsWindowVisible($hwnd) -or [FoundryWindow]::IsIconic($hwnd)) {
+[uint32]$cloaked = 0
+if (-not [FoundryWindow]::IsWindowVisible($hwnd) -or [FoundryWindow]::IsIconic($hwnd) -or
+    ([FoundryWindow]::DwmGetWindowAttribute($hwnd, 14, [ref]$cloaked, 4) -eq 0 -and $cloaked)) {
   Refuse 'background_unavailable'
 }
 $started = $process.StartTime.ToUniversalTime().Ticks.ToString()
@@ -211,7 +223,9 @@ export async function probeWindowsWindow(
   if (typeof data.code === "string")
     throw new ProviderError(
       data.code,
-      windowErrors[data.code] ?? windowErrors.target_unavailable,
+      Object.hasOwn(windowErrors, data.code)
+        ? windowErrors[data.code as keyof typeof windowErrors]
+        : windowErrors.target_unavailable,
     );
   if (windowId === undefined) return undefined;
   if (!isWindow(data) || data.window_id !== windowId)
