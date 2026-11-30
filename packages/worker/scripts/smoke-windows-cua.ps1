@@ -56,8 +56,10 @@ public static class FoundrySmoke {
     IntPtr processAttributes, IntPtr threadAttributes, bool inheritHandles, uint flags,
     IntPtr environment, string directory, ref StartupInfo startup, out ProcessInfo process);
 
-  static void Check(bool ok) {
-    if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error());
+  static void Check(bool ok, string operation) {
+    if (ok) return;
+    var error = new Win32Exception(Marshal.GetLastWin32Error());
+    throw new InvalidOperationException(operation + ": " + error.Message, error);
   }
 
   public static int Run(string executable, string command, string directory, string log) {
@@ -65,23 +67,23 @@ public static class FoundrySmoke {
     IntPtr output = new IntPtr(-1), input = new IntPtr(-1);
     ProcessInfo child = new ProcessInfo();
     try {
-      Check(OpenProcessToken(GetCurrentProcess(), 0x1ff, out token));
-      Check(CreateRestrictedToken(token, 1, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out restricted));
-      Check(ConvertStringSidToSid("S-1-16-8192", out sid));
+      Check(OpenProcessToken(GetCurrentProcess(), 0x1ff, out token), "OpenProcessToken");
+      Check(CreateRestrictedToken(token, 1, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out restricted), "CreateRestrictedToken");
+      Check(ConvertStringSidToSid("S-1-16-8192", out sid), "ConvertStringSidToSid");
       var label = new MandatoryLabel { Sid = sid, Attributes = 0x20 };
-      Check(SetTokenInformation(restricted, 25, ref label, Marshal.SizeOf(label) + GetLengthSid(sid)));
+      Check(SetTokenInformation(restricted, 25, ref label, Marshal.SizeOf(label) + GetLengthSid(sid)), "SetTokenInformation");
       var security = new SecurityAttributes { Size = Marshal.SizeOf(typeof(SecurityAttributes)), Inherit = true };
       output = CreateFile(log, 0x40000000, 1, ref security, 2, 0x80, IntPtr.Zero);
-      Check(output.ToInt64() != -1);
+      Check(output.ToInt64() != -1, "CreateFile log");
       input = CreateFile("NUL", 0x80000000, 3, ref security, 3, 0x80, IntPtr.Zero);
-      Check(input.ToInt64() != -1);
+      Check(input.ToInt64() != -1, "CreateFile NUL");
       var startup = new StartupInfo { Size = Marshal.SizeOf(typeof(StartupInfo)),
         Desktop = @"winsta0\default", Flags = 0x100, Input = input, Output = output, Error = output };
       Check(CreateProcessAsUser(restricted, executable, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero,
-        true, 0x08000000, IntPtr.Zero, directory, ref startup, out child));
+        true, 0x08000000, IntPtr.Zero, directory, ref startup, out child), "CreateProcessAsUser");
       if (WaitForSingleObject(child.Process, 480000) != 0) throw new TimeoutException("Windows CUA smoke process");
       int code;
-      Check(GetExitCodeProcess(child.Process, out code));
+      Check(GetExitCodeProcess(child.Process, out code), "GetExitCodeProcess");
       return code;
     } finally {
       if (output.ToInt64() != -1) CloseHandle(output);
@@ -97,7 +99,8 @@ public static class FoundrySmoke {
 '@
 
 $log = Join-Path $env:RUNNER_TEMP 'foundry-cua-smoke.log'
-$node = (Get-Command node -CommandType Application).Source
+$node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+if (-not (Test-Path -LiteralPath $node -PathType Leaf)) { throw 'Could not resolve the Node executable' }
 try {
   $exit = [FoundrySmoke]::Run($node, "`"$node`" scripts/smoke-windows-cua.mjs", (Get-Location).Path, $log)
 } finally {
