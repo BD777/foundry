@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -184,9 +184,26 @@ test("only one daemon holds the state root; stale locks are reclaimed", async (t
   writeFileSync(lock, String(daemon.pid));
   assert.throws(() => acquireDaemonLock(), /already running/);
   // After a crash or reboot the pid can belong to an unrelated process.
-  writeFileSync(lock, String(process.ppid));
-  acquireDaemonLock();
-  assert.equal(readFileSync(lock, "utf8"), String(process.pid));
+  const unrelated = spawn(
+    process.execPath,
+    ["-e", "setTimeout(() => {}, 60000)"],
+    { stdio: "ignore" },
+  );
+  t.after(() => unrelated.kill("SIGKILL"));
+  await once(unrelated, "spawn");
+  writeFileSync(lock, String(unrelated.pid));
+  // The macOS test seatbelt can block the setuid ps executable. In that
+  // case the Worker must retain a lock whose live holder it cannot inspect.
+  const psBlocked =
+    process.platform === "darwin" &&
+    spawnSync("ps", ["-o", "command=", "-p", String(unrelated.pid)]).status ===
+      null;
+  if (psBlocked) {
+    assert.throws(() => acquireDaemonLock(), /already running/);
+  } else {
+    acquireDaemonLock();
+    assert.equal(readFileSync(lock, "utf8"), String(process.pid));
+  }
   // A dead holder's lock is stale.
   writeFileSync(lock, "999999999");
   acquireDaemonLock();
