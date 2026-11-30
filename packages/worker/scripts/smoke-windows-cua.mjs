@@ -21,6 +21,8 @@ import { windowsJpegEncoder } from "../dist/resources/providers/windows-image-en
 import { McpStdioClient } from "../dist/resources/providers/mcp-stdio.js";
 
 assert.equal(process.platform, "win32");
+assert.equal(process.env.GITHUB_ACTIONS, "true");
+assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
 const temp = await mkdtemp(join(tmpdir(), "foundry-cua-ci-"));
 process.env.LOCALAPPDATA = temp;
 const env = process.env;
@@ -275,6 +277,31 @@ async function answerPrompt(button = "") {
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+# WinForms can surface the button through MSAA with no UIA Invoke pattern.
+# Click its visible point only when Windows confirms the fixture owns it.
+if ('${button}') {
+  $compiler = [CodeDom.Compiler.CompilerParameters]::new()
+  $compiler.GenerateInMemory = $true
+  $compiler.TempFiles = [CodeDom.Compiler.TempFileCollection]::new($env:FOUNDRY_CUA_SMOKE_TEMP, $false)
+  Add-Type -CompilerParameters $compiler -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class FoundryFixtureClick {
+  [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+  public static bool Click(int hwnd, int x, int y) {
+    var hit = WindowFromPoint(new Point { X = x, Y = y });
+    if (hit == IntPtr.Zero || GetAncestor(hit, 2) != new IntPtr(hwnd) || !SetCursorPos(x, y)) return false;
+    mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+    mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    return true;
+  }
+}
+'@
+}
 $root = [Windows.Automation.AutomationElement]::RootElement
 $name = [Windows.Automation.AutomationElement]::NameProperty
 $windowName = [Windows.Automation.PropertyCondition]::new($name, 'Foundry Computer Use')
@@ -289,14 +316,18 @@ for ($i = 0; $i -lt 75; $i++) {
     $control = $dialog.FindFirst([Windows.Automation.TreeScope]::Descendants,
       [Windows.Automation.PropertyCondition]::new($name, '${button}'))
     if ($caption -and $control) {
-      $control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-      exit 0
+      $bounds = $control.Current.BoundingRectangle
+      if (-not $bounds.IsEmpty -and [FoundryFixtureClick]::Click($dialog.Current.NativeWindowHandle,
+          [int]($bounds.X + $bounds.Width / 2), [int]($bounds.Y + $bounds.Height / 2))) { exit 0 }
     }
   }
   Start-Sleep -Milliseconds 200
 }
 throw ("Expected a native Foundry window approval prompt for the fixture. Observed controls: " + ($observed -join ' | '))
 `);
-  const result = await execBounded(command, args, { timeoutMs: 25_000 });
+  const result = await execBounded(command, args, {
+    timeoutMs: 25_000,
+    env: { ...env, FOUNDRY_CUA_SMOKE_TEMP: temp },
+  });
   assert.equal(result.code, 0, result.stderr);
 }
