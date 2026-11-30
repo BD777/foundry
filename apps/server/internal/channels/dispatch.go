@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/rollover"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -23,15 +24,16 @@ const maxBatchMessages = 20
 
 // DefaultIdleMinutes is how long a conversation may be quiet before its next
 // message starts a new session, for a channel that does not say.
-const DefaultIdleMinutes = 240
+const DefaultIdleMinutes = rollover.DefaultIdleMinutes
 
-// Why a conversation's message started a new session.
+// Why a conversation's message started a new session (rollover holds the
+// rule and its other reasons).
 const (
-	NewFirst     = "first"
-	NewIdle      = "idle"
-	NewCommand   = "command"
-	NewButton    = "button"
-	NewRestarted = "restarted"
+	NewFirst     = rollover.First
+	NewIdle      = rollover.Idle
+	NewCommand   = rollover.Command
+	NewButton    = rollover.Button
+	NewRestarted = rollover.Restarted
 )
 
 // SessionRule is the channel's session rule with its defaults.
@@ -218,14 +220,17 @@ func DecideRollover(rule store.MessageChannelSessionRule, state store.MessageCha
 	if sessionKnown {
 		decision.PreviousLast = session.LastActive
 	}
+	shared := rollover.Decision{}
+	if sessionKnown {
+		shared = rollover.Decide(rule.IdleMinutes, session, at)
+	}
 	switch {
 	case command:
 		decision.Reason = NewCommand
 	case state.ResetPending != "":
 		decision.Reason = state.ResetPending
-	case rule.IdleMinutes > 0 && sessionKnown && !session.Running && !session.OpenWork &&
-		!session.LastActive.IsZero() && at.Sub(session.LastActive) >= time.Duration(rule.IdleMinutes)*time.Minute:
-		decision.Reason, decision.Idle = NewIdle, at.Sub(session.LastActive)
+	case shared.New:
+		decision.Reason, decision.Idle = shared.Reason, shared.Idle
 	case sessionKnown && session.Replaced:
 		// Same segment: the assistant starts the conversation's next
 		// session in place of that one.

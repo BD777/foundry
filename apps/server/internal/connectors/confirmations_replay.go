@@ -58,7 +58,14 @@ func (g *ExtensionGateway) ReplayConfirmedWrite(ctx context.Context, proposal st
 	if err != nil {
 		return "", errors.New("the connector instance metadata could not be read")
 	}
-	route, ok := externalaccounts.ExtensionRouteFor(data.Routes, spec.Method, spec.Path)
+	// The spec holds the gateway request's escaped path; the route directory
+	// and the upstream take the connector's own path (parseExtensionCall).
+	gatewayPath, err := url.PathUnescape(spec.Path)
+	if err != nil {
+		return "", errors.New("the proposal holds no connector request")
+	}
+	upstreamPath := extensionUpstreamPath(account.Provider, gatewayPath)
+	route, ok := externalaccounts.ExtensionRouteFor(data.Routes, spec.Method, upstreamPath)
 	if !ok || strings.ToLower(strings.TrimSpace(route.Access)) != extensionGatewayWrite {
 		return "", errors.New("the route is no longer in the instance's write directory")
 	}
@@ -81,7 +88,7 @@ func (g *ExtensionGateway) ReplayConfirmedWrite(ctx context.Context, proposal st
 		return "", errors.New("the account may no longer be used by this session")
 	}
 	query, _ := url.ParseQuery(spec.Query)
-	response, err := g.accounts.DoExtensionRequest(ctx, app, deviceID, spec.Method, spec.Path, query, http.Header{}, bytes.NewReader(spec.Body))
+	response, err := g.accounts.DoExtensionRequest(ctx, app, deviceID, spec.Method, upstreamPath, query, http.Header{}, bytes.NewReader(spec.Body))
 	if err != nil {
 		return "", errors.New("the connector could not be reached")
 	}

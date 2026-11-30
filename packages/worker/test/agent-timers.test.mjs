@@ -496,3 +496,51 @@ test("a steer the Worker pushed is the person's prompt, not a timer, when Claude
   assert.equal(events.at(-1).metadata.timerFire.origin, "scheduled");
   assert.equal(tracker.takeSteerTurn(), false);
 });
+
+test("a wake-up CronList lists without `recurring` stays one-time", async () => {
+  const { events, tracker: timerTracker } = makeTracker();
+  const hooks = timerTracker.hooks();
+  await hooks.Stop[0].hooks[0]({
+    session_crons: [
+      {
+        id: "w1",
+        prompt: "/loop tick",
+        recurring: false,
+        schedule: "34 22 * * *",
+      },
+      { id: "c1", prompt: "daily", recurring: true, schedule: "0 9 * * *" },
+    ],
+  });
+  await hooks.PostToolUse[0].hooks[0]({
+    tool_name: "CronList",
+    tool_input: {},
+    tool_response: {
+      jobs: [
+        {
+          id: "w1",
+          cron: "34 22 * * *",
+          humanSchedule: "",
+          prompt: "/loop tick",
+        },
+        {
+          id: "c1",
+          cron: "0 9 * * *",
+          humanSchedule: "",
+          prompt: "daily",
+          recurring: true,
+        },
+      ],
+    },
+  });
+  const byId = Object.fromEntries(
+    timerTracker.snapshot().map((task) => [task.id, task]),
+  );
+  assert.equal(byId.w1.recurring, false);
+  assert.equal(byId.w1.kind, "wakeup");
+  assert.equal(byId.c1.recurring, true);
+  assert.equal(
+    events.filter((event) => event.metadata?.timerSnapshot).length,
+    1,
+    "the same list read through CronList changes nothing",
+  );
+});

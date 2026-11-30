@@ -513,6 +513,8 @@ export interface WorkspaceDigest {
   openIssues: WorkspaceDigestIssue[];
   skills: string[];
   connectors: string[];
+  /** Connectors paired with the account IDs used for permission filtering. */
+  connectorRefs?: DigestConnector[];
   gitBranch?: string;
   gitDirty?: boolean;
   lastActivityAt?: string;
@@ -556,6 +558,13 @@ export interface WorkspaceDigestSummary {
   notWhen: string[];
 }
 
+/** One connector login a workspace's sessions may use. */
+export interface DigestConnector {
+  name: string;
+  /** Empty when the login has no account ID. */
+  accountId: string;
+}
+
 /** What the server knows of one of the person's devices. */
 export interface DeviceDigest {
   deviceId: string;
@@ -569,8 +578,32 @@ export interface DeviceDigest {
   modelServices: string[];
   /** Resource kinds available on it: screen control, browser, compute. */
   resources: string[];
+  /** Logins sessions on the device may use under the assistant's permissions. */
+  accounts: DeviceAccount[];
+  /** Networks a device-held connector's check reached from this device. */
+  reaches?: string[];
+  /** Whether the assistant runs on this device, set for the reader. */
+  assistantHere?: boolean;
   workspaceCount: number;
   compiledAt: string;
+}
+
+/** One login available to sessions on a device. */
+export interface DeviceAccount {
+  accountId: string;
+  /** The connector's display name. */
+  label: string;
+  /** The connector's program, such as "olk". */
+  command?: string;
+  /** The account label or tenant as the person sees it. */
+  identity?: string;
+  /** The instance or app the account belongs to. */
+  appName?: string;
+  /** Where the login is held: "device" or "server". */
+  holding: string;
+  /** A server-held login reaches its service through this device's network. */
+  throughDevice?: boolean;
+  status: string;
 }
 
 /** The kind of message, as step 1 of the prompt sorts it. */

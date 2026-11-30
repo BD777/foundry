@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/connectors"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
+	"github.com/foundry-dev/foundry/apps/server/internal/workspacedigest"
 )
 
 func (h *DaemonHub) DispatchAgentSession(session store.AgentSession) error {
@@ -184,18 +187,7 @@ func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.
 		}
 		if isAssistant {
 			session.Role = store.AgentSessionRolePersonalAgent
-			for _, file := range run.Files {
-				switch {
-				case !file.ManagedBlock:
-					assistantFiles = append(assistantFiles, wsSetupWorkspaceFile{Path: file.Path, Content: file.Content})
-				case c.hasCapability(store.DaemonCapabilityAssistantInstructionsBlock):
-					assistantFiles = append(assistantFiles, wsSetupWorkspaceFile{Path: file.Path, Content: file.Content, ManagedBlock: true, Seed: file.Seed})
-				default:
-					// An older Worker writes AGENTS.md whole: the person's
-					// edits are not kept there (the editor says so).
-					assistantFiles = append(assistantFiles, wsSetupWorkspaceFile{Path: file.Path, Content: file.Whole})
-				}
-			}
+			assistantFiles = assistantSetupFiles(run.Files, c.hasCapability)
 			session.Input = assistant.WithTurnContext(session.Input, run.TurnContext)
 		}
 	}
@@ -204,6 +196,36 @@ func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.
 		UserFiles: userFiles, Clarification: clarification, ExternalAccounts: connectorUses.ExternalAccounts,
 		DeviceConnectors: connectorUses.DeviceConnectors, PersonalAgentFiles: assistantFiles, ToolPins: toolPins,
 	}, nil
+}
+
+// assistantSetupFiles are the run's files this worker takes, in the form the
+// worker writes them. An older worker writes AGENTS.md whole, so the person's
+// edits are not kept there (the editor says so). Computer files go only to a
+// worker that declares assistant_computer_files (DEV-338): an older one refuses
+// their path and its runs would not start, while the same files still reach
+// the device through the workspace digests Foundry writes there.
+func assistantSetupFiles(files []personalagent.WorkspaceFile, hasCapability func(string) bool) []wsSetupWorkspaceFile {
+	var out []wsSetupWorkspaceFile
+	for _, file := range files {
+		if isComputerFile(file.Path) && !hasCapability(store.DaemonCapabilityAssistantComputerFiles) {
+			continue
+		}
+		switch {
+		case !file.ManagedBlock:
+			out = append(out, wsSetupWorkspaceFile{Path: file.Path, Content: file.Content})
+		case hasCapability(store.DaemonCapabilityAssistantInstructionsBlock):
+			out = append(out, wsSetupWorkspaceFile{Path: file.Path, Content: file.Content, ManagedBlock: true, Seed: file.Seed})
+		default:
+			out = append(out, wsSetupWorkspaceFile{Path: file.Path, Content: file.Whole})
+		}
+	}
+	return out
+}
+
+// isComputerFile reports whether a run file is one of the assistant's
+// computer files, which only a Worker declaring assistant_computer_files takes.
+func isComputerFile(path string) bool {
+	return strings.HasPrefix(path, workspacedigest.ComputerFilesDir+"/")
 }
 
 // sessionDispatched reports that this input of the session was already sent.

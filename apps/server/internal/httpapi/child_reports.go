@@ -114,6 +114,9 @@ func (s *Server) childReportTarget(ctx context.Context, child store.AgentSession
 // signalRelation says how the session a child's signal reaches relates to
 // the child: its creator, or a session that follows the child's item.
 func signalRelation(child store.AgentSession, target assistant.SignalTarget) string {
+	if target.TookOver && target.ItemID == "" {
+		return "which an earlier part of this conversation created"
+	}
 	if target.ItemID == "" || (target.SessionID != "" && target.SessionID == child.ParentSessionID) {
 		return "which this session created"
 	}

@@ -186,19 +186,27 @@ const goServerDir = resolve(root, "apps/server/internal");
 /** @returns {Map<string, string[]>} interface name -> field names */
 export function parseTsInterfaces(source) {
   const interfaces = new Map();
-  const re = /export\s+interface\s+(\w+)\s*\{([^}]*)\}/g;
+  const declaration = /export\s+interface\s+(\w+)\s*\{/g;
+  // Skip comments and literals while scanning braces and line-start fields.
+  const members =
+    /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[{}]|^[ \t]*(\w+)\??\s*:/gm;
   let match;
-  while ((match = re.exec(source)) !== null) {
-    const [, name, body] = match;
+  while ((match = declaration.exec(source)) !== null) {
+    const [, name] = match;
+    const bodyStart = declaration.lastIndex;
     const fields = [];
-    for (const line of body.split("\n")) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("//")) continue;
-      // field: type;  or  optionalField?: type;
-      const fieldMatch = trimmed.match(/^(\w+)\??\s*:/);
-      if (fieldMatch) fields.push(fieldMatch[1]);
+    let depth = 1;
+    for (const member of source.slice(bodyStart).matchAll(members)) {
+      const [token, field] = member;
+      if (token === "{") depth++;
+      if (token === "}") depth--;
+      if (depth === 0) {
+        declaration.lastIndex = bodyStart + member.index + token.length;
+        interfaces.set(name, fields);
+        break;
+      }
+      if (depth === 1 && field) fields.push(field);
     }
-    interfaces.set(name, fields);
   }
   return interfaces;
 }

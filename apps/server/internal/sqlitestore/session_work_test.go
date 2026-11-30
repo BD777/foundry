@@ -3,6 +3,7 @@ package sqlitestore
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -698,5 +699,41 @@ func TestWorkControlFromTheRunningTurnLetsItFinish(t *testing.T) {
 	}
 	if got := finishRun(s); got != "" {
 		t.Fatalf("another session's stop spared the run: finishRunId=%q", got)
+	}
+}
+
+// A native timer first listed as recurring that its agent no longer lists
+// (a fired wake-up, a deleted cron) fires no more: the device's report says
+// so, and the stored definition follows it.
+func TestNativeTimerTheAgentDroppedIsNoLongerRecurring(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	native := &store.NativeWorkInfo{Runtime: "claude", Version: "2.1.326", SessionID: "native-1", TaskID: "9011d0f9"}
+	w := store.SessionWork{ID: "native-wakeup", SessionID: "s", ThreadID: "s", Source: "claude", SourceID: "9011d0f9", Kind: "schedule", Management: "observed", Native: native, DesiredState: "enabled", AllowedActions: []string{}, Spec: store.WorkSpec{Schedule: "34 22 * * *", Recurring: true}, Observation: store.WorkObservation{Status: "idle", At: "2026-11-27T03:11:00Z"}}
+	if _, err := s.SaveSessionWork(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() string {
+		var raw string
+		if err := s.conn().QueryRowContext(ctx, `SELECT payload_json FROM session_work WHERE id = ?`, w.ID).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	ran := w
+	ran.Observation = store.WorkObservation{Status: "completed", At: "2026-11-27T03:50:38Z", StartedAt: "2026-11-27T03:49:37Z", EndedAt: "2026-11-27T03:50:38Z"}
+	if _, err := s.SaveSessionWork(ctx, ran); err != nil {
+		t.Fatal(err)
+	}
+	if raw := stored(); !strings.Contains(raw, `"recurring":true`) {
+		t.Fatalf("a run of a recurring timer ended its recurrence: %s", raw)
+	}
+	gone := ran
+	gone.Spec.Recurring = false
+	if _, err := s.SaveSessionWork(ctx, gone); err != nil {
+		t.Fatal(err)
+	}
+	if raw := stored(); strings.Contains(raw, `"recurring":true`) {
+		t.Fatalf("a timer its agent dropped stays recurring: %s", raw)
 	}
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AgentSession,
   ChatAttachment,
+  ConversationBreak,
   PersonalAgentInboxEntry,
 } from "@bd777/foundry-protocol";
 import {
@@ -12,6 +13,8 @@ import {
   listPersonalAgentSessions,
   listPersonalAgentInbox,
   listMessageChannels,
+  listConversationBreaks,
+  startNewConversation,
 } from "../../api";
 import {
   mergeAgentSessionEvent,
@@ -38,7 +41,10 @@ import { channelSessionIds, isChannelInboxEntry } from "./channel-model";
 /** What a new conversation runs on; absent: its computer offers nothing. */
 export type AssistantRuntime = NonNullable<ReturnType<typeof assistantRuntime>>;
 
-/** How many of the latest conversations the home page shows. */
+/**
+ * How many of the latest parts of the conversation (sessions) the home page
+ * shows at first, and how many more each "earlier" adds.
+ */
 const shownSessions = 3;
 
 /** How long a failed read waits before it is made again (DEV-287). */
@@ -123,6 +129,19 @@ export function useAssistantConversation(
   const [failedReads, setFailedReads] = useState(0);
   const [pending, setPending] = useState<PendingLine[]>([]);
   const [inbox, setInbox] = useState<PersonalAgentInboxEntry[]>([]);
+  // Where the conversation went on in a fresh context, and why (DEV-336).
+  const [breaks, setBreaks] = useState<ConversationBreak[]>([]);
+  const readBreaks = useCallback(
+    () =>
+      listConversationBreaks(assistantId).then(setBreaks, () => {
+        // Unreadable breaks leave the dividers without their reasons.
+      }),
+    [assistantId],
+  );
+  // How many parts the home shows; "earlier" raises it.
+  const [shown, setShown] = useState(shownSessions);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   // Message channels' sessions live in the assistant's home too; the
   // conversation leaves them out. Unreadable channels leave nothing out.
   const [channelSessions, setChannelSessions] = useState<Set<string>>(
@@ -182,9 +201,10 @@ export function useAssistantConversation(
       setChannelSessions(channels);
       const listed = [...current!, ...earlier.flat()];
       setKnownSessions(listed);
+      void readBreaks();
       const recent = recentAssistantSessions(
         listed,
-        shownSessions,
+        shownRef.current,
         new Set([...channels, ...channelSessionIds(undefined, received)]),
       );
       const loaded = await Promise.all(
@@ -212,7 +232,7 @@ export function useAssistantConversation(
       setFailedReads((count) => count + 1);
       setState((current) => (current === "ready" ? current : "failed"));
     }
-  }, [assistantId, workspaceId, former, readChannels]);
+  }, [assistantId, workspaceId, former, readChannels, readBreaks]);
 
   useEffect(() => {
     setState("loading");
@@ -270,11 +290,17 @@ export function useAssistantConversation(
         (session) => {
           if (!isAssistantSession(session)) return;
           // A session new to the page may be a channel's: learn the
-          // channels' sessions again.
+          // channels' sessions again. It may start a new part of the
+          // conversation, and a turn that ended may have asked for one.
           if (!held.current.has(session.id))
             void readChannels().then((ids) => {
               if (ids.size) setChannelSessions(ids);
             });
+          if (
+            !held.current.has(session.id) ||
+            type === "agent_session_completed"
+          )
+            void readBreaks();
           upsert(session);
         },
         { workspaceId, onResync: () => void read() },
@@ -296,7 +322,7 @@ export function useAssistantConversation(
       }),
     );
     return () => stops.forEach((stop) => stop());
-  }, [workspaceId, read, readChannels, upsert]);
+  }, [workspaceId, read, readChannels, readBreaks, upsert]);
 
   useEffect(() => {
     for (const id of sessions.keys()) {
@@ -325,9 +351,8 @@ export function useAssistantConversation(
   }, [sessions]);
 
   const ordered = useMemo(
-    () =>
-      recentAssistantSessions([...sessions.values()], shownSessions, excluded),
-    [sessions, excluded],
+    () => recentAssistantSessions([...sessions.values()], shown, excluded),
+    [sessions, shown, excluded],
   );
   const shownInputs = useMemo(() => sentInputs(sessions.values()), [sessions]);
   // A message the conversation shows is no longer pending: kept, it would
@@ -367,6 +392,26 @@ export function useAssistantConversation(
     [ordered, pending, shownInputs, waitingInbox],
   );
   const latest = ordered[ordered.length - 1];
+  // The parts before the ones shown, newest last.
+  const earlier = useMemo(() => {
+    const all = recentAssistantSessions(
+      knownSessions,
+      Number.MAX_SAFE_INTEGER,
+      excluded,
+    );
+    return all.slice(0, Math.max(0, all.length - shown));
+  }, [knownSessions, excluded, shown]);
+  const showEarlier = useCallback(() => {
+    const more = earlier.slice(-shownSessions);
+    setShown((count) => count + more.length);
+    for (const session of more) upsert(session);
+  }, [earlier, upsert]);
+  // A break asked for on the latest part and not yet taken by a message.
+  const pendingBreak = latest
+    ? breaks.find(
+        (entry) => entry.sessionId === latest.id && !entry.nextSessionId,
+      )
+    : undefined;
 
   return {
     state,
@@ -382,6 +427,22 @@ export function useAssistantConversation(
     latestSession: latest,
     /** The latest turn: changes when a message starts a new one. */
     latestTurnId: latest ? `${latest.id}:${latest.input?.id ?? ""}` : "",
+    /** Where the conversation went on in a fresh context (DEV-336). */
+    breaks,
+    /** The fresh context the next message starts, when one is asked for. */
+    pendingBreak,
+    /** How many earlier parts the page does not show yet. */
+    earlierCount: earlier.length,
+    /** Shows the next earlier parts; their transcripts load in full. */
+    showEarlier,
+    /** The person's new topic: the next message starts a fresh context. */
+    async newTopic(): Promise<void> {
+      const requested = await startNewConversation(assistantId);
+      setBreaks((current) => [
+        requested,
+        ...current.filter((entry) => entry.sessionId !== requested.sessionId),
+      ]);
+    },
     retry: read,
     async send(
       text: string,

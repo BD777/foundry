@@ -16,6 +16,7 @@ func TestProjectFilesCoverTheProjectsAndNoOthers(t *testing.T) {
 			AccessRole: store.WorkspaceRoleOwner, Purpose: "The character model", Summary: "Works on the model.", L0: "ccm",
 			RouteWhen: []string{"the character model"}, NotWhen: []string{"the website"},
 			Skills: []string{"review"}, Connectors: []string{"feishu"},
+			ConnectorRefs:  []store.DigestConnector{{Name: "feishu", AccountID: "ext_feishu"}},
 			RecentSessions: []store.WorkspaceDigestSession{{Title: "Fix the walk cycle", Status: "completed", UpdatedAt: "2026-11-15T10:00:00Z"}},
 			OpenIssues:     []store.WorkspaceDigestIssue{{Title: "Crash on load", Status: "open"}},
 			GitBranch:      "main", LastActivityAt: "2026-11-15T10:00:00Z", CompiledAt: "2026-11-15T10:00:00Z", SummarizedAt: "2026-11-15T10:00:00Z",
@@ -27,7 +28,7 @@ func TestProjectFilesCoverTheProjectsAndNoOthers(t *testing.T) {
 		{WorkspaceID: "ws_old", Name: "Old", Archived: true},
 		{WorkspaceID: "ws_pa", Name: "Assistant", Kind: store.WorkspaceKindPersonalAgent},
 	}
-	files := ProjectFiles(digests, map[string]bool{"ws_ccm_byte": true}, nil, now)
+	files := ProjectFiles(digests, map[string]bool{"ws_ccm_byte": true}, nil, allowAllAccounts, now)
 	if len(files) != 3 {
 		t.Fatalf("project files = %d, want three (two copies and the manifest)", len(files))
 	}
@@ -72,7 +73,7 @@ func TestProjectFilesWriteAsOfAndRedact(t *testing.T) {
 		Purpose: "GPU box at 203.0.113.62", Summary: "Login ec2-user@203.0.113.62",
 		CompiledAt: "2026-11-15T00:00:00Z",
 	}
-	files := ProjectFiles([]store.WorkspaceDigest{digest}, nil, nil, now)
+	files := ProjectFiles([]store.WorkspaceDigest{digest}, nil, nil, allowAllAccounts, now)
 	summary := files[0].Content
 	for _, secret := range []string{"203.0.113.62", "ec2-user"} {
 		if strings.Contains(summary, secret) {
@@ -81,5 +82,42 @@ func TestProjectFilesWriteAsOfAndRedact(t *testing.T) {
 	}
 	if !strings.Contains(summary, "as of 2026-11-16 02:00 UTC") {
 		t.Errorf("summary has no as-of line:\n%s", summary)
+	}
+}
+
+func allowAllAccounts(string) bool { return true }
+
+// A digest stored before ConnectorRefs existed keeps showing its connector
+// names, unfiltered, until its next refresh stores the refs.
+func TestProjectConnectorsFallBackToNamesForLegacyDigests(t *testing.T) {
+	digest := store.WorkspaceDigest{WorkspaceID: "ws_legacy", Name: "legacy", Connectors: []string{"Feishu"}}
+	deny := func(string) bool { return false }
+	content := ProjectFiles([]store.WorkspaceDigest{digest}, nil, nil, deny, time.Now())[0].Content
+	if !strings.Contains(content, "## Connectors\n\n- Feishu\n") {
+		t.Fatalf("legacy digest lost its connectors:\n%s", content)
+	}
+}
+
+// Synthetic: the project's Connectors section names only the logins the
+// assistant's permission package allows (the same rule as the computer files).
+func TestProjectConnectorsKeepOnlyWhatThePackageAllows(t *testing.T) {
+	now := time.Date(2026, 11, 30, 2, 0, 0, 0, time.UTC)
+	digest := store.WorkspaceDigest{
+		WorkspaceID: "ws_project_a", Name: "project_a", DeviceLabel: "byte-dev", DeviceID: "dev_byte", AccessRole: store.WorkspaceRoleOwner,
+		Connectors: []string{"OpenLark (olk): through byte-dev's network", "GitHub (gh): device login on byte-dev"},
+		ConnectorRefs: []store.DigestConnector{
+			{Name: "OpenLark (olk): through byte-dev's network", AccountID: "ext_openlark"},
+			{Name: "GitHub (gh): device login on byte-dev", AccountID: "device:dev_byte:github"},
+			{Name: "Unnamed login"},
+		},
+	}
+	allows := func(accountID string) bool { return accountID == "ext_openlark" }
+	files := ProjectFiles([]store.WorkspaceDigest{digest}, nil, nil, allows, now)
+	content := files[0].Content
+	if !strings.Contains(content, "## Connectors\n\n- OpenLark (olk): through byte-dev's network\n") {
+		t.Fatalf("connectors section lacks the permitted login:\n%s", content)
+	}
+	if strings.Contains(content, "GitHub") || strings.Contains(content, "Unnamed login") {
+		t.Fatalf("connectors section names a login the package does not allow:\n%s", content)
 	}
 }

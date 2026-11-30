@@ -336,15 +336,21 @@ func (p *extensionGatewayProvider) Holdings(ctx context.Context, lease *gateway.
 	return gateway.Holdings{Level: level}, nil
 }
 
-func parseExtensionCall(r *http.Request, kind, pathPrefix string) (*extensionCall, *gateway.Denial) {
-	prefix := ExtensionGatewayPath(kind)
-	path := strings.TrimPrefix(r.URL.Path, prefix)
+// extensionUpstreamPath maps a gateway request path (decoded) to the
+// connector's own path, the one the route directory and the upstream use.
+func extensionUpstreamPath(kind, gatewayPath string) string {
+	path := strings.TrimPrefix(gatewayPath, ExtensionGatewayPath(kind))
 	if path == "" {
 		path = "/"
 	}
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
+	return path
+}
+
+func parseExtensionCall(r *http.Request, kind, pathPrefix string) (*extensionCall, *gateway.Denial) {
+	path := extensionUpstreamPath(kind, r.URL.Path)
 	call := &extensionCall{Method: strings.ToUpper(r.Method), Path: path, Query: r.URL.Query()}
 	if strings.ContainsAny(path, "\\\x00\r\n") || strings.Contains(path, "..") ||
 		(path != pathPrefix && !strings.HasPrefix(path, strings.TrimRight(pathPrefix, "/")+"/")) {

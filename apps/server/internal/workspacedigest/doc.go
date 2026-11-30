@@ -12,8 +12,8 @@
 //
 //	svc := workspacedigest.New(st, sources)       // cheap; build per call
 //	svc.Digest(ctx, userID, workspaceID)          // store.WorkspaceDigest; store.ErrNotFound when unreadable
-//	svc.Index(ctx, userID)                        // the L0 project and device index (≤ 3k tokens)
-//	svc.Devices(ctx, userID)                      // []store.DeviceDigest of the devices the person owns
+//	svc.Index(ctx, userID, allows)                // the L0 project and device index (≤ 3k tokens)
+//	svc.Devices(ctx, userID, allows)             // []store.DeviceDigest of the devices the person owns, logins under allows
 //	svc.Mentions(ctx, workspaceIDs)               // each project's distinctive names, for its project file
 //	svc.Find(ctx, projects, query, offset, limit) // find_in_projects: which projects mention a name
 //

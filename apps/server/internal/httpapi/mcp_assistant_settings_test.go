@@ -298,7 +298,7 @@ func TestAssistantSettingsNotifyTestIsRateLimited(t *testing.T) {
 // operations need a connector instance.
 func TestAssistantSettingsRejectsUnknownOperations(t *testing.T) {
 	f := newAssistantFixture(t)
-	if reply := f.settingsCall(t, map[string]any{"op": "reset"}); !reply.failed || !strings.Contains(reply.text, "get, update, notify_instances, notify_find_chat or notify_test") {
+	if reply := f.settingsCall(t, map[string]any{"op": "reset"}); !reply.failed || !strings.Contains(reply.text, "get, update, notify_instances, notify_find_chat, notify_test or new_context") {
 		t.Fatalf("unknown op answered %q", reply.text)
 	}
 	if reply := f.settingsCall(t, map[string]any{"op": "notify_find_chat"}); !reply.failed || !strings.Contains(reply.text, "connectorInstanceId") {
@@ -332,5 +332,23 @@ func TestAssistantSettingsListsNotifyInstancesWithReasons(t *testing.T) {
 	}
 	if bot := answer.Instances[0]; bot["connectorInstanceId"] != "builtin:feishu" || bot["reason"] != notifyReasonFeishuNotPaired {
 		t.Fatalf("the Foundry bot = %v, want reason %q", bot, notifyReasonFeishuNotPaired)
+	}
+}
+
+// new_context asks that the conversation's next message start a fresh
+// context, with the assistant's note; an oversized note is refused
+// (DEV-336).
+func TestAssistantSettingsNewContextAsksForABreak(t *testing.T) {
+	f := newAssistantFixture(t)
+	ctx := context.Background()
+	if reply := f.settingsCall(t, map[string]any{"op": "new_context", "note": strings.Repeat("长", 4001)}); !reply.failed || !strings.Contains(reply.text, "at most 4000") {
+		t.Fatalf("an oversized note answered %q", reply.text)
+	}
+	if reply := f.settingsCall(t, map[string]any{"op": "new_context", "note": "预算导出做完了"}); reply.failed || !strings.Contains(reply.text, "fresh context") {
+		t.Fatalf("new_context answered %q", reply.text)
+	}
+	pending, err := f.server.store.PendingConversationBreak(ctx, f.conversation.ID)
+	if err != nil || pending.Reason != "assistant" || pending.Note != "预算导出做完了" {
+		t.Fatalf("pending break = %+v %v", pending, err)
 	}
 }

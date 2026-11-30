@@ -244,6 +244,18 @@ export interface ConversationBackgroundTask {
   sessionId: string;
 }
 
+/** What a fresh-context divider says (DEV-336), already in words. */
+export interface ConversationContextStart {
+  /** One line beside the title: why and when. */
+  facts?: string;
+  /** Rows shown when the divider is opened. */
+  details?: { label: string; value: string }[];
+  /** A longer text shown when opened, such as a handoff note. */
+  note?: { label: string; text: string };
+  /** The opener's tooltip. */
+  toggleLabel?: string;
+}
+
 export interface ChatMessageItem {
   at?: string;
   /**
@@ -355,6 +367,11 @@ export interface ChatMessageItem {
   questionReply?: { question: string; answer: string }[];
   /** On a boundary: the context compaction it marks (DEV-083). */
   compaction?: AgentContextCompaction;
+  /**
+   * On a boundary: the fresh context it marks and why (DEV-336); the
+   * boundary's text is its title.
+   */
+  contextStart?: ConversationContextStart;
   /**
    * On a running process row: the tool call running now, which may have
    * started before the rows above it (DEV-089).

@@ -16,6 +16,8 @@ import (
 const (
 	indexNameRunes  = 40
 	indexLabelRunes = 30
+	// indexAccountNames is how many of a computer's own logins its line names.
+	indexAccountNames = 8
 )
 
 // Index is the L0 index the assistant starts each conversation with: one
@@ -56,10 +58,14 @@ func Index(digests []store.WorkspaceDigest, devices []store.DeviceDigest, now ti
 		return true
 	}
 	add(fmt.Sprintf("Computers (%d):", len(sortedDevices)))
+	computers := ComputerSlugs(sortedDevices)
 	for _, device := range sortedDevices {
-		if !add(deviceLine(device)) {
+		if !add(deviceLine(device, computers[device.DeviceID])) {
 			break
 		}
+	}
+	if any := AnyComputerAccounts(sortedDevices); len(any) > 0 {
+		add("Accounts usable from any computer: " + NameList(any, DisplayNames(any)))
 	}
 	add(fmt.Sprintf("Projects (%d), most recently active first:", len(projects)))
 	listed := 0
@@ -79,20 +85,41 @@ func moreLine(count int) string {
 	return fmt.Sprintf("…and %d more projects: their summaries are in %s/.", count, ProjectFilesDir)
 }
 
-func deviceLine(device store.DeviceDigest) string {
+func deviceLine(device store.DeviceDigest, slug string) string {
 	parts := []string{fmt.Sprintf("- %s (%s)", textcut.Excerpt(device.Label, indexLabelRunes), device.DeviceID)}
 	if device.System != "" {
 		parts = append(parts, device.System)
 	}
 	parts = append(parts, map[bool]string{true: "online", false: "offline"}[device.Online])
+	if device.AssistantHere {
+		parts = append(parts, "you run here")
+	}
 	if len(device.Runtimes) > 0 {
 		parts = append(parts, "runs "+strings.Join(device.Runtimes, ", "))
 	}
 	if len(device.Resources) > 0 {
 		parts = append(parts, "has "+strings.Join(device.Resources, ", "))
 	}
+	bound := BoundAccounts(device)
+	if accounts := accountNames(bound, DisplayNames(bound), indexAccountNames, ComputerFilesDir+"/"+slug+".md"); accounts != "" {
+		parts = append(parts, "accounts: "+accounts)
+	}
 	parts = append(parts, fmt.Sprintf("%d projects", device.WorkspaceCount))
 	return strings.Join(parts, " · ")
+}
+
+// accountNames lists a computer's own logins, up to limit, then how many more
+// its computer file has.
+func accountNames(bound []store.DeviceAccount, names map[string]string, limit int, file string) string {
+	shown, more := bound, 0
+	if len(shown) > limit {
+		shown, more = shown[:limit], len(bound)-limit
+	}
+	text := NameList(shown, names)
+	if more > 0 {
+		text += fmt.Sprintf(", +%d more in %s", more, file)
+	}
+	return text
 }
 
 func projectLine(digest store.WorkspaceDigest, slug string, now time.Time) string {

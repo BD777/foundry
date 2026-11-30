@@ -47,6 +47,9 @@ type SignalTarget struct {
 	// AssistantID and ItemID name the item the session works on, if any.
 	AssistantID string
 	ItemID      string
+	// TookOver: SessionID is a later part of the assistant's conversation
+	// than the one the rule named (DEV-336).
+	TookOver bool
 }
 
 // Queued reports whether the signal waits on its item.
@@ -84,6 +87,11 @@ func (s *Service) SignalTarget(ctx context.Context, session store.AgentSession, 
 		if conversation := s.itemConversation(ctx, item.AssistantID, session.ID); conversation != "" {
 			target.SessionID, target.Via = conversation, SignalViaAssistant
 		}
+	}
+	// A part of the assistant's conversation that a later part took over
+	// is not woken again: the signal goes to the part that goes on.
+	if current := s.CurrentPart(ctx, target.SessionID); current != target.SessionID && current != session.ID {
+		target.SessionID, target.TookOver = current, true
 	}
 	return target
 }

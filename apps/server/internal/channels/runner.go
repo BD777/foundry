@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/rollover"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -76,16 +77,9 @@ type Turn struct {
 }
 
 // SessionState is what the dispatcher needs of an earlier session to decide
-// whether a conversation goes on in it.
-type SessionState struct {
-	Running  bool
-	OpenWork bool
-	// Replaced: the assistant does not go on with it but starts the
-	// conversation's next session: it ended without completing (failed,
-	// canceled), or it is from before the channel had its own workspace.
-	Replaced   bool
-	LastActive time.Time
-}
+// whether a conversation goes on in it (rollover.Session; Replaced also
+// covers a session from before the channel had its own workspace).
+type SessionState = rollover.Session
 
 // InboxStatus is an inbox entry as the channel follows it.
 type InboxStatus struct {

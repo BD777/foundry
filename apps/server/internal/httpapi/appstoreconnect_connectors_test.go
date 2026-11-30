@@ -102,6 +102,13 @@ func TestAppStoreConnectHTTPKeyBindingHandleAndGateway(t *testing.T) {
 	gatewayCall.headers["Authorization"] = "Bearer " + material.UserHandle
 	proxied := doAuthCall(t, f.handler, gatewayCall)
 	expectStatus(t, proxied, http.StatusOK, "gateway request")
+	// Every method the gateway decides on must reach it; a missing route is a 405
+	// from the mux, which no gateway rule can fix.
+	deleteCall := deviceCall(http.MethodDelete, "/api/connectors/appstoreconnect/gateway/v1/appScreenshots/shot-1", "", f.aliceDevice)
+	deleteCall.headers["Authorization"] = "Bearer " + material.UserHandle
+	if deleted := doAuthCall(t, f.handler, deleteCall); deleted.Code == http.StatusMethodNotAllowed {
+		t.Fatalf("DELETE never reached the gateway: %d %s", deleted.Code, deleted.Body.String())
+	}
 	if !strings.HasPrefix(upstreamAuthorization, "Bearer ") || strings.Contains(upstreamAuthorization, material.UserHandle) {
 		t.Fatalf("stand-in reached Apple: %q", upstreamAuthorization)
 	}

@@ -83,6 +83,7 @@ func (s *Service) RunFor(ctx context.Context, session store.AgentSession) (run R
 	// refreshes what the sweep last wrote (DEV-252). A channel workspace
 	// gets only the project facts above.
 	input.Upkeep = s.upkeepFileFor(ctx, agent, time.Now())
+	input.PreviousConversation = s.previousConversation(ctx, session, s.PersonLocation(ctx, agent))
 	// The default instructions an AGENTS.md first starts from, so a newer
 	// default is offered to the person, never applied (DEV-223).
 	if st, ok := s.store.(store.WorkspaceFileStore); ok {
@@ -110,7 +111,44 @@ func (s *Service) ProjectFiles(ctx context.Context, agent store.PersonalAgent) (
 	if err != nil {
 		return nil, err
 	}
-	return workspacedigest.ProjectFiles(workspaces, s.routingNoteIDs(ctx, agent), mentions, time.Now()), nil
+	allows, err := s.accountAllows(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	return workspacedigest.ProjectFiles(workspaces, s.routingNoteIDs(ctx, agent), mentions, allows, time.Now()), nil
+}
+
+// accountAllows is the agent's permission package's rule for which logins
+// its sessions may use, the one the computers' account lists are filtered by.
+func (s *Service) accountAllows(ctx context.Context, agent store.PersonalAgent) (func(accountID string) bool, error) {
+	pkg, err := s.store.GetPermissionPackage(ctx, agent.UserID, agent.PermissionPackageID)
+	if err != nil {
+		return nil, err
+	}
+	access := permission.Access{Applicable: true, Agent: agent, Package: pkg}
+	return access.AllowsConnector, nil
+}
+
+// ComputersFor are the person's computers as the agent's assistant sees them:
+// the logins its permission package allows, and the computer it runs on
+// marked. The digests compute them; nothing else reads the accounts.
+func (s *Service) ComputersFor(ctx context.Context, agent store.PersonalAgent) ([]store.DeviceDigest, error) {
+	allows, err := s.accountAllows(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	return s.computers(ctx, agent, allows)
+}
+
+func (s *Service) computers(ctx context.Context, agent store.PersonalAgent, allows func(accountID string) bool) ([]store.DeviceDigest, error) {
+	devices, err := s.digests.Devices(ctx, agent.UserID, allows)
+	if err != nil {
+		return nil, err
+	}
+	for i := range devices {
+		devices[i].AssistantHere = devices[i].DeviceID == agent.HomeDeviceID
+	}
+	return devices, nil
 }
 
 // projectMentions are the terms each project's file names, ranked
@@ -212,12 +250,16 @@ func (s *Service) writeAssistantFiles(ctx context.Context, workspace store.Works
 	for _, file := range files {
 		keep[file.Path] = true
 	}
-	if entries, err := s.devices.ListWorkspaceTree(ctx, workspace, workspacedigest.ProjectFilesDir); err == nil {
+	for _, dir := range []string{workspacedigest.ProjectFilesDir, workspacedigest.ComputerFilesDir} {
+		entries, err := s.devices.ListWorkspaceTree(ctx, workspace, dir)
+		if err != nil {
+			continue
+		}
 		for _, entry := range entries {
 			if entry.IsDirectory || !strings.HasSuffix(entry.Name, ".md") {
 				continue
 			}
-			path := workspacedigest.ProjectFilesDir + "/" + entry.Name
+			path := dir + "/" + entry.Name
 			if keep[path] {
 				continue
 			}
@@ -296,7 +338,6 @@ func (s *Service) PromptInput(ctx context.Context, agent store.PersonalAgent, no
 	if err != nil {
 		return prompt.Input{}, err
 	}
-	digests := s.digests
 	records, err := s.workspaceCandidates(ctx, agent)
 	if err != nil {
 		return prompt.Input{}, err
@@ -305,7 +346,11 @@ func (s *Service) PromptInput(ctx context.Context, agent store.PersonalAgent, no
 	for i, record := range records {
 		workspaces[i] = record.Digest
 	}
-	devices, err := digests.Devices(ctx, agent.UserID)
+	allows, err := s.accountAllows(ctx, agent)
+	if err != nil {
+		return prompt.Input{}, err
+	}
+	devices, err := s.computers(ctx, agent, allows)
 	if err != nil {
 		return prompt.Input{}, err
 	}
@@ -338,7 +383,7 @@ func (s *Service) PromptInput(ctx context.Context, agent store.PersonalAgent, no
 		Channels:                      channels,
 		OtherAssistants:               others,
 		L0Index:                       l0Index,
-		ProjectFiles:                  workspacedigest.ProjectFiles(workspaces, s.routingNoteIDs(ctx, agent), mentions, now),
+		ProjectFiles:                  append(workspacedigest.ProjectFiles(workspaces, s.routingNoteIDs(ctx, agent), mentions, allows, now), workspacedigest.ComputerFiles(devices, now)...),
 		Places:                        places,
 		DirectChatPreviousWorkspaceID: s.directChatPrior(ctx, agent),
 		ConnectorsURL:                 s.WebURL("/connectors"),

@@ -373,7 +373,7 @@ func (s *Server) handleCapturePersonalAgentInbox(w http.ResponseWriter, r *http.
 	if !decodeJSONRequest(w, r, &input) {
 		return
 	}
-	entry, err := s.assistant.CaptureInbox(r.Context(), agent, "web", input)
+	entry, err := s.assistant.CaptureInbox(r.Context(), agent, assistant.HomeInboxChannel, input)
 	writeResultWithStatus(w, http.StatusAccepted, entry, err)
 }
 

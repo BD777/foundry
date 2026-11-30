@@ -244,8 +244,11 @@ export interface AssistantLine {
   annotations?: ConversationAnnotation[];
   at?: string;
   streaming?: boolean;
-  /** The first line of a later session: a new conversation began. */
-  startsConversation?: boolean;
+  /**
+   * The first line of a later session: a new part of the conversation
+   * began, in this session (its id names the break, DEV-336).
+   */
+  startsConversation?: string;
   /** Work this turn handed to another session or project (DEV-250). */
   handoffs?: TurnHandoff[];
   /**
@@ -442,7 +445,7 @@ export function assistantLines(sessions: AgentSession[]): AssistantLine[] {
         },
       });
     if (index > 0 && lines.length > start)
-      lines[start] = { ...lines[start]!, startsConversation: true };
+      lines[start] = { ...lines[start]!, startsConversation: session.id };
   });
   return lines;
 }
@@ -479,19 +482,19 @@ export function withoutRetiredUpkeepTurns<T extends AssistantLine>(
 ): T[] {
   const shown: T[] = [];
   let hiding = false;
-  let startsConversation = false;
+  let startsConversation: string | undefined;
   for (const line of lines) {
     if (line.role === "person") hiding = isRetiredUpkeepInput(line.inputSource);
     if (hiding) {
-      startsConversation ||= Boolean(line.startsConversation);
+      startsConversation ??= line.startsConversation;
       continue;
     }
     shown.push(
       startsConversation && !line.startsConversation
-        ? { ...line, startsConversation: true }
+        ? { ...line, startsConversation }
         : line,
     );
-    startsConversation = false;
+    startsConversation = undefined;
   }
   return shown;
 }
