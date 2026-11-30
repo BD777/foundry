@@ -529,6 +529,32 @@ export function serverPackageSpecs(
   );
 }
 
+function checkWindowsInstallPrerequisites(): void {
+  const missing: string[] = [];
+  if (Number(process.versions.node.split(".")[0]) < 22)
+    missing.push("Install Node.js 22 or newer (with npm).");
+  let npmAvailable = false;
+  try {
+    npmAvailable = runNpm(["--version"]).status === 0;
+  } catch {
+    // npmInvocation throws when Node's npm launcher is missing.
+  }
+  if (!npmAvailable)
+    missing.push("Install npm using a Node.js distribution that includes it.");
+  const git = spawnSync("git.exe", ["--version"], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  if (git.status !== 0)
+    missing.push("Install Git for Windows and make sure git is on PATH.");
+  if (missing.length)
+    throw new Error(
+      "Foundry Worker cannot install on Windows yet.\n" +
+        missing.map((hint) => `- ${hint}`).join("\n") +
+        "\nOpen a new PowerShell window, then run the install command again.",
+    );
+}
+
 export async function installCommand(args: string[]): Promise<void> {
   const serverURL = optionValue(args, "--server")?.replace(/\/+$/, "");
   if (!serverURL)
@@ -548,6 +574,8 @@ export async function installCommand(args: string[]): Promise<void> {
     throw new Error(
       `This machine is not paired with ${serverURL} yet; pairing needs a one-time token. Copy the command from Devices → Add device on ${serverURL} and run it here.`,
     );
+  if (process.platform === "win32" && decision === "install")
+    checkWindowsInstallPrerequisites();
   const proxy = optionValue(args, "--proxy");
   if (proxy) setWorkerProxy(proxy, optionValue(args, "--no-proxy"));
   if (decision === "already-installed") {
