@@ -628,15 +628,21 @@ export class WindowsWindowAccess {
       );
     const candidates = await this.platform.list(signal);
     signal?.throwIfAborted();
+    const key = (window: WindowCandidate) =>
+      JSON.stringify([
+        window.window_id,
+        window.pid,
+        window.processName,
+        window.started,
+        window.thread,
+        window.title,
+      ]);
     const previous = new Map(
-      [...this.choices].map(([id, candidate]) => [
-        JSON.stringify(candidate),
-        id,
-      ]),
+      [...this.choices].map(([id, candidate]) => [key(candidate), id]),
     );
     this.choices = new Map(
       candidates.map((candidate) => [
-        previous.get(JSON.stringify(candidate)) ?? randomUUID(),
+        previous.get(key(candidate)) ?? randomUUID(),
         candidate,
       ]),
     );

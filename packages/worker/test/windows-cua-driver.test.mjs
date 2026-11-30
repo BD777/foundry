@@ -172,10 +172,18 @@ async function windowAccessFixture(t) {
   const candidate = { ...selected, title: "Notes — 测试" };
   let answer;
   const prompted = Promise.withResolvers();
+  let listed = false;
   const platform = {
     check() {},
     home: () => home,
-    list: async () => [candidate],
+    list: async () => {
+      // Separate PowerShell processes may serialize fields in different orders.
+      const data = listed
+        ? Object.fromEntries(Object.entries(candidate).reverse())
+        : candidate;
+      listed = true;
+      return [data];
+    },
     probe: async (windowId, signal, confirm, capture, expected) => {
       assert.equal(windowId, selected.window_id);
       if (confirm) {
