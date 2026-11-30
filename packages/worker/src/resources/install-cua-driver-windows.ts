@@ -27,7 +27,7 @@ export async function installWindowsCuaDriver(
   const extracted = win32.join(work, "extracted");
   const download = async (asset: string, destination: string) => {
     const [command, args] = windowsPowerShell(
-      "$ErrorActionPreference = 'Stop'; " +
+      "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; " +
         "Invoke-WebRequest -UseBasicParsing -Uri $env:FOUNDRY_CUA_URL -OutFile $env:FOUNDRY_CUA_DEST",
     );
     const result = await execBounded(command, args, {
@@ -81,7 +81,8 @@ export async function installWindowsCuaDriver(
 
     const [command, args] = windowsPowerShell(String.raw`
 $ErrorActionPreference = 'Stop'
-Expand-Archive -LiteralPath $env:FOUNDRY_CUA_ARCHIVE -DestinationPath $env:FOUNDRY_CUA_EXTRACTED
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::ExtractToDirectory($env:FOUNDRY_CUA_ARCHIVE, $env:FOUNDRY_CUA_EXTRACTED)
 foreach ($file in Get-ChildItem -LiteralPath $env:FOUNDRY_CUA_EXTRACTED -Recurse -File -Filter *.exe) {
   $signature = Get-AuthenticodeSignature -FilePath $file.FullName
   if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN="?Cua AI, Inc\."?') {
