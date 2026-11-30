@@ -4,11 +4,13 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-01 Worker + Web：DEV-341 Foundry Worker 支持 Windows（进行中）：本人要求 Worker 能跑在 Windows 上，资源至少有 shell/compute 和 Browser Use，尽量做 Computer Use；配置指引写进 Web 的添加设备。调研与 10 个切片见 [docs/research/windows-worker-20261201.md](../research/windows-worker-20261201.md)（`sess_1796055273518688083`）。默认取舍（编排者定）：Windows 11 x64、登录后自启、需要 Foundry 沙箱的会话在 Windows 上照旧拒绝、Computer Use 只做后台窗口级操作。执行模型：Codex 订阅 gpt-6.2-sol xhigh（本人指定）。
+
 2026-11-30 Web + Server：DEV-340 事项页改版与「在事项里接着聊」（进行中）：本人认为详情页字段信息量低，且同时跟进多个事项时要反复声明「这段话说哪件事」。已批准：详情页去掉空栏与重复（原话置顶、「现在」合并摘要与计划、历史折叠、按待办/助理在跟区分）；事项内对话 = 绑定事项的助理会话，首条消息时创建并接手跟进（已有跟进会话时新开并接手，方案 a），进展写回事项。任务说明 `.foundry/briefs/dev340-*.md`；会话 sess_1796009154513619734（服务端方案调研）、sess_1796009156567906663（详情页改版与设计稿）。
 
-2026-11-30 Server + Worker：[DEV-338 助理看得到哪台电脑能用哪些账号与工具；默认只规划](DEV-338-assistant-capability-map.md)：能力地图写进助理文件，说明改为默认规划、取信息派到信息所在处，助理不再继承本人默认技能。前两次上线回滚（digest 报错的 7 分钟事故；回合启动文件被老 Worker 拒绝），收尾加 Worker 白名单与 `assistant_computer_files` 能力声明，评测栈真实助理回合通过后上线。dev Server `861c416a0f83`、Worker `0.5.7-dev.422`（Mac mini、byte-dev、sg-chaos 已更新）；待本人验收。
+2026-11-30 Server + Worker：[DEV-338 助理看得到哪台电脑能用哪些账号与工具；默认只规划](DEV-338-assistant-capability-map.md)：能力地图写进助理文件，说明改为默认规划、取信息派到信息所在处，助理不再继承本人默认技能。前两次上线回滚（digest 报错的 7 分钟事故；回合启动文件被老 Worker 拒绝），收尾加 Worker 白名单与 `assistant_computer_files` 能力声明，评测栈真实助理回合通过后上线。dev Server `861c416a0f83`、Worker `0.5.7-dev.422`（Mac mini、byte-dev、sg-chaos 已更新）；已合入（#322 `27096c48`，含模块边界修正：摘要账号表移入 Connectors 的 HTTP 文件）；待本人验收。
 
-2026-11-30 Server：[DEV-339 助理代发飞书消息，批准后重放找不到写路由，批准几次都要重新确认](DEV-339-openlark-confirmed-write-replay.md)：确认卡记的是带网关前缀的路径，重放时拿它查扩展写路由匹配不到，提案失败后重试又生成新卡。网关与重放共用同一个路径映射。dev Server `da506d554213`；待本人验收（批准一次即发出）。
+2026-11-30 Server：[DEV-339 助理代发飞书消息，批准后重放找不到写路由，批准几次都要重新确认](DEV-339-openlark-confirmed-write-replay.md)：确认卡记的是带网关前缀的路径，重放时拿它查扩展写路由匹配不到，提案失败后重试又生成新卡。网关与重放共用同一个路径映射。dev Server `da506d554213`；已合入（#322 `27096c48`）；待本人验收（批准一次即发出）。
 
 2026-11-30 Web：[DEV-337 “来自会话”的消息里有表格时，对话区可以左右滑](DEV-337-chat-content-horizontal-overflow.md)：来源行正文按内容收缩、被表格撑宽；改为铺满，共用的 `MarkdownContent` 总取容器宽度，表格和代码块在自己的框里滚动。dev Web `875e4b7d72921993`；待本人验收。
 
@@ -16,7 +18,7 @@
 
 2026-11-28 Web + Server：[DEV-335 助理首页：一回合里两段回答之间有工具调用时前一段被顶掉；交给助理的事：飞书搜消息、文档删块不再算风险写入，帮手的写入先给助理，助理凭本人原话（Foundry 核对）批准](DEV-335-assistant-answers-and-helper-writes.md)。
 
-2026-11-27 Worker + Server：[DEV-334 已经触发过的 /loop 唤醒仍显示在“定时器”里（CronList 不写 recurring 被当成循环；结束后的纠正服务端没收）](DEV-334-loop-wakeups-shown-as-live-timers.md)。
+2026-11-27 Worker + Server：[DEV-334 已经触发过的 /loop 唤醒仍显示在“定时器”里（CronList 不写 recurring 被当成循环；结束后的纠正服务端没收）](DEV-334-loop-wakeups-shown-as-live-timers.md)：已合入（#322 `27096c48`）。
 
 2026-11-25 Worker：[DEV-333 Worker 发布后，正在跑的会话的 feishu-cli profile 被新运行器删掉](DEV-333-rollover-reaps-live-profiles.md)。`sess_1795423194895939999` 在 04:01 发布 Worker 后报“profile 只剩 default”，飞书写入失败，授权本身没掉。原因：新宿主接管设备共享工作时，把退役宿主还在用的 profile 和会话工具目录当成残留删掉了；空闲会话交接时，旧宿主延迟到 5 秒后才释放，也可能删掉新宿主刚写的同名 profile。修复：有其他宿主活着时不清理会话残留；关闭空闲 agent 时同步释放。已部署 dev（Worker `…1795580477`，byte-dev / Mac mini / sg-chaos 已更新），byte-dev 实机切换后 profile 仍在；旧宿主退出后没有残留、在用的 profile 都在（08:30Z 补验）。已合入（#319 `1c23d4f1`），现为 Worker `0.5.7-dev.415.g7600d2fc`。人工验收待确认。
 
@@ -28,7 +30,7 @@
 2026-11-20 Server + Web + Worker：[DEV-322 后台任务结束后 Claude 自己接着跑的那一轮，从开始就显示为运行中（原来要等它跑完才有事件，期间面板看起来空闲）](DEV-322-background-continuation-running.md)（train 106）。
 2026-11-20 Server：[DEV-313 助理定位为编排者：调研等实际工作交给项目，助理只调度、判断、跟进](DEV-313-assistant-as-orchestrator.md)（train 105）。
 2026-11-22 Server：[DEV-325 Cloudflare 网关：Zero Trust 级别下 `/zones` 列表把账号 ID 当成域名 ID 而报 502；开放邮件转发（Email Routing）路由](DEV-325-cloudflare-zones-email-routing.md)：已合入（#319 `4b1049ad`），dev Server `ebf56c7b9b93`；待本人验收。
-2026-11-27 Server：[DEV-323 补：ASC 网关补上 DELETE 路由并放行截图重排（删除重复截图曾返回 405）](DEV-323-appstoreconnect-mcp-instances.md)（dev Server b54d6b37ce0d）。
+2026-11-27 Server：[DEV-323 补：ASC 网关补上 DELETE 路由并放行截图重排（删除重复截图曾返回 405）](DEV-323-appstoreconnect-mcp-instances.md)（dev Server b54d6b37ce0d）：已合入（#322 `27096c48`）。
 2026-11-22 Server：[DEV-323 补：ASC 网关开放商店页编辑（新级别 listing：多语言名称、描述、关键词、截图；仍不放行改价格与提交审核）](DEV-323-appstoreconnect-mcp-instances.md)：已合入（#319 `4b1049ad`）。
 2026-11-21 Server：[DEV-323 补：ASC 网关放行已绑定 App 下的只读子集合（订阅组），blinklet 实际接入并在线上复验](DEV-323-appstoreconnect-mcp-instances.md)（dev Server 4d62370c7719）。
 2026-11-19 Server：[DEV-323 会话可经 MCP（`connector_instances`）录入和绑定 App Store Connect 团队密钥](DEV-323-appstoreconnect-mcp-instances.md)（asc-mcp-train，train 105/106 沿用）。
