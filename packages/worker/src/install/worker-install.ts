@@ -841,7 +841,11 @@ async function runUpdate(args: string[]): Promise<void> {
           return startedAt;
         },
         (since) => awaitWorkerOnline(version, since),
-        (restored, since) => awaitWorkerOnline(runtimeVersion(restored), since),
+        (restored, since) =>
+          awaitWorkerOnline(
+            currentRuntimeVersion(self.name) ?? runtimeVersion(restored),
+            since,
+          ),
       )
     : await reinstallService(host);
   if (!activation && restarted) await awaitWorkerOnline(version, restartedAt);

@@ -125,6 +125,9 @@ export async function serveExecutionHost(
   markHostRetiring(paths.root, false);
   const startedAt = Date.now();
   const self = processIdentity(process.pid);
+  if (paths.windows && !self)
+    throw new Error("Cannot verify the Windows execution host identity");
+
   writePrivateJSONAtomic(resolve(paths.root, "identity.json"), {
     startedAt,
     pid: process.pid,

@@ -298,6 +298,10 @@ export async function stopExecutionService(
 ): Promise<void> {
   if (paths.windows) {
     runWindowsTask("unregister", { role: "Execution Host", root: paths.root });
+    await reclaimExecutionService(
+      async () => {},
+      resolve(paths.root, "identity.json"),
+    );
     return;
   }
   if (process.platform === "darwin") {

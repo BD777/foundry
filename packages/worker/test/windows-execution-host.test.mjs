@@ -234,11 +234,19 @@ test(
     // The fixture tarballs have no npm dependencies. Load the checkout's
     // already installed deps through a junction shared by all three runtimes.
     mkdirSync(runtime, { recursive: true });
-    symlinkSync(
-      fileURLToPath(new URL("../node_modules", import.meta.url)),
-      join(runtime, "node_modules"),
-      "junction",
+    const dependencies = fileURLToPath(
+      new URL("../node_modules", import.meta.url),
     );
+    const installed = join(runtime, "node_modules");
+    const manifest = JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    );
+    for (const name of Object.keys(manifest.dependencies)) {
+      const link = join(installed, name);
+      mkdirSync(dirname(link), { recursive: true });
+      symlinkSync(realpathSync(join(dependencies, name)), link, "junction");
+      assert.ok(existsSync(join(link, "package.json")), name);
+    }
     const staged = join(runtime, ".staging-initial");
     const initialPackage = join(staged, "node_modules", packageName);
     const fixture = fixturePackage(join(tmp, "first"), "1.0.0");
