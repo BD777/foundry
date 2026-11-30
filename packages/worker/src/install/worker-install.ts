@@ -1,5 +1,5 @@
 import { removeSkillSnapshotTree } from "../skills/skill-snapshot-permissions.js";
-import { daemonCameOnline } from "../daemon/daemon-health.js";
+import { daemonCameOnline, readDaemonHealth } from "../daemon/daemon-health.js";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setWorkerProxy } from "../platform/server-link/server-proxy.js";
@@ -786,6 +786,7 @@ async function runUpdate(args: string[]): Promise<void> {
         ? release.version
         : latestPublishedVersion(self.name);
     if (
+      process.platform !== "win32" &&
       release.source === "server" &&
       (await handOffToServedBuild(release, serverURL!))
     )
@@ -822,34 +823,28 @@ async function runUpdate(args: string[]): Promise<void> {
     process.platform === "win32"
       ? readWindowsRuntime(runtimeRoot())
       : undefined;
-  let restarted: boolean;
-  try {
-    restarted = await reinstallService(host);
-    // The new worker must connect with its session runner answering.
-    if (restarted) await awaitWorkerOnline(version, restartedAt);
-  } catch (error) {
-    if (
-      activation &&
-      (activation.current !== windowsBefore?.current || handedOff(current)) &&
-      rollbackWindowsRuntime(runtimeRoot(), activation.current)
-    ) {
-      try {
-        await reinstallService({
-          ...host,
-          cliPath: currentRuntimeCli(self.name),
-        });
-        console.error(
-          `Restored Worker ${runtimeVersion(activation.previous!)} after activation failed.`,
-        );
-      } catch (rollbackError) {
-        throw new AggregateError(
-          [error, rollbackError],
-          `Worker activation failed: ${errorMessage(error)}. Could not restart the retained runtime: ${errorMessage(rollbackError)}`,
-        );
-      }
-    }
-    throw error;
-  }
+  const restarted = activation
+    ? await restartWindowsWorkerRuntime(
+        runtimeRoot(),
+        activation.current !== windowsBefore?.current || handedOff(current)
+          ? activation
+          : undefined,
+        async () => {
+          const startedAt = Date.now();
+          if (
+            !(await reinstallService({
+              ...host,
+              cliPath: currentRuntimeCli(self.name),
+            }))
+          )
+            throw new Error("The Windows Worker task did not restart");
+          return startedAt;
+        },
+        (since) => awaitWorkerOnline(version, since),
+        (restored, since) => awaitWorkerOnline(runtimeVersion(restored), since),
+      )
+    : await reinstallService(host);
+  if (!activation && restarted) await awaitWorkerOnline(version, restartedAt);
   // A handed-off run's runtime was switched by the build that handed off.
   const before =
     (handedOff(current) && process.env.FOUNDRY_WORKER_PREVIOUS) || current;
@@ -865,6 +860,39 @@ async function runUpdate(args: string[]): Promise<void> {
   reportWorkerShim(self.name);
 }
 
+/** Restart the task and commit activation only when the new owner is ready.
+ * On failure, switch the launcher back before restarting the retained build. */
+export async function restartWindowsWorkerRuntime(
+  root: string,
+  activation: ReturnType<typeof readWindowsRuntime>,
+  restart: () => Promise<number>,
+  waitReady: (since: number) => Promise<void>,
+  waitRestored: (runtime: string, since: number) => Promise<void>,
+): Promise<true> {
+  try {
+    await waitReady(await restart());
+    return true;
+  } catch (error) {
+    if (
+      activation?.previous &&
+      rollbackWindowsRuntime(root, activation.current)
+    ) {
+      try {
+        await waitRestored(activation.previous, await restart());
+        console.error(
+          `Restored Worker ${runtimeVersion(activation.previous)} after activation failed.`,
+        );
+      } catch (rollbackError) {
+        throw new AggregateError(
+          [error, rollbackError],
+          `Worker activation failed: ${errorMessage(error)}. Could not restart the retained runtime: ${errorMessage(rollbackError)}`,
+        );
+      }
+    }
+    throw error;
+  }
+}
+
 async function awaitWorkerOnline(
   version: string,
   since: number,
@@ -875,10 +903,20 @@ async function awaitWorkerOnline(
     detail: "Waiting for the new worker to connect",
   });
   const deadline = Date.now() + timeoutMs;
-  let outcome = daemonCameOnline(version, since);
+  const check = () => {
+    const health = readDaemonHealth();
+    const online = daemonCameOnline(version, since, health);
+    if (process.platform === "win32" && online.ok && health?.runner !== "ready")
+      return {
+        ok: false as const,
+        reason: "the execution host has not answered",
+      };
+    return online;
+  };
+  let outcome = check();
   while (!outcome.ok && Date.now() < deadline) {
     await new Promise((done) => setTimeout(done, 1000));
-    outcome = daemonCameOnline(version, since);
+    outcome = check();
   }
   if (!outcome.ok)
     throw new Error(

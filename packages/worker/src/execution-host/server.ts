@@ -85,6 +85,7 @@ import {
   type HostSnapshot,
 } from "./protocol.js";
 import { prepareExecutionSocket, runtimeStamp } from "./service.js";
+import { listenWindowsExecutionPipe } from "./windows-pipe.js";
 import { errorMessage } from "../platform/utils.js";
 import { reconnectRegisteredFoundryTools } from "../session/runner/foundry-tools-supervisor.js";
 
@@ -123,10 +124,11 @@ export async function serveExecutionHost(
   clearHostStopped(paths.root);
   markHostRetiring(paths.root, false);
   const startedAt = Date.now();
+  const self = processIdentity(process.pid);
   writePrivateJSONAtomic(resolve(paths.root, "identity.json"), {
     startedAt,
     pid: process.pid,
-    startTime: processIdentity(process.pid)?.startTime,
+    startTime: self?.startTime,
     entry,
     runtimeStamp: stamp,
     serverURL,
@@ -185,6 +187,7 @@ export async function serveExecutionHost(
   let started = false;
   // A newer host serves the device: this one only finishes what it holds.
   let retiring = false;
+  let closeServer = () => {};
   const executions = new HostExecutions({
     root: paths.root,
     serverURL,
@@ -194,7 +197,7 @@ export async function serveExecutionHost(
       console.error(error);
       process.exitCode = 1;
       closeAllActiveRuntimes();
-      server.close();
+      closeServer();
     },
   });
   const transport = executions.transport;
@@ -268,7 +271,7 @@ export async function serveExecutionHost(
     draining,
     serverURL,
     pid: process.pid,
-    startTime: processIdentity(process.pid)?.startTime,
+    startTime: self?.startTime,
     claims: executions.active(),
     ownTurns: [...activeClaudeRuntimes.values()].flatMap((runtime) =>
       runtime.ownTurnSessionId ? [runtime.ownTurnSessionId] : [],
@@ -425,7 +428,7 @@ export async function serveExecutionHost(
     connection?.destroy();
     connection = socket;
   };
-  const server = createServer((socket) => {
+  const accept = (socket: Socket) => {
     let authenticated = false;
     const authDeadline = setTimeout(() => socket.destroy(), 5000);
     const relay = {
@@ -495,7 +498,13 @@ export async function serveExecutionHost(
         }
       })();
     });
-  });
+  };
+  if (paths.windows) {
+    closeServer = await listenWindowsExecutionPipe(paths.socket, token, accept);
+    return;
+  }
+  const server = createServer(accept);
+  closeServer = () => server.close();
   try {
     unlinkSync(paths.socket);
   } catch (error) {
