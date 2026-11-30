@@ -5,6 +5,7 @@ import { accountDetector } from "./account.js";
 import { browserDetector } from "./browser.js";
 import { computeDetector } from "./compute.js";
 import { cuaDriverScreenControlDetector } from "./computer-use-cua-driver.js";
+import { cuaDriverWindowsDetector } from "./computer-use-windows-cua-driver.js";
 import { macWorkerScreenControlDetector } from "./computer-use-macos.js";
 import { containerRuntimeDetector } from "./container-runtime.js";
 import { diskDetector } from "./disk.js";
@@ -17,6 +18,7 @@ export const builtinDetectors: readonly Detector[] = [
   browserDetector,
   macWorkerScreenControlDetector,
   cuaDriverScreenControlDetector,
+  cuaDriverWindowsDetector,
   iosSimulatorDetector,
   androidEmulatorDetector,
   androidDeviceDetector,

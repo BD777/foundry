@@ -328,6 +328,20 @@ async function main(): Promise<void> {
       }
       break;
     }
+    case "computer-use-allow-window":
+    case "computer-use-deny-window": {
+      const { setWindowsWindowApproval } =
+        await import("./resources/cua-driver-windows.js");
+      const hwnd = invocation.positionals[0];
+      const windowId = hwnd === undefined ? undefined : Number(hwnd);
+      await setWindowsWindowApproval(windowId);
+      console.log(
+        hwnd === undefined
+          ? "Windows window approval removed."
+          : `Approved Windows window ${windowId}.`,
+      );
+      return;
+    }
     case "providers":
       providerHealth(commandArgs);
       break;

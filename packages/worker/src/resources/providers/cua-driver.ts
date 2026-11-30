@@ -29,6 +29,9 @@ import {
 } from "../provider.js";
 import { McpError, McpStdioClient, type McpToolResult } from "./mcp-stdio.js";
 import { errorMessage } from "../../platform/utils.js";
+import { createWindowsWindowScope } from "./windows-window-scope.js";
+import { windowsJpegEncoder } from "./windows-image-encoder.js";
+import type { approvedWindowsWindow } from "../cua-driver-windows.js";
 import { WindowScope, readMacAppIdentity } from "./macos-window-scope.js";
 
 /** The longest edge of a screenshot Foundry asks for (and the default). */
@@ -627,6 +630,8 @@ function failure(
 }
 
 export interface CuaDriverProviderOptions {
+  platform?: NodeJS.Platform;
+  approvedWindowsWindow?: typeof approvedWindowsWindow;
   /** Read-only identity check; injectable for contract tests. */
   appIdentity?: (
     pid: number,
@@ -645,18 +650,22 @@ export interface CuaDriverProviderOptions {
 export function createCuaDriverProvider(
   options: CuaDriverProviderOptions = {},
 ): ResourceProvider {
-  const env = cuaDriverEnv(options.env ?? process.env);
+  const platform = options.platform ?? process.platform;
+  const windows = platform === "win32";
   const command =
     options.command ??
     (() => {
-      const binary = resolveCuaDriverBinary(env);
-      return binary ? { command: binary, args: ["mcp"] } : undefined;
+      const binary = resolveCuaDriverBinary(options.env, platform);
+      return binary
+        ? { command: binary, args: windows ? ["mcp", "--direct"] : ["mcp"] }
+        : undefined;
     });
-  const encode = options.encodeImage ?? sipsJpegEncoder();
+  const encode =
+    options.encodeImage ?? (windows ? windowsJpegEncoder : sipsJpegEncoder());
   return {
     id: cuaDriverBackend,
     type: "computer_use",
-    platforms: ["darwin"],
+    platforms: ["darwin", "win32"],
     // Keep the selection for the lease, including idle periods.
     idleCloseMs: 0,
     async open() {
@@ -664,8 +673,11 @@ export function createCuaDriverProvider(
       if (!resolved)
         throw new ProviderError(
           "backend_not_installed",
-          "cua-driver is not installed on this Mac",
+          windows
+            ? "The pinned Windows cua-driver is not installed"
+            : "cua-driver is not installed on this Mac",
         );
+      const env = cuaDriverEnv(options.env ?? process.env, platform);
       const client = new McpStdioClient({ ...resolved, env });
       try {
         await client.start(options.startTimeoutMs ?? 20_000);
@@ -676,7 +688,12 @@ export function createCuaDriverProvider(
           `could not start cua-driver mcp: ${errorMessage(error)}`,
         );
       }
-      return cuaDriverSession(client, encode, options);
+      return cuaDriverSession(
+        client,
+        encode,
+        options,
+        windows ? env : undefined,
+      );
     },
   };
 }
@@ -685,22 +702,32 @@ function cuaDriverSession(
   client: McpStdioClient,
   encode: ImageEncoder,
   options: CuaDriverProviderOptions,
+  windowsEnv?: NodeJS.ProcessEnv,
 ): ProviderSession {
+  const call = (
+    name: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ) => client.callTool(name, args, options.callTimeoutMs ?? 120_000, signal);
   const scope = new WindowScope(
     options.appIdentity ?? readMacAppIdentity,
-    (name, args, signal) =>
-      client.callTool(name, args, options.callTimeoutMs ?? 120_000, signal),
+    call,
   );
+  const windows = windowsEnv
+    ? createWindowsWindowScope(windowsEnv, call, options.approvedWindowsWindow)
+    : undefined;
   return {
     get alive() {
       return client.alive;
     },
     async invoke(action, signal) {
       try {
-        const prepared = scope.prepare(action);
+        const prepared = windows
+          ? await windows.prepare(action, signal)
+          : scope.prepare(action);
         const mapped = mapComputerUseAction(prepared);
         if (mapped.kind === "select") {
-          const result = await scope.select(mapped.args, signal);
+          const result = await (windows ?? scope).select(mapped.args, signal);
           return await convertToolResult(
             action.op,
             result,
@@ -719,15 +746,20 @@ function cuaDriverSession(
             errorCode: "backend_unsupported",
             error: `this cua-driver has no ${mapped.tool} tool (${action.op}); update cua-driver`,
           };
-        await scope.validate(prepared, signal);
-        scope.begin(prepared);
-        const result = await client.callTool(
-          mapped.tool,
-          mapped.args,
-          options.callTimeoutMs ?? 120_000,
-          signal,
-        );
-        scope.observe(prepared, result);
+        let result: McpToolResult;
+        if (windows) {
+          result = await windows.invoke(
+            prepared,
+            mapped.tool,
+            mapped.args,
+            signal,
+          );
+        } else {
+          await scope.validate(prepared, signal);
+          scope.begin(prepared);
+          result = await call(mapped.tool, mapped.args, signal);
+          scope.observe(prepared, result);
+        }
         return await convertToolResult(
           action.op,
           result,

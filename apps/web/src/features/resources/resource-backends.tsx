@@ -100,6 +100,7 @@ export function ResourceBackends({
           {setup && backend.id === cuaDriverBackend ? (
             <CuaDriverSetup
               backend={backend}
+              windows={instance.platform === "windows"}
               details={instance.details ?? {}}
               device={instance.source}
               disabled={disabled}
@@ -118,12 +119,14 @@ export function ResourceBackends({
  */
 function CuaDriverSetup({
   backend,
+  windows,
   details,
   device,
   disabled,
   onChanged,
 }: {
   backend: ResourceBackend;
+  windows: boolean;
   details: Record<string, string>;
   device: ResourceInstance["source"];
   disabled: boolean;
@@ -136,7 +139,13 @@ function CuaDriverSetup({
   const [installed, setInstalled] = useState<ResourceBackendInstallResult>();
   const [confirming, setConfirming] = useState(false);
   const missing = backend.readiness.missing ?? [];
-  const canInstall = missing.includes("cua_driver_not_installed");
+  const canInstall =
+    missing.includes("cua_driver_not_installed") ||
+    missing.includes("cua_driver_windows_invalid");
+  const canRefresh =
+    windows &&
+    !canInstall &&
+    !missing.includes("cua_driver_windows_unsupported");
   const canRequest =
     !canInstall &&
     !missing.includes("cua_driver_awaiting_approval") &&
@@ -152,6 +161,7 @@ function CuaDriverSetup({
       : action.notice;
   if (
     !canInstall &&
+    !canRefresh &&
     !canRequest &&
     !panes.length &&
     !check &&
@@ -173,7 +183,7 @@ function CuaDriverSetup({
     void action.run("access", async () => {
       await refreshDeviceResources(device.id, cuaDriverBackend);
       onChanged();
-      return t("access.requested", { device: device.label });
+      return windows ? "" : t("access.requested", { device: device.label });
     });
 
   const openSettings = (pane: (typeof settingsPanes)[number]["pane"]) =>
@@ -185,7 +195,7 @@ function CuaDriverSetup({
 
   return (
     <div className="grid min-w-0 gap-1.5" aria-busy={Boolean(action.running)}>
-      {canInstall || canRequest || panes.length ? (
+      {canInstall || canRequest || canRefresh || panes.length ? (
         <ButtonRow>
           {canInstall ? (
             <Button
@@ -203,6 +213,19 @@ function CuaDriverSetup({
               {action.running === "install"
                 ? t("install.installing")
                 : t("install.action")}
+            </Button>
+          ) : null}
+          {canRefresh ? (
+            <Button
+              aria-busy={action.running === "access"}
+              disabled={disabled || Boolean(action.running)}
+              size="sm"
+              variant="secondary"
+              onClick={requestAccess}
+            >
+              {action.running === "access"
+                ? t("windows.checking")
+                : t("windows.refresh")}
             </Button>
           ) : null}
           {canRequest ? (
@@ -276,6 +299,7 @@ function CuaDriverSetup({
           label={t("install.wait", { device: device.label })}
         />
       ) : null}
+      {canRefresh ? <FieldHint>{t("windows.approval")}</FieldHint> : null}
       {installed ? <InstallOutcome device={device} result={installed} /> : null}
       {notice ? <Alert size="compact" title={notice} /> : null}
       {action.error ? (
@@ -284,12 +308,18 @@ function CuaDriverSetup({
       {confirming ? (
         <ResourceConfirmDialog
           confirmLabel={t("install.confirm")}
-          description={t("install.description")}
+          description={t(
+            windows ? "windows.installDescription" : "install.description",
+          )}
           items={[
-            t("install.items.source", { device: device.label }),
+            t(windows ? "windows.installSource" : "install.items.source", {
+              device: device.label,
+            }),
             t("install.items.telemetry"),
             t("install.items.license"),
-            t("install.items.grants", { device: device.label }),
+            t(windows ? "windows.approval" : "install.items.grants", {
+              device: device.label,
+            }),
           ]}
           title={t("install.title", { device: device.label })}
           onClose={() => setConfirming(false)}
