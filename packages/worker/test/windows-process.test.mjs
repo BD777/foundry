@@ -365,6 +365,9 @@ function treeFixture(root) {
     const [role, dir] = process.argv.slice(2);
     if (role !== "grandchild") {
       const child = spawn(process.execPath, [__filename, role === "child" ? "grandchild" : "child", dir], {
+        // Otherwise Node's own Windows job kills the direct child when the
+        // background parent exits. The child still inherits Foundry's job.
+        detached: role === "background",
         stdio: "ignore", windowsHide: true,
       });
       child.unref();
