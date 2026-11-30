@@ -31,6 +31,7 @@ import {
 } from "../dist/harness/native/native-login.js";
 import { loadClaudeSdk } from "../dist/harness/agent-runtime/claude-sdk.js";
 import { CodexAppServer } from "../dist/harness/agent-runtime/codex-client.js";
+import { listCodexLocalModels } from "../dist/harness/models.js";
 import { sandboxAvailable, sandboxLaunch } from "../dist/sandbox/index.js";
 
 const windows = process.platform === "win32";
@@ -199,6 +200,17 @@ test(
       assert.equal(result.status, 0, result.stderr || String(result.error));
       assert.deepEqual(JSON.parse(result.stdout), { args: argv, cwd });
     }
+  },
+);
+
+test(
+  "Windows Codex reads native model metadata through a shim",
+  { skip: !windows },
+  async (t) => {
+    fixtureDirectory(t);
+    assert.deepEqual(await listCodexLocalModels(), [
+      { id: "fixture", label: "Fixture" },
+    ]);
   },
 );
 

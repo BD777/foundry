@@ -20,6 +20,9 @@ switch (args[0]) {
   case "login":
     console.log("Logged in using ChatGPT");
     break;
+  case "debug":
+    send({ models: [{ slug: "fixture", display_name: "Fixture" }] });
+    break;
   case "argv":
     send({ args: args.slice(1), cwd: process.cwd() });
     break;
