@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/rollover"
+	"github.com/foundry-dev/foundry/apps/server/internal/rollover"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
