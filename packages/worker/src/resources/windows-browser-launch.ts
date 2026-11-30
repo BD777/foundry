@@ -1,7 +1,7 @@
 // Invoked by a session's .cmd launcher. The first process returns a CDP
 // endpoint and exits. Its detached child owns the browser's Job Object until
 // the browser exits or the Worker revokes this session's lease.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -12,13 +12,16 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 import {
   spawnWindowsJob,
   windowsJob,
+  windowsPowerShell,
 } from "../platform/process/windows-job.js";
 import { errorMessage } from "../platform/utils.js";
 import {
   windowsBrowserLeaseRoot,
+  windowsBrowserPolicyKeys,
   type WindowsBrowserLaunch,
 } from "./windows-browser-leases.js";
 
@@ -84,6 +87,43 @@ function cdpEndpoint(profile: string): string | undefined {
   return undefined;
 }
 
+// Mandatory browser policy can override --user-data-dir. Read only the
+// relevant registry setting names, before starting any browser process.
+async function requireIsolatedProfile(
+  browser: WindowsBrowserLaunch["browser"],
+): Promise<void> {
+  const keys = windowsBrowserPolicyKeys[browser].map(
+    (key) => `'SOFTWARE\\Policies\\${key}'`,
+  );
+  const [command, args] = windowsPowerShell(`
+    $ErrorActionPreference = 'Stop'
+    foreach ($hive in @('LocalMachine', 'CurrentUser')) {
+      foreach ($view in @('Registry64', 'Registry32')) {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
+        try {
+          foreach ($path in @(${keys.join(", ")})) {
+            $key = $base.OpenSubKey($path)
+            if ($key) {
+              try {
+                if ($key.GetValueNames() -contains 'UserDataDir') { 'configured'; exit }
+              } finally { $key.Dispose() }
+            }
+          }
+        } finally { $base.Dispose() }
+      }
+    }
+    'clear'
+  `);
+  const { stdout } = await promisify(execFile)(command, args, {
+    windowsHide: true,
+    timeout: 5000,
+  });
+  if (stdout.trim() !== "clear")
+    throw new Error(
+      "Browser policy UserDataDir prevents using an isolated Foundry profile",
+    );
+}
+
 async function ownBrowser(): Promise<void> {
   const config = JSON.parse(
     Buffer.from(encoded!, "base64url").toString("utf8"),
@@ -96,7 +136,16 @@ async function ownBrowser(): Promise<void> {
   try {
     if (!existsSync(config.generation))
       throw new Error("This session's browser lease expired");
+    await requireIsolatedProfile(config.browser);
+    if (!existsSync(config.generation))
+      throw new Error("This session's browser lease expired");
     const profile = mkdtempSync(join(config.scratch, "chromium-"));
+    // Chromium's Windows startup may fall back to its default profile if
+    // its path routines cannot resolve the supplied directory.
+    if (profile.length >= 248)
+      throw new Error(
+        "The Foundry scratch path is too long for an isolated browser profile",
+      );
     await runBrowser(config, profile);
   } finally {
     rmSync(lease, { force: true });

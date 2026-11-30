@@ -123,14 +123,16 @@ test("Windows launcher publication and cleanup are scoped to the session scratch
 test(
   "Windows session launcher drives Chromium over CDP and reclaims its entire job",
   {
-    skip:
-      process.platform !== "win32" ||
-      !process.env.FOUNDRY_TEST_PLAYWRIGHT_MODULE,
+    skip: process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true",
     timeout: 120_000,
   },
   async (t) => {
+    assert.ok(
+      process.env.WORKER_TEST_PLAYWRIGHT_MODULE,
+      "Windows CI must provide the installed Playwright module",
+    );
     const { chromium } = await import(
-      pathToFileURL(process.env.FOUNDRY_TEST_PLAYWRIGHT_MODULE).href
+      pathToFileURL(process.env.WORKER_TEST_PLAYWRIGHT_MODULE).href
     );
     const resources = discoverBrowsers();
     const resource = resources.find(

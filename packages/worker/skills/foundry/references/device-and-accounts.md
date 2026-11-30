@@ -6,14 +6,15 @@ What a device offers changes while you work; read it when it matters with
 ## Browsers
 
 - `list_resources` lists the device's browsers. When `$FOUNDRY_BROWSER_BIN`
-  is set, it holds a launcher for each, named after the browser
+  is set, it holds launchers named after supported browsers
   (`google-chrome`, `playwright-chromium`): a browser started
   through one is recorded for your session and closed when your reply ends.
   On macOS and Linux, playwright-cli and Playwright MCP already use the
   launcher of the device's isolated Chromium.
 - On Windows, run a launcher in PowerShell and attach to its loopback URL.
   For example, `$cdp = & (Join-Path $env:FOUNDRY_BROWSER_BIN 'playwright-chromium.cmd')`
-  starts headless Chromium. Then run `agent-browser connect $cdp` or pass
+  starts headless Chromium. Then run
+  `agent-browser --session $env:FOUNDRY_SESSION_ID connect $cdp` or pass
   `$cdp` to Playwright's `chromium.connectOverCDP()`. The launcher creates
   its own browser profile. Pass `--headed` to open a visible window.
 - Pick per task. A Playwright or Chrome for Testing build is isolated and

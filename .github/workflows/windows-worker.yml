@@ -48,6 +48,7 @@ jobs:
           windows-process.test.mjs compute.test.mjs device-pairing.test.mjs
           worker-install.test.mjs service-stack.test.mjs foundry-command.test.mjs
           windows-service.test.mjs
+
       - name: Install Chromium for Browser Use
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}\foundry browser cache
@@ -58,7 +59,7 @@ jobs:
           $module = Join-Path $prefix 'node_modules\playwright'
           node (Join-Path $module 'cli.js') install chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "FOUNDRY_TEST_PLAYWRIGHT_MODULE=$(Join-Path $module 'index.mjs')" >> $env:GITHUB_ENV
+          "WORKER_TEST_PLAYWRIGHT_MODULE=$(Join-Path $module 'index.mjs')" >> $env:GITHUB_ENV
 
       - name: Test managed Windows Browser Use
         working-directory: packages/worker

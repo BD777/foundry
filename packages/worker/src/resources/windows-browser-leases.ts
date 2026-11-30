@@ -3,14 +3,27 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, win32 } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { writeFileAtomic } from "../platform/storage.js";
 import type { DeviceResource } from "./detector.js";
 
 const directoryName = "windows-browser-leases";
 const generationName = /^active-[0-9a-f-]{36}$/;
 const leaseName = /^([0-9]+)-[0-9a-f-]{36}-([a-z0-9-]+)\.lease$/;
 
+// Chromium-based launchers whose UserDataDir policy locations are known.
+export const windowsBrowserPolicyKeys = {
+  "google-chrome": [String.raw`Google\Chrome`],
+  "microsoft-edge": [String.raw`Microsoft\Edge`],
+  "playwright-chromium": [String.raw`Google\Chrome for Testing`, "Chromium"],
+} as const;
+type WindowsBrowser = keyof typeof windowsBrowserPolicyKeys;
+
+function isManagedBrowser(name: string): name is WindowsBrowser {
+  return Object.hasOwn(windowsBrowserPolicyKeys, name);
+}
+
 export interface WindowsBrowserLaunch {
-  browser: string;
+  browser: WindowsBrowser;
   executable: string;
   scratch: string;
   generation: string;
@@ -52,7 +65,7 @@ export function writeWindowsBrowserLaunchers(
     const name = /^browser:([a-z0-9-]+)$/.exec(browser.id)?.[1];
     if (
       !name ||
-      name === "firefox" ||
+      !isManagedBrowser(name) ||
       !executable ||
       !win32.isAbsolute(executable) ||
       win32.extname(executable).toLowerCase() !== ".exe"
@@ -65,7 +78,7 @@ export function writeWindowsBrowserLaunchers(
       mkdirSync(root, { recursive: true });
       writeFileSync(generation, "", { flag: "wx" });
     }
-    writeFileSync(
+    writeFileAtomic(
       launcher,
       windowsBrowserLauncherSource({
         browser: name,
@@ -73,6 +86,7 @@ export function writeWindowsBrowserLaunchers(
         scratch,
         generation,
       }),
+      { mode: 0o644, createParent: false, hardenParent: false, fsync: false },
     );
     launchers[browser.id] = launcher;
   }
