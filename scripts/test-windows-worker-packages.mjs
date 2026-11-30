@@ -2,7 +2,7 @@
 // Only Foundry's scoped packages and pairing calls are served by the fixture;
 // npm still downloads the real public dependencies.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   existsSync,
@@ -25,23 +25,21 @@ const readJSON = (path) => JSON.parse(readFileSync(path, "utf8"));
 const release = readJSON(join(serverDir, "release.json"));
 const names = ["protocol", "worker"];
 const published = names.map((kind) => {
-  const {
-    name,
-    version,
-    bin,
-    dependencies,
-    peerDependencies,
-    peerDependenciesMeta,
-  } = readJSON(new URL(`../packages/${kind}/package.json`, import.meta.url));
-  return {
-    name,
-    version,
-    bin,
-    dependencies,
-    peerDependencies,
-    peerDependenciesMeta,
-    file: `bd777-foundry-${kind}-${version}.tgz`,
-  };
+  const { version } = readJSON(
+    new URL(`../packages/${kind}/package.json`, import.meta.url),
+  );
+  const file = `bd777-foundry-${kind}-${version}.tgz`;
+  // pnpm rewrites workspace dependencies in the packed manifest.
+  const manifest = JSON.parse(
+    execFileSync(
+      "tar.exe",
+      ["-xOf", join(npmDir, file), "package/package.json"],
+      {
+        encoding: "utf8",
+      },
+    ),
+  );
+  return { ...manifest, file };
 });
 const npmVersion = published[1].version;
 const packagePath = "/api/worker/packages";
