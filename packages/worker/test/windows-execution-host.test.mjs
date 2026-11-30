@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -44,25 +45,26 @@ import { initWorkspace } from "../dist/workspace/workspaces.js";
 
 const packageName = "@bd777/foundry-worker";
 
-test("Windows pipe names key off the user profile, normalized stack and host root", () => {
+test("Windows pipe names key off the user SID, normalized stack and host root", () => {
   const home = String.raw`C:\Users\Test User`;
   const root = home + String.raw`\.foundry\execution-host`;
-  const paths = executionHostPaths(root, "win32", home);
+  const sid = "S-1-5-21-123-456-789-1001";
+  const paths = executionHostPaths(root, "win32", sid);
   assert.match(paths.socket, /^\\\\\.\\pipe\\foundry-execution-[a-f0-9]{32}$/);
   assert.equal(
-    executionHostPaths(root.toUpperCase(), "win32", home).socket,
+    executionHostPaths(root.toUpperCase(), "win32", sid).socket,
     paths.socket,
   );
   assert.notEqual(
-    executionHostPaths(root, "win32", home + " 2").socket,
+    executionHostPaths(root, "win32", "S-1-5-21-123-456-789-1002").socket,
     paths.socket,
   );
   assert.notEqual(
-    executionHostPaths(root + "-next", "win32", home).socket,
+    executionHostPaths(root + "-next", "win32", sid).socket,
     paths.socket,
   );
   assert.notEqual(
-    executionHostPaths(root.replace(".foundry", ".foundry-dev"), "win32", home)
+    executionHostPaths(root.replace(".foundry", ".foundry-dev"), "win32", sid)
       .socket,
     paths.socket,
   );
@@ -390,7 +392,7 @@ test(
           "execution-host",
           "main.js",
         );
-        const root = generationRoot(runtimeStamp(entry));
+        const root = generationRoot(runtimeStamp(realpathSync(entry)));
         const { socket, token } = executionHostPaths(root);
         return { socket, token, entry, version };
       };
