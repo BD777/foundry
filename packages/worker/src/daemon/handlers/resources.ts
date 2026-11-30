@@ -9,6 +9,8 @@ import {
   type ResourceResetRequest,
   type ResourceResetResult,
   type ResourceSourceSettings,
+  type WindowsWindowAccessRequest,
+  type WindowsWindowAccessResult,
 } from "@bd777/foundry-protocol";
 import { withManagedTools } from "../../skills/managed-tools.js";
 import {
@@ -27,6 +29,11 @@ import {
   ResourceOperations,
   ResourceScanner,
 } from "../../resources/index.js";
+import {
+  WindowsWindowAccess,
+  resolveWindowsCuaBinary,
+} from "../../resources/cua-driver-windows.js";
+import { ProviderError } from "../../resources/provider.js";
 import { cuaDriverWindowsDetector } from "../../resources/detectors/computer-use-windows-cua-driver.js";
 import { foundryTokenEnvName } from "../../session/session-ambient.js";
 import { trySendWebSocket } from "../../transport/transport.js";
@@ -39,6 +46,33 @@ import { errorMessage } from "../../platform/utils.js";
  * through whichever one is current.
  */
 const resourceScanner = new ResourceScanner();
+const windowsAccess = new WindowsWindowAccess();
+let resourceConnection = new AbortController();
+
+async function windowsWindowAccess(
+  payload: WindowsWindowAccessRequest,
+  signal: AbortSignal,
+): Promise<WindowsWindowAccessResult> {
+  signal.throwIfAborted();
+  if (payload?.action === "revoke") {
+    await windowsAccess.revoke();
+  } else {
+    if (payload?.action !== "list" && payload?.action !== "request")
+      throw new ProviderError(
+        "invalid_args",
+        "Unknown Windows window access action",
+      );
+    if (!resolveWindowsCuaBinary())
+      throw new ProviderError(
+        "cua_driver_not_installed",
+        "Install cua-driver on the Windows PC first.",
+      );
+    if (payload.action === "list") return windowsAccess.list(signal);
+    await windowsAccess.request(payload.choice, signal);
+  }
+  await resourceScanner.scanOne(cuaDriverWindowsDetector.id, true);
+  return { ok: true };
+}
 
 /**
  * Asks the person at this device for access: cua-driver's grant run
@@ -106,6 +140,8 @@ const resourceOperations = new ResourceOperations({
  * server hears the resource inventory now and whenever it changes.
  */
 export function serveResources(ctx: DaemonContext): void {
+  resourceConnection.abort();
+  resourceConnection = new AbortController();
   servedWorkspacePaths = () => ctx.roster.folders();
   resourceScanner.attach({
     send: (report) =>
@@ -120,6 +156,7 @@ export function serveResources(ctx: DaemonContext): void {
  * grace period; the rest close at once.
  */
 export function stopServingResources(): void {
+  resourceConnection.abort();
   resourceScanner.detach();
   void resourceOperations.suspendAll();
 }
@@ -144,6 +181,24 @@ export function registerResourceHandlers(dispatch: DaemonDispatch): void {
         },
       );
     })
+    .on(daemonMessageTypes.windowsWindowAccess, (envelope, ctx) =>
+      reply(
+        ctx,
+        envelope,
+        daemonMessageTypes.windowsWindowAccessResult,
+        () =>
+          windowsWindowAccess(
+            envelope.payload as WindowsWindowAccessRequest,
+            resourceConnection.signal,
+          ),
+        (message, error): WindowsWindowAccessResult => ({
+          ok: false,
+          error: message,
+          errorCode:
+            error instanceof ProviderError ? error.code : "target_unavailable",
+        }),
+      ),
+    )
     .on(daemonMessageTypes.resourceOperate, (envelope, ctx) =>
       reply(
         ctx,

@@ -476,7 +476,7 @@ export const devices = {
       browser:
         "Browser Use detects installed Chrome, Edge or Playwright Chromium. Each Foundry session uses its own browser profile.",
       computerUse:
-        "For optional Computer Use, open the device’s Resources and choose Install cua-driver. On the Windows PC, approve each window you want Foundry to control, then select Check window access in Resources.",
+        "For optional Computer Use, open the device’s Resources and choose Install cua-driver. Choose a window in Resources and press Allow on the Windows PC. You can revoke access from Resources.",
     },
     title: "Add a new device",
     intro:

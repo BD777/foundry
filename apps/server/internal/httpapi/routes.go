@@ -437,6 +437,7 @@ func (s *Server) routeTable() []route {
 		fn("POST /api/resources/{id}/extend", s.handleLetResourceFinish, inHandler()),
 		fn("GET /api/resources/{id}/operations", s.handleResourceOperations, inHandler()),
 		fn("POST /api/devices/{deviceId}/resources/stop", s.handleStopDeviceResources, deviceOwner("deviceId")),
+		fn("POST /api/devices/{deviceId}/resources/windows-window-access", s.handleWindowsWindowAccess, deviceOwner("deviceId")),
 		fn("POST /api/devices/{deviceId}/resources/install", s.handleInstallResourceBackend, deviceOwner("deviceId")),
 		fn("PUT /api/devices/{deviceId}/resources/settings", s.handleResourceSettings, deviceOwner("deviceId")),
 		fn("GET /api/provider-health", s.handleProviderHealth, filtered()),

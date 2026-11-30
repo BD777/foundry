@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import type { WindowsWindowAccessResult } from "@bd777/foundry-protocol";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { win32 } from "node:path";
+import { join, win32 } from "node:path";
 import { windowsPowerShell } from "../platform/process/windows-job.js";
 import { windowsEnv } from "../platform/windows.js";
 import { execBounded } from "./exec.js";
@@ -53,7 +54,11 @@ export interface WindowsWindow {
   thread: number;
 }
 
-const windowErrors = {
+interface WindowCandidate extends WindowsWindow {
+  title: string;
+}
+
+export const windowsWindowErrors = {
   console_unavailable: "Run the Worker in an active Windows sign-in session.",
   screen_locked: "Unlock the Windows session and return to its normal desktop.",
   worker_elevated:
@@ -67,9 +72,12 @@ const windowErrors = {
   background_unavailable:
     "Restore the window on the current Windows desktop before using it.",
   window_not_approved:
-    "Approve a window locally with foundry-worker computer-use allow-window <HWND>.",
+    "Choose a window in Foundry, then allow it on the Windows PC.",
   target_changed:
     "The window identity changed. Approve the live window again on the device.",
+  approval_timeout: "Window approval timed out on the device.",
+  approval_in_progress:
+    "Answer the current window prompt before requesting another.",
   approval_declined: "Window approval was declined on the device.",
   capture_occluded:
     "Move overlapping windows away from the approved window and take a fresh screenshot.",
@@ -84,7 +92,7 @@ const desktopProbe = String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
-using System.Diagnostics;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 public static class FoundryWindow {
@@ -109,8 +117,29 @@ public static class FoundryWindow {
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out uint value, uint size);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)]
   public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int capacity);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-  public static extern int MessageBox(IntPtr owner, string text, string title, uint flags);
+  delegate bool WindowCallback(IntPtr hwnd, IntPtr data);
+  [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback, IntPtr data);
+  public static IntPtr[] List() {
+    var windows = new List<IntPtr>();
+    EnumWindows((hwnd, data) => {
+      if (Visible(hwnd) && Title(hwnd).Length > 0) windows.Add(hwnd);
+      return windows.Count < 100;
+    }, IntPtr.Zero);
+    return windows.ToArray();
+  }
+  public static bool Visible(IntPtr hwnd) {
+    uint cloaked;
+    return IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+      (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) != 0 || cloaked == 0);
+  }
+  public static string Title(IntPtr hwnd) {
+    var text = new StringBuilder(257);
+    GetWindowText(hwnd, text, text.Capacity);
+    return Clean(text.ToString());
+  }
+  public static string Clean(string text) {
+    return System.Text.RegularExpressions.Regex.Replace(text, @"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]", " ").Trim();
+  }
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
   [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
@@ -175,6 +204,7 @@ public static class FoundryWindow {
   }
 }
 '@
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 function Refuse($code) { @{ code = $code } | ConvertTo-Json -Compress; exit }
 $current = [Diagnostics.Process]::GetCurrentProcess()
 $desktop = [FoundryWindow]::Desktop($current.SessionId)
@@ -182,6 +212,22 @@ if ($desktop) { Refuse $desktop }
 $ourIntegrity = [FoundryWindow]::Integrity($current.Id)
 if ($ourIntegrity -lt 0) { Refuse 'target_unavailable' }
 if ($ourIntegrity -ge 12288) { Refuse 'worker_elevated' }
+if ($listWindows) {
+  $windows = foreach ($hwnd in [FoundryWindow]::List()) {
+    [uint32]$owner = 0
+    $thread = [FoundryWindow]::GetWindowThreadProcessId($hwnd, [ref]$owner)
+    $process = Get-Process -Id $owner -ErrorAction SilentlyContinue
+    if (-not $thread -or -not $process -or $process.SessionId -ne $current.SessionId) { continue }
+    try { $started = $process.StartTime.ToUniversalTime().Ticks.ToString() } catch { continue }
+    $title = [FoundryWindow]::Title($hwnd)
+    if ($title) {
+      @{ window_id = $hwnd.ToInt64(); pid = $owner; processName = $process.ProcessName;
+         started = $started; thread = $thread; title = $title }
+    }
+  }
+  ConvertTo-Json -InputObject @($windows | Where-Object { $_ }) -Compress
+  exit
+}
 if ($handleValue -eq 0) { '{}' ; exit }
 $hwnd = [IntPtr]$handleValue
 [uint32]$owner = 0
@@ -192,66 +238,127 @@ if (-not $process -or $process.SessionId -ne $current.SessionId) { Refuse 'targe
 $integrity = [FoundryWindow]::Integrity($owner)
 if ($integrity -lt 0) { Refuse 'target_unavailable' }
 if ($integrity -ge 12288 -or $integrity -gt $ourIntegrity) { Refuse 'target_elevated' }
-[uint32]$cloaked = 0
-if (-not [FoundryWindow]::IsWindowVisible($hwnd) -or [FoundryWindow]::IsIconic($hwnd) -or
-    ([FoundryWindow]::DwmGetWindowAttribute($hwnd, 14, [ref]$cloaked, 4) -eq 0 -and $cloaked)) {
-  Refuse 'background_unavailable'
-}
+if (-not [FoundryWindow]::Visible($hwnd)) { Refuse 'background_unavailable' }
 if ($captureWindow -and -not [FoundryWindow]::CaptureUnobscured($hwnd)) { Refuse 'capture_occluded' }
 $started = $process.StartTime.ToUniversalTime().Ticks.ToString()
+$title = [FoundryWindow]::Title($hwnd)
+if ($expectedWindow) {
+  $expected = $expectedWindow | ConvertFrom-Json
+  if ($expected.pid -ne $owner -or $expected.thread -ne $thread -or $expected.started -cne $started -or
+      $expected.processName -cne $process.ProcessName -or $expected.title -cne $title) { Refuse 'target_changed' }
+}
 if ($confirmWindow) {
-  $title = New-Object Text.StringBuilder 512
-  [void][FoundryWindow]::GetWindowText($hwnd, $title, $title.Capacity)
-  $message = @"
-Allow Foundry sessions to see and send background input to this window?
+  Add-Type -AssemblyName System.Windows.Forms
+  Add-Type -AssemblyName System.Drawing
+  $form = New-Object Windows.Forms.Form
+  $form.Text = 'Foundry Computer Use'
+  $form.StartPosition = 'CenterScreen'
+  $form.FormBorderStyle = 'FixedDialog'
+  $form.AutoSize = $true
+  $form.AutoSizeMode = 'GrowAndShrink'
+  $form.MaximizeBox = $false
+  $form.MinimizeBox = $false
+  $form.TopMost = $true
+  $layout = New-Object Windows.Forms.FlowLayoutPanel
+  $layout.AutoSize = $true
+  $layout.FlowDirection = 'TopDown'
+  $layout.WrapContents = $false
+  $layout.Padding = New-Object Windows.Forms.Padding 12
+  $form.Controls.Add($layout)
+  $label = New-Object Windows.Forms.Label
+  $label.AutoSize = $true
+  $label.UseMnemonic = $false
+  $label.MaximumSize = New-Object Drawing.Size 420,0
+  $app = [FoundryWindow]::Clean($process.ProcessName)
+  $label.Text = @"
+Allow Foundry sessions to view and send background input to this window?
 
-$($title.ToString())
-$($process.ProcessName) (PID $owner, HWND $handleValue)
+App: $app
+Window: $title
 
 This replaces any current window approval.
 "@
-  # Yes/No, default No, task modal.
-  if ([FoundryWindow]::MessageBox([IntPtr]::Zero, $message, 'Foundry Computer Use', 0x2124) -ne 6) {
-    Refuse 'approval_declined'
+  $layout.Controls.Add($label)
+  $buttons = New-Object Windows.Forms.FlowLayoutPanel
+  $buttons.AutoSize = $true
+  $layout.Controls.Add($buttons)
+  $allow = New-Object Windows.Forms.Button
+  $allow.Text = 'Allow'
+  $allow.DialogResult = 'Yes'
+  $buttons.Controls.Add($allow)
+  $deny = New-Object Windows.Forms.Button
+  $deny.Text = 'Deny'
+  $deny.DialogResult = 'No'
+  $buttons.Controls.Add($deny)
+  $form.CancelButton = $deny
+  $form.ActiveControl = $deny
+  $timer = New-Object Windows.Forms.Timer
+  $timer.Interval = 60000
+  $timer.Add_Tick({ $timer.Stop(); $form.DialogResult = 'Abort' })
+  try {
+    $timer.Start()
+    $decision = $form.ShowDialog()
+  } finally {
+    $timer.Dispose()
+    $form.Dispose()
   }
+  if ($decision -eq 'Abort') { Refuse 'approval_timeout' }
+  if ($decision -ne 'Yes') { Refuse 'approval_declined' }
+  if ([FoundryWindow]::Title($hwnd) -cne $title) { Refuse 'target_changed' }
 }
 [uint32]$ownerAfter = 0
 if ([FoundryWindow]::GetWindowThreadProcessId($hwnd, [ref]$ownerAfter) -ne $thread -or $ownerAfter -ne $owner) {
   Refuse 'target_changed'
 }
-@{ window_id = $handleValue; pid = $owner; processName = $process.ProcessName; started = $started; thread = $thread } |
-  ConvertTo-Json -Compress
+@{ window_id = $handleValue; pid = $owner; processName = $process.ProcessName; started = $started;
+   thread = $thread; title = $title } | ConvertTo-Json -Compress
 `;
 
-export async function probeWindowsWindow(
-  windowId?: number,
+async function runDesktopProbe(
+  mode: {
+    windowId?: number;
+    list?: boolean;
+    confirm?: boolean;
+    capture?: boolean;
+    expected?: WindowCandidate;
+  },
   signal?: AbortSignal,
-  confirm = false,
-  capture = false,
-): Promise<WindowsWindow | undefined> {
+): Promise<unknown> {
   if (process.platform !== "win32")
     throw new ProviderError(
       "backend_unsupported",
       "Windows Computer Use requires Windows",
     );
   if (
-    windowId !== undefined &&
-    (!Number.isSafeInteger(windowId) || windowId <= 0)
+    mode.windowId !== undefined &&
+    (!Number.isSafeInteger(mode.windowId) || mode.windowId <= 0)
   )
     throw new ProviderError("invalid_args", "HWND must be a positive integer");
   const [command, args] = windowsCuaPowerShell(
-    `$handleValue = ${windowId ?? 0}\n$confirmWindow = $${confirm}\n$captureWindow = $${capture}\n${desktopProbe}`,
+    `$handleValue = ${mode.windowId ?? 0}
+$listWindows = $${Boolean(mode.list)}
+$confirmWindow = $${Boolean(mode.confirm)}
+$captureWindow = $${Boolean(mode.capture)}
+$expectedWindow = $env:FOUNDRY_CUA_EXPECTED_WINDOW
+${desktopProbe}`,
   );
   const result = await execBounded(command, args, {
     signal,
-    timeoutMs: confirm ? 120_000 : windowsDesktopProbeTimeoutMs,
-    maxOutputBytes: 4096,
+    env: {
+      ...process.env,
+      FOUNDRY_CUA_EXPECTED_WINDOW: mode.expected
+        ? JSON.stringify(mode.expected)
+        : undefined,
+    },
+    timeoutMs: mode.confirm ? 80_000 : windowsDesktopProbeTimeoutMs,
+    maxOutputBytes: mode.list ? 256 * 1024 : 4096,
   });
-  if (result.timedOut && !signal?.aborted) {
-    if (confirm)
+  signal?.throwIfAborted();
+  if (result.timedOut) {
+    if (mode.confirm)
       throw new ProviderError(
-        "approval_declined",
-        "Window approval timed out.",
+        "approval_timeout",
+        windowsWindowErrors.approval_timeout,
       );
     throw new ProviderError(
       "target_unavailable",
@@ -261,23 +368,51 @@ export async function probeWindowsWindow(
   if (result.code !== 0)
     throw new ProviderError(
       "target_unavailable",
-      "Windows desktop and window identity could not be verified.",
+      windowsWindowErrors.target_unavailable,
     );
   const data = JSON.parse(result.stdout);
-  if (typeof data.code === "string")
+  if (typeof data?.code === "string")
     throw new ProviderError(
       data.code,
-      Object.hasOwn(windowErrors, data.code)
-        ? windowErrors[data.code as keyof typeof windowErrors]
-        : windowErrors.target_unavailable,
-    );
-  if (windowId === undefined) return undefined;
-  if (!isWindow(data) || data.window_id !== windowId)
-    throw new ProviderError(
-      "target_unavailable",
-      windowErrors.target_unavailable,
+      Object.hasOwn(windowsWindowErrors, data.code)
+        ? windowsWindowErrors[data.code as keyof typeof windowsWindowErrors]
+        : windowsWindowErrors.target_unavailable,
     );
   return data;
+}
+
+export async function probeWindowsWindow(
+  windowId?: number,
+  signal?: AbortSignal,
+  confirm = false,
+  capture = false,
+  expected?: WindowCandidate,
+): Promise<WindowCandidate | undefined> {
+  const data = await runDesktopProbe(
+    { windowId, confirm, capture, expected },
+    signal,
+  );
+  if (windowId === undefined) return undefined;
+  if (!isCandidate(data) || data.window_id !== windowId)
+    throw new ProviderError(
+      "target_unavailable",
+      windowsWindowErrors.target_unavailable,
+    );
+  return data;
+}
+
+async function listWindows(signal?: AbortSignal): Promise<WindowCandidate[]> {
+  const data = await runDesktopProbe({ list: true }, signal);
+  if (!Array.isArray(data))
+    throw new ProviderError(
+      "target_unavailable",
+      windowsWindowErrors.target_unavailable,
+    );
+  return data.filter(isCandidate);
+}
+
+function isCandidate(data: unknown): data is WindowCandidate {
+  return isWindow(data) && typeof (data as WindowCandidate).title === "string";
 }
 
 function isWindow(window: unknown): window is WindowsWindow {
@@ -304,24 +439,32 @@ export function sameWindow(a: WindowsWindow, b: WindowsWindow): boolean {
   );
 }
 
+async function readOptionalFile(file: string): Promise<string | undefined> {
+  return readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+}
+
 export async function approvedWindowsWindow(
   env = process.env,
   signal?: AbortSignal,
   capture = false,
 ): Promise<WindowsWindow> {
-  const file = win32.join(windowsCuaHome(env), "approved-window.json");
-  const data = await readFile(file, "utf8").then(
-    JSON.parse,
-    (error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-      return undefined;
-    },
-  );
-  if (!isWindow(data)) {
+  const home = windowsCuaHome(env);
+  const approvalFile = join(home, "approved-window.json");
+  const raw = await readOptionalFile(approvalFile);
+  const data = raw === undefined ? undefined : JSON.parse(raw);
+  const revisionFile = join(home, "approval-revision");
+  const revision = await readOptionalFile(revisionFile);
+  if (
+    !isWindow(data) ||
+    (data as { revision?: string }).revision !== revision
+  ) {
     await probeWindowsWindow(undefined, signal);
     throw new ProviderError(
       "window_not_approved",
-      windowErrors.window_not_approved,
+      windowsWindowErrors.window_not_approved,
     );
   }
   const current = await probeWindowsWindow(
@@ -331,34 +474,186 @@ export async function approvedWindowsWindow(
     capture,
   );
   if (!current || !sameWindow(data, current))
-    throw new ProviderError("target_changed", windowErrors.target_changed);
+    throw new ProviderError(
+      "target_changed",
+      windowsWindowErrors.target_changed,
+    );
+  // A revocation may have happened during the desktop probe.
+  if (
+    revision !== (await readOptionalFile(revisionFile)) ||
+    raw !== (await readOptionalFile(approvalFile))
+  )
+    throw new ProviderError(
+      "window_not_approved",
+      windowsWindowErrors.window_not_approved,
+    );
   return current;
 }
 
-export async function setWindowsWindowApproval(
-  windowId?: number,
+async function replaceApprovalFile(
+  home: string,
+  name: string,
+  content: string,
+  signal?: AbortSignal,
 ): Promise<void> {
+  await mkdir(home, { recursive: true });
+  const staging = join(home, `approval-${randomUUID()}.tmp`);
+  try {
+    await writeFile(staging, content, { flag: "wx" });
+    signal?.throwIfAborted();
+    await rename(staging, join(home, name));
+  } finally {
+    await rm(staging, { force: true });
+  }
+}
+
+function checkWindowsPlatform(): void {
   if (process.platform !== "win32" || process.arch !== "x64")
     throw new ProviderError(
       "backend_unsupported",
       "Windows Computer Use requires Windows x64",
     );
+}
+
+async function revokeWindow(home: string): Promise<void> {
+  // Invalidate even a prompt opened in another process (the local CLI).
+  await replaceApprovalFile(home, "approval-revision", randomUUID());
+  await rm(join(home, "approved-window.json"), { force: true });
+}
+
+async function approveWindow(
+  home: string,
+  windowId: number,
+  probe: typeof probeWindowsWindow,
+  signal?: AbortSignal,
+  expected?: WindowCandidate,
+): Promise<void> {
+  const revisionFile = join(home, "approval-revision");
+  const revision = await readOptionalFile(revisionFile);
+  const confirmed = await probe(windowId, signal, true, false, expected);
+  const live = await probe(windowId, signal);
+  if (
+    !confirmed ||
+    !live ||
+    !sameWindow(confirmed, live) ||
+    confirmed.title !== live.title
+  )
+    throw new ProviderError(
+      "target_changed",
+      windowsWindowErrors.target_changed,
+    );
+  if (revision !== (await readOptionalFile(revisionFile)))
+    throw new ProviderError(
+      "window_not_approved",
+      windowsWindowErrors.window_not_approved,
+    );
+  const { window_id, pid, processName, started, thread } = live;
+  await replaceApprovalFile(
+    home,
+    "approved-window.json",
+    JSON.stringify({ window_id, pid, processName, started, thread, revision }),
+    signal,
+  );
+}
+
+export async function setWindowsWindowApproval(
+  windowId?: number,
+): Promise<void> {
+  checkWindowsPlatform();
   const home = windowsCuaHome();
-  const file = win32.join(home, "approved-window.json");
-  if (windowId === undefined) {
-    await rm(file, { force: true });
-    return;
+  if (windowId === undefined) return revokeWindow(home);
+  await approveWindow(home, windowId, probeWindowsWindow);
+}
+
+interface WindowAccessPlatform {
+  check(): void;
+  home(): string;
+  list: typeof listWindows;
+  probe: typeof probeWindowsWindow;
+}
+
+export class WindowsWindowAccess {
+  private choices = new Map<string, WindowCandidate>();
+  private validUntil = 0;
+  private prompt?: AbortController;
+
+  constructor(
+    private readonly platform: WindowAccessPlatform = {
+      check: checkWindowsPlatform,
+      home: windowsCuaHome,
+      list: listWindows,
+      probe: probeWindowsWindow,
+    },
+  ) {}
+
+  async list(signal?: AbortSignal): Promise<WindowsWindowAccessResult> {
+    this.platform.check();
+    if (this.prompt)
+      throw new ProviderError(
+        "approval_in_progress",
+        windowsWindowErrors.approval_in_progress,
+      );
+    const candidates = await this.platform.list(signal);
+    signal?.throwIfAborted();
+    const previous = new Map(
+      [...this.choices].map(([id, candidate]) => [
+        JSON.stringify(candidate),
+        id,
+      ]),
+    );
+    this.choices = new Map(
+      candidates.map((candidate) => [
+        previous.get(JSON.stringify(candidate)) ?? randomUUID(),
+        candidate,
+      ]),
+    );
+    this.validUntil = Date.now() + 2 * 60_000;
+    return {
+      ok: true,
+      windows: [...this.choices].map(([id, candidate]) => ({
+        id,
+        title: candidate.title,
+        app: candidate.processName
+          .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+          .trim(),
+      })),
+    };
   }
-  const window = await probeWindowsWindow(windowId, undefined, true);
-  const live = await probeWindowsWindow(windowId);
-  if (!window || !live || !sameWindow(window, live))
-    throw new ProviderError("target_changed", windowErrors.target_changed);
-  await mkdir(home, { recursive: true });
-  const staging = win32.join(home, `approval-${randomUUID()}.json`);
-  try {
-    await writeFile(staging, JSON.stringify(window), { flag: "wx" });
-    await rename(staging, file);
-  } finally {
-    await rm(staging, { force: true });
+
+  async request(choice: string, signal?: AbortSignal): Promise<void> {
+    this.platform.check();
+    if (this.prompt)
+      throw new ProviderError(
+        "approval_in_progress",
+        windowsWindowErrors.approval_in_progress,
+      );
+    const expected = this.choices.get(choice);
+    if (!expected || Date.now() >= this.validUntil)
+      throw new ProviderError(
+        "target_changed",
+        "Refresh the window list and choose a live window.",
+      );
+    this.prompt = new AbortController();
+    try {
+      const guard = signal
+        ? AbortSignal.any([signal, this.prompt.signal])
+        : this.prompt.signal;
+      await approveWindow(
+        this.platform.home(),
+        expected.window_id,
+        this.platform.probe,
+        guard,
+        expected,
+      );
+    } finally {
+      this.prompt = undefined;
+    }
+  }
+
+  async revoke(): Promise<void> {
+    this.platform.check();
+    this.prompt?.abort();
+    this.choices.clear();
+    await revokeWindow(this.platform.home());
   }
 }

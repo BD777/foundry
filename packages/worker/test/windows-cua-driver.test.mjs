@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WindowsWindowAccess } from "../dist/resources/cua-driver-windows.js";
 import test from "node:test";
 import { WindowsWindowScope } from "../dist/resources/providers/windows-window-scope.js";
 import {
@@ -161,4 +164,108 @@ test("Windows Cua refuses foreground, stale identity and unobserved element targ
     code: "target_required",
   });
   assert.equal(driver.calls.length, 2);
+});
+
+async function windowAccessFixture(t) {
+  const home = await mkdtemp(join(tmpdir(), "foundry-window-access-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const candidate = { ...selected, title: "Notes — 测试" };
+  let answer;
+  const prompted = Promise.withResolvers();
+  const platform = {
+    check() {},
+    home: () => home,
+    list: async () => [candidate],
+    probe: async (windowId, signal, confirm, capture, expected) => {
+      assert.equal(windowId, selected.window_id);
+      if (confirm) {
+        assert.deepEqual(expected, candidate);
+        prompted.resolve();
+        await answer?.(signal);
+      }
+      signal.throwIfAborted();
+      return candidate;
+    },
+  };
+  const access = new WindowsWindowAccess(platform);
+  return {
+    access,
+    candidate,
+    prompted: prompted.promise,
+    approval: () =>
+      readFile(join(home, "approved-window.json"), "utf8").then(JSON.parse),
+    decide(callback) {
+      answer = callback;
+    },
+  };
+}
+
+test("Windows window choices map to title and app with opaque IDs only", async (t) => {
+  const { access, approval } = await windowAccessFixture(t);
+  const { windows } = await access.list();
+  assert.deepEqual(windows, [
+    { id: windows[0].id, title: "Notes — 测试", app: "notepad" },
+  ]);
+  assert.match(windows[0].id, /^[a-f0-9-]{36}$/);
+  assert.deepEqual((await access.list()).windows, windows);
+  await assert.rejects(access.request(String(selected.window_id)), {
+    code: "target_changed",
+  });
+  await assert.rejects(approval(), { code: "ENOENT" });
+});
+
+test("Windows approval persists only after the local prompt allows, and can be revoked", async (t) => {
+  const { access, decide, approval, prompted } = await windowAccessFixture(t);
+  const decision = Promise.withResolvers();
+  decide(() => decision.promise);
+  const {
+    windows: [window],
+  } = await access.list();
+  const requesting = access.request(window.id);
+  await prompted;
+  await assert.rejects(approval(), { code: "ENOENT" });
+  await assert.rejects(access.request(window.id), {
+    code: "approval_in_progress",
+  });
+  decision.resolve();
+  await requesting;
+  assert.deepEqual(await approval(), selected);
+  await access.revoke();
+  await assert.rejects(approval(), { code: "ENOENT" });
+  await assert.rejects(access.request(window.id), { code: "target_changed" });
+});
+
+for (const code of [
+  "approval_declined",
+  "approval_timeout",
+  "target_elevated",
+  "screen_locked",
+  "console_unavailable",
+]) {
+  test(`Windows window approval leaves no grant on ${code}`, async (t) => {
+    const { access, decide, approval } = await windowAccessFixture(t);
+    decide(() => {
+      throw new ProviderError(code, code);
+    });
+    const {
+      windows: [window],
+    } = await access.list();
+    await assert.rejects(access.request(window.id), { code });
+    await assert.rejects(approval(), { code: "ENOENT" });
+  });
+}
+
+test("Windows window revocation invalidates a pending prompt", async (t) => {
+  const { access, decide, approval, prompted } = await windowAccessFixture(t);
+  const decision = Promise.withResolvers();
+  decide(() => decision.promise);
+  const {
+    windows: [window],
+  } = await access.list();
+  const requesting = access.request(window.id);
+  await prompted;
+  await access.revoke();
+  decision.resolve();
+  await assert.rejects(requesting, { name: "AbortError" });
+  await assert.rejects(approval(), { code: "ENOENT" });
 });

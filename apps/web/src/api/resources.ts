@@ -5,6 +5,8 @@ import type {
   ResourceOperationList,
   ResourceSourceSettings,
   ResourceTypeId,
+  WindowsWindowAccessRequest,
+  WindowsWindowAccessResult,
 } from "@bd777/foundry-protocol";
 import { request, type RequestOptions } from "./http";
 
@@ -29,6 +31,17 @@ export function refreshDeviceResources(
   return request("POST", `${devicePath(deviceId)}/resources/refresh`, {
     body: requestAccess ? { requestAccess } : {},
   });
+}
+
+export function windowsWindowAccess(
+  deviceId: string,
+  body: WindowsWindowAccessRequest,
+): Promise<WindowsWindowAccessResult> {
+  return request(
+    "POST",
+    `${devicePath(deviceId)}/resources/windows-window-access`,
+    { body },
+  );
 }
 
 export interface ResourceListQuery {

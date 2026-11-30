@@ -182,12 +182,14 @@ const (
 	wsResourcesReportType = "resources_report"
 	// Operating a leased resource on its hosting worker, fencing and
 	// resetting it, installing a backend (resource_leases.go).
-	wsResourceOperateType          = "resource_operate"
-	wsResourceOperatedType         = "resource_operated"
-	wsResourceResetType            = "resource_reset"
-	wsResourceResetDoneType        = "resource_reset_done"
-	wsInstallResourceBackendType   = "install_resource_backend"
-	wsResourceBackendInstalledType = "resource_backend_installed"
+	wsResourceOperateType           = "resource_operate"
+	wsResourceOperatedType          = "resource_operated"
+	wsResourceResetType             = "resource_reset"
+	wsResourceResetDoneType         = "resource_reset_done"
+	wsInstallResourceBackendType    = "install_resource_backend"
+	wsResourceBackendInstalledType  = "resource_backend_installed"
+	wsWindowsWindowAccessType       = "windows_window_access"
+	wsWindowsWindowAccessResultType = "windows_window_access_result"
 	// The device owner's resource settings, which the worker enforces too.
 	wsResourceSettingsType        = "resource_settings"
 	wsResourceSettingsAppliedType = "resource_settings_applied"

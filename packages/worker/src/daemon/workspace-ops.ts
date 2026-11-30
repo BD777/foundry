@@ -35,6 +35,7 @@ import type {
   WorkspaceFileEntry,
   WorkspaceFileRead,
   WorkspaceProjection,
+  windowsWindowAccessCapability,
 } from "@bd777/foundry-protocol";
 import { nativeChatSnapshotForWorkspace } from "../session/chat/native-chat.js";
 import {
@@ -524,6 +525,9 @@ export function availableDaemonCapabilities(): string[] {
     // not send them to this worker.
     "assistant_computer_files",
     "native_sign_in",
+    ...(process.platform === "win32" && process.arch === "x64"
+      ? [windowsWindowAccessCapability]
+      : []),
     "cloudflare_gateway_v2",
     // profile_check: the worker checks a server profile it is handed
     // (check_agent_profile).

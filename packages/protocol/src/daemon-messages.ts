@@ -146,6 +146,8 @@ export const daemonMessageTypes = {
   readyForIssue: "ready_for_issue",
   refreshResources: "refresh_resources",
   resourcesRefreshed: "resources_refreshed",
+  windowsWindowAccess: "windows_window_access",
+  windowsWindowAccessResult: "windows_window_access_result",
   /**
    * Worker news, unasked: its whole resource inventory (ResourcesReport).
    */

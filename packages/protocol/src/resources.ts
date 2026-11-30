@@ -422,6 +422,24 @@ export type ComputerUseOperation = (typeof computerUseOperations)[number];
 /** The computer-use backend Foundry drives: trycua's cua-driver (MIT). */
 export const cuaDriverBackend = "cua-driver";
 
+export const windowsWindowAccessCapability = "windows_window_access_v1";
+
+export type WindowsWindowAccessRequest =
+  { action: "list" | "revoke" } | { action: "request"; choice: string };
+
+export interface WindowsWindowChoice {
+  id: string;
+  title: string;
+  app: string;
+}
+
+export interface WindowsWindowAccessResult {
+  ok: boolean;
+  windows?: WindowsWindowChoice[];
+  error?: string;
+  errorCode?: string;
+}
+
 /**
  * The worker's own macOS screen control: only sessions running on that Mac
  * use it.

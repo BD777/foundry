@@ -411,10 +411,10 @@
   {
     "name": "acquire_resource",
     "_meta": {
-      "anthropic/searchHint": "devices & resources: acquire a lease on a device resource, Mac screen"
+      "anthropic/searchHint": "devices & resources: acquire a lease on a device resource, Mac screen, Windows window approval"
     },
-    "description": "Lease a resource on one of your person's devices for operate_resource: macOS or an approved Windows window (computer_use) or a device's compute. Name resourceId, several resourceIds (all or none), or a type and optionally deviceId. mode: computer_use is exclusive; compute is shared by default (several sessions at once, up to the device's slots) or exclusive (no other session on the device). The lease lasts while your turn runs; when it ends it is parked up to 10 minutes (holdFor: up to 2 hours) and handed to a session that asks; a parked shared lease takes no slot. Waits are served in the order they came, so a waiting exclusive request keeps new shared leases off. A waiting session takes it 15 minutes after it began waiting; tool results warn you. Busy: waitMs queues up to that long, else you are told who holds it. Release it when done.",
-    "summary": "Leases a resource on one of the person's devices (today a Mac's screen through cua-driver) to this session, waiting in a queue when it is busy.",
+    "description": "Lease a resource on one of your person's devices for operate_resource: macOS or an approved Windows window (computer_use) or a device's compute. Name resourceId, several resourceIds (all or none), or a type and optionally deviceId. mode: computer_use is exclusive; compute is shared by default (several sessions at once, up to the device's slots) or exclusive (no other session on the device). The lease lasts while your turn runs; when it ends it is parked up to 10 minutes (holdFor: up to 2 hours) and handed to a session that asks; a parked shared lease takes no slot. Waits are served in the order they came, so a waiting exclusive request keeps new shared leases off. A waiting session takes it 15 minutes after it began waiting; tool results warn you. Busy: waitMs queues up to that long, else you are told who holds it. Release it when done. On Windows, windowsWindow lists choices or requests local approval before leasing.",
+    "summary": "Leases a resource on one of the person's devices to this session, waiting in a queue when it is busy.",
     "limits": [
       "Only resources on devices the session's person owns; not from a session working in an Issue.",
       "compute only on devices where \"Allow remote commands from my sessions\" is on (the default; the owner can turn it off on the Resources page).",
@@ -448,6 +448,10 @@
         "deviceId": {
           "type": "string",
           "description": "With type: only on this device."
+        },
+        "windowsWindow": {
+          "type": "string",
+          "description": "With a Windows Computer Use resourceId: list returns current titles and apps without leasing. Pass a listed choice ID to show an Allow/Deny prompt on the PC and lease only after local approval. Omit to use the current approval."
         },
         "reason": {
           "type": "string",

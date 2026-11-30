@@ -96,9 +96,10 @@ export class ResourceScanner {
    * Runs one detector now (by id) and reports when the inventory changed;
    * the rest keep what they last found.
    */
-  async scanOne(detectorId: string): Promise<void> {
+  async scanOne(detectorId: string, fresh = false): Promise<void> {
     const detector = this.detectors.find((item) => item.id === detectorId);
     if (!detector) return;
+    if (fresh && this.running.has(detectorId)) await this.scan(detector);
     await this.scan(detector);
     this.flush();
   }
