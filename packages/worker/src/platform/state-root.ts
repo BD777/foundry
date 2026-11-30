@@ -10,11 +10,65 @@
 
 import { existsSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+import { windowsEnv } from "./windows.js";
 
-export const defaultStateRoot = resolve(homedir(), ".foundry");
-export const stackStateParent = resolve(homedir(), ".foundry-stacks");
+function stateHomes(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  home: string,
+) {
+  const paths = platform === "win32" ? win32 : { resolve };
+  const profile =
+    platform === "win32" ? windowsEnv(env, "USERPROFILE") || home : home;
+  return {
+    state: paths.resolve(profile, ".foundry"),
+    stacks: paths.resolve(profile, ".foundry-stacks"),
+    tools: paths.resolve(profile, ".foundry-tools"),
+  };
+}
+
+const home = homedir();
+const homes = stateHomes(process.env, process.platform, home);
+export const defaultStateRoot = homes.state;
+export const stackStateParent = homes.stacks;
+
+function stackName(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): string | undefined {
+  const stack = (
+    platform === "win32" ? windowsEnv(env, "FOUNDRY_STACK") : env.FOUNDRY_STACK
+  )?.trim();
+  if (
+    platform === "win32" &&
+    stack &&
+    (/[<>:"/\\|?*\x00-\x1f]|\.$/.test(stack) ||
+      /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(stack))
+  ) {
+    throw new Error("FOUNDRY_STACK must be a valid Windows directory name");
+  }
+  return stack;
+}
+
+/** Computes stack paths without selecting a checkout scratch folder or writing to disk. */
+export function stateRootFor(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  home: string,
+): string {
+  const paths = platform === "win32" ? win32 : { resolve };
+  const configured = (
+    platform === "win32"
+      ? windowsEnv(env, "FOUNDRY_STATE_ROOT")
+      : env.FOUNDRY_STATE_ROOT
+  )?.trim();
+  if (configured) return paths.resolve(configured);
+  const { state, stacks } = stateHomes(env, platform, home);
+  const stack = stackName(env, platform);
+  return stack ? paths.resolve(stacks, stack) : state;
+}
 
 /**
  * A test run (`node --test` marks its processes with NODE_TEST_CONTEXT) must
@@ -67,10 +121,11 @@ function checkoutScratchRoot(): string | undefined {
 }
 
 export function foundryStateRoot(): string {
-  const configured = process.env.FOUNDRY_STATE_ROOT?.trim();
-  if (configured) return resolve(configured);
-  const stack = process.env.FOUNDRY_STACK?.trim();
-  if (stack) return resolve(stackStateParent, stack);
+  if (
+    process.env.FOUNDRY_STATE_ROOT?.trim() ||
+    process.env.FOUNDRY_STACK?.trim()
+  )
+    return stateRootFor(process.env, process.platform, home);
   refuseRealFolderInTests("FOUNDRY_STATE_ROOT");
   return checkoutScratchRoot() ?? defaultStateRoot;
 }
@@ -95,11 +150,13 @@ export function foundryToolsRoot(): string {
     checkoutScratchRoot()
   )
     return resolve(process.env.FOUNDRY_TOOLS_ROOT!);
-  return resolve(homedir(), ".foundry-tools");
+  return process.platform === "win32"
+    ? homes.tools
+    : resolve(homedir(), ".foundry-tools");
 }
 
 /** Suffix that keeps launchd labels and log names distinct per stack. */
 export function foundryStackSuffix(): string {
-  const stack = process.env.FOUNDRY_STACK?.trim();
+  const stack = stackName(process.env, process.platform);
   return stack ? `.${stack}` : "";
 }
