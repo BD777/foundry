@@ -30,6 +30,7 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/foundry-dev/foundry/apps/server/internal/textcut"
+	"github.com/foundry-dev/foundry/apps/server/internal/workspacedigest"
 )
 
 //go:embed system.md
@@ -47,7 +48,7 @@ var assistantProjectsSkill string
 // Version names these embedded instructions; it is stored as each assistant's
 // prompt_version. Bump it whenever the system prompt or a skill changes
 // (prompt_test holds the digest of every version).
-const Version = "2026-11-24.2"
+const Version = "2026-11-29.1"
 
 // AssistantSkillsPath is where Foundry keeps the canonical skill files in the
 // assistant's folder. It is outside the workspace-draft roots; the Worker
@@ -460,6 +461,9 @@ func RunFiles(in Input) []personalagent.WorkspaceFile {
 func Computers(in Input) string {
 	var out strings.Builder
 	writeDevices(&out, in)
+	if any := workspacedigest.AnyComputerAccounts(in.Devices); len(any) > 0 {
+		fmt.Fprintf(&out, "Accounts usable from any computer: %s\n", workspacedigest.NameList(any, workspacedigest.DisplayNames(any)))
+	}
 	return out.String()
 }
 
@@ -653,6 +657,9 @@ func writeDevices(out *strings.Builder, in Input) {
 		if device.DeviceID == in.HomeDeviceID {
 			parts = append(parts, "your folder is here")
 		}
+		if device.AssistantHere {
+			parts = append(parts, "you run here")
+		}
 		setting, ok := allowed[device.DeviceID]
 		if !ok {
 			setting = store.PersonalAgentDeviceSettings{AllowWork: true}
@@ -669,6 +676,14 @@ func writeDevices(out *strings.Builder, in Input) {
 		}
 		if len(device.Runtimes) > 0 {
 			parts = append(parts, "runs "+strings.Join(device.Runtimes, ", "))
+		}
+		if bound := workspacedigest.BoundAccounts(device); len(bound) > 0 {
+			names := workspacedigest.DisplayNames(bound)
+			accounts := make([]string, len(bound))
+			for i, account := range bound {
+				accounts[i] = names[account.AccountID] + " (" + workspacedigest.AccountHolding(account) + ")"
+			}
+			parts = append(parts, "accounts: "+strings.Join(accounts, "; "))
 		}
 		place := in.Places[device.DeviceID]
 		if len(place.Labels) > 0 {

@@ -208,6 +208,9 @@ var workspaceOwnedRows = []ownedRows{
 	// to the conversation that made them.
 	{"pa_tasks", "session_id", ownerSession},
 	{"pa_proposals", "session_id", ownerSession},
+	// A conversation break is the record of the session it ended (DEV-336):
+	// it goes with that session.
+	{"pa_conversation_breaks", "session_id", ownerSession},
 	// A workspace session's helper is tied to its item, and its signals wait
 	// on the item, only while it exists.
 	{"pa_item_helpers", "session_id", ownerSession},

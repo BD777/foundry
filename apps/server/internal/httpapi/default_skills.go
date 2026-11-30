@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -96,6 +97,21 @@ type skillExclusionStore interface {
 	ListWorkspaceSkillExclusions(ctx context.Context, workspaceID string) ([]string, error)
 }
 
+// inheritsOwnerDefaults is false for the person's assistant workspace: it
+// plans and judges with its own selection, not the person's default skills
+// and bundles, which belong to the project work. A missing workspace
+// inherits nothing anyway, so it is not an error here.
+func inheritsOwnerDefaults(ctx context.Context, db Backend, workspaceID string) (bool, error) {
+	workspace, err := db.GetWorkspace(ctx, workspaceID)
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return workspace.Kind != store.WorkspaceKindPersonalAgent, nil
+}
+
 func resolveWorkspaceSkills(ctx context.Context, db Backend, workspaceID string) (workspaceSkillSources, error) {
 	var sources workspaceSkillSources
 	refs, err := db.ResolveSessionSkills(ctx, workspaceID)
@@ -106,9 +122,15 @@ func resolveWorkspaceSkills(ctx context.Context, db Backend, workspaceID string)
 	if err != nil {
 		return sources, err
 	}
-	defaultSkills, err := db.ResolveDefaultSkills(ctx, workspaceID)
+	inherits, err := inheritsOwnerDefaults(ctx, db, workspaceID)
 	if err != nil {
 		return sources, err
+	}
+	var defaultSkills []store.SessionSkillRef
+	if inherits {
+		if defaultSkills, err = db.ResolveDefaultSkills(ctx, workspaceID); err != nil {
+			return sources, err
+		}
 	}
 	excluded, err := db.ListWorkspaceSkillExclusions(ctx, workspaceID)
 	if err != nil {
@@ -140,8 +162,10 @@ func resolveWorkspaceSkills(ctx context.Context, db Backend, workspaceID string)
 		}
 	}
 	add(bundled, false)
-	add(defaultSkills, true)
-	add(defaultBundled, true)
+	if inherits {
+		add(defaultSkills, true)
+		add(defaultBundled, true)
+	}
 	sources.Refs = refs
 	return sources, nil
 }

@@ -35,6 +35,8 @@ type Source struct {
 	Issues     []store.Issue
 	Skills     []string
 	Connectors []string
+	// ConnectorRefs are the same logins with their account ids.
+	ConnectorRefs []store.DigestConnector
 	// Files are the top-level entries its device reported: which of
 	// AGENTS.md, CLAUDE.md and README the intro can come from, and their
 	// sizes, to tell when they changed.
@@ -76,6 +78,7 @@ func Compile(src Source, previous *store.WorkspaceDigestRecord, now time.Time) s
 		OpenIssues:     openIssues(src.Issues),
 		Skills:         sortedUnique(src.Skills),
 		Connectors:     sortedUnique(src.Connectors),
+		ConnectorRefs:  sortedConnectorRefs(src.ConnectorRefs),
 		GitBranch:      src.GitBranch,
 		GitDirty:       src.GitDirty,
 		LastActivityAt: lastActivity(src.Sessions, src.Chats),

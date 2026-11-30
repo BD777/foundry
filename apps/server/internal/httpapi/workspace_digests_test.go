@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/accounts"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/prompt"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
@@ -65,11 +67,22 @@ func (d *digestDaemon) send(id, messageType string, payload any) error {
 
 func connectDigestDaemon(t *testing.T, live *httptest.Server) *digestDaemon {
 	t.Helper()
+	return connectDigestDaemonReporting(t, live, nil)
+}
+
+// connectDigestDaemonReporting is connectDigestDaemon for a device that also
+// reports its connectors (the device's hello), as a worker does.
+func connectDigestDaemonReporting(t *testing.T, live *httptest.Server, connectors []any) *digestDaemon {
+	t.Helper()
 	conn := dialDaemonForTest(t, live)
+	device := map[string]any{"id": "dev_home", "label": "MacBook", "status": "connected"}
+	if connectors != nil {
+		device["connectors"] = connectors
+	}
 	writeWSForTest(t, conn, "hello", map[string]any{
 		"capabilities":     []string{"role_run_budgets_v1", "exact_input_cancel_v1", "context_files_v1", store.DaemonCapabilityWorkspaceFileWrite, store.DaemonCapabilityWorkspaceFileManage},
 		"activeSessionIds": []string{},
-		"device":           map[string]any{"id": "dev_home", "label": "MacBook", "status": "connected"},
+		"device":           device,
 		"workspace":        map[string]any{"id": "ws_pa", "name": "Assistant", "localPath": "/home/me/Foundry/personal-agent"},
 		"agents": []map[string]any{{
 			"id": "agent_pa", "workspaceId": "ws_pa", "deviceId": "dev_home", "provider": "claude",
@@ -174,15 +187,15 @@ func workspaceFilePath(workspaceID, path string) string {
 func (d *digestDaemon) tree(workspaceID, path string) []store.WorkspaceTreeEntry {
 	d.filesMu.Lock()
 	defer d.filesMu.Unlock()
-	if path != workspacedigest.ProjectFilesDir {
+	if path != workspacedigest.ProjectFilesDir && path != workspacedigest.ComputerFilesDir {
 		return nil
 	}
-	prefix := workspaceFilePath(workspaceID, workspacedigest.ProjectFilesDir+"/")
+	prefix := workspaceFilePath(workspaceID, path+"/")
 	entries := []store.WorkspaceTreeEntry{}
 	for file := range d.files {
 		name, ok := strings.CutPrefix(file, prefix)
 		if ok && !strings.Contains(name, "/") && strings.HasSuffix(name, ".md") {
-			entries = append(entries, store.WorkspaceTreeEntry{Name: name, Path: workspacedigest.ProjectFilesDir + "/" + name})
+			entries = append(entries, store.WorkspaceTreeEntry{Name: name, Path: path + "/" + name})
 		}
 	}
 	return entries
@@ -232,6 +245,13 @@ type digestFixture struct {
 // project ws_budget is on the same device.
 func newDigestFixture(t *testing.T) digestFixture {
 	t.Helper()
+	return newDigestFixtureReporting(t, nil)
+}
+
+// newDigestFixtureReporting is newDigestFixture with dev_home reporting
+// connectors in its hello.
+func newDigestFixtureReporting(t *testing.T, connectors []any) digestFixture {
+	t.Helper()
 	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
 	if err != nil {
 		t.Fatal(err)
@@ -249,15 +269,25 @@ func newDigestFixture(t *testing.T) digestFixture {
 		handledOnce.Do(func() { close(helloHandled) })
 	}
 	live := serveForTest(t, server)
-	daemon := connectDigestDaemon(t, live)
+	daemon := connectDigestDaemonReporting(t, live, connectors)
 	select {
 	case <-helloHandled:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the device's hello was never handled")
 	}
 	ctx := context.Background()
+	var reported []store.ConnectorDescriptor
+	if connectors != nil {
+		raw, err := json.Marshal(connectors)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &reported); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
-		Device:         store.DeviceProjection{ID: "dev_home", Label: "MacBook", Status: "connected"},
+		Device:         store.DeviceProjection{ID: "dev_home", Label: "MacBook", Status: "connected", Connectors: reported},
 		Workspace:      store.WorkspaceProjection{ID: "ws_budget", Name: "Budget", LocalPath: "/home/me/budget"},
 		WorkspaceFiles: []store.WorkspaceFileEntry{{ID: "f1", WorkspaceID: "ws_budget", Path: "README.md", Name: "README.md", Kind: "file", SizeLabel: "1 KB"}},
 		Agents: []store.AgentProjection{{
@@ -476,7 +506,7 @@ func TestWorkspaceDigestTriggers(t *testing.T) {
 	if record := f.digest(t); record.Digest.Name != "Family budget" || record.Digest.Dirty {
 		t.Fatalf("after a rename: %+v", record.Digest)
 	}
-	index, err := f.server.workspaceDigests().Index(ctx, f.aliceID)
+	index, err := f.server.workspaceDigests().Index(ctx, f.aliceID, func(string) bool { return true })
 	if err != nil || !strings.Contains(index, "- 『Family budget』 (ws_budget) · on MacBook · ") || strings.Contains(index, "ws_pa") {
 		t.Fatalf("index = %q, %v", index, err)
 	}
@@ -516,5 +546,73 @@ func TestWorkspaceDigestTriggers(t *testing.T) {
 	}
 	if _, err := f.server.workspaceDigests().Digest(ctx, f.aliceID, "ws_budget"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("digest of a workspace without access: %v", err)
+	}
+}
+
+// The computers the person owns, each with the logins it gives: a device
+// login only where the person owns the computer, a server-held login through
+// the computer's network only there, and a login usable from any computer is
+// not the computer's own.
+func TestComputerConnectorRefsSayHowEachLoginReaches(t *testing.T) {
+	accounts := []store.DeviceAccount{
+		{AccountID: "device:dev_byte:openlark", Label: "OpenLark", Command: "olk", Holding: store.DeviceAccountHeldOnDevice, Status: "ready"},
+		{AccountID: "ext_openlark", Label: "OpenLark", Command: "olk", Holding: store.DeviceAccountHeldByServer, ThroughDevice: true, Status: "ready"},
+		{AccountID: "ext_github", Label: "GitHub", Command: "gh", Holding: store.DeviceAccountHeldByServer, Status: "ready"},
+	}
+	owner := computerConnectorRefs(accounts, "byte-dev", true)
+	wantOwner := []store.DigestConnector{
+		{Name: "OpenLark (olk): device login on byte-dev", AccountID: "device:dev_byte:openlark"},
+		{Name: "OpenLark (olk): through byte-dev's network", AccountID: "ext_openlark"},
+	}
+	if fmt.Sprint(owner) != fmt.Sprint(wantOwner) {
+		t.Fatalf("owner's refs = %v, want %v", owner, wantOwner)
+	}
+	notOwner := computerConnectorRefs(accounts, "byte-dev", false)
+	wantNotOwner := wantOwner[1:]
+	if fmt.Sprint(notOwner) != fmt.Sprint(wantNotOwner) {
+		t.Fatalf("other member's refs = %v, want %v", notOwner, wantNotOwner)
+	}
+}
+
+// Synthetic: a computer the person paired is listed under .foundry/computers/
+// in the write that also prunes a computer file that no longer has a device.
+func TestAssistantComputerFilesFollowTheOwnedComputers(t *testing.T) {
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	pairDigestDevice(t, f, "dev_home")
+	agent, err := f.server.store.GetPersonalAgent(ctx, f.aliceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.daemon.filesMu.Lock()
+	f.daemon.files[workspaceFilePath("ws_pa", workspacedigest.ComputerFilesDir+"/gone.md")] = "# Computer 『Retired』\n"
+	f.daemon.filesMu.Unlock()
+	if err := f.server.assistant.WriteProjectFiles(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	files := f.daemon.workspaceFiles("ws_pa")
+	macbook, ok := files[workspacedigest.ComputerFilesDir+"/macbook.md"]
+	if !ok || !strings.Contains(macbook, "# Computer 『MacBook』") {
+		t.Fatalf("no computer file for the paired MacBook: %v", fmt.Sprint(files))
+	}
+	if _, ok := files[workspacedigest.ComputerFilesDir+"/gone.md"]; ok {
+		t.Fatalf("a computer file with no device was kept: %v", fmt.Sprint(files))
+	}
+}
+
+// pairDigestDevice gives deviceID an identity owned by alice, as redeeming a
+// pairing token she issued does.
+func pairDigestDevice(t *testing.T, f digestFixture, deviceID string) {
+	t.Helper()
+	ctx := context.Background()
+	const pairingToken, credential = "digest-pairing-token", "digest-device-credential"
+	if err := f.db.CreateDevicePairingToken(ctx, accounts.HashToken(pairingToken), f.aliceID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.PairDevice(ctx, store.PairDeviceInput{
+		TokenHash: accounts.HashToken(pairingToken), RequestedDeviceID: deviceID, CredentialHash: accounts.HashToken(credential),
+		Now: time.Now().UTC(), WorkerFingerprint: "fingerprint-" + deviceID,
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

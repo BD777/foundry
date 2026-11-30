@@ -149,7 +149,7 @@ func (s *Service) ReadMemory(ctx context.Context, scope Scope, query string, off
 // computers, where the assistant may work or create projects, and the
 // labels the person gave and the facts Foundry found.
 func (s *Service) ListComputers(ctx context.Context, scope Scope) (string, error) {
-	devices, err := s.digests.Devices(ctx, scope.Agent.UserID)
+	devices, err := s.ComputersFor(ctx, scope.Agent)
 	if err != nil {
 		return "", err
 	}

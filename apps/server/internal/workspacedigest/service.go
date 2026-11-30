@@ -24,8 +24,9 @@ type Sources interface {
 	Readers(ctx context.Context, workspaceID string) ([]Access, error)
 	// Collect gathers what access's person reads of its workspace.
 	Collect(ctx context.Context, access Access) (Source, error)
-	// Devices lists the devices userID owns.
-	Devices(ctx context.Context, userID string) ([]DeviceSource, error)
+	// Devices lists the devices userID owns, with the logins allows lets
+	// their sessions use.
+	Devices(ctx context.Context, userID string, allows func(accountID string) bool) ([]DeviceSource, error)
 }
 
 // Store is what the service keeps digests and terms in, and the
@@ -82,21 +83,22 @@ func (s *Service) Digest(ctx context.Context, userID, workspaceID string) (store
 }
 
 // Index is the person's L0 index of devices and projects.
-func (s *Service) Index(ctx context.Context, userID string) (string, error) {
+func (s *Service) Index(ctx context.Context, userID string, allows func(accountID string) bool) (string, error) {
 	records, err := s.Sync(ctx, userID)
 	if err != nil {
 		return "", err
 	}
-	devices, err := s.Devices(ctx, userID)
+	devices, err := s.Devices(ctx, userID, allows)
 	if err != nil {
 		return "", err
 	}
 	return Index(digestsOf(records), devices, s.Now()), nil
 }
 
-// Devices are the digests of the devices the person owns.
-func (s *Service) Devices(ctx context.Context, userID string) ([]store.DeviceDigest, error) {
-	sources, err := s.sources.Devices(ctx, userID)
+// Devices are the digests of the devices the person owns; allows filters
+// their logins to the ones the reader's permission package grants.
+func (s *Service) Devices(ctx context.Context, userID string, allows func(accountID string) bool) ([]store.DeviceDigest, error) {
+	sources, err := s.sources.Devices(ctx, userID, allows)
 	if err != nil {
 		return nil, err
 	}
