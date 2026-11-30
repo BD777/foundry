@@ -25,6 +25,10 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { tildePath } from "../platform/paths.js";
 import { foundryStatePath } from "../platform/state-root.js";
 import { runtimeRoot } from "./worker-identity.js";
+import {
+  isWindowsCommandShim,
+  writeWindowsCommand,
+} from "./windows-runtime.js";
 
 const SHIM_PREFIX = "#!/bin/sh\n# Foundry ";
 const SHIM_WRITTEN_BY = "written by install and update.";
@@ -35,7 +39,10 @@ const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /** `<state root>/bin/foundry`: the Foundry CLI wrapper on this machine. */
 export function foundryCommandPath(): string {
-  return foundryStatePath("bin", COMMAND_NAME);
+  return foundryStatePath(
+    "bin",
+    process.platform === "win32" ? "foundry.cmd" : COMMAND_NAME,
+  );
 }
 
 /**
@@ -78,7 +85,8 @@ function entryAt(path: string): Entry {
     // A directory or a dangling link: not Foundry's to replace.
     return "other";
   }
-  return text.startsWith(SHIM_PREFIX) && text.includes(SHIM_WRITTEN_BY)
+  return (text.startsWith(SHIM_PREFIX) && text.includes(SHIM_WRITTEN_BY)) ||
+    (process.platform === "win32" && isWindowsCommandShim(text))
     ? "foundry"
     : "other";
 }
@@ -150,6 +158,12 @@ export function installFoundryCommand(
     return [
       `${tildePath(path)} is not a Foundry command; left it alone, so foundry is not installed there.`,
     ];
+  if (process.platform === "win32") {
+    writeWindowsCommand(path, name, "foundry");
+    return [
+      `Run foundry in PowerShell with & '${path.replaceAll("'", "''")}'.`,
+    ];
+  }
   writeCommandShim(path, {
     header: "Foundry CLI on this machine; written by install and update.",
     cli: join(

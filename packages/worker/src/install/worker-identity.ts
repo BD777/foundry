@@ -30,9 +30,25 @@ export function runtimeRoot(): string {
   return foundryStatePath("runtime");
 }
 
-/** `<state root>/bin/foundry-worker`: this machine's worker command. */
+/** This stack’s stable local Worker command. */
 export function workerShimPath(): string {
-  return foundryStatePath("bin", "foundry-worker");
+  return foundryStatePath(
+    "bin",
+    process.platform === "win32" ? "foundry-worker.cmd" : "foundry-worker",
+  );
+}
+
+/** The command to paste into the local shell before adding a Worker verb. */
+export function localWorkerInvocation(path = workerShimPath()): string {
+  if (process.platform !== "win32") return tildePath(path);
+  // A double-quoted profile reference is portable between the Windows guide
+  // and this stack's status. Custom roots use a literal PowerShell path.
+  const profile = process.env.USERPROFILE;
+  const relative =
+    profile && isInside(profile, path) ? path.slice(profile.length) : "";
+  return relative.toLowerCase() === "\\.foundry\\bin\\foundry-worker.cmd"
+    ? '& "$env:USERPROFILE\\.foundry\\bin\\foundry-worker.cmd"'
+    : `& '${path.replaceAll("'", "''")}'`;
 }
 
 /**
@@ -53,7 +69,7 @@ export function runningWorker(): DeviceWorker {
   return {
     version,
     ...(installed && existsSync(workerShimPath())
-      ? { command: tildePath(workerShimPath()) }
+      ? { command: localWorkerInvocation() }
       : {}),
     ...(proxyFallback ? { proxyFallback } : {}),
   };

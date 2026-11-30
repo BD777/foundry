@@ -5,12 +5,14 @@ import {
   type SpawnOptionsWithoutStdio,
 } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { spawnWindowsJob, windowsJob } from "./windows-job.js";
 
 /** Signals every process of the group pgid leads; false when none is left. */
 export function signalProcessGroup(
   pgid: number,
   signal: NodeJS.Signals | 0,
 ): boolean {
+  if (process.platform === "win32") return false;
   try {
     process.kill(-pgid, signal);
     return true;
@@ -20,19 +22,18 @@ export function signalProcessGroup(
 }
 
 /**
- * Signals the group child leads (spawned detached), else child alone: on
- * Windows, which has no process groups, or when the group is gone.
+ * Stops a managed Windows job or signals a detached Unix process group.
  */
 export function signalChildGroup(
   child: ChildProcess,
   signal: NodeJS.Signals,
 ): void {
-  if (
-    process.platform === "win32" ||
-    !child.pid ||
-    !signalProcessGroup(child.pid, signal)
-  )
-    child.kill(signal);
+  const job = windowsJob(child);
+  if (job) {
+    job.stop();
+    return;
+  }
+  if (!child.pid || !signalProcessGroup(child.pid, signal)) child.kill(signal);
 }
 
 /**
@@ -49,19 +50,28 @@ export function spawnProcessGroup(
   timeoutMs?: number,
 ): ChildProcessWithoutNullStreams {
   signal?.throwIfAborted();
-  const child = spawn(
-    process.execPath,
-    [
-      fileURLToPath(new URL("./process-group-child.js", import.meta.url)),
-      "--owner",
-      String(process.pid),
-      command,
-      ...args,
-    ],
-    { ...options, detached: true, stdio: ["pipe", "pipe", "pipe"] },
+  const windows = process.platform === "win32";
+  const child = (
+    windows
+      ? spawnWindowsJob(command, args, {
+          ...options,
+          stdio: ["pipe", "pipe", "pipe"],
+        })
+      : spawn(
+          process.execPath,
+          [
+            fileURLToPath(new URL("./process-group-child.js", import.meta.url)),
+            "--owner",
+            String(process.pid),
+            command,
+            ...args,
+          ],
+          { ...options, detached: true, stdio: ["pipe", "pipe", "pipe"] },
+        )
   ) as ChildProcessWithoutNullStreams;
   const kill = (kind: NodeJS.Signals): void => {
-    if (child.pid) signalProcessGroup(child.pid, kind);
+    if (windows) signalChildGroup(child, kind);
+    else if (child.pid) signalProcessGroup(child.pid, kind);
   };
   let force: ReturnType<typeof setTimeout> | undefined;
   const stop = (): void => {

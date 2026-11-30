@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { delimiter } from "node:path";
-import { isSessionPathEntry } from "../platform/path-list.js";
+import { isSessionPathEntry, servicePath } from "../platform/path-list.js";
+import { windowsEnv } from "../platform/windows.js";
 
 /**
  * The PATH the person's login shell builds (~/.local/bin, nvm, paths a
@@ -13,6 +13,8 @@ const timeoutMs = 5000;
 
 export interface LoginPathOptions {
   shell?: string;
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
   run?: typeof spawnSync;
   log?: (message: string) => void;
 }
@@ -20,10 +22,15 @@ export interface LoginPathOptions {
 export function readLoginShellPath(
   options: LoginPathOptions = {},
 ): string | undefined {
+  const { platform = process.platform, env = process.env } = options;
+  // The current-user Windows login task inherits the merged user/system
+  // environment. Re-read it on the next worker start after a PATH change.
+  if (platform === "win32")
+    return servicePath(windowsEnv(env, "PATH") ?? "", platform) || undefined;
   const shell =
     options.shell ??
-    process.env.SHELL ??
-    (process.platform === "darwin" ? "/bin/zsh" : "/bin/bash");
+    env.SHELL ??
+    (platform === "darwin" ? "/bin/zsh" : "/bin/bash");
   const log = options.log ?? ((message) => console.warn(message));
   const result = (options.run ?? spawnSync)(
     shell,
@@ -46,9 +53,9 @@ export function readLoginShellPath(
     return undefined;
   }
   return found
-    .split(delimiter)
-    .filter((entry) => entry && !isSessionPathEntry(entry))
-    .join(delimiter);
+    .split(":")
+    .filter((entry) => entry && !isSessionPathEntry(entry, platform))
+    .join(":");
 }
 
 let cached: { value: string | undefined } | undefined;

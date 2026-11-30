@@ -55,7 +55,6 @@ import { removeWorkerApp } from "./mac-worker-app.js";
 import {
   reinstallService,
   serviceInstalled,
-  status,
   stopDaemonProcess,
   uninstallService,
 } from "./service.js";
@@ -76,11 +75,18 @@ import {
 import { errorMessage, optionEnabled, optionValue } from "../platform/utils.js";
 import {
   ownPackage,
+  localWorkerInvocation,
   type PackageIdentity,
   runtimeRoot,
   workerShimPath,
 } from "./worker-identity.js";
-import { tildePath } from "../platform/paths.js";
+import { windowsEnv, windowsShimInvocation } from "../platform/windows.js";
+import {
+  activateWindowsRuntime,
+  readWindowsRuntime,
+  rollbackWindowsRuntime,
+  writeWindowsCommand,
+} from "./windows-runtime.js";
 import { installFoundryCommand, writeCommandShim } from "./foundry-command.js";
 
 export { ownPackage, runtimeRoot, workerShimPath };
@@ -88,7 +94,13 @@ export type { PackageIdentity };
 
 /** The worker CLI of the runtime in use; the service starts this path. */
 export function currentRuntimeCli(name: string): string {
-  return join(runtimeRoot(), "current", "node_modules", name, "dist", "cli.js");
+  const root = runtimeRoot();
+  const directory =
+    process.platform === "win32"
+      ? readWindowsRuntime(root)?.current
+      : "current";
+  if (!directory) throw new Error("No active Foundry Worker runtime");
+  return join(root, directory, "node_modules", name, "dist", "cli.js");
 }
 
 /**
@@ -100,6 +112,8 @@ export function writeWorkerShim(
   name: string,
   node: string = process.execPath,
 ): string | undefined {
+  if (process.platform === "win32")
+    return writeWindowsCommand(workerShimPath(), name, "worker");
   if (process.platform !== "darwin" && process.platform !== "linux")
     return undefined;
   return writeCommandShim(workerShimPath(), {
@@ -112,7 +126,7 @@ export function writeWorkerShim(
 function reportWorkerShim(name: string): void {
   const path = writeWorkerShim(name);
   if (!path) return;
-  const shown = tildePath(path);
+  const shown = localWorkerInvocation(path);
   console.log(
     `Run \`${shown} doctor\` to check this device, \`${shown} update\` to update it.`,
   );
@@ -125,7 +139,7 @@ export function currentRuntimeVersion(name: string): string | undefined {
     return (
       JSON.parse(
         readFileSync(
-          join(runtimeRoot(), "current", "node_modules", name, "package.json"),
+          join(dirname(currentRuntimeCli(name)), "..", "package.json"),
           "utf8",
         ),
       ) as PackageIdentity
@@ -207,7 +221,15 @@ export async function withDownloadedWorkerPackages<T>(
 const installDownloadedRuntime = (name: string, specs: string[]) =>
   withDownloadedWorkerPackages(specs, (local) => installRuntime(name, local));
 
-function npmInvocation(args: string[]): { command: string; args: string[] } {
+function npmInvocation(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): {
+  command: string;
+  args: string[];
+  env?: NodeJS.ProcessEnv;
+  windowsVerbatimArguments?: boolean;
+} {
   const nodeDirectory = dirname(process.execPath);
   const cli = [
     join(nodeDirectory, "node_modules", "npm", "bin", "npm-cli.js"),
@@ -229,23 +251,30 @@ function npmInvocation(args: string[]): { command: string; args: string[] } {
     nodeDirectory,
     process.platform === "win32" ? "npm.cmd" : "npm",
   );
-  if (existsSync(executable)) return { command: executable, args };
+  if (existsSync(executable))
+    return process.platform === "win32"
+      ? windowsShimInvocation(executable, args, env)
+      : { command: executable, args };
   throw new Error(
     `npm is not installed beside ${process.execPath}; install a Node.js distribution that includes npm`,
   );
 }
 
 function runNpm(args: string[], cwd?: string) {
-  const invocation = npmInvocation(args);
+  const env = { ...process.env };
+  const path =
+    process.platform === "win32" ? windowsEnv(env, "PATH") : env.PATH;
+  if (process.platform === "win32")
+    for (const key of Object.keys(env))
+      if (key.toUpperCase() === "PATH") delete env[key];
+  env.PATH = [dirname(process.execPath), path].filter(Boolean).join(delimiter);
+  const invocation = npmInvocation(args, env);
   return spawnSync(invocation.command, invocation.args, {
     cwd,
     encoding: "utf8",
-    env: {
-      ...process.env,
-      PATH: [dirname(process.execPath), process.env.PATH]
-        .filter(Boolean)
-        .join(delimiter),
-    },
+    env: invocation.env ?? env,
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+    ...(process.platform === "win32" ? { windowsHide: true } : {}),
   });
 }
 
@@ -302,6 +331,18 @@ export function installRuntime(name: string, specs: string[]): string {
     }
   }
   const version = manifest.version;
+  if (process.platform === "win32") {
+    try {
+      for (const entry of ["cli.js", "foundry-cli.js"]) {
+        if (!existsSync(join(staging, "node_modules", name, "dist", entry)))
+          throw new Error(`The prepared Worker runtime is missing ${entry}`);
+      }
+      activateWindowsRuntime(runtimeRoot(), staging, version);
+      return version;
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
+  }
   const current = join(runtimeRoot(), "current");
   let inUse: string | undefined;
   try {
@@ -534,12 +575,20 @@ export async function installCommand(args: string[]): Promise<void> {
   console.log(`Installed ${self.name} ${version}.`);
   await setup(
     [
-      ...withoutOption(args, "--from"),
+      ...withoutOption(
+        process.platform === "win32" &&
+          existing.paired &&
+          existing.serverURL === serverURL
+          ? withoutOption(args, "--token")
+          : args,
+        "--from",
+      ),
       ...(workspace ? ["--workspace", workspace] : []),
     ],
     {
       cliPath: currentRuntimeCli(self.name),
       macApp: process.platform === "darwin",
+      ...(process.platform === "win32" ? { windowsRuntime: true } : {}),
     },
   );
   reportWorkerShim(self.name);
@@ -755,18 +804,52 @@ async function runUpdate(args: string[]): Promise<void> {
   }
   const reuseInstalled = handedOff(current) || target === current;
   if (!reuseInstalled) recordSelfUpdateStep("downloading", { version: target });
+  const windowsBefore =
+    process.platform === "win32"
+      ? readWindowsRuntime(runtimeRoot())
+      : undefined;
   const version = reuseInstalled
     ? current
     : await installDownloadedRuntime(self.name, specs);
   const restartedAt = Date.now();
   recordSelfUpdateStep("restarting", { version });
-  const restarted = await reinstallService({
+  const host = {
     cliPath: currentRuntimeCli(self.name),
     macApp: process.platform === "darwin",
-  });
-  // Installed is not done: the new worker must come online, connected and
-  // with its session runner answering (or being reclaimed).
-  if (restarted) await awaitWorkerOnline(version, restartedAt);
+    ...(process.platform === "win32" ? { windowsRuntime: true } : {}),
+  };
+  const activation =
+    process.platform === "win32"
+      ? readWindowsRuntime(runtimeRoot())
+      : undefined;
+  let restarted: boolean;
+  try {
+    restarted = await reinstallService(host);
+    // The new worker must connect with its session runner answering.
+    if (restarted) await awaitWorkerOnline(version, restartedAt);
+  } catch (error) {
+    if (
+      activation &&
+      (activation.current !== windowsBefore?.current || handedOff(current)) &&
+      rollbackWindowsRuntime(runtimeRoot(), activation.current)
+    ) {
+      try {
+        await reinstallService({
+          ...host,
+          cliPath: currentRuntimeCli(self.name),
+        });
+        console.error(
+          `Restored Worker ${runtimeVersion(activation.previous!)} after activation failed.`,
+        );
+      } catch (rollbackError) {
+        throw new AggregateError(
+          [error, rollbackError],
+          `Worker activation failed: ${errorMessage(error)}. Could not restart the retained runtime: ${errorMessage(rollbackError)}`,
+        );
+      }
+    }
+    throw error;
+  }
   // A handed-off run's runtime was switched by the build that handed off.
   const before =
     (handedOff(current) && process.env.FOUNDRY_WORKER_PREVIOUS) || current;

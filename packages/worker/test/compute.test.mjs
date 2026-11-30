@@ -247,15 +247,11 @@ test("put_files takes a file in pieces and unpacks a tar.gz, refusing a wrong of
   writeFileSync(join(source, "a", "b", "c.txt"), "deep");
   writeFileSync(join(source, "run.sh"), "#!/bin/sh\n", { mode: 0o755 });
   symlinkSync("a/b/c.txt", join(source, "link"));
-  const archive = execFileSync("tar", [
-    "-czf",
-    "-",
-    "-C",
-    source,
-    "a",
-    "run.sh",
-    "link",
-  ]);
+  const archive = execFileSync(
+    "tar",
+    ["-czf", "-", "-C", source, "a", "run.sh", "link"],
+    { env: { ...process.env, COPYFILE_DISABLE: "1" } },
+  );
   const unpacked = await operate("put_files", {
     upload: "t",
     offset: 0,

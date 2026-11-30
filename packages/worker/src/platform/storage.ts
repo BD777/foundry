@@ -1,29 +1,151 @@
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
   existsSync,
+  fstatSync,
   fsyncSync,
+  linkSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
+  type BigIntStats,
 } from "node:fs";
-import { chmod, mkdir, open, rename, rm } from "node:fs/promises";
-import { basename, dirname, resolve } from "node:path";
+import { chmod, link, mkdir, open, rename, rm } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { windowsPrivateAclInvocation } from "./windows.js";
 
 const privateDirectoryMode = 0o700;
 const privateFileMode = 0o600;
 
+type AclKind = "file" | "directory";
+type AclRunner = (path: string, kind: AclKind) => void;
+type FileIdentity = Pick<BigIntStats, "dev" | "ino">;
+
+function applyWindowsAcl(path: string, kind: AclKind): void {
+  const { command, args, env } = windowsPrivateAclInvocation(path, kind);
+  execFileSync(command, args, {
+    env,
+    windowsHide: true,
+    timeout: 15000,
+    stdio: "pipe",
+  });
+}
+
+let storagePlatform = process.platform;
+let runAcl = applyWindowsAcl;
+let verifiedDirectories = new Map<string, FileIdentity>();
+let verifiedFiles = new Map<string, FileIdentity>();
+
+/** Exercise the Windows storage path against a disposable filesystem in tests. */
+export function setStorageAclRunnerForTests(
+  platform: NodeJS.Platform,
+  run: AclRunner,
+): () => void {
+  const previous = {
+    storagePlatform,
+    runAcl,
+    verifiedDirectories,
+    verifiedFiles,
+  };
+  storagePlatform = platform;
+  runAcl = run;
+  verifiedDirectories = new Map();
+  verifiedFiles = new Map();
+  return () => {
+    ({ storagePlatform, runAcl, verifiedDirectories, verifiedFiles } =
+      previous);
+  };
+}
+
+function needsWindowsAcl(mode: number): boolean {
+  return storagePlatform === "win32" && (mode & 0o077) === 0;
+}
+
+function aclKey(path: string): string {
+  return resolve(path).toLowerCase();
+}
+
+function objectIdentity(path: string, kind: AclKind): BigIntStats {
+  const info = lstatSync(path, { bigint: true });
+  if (!(kind === "directory" ? info.isDirectory() : info.isFile()))
+    throw new Error(
+      `Cannot restrict ACL on ${path}: expected a regular ${kind}`,
+    );
+  if (info.ino === 0n)
+    throw new Error(`Cannot verify Windows file identity for ${path}`);
+  return info;
+}
+
+function sameObject(
+  previous: FileIdentity | undefined,
+  current: FileIdentity,
+): boolean {
+  return previous?.dev === current.dev && previous.ino === current.ino;
+}
+
+function verifyPrivateObject(
+  path: string,
+  kind: AclKind,
+  cache: Map<string, FileIdentity>,
+): void {
+  const absolute = resolve(path);
+  const key = aclKey(absolute);
+  const info = objectIdentity(absolute, kind);
+  if (sameObject(cache.get(key), info)) return;
+  runAcl(absolute, kind);
+  if (!sameObject(info, objectIdentity(absolute, kind)))
+    throw new Error(
+      `Path changed during Windows ACL verification: ${absolute}`,
+    );
+  cache.set(key, info);
+}
+
+/** Prepare a Windows state root before the daemon reads credentials. */
+export function ensureWindowsPrivateStorageDirectory(path: string): void {
+  mkdirSync(path, { recursive: true });
+  verifyPrivateObject(path, "directory", verifiedDirectories);
+}
+
 export function hardenPrivateFile(path: string): void {
   const parent = dirname(path);
-  if (existsSync(parent)) {
-    chmodSync(parent, privateDirectoryMode);
+  if (storagePlatform === "win32") {
+    if (existsSync(parent))
+      verifyPrivateObject(parent, "directory", verifiedDirectories);
+    // Repair explicit grants on older files. Newly written files are already
+    // recorded as private with their current file identity.
+    if (existsSync(path)) verifyPrivateObject(path, "file", verifiedFiles);
+    return;
   }
-  if (existsSync(path)) {
-    chmodSync(path, privateFileMode);
-  }
+  if (existsSync(parent)) chmodSync(parent, privateDirectoryMode);
+  if (existsSync(path)) chmodSync(path, privateFileMode);
+}
+
+function temporaryFile(
+  target: string,
+  requested: string | undefined,
+  privateAcl: boolean,
+): { path: string; journalPath?: string } {
+  const name = `.${basename(target)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+  const parent = dirname(target);
+  const temp = resolve(parent, requested ?? name);
+  if (!privateAcl) return { path: temp };
+  const tempParent = dirname(temp);
+  const parentIdentity = objectIdentity(tempParent, "directory");
+  if (sameObject(verifiedDirectories.get(aclKey(tempParent)), parentIdentity))
+    return { path: temp };
+  // An opted-out parent keeps its ACL. A protected sibling directory supplies
+  // the ACL at creation, and the same-volume move preserves it.
+  const staging = join(tempParent, ".foundry-private-writes");
+  ensureWindowsPrivateStorageDirectory(staging);
+  return {
+    path: join(staging, name),
+    journalPath: requested !== undefined ? temp : undefined,
+  };
 }
 
 /** The JSON at path; undefined when there is no file. Malformed JSON throws. */
@@ -57,6 +179,7 @@ export interface AtomicWriteOptions {
   /**
    * Also flushes the folder after the rename, so the new name itself
    * survives a crash (records that must not be lost, such as evidence).
+   * Windows flushes the file only, as Node cannot open a directory for fsync.
    */
   fsyncDirectory?: boolean;
   /** Creates a missing parent folder (default); off when it must exist. */
@@ -100,28 +223,52 @@ export function writeFileAtomic(
     createParent = true,
   } = options;
   const parent = dirname(path);
-  if (createParent) mkdirSync(parent, { mode: directoryMode, recursive: true });
-  if (hardenParent) chmodSync(parent, directoryMode);
+  const created = createParent
+    ? mkdirSync(parent, { mode: directoryMode, recursive: true })
+    : undefined;
+  if (needsWindowsAcl(directoryMode)) {
+    if (hardenParent || created)
+      verifyPrivateObject(parent, "directory", verifiedDirectories);
+  } else if (hardenParent) {
+    chmodSync(parent, directoryMode);
+  }
 
   const target = resolve(path);
-  const tempPath = resolve(
-    parent,
-    options.tempPath ??
-      `.${basename(path)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`,
-  );
+  const privateAcl = needsWindowsAcl(mode);
+  const temp = temporaryFile(target, options.tempPath, privateAcl);
+  let tempPath = temp.path;
   let descriptor: number | undefined;
+  let ownsTemp = false;
   try {
     descriptor = openSync(tempPath, "wx", mode);
+    ownsTemp = true;
+    if (temp.journalPath) {
+      // The explicit journal name must be exclusive and refer to the same
+      // private file (including its ACL) before any bytes are written.
+      linkSync(tempPath, temp.journalPath);
+      try {
+        rmSync(tempPath);
+      } catch (error) {
+        rmSync(temp.journalPath, { force: true });
+        throw error;
+      }
+      tempPath = temp.journalPath;
+    }
     writeFileSync(descriptor, contents);
     if (fsync) fsyncSync(descriptor);
+    const identity = privateAcl
+      ? fstatSync(descriptor, { bigint: true })
+      : undefined;
     closeSync(descriptor);
     descriptor = undefined;
     if (options.exclusive && existsSync(target)) {
       return;
     }
     renameSync(tempPath, target);
-    chmodSync(target, mode);
-    if (options.fsyncDirectory) {
+    ownsTemp = false;
+    if (identity) verifiedFiles.set(aclKey(target), identity);
+    else chmodSync(target, mode);
+    if (options.fsyncDirectory && storagePlatform !== "win32") {
       descriptor = openSync(parent, "r");
       fsyncSync(descriptor);
       closeSync(descriptor);
@@ -131,7 +278,7 @@ export function writeFileAtomic(
     if (descriptor !== undefined) {
       closeSync(descriptor);
     }
-    if (existsSync(tempPath)) {
+    if (ownsTemp && existsSync(tempPath)) {
       rmSync(tempPath);
     }
   }
@@ -155,27 +302,48 @@ export async function writeFileAtomicAsync(
     createParent = true,
   } = options;
   const parent = dirname(path);
-  if (createParent)
-    await mkdir(parent, { mode: directoryMode, recursive: true });
-  if (hardenParent) await chmod(parent, directoryMode);
+  const created = createParent
+    ? await mkdir(parent, { mode: directoryMode, recursive: true })
+    : undefined;
+  if (needsWindowsAcl(directoryMode)) {
+    if (hardenParent || created)
+      verifyPrivateObject(parent, "directory", verifiedDirectories);
+  } else if (hardenParent) {
+    await chmod(parent, directoryMode);
+  }
 
   const target = resolve(path);
-  const tempPath = resolve(
-    parent,
-    options.tempPath ??
-      `.${basename(path)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`,
-  );
+  const privateAcl = needsWindowsAcl(mode);
+  const temp = temporaryFile(target, options.tempPath, privateAcl);
+  let tempPath = temp.path;
   let descriptor: Awaited<ReturnType<typeof open>> | undefined;
+  let ownsTemp = false;
   try {
     descriptor = await open(tempPath, "wx", mode);
+    ownsTemp = true;
+    if (temp.journalPath) {
+      await link(tempPath, temp.journalPath);
+      try {
+        await rm(tempPath);
+      } catch (error) {
+        await rm(temp.journalPath, { force: true });
+        throw error;
+      }
+      tempPath = temp.journalPath;
+    }
     await descriptor.writeFile(contents);
     if (fsync) await descriptor.sync();
+    const identity = privateAcl
+      ? await descriptor.stat({ bigint: true })
+      : undefined;
     await descriptor.close();
     descriptor = undefined;
     if (options.exclusive && existsSync(target)) return;
     await rename(tempPath, target);
-    await chmod(target, mode);
-    if (fsyncDirectory) {
+    ownsTemp = false;
+    if (identity) verifiedFiles.set(aclKey(target), identity);
+    else await chmod(target, mode);
+    if (fsyncDirectory && storagePlatform !== "win32") {
       descriptor = await open(parent, "r");
       await descriptor.sync();
       await descriptor.close();
@@ -183,7 +351,7 @@ export async function writeFileAtomicAsync(
     }
   } finally {
     if (descriptor) await descriptor.close().catch(() => undefined);
-    await rm(tempPath, { force: true }).catch(() => undefined);
+    if (ownsTemp) await rm(tempPath, { force: true }).catch(() => undefined);
   }
 }
 

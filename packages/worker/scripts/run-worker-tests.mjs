@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Durable, OS-enforced launcher for the worker test suite (macOS and Linux).
+// Worker test launcher with OS-enforced isolation on macOS and Linux.
 //
 // Mechanical isolation, not an after-write assertion:
 //   * FOUNDRY_STATE_ROOT is exported to the Node child BEFORE it (and any
@@ -12,16 +12,16 @@
 //     which mounts / read-only and binds only scratch writable. Denials
 //     happen in the kernel (EPERM/EROFS), so a wrong test cannot
 //     overwrite/delete real state at all.
-//   * HOME / CODEX_HOME / CLAUDE_CONFIG_DIR are never repointed; instead the
-//     write allowlist protects them in place.
+//   * On Unix, the write allowlist protects HOME and the native credential
+//     homes in place. GitHub-hosted Windows CI uses the explicit waiver and
+//     starts test processes with a disposable Windows profile and temp roots.
 //
 // Usage:
 //   node scripts/run-worker-tests.mjs [--probe] [-- <forwarded node args>]
 //   --probe   run only the disposable synthetic denial checks, no tests.
 //
-// Without a working backend (sandbox-exec on macOS, bwrap on Linux) this
-// fails closed (exit 2) and never falls back to running the suite
-// unprotected.
+// Without a working backend (sandbox-exec on macOS, bwrap on Linux) or an
+// applicable explicit CI waiver, this fails closed (exit 2).
 
 import { spawnSync } from "node:child_process";
 import {
@@ -40,7 +40,15 @@ import {
 } from "node:fs";
 import { tmpdir, homedir, platform } from "node:os";
 import { pathToFileURL } from "node:url";
-import { dirname, join, resolve } from "node:path";
+import {
+  dirname,
+  isAbsolute,
+  join,
+  parse,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
@@ -57,6 +65,12 @@ const passthrough = args.includes("--")
 
 function fail(message) {
   console.error(`\n[worker-test-launcher] ${message}`);
+  if (process.platform === "win32") {
+    console.error(
+      "[worker-test-launcher] Windows tests require the explicit waiver on a GitHub-hosted CI runner.",
+    );
+    process.exit(2);
+  }
   console.error(
     "[worker-test-launcher] tests were NOT executed. Needs sandbox-exec " +
       "(macOS) or a working bwrap (Linux: apt install bubblewrap).\n" +
@@ -67,21 +81,6 @@ function fail(message) {
   process.exit(2);
 }
 
-// The kernel-level sandbox is macOS-only, so a Linux CI runner cannot have it.
-// Refusing there would mean the suite never runs in CI at all, which trades a
-// real regression signal for protection CI does not need: its filesystem is
-// disposable and holds none of the developer state this launcher exists to
-// guard. FOUNDRY_WORKER_TESTS_NO_SANDBOX says "this filesystem is expendable".
-//
-// It is not a way to skip isolation. The app-level isolation in
-// childEnvironment() -- the scratch FOUNDRY_STATE_ROOT that fixes
-// module-load-time path constants, the redirected TMPDIR, and the stripped
-// credential and live-inference variables -- applies identically with or
-// without the sandbox. What the opt-out drops is only the kernel backstop
-// against an escape from those, so it is honoured solely where the sandbox is
-// genuinely unavailable: on macOS the sandbox is present and stays mandatory,
-// which keeps a developer from silencing it on the machine that holds the real
-// ~/.foundry this launcher was written to protect.
 // Linux needs unprivileged user namespaces for bwrap; some hosts (e.g.
 // AppArmor-restricted Ubuntu runners) forbid them, so probe once instead of
 // trusting that the binary exists.
@@ -102,8 +101,15 @@ const sandboxBackend =
       ? "bwrap"
       : null;
 const sandboxAvailable = sandboxBackend !== null;
+const windowsHostedCI =
+  process.platform === "win32" &&
+  process.env.CI === "true" &&
+  process.env.GITHUB_ACTIONS === "true" &&
+  process.env.RUNNER_ENVIRONMENT === "github-hosted";
 const sandboxWaived =
-  !sandboxAvailable && process.env.FOUNDRY_WORKER_TESTS_NO_SANDBOX === "1";
+  !sandboxAvailable &&
+  process.env.FOUNDRY_WORKER_TESTS_NO_SANDBOX === "1" &&
+  (process.platform !== "win32" || windowsHostedCI);
 
 if (!sandboxAvailable && !sandboxWaived) {
   fail("OS-level write isolation is unavailable on this platform.");
@@ -181,7 +187,8 @@ function childEnvironment(scratchTmp, scratchState) {
   // session's FOUNDRY_* settings to the tests: they set their own, and an
   // inherited session root or binary points them at the session's files.
   for (const key of Object.keys(env))
-    if (key.startsWith("FOUNDRY_")) delete env[key];
+    if ((windowsHostedCI ? key.toUpperCase() : key).startsWith("FOUNDRY_"))
+      delete env[key];
   // Fixed before Node starts: module-load-time path constants land in scratch.
   env.FOUNDRY_STATE_ROOT = scratchState;
   env.FOUNDRY_TOOLS_ROOT = resolve(scratchState, "tools");
@@ -213,6 +220,37 @@ function childEnvironment(scratchTmp, scratchState) {
   // carry the tests' loopback servers through it. Proxy tests set their own.
   for (const key of Object.keys(env))
     if (/^(?:https?|all|no)_proxy$/i.test(key)) delete env[key];
+  if (windowsHostedCI) {
+    const home = join(dirname(scratchState), "home");
+    const drive = parse(home).root.slice(0, -1);
+    const overrides = {
+      HOME: home,
+      USERPROFILE: home,
+      HOMEDRIVE: drive,
+      HOMEPATH: home.slice(drive.length),
+      APPDATA: join(home, "AppData", "Roaming"),
+      LOCALAPPDATA: join(home, "AppData", "Local"),
+      CODEX_HOME: join(home, ".codex"),
+      CLAUDE_CONFIG_DIR: join(home, ".claude"),
+      TMPDIR: scratchTmp,
+      TEMP: scratchTmp,
+      TMP: scratchTmp,
+    };
+    // spawnSync treats Windows environment names case-insensitively.
+    for (const key of Object.keys(env)) {
+      const name = key.toUpperCase();
+      if (
+        Object.hasOwn(overrides, name) ||
+        name.startsWith("XDG_") ||
+        name === "ANTHROPIC_API_KEY" ||
+        name === "OPENAI_API_KEY"
+      )
+        delete env[key];
+    }
+    mkdirSync(overrides.APPDATA, { recursive: true });
+    mkdirSync(overrides.LOCALAPPDATA, { recursive: true });
+    Object.assign(env, overrides);
+  }
   return env;
 }
 
@@ -268,6 +306,36 @@ function runSandboxed(scratchRoot, argv, env) {
   return spawnSync(command, rest, { stdio: "inherit", env });
 }
 
+function windowsScratchBase() {
+  const runnerTemp = process.env.RUNNER_TEMP;
+  if (
+    !runnerTemp ||
+    !isAbsolute(runnerTemp) ||
+    !statSync(runnerTemp, { throwIfNoEntry: false })?.isDirectory()
+  ) {
+    fail("Windows CI requires an existing absolute RUNNER_TEMP directory.");
+  }
+  const base = realpathSync.native(runnerTemp);
+  const protectedRoots = [
+    ...protectedTargets(),
+    join(homedir(), ".foundry-tools"),
+    process.env.FOUNDRY_STATE_ROOT,
+    process.env.FOUNDRY_TOOLS_ROOT,
+  ];
+  for (const root of protectedRoots) {
+    if (!root?.trim()) continue;
+    const suffix = relative(canonical(root.trim()), base);
+    if (
+      !isAbsolute(suffix) &&
+      suffix !== ".." &&
+      !suffix.startsWith(`..${sep}`)
+    ) {
+      fail("RUNNER_TEMP is inside a real Foundry or native credential root.");
+    }
+  }
+  return base;
+}
+
 function makeScratch() {
   // Per-run roots must live under a SHORT prefix: issue-executor binds a unix
   // domain socket at $TMPDIR/foundry-<uuid>.sock, and macOS caps sun_path at
@@ -275,7 +343,11 @@ function makeScratch() {
   // layer under it yields EINVAL on listen(). /private/tmp keeps the full
   // socket path at ~84 chars. mkdtemp creates the dir 0700; fail closed if
   // this base is unavailable rather than silently using a too-deep path.
-  const shortBase = platform() === "darwin" ? "/private/tmp" : "/tmp";
+  const shortBase = windowsHostedCI
+    ? windowsScratchBase()
+    : platform() === "darwin"
+      ? "/private/tmp"
+      : "/tmp";
   if (!existsSync(shortBase))
     fail(`${shortBase} is unavailable for per-run scratch.`);
   const root = mkdtempSync(join(shortBase, "fwt-"));
@@ -531,6 +603,9 @@ const MAC_SERVICE_TESTS = new Set([
 ]);
 
 async function runTests() {
+  if (windowsHostedCI && passthrough.length === 0) {
+    fail("Select the Windows CI test files explicitly after --.");
+  }
   if (!existsSync(distEntry)) {
     fail(
       "dist/ is missing; build first (pnpm build) so tests load compiled modules.",

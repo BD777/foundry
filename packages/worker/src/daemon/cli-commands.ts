@@ -153,7 +153,7 @@ export function logs(args: string[]): void {
       console.log("(no log file)");
       continue;
     }
-    const text = readFileSync(path, "utf8").split("\n");
+    const text = readFileSync(path, "utf8").split(/\r?\n/);
     console.log(text.slice(Math.max(0, text.length - lines - 1)).join("\n"));
   }
 }
