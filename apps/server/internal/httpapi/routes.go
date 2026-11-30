@@ -545,6 +545,7 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/connectors/appstoreconnect/gateway/{path...}", s.handleAppStoreConnectGateway, daemonProtocol()),
 		fn("POST /api/connectors/appstoreconnect/gateway/{path...}", s.handleAppStoreConnectGateway, daemonProtocol()),
 		fn("PATCH /api/connectors/appstoreconnect/gateway/{path...}", s.handleAppStoreConnectGateway, daemonProtocol()),
+		fn("DELETE /api/connectors/appstoreconnect/gateway/{path...}", s.handleAppStoreConnectGateway, daemonProtocol()),
 		// Server-held connector extensions are pure descriptor data. The
 		// person owns instances; sessions get generic stand-ins and route
 		// directory enforcement.

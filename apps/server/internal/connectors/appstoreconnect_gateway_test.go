@@ -306,6 +306,8 @@ func TestAppStoreConnectGatewayStorePageLevel(t *testing.T) {
 		{http.MethodPost, "/v1/appInfoLocalizations", `{"data":{"type":"appInfoLocalizations","attributes":{"locale":"zh-Hans","name":"Blinklet"},"relationships":{"appInfo":{"data":{"type":"appInfos","id":"info-1"}}}}}`},
 		{http.MethodPost, "/v1/appScreenshots", `{"data":{"type":"appScreenshots","attributes":{"fileName":"a.png","fileSize":10},"relationships":{"appScreenshotSet":{"data":{"type":"appScreenshotSets","id":"set-1"}}}}}`},
 		{http.MethodDelete, "/v1/appScreenshots/shot-1", ""},
+		{http.MethodDelete, "/v1/appScreenshotSets/set-1", ""},
+		{http.MethodPatch, "/v1/appScreenshotSets/set-1/relationships/appScreenshots", `{"data":[{"type":"appScreenshots","id":"shot-1"}]}`},
 	} {
 		if status, body := call(tc.method, tc.path, tc.body); status != http.StatusOK {
 			t.Fatalf("listing binding %s %s: %d %s", tc.method, tc.path, status, body)
@@ -317,6 +319,7 @@ func TestAppStoreConnectGatewayStorePageLevel(t *testing.T) {
 		{http.MethodPost, "/v1/appStoreVersionLocalizations", `{"data":{"type":"appStoreVersionLocalizations","relationships":{"appStoreVersion":{"data":{"type":"appStoreVersions","id":"ver-other"}}}}}`, gateway.ReasonNotBound},
 		{http.MethodDelete, "/v1/appStoreVersionLocalizations/loc-1", "", gateway.ReasonPathNotAllowed},
 		{http.MethodDelete, "/v1/subscriptions/sub-1", "", gateway.ReasonPathNotAllowed},
+		{http.MethodPatch, "/v1/appStoreVersionLocalizations/loc-1/relationships/appScreenshotSets", `{"data":[]}`, gateway.ReasonPathNotAllowed},
 		{http.MethodPatch, "/v1/apps/" + f.boundApp, `{"data":{"type":"apps","id":"` + f.boundApp + `"}}`, gateway.ReasonPathNotAllowed},
 		{http.MethodPost, "/v1/appStoreVersionSubmissions", `{"data":{"type":"appStoreVersionSubmissions"}}`, gateway.ReasonPathNotAllowed},
 	} {
