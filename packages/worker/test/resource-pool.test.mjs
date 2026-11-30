@@ -74,29 +74,29 @@ test("macOS screen control reflects the real grants, never the platform alone", 
   assert.match(unknown.detail, /osascript failed/);
 });
 
-test("a session finds its browser launchers through FOUNDRY_BROWSER_BIN", () => {
-  const chrome = {
-    id: "browser:google-chrome",
-    kind: "browser",
-    name: "Google Chrome",
-    available: true,
-    attributes: { path: "/opt/google/chrome/chrome" },
-  };
-  const env = sessionBrowserEnvironment("sess_bin", [
-    chrome,
-    { ...chrome, id: "browser:chromium", available: false },
-  ]);
-  if (process.platform === "win32") {
-    assert.deepEqual(env, {});
-    return;
-  }
-  assert.equal(
-    env.FOUNDRY_BROWSER_BIN,
-    join(sessionScratchDirectory("sess_bin"), "bin"),
-  );
-  assert.deepEqual(readdirSync(env.FOUNDRY_BROWSER_BIN), ["google-chrome"]);
-  assert.deepEqual(sessionBrowserEnvironment("sess_none", []), {});
-});
+test(
+  "a session finds its browser launchers through FOUNDRY_BROWSER_BIN",
+  { skip: process.platform === "win32" },
+  () => {
+    const chrome = {
+      id: "browser:google-chrome",
+      kind: "browser",
+      name: "Google Chrome",
+      available: true,
+      attributes: { path: "/opt/google/chrome/chrome" },
+    };
+    const env = sessionBrowserEnvironment("sess_bin", [
+      chrome,
+      { ...chrome, id: "browser:chromium", available: false },
+    ]);
+    assert.equal(
+      env.FOUNDRY_BROWSER_BIN,
+      join(sessionScratchDirectory("sess_bin"), "bin"),
+    );
+    assert.deepEqual(readdirSync(env.FOUNDRY_BROWSER_BIN), ["google-chrome"]);
+    assert.deepEqual(sessionBrowserEnvironment("sess_none", []), {});
+  },
+);
 
 const linuxOnly = { skip: process.platform !== "linux" };
 const alive = (pid) => {
@@ -159,12 +159,12 @@ test(
     });
     t.after(() => [top, other, notABrowser].forEach((c) => c.kill("SIGKILL")));
     await new Promise((done) => setTimeout(done, 300));
-    const closed = reclaimSessionResources("sess_reclaim");
+    const closed = await reclaimSessionResources("sess_reclaim");
     assert.deepEqual(closed.sort(), ["chromium", "chromium-sleep"]);
     assert.ok(await waitFor(() => !alive(top.pid)), "the top process remains");
     assert.ok(alive(other.pid), "another session's browser was closed");
     assert.ok(alive(notABrowser.pid), "a non-browser process was closed");
-    assert.deepEqual(reclaimSessionResources(""), []);
+    assert.deepEqual(await reclaimSessionResources(""), []);
   },
 );
 
@@ -183,7 +183,7 @@ test(
     );
     t.after(() => browser.kill("SIGKILL"));
     await new Promise((done) => setTimeout(done, 300));
-    assert.deepEqual(reclaimSessionResources("sess_scratch"), [
+    assert.deepEqual(await reclaimSessionResources("sess_scratch"), [
       "chromium-sleep",
     ]);
     assert.ok(await waitFor(() => !alive(browser.pid)));
@@ -227,7 +227,7 @@ test(
       }
     });
     await new Promise((done) => setTimeout(done, 2500));
-    const closed = reclaimSessionResources("sess_real_browser");
+    const closed = await reclaimSessionResources("sess_real_browser");
     assert.ok(closed.length > 0, "nothing was closed");
     assert.ok(
       await waitFor(() => !alive(started.pid), 5000),
@@ -293,9 +293,11 @@ test(
       "the launcher became the browser",
     );
     // exec keeps the pid: the leased process is the browser itself.
-    assert.deepEqual(reclaimSessionResources("sess_lease"), ["chromium-sleep"]);
+    assert.deepEqual(await reclaimSessionResources("sess_lease"), [
+      "chromium-sleep",
+    ]);
     assert.ok(await waitFor(() => !alive(browser.pid)));
-    assert.deepEqual(reclaimSessionResources("sess_lease"), []);
+    assert.deepEqual(await reclaimSessionResources("sess_lease"), []);
     assert.equal(
       sessionBrowserEnvironment("sess_lease", [
         {
@@ -319,7 +321,7 @@ test(
     const other = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
     t.after(() => other.kill("SIGKILL"));
     writeFileSync(join(scratch, "browser-leases"), `${other.pid}\n`);
-    assert.deepEqual(reclaimSessionResources("sess_reused"), []);
+    assert.deepEqual(await reclaimSessionResources("sess_reused"), []);
     assert.ok(alive(other.pid));
   },
 );
@@ -558,7 +560,7 @@ test(
     rmSync(directory, { recursive: true, force: true });
 
     // The input end and a read of the task's log cope with it.
-    assert.deepEqual(reclaimSessionResources("sess_removed"), []);
+    assert.deepEqual(await reclaimSessionResources("sess_removed"), []);
     const record = {
       id: "b2",
       kind: "command",
@@ -597,7 +599,7 @@ test(
       readFileSync(join(directory, "browser-leases"), "utf8"),
       `${browser.pid}\n`,
     );
-    assert.deepEqual(reclaimSessionResources("sess_removed"), [
+    assert.deepEqual(await reclaimSessionResources("sess_removed"), [
       "chromium-sleep",
     ]);
 

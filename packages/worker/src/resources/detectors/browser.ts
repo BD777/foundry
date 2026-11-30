@@ -5,7 +5,9 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, win32 } from "node:path";
+import { windowsEnv } from "../../platform/windows.js";
+import { findOnPath, isExecutableFile } from "../exec.js";
 import {
   resourcePlatform,
   type DetectedInstance,
@@ -104,19 +106,32 @@ const browserFamilies: BrowserFamily[] = [
 function playwrightChromiumPaths(
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
+  listDirectory: (path: string) => string[],
 ): string[] {
   const home = env.HOME || homedir();
+  const windowsRoot =
+    windowsEnv(env, "LOCALAPPDATA") ??
+    win32.join(windowsEnv(env, "USERPROFILE") ?? home, "AppData", "Local");
   const root =
-    env.PLAYWRIGHT_BROWSERS_PATH ||
+    (platform === "win32"
+      ? windowsBrowserRoot(windowsEnv(env, "PLAYWRIGHT_BROWSERS_PATH"))
+      : env.PLAYWRIGHT_BROWSERS_PATH) ||
     (platform === "darwin"
       ? join(home, "Library", "Caches", "ms-playwright")
       : platform === "win32"
-        ? join(env.LOCALAPPDATA ?? home, "ms-playwright")
+        ? win32.join(
+            windowsBrowserRoot(windowsRoot) ?? windowsRoot,
+            "ms-playwright",
+          )
         : join(home, ".cache", "ms-playwright"));
   let builds: string[];
   try {
-    builds = readdirSync(root)
-      .filter((name) => /^chromium-\d+$/.test(name))
+    builds = listDirectory(root)
+      .filter((name) =>
+        (platform === "win32" ? /^chromium-\d+$/i : /^chromium-\d+$/).test(
+          name,
+        ),
+      )
       .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)));
   } catch {
     return [];
@@ -132,24 +147,57 @@ function playwrightChromiumPaths(
         ? ["chrome-win/chrome.exe", "chrome-win64/chrome.exe"]
         : ["chrome-linux64/chrome", "chrome-linux/chrome"];
   return builds.flatMap((build) =>
-    inside.map((path) => join(root, build, path)),
+    inside.map((path) =>
+      (platform === "win32" ? win32.join : join)(root, build, path),
+    ),
   );
+}
+
+function windowsBrowserRoot(path: string | undefined): string | undefined {
+  const root = path?.trim().replace(/^"(.*)"$/, "$1");
+  return root && win32.isAbsolute(root) && win32.parse(root).root.length >= 3
+    ? win32.normalize(root)
+    : undefined;
 }
 
 function browserPaths(
   family: BrowserFamily,
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
+  isFile: (path: string) => boolean,
+  listDirectory: (path: string) => string[],
 ): string[] {
-  if (family.playwright) return playwrightChromiumPaths(platform, env);
+  if (family.playwright)
+    return playwrightChromiumPaths(platform, env, listDirectory);
   if (platform === "darwin")
     return ["/Applications", join(homedir(), "Applications")].flatMap((root) =>
       family.mac.map((path) => join(root, path)),
     );
-  if (platform === "win32")
-    return [env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA]
-      .filter((root): root is string => Boolean(root))
-      .flatMap((root) => family.windows.map((path) => join(root, path)));
+  if (platform === "win32") {
+    const roots = [
+      "LOCALAPPDATA",
+      "ProgramW6432",
+      "ProgramFiles",
+      "ProgramFiles(x86)",
+    ]
+      .map((name) => windowsBrowserRoot(windowsEnv(env, name)))
+      .filter((root): root is string => root !== undefined);
+    const installed = roots.flatMap((root) =>
+      family.windows.map((path) => win32.join(root, path)),
+    );
+    if (installed.some(isFile)) return installed;
+    const onPath = family.windows
+      .map((path) =>
+        findOnPath(
+          win32.basename(path, ".exe"),
+          env,
+          platform,
+          (candidate) => /\.exe$/i.test(candidate) && isFile(candidate),
+        ),
+      )
+      .find(Boolean);
+    return onPath ? [onPath] : [];
+  }
   const dirs = (env.PATH ?? "").split(delimiter).filter(Boolean);
   return [
     ...family.commands.flatMap((command) =>
@@ -163,10 +211,20 @@ function browserPaths(
 export function discoverBrowsers(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
+  isFile = platform === "win32"
+    ? (path: string) => isExecutableFile(path, platform)
+    : existsSync,
+  listDirectory = (path: string) => readdirSync(path),
 ): DeviceResource[] {
   const resources: DeviceResource[] = [];
   for (const family of browserFamilies) {
-    const path = browserPaths(family, platform, env).find(existsSync);
+    const path = browserPaths(
+      family,
+      platform,
+      env,
+      isFile,
+      listDirectory,
+    ).find(isFile);
     if (!path) continue;
     resources.push({
       id: `browser:${family.id}`,

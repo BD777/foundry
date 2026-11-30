@@ -60,3 +60,22 @@ jobs:
         env:
           FOUNDRY_WORKER_TESTS_NO_SANDBOX: "1"
         run: node scripts/run-worker-tests.mjs -- windows-native-cli.test.mjs runtime-isolation.test.mjs
+
+      - name: Install Chromium for Browser Use
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}\foundry browser cache
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'foundry-playwright'
+          npm install --prefix $prefix --no-save --no-package-lock playwright@1.58.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $module = Join-Path $prefix 'node_modules\playwright'
+          node (Join-Path $module 'cli.js') install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "WORKER_TEST_PLAYWRIGHT_MODULE=$(Join-Path $module 'index.mjs')" >> $env:GITHUB_ENV
+
+      - name: Test managed Windows Browser Use
+        working-directory: packages/worker
+        env:
+          FOUNDRY_WORKER_TESTS_NO_SANDBOX: "1"
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}\foundry browser cache
+        run: node scripts/run-worker-tests.mjs -- windows-browser.test.mjs
