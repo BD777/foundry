@@ -181,6 +181,12 @@ export function installDecision(
     : "other-server";
 }
 
+// Installing with npm blocks Node's event loop. On Windows, close bootstrap
+// connections before running npm so setup cannot reuse a socket that the
+// server closed while the event loop was blocked.
+const bootstrapFetchHeaders =
+  process.platform === "win32" ? { Connection: "close" } : undefined;
+
 /** Download Foundry tarballs with the same transport as control traffic. npm sees local paths. */
 export async function withDownloadedWorkerPackages<T>(
   specs: string[],
@@ -197,6 +203,7 @@ export async function withDownloadedWorkerPackages<T>(
         continue;
       }
       const response = await serverFetch(spec, {
+        headers: bootstrapFetchHeaders,
         signal: AbortSignal.timeout(5 * 60_000),
       });
       if (!response.ok || !response.body) {
@@ -480,6 +487,7 @@ export async function serverWorkerRelease(
     let failure: string;
     try {
       response = await serverFetch(`${serverURL}/api/worker/release`, {
+        headers: bootstrapFetchHeaders,
         signal: AbortSignal.timeout(requestTimeoutMs),
       });
       if (response.ok) return (await response.json()) as WorkerRelease;
