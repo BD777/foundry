@@ -7,6 +7,7 @@ import {
   approvedWindowsWindow,
   resolveWindowsCuaBinary,
   windowsCuaRelease,
+  windowsDesktopProbeTimeoutMs,
 } from "../cua-driver-windows.js";
 import type { Detector } from "../detector.js";
 import { ProviderError } from "../provider.js";
@@ -17,7 +18,7 @@ export const cuaDriverWindowsDetector: Detector = {
   type: "computer_use",
   platforms: ["win32"],
   intervalMs: 2 * 60_000,
-  timeoutMs: 10_000,
+  timeoutMs: windowsDesktopProbeTimeoutMs + 5_000,
   async detect(context) {
     const details: Record<string, string> = {};
     let readiness: ResourceReadiness = { ready: true, level: "permitted" };

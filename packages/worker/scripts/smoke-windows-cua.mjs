@@ -125,12 +125,29 @@ $form.Add_Shown({ [IO.File]::WriteAllText($env:FOUNDRY_CUA_HWND, $form.Handle.To
     count: listed.structuredContent?.windows?.length,
   };
   let live;
+  let stage = "desktop readiness";
+  let started = performance.now();
   try {
     await probeWindowsWindow();
-    if (hwnd) live = await probeWindowsWindow(hwnd);
+    console.log(
+      `Windows ${stage} verified in ${Math.round(performance.now() - started)} ms.`,
+    );
+    if (hwnd) {
+      stage = "fixture window";
+      started = performance.now();
+      live = await probeWindowsWindow(hwnd);
+    }
   } catch (error) {
-    evidence.desktop = { code: error.code, message: error.message };
-    console.log(`Windows desktop probe: ${error.code}: ${error.message}`);
+    const durationMs = Math.round(performance.now() - started);
+    evidence.desktop = {
+      stage,
+      durationMs,
+      code: error.code,
+      message: error.message,
+    };
+    console.log(
+      `Windows ${stage} probe (${durationMs} ms): ${error.code}: ${error.message}`,
+    );
     if (
       !["console_unavailable", "screen_locked", "worker_elevated"].includes(
         error.code,

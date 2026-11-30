@@ -75,6 +75,9 @@ const windowErrors = {
     "Move overlapping windows away from the approved window and take a fresh screenshot.",
 } as const;
 
+// A cold PowerShell Add-Type invocation can take several seconds.
+export const windowsDesktopProbeTimeoutMs = 15_000;
+
 // Query the calling session and the actual HWND owner. The Windows process
 // token's integrity RID is stronger than inferring elevation from a process name.
 const desktopProbe = String.raw`
@@ -241,15 +244,24 @@ export async function probeWindowsWindow(
   );
   const result = await execBounded(command, args, {
     signal,
-    timeoutMs: confirm ? 120_000 : 5_000,
+    timeoutMs: confirm ? 120_000 : windowsDesktopProbeTimeoutMs,
     maxOutputBytes: 4096,
   });
+  if (result.timedOut && !signal?.aborted) {
+    if (confirm)
+      throw new ProviderError(
+        "approval_declined",
+        "Window approval timed out.",
+      );
+    throw new ProviderError(
+      "target_unavailable",
+      `Windows desktop verification timed out after ${windowsDesktopProbeTimeoutMs / 1000} seconds.`,
+    );
+  }
   if (result.code !== 0)
     throw new ProviderError(
-      confirm && result.timedOut ? "approval_declined" : "target_unavailable",
-      confirm && result.timedOut
-        ? "Window approval timed out."
-        : "Windows desktop and window identity could not be verified.",
+      "target_unavailable",
+      "Windows desktop and window identity could not be verified.",
     );
   const data = JSON.parse(result.stdout);
   if (typeof data.code === "string")
