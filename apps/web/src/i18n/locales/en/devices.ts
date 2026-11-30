@@ -443,6 +443,41 @@ export const devices = {
     dialogTitle: "Add or repair a device",
     dialogIntro:
       "Pair a new machine with one command, or check and update a device that is already set up.",
+    platform: {
+      label: "Target operating system",
+      macos: "macOS",
+      linux: "Linux",
+      windows: "Windows",
+    },
+    windows: {
+      prerequisitesTitle: "Prepare Windows",
+      prerequisitesIntro:
+        "Open PowerShell as the Windows user who will run the worker. Install and sign in to Claude Code, Codex, or both.",
+      checkNode:
+        "Install Node.js 22 x64 with npm. Check with <code>node --version</code> and <code>npm.cmd --version</code>.",
+      checkGit:
+        "Install Git for Windows with <code>winget install --id Git.Git -e --source winget</code>. Check with <code>git --version</code>.",
+      claude:
+        "Install Claude Code with <code>winget install Anthropic.ClaudeCode</code>. Run <code>claude auth login</code>, then <code>claude auth status</code>. If Git Bash is in a custom location, set <code>CLAUDE_CODE_GIT_BASH_PATH</code> to the full path to <code>bash.exe</code>.",
+      codex:
+        "Install Codex with <code>npm.cmd install -g @openai/codex</code>. Run <code>codex.cmd login</code>, then <code>codex.cmd login status</code>.",
+      codexAuth:
+        'Foundry reads Codex’s login from <code>%USERPROFILE%\\.codex\\auth.json</code> or <code>auth.json</code> under <code>CODEX_HOME</code>. If Codex uses another credential store, set <code>cli_auth_credentials_store = "file"</code> at the top level of <code>config.toml</code> in that same folder and sign in again. <docs>Codex configuration reference</docs>',
+      intro:
+        "Create a pairing command, then copy and run it in PowerShell on the Windows device.",
+      workspacePath: "Workspace folder (optional)",
+      workspaceExample: "C:\\Projects\\My workspace",
+      tokenWorkspace:
+        "You can also add a folder from Workspaces once the device is online.",
+      checkTitle: "Check or update the worker",
+      checkIntro:
+        "After pairing, the worker starts at Windows sign-in. Run these commands in PowerShell on that device to check its status, diagnose problems or update it.",
+      resourcesTitle: "Device resources",
+      browser:
+        "Browser Use detects installed Chrome, Edge or Playwright Chromium. Each Foundry session uses its own browser profile.",
+      computerUse:
+        "For optional Computer Use, open the device’s Resources and choose Install cua-driver. On the Windows PC, approve each window you want Foundry to control, then select Check window access in Resources.",
+    },
     title: "Add a new device",
     intro:
       "Run one command in a terminal on the machine that should do the work (macOS or Linux with Node.js 20 or later). It installs the worker, pairs it with your account and starts it at login.",

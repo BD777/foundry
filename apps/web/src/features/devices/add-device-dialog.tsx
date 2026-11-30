@@ -3,20 +3,29 @@ import { Trans, useTranslation } from "react-i18next";
 import { createDevicePairingToken, workerServerURL } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { Dialog } from "../../components/ui/dialog";
+import { TextInput } from "../../components/ui/field";
 import { HelpHint } from "../../components/ui/help-hint";
 import { SectionHeader } from "../../components/ui/page-header";
+import { SegmentedControl } from "../../components/ui/segmented-control";
 import { TerminalBlock } from "../../components/ui/terminal-block";
 import { clockTime } from "../../lib/time-format";
 import { useCopied } from "../../lib/use-copied";
 import {
+  browserWorkerSetupPlatform,
   localWorkerCommand,
+  localWorkerCommandWindows,
   useWorkerRelease,
+  workerCommandPrompt,
+  workerPairingCommand,
+  type WorkerSetupPlatform,
 } from "../../lib/worker-commands";
-import { Dialog } from "../../components/ui/dialog";
 import { PairingProgress } from "./pairing-progress";
 
 const sectionClass =
   "grid min-w-0 gap-2.5 not-first:mt-5.5 not-first:border-t not-first:border-line not-first:pt-5";
+
+const setupPlatforms = ["macos", "linux", "windows"] as const;
 
 /**
  * Adding a device (a one-time pairing token and the one command that installs
@@ -37,15 +46,25 @@ export function AddDeviceDialog({
     expiresAt: string;
   }>();
   const { t } = useTranslation(["devices", "common"]);
+  const [platform, setPlatform] = useState(browserWorkerSetupPlatform);
+  const [workspacePath, setWorkspacePath] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { copied, copy, reset: resetCopied } = useCopied();
   const worker = useWorkerRelease();
-  const switchCommand = worker.update;
+  const windows = platform === "windows";
+  const prompt = workerCommandPrompt(platform);
+  const switchCommand = windows ? undefined : worker.update;
 
   const command =
-    pairing && worker.bootstrap
-      ? `${worker.bootstrap} install --server ${workerServerURL()} --token ${pairing.token}`
+    pairing && worker.release
+      ? workerPairingCommand(
+          worker.release,
+          workerServerURL(),
+          pairing.token,
+          platform,
+          workspacePath,
+        )
       : "";
 
   async function issue(): Promise<void> {
@@ -73,42 +92,75 @@ export function AddDeviceDialog({
       onClose={onClose}
     >
       <section className={sectionClass}>
+        <div className="grid justify-items-start gap-1.5">
+          <span className="text-xs font-medium text-ink">
+            {t("add.platform.label")}
+          </span>
+          <SegmentedControl<WorkerSetupPlatform>
+            aria-label={t("add.platform.label")}
+            onValueChange={setPlatform}
+            options={setupPlatforms.map((value) => ({
+              value,
+              label: t(`add.platform.${value}`),
+            }))}
+            value={platform}
+            wrap
+          />
+        </div>
+        {windows ? <WindowsPrerequisites /> : null}
         <SectionHeader
           level={3}
           title={t("add.title")}
-          description={t("add.intro")}
+          description={t(windows ? "add.windows.intro" : "add.intro")}
           help={
-            <HelpHint label={t("add.mirrorHelpLabel")}>
-              <Trans
-                ns="devices"
-                i18nKey="add.mirrorNote"
-                values={{ flag: "--registry https://registry.npmjs.org/" }}
-                components={{ code: <code /> }}
-              />
-            </HelpHint>
+            windows ? undefined : (
+              <HelpHint label={t("add.mirrorHelpLabel")}>
+                <Trans
+                  ns="devices"
+                  i18nKey="add.mirrorNote"
+                  values={{ flag: "--registry https://registry.npmjs.org/" }}
+                  components={{ code: <code /> }}
+                />
+              </HelpHint>
+            )
           }
         />
         {pairing && command ? (
           <>
-            <TerminalBlock
-              lines={[{ id: "setup", prompt: "$", value: command }]}
-            />
+            {windows ? (
+              <label className="grid gap-1.5 text-xs font-medium text-ink">
+                {t("add.windows.workspacePath")}
+                <TextInput
+                  autoComplete="off"
+                  onChange={(event) => setWorkspacePath(event.target.value)}
+                  placeholder={t("add.windows.workspaceExample")}
+                  spellCheck={false}
+                  tone="boxed"
+                  value={workspacePath}
+                />
+              </label>
+            ) : null}
+            <TerminalBlock lines={[{ id: "setup", prompt, value: command }]} />
             <Alert
               size="compact"
               title={t("add.tokenExpiry", {
                 time: clockTime(pairing.expiresAt) || pairing.expiresAt,
               })}
             >
-              <Trans
-                ns="devices"
-                i18nKey="add.tokenWorkspace"
-                values={{ flag: "--workspace <path>" }}
-                components={{ code: <code /> }}
-              />
+              {windows ? (
+                t("add.windows.tokenWorkspace")
+              ) : (
+                <Trans
+                  ns="devices"
+                  i18nKey="add.tokenWorkspace"
+                  values={{ flag: "--workspace <path>" }}
+                  components={{ code: <code /> }}
+                />
+              )}
             </Alert>
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => void copy(command, "install")}>
-                {copied("install")
+              <Button onClick={() => void copy(command, command)}>
+                {copied(command)
                   ? t("common:actions.copied")
                   : t("add.copyCommand")}
               </Button>
@@ -145,22 +197,20 @@ export function AddDeviceDialog({
       <section className={sectionClass}>
         <SectionHeader
           level={3}
-          title={t("add.repairTitle")}
-          description={t("add.repairIntro")}
+          title={t(windows ? "add.windows.checkTitle" : "add.repairTitle")}
+          description={t(
+            windows ? "add.windows.checkIntro" : "add.repairIntro",
+          )}
         />
         <TerminalBlock
-          lines={[
-            {
-              id: "doctor",
-              prompt: "$",
-              value: `${localWorkerCommand} doctor`,
-            },
-            {
-              id: "update",
-              prompt: "$",
-              value: `${localWorkerCommand} update`,
-            },
-          ]}
+          lines={(windows
+            ? ["status", "doctor", "update"]
+            : ["doctor", "update"]
+          ).map((action) => ({
+            id: action,
+            prompt,
+            value: `${windows ? localWorkerCommandWindows : localWorkerCommand} ${action}`,
+          }))}
         />
         {worker.release?.source === "server" && switchCommand ? (
           <>
@@ -176,7 +226,7 @@ export function AddDeviceDialog({
               lines={[
                 {
                   id: "switch",
-                  prompt: "$",
+                  prompt,
                   value: switchCommand,
                 },
               ]}
@@ -203,6 +253,63 @@ export function AddDeviceDialog({
           />
         ) : null}
       </section>
+      {windows ? (
+        <section className={sectionClass}>
+          <SectionHeader
+            level={3}
+            title={t("add.windows.resourcesTitle")}
+            description={t("add.windows.browser")}
+          />
+          <p className="text-xs leading-relaxed text-ink-muted">
+            {t("add.windows.computerUse")}
+          </p>
+        </section>
+      ) : null}
     </Dialog>
+  );
+}
+
+function WindowsPrerequisites() {
+  const { t } = useTranslation("devices");
+  const code = <code className="font-mono text-ink [overflow-wrap:anywhere]" />;
+  return (
+    <div className="mb-2 grid gap-2">
+      <SectionHeader
+        level={3}
+        title={t("add.windows.prerequisitesTitle")}
+        description={t("add.windows.prerequisitesIntro")}
+      />
+      <ul className="m-0 grid list-disc gap-1.5 pl-4 text-xs leading-relaxed text-ink-muted">
+        <li>
+          <Trans t={t} i18nKey="add.windows.checkNode" components={{ code }} />
+        </li>
+        <li>
+          <Trans t={t} i18nKey="add.windows.checkGit" components={{ code }} />
+        </li>
+        <li>
+          <Trans t={t} i18nKey="add.windows.claude" components={{ code }} />
+        </li>
+        <li>
+          <Trans t={t} i18nKey="add.windows.codex" components={{ code }} />
+          <p className="mt-1">
+            <Trans
+              t={t}
+              i18nKey="add.windows.codexAuth"
+              components={{
+                code,
+                docs: (
+                  <a
+                    className="text-ink underline underline-offset-2"
+                    href="https://developers.openai.com/codex/config-reference"
+                    rel="noreferrer"
+                    target="_blank"
+                  />
+                ),
+              }}
+            />
+          </p>
+        </li>
+      </ul>
+    </div>
   );
 }

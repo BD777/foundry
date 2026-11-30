@@ -418,6 +418,40 @@ export const devices: Translation<typeof en> = {
   add: {
     dialogTitle: "添加或修复设备",
     dialogIntro: "用一条命令配对新机器，或检查、更新已设置好的设备。",
+    platform: {
+      label: "目标设备的操作系统",
+      macos: "macOS",
+      linux: "Linux",
+      windows: "Windows",
+    },
+    windows: {
+      prerequisitesTitle: "准备 Windows 设备",
+      prerequisitesIntro:
+        "使用将运行 Worker 的 Windows 账号打开 PowerShell。安装并登录 Claude Code 或 Codex，也可以两者都装。",
+      checkNode:
+        "安装 Node.js 22 x64（含 npm），运行 <code>node --version</code> 和 <code>npm.cmd --version</code> 检查。",
+      checkGit:
+        "运行 <code>winget install --id Git.Git -e --source winget</code> 安装 Git for Windows，再用 <code>git --version</code> 检查。",
+      claude:
+        "运行 <code>winget install Anthropic.ClaudeCode</code> 安装 Claude Code，再运行 <code>claude auth login</code> 登录、<code>claude auth status</code> 检查。如果 Git Bash 安装在自定义位置，请把 <code>CLAUDE_CODE_GIT_BASH_PATH</code> 设为 <code>bash.exe</code> 的完整路径。",
+      codex:
+        "运行 <code>npm.cmd install -g @openai/codex</code> 安装 Codex，再运行 <code>codex.cmd login</code> 登录、<code>codex.cmd login status</code> 检查。",
+      codexAuth:
+        'Foundry 从 <code>%USERPROFILE%\\.codex\\auth.json</code> 或 <code>CODEX_HOME</code> 目录下的 <code>auth.json</code> 读取 Codex 登录信息。如果 Codex 使用其他凭据存储，请在同一目录的 <code>config.toml</code> 顶层设定 <code>cli_auth_credentials_store = "file"</code>，然后重新登录。<docs>Codex 配置参考</docs>',
+      intro:
+        "生成并复制配对命令，然后在目标 Windows 设备的 PowerShell 中运行。",
+      workspacePath: "工作区文件夹（可选）",
+      workspaceExample: "C:\\Projects\\My workspace",
+      tokenWorkspace: "设备上线后，也可以在「工作区」页面添加文件夹。",
+      checkTitle: "检查或更新 Worker",
+      checkIntro:
+        "配对后，Worker 会在登录 Windows 时自动启动。在该设备的 PowerShell 中运行下列命令，可查看状态、排查问题或更新 Worker。",
+      resourcesTitle: "设备资源",
+      browser:
+        "浏览器使用（Browser Use）会检测已安装的 Chrome、Edge 或 Playwright Chromium。每个 Foundry 会话使用独立的浏览器配置。",
+      computerUse:
+        "如需使用电脑操控（Computer Use），请在设备的「资源」中选择「安装 cua-driver」。在 Windows 电脑上逐个批准要操控的窗口，再回到「资源」选择「检查窗口访问权限」。",
+    },
     title: "添加新设备",
     intro:
       "在要执行工作的机器上打开终端，运行一条命令（macOS 或 Linux，需 Node.js 20 或更高版本）。它会安装 Worker、与你的账号配对，并在登录时自动启动。",
