@@ -278,11 +278,13 @@ Add-Type -AssemblyName UIAutomationTypes
 $root = [Windows.Automation.AutomationElement]::RootElement
 $name = [Windows.Automation.AutomationElement]::NameProperty
 $windowName = [Windows.Automation.PropertyCondition]::new($name, 'Foundry Computer Use')
+$observed = @()
 for ($i = 0; $i -lt 75; $i++) {
   $dialog = $root.FindFirst([Windows.Automation.TreeScope]::Children, $windowName)
   if ($dialog) {
     $descendants = $dialog.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-    $caption = $descendants | Where-Object { $_.Current.Name -like '*Window: Foundry CUA CI fixture*' }
+    $observed = @($descendants | ForEach-Object { $_.Current.Name })
+    $caption = $observed | Where-Object { $_ -and $_.Contains('Window: Foundry CUA CI fixture') }
     if ($caption -and (-not '${button}')) { exit 0 }
     $control = $dialog.FindFirst([Windows.Automation.TreeScope]::Descendants,
       [Windows.Automation.PropertyCondition]::new($name, '${button}'))
@@ -293,7 +295,7 @@ for ($i = 0; $i -lt 75; $i++) {
   }
   Start-Sleep -Milliseconds 200
 }
-throw 'Expected a native Foundry window approval prompt for the fixture.'
+throw ("Expected a native Foundry window approval prompt for the fixture. Observed controls: " + ($observed -join ' | '))
 `);
   const result = await execBounded(command, args, { timeoutMs: 25_000 });
   assert.equal(result.code, 0, result.stderr);

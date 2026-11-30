@@ -292,6 +292,7 @@ Window: $title
 
 This replaces any current window approval.
 "@
+  $label.AccessibleName = $label.Text
   $layout.Controls.Add($label)
   $buttons = New-Object Windows.Forms.FlowLayoutPanel
   $buttons.AutoSize = $true
@@ -357,9 +358,15 @@ ${desktopProbe}`;
   const [command, args] = windowsCuaPowerShell(
     "& ([ScriptBlock]::Create($env:FOUNDRY_CUA_DESKTOP_PROBE))",
   );
+  if (mode.confirm) {
+    // SW_HIDE on the process can swallow WinForms' first ShowWindow call.
+    // Hide just PowerShell's console and allow the native form to show.
+    args.unshift("-WindowStyle", "Hidden");
+  }
   const directory = await mkdtemp(join(tmpdir(), "foundry-desktop-probe-"));
   const result = await execBounded(command, args, {
     signal,
+    windowsHide: !mode.confirm,
     env: {
       ...process.env,
       FOUNDRY_CUA_DESKTOP_PROBE: script,
