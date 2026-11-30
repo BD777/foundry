@@ -208,6 +208,7 @@ export class WindowsWindowScope {
         window_id: allowed.window_id,
         include_screenshot: false,
         include_accessibility_tree: true,
+        tree_format: "elements",
         max_elements: 250,
       },
       signal,
@@ -291,6 +292,10 @@ export class WindowsWindowScope {
         );
       args.capture_id = frame.captureId;
     }
+    // The pinned MCP defaults to Markdown, which omits the structured
+    // element tokens used to fence input to the current observation.
+    if (tool === "get_window_state" && args.include_accessibility_tree === true)
+      args.tree_format = "elements";
     const result = await this.call(tool, args, signal);
     if (tool === "get_window_state") {
       await this.verifyResult(

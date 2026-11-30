@@ -23,9 +23,9 @@ Add-Type -AssemblyName System.Drawing
 $bitmap = [Drawing.Image]::FromFile($env:FOUNDRY_CUA_PNG)
 try {
   $codec = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
-  $options = New-Object Drawing.Imaging.EncoderParameters 1
+  $options = [Drawing.Imaging.EncoderParameters]::new(1)
   try {
-    $options.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]75)
+    $options.Param[0] = [Drawing.Imaging.EncoderParameter]::new([Drawing.Imaging.Encoder]::Quality, [long]75)
     $bitmap.Save($env:FOUNDRY_CUA_JPEG, $codec, $options)
   } finally { $options.Dispose() }
 } finally { $bitmap.Dispose() }

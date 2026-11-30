@@ -30,10 +30,13 @@ function harness() {
     async (tool, args) => {
       calls.push([tool, args]);
       if (tool === "list_windows") return structuredClone(fixture.listWindows);
-      if (tool === "get_window_state")
+      if (tool === "get_window_state") {
+        if (args.include_accessibility_tree)
+          assert.equal(args.tree_format, "elements");
         return structuredClone(
           args.include_screenshot ? fixture.capture : fixture.tree,
         );
+      }
       return { structuredContent: { effect: "confirmed" } };
     },
     async () => {

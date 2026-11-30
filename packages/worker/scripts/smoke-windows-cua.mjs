@@ -15,6 +15,7 @@ import {
 } from "../dist/resources/cua-driver-windows.js";
 import { cuaDriverEnv } from "../dist/resources/cua-driver-host.js";
 import { createCuaDriverProvider } from "../dist/resources/providers/cua-driver.js";
+import { windowsJpegEncoder } from "../dist/resources/providers/windows-image-encoder.js";
 import { McpStdioClient } from "../dist/resources/providers/mcp-stdio.js";
 
 assert.equal(process.platform, "win32");
@@ -158,6 +159,7 @@ $form.Add_Shown({ [IO.File]::WriteAllText($env:FOUNDRY_CUA_HWND, $form.Handle.To
         pid: windowProcess.pid,
         window_id: hwnd,
         include_accessibility_tree: true,
+        tree_format: "elements",
         include_screenshot: true,
         max_image_dimension: 640,
       },
@@ -184,6 +186,16 @@ $form.Add_Shown({ [IO.File]::WriteAllText($env:FOUNDRY_CUA_HWND, $form.Handle.To
     } else {
       console.log(
         `Captured test window at ${state.screenshot_width}×${state.screenshot_height}.`,
+      );
+      const jpeg = await windowsJpegEncoder(
+        Buffer.from(image.data, "base64"),
+        image.mimeType,
+      );
+      assert.equal(jpeg.mimeType, "image/jpeg");
+      assert.equal(jpeg.data.readUInt16BE(0), 0xffd8);
+      evidence.jpeg = { mimeType: jpeg.mimeType, bytes: jpeg.data.length };
+      console.log(
+        "The Windows Worker encoder converted the fixture PNG to JPEG.",
       );
     }
 
