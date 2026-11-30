@@ -271,7 +271,7 @@ test("execution services keep Claude's separate identity metadata source when re
   const home = resolve("/Users/me");
   const claudeHome = join(home, ".claude");
   const env = executionServiceEnvironment({
-    HOME: home,
+    [process.platform === "win32" ? "USERPROFILE" : "HOME"]: home,
     CLAUDE_CONFIG_DIR: join(
       home,
       ".foundry",
