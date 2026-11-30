@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   MessagesSquare,
+  MessageSquarePlus,
   Play,
   Plus,
   SlidersHorizontal,
@@ -74,6 +75,7 @@ import { ContextCard } from "../../components/ui/context-card";
 import { Dialog } from "../../components/ui/dialog";
 import { useAssistant, type AssistantController } from "./use-assistant";
 import { useAssistantConversation } from "./use-assistant-conversation";
+import { contextStartOf } from "./conversation-breaks";
 import { Skeleton } from "../../components/ui/loading";
 
 export interface AssistantHomeProps {
@@ -288,6 +290,20 @@ function AssistantHomeReady({
   );
   const [switching, setSwitching] = useState<"stop" | "resume">();
   const [switchError, setSwitchError] = useState("");
+  // The person's new topic (DEV-336).
+  const [startingTopic, setStartingTopic] = useState(false);
+  const [topicError, setTopicError] = useState("");
+  async function newTopic() {
+    setStartingTopic(true);
+    setTopicError("");
+    try {
+      await conversation.newTopic();
+    } catch (reason) {
+      setTopicError(serverErrorText(reason));
+    } finally {
+      setStartingTopic(false);
+    }
+  }
   const [creating, setCreating] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const stopped = agent.state === "stopped";
@@ -388,6 +404,28 @@ function AssistantHomeReady({
     );
     const items: ChatMessageItem[] = [];
     const visibleLines = withoutRetiredUpkeepTurns(conversation.lines);
+    // Where each later part of the conversation began, and why (DEV-336).
+    const breakBefore = new Map(
+      conversation.breaks
+        .filter((entry) => entry.nextSessionId)
+        .map((entry) => [entry.nextSessionId!, entry]),
+    );
+    if (conversation.earlierCount > 0)
+      items.push({
+        id: "assistant-earlier",
+        role: "bot",
+        kind: "boundary",
+        text: (
+          <Button
+            onClick={() => conversation.showEarlier()}
+            size="sm"
+            variant="ghost"
+          >
+            <ChevronDown aria-hidden="true" size={14} />
+            {t("conversation.earlier", { count: conversation.earlierCount })}
+          </Button>
+        ),
+      });
     for (const entry of placeProposals(visibleLines, shown)) {
       if ("proposal" in entry) {
         const { proposal } = entry;
@@ -424,7 +462,12 @@ function AssistantHomeReady({
           id: `${line.id}:boundary`,
           role: "bot",
           kind: "boundary",
-          text: t("conversation.newConversation"),
+          text: t("conversation.contextStart.title"),
+          at: breakBefore.get(line.startsConversation)?.at,
+          contextStart: contextStartOf(
+            breakBefore.get(line.startsConversation),
+            t,
+          ),
         });
       items.push({
         id: line.id,
@@ -441,6 +484,17 @@ function AssistantHomeReady({
       });
     }
     const last = conversation.lines[conversation.lines.length - 1];
+    if (conversation.pendingBreak)
+      items.push({
+        id: `assistant-pending-break:${conversation.pendingBreak.sessionId}`,
+        role: "bot",
+        kind: "boundary",
+        text: t("conversation.contextStart.pendingTitle"),
+        contextStart: contextStartOf(
+          { ...conversation.pendingBreak, at: undefined },
+          t,
+        ),
+      });
     if (conversation.waitingInbox.length) {
       const reason = conversation.waitingInbox[0]?.waitingReason;
       items.push({
@@ -480,6 +534,10 @@ function AssistantHomeReady({
     return items;
   }, [
     conversation.lines,
+    conversation.breaks,
+    conversation.earlierCount,
+    conversation.pendingBreak,
+    conversation.showEarlier,
     conversation.latestSession,
     conversation.waitingInbox,
     conversation.inbox,
@@ -586,6 +644,19 @@ function AssistantHomeReady({
             />
           )}
           <Button
+            aria-busy={startingTopic}
+            disabled={
+              startingTopic ||
+              !conversation.latestSession ||
+              Boolean(conversation.pendingBreak)
+            }
+            onClick={() => void newTopic()}
+            variant="ghost"
+          >
+            <MessageSquarePlus aria-hidden="true" size={15} />
+            {t("conversation.newTopic")}
+          </Button>
+          <Button
             onClick={() => onEvent({ type: "settings.open" })}
             variant="ghost"
           >
@@ -616,6 +687,11 @@ function AssistantHomeReady({
         {switchError ? (
           <ToastFeedback tone="error" title={t("loadFailed")}>
             {switchError}
+          </ToastFeedback>
+        ) : null}
+        {topicError ? (
+          <ToastFeedback tone="error" title={t("conversation.newTopicFailed")}>
+            {topicError}
           </ToastFeedback>
         ) : null}
         {stopped ? (

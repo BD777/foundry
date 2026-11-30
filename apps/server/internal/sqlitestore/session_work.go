@@ -372,6 +372,13 @@ func mergeSavedWork(raw string, evidence store.SessionWork) (store.SessionWork, 
 		item.Observation.ConfirmedRevision = item.Revision
 		changed = true
 	}
+	// The agent alone holds an observed native timer. Once its device reports
+	// that the agent no longer lists it, it fires no more, even if it was
+	// first reported as recurring.
+	if item.Kind == "schedule" && evidence.Kind == "schedule" && item.Management == "observed" && item.Native != nil && evidence.Native != nil && item.Source == evidence.Source && item.SourceID == evidence.SourceID && (item.Native.SessionID == "" || evidence.Native.SessionID == "" || item.Native.SessionID == evidence.Native.SessionID) && item.Spec.Recurring && !evidence.Spec.Recurring && evidence.Observation.EndedAt != "" && terminalWorkStatus(evidence.Observation.Status) {
+		item.Spec.Recurring = false
+		changed = true
+	}
 	if evidence.Native != nil && (evidence.Source == "claude" || evidence.Source == "codex") && evidence.Kind == item.Kind {
 		// An already adopted historical schedule keeps its executor.
 		legacySchedule := item.Kind == "schedule" && item.Native == nil && item.Management == "managed"

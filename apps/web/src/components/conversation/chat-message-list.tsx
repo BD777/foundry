@@ -17,6 +17,7 @@ import { diagnosticSummary } from "../../lib/diagnostic-summary";
 import { CopyButton } from "../ui/copy-button";
 import { AnswerPreviewButton } from "./answer-preview";
 import { CompactionDivider } from "./compaction-divider";
+import { ContextStartDivider } from "./context-start-divider";
 import { AttachmentList } from "./attachment-list";
 import {
   AnswerAnnotations,
@@ -319,6 +320,14 @@ export const ChatMessageRow = memo(
     if (message.kind === "boundary" && message.compaction) {
       return (
         <CompactionDivider at={message.at} compaction={message.compaction} />
+      );
+    }
+    if (message.kind === "boundary" && message.contextStart) {
+      return (
+        <ContextStartDivider
+          start={message.contextStart}
+          title={typeof message.text === "string" ? message.text : ""}
+        />
       );
     }
     if (message.kind === "boundary") {

@@ -515,6 +515,10 @@ export function availableDaemonCapabilities(): string[] {
     // assistant_instructions_block: the assistant's AGENTS.md arrives as
     // Foundry's managed block only; the rest of the file stays the person's.
     "assistant_instructions_block",
+    // assistant_computer_files: the assistant's run files carry one file per
+    // computer under .foundry/computers/ (DEV-338); without it Foundry does
+    // not send them to this worker.
+    "assistant_computer_files",
     "native_sign_in",
     "cloudflare_gateway_v2",
     // profile_check: the worker checks a server profile it is handed

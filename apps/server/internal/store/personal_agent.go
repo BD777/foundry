@@ -490,9 +490,13 @@ type WorkspaceDigest struct {
 	OpenIssues     []WorkspaceDigestIssue   `json:"openIssues"`
 	Skills         []string                 `json:"skills"`
 	Connectors     []string                 `json:"connectors"`
-	GitBranch      string                   `json:"gitBranch,omitempty"`
-	GitDirty       *bool                    `json:"gitDirty,omitempty"`
-	LastActivityAt string                   `json:"lastActivityAt,omitempty"`
+	// ConnectorRefs pair each connector's name with its account ("" for a
+	// login the account id does not name), so a reader keeps only the ones its
+	// permission package allows.
+	ConnectorRefs  []DigestConnector `json:"connectorRefs,omitempty"`
+	GitBranch      string            `json:"gitBranch,omitempty"`
+	GitDirty       *bool             `json:"gitDirty,omitempty"`
+	LastActivityAt string            `json:"lastActivityAt,omitempty"`
 	// PersonActiveAt is the person's own latest chat there: a Foundry chat
 	// they started or a native chat on its device, not helpers' work.
 	PersonActiveAt string   `json:"personActiveAt,omitempty"`
@@ -604,18 +608,59 @@ type WorkspaceDigestSummary struct {
 	NotWhen   []string `json:"notWhen"`
 }
 
+// DigestConnector is one login a workspace's sessions may use, by name and
+// account id.
+type DigestConnector struct {
+	Name      string `json:"name"`
+	AccountID string `json:"accountId"`
+}
+
 // DeviceDigest is what the server knows of one of the person's devices.
 type DeviceDigest struct {
-	DeviceID       string   `json:"deviceId"`
-	Label          string   `json:"label"`
-	System         string   `json:"system"`
-	Online         bool     `json:"online"`
-	Runtimes       []string `json:"runtimes"`
-	ModelServices  []string `json:"modelServices"`
-	Resources      []string `json:"resources"`
-	WorkspaceCount int      `json:"workspaceCount"`
-	CompiledAt     string   `json:"compiledAt"`
+	DeviceID      string          `json:"deviceId"`
+	Label         string          `json:"label"`
+	System        string          `json:"system"`
+	Online        bool            `json:"online"`
+	Runtimes      []string        `json:"runtimes"`
+	ModelServices []string        `json:"modelServices"`
+	Resources     []string        `json:"resources"`
+	Accounts      []DeviceAccount `json:"accounts"`
+	// Reaches are the networks a device-held connector's check reached from
+	// the device ("intranet.corp.example (Corp network)").
+	Reaches []string `json:"reaches,omitempty"`
+	// AssistantHere marks the computer the assistant runs on; set per reader,
+	// not stored with the digest.
+	AssistantHere  bool   `json:"assistantHere,omitempty"`
+	WorkspaceCount int    `json:"workspaceCount"`
+	CompiledAt     string `json:"compiledAt"`
 }
+
+// DeviceAccount is one of the person's logins that sessions on a device may
+// use, under the assistant's permission package.
+type DeviceAccount struct {
+	AccountID string `json:"accountId"`
+	// Label is the connector's display name, Command its program ("olk").
+	Label   string `json:"label"`
+	Command string `json:"command,omitempty"`
+	// Identity names the account (its label or tenant), as the person sees it.
+	Identity string `json:"identity,omitempty"`
+	// AppName is the instance or app the account belongs to ("byte-dev OpenLark
+	// (内网)"), the first tell between two logins with the same name.
+	AppName string `json:"appName,omitempty"`
+	// Holding is DeviceAccountHeldOnDevice (the device's own login) or
+	// DeviceAccountHeldByServer (Foundry holds it).
+	Holding string `json:"holding"`
+	// ThroughDevice is set on a server-held account whose extension reaches
+	// the outside through the device's network; empty means any computer.
+	ThroughDevice bool   `json:"throughDevice,omitempty"`
+	Status        string `json:"status"`
+}
+
+// Holding values of a DeviceAccount.
+const (
+	DeviceAccountHeldOnDevice = "device"
+	DeviceAccountHeldByServer = "server"
+)
 
 // PersonalAgentRoutingDecision is one routing choice (table
 // pa_routing_decisions). RequestClass, Target and Confidence take the

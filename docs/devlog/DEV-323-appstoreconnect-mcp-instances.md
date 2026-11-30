@@ -127,6 +127,19 @@ App Store Connect 团队密钥原来只能在 Web 的 Connectors 页录入和绑
 
 - 2026-11-21 至 11-22 的补丁经 PR #319 合入 main（rebase 合入，按事项分提交；提交 `4b1049ad`，与 DEV-325 同一）。dev 由合入后的 main `7600d2fc` 重新构建部署（`--label batch-20261127`，2026-11-26 20:02Z）：Server `ebf56c7b9b93`（回滚副本 `foundry-server.pre-batch-20261127`）、Web `a2886d5d717f92e0`（源码未变）、Worker `0.5.7-dev.415.g7600d2fc`。
 
+### 2026-11-27：截图删除和重排
+
+- 问题：Blinklet 本地化会话删除重复的 en-US 截图时，`DELETE /v1/appScreenshots/{id}` 和 `DELETE /v1/appScreenshotSets/{id}` 返回 405 Method Not Allowed（`allow: GET, HEAD, OPTIONS, PATCH, POST`）。重排截图 `PATCH /v1/appScreenshotSets/{id}/relationships/appScreenshots` 返回 403 `FOUNDRY_PATH_NOT_ALLOWED`。
+- 原因：网关规则（`appStoreConnectDeletable`）早已允许删除截图，但 `routes.go` 没有注册 `DELETE /api/connectors/appstoreconnect/gateway/{path...}`，请求在 mux 层就被拒，到不了网关。connectors 包的测试直接调用网关，所以没有发现这个缺口。重排用的是 Apple 的 “Replace all app screenshots for an app screenshot set” 接口，之前只允许 relationships 的 GET 和 POST。
+- 修复：
+  - 补上 DELETE 路由。
+  - 新增 `appStoreConnectReorderable`：只放行 screenshot set 的 `relationships/appScreenshots` 的 PATCH，级别要求 listing。
+- 测试：
+  - httpapi 测试经真实路由发出 DELETE，去掉修复后得到 405 并失败。
+  - 网关测试覆盖 listing 级别下删除截图集和重排，以及其他 relationships 的 PATCH 仍被拒。
+- 部署：Server `b54d6b37ce0d`（2026-11-27 21:29Z，`--label asc-gateway-delete`），由共享树构建（含未提交的 DEV-334），只替换了这 4 个文件。回滚副本：`foundry-server.pre-asc-gateway-delete`。
+- 线上复验（2026-11-27）：blinklet 本地化会话经网关调用。删除坏图 `DELETE /v1/appScreenshots/6cc00019-…` 首次即返回 204，另外 4 张重复截图的删除也都是 204。重排 `PATCH …/relationships/appScreenshots` 返回 204，回读确认顺序正确。之后 11 个语言的截图集都替换成带配文的版本。
+
 ## 验收步骤（本人）
 
 1. 在会话里让 Agent 用 `connector_instances`（`kind: appstoreconnect`、`action: list`）列出密钥。预期：列出与 Connectors 页相同的密钥，不显示私钥内容。

@@ -30,6 +30,7 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/foundry-dev/foundry/apps/server/internal/textcut"
+	"github.com/foundry-dev/foundry/apps/server/internal/workspacedigest"
 )
 
 //go:embed system.md
@@ -47,7 +48,7 @@ var assistantProjectsSkill string
 // Version names these embedded instructions; it is stored as each assistant's
 // prompt_version. Bump it whenever the system prompt or a skill changes
 // (prompt_test holds the digest of every version).
-const Version = "2026-11-24.2"
+const Version = "2026-11-29.1"
 
 // AssistantSkillsPath is where Foundry keeps the canonical skill files in the
 // assistant's folder. It is outside the workspace-draft roots; the Worker
@@ -90,6 +91,10 @@ const ProjectIndexPath = ".foundry/project-index.md"
 // run (proposals waiting for the person, failed or stalled reviews, due
 // summaries); the managed block points there.
 const UpkeepPath = ".foundry/upkeep.md"
+
+// PreviousConversationPath is where Foundry writes how the conversation's
+// earlier part ended, for a run of a later part (DEV-336).
+const PreviousConversationPath = ".foundry/previous-conversation.md"
 
 // AgentsFileMaxBytes bounds AgentsFile: Codex reads at most 32 KiB of
 // AGENTS.md files in all (project_doc_max_bytes), the person's own global
@@ -134,6 +139,9 @@ type Input struct {
 	// Upkeep is the content of UpkeepPath for this run; empty when the run
 	// writes no such file (a channel workspace).
 	Upkeep string
+	// PreviousConversation is the content of PreviousConversationPath for a
+	// run of a later part of the conversation (DEV-336); empty otherwise.
+	PreviousConversation string
 	// Places are those devices' labels and detected facts, by device id.
 	Places map[string]store.DevicePlacement
 	// MemoryPublications are the ids of the confirmed-memory publications
@@ -256,6 +264,9 @@ func ManagedBlock(in Input) string {
 	}
 	out.WriteString("\n# Where the upkeep facts are\n\n")
 	fmt.Fprintf(&out, "- %s: suggested changes waiting for them, failed or stalled reviews, and summaries that are due.\n", UpkeepPath)
+	if in.PreviousConversation != "" {
+		fmt.Fprintf(&out, "- %s: this conversation goes on from an earlier part; how it ended and its last exchanges.\n", PreviousConversationPath)
+	}
 	names := map[string]string{}
 	for _, digest := range in.Workspaces {
 		names[digest.WorkspaceID] = digest.Name
@@ -433,6 +444,9 @@ func RunFiles(in Input) []personalagent.WorkspaceFile {
 	if in.Upkeep != "" {
 		files = append(files, personalagent.WorkspaceFile{Path: UpkeepPath, Content: in.Upkeep})
 	}
+	if in.PreviousConversation != "" {
+		files = append(files, personalagent.WorkspaceFile{Path: PreviousConversationPath, Content: in.PreviousConversation})
+	}
 	for _, skill := range assistantSkills {
 		files = append(files, personalagent.WorkspaceFile{
 			Path:    AssistantSkillPath(skill.Name),
@@ -447,6 +461,9 @@ func RunFiles(in Input) []personalagent.WorkspaceFile {
 func Computers(in Input) string {
 	var out strings.Builder
 	writeDevices(&out, in)
+	if any := workspacedigest.AnyComputerAccounts(in.Devices); len(any) > 0 {
+		fmt.Fprintf(&out, "Accounts usable from any computer: %s\n", workspacedigest.NameList(any, workspacedigest.DisplayNames(any)))
+	}
 	return out.String()
 }
 
@@ -640,6 +657,9 @@ func writeDevices(out *strings.Builder, in Input) {
 		if device.DeviceID == in.HomeDeviceID {
 			parts = append(parts, "your folder is here")
 		}
+		if device.AssistantHere {
+			parts = append(parts, "you run here")
+		}
 		setting, ok := allowed[device.DeviceID]
 		if !ok {
 			setting = store.PersonalAgentDeviceSettings{AllowWork: true}
@@ -656,6 +676,14 @@ func writeDevices(out *strings.Builder, in Input) {
 		}
 		if len(device.Runtimes) > 0 {
 			parts = append(parts, "runs "+strings.Join(device.Runtimes, ", "))
+		}
+		if bound := workspacedigest.BoundAccounts(device); len(bound) > 0 {
+			names := workspacedigest.DisplayNames(bound)
+			accounts := make([]string, len(bound))
+			for i, account := range bound {
+				accounts[i] = names[account.AccountID] + " (" + workspacedigest.AccountHolding(account) + ")"
+			}
+			parts = append(parts, "accounts: "+strings.Join(accounts, "; "))
 		}
 		place := in.Places[device.DeviceID]
 		if len(place.Labels) > 0 {

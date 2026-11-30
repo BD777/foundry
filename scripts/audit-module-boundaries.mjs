@@ -143,7 +143,9 @@ export const serverPackages = {
   // modules and the store that persists its packages may depend on it.
   permission: ["jsonempty", "store"],
   // Message channels (DEV-203): feeds, filters and delivery, over ports.
-  channels: ["store"],
+  channels: ["store", "rollover"],
+  // Shared session rollover policy for the assistant home and channels.
+  rollover: [],
   // Person notices (DEV-294): sinks and the dispatcher; names no connector.
   personnotice: ["store"],
   // jsonempty names the required map/list types in generated server-held
@@ -180,6 +182,7 @@ export const serverPackages = {
   personalagent: [
     "store",
     "sessions",
+    "rollover",
     "workspacedigest",
     "redact",
     "textcut",

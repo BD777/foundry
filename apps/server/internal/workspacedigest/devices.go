@@ -1,6 +1,7 @@
 package workspacedigest
 
 import (
+	"sort"
 	"strings"
 	"time"
 
@@ -18,7 +19,11 @@ type DeviceSource struct {
 	// on it.
 	ModelServices []string
 	// Resources are the types of its instances that are ready.
-	Resources      []string
+	Resources []string
+	// Accounts are the logins sessions on it may use, already under the
+	// assistant's permission package.
+	Accounts       []store.DeviceAccount
+	Reaches        []string
 	WorkspaceCount int
 }
 
@@ -39,9 +44,34 @@ func CompileDevice(src DeviceSource, now time.Time) store.DeviceDigest {
 		Runtimes:       sortedUnique(runtimes),
 		ModelServices:  sortedUnique(src.ModelServices),
 		Resources:      sortedUnique(src.Resources),
+		Accounts:       sortedAccounts(src.Accounts),
+		Reaches:        sortedUnique(src.Reaches),
 		WorkspaceCount: src.WorkspaceCount,
 		CompiledAt:     formatTime(now),
 	}
+}
+
+// sortedConnectorRefs orders the connectors by name, then account, once.
+func sortedConnectorRefs(refs []store.DigestConnector) []store.DigestConnector {
+	out := append([]store.DigestConnector{}, refs...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].AccountID < out[j].AccountID
+	})
+	return out
+}
+
+func sortedAccounts(accounts []store.DeviceAccount) []store.DeviceAccount {
+	out := append([]store.DeviceAccount{}, accounts...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Label != out[j].Label {
+			return out[i].Label < out[j].Label
+		}
+		return out[i].AccountID < out[j].AccountID
+	})
+	return out
 }
 
 func deviceSystem(system *store.DeviceSystem) string {

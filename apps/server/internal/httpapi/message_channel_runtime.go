@@ -562,32 +562,15 @@ func (s *Server) messageChannelSessionBelongs(ctx context.Context, assistantID, 
 }
 
 // messageChannelSessionState is an earlier channel session as the
-// dispatcher weighs it: running, open work (an open item waiting for the
-// person or a helper still working), and its last activity.
+// dispatcher weighs it (the assistant's rollover state, DEV-336): one from
+// before the channel had its own workspace is replaced too.
 func (s *Server) messageChannelSessionState(ctx context.Context, sessionID string) (channels.SessionState, bool) {
 	session, err := s.store.GetAgentSessionSummary(ctx, sessionID)
 	if err != nil {
 		return channels.SessionState{}, false
 	}
-	state := channels.SessionState{Running: store.IsActiveSessionStatus(session.Status), Replaced: session.Status == "failed" || session.Status == "canceled" ||
-		session.WorkspaceAccess != store.SessionWorkspaceAccessRead}
-	for _, at := range []string{session.LastActivityAt, session.CompletedAt, session.StartedAt} {
-		if parsed, err := time.Parse(time.RFC3339Nano, at); err == nil {
-			state.LastActive = parsed
-			break
-		}
-	}
-	if children, err := s.store.CountActiveAgentChildren(ctx, sessionID); err == nil && children > 0 {
-		state.OpenWork = true
-	}
-	if items, err := s.store.ListPendingItems(ctx, session.CreatedByUserID, []string{store.PendingOpen}, "", 500); err == nil {
-		for _, item := range items {
-			if item.SessionID == sessionID {
-				state.OpenWork = true
-				break
-			}
-		}
-	}
+	state := s.assistant.ConversationState(ctx, session)
+	state.Replaced = state.Replaced || session.WorkspaceAccess != store.SessionWorkspaceAccessRead
 	return state, true
 }
 

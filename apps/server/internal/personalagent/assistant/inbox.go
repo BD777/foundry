@@ -12,6 +12,7 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
 	"github.com/foundry-dev/foundry/apps/server/internal/redact"
+	"github.com/foundry-dev/foundry/apps/server/internal/rollover"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -312,8 +313,36 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 			previousEffort = previous.ClaudeEffort
 		}
 	}
-	if previous != nil && previous.Status == "completed" && previous.ProfileID == snapshot.ProfileID &&
-		previous.Provider == snapshot.Runtime && previous.Model == snapshot.Model && previousEffort == snapshot.Effort {
+	sameRuntime := previous != nil && previous.ProfileID == snapshot.ProfileID &&
+		previous.Provider == snapshot.Runtime && previous.Model == snapshot.Model && previousEffort == snapshot.Effort
+	continued := sameRuntime && previous.Status == "completed"
+	// The home conversation goes on in a new session after a quiet spell,
+	// a large context or a requested break (DEV-336); a channel's
+	// conversation was weighed by its runner.
+	var (
+		breakReason string
+		decision    rollover.Decision
+		state       rollover.Session
+	)
+	if previous != nil && !channelEntry {
+		state = s.ConversationState(ctx, *previous)
+		switch {
+		case continued:
+			at, err := time.Parse(time.RFC3339Nano, entry.CreatedAt)
+			if err != nil {
+				at = time.Now()
+			}
+			if decision = rollover.Decide(rollover.DefaultIdleMinutes, state, at); decision.New {
+				continued, breakReason = false, decision.Reason
+				s.recordInboxResult(ctx, *previous)
+			}
+		case previous.Status == "completed" && !sameRuntime:
+			breakReason = rollover.ModelChanged
+		default:
+			breakReason = rollover.Restarted
+		}
+	}
+	if continued {
 		s.recordInboxResult(ctx, *previous)
 		session, err = s.sessions.Send(ctx, previous.ID, store.SendAgentSessionInput{
 			ExecutionBudget: run.ExecutionBudget(snapshot), Prompt: prompt, Attachments: attachments, Annotations: entry.Annotations, InputID: entry.InputID, RequireIdle: true,
@@ -327,8 +356,19 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 		if channelEntry {
 			input.WorkspaceID, input.Title, input.WorkspaceAccess = target.WorkspaceID, target.Title, store.SessionWorkspaceAccessRead
 		}
+		dispatch := beforeDispatch
+		if breakReason != "" {
+			// Recorded before the run starts: its files carry how the
+			// earlier part ended (DEV-336).
+			dispatch = func(ctx context.Context, created store.AgentSession) error {
+				if created.ID != previous.ID {
+					s.recordBreak(ctx, agent, *previous, created.ID, breakReason, decision, state)
+				}
+				return beforeDispatch(ctx, created)
+			}
+		}
 		if err = s.sessions.ResolveDevice(ctx, &input); err == nil {
-			session, err = s.sessions.CreateAndDispatch(ctx, input, sessions.StartOptions{Reconcile: true, BeforeDispatch: beforeDispatch})
+			session, err = s.sessions.CreateAndDispatch(ctx, input, sessions.StartOptions{Reconcile: true, BeforeDispatch: dispatch})
 		}
 	}
 	if session.ID != "" {

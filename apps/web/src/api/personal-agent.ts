@@ -5,6 +5,7 @@ import type {
   AssistantFileRevert,
   AssistantFileWrite,
   AssistantHomeUnread,
+  ConversationBreak,
   AssistantInstructionsDefault,
   AssistantWorkspaceList,
   AgentSession,
@@ -128,6 +129,29 @@ export function getAssistantHomeUnread(
   assistantId?: string,
 ): Promise<AssistantHomeUnread> {
   return request("GET", `${personalAgentApiBase(assistantId)}/home-unread`);
+}
+
+/**
+ * Where the home conversation went on in a fresh context and why, newest
+ * first, one asked for and not yet taken among them (DEV-336).
+ */
+export function listConversationBreaks(
+  assistantId?: string,
+): Promise<ConversationBreak[]> {
+  return request(
+    "GET",
+    `${personalAgentApiBase(assistantId)}/conversation-breaks`,
+  );
+}
+
+/** The person's new topic: their next message starts a fresh context. */
+export function startNewConversation(
+  assistantId?: string,
+): Promise<ConversationBreak> {
+  return request(
+    "POST",
+    `${personalAgentApiBase(assistantId)}/new-conversation`,
+  );
 }
 
 /** The person is looking at the home conversation: mark its answers seen. */

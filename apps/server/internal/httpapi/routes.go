@@ -545,6 +545,7 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/connectors/appstoreconnect/gateway/{path...}", s.handleAppStoreConnectGateway, daemonProtocol()),
 		fn("POST /api/connectors/appstoreconnect/gateway/{path...}", s.handleAppStoreConnectGateway, daemonProtocol()),
 		fn("PATCH /api/connectors/appstoreconnect/gateway/{path...}", s.handleAppStoreConnectGateway, daemonProtocol()),
+		fn("DELETE /api/connectors/appstoreconnect/gateway/{path...}", s.handleAppStoreConnectGateway, daemonProtocol()),
 		// Server-held connector extensions are pure descriptor data. The
 		// person owns instances; sessions get generic stand-ins and route
 		// directory enforcement.
@@ -656,6 +657,8 @@ func (s *Server) routeTable() []route {
 		fn("POST /api/personal-agent/inbox/{id}/action", s.handlePersonalAgentInboxAction, personOnly()),
 		fn("GET /api/personal-agent/home-unread", s.handleAssistantHomeUnread, personOnly()),
 		fn("POST /api/personal-agent/home-seen", s.handleMarkAssistantHomeSeen, personOnly()),
+		fn("GET /api/personal-agent/conversation-breaks", s.handleConversationBreaks, personOnly()),
+		fn("POST /api/personal-agent/new-conversation", s.handleNewConversation, personOnly()),
 		fn("POST /api/personal-agent/run-preview", s.handlePersonalAgentRunPreview, personOnly()),
 		fn("POST /api/personal-agent/knowledge/vaults/{vault}/assistant-access", s.handleAssistantMemoryAccess, personOnly()),
 		fn("POST /api/personal-agent/knowledge/vaults/{vault}/initial-location", s.handleResetPendingKnowledgeLocation, personOnly()),

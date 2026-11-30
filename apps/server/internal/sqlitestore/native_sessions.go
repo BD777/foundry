@@ -449,6 +449,13 @@ func (s *Store) AgentSessionConversation(ctx context.Context, sessionID string) 
 	return s.sessionConversation(ctx, session.ID, "", session.Input.ID, true)
 }
 
+// AgentSessionConversationTail is the end of the session's conversation,
+// every turn included: what the person and the assistant said, newest last,
+// as much as importedContextLimit keeps (DEV-336).
+func (s *Store) AgentSessionConversationTail(ctx context.Context, sessionID string) (string, error) {
+	return s.sessionConversation(ctx, sessionID, "", "", false)
+}
+
 // transcriptEventsFilter selects a session's conversation events: messages
 // and response streams.
 const transcriptEventsFilter = `json_type(payload_json, '$.message') IS NOT NULL OR json_extract(payload_json, '$.label') = '` + store.EventLabelResponseStream + `'`

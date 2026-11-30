@@ -83,6 +83,28 @@ test("compareMessageVocabularies reports drift in both directions", () => {
   );
 });
 
+test("parseTsInterfaces reads fields after nested member types", () => {
+  const source = `export interface Example {
+  reason: KnownReason | (string & {});
+  detail: {
+    nested: "}";
+  };
+  // This brace is part of the comment: }
+  note?: string;
+}
+export interface Next {
+  id: string;
+}
+`;
+  assert.deepEqual(
+    parseTsInterfaces(source),
+    new Map([
+      ["Example", ["reason", "detail", "note"]],
+      ["Next", ["id"]],
+    ]),
+  );
+});
+
 test("compareDtoFields reports missing structs and field drift", () => {
   assert.match(
     compareDtoFields(new Map([["Widget", ["id"]]]), new Map())[0],

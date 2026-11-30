@@ -130,3 +130,55 @@ func TestDefaultSkillsFollowTheWorkspaceOwner(t *testing.T) {
 		t.Fatalf("notes turned back on, alice's workspace gets %+v", refs)
 	}
 }
+
+// The person's assistant plans with its own selection and Foundry's built-ins:
+// it does not inherit the person's default skills, while a project workspace
+// of the same person still does, and a skill the assistant selects itself works.
+func TestAssistantWorkspaceDoesNotInheritTheDefaults(t *testing.T) {
+	f := newIsolationFixture(t)
+	ctx := context.Background()
+	add := func(name string) store.PromotedSkill {
+		t.Helper()
+		archive, _ := comparisonArchive(t, map[string]string{"SKILL.md": "---\nname: " + name + "\n---\n"})
+		skill, _, err := f.server.store.AddPromotedSkillRevision(ctx,
+			store.PromoteSkillInput{DeviceID: "dev_alice", Root: "/skills", DirName: name}, name, "", archive, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return skill
+	}
+	notes := add("notes")
+	review := add("review")
+	expectStatus(t, doAuthCall(t, f.handler, f.as(f.alice, http.MethodPut, "/api/me/default-skills",
+		`{"skillIds":["`+notes.ID+`"]}`)), http.StatusOK, "alice sets notes as a default")
+	names := func(workspaceID string) map[string]bool {
+		t.Helper()
+		refs, err := sessionSkillRefs(ctx, f.server.store, workspaceID, "codex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, ref := range refs {
+			got[ref.Name] = true
+		}
+		return got
+	}
+
+	if got := names("ws_alice"); !got["notes"] {
+		t.Fatalf("a project workspace gets %v, want the default notes", got)
+	}
+
+	if err := f.server.store.SetWorkspaceKind(ctx, "ws_alice", store.WorkspaceKindPersonalAgent); err != nil {
+		t.Fatal(err)
+	}
+	if got := names("ws_alice"); got["notes"] || !got["foundry"] {
+		t.Fatalf("an assistant workspace gets %v, want Foundry's built-ins without the default notes", got)
+	}
+
+	if err := f.server.store.SetWorkspaceSkills(ctx, store.SetWorkspaceSkillsInput{WorkspaceID: "ws_alice", SkillIDs: []string{review.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := names("ws_alice"); got["notes"] || !got["review"] || !got["foundry"] {
+		t.Fatalf("an assistant workspace with its own review gets %v, want review and Foundry's built-ins only", got)
+	}
+}

@@ -427,6 +427,10 @@ var appStoreConnectWritable = map[string]string{
 // appStoreConnectDeletable replaces store screenshots; nothing else is deleted.
 var appStoreConnectDeletable = map[string]bool{"appScreenshotSets": true, "appScreenshots": true}
 
+// appStoreConnectReorderable is the to-many relationship whose order a session
+// may replace (PATCH …/relationships/…): the screenshots of a screenshot set.
+var appStoreConnectReorderable = map[string]string{"appScreenshotSets": "appScreenshots"}
+
 var appStoreConnectNested = map[string]map[string]bool{
 	"apps":                         {"subscriptionGroups": true, "subscriptions": true, "appInfos": true, "appStoreVersions": true, "builds": true},
 	"appInfos":                     {"appInfoLocalizations": true},
@@ -445,6 +449,9 @@ func appStoreConnectNestedAllowed(topType string, tail []string, method string) 
 	if len(tail) > 0 && tail[0] == "relationships" {
 		if len(tail) < 2 || len(tail) > 3 {
 			return false
+		}
+		if method == http.MethodPatch && len(tail) == 2 && appStoreConnectReorderable[topType] == tail[1] {
+			return true
 		}
 		return method == http.MethodGet || (method == http.MethodPost && len(tail) == 2)
 	}

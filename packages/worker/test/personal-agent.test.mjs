@@ -321,6 +321,41 @@ const claudeProfile = {
   connectionType: "local_login",
 };
 
+test("the assistant's computer files are written with its run, and only them in a read-only channel", (t) => {
+  const dir = scratch(t);
+  const computer = {
+    path: ".foundry/computers/cottoncpp.md",
+    content: "# cottoncpp\n\naccounts: none\n",
+  };
+  const session = {
+    id: "sess_pa_computers",
+    prompt: "hello",
+    workspaceId: "ws_pa_computers",
+    role: "personal_agent",
+  };
+  t.after(() => forgetPersonalAgentFiles("ws_pa_computers"));
+  writePersonalAgentFiles(session, dir, [...files, computer]);
+  assert.equal(
+    readFileSync(join(dir, ".foundry", "computers", "cottoncpp.md"), "utf8"),
+    computer.content,
+  );
+  const channelDir = scratch(t);
+  const channel = {
+    ...session,
+    id: "sess_pa_channel_computers",
+    workspaceAccess: "read",
+  };
+  writePersonalAgentFiles(channel, channelDir, [...files, computer]);
+  assert.equal(
+    readFileSync(
+      join(channelDir, ".foundry", "computers", "cottoncpp.md"),
+      "utf8",
+    ),
+    computer.content,
+  );
+  assert.equal(existsSync(join(channelDir, "AGENTS.md")), false);
+});
+
 test("the assistant's instructions are its folder's AGENTS.md, not an appended prompt", (t) => {
   const dir = scratch(t);
   const session = {

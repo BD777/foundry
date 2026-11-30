@@ -268,45 +268,31 @@ func (d digestSources) Collect(ctx context.Context, access workspacedigest.Acces
 	for _, skill := range selected {
 		source.Skills = append(source.Skills, skill.Name)
 	}
-	source.Connectors, err = d.connectors(ctx, workspaceID)
+	source.ConnectorRefs, err = d.connectors(ctx, access.UserID, workspace)
+	for _, ref := range source.ConnectorRefs {
+		source.Connectors = append(source.Connectors, ref.Name)
+	}
 	return source, err
 }
 
-// connectors names the logins the workspace's sessions may use: the
-// device-held connectors bound there and the accounts bound to it.
-func (d digestSources) connectors(ctx context.Context, workspaceID string) ([]string, error) {
-	names := []string{}
-	name := func(kind string) string {
-		if descriptor, ok := d.s.connectors.Lookup(kind); ok && descriptor.Label != "" {
-			return descriptor.Label
-		}
-		return kind
-	}
-	bindings, err := d.s.connectors.Devices.Bindings(ctx, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	for _, binding := range bindings {
-		names = append(names, name(binding.Kind))
-	}
-	accounts, err := d.s.store.ListWorkspaceExternalAccounts(ctx, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	for _, binding := range accounts {
-		account, err := d.s.store.GetExternalAccount(ctx, binding.AccountID)
-		if errors.Is(err, store.ErrNotFound) {
+// reachLabels are the networks a device-held connector's check reached from
+// the device, as the device's facts name them.
+func reachLabels(place store.DevicePlacement) []string {
+	labels := []string{}
+	for _, fact := range place.Facts {
+		if fact.Key != "reaches" {
 			continue
 		}
-		if err != nil {
-			return nil, err
+		label := fact.Value
+		if fact.Detail != "" {
+			label += " (" + fact.Detail + ")"
 		}
-		names = append(names, name(account.Provider))
+		labels = append(labels, label)
 	}
-	return names, nil
+	return labels
 }
 
-func (d digestSources) Devices(ctx context.Context, userID string) ([]workspacedigest.DeviceSource, error) {
+func (d digestSources) Devices(ctx context.Context, userID string, allows func(accountID string) bool) ([]workspacedigest.DeviceSource, error) {
 	s := d.s
 	owned, err := s.store.DevicesOwnedBy(ctx, userID)
 	if err != nil {
@@ -319,6 +305,21 @@ func (d digestSources) Devices(ctx context.Context, userID string) ([]workspaced
 	devices, err := s.store.ListDevices(ctx)
 	if err != nil {
 		return nil, err
+	}
+	ownedDevices := []store.DeviceProjection{}
+	for _, device := range devices {
+		if ownedSet[device.ID] {
+			ownedDevices = append(ownedDevices, device)
+		}
+	}
+	accounts := d.deviceAccounts(ctx, userID, ownedDevices, allows)
+	ids := make([]string, 0, len(ownedDevices))
+	for _, device := range ownedDevices {
+		ids = append(ids, device.ID)
+	}
+	placements := map[string]store.DevicePlacement{}
+	if err := s.addConnectorFacts(ctx, ids, placements); err != nil {
+		log.Printf("digest: connector facts of %v: %v", ids, err)
 	}
 	workspaces, err := s.store.ListWorkspaces(ctx)
 	if err != nil {
@@ -337,7 +338,7 @@ func (d digestSources) Devices(ctx context.Context, userID string) ([]workspaced
 		if !ownedSet[device.ID] {
 			continue
 		}
-		source := workspacedigest.DeviceSource{Device: device, Online: s.hub.HasConnection(device.ID)}
+		source := workspacedigest.DeviceSource{Device: device, Online: s.hub.HasConnection(device.ID), Accounts: accounts[device.ID], Reaches: reachLabels(placements[device.ID])}
 		if source.Providers, err = s.store.ListProviderHealth(ctx, device.ID); err != nil {
 			return nil, err
 		}

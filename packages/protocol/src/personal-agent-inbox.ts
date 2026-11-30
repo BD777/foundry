@@ -52,3 +52,32 @@ export interface PersonalAgentInboxCapture {
   attachments?: ChatAttachment[];
   annotations?: SessionInputAnnotation[];
 }
+
+/** Why the assistant's conversation went on in a fresh context (DEV-336). */
+export type ConversationBreakReason =
+  | "idle"
+  | "context_full"
+  | "assistant"
+  | "person"
+  | "model_changed"
+  | "restarted";
+
+/**
+ * Where the assistant's conversation went on in a fresh context (DEV-336):
+ * `sessionId` is the part it ended, `nextSessionId` the one it started
+ * (absent while the break is only asked for and no message took it yet).
+ */
+export interface ConversationBreak {
+  sessionId: string;
+  reason: ConversationBreakReason | (string & {});
+  /** The assistant's handoff for the next part (reason assistant). */
+  note?: string;
+  requestedAt?: string;
+  nextSessionId?: string;
+  /** How long the conversation was quiet before the next part. */
+  idleSeconds?: number;
+  /** The ended part's context size. */
+  contextTokens?: number;
+  /** When the next part started. */
+  at?: string;
+}

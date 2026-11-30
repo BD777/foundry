@@ -55,7 +55,7 @@ test("other notices and the person's own inputs stay visible", () => {
 
 test("a hidden turn that opened a conversation hands the mark on", () => {
   const lines = [
-    input("n1", upkeepSource, { startsConversation: true }),
+    input("n1", upkeepSource, { startsConversation: "sess_2" }),
     answer("a1"),
     input("p2"),
     answer("a2"),
@@ -65,7 +65,7 @@ test("a hidden turn that opened a conversation hands the mark on", () => {
     shown.map((line) => line.id),
     ["p2", "a2"],
   );
-  assert.equal(shown[0].startsConversation, true);
+  assert.equal(shown[0].startsConversation, "sess_2");
 });
 
 test("a retired notice still awaiting its answer is hidden on its own", () => {

@@ -34,7 +34,7 @@ const (
 // manifest of their names, in a stable order. Archived projects and the
 // assistant's own workspace have none. mentions are each project's terms
 // (Service.Mentions), by workspace id.
-func ProjectFiles(digests []store.WorkspaceDigest, notes map[string]bool, mentions map[string][]Mention, now time.Time) []personalagent.WorkspaceFile {
+func ProjectFiles(digests []store.WorkspaceDigest, notes map[string]bool, mentions map[string][]Mention, allows func(accountID string) bool, now time.Time) []personalagent.WorkspaceFile {
 	projects := projectDigests(digests)
 	slugs := ProjectSlugs(digests)
 	files := make([]personalagent.WorkspaceFile, 0, len(projects)+1)
@@ -44,7 +44,7 @@ func ProjectFiles(digests []store.WorkspaceDigest, notes map[string]bool, mentio
 		names = append(names, name)
 		files = append(files, personalagent.WorkspaceFile{
 			Path:    ProjectFilesDir + "/" + name,
-			Content: projectFile(digest, notes[digest.WorkspaceID], mentions[digest.WorkspaceID], now),
+			Content: projectFile(digest, notes[digest.WorkspaceID], mentions[digest.WorkspaceID], allows, now),
 		})
 	}
 	manifest := strings.Join(names, "\n")
@@ -103,6 +103,12 @@ func projectDigests(digests []store.WorkspaceDigest) []store.WorkspaceDigest {
 // projectSlug is a name as a file name: lower-case letters and digits,
 // other runs as one hyphen, at most projectSlugRunes.
 func projectSlug(name string) string {
+	return slugOf(name, "project")
+}
+
+// slugOf is a name as a file name, or fallback when the name has no letters
+// or digits.
+func slugOf(name, fallback string) string {
 	var out strings.Builder
 	hyphen := false
 	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
@@ -120,7 +126,7 @@ func projectSlug(name string) string {
 		slug = strings.TrimRight(string(runes[:projectSlugRunes]), "-")
 	}
 	if slug == "" {
-		return "project"
+		return fallback
 	}
 	return slug
 }
@@ -145,7 +151,7 @@ func shortWorkspaceID(id string) string {
 
 // projectFile is one project's summary as the assistant reads it: the
 // digest's facts and summary, and where its own note is.
-func projectFile(digest store.WorkspaceDigest, hasNote bool, mentions []Mention, now time.Time) string {
+func projectFile(digest store.WorkspaceDigest, hasNote bool, mentions []Mention, allows func(accountID string) bool, now time.Time) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "# 『%s』\n\n", oneLine(redact.Text(digest.Name)))
 	line := func(key, value string) {
@@ -200,7 +206,7 @@ func projectFile(digest store.WorkspaceDigest, hasNote bool, mentions []Mention,
 	section("Route here when", redactAllNotes(digest.RouteWhen))
 	section("Not when", redactAllNotes(digest.NotWhen))
 	section("Skills", redactAllNotes(digest.Skills))
-	section("Connectors", redactAllNotes(digest.Connectors))
+	section("Connectors", redactAllNotes(projectConnectors(digest, allows)))
 	sessions := make([]string, 0, len(digest.RecentSessions))
 	for _, session := range digest.RecentSessions {
 		title := oneLine(redact.Text(session.Title))
@@ -235,6 +241,29 @@ func projectFile(digest store.WorkspaceDigest, hasNote bool, mentions []Mention,
 		section("Your note", []string{"cards/" + digest.WorkspaceID + ".md"})
 	}
 	return out.String()
+}
+
+// projectConnectors are the connector names the project's file shows to a
+// reader whose permission package allows them. A digest stored before
+// ConnectorRefs existed has names only; it shows them unfiltered, as before,
+// until its next refresh stores the refs.
+func projectConnectors(digest store.WorkspaceDigest, allows func(accountID string) bool) []string {
+	if digest.ConnectorRefs == nil {
+		return digest.Connectors
+	}
+	return permittedConnectors(digest.ConnectorRefs, allows)
+}
+
+// permittedConnectors are the names of the connectors allows lets the reader
+// use.
+func permittedConnectors(refs []store.DigestConnector, allows func(accountID string) bool) []string {
+	names := []string{}
+	for _, ref := range refs {
+		if ref.AccountID != "" && allows(ref.AccountID) {
+			names = append(names, ref.Name)
+		}
+	}
+	return names
 }
 
 func gitState(digest store.WorkspaceDigest) string {

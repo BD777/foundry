@@ -3279,10 +3279,10 @@
   {
     "name": "assistant_settings",
     "_meta": {
-      "anthropic/searchHint": "assistant settings: notice, digest, hours, interface, model settings, test"
+      "anthropic/searchHint": "assistant settings: notice, digest, hours, interface, model settings, test, new context"
     },
-    "description": "The assistant's own notice, digest, hours, interface and model settings. op get: sections (notify, quietHours, digest, interface, models, feishu; default all) with the revision and the fields by class. op update: patch, settings fields by name, optional expectedRevision (refused when the settings moved on). Immediate fields (notify, activeHoursStart, activeHoursEnd, urgentAnytime, dailyDigest, dailyDigestTime, simpleInterface, homePage) apply now and answer actionId. Proposal fields (assistantModel, delegateModel, assistantProfileId, executionModels, runDefault, roleOverrides, feishuDirectChat, feishuAppId) answer needs_confirmation. One update is one class. op update with undo: the actionId of an applied immediate update; refused once settings changed since. op notify_instances: the Foundry bot (connectorInstanceId builtin:feishu; reason feishu_not_paired until the person sends the pairing code once in a Feishu direct chat with the bot; reason feishu_not_reachable when Feishu refuses to message them, empty when it can carry notices now), with connectorInstanceId, label and reason. Notices go only to the bot, as its interactive cards; a connector instance is refused. op notify_find_chat: connectorInstanceId and optional chatId; fills the notice chat with the person's self chat (or checks chatId) and answers the chat or a reason. op notify_test: one test notice to connectorInstanceId.",
-    "summary": "Reads and changes the assistant's notice, digest, hours, interface and model settings; tests its notice connector.",
+    "description": "The assistant's own notice, digest, hours, interface and model settings. op get: sections (notify, quietHours, digest, interface, models, feishu; default all) with the revision and the fields by class. op update: patch, settings fields by name, optional expectedRevision (refused when the settings moved on). Immediate fields (notify, activeHoursStart, activeHoursEnd, urgentAnytime, dailyDigest, dailyDigestTime, simpleInterface, homePage) apply now and answer actionId. Proposal fields (assistantModel, delegateModel, assistantProfileId, executionModels, runDefault, roleOverrides, feishuDirectChat, feishuAppId) answer needs_confirmation. One update is one class. op update with undo: the actionId of an applied immediate update; refused once settings changed since. op notify_instances: the Foundry bot (connectorInstanceId builtin:feishu; reason feishu_not_paired until the person sends the pairing code once in a Feishu direct chat with the bot; reason feishu_not_reachable when Feishu refuses to message them, empty when it can carry notices now), with connectorInstanceId, label and reason. Notices go only to the bot, as its interactive cards; a connector instance is refused. op notify_find_chat: connectorInstanceId and optional chatId; fills the notice chat with the person's self chat (or checks chatId) and answers the chat or a reason. op notify_test: one test notice to connectorInstanceId. op new_context: the person's next message in this conversation starts a fresh context (a new session); note (optional, at most 4000 characters) is your handoff for it. Use it when a matter is settled and what comes next is unrelated; the conversation also starts fresh by itself after 4 quiet hours or once its context passes 150k tokens. The next part reads .foundry/previous-conversation.md (why it started, your note, this part's last exchanges) and keeps your rules, confirmed facts, the person's list and your tasks.",
+    "summary": "Reads and changes the assistant's notice, digest, hours, interface and model settings; tests its notice connector; starts the conversation's next message in a fresh context.",
     "limits": [
       "Immediate fields apply at once and are audited; undo reverts them while nothing else has changed.",
       "Proposal fields wait for the person to accept the card; nothing changes before that.",
@@ -3300,7 +3300,8 @@
             "update",
             "notify_instances",
             "notify_find_chat",
-            "notify_test"
+            "notify_test",
+            "new_context"
           ]
         },
         "sections": {
@@ -3337,6 +3338,10 @@
         "chatId": {
           "type": "string",
           "description": "notify_find_chat only: a chat id the person typed, checked as the self chat."
+        },
+        "note": {
+          "type": "string",
+          "description": "new_context only: your handoff note for the next part of the conversation."
         }
       },
       "required": ["op"],

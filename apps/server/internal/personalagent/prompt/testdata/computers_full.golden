@@ -1,2 +1,3 @@
-- "Home server" [dev_nas]: offline; Linux; no work here; runs Codex; Foundry found always-on
-- "MacBook" [dev_mac]: online; macOS; your folder is here; may hold new projects, the default place for self-contained work; runs Claude Code, Codex; the person says it has network:corp, files:work; Foundry found os:macos, reaches:intranet.corp.example (Corp network), toolchain:go
+- "Home server" [dev_nas]: offline; Linux; no work here; runs Codex; accounts: OpenLark (olk) (server-held, through this computer's network); Foundry found always-on
+- "MacBook" [dev_mac]: online; macOS; your folder is here; you run here; may hold new projects, the default place for self-contained work; runs Claude Code, Codex; accounts: Feishu (feishu-cli) (device login on this computer); the person says it has network:corp, files:work; Foundry found os:macos, reaches:intranet.corp.example (Corp network), toolchain:go
+Accounts usable from any computer: GitHub (gh)

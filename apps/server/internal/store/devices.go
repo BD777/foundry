@@ -41,6 +41,11 @@ const DaemonCapabilityWorkspaceFileManage = "workspace_file_manage"
 // the person's instructions (DEV-223).
 const DaemonCapabilityAssistantInstructionsBlock = "assistant_instructions_block"
 
+// DaemonCapabilityAssistantComputerFiles: the worker takes the assistant's run
+// files under .foundry/computers/ (one file per computer, DEV-338). Without it
+// Foundry leaves them out of the run's files; the worker refuses those paths.
+const DaemonCapabilityAssistantComputerFiles = "assistant_computer_files"
+
 // DaemonCapabilitySharedLeases: the worker runs shared leases of one
 // resource side by side (a provider session per lease, resetLeaseOnly
 // resets, operate requests marked shared). Without it the server gives

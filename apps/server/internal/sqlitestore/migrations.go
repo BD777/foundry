@@ -71,6 +71,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		s.setupDeviceAccountSharing,
 		s.setupPersonalAgentList,
 		s.setupPersonalAgentInbox,
+		s.setupConversationBreaks,
 		s.setupSessionConnectorGrants,
 		s.setupMessageChannels,
 		s.setupWorkspaceFiles,
