@@ -334,18 +334,20 @@ async function runDesktopProbe(
     (!Number.isSafeInteger(mode.windowId) || mode.windowId <= 0)
   )
     throw new ProviderError("invalid_args", "HWND must be a positive integer");
-  const [command, args] = windowsCuaPowerShell(
-    `$handleValue = ${mode.windowId ?? 0}
+  const script = `$handleValue = ${mode.windowId ?? 0}
 $listWindows = $${Boolean(mode.list)}
 $confirmWindow = $${Boolean(mode.confirm)}
 $captureWindow = $${Boolean(mode.capture)}
 $expectedWindow = $env:FOUNDRY_CUA_EXPECTED_WINDOW
-${desktopProbe}`,
+${desktopProbe}`;
+  const [command, args] = windowsCuaPowerShell(
+    "& ([ScriptBlock]::Create($env:FOUNDRY_CUA_DESKTOP_PROBE))",
   );
   const result = await execBounded(command, args, {
     signal,
     env: {
       ...process.env,
+      FOUNDRY_CUA_DESKTOP_PROBE: script,
       FOUNDRY_CUA_EXPECTED_WINDOW: mode.expected
         ? JSON.stringify(mode.expected)
         : undefined,
@@ -366,9 +368,17 @@ ${desktopProbe}`,
     );
   }
   if (result.code !== 0)
-    throw new ProviderError(
-      "target_unavailable",
-      windowsWindowErrors.target_unavailable,
+    throw Object.assign(
+      new ProviderError(
+        "target_unavailable",
+        windowsWindowErrors.target_unavailable,
+      ),
+      {
+        cause: new Error(
+          result.stderr.trim() ||
+            `PowerShell probe exited with status ${result.code}`,
+        ),
+      },
     );
   const data = JSON.parse(result.stdout);
   if (typeof data?.code === "string")
