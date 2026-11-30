@@ -150,7 +150,28 @@ export const resources = {
     refresh: "Check window access",
     checking: "Checking window access…",
     approval:
-      "On the Windows device, find the window handle with Get-Process in PowerShell (MainWindowHandle). Run foundry-worker computer-use allow-window <HWND> and confirm the window there. Revoke access with foundry-worker computer-use deny-window.",
+      "Choose a window in Resources, then press Allow on the Windows PC.",
+    choose: "Choose a window",
+    chooseDescription:
+      "Choose a window to send a local approval prompt to {{device}}.",
+    loading: "Finding windows on {{device}}…",
+    waiting: "Waiting for Allow or Deny on {{device}} (up to one minute)…",
+    reload: "Reload windows",
+    empty:
+      "No windows are available. Open or restore a window on the Windows PC and reload.",
+    approved: "Window access approved on the Windows PC.",
+    revoke: "Revoke window access",
+    revoking: "Revoking window access…",
+    revoked: "Window access revoked.",
+    failed: "Could not change Windows window access.",
+    errors: {
+      approval_declined: "Window access was denied on the Windows PC.",
+      approval_timeout:
+        "The approval prompt timed out. Choose a window to try again.",
+      approval_in_progress:
+        "Answer the current prompt on the Windows PC first.",
+      target_changed: "The window changed. Reload the list and choose again.",
+    },
     installDescription:
       "Install the pinned Windows cua-driver release for the signed-in user.",
     installSource:

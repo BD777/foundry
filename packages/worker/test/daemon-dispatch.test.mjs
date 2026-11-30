@@ -66,6 +66,7 @@ const serverMessages = [
   "refreshWorkspaceSkills",
   "upsertAgentProfile",
   "refreshResources",
+  "windowsWindowAccess",
   "resourceOperate",
   "resourceReset",
   "resourceSettings",
@@ -97,6 +98,6 @@ test("the daemon handles every message type the server sends it", () => {
     assert.ok(daemonMessageTypes[name], `${name} is a daemon message type`);
     return daemonMessageTypes[name];
   });
-  assert.equal(expected.length, 84);
+  assert.equal(expected.length, 85);
   assert.deepEqual(daemonDispatch.types().sort(), expected.sort());
 });

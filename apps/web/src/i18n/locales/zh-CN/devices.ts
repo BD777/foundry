@@ -450,7 +450,7 @@ export const devices: Translation<typeof en> = {
       browser:
         "浏览器使用（Browser Use）会检测已安装的 Chrome、Edge 或 Playwright Chromium。每个 Foundry 会话使用独立的浏览器配置。",
       computerUse:
-        "如需使用电脑操控（Computer Use），请在设备的「资源」中选择「安装 cua-driver」。在 Windows 电脑上逐个批准要操控的窗口，再回到「资源」选择「检查窗口访问权限」。",
+        "如需使用电脑操控（Computer Use），请在设备的「资源」中选择「安装 cua-driver」。在「资源」中选择要操控的窗口，然后在 Windows 电脑上点击「Allow（允许）」。可在「资源」中撤销访问。",
     },
     title: "添加新设备",
     intro:

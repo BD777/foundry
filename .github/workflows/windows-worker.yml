@@ -66,7 +66,7 @@ jobs:
         working-directory: packages/worker
         env:
           FOUNDRY_CUA_SMOKE_RECORD: ${{ runner.temp }}/windows-cua-mcp.json
-        run: node scripts/smoke-windows-cua.mjs
+        run: pwsh -NoProfile -File ./scripts/smoke-windows-cua.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

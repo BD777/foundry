@@ -13,6 +13,7 @@ import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { FieldHint } from "../../components/ui/field";
 import { HelpHint } from "../../components/ui/help-hint";
+import { WindowsWindowActions } from "./windows-window-actions";
 import { useResourceAction } from "./resource-action";
 import { ResourceConfirmDialog } from "./resource-confirm-dialog";
 import {
@@ -142,10 +143,9 @@ function CuaDriverSetup({
   const canInstall =
     missing.includes("cua_driver_not_installed") ||
     missing.includes("cua_driver_windows_invalid");
-  const canRefresh =
-    windows &&
-    !canInstall &&
-    !missing.includes("cua_driver_windows_unsupported");
+  const windowsAccess =
+    windows && !missing.includes("cua_driver_windows_unsupported");
+  const canRefresh = windowsAccess && !canInstall;
   const canRequest =
     !canInstall &&
     !missing.includes("cua_driver_awaiting_approval") &&
@@ -299,7 +299,14 @@ function CuaDriverSetup({
           label={t("install.wait", { device: device.label })}
         />
       ) : null}
-      {canRefresh ? <FieldHint>{t("windows.approval")}</FieldHint> : null}
+      {windowsAccess ? (
+        <WindowsWindowActions
+          canChoose={canRefresh}
+          device={device}
+          disabled={disabled || Boolean(action.running)}
+          onChanged={onChanged}
+        />
+      ) : null}
       {installed ? <InstallOutcome device={device} result={installed} /> : null}
       {notice ? <Alert size="compact" title={notice} /> : null}
       {action.error ? (

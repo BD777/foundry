@@ -1395,3 +1395,63 @@ test("the owner picks which workspaces may lease the device, by name", async () 
   assert.doesNotMatch(policy().textContent, /ws_hidden/);
   await page.unmount();
 });
+
+test("the Windows owner chooses an opaque window, receives local feedback, and revokes", async () => {
+  const readiness = {
+    ready: false,
+    level: "configured",
+    missing: ["cua_driver_windows_window_not_approved"],
+  };
+  extraInstances = [
+    instance({
+      key: "computer_use/windows/desktop",
+      type: "computer_use",
+      name: "Windows window control",
+      platform: "windows",
+      source: studio,
+      readiness,
+      backends: [{ ...cuaReady, readiness }],
+    }),
+  ];
+  const choice = "48f8d964-f695-4cbc-ad46-4365f1833684";
+  const first = deferred();
+  let attempt = 0;
+  const path = "/api/devices/dev_a/resources/windows-window-access";
+  routes = {
+    [`POST ${path}`]: async ({ body }) => {
+      switch (body.action) {
+        case "list":
+          return [
+            200,
+            {
+              ok: true,
+              windows: [{ id: choice, title: "Budget notes", app: "Notepad" }],
+            },
+          ];
+        case "request":
+          assert.deepEqual(body, { action: "request", choice });
+          return ++attempt === 1 ? first.promise : [200, { ok: true }];
+        case "revoke":
+          assert.deepEqual(body, { action: "revoke" });
+          return [200, { ok: true }];
+        default:
+          assert.fail(JSON.stringify(body));
+      }
+    },
+  };
+  const page = await render(ResourcesFeature, { ownedDeviceIds: ["dev_a"] });
+  const win = row(page.container, "Windows window control");
+  await click(buttonIn(win, "Choose a window"));
+  assert.match(dialog().textContent, /Budget notesNotepad/);
+  assert.ok(!dialog().textContent.includes(choice));
+  await click(buttonIn(dialog(), "Budget notes"));
+  assert.match(dialog().textContent, /Waiting for Allow or Deny on Studio/);
+  first.resolve([200, { ok: false, errorCode: "approval_declined" }]);
+  await settle();
+  assert.match(dialog().textContent, /denied on the Windows PC/);
+  await click(buttonIn(dialog(), "Budget notes"));
+  assert.equal(Boolean(dialog()), false);
+  assert.match(win.textContent, /approved on the Windows PC/);
+  await click(buttonIn(win, "Revoke window access"));
+  assert.match(win.textContent, /Window access revoked/);
+});

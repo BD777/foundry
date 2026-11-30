@@ -13,6 +13,7 @@ export interface ExecOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
+  windowsHide?: boolean;
   /** Bytes of stdout and of stderr kept; the rest is dropped. */
   maxOutputBytes?: number;
 }
@@ -76,7 +77,7 @@ export function execBounded(
         windowsVerbatimArguments: invocation?.windowsVerbatimArguments,
         stdio: ["ignore", "pipe", "pipe"],
         detached: process.platform !== "win32",
-        windowsHide: true,
+        windowsHide: options.windowsHide ?? true,
       },
     );
     const stdout: Buffer[] = [];

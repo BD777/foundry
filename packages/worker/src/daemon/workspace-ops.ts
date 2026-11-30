@@ -23,6 +23,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { windowsWindowAccessCapability } from "@bd777/foundry-protocol";
 import type {
   AgentModelOption,
   AgentProfileProjection,
@@ -524,6 +525,9 @@ export function availableDaemonCapabilities(): string[] {
     // not send them to this worker.
     "assistant_computer_files",
     "native_sign_in",
+    ...(process.platform === "win32" && process.arch === "x64"
+      ? [windowsWindowAccessCapability]
+      : []),
     "cloudflare_gateway_v2",
     // profile_check: the worker checks a server profile it is handed
     // (check_agent_profile).

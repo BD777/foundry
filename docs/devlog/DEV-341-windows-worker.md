@@ -19,6 +19,8 @@ Worker 的安装、账号发现、进程清理和资源探测原先主要依赖 
 9. **可选 Computer Use。** 固定 Cua Driver 0.69.2，校验 SHA-256、Sigstore 与 Authenticode。用户在 PC 上批准一个窗口，租约支持截图、单次左键点击、按元素输入。冷启动探测上限为 15 秒，资源探测上限为 20 秒，超时单独报错。[安装校验](../../packages/worker/src/resources/install-cua-driver-windows.ts#L17) · [桌面探测](../../packages/worker/src/resources/cua-driver-windows.ts#L226) · [窗口操作](../../packages/worker/src/resources/providers/windows-window-scope.ts#L357)
 10. **Web 配置指南。** 中英文「添加设备」支持选 Windows、复制 PowerShell 配对命令、指定可选工作区，展示登录前提和本地检查命令。短命令整体换行，长路径可以折行。[Windows 前置配置](../../apps/web/src/features/devices/add-device-dialog.tsx#L272) · [配对命令](../../apps/web/src/lib/worker-commands.ts#L53)
 
+**窗口批准（9b）。** Worker 通过 Win32 枚举桌面窗口，将窗口标题、应用名和短期选择 ID 返回给设备所有者或符合租约策略的会话。批准在当前 Windows 登录会话的置顶对话框完成，超时为一分钟。Web 和本机均可撤销。CI 脚本只在临时 runner 上通过 UI Automation 操作实际弹窗，生产 Worker 协议无自动答复字段。[EnumWindows](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumwindows) · [Form.TopMost](https://learn.microsoft.com/dotnet/api/system.windows.forms.form.topmost)
+
 ## 检查
 
 | 切片 | 结果                                                                                                                                                                                                                                                                                                                 |
@@ -36,6 +38,7 @@ Worker 的安装、账号发现、进程清理和资源探测原先主要依赖 
 
 - **合并前集成。** Linux Worker 类型检查通过、177 通过、15 跳过，Go 资源和技能检查 8/8，协议 91/91，连接器扩展 23/23。契约、生成契约、模块边界和格式检查通过。后续针对 MCP 说明限制的 4 项 Go 测试与探测预算和窗口操作的 12 项 Worker 测试通过。
 - **最终集成。** PR #324 的 Go、Web、packages 和 Windows 检查通过。最终提交 709064ab 的两次手动 Windows 运行各 111 通过、19 跳过、0 失败，各通过 4 项打包冒烟检查。[PR 检查](https://github.com/BD777/foundry/actions/runs/46484777398) · [PR Windows CI](https://github.com/BD777/foundry/actions/runs/46484777528) · [Windows 复跑 1](https://github.com/BD777/foundry/actions/runs/46484765197) · [Windows 复跑 2](https://github.com/BD777/foundry/actions/runs/46484771472)
+- **窗口批准（9b）。** 分支 `work/win-cua-approve` 的代码提交 `c78bc4a8` 通过 Windows CI，119 项通过、19 项跳过、0 项失败，另通过 4 项打包冒烟检查。真实 Windows 测试验证列窗、本机拒绝、超时、允许、对获批窗口截图、后台输入和撤销。Linux Worker 51/51、Go 9/9、Web 35/35，Worker 与 Web 类型检查、Web 生产构建、契约和模块审计通过。Chromium 使用合成设备核验键盘操作、等待与结果反馈，以及 390px 英文深色和中文浅色布局。[Windows CI](https://github.com/BD777/foundry/actions/runs/46500958625)
 
 ## 部署
 
@@ -57,7 +60,7 @@ Worker 的安装、账号发现、进程清理和资源探测原先主要依赖 
 4. 关闭安装所用的 PowerShell，刷新 Web 设备页。预期：设备仍在线。随后注销 Windows 用户并重新登录，不打开 PowerShell。预期：设备自行上线。
 5. 在该设备的测试工作区各启动一轮 Claude Code 与 Codex 会话，请两者各读出一个测试文件首行，并让其中一轮通过 compute 在临时目录执行 `echo dev341-compute`。预期：两轮正常完成，文件首行正确，compute 返回该文本且退出码为 0。
 6. 让会话通过 Browser Use 打开 https://example.com，读出页面标题并截图。预期：标题为 Example Domain，截图可读。结束会话后该浏览器实例退出，个人浏览器窗口保持原状。
-7. 可选，在设备的「资源」中安装 cua-driver。打开一个可输入文本的普通权限测试窗口，用 PowerShell 的 Get-Process 查看其 MainWindowHandle，运行 `& "$env:USERPROFILE\.foundry\bin\foundry-worker.cmd" computer-use allow-window <HWND>` 并在 PC 上确认，回 Web 选择「检查窗口访问权限」。预期：资源就绪，租约只列出获批窗口。会话可截图、单击输入框并输入测试文字。让另一窗口保持焦点且不覆盖测试窗口，预期操作不抢焦点。撤销批准或关闭获批窗口后，预期后续操作明确被拒绝。
+7. 可选，在设备的「资源 → 电脑操控」安装 cua-driver。打开一个可输入文本的普通权限测试窗口。在 Web 点击「选择窗口」并按应用名和标题选中该窗口，或让会话在申请租约时选择窗口。Windows 电脑上会弹出带应用名和窗口标题的置顶确认框。点击「Allow（允许）」后资源就绪，租约只列出获批窗口。选择「Deny（拒绝）」或等待一分钟，预期请求结束且无新增授权。让会话截图、单击输入框并输入测试文字。另一窗口有焦点且未遮挡测试窗口时，预期操作不抢焦点。在 Web 点击「撤销窗口访问」、本机运行 `foundry-worker computer-use deny-window` 或关闭获批窗口后，预期后续操作被拒绝。[Windows Forms 模态对话框](https://learn.microsoft.com/dotnet/api/system.windows.forms.form.showdialog)
 8. 保持一轮测试会话运行，在另一个 PowerShell 窗口执行 `& "$env:USERPROFILE\.foundry\bin\foundry-worker.cmd" update`。预期：当前会话继续到结束，设备在线，有新版本时新会话使用新运行时。若 dev 已是最新版，应报告无需更新，跨版本接力等下一版再验。
 9. 验收结束后执行 `& "$env:USERPROFILE\.foundry\bin\foundry-worker.cmd" uninstall`，再运行 status 并重新登录一次。预期：本机服务显示未安装，设备离线且不再登录自启。Web 中保留离线设备条目，可从设备页移除。
 

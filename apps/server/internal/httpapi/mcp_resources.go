@@ -210,6 +210,11 @@ func (s *Server) acquireResourceForMCP(r *http.Request, actor Actor, args map[st
 	if id := mcpArgString(args, "resourceId"); id != "" {
 		ids = append([]string{id}, ids...)
 	}
+	choice := mcpArgString(args, "windowsWindow")
+	if _, present := args["windowsWindow"]; present && (choice == "" || len(ids) != 1 ||
+		mcpArgString(args, "resourceId") == "" || mcpArgBool(args, "forCommands")) {
+		return "", &statusError{http.StatusBadRequest, errors.New("windowsWindow requires one Windows Computer Use resourceId")}
+	}
 	instances := []store.ResourceInstance{}
 	if len(ids) == 0 {
 		chosen, err := s.chooseResource(ctx, holder, mcpArgString(args, "type"), mcpArgString(args, "deviceId"))
@@ -224,6 +229,25 @@ func (s *Server) acquireResourceForMCP(r *http.Request, actor Actor, args map[st
 			return "", err
 		}
 		instances = append(instances, instance)
+	}
+	if choice != "" {
+		result, err := s.requestWindowsWindowForLease(ctx, holder, instances[0], choice)
+		if err != nil {
+			return "", err
+		}
+		if choice == "list" {
+			if result.Windows == nil {
+				result.Windows = []store.WindowsWindowChoice{}
+			}
+			return encodeJSON(map[string]any{
+				"windows": result.Windows,
+				"next":    "Call acquire_resource again with the same resourceId and windowsWindow set to the choice ID. Someone on the PC must press Allow within one minute.",
+			})
+		}
+		instances[0], err = s.resourceFor(ctx, holder, ids[0])
+		if err != nil {
+			return "", err
+		}
 	}
 	instances, err = s.prepareComputerUseForLease(ctx, holder, instances)
 	if err != nil {
