@@ -429,15 +429,15 @@ export const devices: Translation<typeof en> = {
       prerequisitesIntro:
         "使用将运行 Worker 的 Windows 账号打开 PowerShell。安装并登录 Claude Code 或 Codex，也可以两者都装。",
       checkNode:
-        "安装 Node.js 22 x64（含 npm），运行 <code>node --version</code> 和 <code>npm.cmd --version</code> 检查。",
+        "安装 Node.js 22 x64（含 npm），运行 <command>node --version</command> 和 <command>npm.cmd --version</command> 检查。",
       checkGit:
-        "运行 <code>winget install --id Git.Git -e --source winget</code> 安装 Git for Windows，再用 <code>git --version</code> 检查。",
+        "运行 <command>winget install --id Git.Git</command> <command>-e --source winget</command> 安装 Git for Windows，再用 <command>git --version</command> 检查。",
       claude:
-        "运行 <code>winget install Anthropic.ClaudeCode</code> 安装 Claude Code，再运行 <code>claude auth login</code> 登录、<code>claude auth status</code> 检查。如果 Git Bash 安装在自定义位置，请把 <code>CLAUDE_CODE_GIT_BASH_PATH</code> 设为 <code>bash.exe</code> 的完整路径。",
+        "运行 <command>winget install Anthropic.ClaudeCode</command> 安装 Claude Code，再运行 <command>claude auth login</command> 登录、<command>claude auth status</command> 检查。如果 Git Bash 安装在自定义位置，请把 <command>CLAUDE_CODE_GIT_BASH_PATH</command> 设为 <command>bash.exe</command> 的完整路径。",
       codex:
-        "运行 <code>npm.cmd install -g @openai/codex</code> 安装 Codex，再运行 <code>codex.cmd login</code> 登录、<code>codex.cmd login status</code> 检查。",
+        "运行 <command>npm.cmd install -g @openai/codex</command> 安装 Codex，再运行 <command>codex.cmd login</command> 登录、<command>codex.cmd login status</command> 检查。",
       codexAuth:
-        'Foundry 从 <code>%USERPROFILE%\\.codex\\auth.json</code> 或 <code>CODEX_HOME</code> 目录下的 <code>auth.json</code> 读取 Codex 登录信息。如果 Codex 使用其他凭据存储，请在同一目录的 <code>config.toml</code> 顶层设定 <code>cli_auth_credentials_store = "file"</code>，然后重新登录。<docs>Codex 配置参考</docs>',
+        'Foundry 从 <filePath>%USERPROFILE%\\.codex\\auth.json</filePath> 或 <command>CODEX_HOME</command> 目录下的 <command>auth.json</command> 读取 Codex 登录信息。如果 Codex 使用其他凭据存储，请在同一目录的 <command>config.toml</command> 顶层设定 <command>cli_auth_credentials_store = "file"</command>，然后重新登录。<docs>Codex 配置参考</docs>',
       intro:
         "生成并复制配对命令，然后在目标 Windows 设备的 PowerShell 中运行。",
       workspacePath: "工作区文件夹（可选）",

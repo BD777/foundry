@@ -454,15 +454,15 @@ export const devices = {
       prerequisitesIntro:
         "Open PowerShell as the Windows user who will run the worker. Install and sign in to Claude Code, Codex, or both.",
       checkNode:
-        "Install Node.js 22 x64 with npm. Check with <code>node --version</code> and <code>npm.cmd --version</code>.",
+        "Install Node.js 22 x64 with npm. Check with <command>node --version</command> and <command>npm.cmd --version</command>.",
       checkGit:
-        "Install Git for Windows with <code>winget install --id Git.Git -e --source winget</code>. Check with <code>git --version</code>.",
+        "Install Git for Windows with <command>winget install --id Git.Git</command> <command>-e --source winget</command>. Check with <command>git --version</command>.",
       claude:
-        "Install Claude Code with <code>winget install Anthropic.ClaudeCode</code>. Run <code>claude auth login</code>, then <code>claude auth status</code>. If Git Bash is in a custom location, set <code>CLAUDE_CODE_GIT_BASH_PATH</code> to the full path to <code>bash.exe</code>.",
+        "Install Claude Code with <command>winget install Anthropic.ClaudeCode</command>. Run <command>claude auth login</command>, then <command>claude auth status</command>. If Git Bash is in a custom location, set <command>CLAUDE_CODE_GIT_BASH_PATH</command> to the full path to <command>bash.exe</command>.",
       codex:
-        "Install Codex with <code>npm.cmd install -g @openai/codex</code>. Run <code>codex.cmd login</code>, then <code>codex.cmd login status</code>.",
+        "Install Codex with <command>npm.cmd install -g @openai/codex</command>. Run <command>codex.cmd login</command>, then <command>codex.cmd login status</command>.",
       codexAuth:
-        'Foundry reads Codex’s login from <code>%USERPROFILE%\\.codex\\auth.json</code> or <code>auth.json</code> under <code>CODEX_HOME</code>. If Codex uses another credential store, set <code>cli_auth_credentials_store = "file"</code> at the top level of <code>config.toml</code> in that same folder and sign in again. <docs>Codex configuration reference</docs>',
+        'Foundry reads Codex’s login from <filePath>%USERPROFILE%\\.codex\\auth.json</filePath> or <command>auth.json</command> under <command>CODEX_HOME</command>. If Codex uses another credential store, set <command>cli_auth_credentials_store = "file"</command> at the top level of <command>config.toml</command> in that same folder and sign in again. <docs>Codex configuration reference</docs>',
       intro:
         "Create a pairing command, then copy and run it in PowerShell on the Windows device.",
       workspacePath: "Workspace folder (optional)",

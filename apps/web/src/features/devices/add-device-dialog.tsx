@@ -271,7 +271,10 @@ export function AddDeviceDialog({
 
 function WindowsPrerequisites() {
   const { t } = useTranslation("devices");
-  const code = <code className="font-mono text-ink [overflow-wrap:anywhere]" />;
+  const command = (
+    <code className="inline-block font-mono whitespace-nowrap text-ink" />
+  );
+  const filePath = <code className="font-mono break-all text-ink" />;
   return (
     <div className="mb-2 grid gap-2">
       <SectionHeader
@@ -281,22 +284,31 @@ function WindowsPrerequisites() {
       />
       <ul className="m-0 grid list-disc gap-1.5 pl-4 text-xs leading-relaxed text-ink-muted">
         <li>
-          <Trans t={t} i18nKey="add.windows.checkNode" components={{ code }} />
+          <Trans
+            t={t}
+            i18nKey="add.windows.checkNode"
+            components={{ command }}
+          />
         </li>
         <li>
-          <Trans t={t} i18nKey="add.windows.checkGit" components={{ code }} />
+          <Trans
+            t={t}
+            i18nKey="add.windows.checkGit"
+            components={{ command }}
+          />
         </li>
         <li>
-          <Trans t={t} i18nKey="add.windows.claude" components={{ code }} />
+          <Trans t={t} i18nKey="add.windows.claude" components={{ command }} />
         </li>
         <li>
-          <Trans t={t} i18nKey="add.windows.codex" components={{ code }} />
+          <Trans t={t} i18nKey="add.windows.codex" components={{ command }} />
           <p className="mt-1">
             <Trans
               t={t}
               i18nKey="add.windows.codexAuth"
               components={{
-                code,
+                command,
+                filePath,
                 docs: (
                   <a
                     className="text-ink underline underline-offset-2"
