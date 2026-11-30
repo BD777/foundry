@@ -98,7 +98,11 @@ func TestWindowsWindowAccessForLeaseRequiresLocalConsent(t *testing.T) {
 	if text, failed := acquire(choice); !failed || !strings.Contains(text, "approval_declined") {
 		t.Fatalf("locally denied request = %s", text)
 	}
-	if text, failed := acquire("48f8d964-f695-4cbc-ad46-4365f1833685"); failed || !strings.Contains(text, `"state":"active"`) {
+	text, failed := acquire("48f8d964-f695-4cbc-ad46-4365f1833685")
+	var granted struct {
+		Lease resources.View `json:"lease"`
+	}
+	if err := json.Unmarshal([]byte(text), &granted); failed || err != nil || granted.Lease.State != store.LeaseActive {
 		t.Fatalf("locally approved request = %s", text)
 	}
 	if count := len(device.received(wsWindowsWindowAccessType)); count != 3 {

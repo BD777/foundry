@@ -244,6 +244,10 @@ func (s *Server) acquireResourceForMCP(r *http.Request, actor Actor, args map[st
 				"next":    "Call acquire_resource again with the same resourceId and windowsWindow set to the choice ID. Someone on the PC must press Allow within one minute.",
 			})
 		}
+		instances[0], err = s.resourceFor(ctx, holder, ids[0])
+		if err != nil {
+			return "", err
+		}
 	}
 	instances, err = s.prepareComputerUseForLease(ctx, holder, instances)
 	if err != nil {

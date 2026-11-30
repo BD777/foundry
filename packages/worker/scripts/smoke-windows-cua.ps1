@@ -27,6 +27,15 @@ public static class FoundrySmoke {
     public IntPtr Sid;
     public uint Attributes;
   }
+  [StructLayout(LayoutKind.Sequential)]
+  struct SecurityAttributes {
+    public int Size;
+    public IntPtr Descriptor;
+    public bool Inherit;
+  }
+  [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+  static extern IntPtr CreateFile(string name, uint access, uint share, ref SecurityAttributes security,
+    uint creation, uint attributes, IntPtr template);
   [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
   [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr handle);
@@ -51,23 +60,32 @@ public static class FoundrySmoke {
     if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error());
   }
 
-  public static int Run(string executable, string command, string directory) {
+  public static int Run(string executable, string command, string directory, string log) {
     IntPtr token = IntPtr.Zero, restricted = IntPtr.Zero, sid = IntPtr.Zero;
+    IntPtr output = new IntPtr(-1), input = new IntPtr(-1);
     ProcessInfo child = new ProcessInfo();
     try {
       Check(OpenProcessToken(GetCurrentProcess(), 0x1ff, out token));
-      Check(CreateRestrictedToken(token, 4, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out restricted));
+      Check(CreateRestrictedToken(token, 1, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out restricted));
       Check(ConvertStringSidToSid("S-1-16-8192", out sid));
       var label = new MandatoryLabel { Sid = sid, Attributes = 0x20 };
       Check(SetTokenInformation(restricted, 25, ref label, Marshal.SizeOf(label) + GetLengthSid(sid)));
-      var startup = new StartupInfo { Size = Marshal.SizeOf(typeof(StartupInfo)), Desktop = @"winsta0\default" };
+      var security = new SecurityAttributes { Size = Marshal.SizeOf(typeof(SecurityAttributes)), Inherit = true };
+      output = CreateFile(log, 0x40000000, 1, ref security, 2, 0x80, IntPtr.Zero);
+      Check(output.ToInt64() != -1);
+      input = CreateFile("NUL", 0x80000000, 3, ref security, 3, 0x80, IntPtr.Zero);
+      Check(input.ToInt64() != -1);
+      var startup = new StartupInfo { Size = Marshal.SizeOf(typeof(StartupInfo)),
+        Desktop = @"winsta0\default", Flags = 0x100, Input = input, Output = output, Error = output };
       Check(CreateProcessAsUser(restricted, executable, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero,
-        false, 0x08000000, IntPtr.Zero, directory, ref startup, out child));
+        true, 0x08000000, IntPtr.Zero, directory, ref startup, out child));
       if (WaitForSingleObject(child.Process, 480000) != 0) throw new TimeoutException("Windows CUA smoke process");
       int code;
       Check(GetExitCodeProcess(child.Process, out code));
       return code;
     } finally {
+      if (output.ToInt64() != -1) CloseHandle(output);
+      if (input.ToInt64() != -1) CloseHandle(input);
       if (child.Thread != IntPtr.Zero) CloseHandle(child.Thread);
       if (child.Process != IntPtr.Zero) CloseHandle(child.Process);
       if (sid != IntPtr.Zero) LocalFree(sid);
@@ -80,14 +98,9 @@ public static class FoundrySmoke {
 
 $log = Join-Path $env:RUNNER_TEMP 'foundry-cua-smoke.log'
 $node = (Get-Command node -CommandType Application).Source
-$ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-# A child PowerShell captures the test log without sharing the runner's inherited handles.
-# Use a single-quoted fragment to defer the exit status read to the child.
-$script = "& '$node' scripts/smoke-windows-cua.mjs *> '$log'; " + 'exit $LASTEXITCODE'
-$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
 try {
-  $exit = [FoundrySmoke]::Run($ps, "`"$ps`" -NoProfile -NonInteractive -EncodedCommand $encoded", (Get-Location).Path)
+  $exit = [FoundrySmoke]::Run($node, "`"$node`" scripts/smoke-windows-cua.mjs", (Get-Location).Path, $log)
 } finally {
-  if (Test-Path $log) { Get-Content $log }
+  if (Test-Path $log) { Get-Content -Encoding UTF8 $log }
 }
 exit $exit

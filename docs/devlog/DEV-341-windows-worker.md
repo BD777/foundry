@@ -19,6 +19,8 @@ Worker 的安装、账号发现、进程清理和资源探测原先主要依赖 
 9. **可选 Computer Use。** 固定 Cua Driver 0.69.2，校验 SHA-256、Sigstore 与 Authenticode。用户在 PC 上批准一个窗口，租约支持截图、单次左键点击、按元素输入。冷启动探测上限为 15 秒，资源探测上限为 20 秒，超时单独报错。[安装校验](../../packages/worker/src/resources/install-cua-driver-windows.ts#L17) · [桌面探测](../../packages/worker/src/resources/cua-driver-windows.ts#L226) · [窗口操作](../../packages/worker/src/resources/providers/windows-window-scope.ts#L357)
 10. **Web 配置指南。** 中英文「添加设备」支持选 Windows、复制 PowerShell 配对命令、指定可选工作区，展示登录前提和本地检查命令。短命令整体换行，长路径可以折行。[Windows 前置配置](../../apps/web/src/features/devices/add-device-dialog.tsx#L272) · [配对命令](../../apps/web/src/lib/worker-commands.ts#L53)
 
+**窗口批准（9b）。** Worker 通过 Win32 枚举桌面窗口，将窗口标题、应用名和短期选择 ID 返回给设备所有者或符合租约策略的会话。批准在当前 Windows 登录会话的置顶对话框完成，超时为一分钟。Web 和本机均可撤销。CI 脚本只在临时 runner 上通过 UI Automation 操作实际弹窗，生产 Worker 协议无自动答复字段。[EnumWindows](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumwindows) · [Form.TopMost](https://learn.microsoft.com/dotnet/api/system.windows.forms.form.topmost)
+
 ## 检查
 
 | 切片 | 结果                                                                                                                                                                                                                                                                                                                 |
