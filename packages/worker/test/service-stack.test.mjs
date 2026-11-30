@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { join, resolve } from "node:path";
 
 // Stack selection is read when the modules load, as in a real service.
 process.env.FOUNDRY_STACK = "dev";
@@ -267,23 +268,37 @@ test("execution service drops isolated native runtime paths", () => {
 });
 
 test("execution services keep Claude's separate identity metadata source when recovering its execution home", () => {
+  const home = resolve("/Users/me");
+  const claudeHome = join(home, ".claude");
   const env = executionServiceEnvironment({
-    HOME: "/Users/me",
-    CLAUDE_CONFIG_DIR: "/Users/me/.foundry/native-runtime/claude/run",
-    FOUNDRY_NATIVE_CLAUDE_SOURCE_HOME: "/Users/me/.claude",
-    FOUNDRY_NATIVE_CLAUDE_GLOBAL_HOME: "/Users/me",
+    HOME: home,
+    CLAUDE_CONFIG_DIR: join(
+      home,
+      ".foundry",
+      "native-runtime",
+      "claude",
+      "run",
+    ),
+    FOUNDRY_NATIVE_CLAUDE_SOURCE_HOME: claudeHome,
+    FOUNDRY_NATIVE_CLAUDE_GLOBAL_HOME: home,
   });
-  assert.equal(env.CLAUDE_CONFIG_DIR, "/Users/me/.claude");
-  assert.equal(env.FOUNDRY_NATIVE_CLAUDE_GLOBAL_HOME, "/Users/me");
+  assert.equal(env.CLAUDE_CONFIG_DIR, claudeHome);
+  assert.equal(env.FOUNDRY_NATIVE_CLAUDE_GLOBAL_HOME, home);
 });
 
 test("the service PATH keeps no Foundry session folders", () => {
   const saved = process.env.PATH;
-  process.env.PATH =
-    "/h/.foundry/session-bin/sess_a:/usr/bin:/h/.foundry-tools/.sessions/sess_a:/usr/bin:/opt/x";
+  const windows = process.platform === "win32";
+  process.env.PATH = windows
+    ? String.raw`C:\h\.foundry\session-bin\sess_a;C:\Windows\System32`
+    : "/h/.foundry/session-bin/sess_a:/usr/bin:/h/.foundry-tools/.sessions/sess_a:/usr/bin:/opt/x";
   try {
-    assert.equal(serviceEnvironment().PATH, "/usr/bin:/opt/x");
+    assert.equal(
+      serviceEnvironment().PATH,
+      windows ? undefined : "/usr/bin:/opt/x",
+    );
   } finally {
-    process.env.PATH = saved;
+    if (saved === undefined) delete process.env.PATH;
+    else process.env.PATH = saved;
   }
 });

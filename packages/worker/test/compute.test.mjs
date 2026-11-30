@@ -362,10 +362,11 @@ test("a workspace is used only when the worker serves its folder", async () => {
 
 test("cleanup deletes a scratch folder or a path in it", async () => {
   const { operate, scratch } = harness();
-  await operate("run", {
-    scratch: "s",
-    command: "mkdir -p a b && touch a/x b/y",
-  });
+  for (const folder of ["a", "b"]) {
+    mkdirSync(join(scratch, "s", folder), { recursive: true });
+  }
+  writeFileSync(join(scratch, "s", "a", "x"), "");
+  writeFileSync(join(scratch, "s", "b", "y"), "");
   assert.equal(
     (await operate("cleanup", { scratch: "s", path: "a" })).ok,
     true,

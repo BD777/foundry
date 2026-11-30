@@ -376,7 +376,7 @@ function treeFixture(root) {
   return file;
 }
 
-async function treePids(dir, rootRole) {
+async function treePids(dir, rootRole, mode = "worker exit") {
   return eventually(() => {
     try {
       const pids = [rootRole, "child", "grandchild"].map((role) =>
@@ -386,7 +386,7 @@ async function treePids(dir, rootRole) {
     } catch {
       return false;
     }
-  }, "the three process generations did not start");
+  }, `${mode}: the three process generations did not start`);
 }
 
 function running(pid) {
@@ -414,7 +414,7 @@ test(
     const file = treeFixture(root);
     for (const mode of ["cancel", "timeout", "revoke"]) {
       const dir = scratch();
-      const session = await compute(root);
+      const session = await compute(join(dir, "compute"));
       t.after(() => session.close());
       const controller = new AbortController();
       const role = mode === "revoke" ? "background" : "root";
@@ -428,7 +428,17 @@ test(
         },
         controller.signal,
       );
-      const pids = await treePids(dir, role);
+      const pids = await Promise.race([
+        treePids(dir, role, mode),
+        run.then((result) => {
+          // The background fixture intentionally exits while its children launch.
+          if (mode !== "revoke" || result.outcome?.exitCode !== 0)
+            assert.fail(
+              `${mode}: compute ended before the tree started: ${JSON.stringify(result)}`,
+            );
+          return treePids(dir, role, mode);
+        }),
+      ]);
       assert.ok((mode === "revoke" ? pids.slice(1) : pids).every(running));
       if (mode === "cancel") controller.abort();
       const result = await run;
