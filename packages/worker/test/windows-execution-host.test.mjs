@@ -70,7 +70,7 @@ test("Windows pipe names key off the user SID, normalized stack and host root", 
   );
 });
 
-test("a running Windows task keeps its pinned host entry and update helpers do not restart themselves", (t) => {
+test("starting a running Windows execution task preserves its pinned entry", (t) => {
   const root = mkdtempSync(join(tmpdir(), "task-sequence-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const args = ["old-entry.js"];
@@ -276,9 +276,28 @@ test(
     const clients = [];
     const completions = new Map();
     ws.on("connection", (socket) => {
+      const pieces = new Map();
       socket.on("error", () => {});
       socket.on("message", (data) => {
-        const envelope = JSON.parse(String(data));
+        let envelope = JSON.parse(String(data));
+        if (envelope.type === messages.replyChunk) {
+          const { id, seq, last, data } = envelope.payload;
+          const chunks = pieces.get(id) ?? [];
+          chunks[seq] = data;
+          socket.send(
+            JSON.stringify({
+              type: messages.ack,
+              id,
+              payload: { replyChunkSeq: seq },
+            }),
+          );
+          if (!last) {
+            pieces.set(id, chunks);
+            return;
+          }
+          envelope = JSON.parse(chunks.join(""));
+          pieces.delete(id);
+        }
         if (envelope.type === messages.hello) {
           clients.push({
             socket,
@@ -478,10 +497,11 @@ test(
       const second = await until("updated Worker registration", () =>
         clients.findLast((client) => client.socket !== first.socket),
       );
-      await until(
-        "update to report success",
-        () => readWorkerUpdateStatus().state === "succeeded",
-      );
+      await until("update to report success", () => {
+        const status = readWorkerUpdateStatus();
+        if (status.state === "failed") throw new Error(status.error);
+        return status.state === "succeeded";
+      });
       const upgraded = readWindowsRuntime(runtime);
       assert.equal(upgraded.previous, initial.current);
       assert.match(upgraded.current, /^2\.0\.0\+/);

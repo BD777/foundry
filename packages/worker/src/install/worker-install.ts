@@ -87,6 +87,7 @@ import {
   rollbackWindowsRuntime,
   writeWindowsCommand,
 } from "./windows-runtime.js";
+import { runWindowsTask } from "./windows-service.js";
 import { installFoundryCommand, writeCommandShim } from "./foundry-command.js";
 
 export { ownPackage, runtimeRoot, workerShimPath };
@@ -929,6 +930,11 @@ async function awaitWorkerOnline(
 }
 
 export async function uninstallCommand(args: string[]): Promise<void> {
+  if (process.platform === "win32")
+    runWindowsTask("unregister", {
+      role: "Worker Update",
+      root: foundryStatePath("worker-update"),
+    });
   if (serviceInstalled()) uninstallService();
   await stopDaemonProcess();
   await stopExecutionHost();

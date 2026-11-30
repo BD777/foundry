@@ -742,10 +742,15 @@ export async function startExecutionHost(
 
 export async function stopExecutionHost(): Promise<void> {
   const driver = systemHostDriver("");
-  const any = driver.roots().some((root) => driver.live(root));
-  if (!current && !any) return;
+  const roots = driver.roots();
+  if (
+    process.platform !== "win32" &&
+    !current &&
+    !roots.some((root) => driver.live(root))
+  )
+    return;
   await current?.shutdown();
-  for (const root of driver.roots()) {
+  for (const root of roots) {
     await driver.stop(root);
     // A host that left unfinished work keeps its identity: a Worker that runs
     // this feature adopts the root (reports the inputs interrupted, delivers

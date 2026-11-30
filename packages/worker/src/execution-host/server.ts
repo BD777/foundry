@@ -190,7 +190,7 @@ export async function serveExecutionHost(
   let started = false;
   // A newer host serves the device: this one only finishes what it holds.
   let retiring = false;
-  let closeServer = () => {};
+  let closeServer: (() => void) | undefined;
   const executions = new HostExecutions({
     root: paths.root,
     serverURL,
@@ -200,6 +200,7 @@ export async function serveExecutionHost(
       console.error(error);
       process.exitCode = 1;
       closeAllActiveRuntimes();
+      if (!closeServer) throw error;
       closeServer();
     },
   });
