@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -64,7 +65,7 @@ func (s *Server) handleStopBackgroundTask(w http.ResponseWriter, r *http.Request
 		writeForbidden(w, "you cannot stop this session's background work")
 		return
 	}
-	if session.Provider != "claude" {
+	if !runtimes.Caps(session.Provider).AllowBackgroundTasks {
 		writeError(w, http.StatusConflict, "only Claude sessions run background work Foundry can stop")
 		return
 	}

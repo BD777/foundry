@@ -8,6 +8,7 @@ import { Button } from "../../../components/ui/button";
 import { ConfirmButton } from "../../../components/ui/confirm-button";
 import { FieldHint } from "../../../components/ui/field";
 import { toast } from "../../../components/ui/toast";
+import { runtimeCapabilities } from "../../../components/agent-runtime/runtime-registry";
 import { formatDuration } from "../../../lib/format";
 import { i18n } from "../../../i18n";
 import type { ChatGoalItem } from "../chat-types";
@@ -43,7 +44,9 @@ export function GoalStatusBadge({ goal }: { goal: ChatGoalItem }) {
  * clears it; Claude Code's /goal is only cleared.
  */
 export function goalActions(goal: ChatGoalItem): GoalAction[] {
-  if (goal.runtime === "claude") return ["clear"];
+  const control = runtimeCapabilities(goal.runtime).goalControl;
+  if (control === "none") return [];
+  if (control === "command") return ["clear"];
   if (goal.status === "active") return ["pause", "clear"];
   if (goal.status === "complete") return ["clear"];
   return ["resume", "clear"];

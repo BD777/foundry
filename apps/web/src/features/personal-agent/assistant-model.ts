@@ -25,6 +25,7 @@ import {
   receivedAnnotations,
   sentPromptText,
 } from "../../components/conversation/received-annotations";
+import { runtimeCapabilities } from "../../components/agent-runtime/runtime-registry";
 import { deviceAwaitedBy } from "../../lib/device-wait";
 import { isSessionLive } from "../../lib/session-status";
 import {
@@ -175,7 +176,7 @@ export function settingsProblems(
       value?.workerGroupId ||
       (value?.providerId &&
         value.model &&
-        (value.runtime === "claude" || value.runtime === "codex")),
+        runtimeCapabilities(value.runtime).supportsAutoDispatch),
     );
   if (
     settings.executionModels &&
@@ -666,7 +667,8 @@ export function assistantRuntime(
   | undefined {
   const onHome = profiles.filter(
     (profile) =>
-      profile.runtime !== "antigravity" && profile.deviceId === homeDeviceId,
+      runtimeCapabilities(profile.runtime).supportsAutoDispatch &&
+      profile.deviceId === homeDeviceId,
   );
   const chosen =
     onHome.find((profile) => profile.id === settings.assistantProfileId) ??

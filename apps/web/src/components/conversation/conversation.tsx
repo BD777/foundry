@@ -23,7 +23,11 @@ import type {
   ConversationProps,
   ParsedImageTag,
 } from "./conversation-types";
-import { deliveryForModifier, deliveryOptions } from "./delivery-choices";
+import {
+  defaultDeliveryForRuntime,
+  deliveryForModifier,
+  deliveryOptions,
+} from "./delivery-choices";
 import {
   composerColumn,
   conversationRoot,
@@ -205,7 +209,7 @@ export function Conversation(
             onSubmit: (modifier) =>
               input.submit(
                 turnRunning && input.deliveryChoices
-                  ? deliveryForModifier(modifier)
+                  ? deliveryForModifier(modifier, input.runtime)
                   : undefined,
               ),
             submitDisabled: input.unavailable || !hasDraft || input.sending,
@@ -234,7 +238,8 @@ export function Conversation(
           actionLabel={actionLabel}
           actionHint={
             input.action === "send" && props.active
-              ? input.deliveryChoices
+              ? input.deliveryChoices &&
+                defaultDeliveryForRuntime(input.runtime) === "boundary"
                 ? t("delivery.sendNext")
                 : t("composer.sendWhileRunning")
               : actionLabel

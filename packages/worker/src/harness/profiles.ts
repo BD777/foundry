@@ -16,6 +16,7 @@ import {
   type ExternalConnectionConfig,
 } from "./external-connection.js";
 import { foundryStatePath } from "../platform/state-root.js";
+import { describeProviderProxy } from "../platform/provider-proxy.js";
 import {
   normalizeProviderBaseUrl,
   type AgentConfigScope,
@@ -106,6 +107,7 @@ export interface AgentProfileLocalConfig {
   baseUrl?: string;
   command?: string;
   antigravityEffort?: AgentProfileProjection["antigravityEffort"];
+  antigravityPermissionMode?: AgentProfileProjection["antigravityPermissionMode"];
   claudeEffort?: AgentProfileProjection["claudeEffort"];
   claudePermissionMode?: AgentProfileProjection["claudePermissionMode"];
   codexApprovalPolicy?: AgentProfileProjection["codexApprovalPolicy"];
@@ -548,8 +550,17 @@ export function agentProfilesForWorkspace(
           ]
         : providerHealthData());
     const id = profileID(profile);
+    const providerProxy = describeProviderProxy(id);
     return {
       id,
+      ...(providerProxy
+        ? {
+            proxy: providerProxy.proxy,
+            ...(providerProxy.noProxy
+              ? { proxyNoProxy: providerProxy.noProxy }
+              : {}),
+          }
+        : {}),
       runtimeGeneration:
         profile.runtime === "antigravity"
           ? antigravityGeneration(id)
@@ -595,6 +606,7 @@ export function agentProfilesForWorkspace(
          offers it, so a stale env var must not revive one either. */
       promptPrefix: profile.promptPrefix,
       antigravityEffort: profile.antigravityEffort,
+      antigravityPermissionMode: profile.antigravityPermissionMode,
       claudeEffort: profile.claudeEffort,
       claudePermissionMode: profile.claudePermissionMode,
       codexApprovalPolicy: profile.codexApprovalPolicy,
@@ -673,6 +685,7 @@ export function profileConfigFromDefinition(
   return {
     baseUrl: definition.baseUrl?.trim() || undefined,
     antigravityEffort: definition.antigravityEffort,
+    antigravityPermissionMode: definition.antigravityPermissionMode,
     claudeEffort: definition.claudeEffort,
     claudePermissionMode: definition.claudePermissionMode,
     codexApprovalPolicy: definition.codexApprovalPolicy,
@@ -1032,6 +1045,8 @@ export function upsertAgentProfileConfig(
     apiKey: existing?.apiKey,
     baseUrl: input.baseUrl?.trim() || undefined,
     antigravityEffort: input.antigravityEffort || undefined,
+    antigravityPermissionMode:
+      input.antigravityPermissionMode || existing?.antigravityPermissionMode,
     claudeEffort: input.claudeEffort || undefined,
     claudePermissionMode: input.claudePermissionMode || undefined,
     codexApprovalPolicy: input.codexApprovalPolicy || undefined,
@@ -1152,6 +1167,8 @@ export function profileConfigFromInput(
     apiKey: input.apiKey?.trim() || existing?.apiKey,
     baseUrl: input.baseUrl?.trim() || existing?.baseUrl,
     antigravityEffort: input.antigravityEffort || existing?.antigravityEffort,
+    antigravityPermissionMode:
+      input.antigravityPermissionMode || existing?.antigravityPermissionMode,
     claudeEffort: input.claudeEffort || existing?.claudeEffort,
     claudePermissionMode:
       input.claudePermissionMode || existing?.claudePermissionMode,

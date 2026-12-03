@@ -374,7 +374,7 @@ export const conversation: Translation<typeof en> = {
   },
   composer: {
     inputLabel: "对话输入框",
-    placeholder: "给这个工作区里的 Codex 或 Claude 发消息…",
+    placeholder: "给这个工作区里的智能体发消息…",
     agentLabel: "对话 Agent",
     stop: "停止 Agent 回复",
     send: "发送消息",
@@ -388,16 +388,21 @@ export const conversation: Translation<typeof en> = {
     waitingTool: {
       claude: "已送达 · Claude 会在 {{tool}} 结束后读取（已运行 {{elapsed}}）",
       codex: "已送达 · Codex 会在 {{tool}} 返回时读取（已运行 {{elapsed}}）",
+      antigravity:
+        "已送达 · Antigravity 正在中断 {{tool}} 以读取（已运行 {{elapsed}}）",
     },
     waitingToolMore: {
       claude:
         "已送达 · Claude 会在 {{tool}} 等 {{count}} 个调用全部结束后读取（已运行 {{elapsed}}）",
       codex:
         "已送达 · Codex 会在 {{tool}} 等 {{count}} 个调用全部返回时读取（已运行 {{elapsed}}）",
+      antigravity:
+        "已送达 · Antigravity 正在中断 {{tool}} 等 {{count}} 个调用以读取（已运行 {{elapsed}}）",
     },
     waitingStep: {
       claude: "已送达 · Claude 会在当前这一步结束后读取",
       codex: "已送达 · Codex 会在下一步读取",
+      antigravity: "已送达 · Antigravity 正在中断当前回合以读取",
     },
     read: "{{agent}} 已于 {{time}} 读取",
     command: "命令",

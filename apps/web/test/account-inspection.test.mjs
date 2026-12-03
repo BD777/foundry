@@ -71,7 +71,7 @@ function inspection(overrides = {}) {
   };
 }
 
-async function mount(deviceId, runtime = "codex") {
+async function mount(deviceId, runtime = "codex", profileId) {
   const container = window.document.createElement("div");
   window.document.body.append(container);
   const root = createRoot(container);
@@ -79,7 +79,7 @@ async function mount(deviceId, runtime = "codex") {
   const onChecked = async () => {
     checked.push(deviceId);
   };
-  const props = { deviceId, runtime, online: true, onChecked };
+  const props = { deviceId, runtime, online: true, onChecked, profileId };
   await act(async () => root.render(createElement(AccountInspection, props)));
   return {
     container,
@@ -104,6 +104,42 @@ function buttonByLabel(container, match) {
   assert.ok(button, `button ${match}`);
   return button;
 }
+
+test("Antigravity rechecks the selected profile without sending its reported path", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    return jsonResponse(
+      inspection({
+        runtime: "antigravity",
+        sources: [HOME],
+        status: "verified",
+        accountLabel: "reader@example.test",
+      }),
+    );
+  };
+  const view = await mount(
+    "device-antigravity",
+    "antigravity",
+    "antigravity_local",
+  );
+  try {
+    await tick();
+    await act(async () =>
+      buttonByLabel(view.container, "Check signed-in account").click(),
+    );
+    await tick();
+    assert.deepEqual(requests, [
+      { profileId: "antigravity_local" },
+      { profileId: "antigravity_local" },
+    ]);
+    assert.match(view.container.textContent, /reader@example.test/);
+  } finally {
+    await view.unmount();
+    globalThis.fetch = originalFetch;
+  }
+});
 
 async function chooseSource(container, path) {
   const trigger = container.querySelector(

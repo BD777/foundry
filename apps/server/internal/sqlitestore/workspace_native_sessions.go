@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -14,7 +15,7 @@ type nativeSessionSet map[store.NativeSessionRef]bool
 
 func (set nativeSessionSet) add(provider, id string) {
 	provider, id = strings.TrimSpace(provider), strings.TrimSpace(id)
-	if id == "" || (provider != "claude" && provider != "codex") {
+	if id == "" || !runtimes.Caps(provider).AllowNativeChatSync {
 		return
 	}
 	set[store.NativeSessionRef{Provider: provider, NativeSessionID: id}] = true

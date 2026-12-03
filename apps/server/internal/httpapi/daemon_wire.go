@@ -76,6 +76,8 @@ const (
 	wsExecutionRunnerSwitchedType      = "execution_runner_switched"
 	wsSetWorkerProxyType               = "set_worker_proxy"
 	wsWorkerProxySetType               = "worker_proxy_set"
+	wsSetProviderProxyType             = "set_provider_proxy"
+	wsProviderProxySetType             = "provider_proxy_set"
 	wsInstallToolType                  = "install_tool"
 	wsRunDiagnosticsType               = "run_diagnostics"
 	wsDiagnosticsReadyType             = "diagnostics_ready"

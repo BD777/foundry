@@ -3,7 +3,10 @@ import type {
   AgentProjection,
   ProviderStatus,
 } from "@bd777/foundry-protocol";
-import { runtimeMeta } from "../components/agent-runtime/runtime-mark";
+import {
+  runtimeCapabilities,
+  runtimeMeta,
+} from "../components/agent-runtime/runtime-registry";
 import { i18n } from "../i18n";
 
 /**
@@ -143,11 +146,13 @@ export interface PickerAgentMeta {
  * picker needs one short, readable line; the full text stays reachable via the
  * row's native title and on the device management page.
  */
-/** Issues run unattended, so a personal Antigravity subscription never serves them. */
+/** Agents whose runtime supports automated/issue dispatch. */
 export function issueEligibleAgents(
   agents: AgentProjection[],
 ): AgentProjection[] {
-  return agents.filter((agent) => agent.provider !== "antigravity");
+  return agents.filter(
+    (agent) => runtimeCapabilities(agent.provider).supportsAutoDispatch,
+  );
 }
 
 export function shortUnavailableReason(

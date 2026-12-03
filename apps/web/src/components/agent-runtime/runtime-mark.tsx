@@ -1,34 +1,16 @@
-import type { AgentProfileProjection } from "@bd777/foundry-protocol";
 import { cva, type VariantProps } from "class-variance-authority";
 import type { HTMLAttributes } from "react";
 import { cn } from "../../lib/cn";
+import {
+  runtimeDescriptor,
+  type RuntimeKind,
+  type RuntimeMeta,
+} from "./runtime-registry";
 
-export type RuntimeKind = AgentProfileProjection["runtime"] | "mock";
-
-interface RuntimeMeta {
-  label: string;
-  mark: string;
-  /** The agent product's own name, e.g. "Claude Code". */
-  productName: string;
-}
+export type { RuntimeKind, RuntimeMeta };
 
 export function runtimeMeta(runtime: RuntimeKind): RuntimeMeta {
-  const meta: Record<RuntimeKind, RuntimeMeta> = {
-    // i18n-ignore: runtime brand name
-    claude: { label: "Claude", mark: "C", productName: "Claude Code" },
-    // i18n-ignore: runtime brand name
-    codex: { label: "Codex", mark: "Cx", productName: "Codex" },
-    antigravity: {
-      // i18n-ignore: runtime brand name
-      label: "Antigravity",
-      mark: "Ag",
-      productName: "Antigravity",
-    },
-    // i18n-ignore: runtime brand name
-    mock: { label: "Mock", mark: "M", productName: "Mock" },
-  };
-
-  return meta[runtime];
+  return runtimeDescriptor(runtime);
 }
 
 /*

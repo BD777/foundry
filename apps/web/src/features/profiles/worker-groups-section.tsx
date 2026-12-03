@@ -44,11 +44,8 @@ import {
   sourceModels,
   type ExecutionSource,
 } from "../../components/workspace/execution-sources";
-import {
-  catalogModel,
-  claudeEffortOptions,
-  codexEffortOptions,
-} from "../../lib/agent-effort";
+import { catalogModel, runtimeEffortOptions } from "../../lib/agent-effort";
+import { runtimeCapabilities } from "../../components/agent-runtime/runtime-registry";
 import { useProfileModels } from "../../components/workspace/agent-default-fields";
 import {
   domainForMember,
@@ -76,12 +73,10 @@ function MemberEffortSelect({
   profile: AgentProfileProjection | undefined;
 }) {
   const { catalog } = useProfileModels(profile);
-  const efforts =
-    member.runtime === "claude"
-      ? claudeEffortOptions()
-      : member.runtime === "codex"
-        ? codexEffortOptions(catalogModel(catalog, member.model))
-        : [];
+  const efforts = runtimeEffortOptions(
+    member.runtime,
+    catalogModel(catalog, member.model),
+  );
   return (
     <SelectMenu
       ariaLabel={ariaLabel}
@@ -248,7 +243,7 @@ export function WorkerGroupsSection({
   const sources = useMemo(
     () =>
       executionSources(profiles, servers).filter(
-        (source) => source.runtime !== "antigravity",
+        (source) => runtimeCapabilities(source.runtime).supportsAutoDispatch,
       ),
     [profiles, servers],
   );

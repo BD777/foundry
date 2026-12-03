@@ -1,11 +1,19 @@
 import { AcpClient } from "../agent-runtime/acp-client.js";
+import {
+  antigravityKeyring,
+  antigravityKeyringMessage,
+} from "./antigravity-keyring.js";
 import { tryMaintainRuntime } from "../agent-runtime/maintenance.js";
 import {
   antigravityBinDir,
-  antigravityInvocation,
+  antigravityInvocationWithProxy,
   bindAntigravityProfile,
   requireAntigravityLogin,
 } from "./antigravity.js";
+import {
+  defaultSubscriptionProfileId,
+  resolveProviderProxyEnv,
+} from "../../platform/provider-proxy.js";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -66,28 +74,6 @@ export function parseAntigravityLoginPage(output: string): string | undefined {
   return /https:\/\/accounts\.google\.com\/o\/oauth2\/(?:v2\/)?auth\?[^\s]+/.exec(
     output.replace(ansi, ""),
   )?.[0];
-}
-
-/** Check service reachability with D-Bus Peer.Ping. No credential operation. */
-function checkLinuxKeyring(): void {
-  if (process.platform !== "linux") return;
-  const result = spawnSync(
-    "dbus-send",
-    [
-      "--session",
-      "--print-reply",
-      "--reply-timeout=3000",
-      "--dest=org.freedesktop.secrets",
-      "/org/freedesktop/secrets",
-      "org.freedesktop.DBus.Peer.Ping",
-    ],
-    { stdio: "ignore", timeout: 4000 },
-  );
-  if ((result.error as NodeJS.ErrnoException)?.code === "ENOENT") return;
-  if (result.status !== 0)
-    throw new Error(
-      "Antigravity cannot reach Linux Secret Service (org.freedesktop.secrets) on the Worker's session D-Bus. Start and unlock the OS keyring for this user before signing in.",
-    );
 }
 
 const runtimeName: Record<Runtime, string> = {
@@ -237,18 +223,33 @@ class NativeSignIn {
   private shownAt = 0;
   /** How the last sign-in ended, kept a while so a lost answer can be asked again. */
   private ended: { operationId: string; step: Step; until: number } | undefined;
+  /** Monotonic guard so a superseded async begin() never spawns after cancel/replacement. */
+  private generation = 0;
 
   constructor(private readonly runtime: Runtime) {}
 
   async begin(operationId: string, profileId: string): Promise<Step> {
     this.cancel();
+    const gen = ++this.generation;
     endLeftSignIn(this.runtime);
     this.profileId = profileId;
     let launch: { command: string; args: string[]; env: NodeJS.ProcessEnv };
     if (this.runtime === "antigravity") {
-      const invocation = antigravityInvocation(profileId);
-      checkLinuxKeyring();
+      const keyring = antigravityKeyring();
+      if (keyring) {
+        this.operationId = operationId;
+        return this.end({
+          status: "failed",
+          error: antigravityKeyringMessage[keyring],
+        });
+      }
+      const invocation = await antigravityInvocationWithProxy(profileId);
+      if (gen !== this.generation) return { status: "expired" };
       const release = await tryMaintainRuntime("antigravity");
+      if (gen !== this.generation) {
+        release?.();
+        return { status: "expired" };
+      }
       if (!release)
         throw new Error(
           "Antigravity is active. Finish the current session before changing its login.",
@@ -267,10 +268,14 @@ class NativeSignIn {
         env: { ...invocation.env, BROWSER: "true", NO_COLOR: "1" },
       };
     } else {
+      const proxyEnv = await resolveProviderProxyEnv(
+        defaultSubscriptionProfileId(this.runtime),
+      );
+      if (gen !== this.generation) return { status: "expired" };
       launch = {
         command: command(this.runtime),
         args: signInArgs[this.runtime],
-        env: environment(this.runtime),
+        env: { ...environment(this.runtime), ...proxyEnv },
       };
     }
     const windows = process.platform === "win32";
@@ -434,6 +439,7 @@ class NativeSignIn {
   }
 
   cancel(): void {
+    this.generation += 1;
     if (this.child && this.exit === undefined) {
       const pid = this.child.pid;
       try {
@@ -545,7 +551,7 @@ export async function nativeSignIn(
         );
       try {
         requireAntigravityLogin(profileId);
-        const invocation = antigravityInvocation(profileId);
+        const invocation = await antigravityInvocationWithProxy(profileId);
         const client = new AcpClient(invocation, invocation.env.HOME!);
         try {
           const initial = await client.initialize();

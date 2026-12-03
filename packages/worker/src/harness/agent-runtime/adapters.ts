@@ -16,6 +16,11 @@ import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { foundryToolsRoot } from "../../platform/state-root.js";
 import {
+  defaultSubscriptionProfileId,
+  providerFetch,
+  resolveProviderProxyEnv,
+} from "../../platform/provider-proxy.js";
+import {
   resolveCodexCommand,
   resolveClaudeCommand,
   clearNativeCliCache,
@@ -46,12 +51,16 @@ function resolvedPath(command: string): string {
   throw new Error("Agent executable disappeared.");
 }
 async function installPackage(
+  id: AgentRuntimeId,
   prefix: string,
   name: string,
   target: string,
   optional: boolean,
 ): Promise<void> {
   mkdirSync(prefix, { recursive: true, mode: 0o700 });
+  const proxyEnv = await resolveProviderProxyEnv(
+    defaultSubscriptionProfileId(id),
+  );
   await exec(
     "npm",
     [
@@ -67,7 +76,11 @@ async function installPackage(
       ...(optional ? ["--include=optional"] : ["--omit=optional"]),
       `${name}@${target}`,
     ],
-    { timeout: 10 * 60_000, maxBuffer: 2 * 1024 * 1024 },
+    {
+      timeout: 10 * 60_000,
+      maxBuffer: 2 * 1024 * 1024,
+      env: { ...process.env, ...proxyEnv },
+    },
   );
 }
 function runtimePackage(id: AgentRuntimeId): string {
@@ -83,12 +96,21 @@ function runtimePackage(id: AgentRuntimeId): string {
 export async function installManagedRuntime(
   id: AgentRuntimeId,
 ): Promise<string> {
+  const fetcher: typeof fetch = (input, init) =>
+    providerFetch(
+      defaultSubscriptionProfileId(id),
+      input instanceof Request ? input.url : input,
+      init,
+    );
   const target = await stablePackageVersion(
     runtimePackage(id),
     id === "claude" ? "stable" : "latest",
+    fetcher,
   );
   const sdkTarget =
-    id === "claude" ? await stablePackageVersion(sdkPackage) : undefined;
+    id === "claude"
+      ? await stablePackageVersion(sdkPackage, "latest", fetcher)
+      : undefined;
   await nativeUpdateAdapter(id).update({
     current: "",
     target,
@@ -124,12 +146,21 @@ export function nativeUpdateAdapter(id: AgentRuntimeId): AgentUpdateAdapter {
         return undefined;
       }
       const current = await version(command);
+      const fetcher: typeof fetch = (input, init) =>
+        providerFetch(
+          defaultSubscriptionProfileId(id),
+          input instanceof Request ? input.url : input,
+          init,
+        );
       const target = await stablePackageVersion(
         packageName,
         id === "claude" ? "stable" : "latest",
+        fetcher,
       );
       const sdkTarget =
-        id === "claude" ? await stablePackageVersion(sdkPackage) : undefined;
+        id === "claude"
+          ? await stablePackageVersion(sdkPackage, "latest", fetcher)
+          : undefined;
       const path = resolvedPath(command);
       const pinned =
         process.env[
@@ -188,7 +219,7 @@ export function nativeUpdateAdapter(id: AgentRuntimeId): AgentUpdateAdapter {
         }
       }
       if (!reuse && candidateVersion !== plan.target) {
-        await installPackage(cliRoot, packageName, plan.target, true);
+        await installPackage(id, cliRoot, packageName, plan.target, true);
         // Claude's official package links its platform binary over a placeholder.
         // Run only this known installer, not arbitrary dependency lifecycle scripts.
         const installer = resolve(
@@ -220,7 +251,7 @@ export function nativeUpdateAdapter(id: AgentRuntimeId): AgentUpdateAdapter {
           !existsSync(manifest) ||
           JSON.parse(readFileSync(manifest, "utf8")).version !== plan.sdkTarget
         )
-          await installPackage(sdkRoot, sdkPackage, plan.sdkTarget, false);
+          await installPackage(id, sdkRoot, sdkPackage, plan.sdkTarget, false);
         sdkEntry = createRequire(resolve(sdkRoot, "package.json")).resolve(
           sdkPackage,
         );

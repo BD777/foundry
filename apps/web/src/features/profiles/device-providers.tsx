@@ -15,6 +15,7 @@ import { i18n } from "../../i18n";
 import { HelpHint } from "../../components/ui/help-hint";
 import { DeviceExternalConnections } from "./device-external-connections";
 import { PromoteProviderDialog } from "./promote-provider-dialog";
+import { ProviderProxyControl } from "./provider-proxy-dialog";
 import { LoadingState } from "../../components/ui/loading";
 import { SectionHeader } from "../../components/ui/page-header";
 import { SectionPanel } from "../../components/ui/section-panel";
@@ -147,11 +148,32 @@ export function DiscoveredProviders({
                                     time: answeredAt(row.check.checkedAt),
                                   })
                                 : undefined,
+                              (row.proxy ??
+                              device.providerProxies?.[row.id]?.proxy)
+                                ? t("providerProxy.summaryInline", {
+                                    proxy:
+                                      row.proxy ??
+                                      device.providerProxies?.[row.id]?.proxy,
+                                  })
+                                : undefined,
                             ]
                               .filter(Boolean)
                               .join(" · ")}
                           </small>
                         </ManagementRowCopy>
+                        <ProviderProxyControl
+                          device={device}
+                          providerId={row.id}
+                          providerName={row.label}
+                          currentProxy={
+                            row.proxy ?? device.providerProxies?.[row.id]?.proxy
+                          }
+                          currentNoProxy={
+                            row.proxyNoProxy ??
+                            device.providerProxies?.[row.id]?.noProxy
+                          }
+                          onRefresh={onRefresh}
+                        />
                         {linkedId ? (
                           <Badge tone="neutral">
                             {t("discovered.promotedTo", {
@@ -210,6 +232,21 @@ export function DiscoveredProviders({
                     source: row.configLabel,
                     reason: row.check?.message || row.statusDetail || "",
                   })}
+                  actions={
+                    <ProviderProxyControl
+                      device={device}
+                      providerId={row.id}
+                      providerName={row.label}
+                      currentProxy={
+                        row.proxy ?? device.providerProxies?.[row.id]?.proxy
+                      }
+                      currentNoProxy={
+                        row.proxyNoProxy ??
+                        device.providerProxies?.[row.id]?.noProxy
+                      }
+                      onRefresh={onRefresh}
+                    />
+                  }
                 />
               ))}
             </div>

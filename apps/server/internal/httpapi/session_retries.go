@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/modelpool"
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -32,7 +33,7 @@ func newSessionRetryService(server *Server) *sessionRetryService {
 
 func (r *sessionRetryService) Failed(ctx context.Context, session store.AgentSession, failure string) (bool, error) {
 	code := r.server.sessionAlertFailureCode(ctx, session)
-	if session.Provider == "antigravity" {
+	if !runtimes.Caps(session.Provider).AllowServerRetry {
 		pendingReactions{r.server}.recordTurnFailure(ctx, session, failure, code)
 		return false, nil
 	}

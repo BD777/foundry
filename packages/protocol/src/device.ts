@@ -5,6 +5,7 @@ export type {
   DeviceDiagnostics,
   DeviceDisconnect,
   DeviceProjection,
+  DeviceProviderProxy,
   DeviceRepairAction,
   DeviceRepairResult,
   DeviceResourceSignals,

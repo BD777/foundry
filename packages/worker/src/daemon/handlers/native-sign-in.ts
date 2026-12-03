@@ -1,5 +1,7 @@
 import { antigravityBoundProfile } from "../../harness/native/antigravity.js";
 import { inspectAntigravity } from "../../harness/native/antigravity-inspection.js";
+import { refreshOfficialSkills } from "../../harness/official-skills.js";
+import { isNativeRuntimeId } from "../../harness/runtimes/index.js";
 import {
   daemonMessageTypes,
   type NativeSignInReplyPayload,
@@ -27,7 +29,11 @@ export function registerNativeSignInHandlers(dispatch: DaemonDispatch): void {
         if (request.runtime === "antigravity" && signIn?.status === "complete")
           await inspectAntigravity(
             request.profileId ?? antigravityBoundProfile(),
+            undefined,
+            false,
           );
+        if (signIn?.status === "complete" && isNativeRuntimeId(request.runtime))
+          await refreshOfficialSkills([request.runtime]).catch(() => false);
         return {
           ...(signIn ? { signIn } : {}),
           ...(changed

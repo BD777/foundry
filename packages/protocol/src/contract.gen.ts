@@ -1328,6 +1328,10 @@ interface components {
       extensionErrors?: components["schemas"]["ConnectorExtensionError"][];
       /** @description `worker` is the build the device's worker runs and the command that updates it there, reported at registration (0.5.7 and later). */
       worker?: components["schemas"]["DeviceWorker"];
+      /** @description `providerProxies` maps model provider ids to their redacted outbound proxy address configured on this device (scheme://host:port, never credentials). */
+      providerProxies?: {
+        [key: string]: components["schemas"]["DeviceProviderProxy"];
+      };
       /** @description `system` describes the machine, reported at registration (0.5.7 and later). */
       system?: components["schemas"]["DeviceSystem"];
       /** @description `workerUpdate` is set while an update requested from Foundry runs; the server adds it to projections, the worker never reports it. */
@@ -1479,6 +1483,11 @@ interface components {
       command?: string;
       /** @description `proxyFallback` is set while the worker reaches the server around its configured proxy, which kept failing (DEV-217); absent when it uses the proxy as configured. */
       proxyFallback?: components["schemas"]["DeviceProxyFallback"];
+    };
+    /** @description DeviceProviderProxy is the redacted outbound proxy configured on a device for one model provider (scheme://host:port only, never credentials). */
+    DeviceProviderProxy: {
+      proxy: string;
+      noProxy?: string;
     };
     /** @description DeviceProxyFallback is how a worker reaches the server while its configured proxy is unreachable. */
     DeviceProxyFallback: {
@@ -3782,6 +3791,11 @@ interface components {
       outdated?: boolean;
       installCommand?: string;
       updateCommand?: string;
+      /**
+       * @description Linux Secret Service readiness for Antigravity. Omitted when ready or not applicable.
+       * @enum {string}
+       */
+      keyring?: "missing" | "locked" | "unavailable";
     };
     /** @description NativeCliInstallResult is what running the official installer for a device's program produced. */
     NativeCliInstallResult: {
@@ -3958,6 +3972,11 @@ interface components {
       models?: string[];
       promptPrefix?: string;
       antigravityEffort?: string;
+      antigravityPermissionMode?: string;
+      /** @description Redacted outbound proxy (scheme://host:port, never credentials) configured on this device for this model provider. */
+      proxy?: string;
+      /** @description Optional NO_PROXY host list configured on this device for this model provider. */
+      proxyNoProxy?: string;
       claudeEffort?: components["schemas"]["ClaudeEffort"];
       claudePermissionMode?: components["schemas"]["ClaudePermissionMode"];
       codexReasoningEffort?: components["schemas"]["CodexReasoningEffort"];
@@ -4027,6 +4046,7 @@ interface components {
       };
       promptPrefix?: string;
       antigravityEffort?: string;
+      antigravityPermissionMode?: string;
       claudeEffort?: components["schemas"]["ClaudeEffort"];
       claudePermissionMode?: components["schemas"]["ClaudePermissionMode"];
       codexReasoningEffort?: components["schemas"]["CodexReasoningEffort"];
@@ -4190,6 +4210,7 @@ interface components {
       models?: string[];
       promptPrefix?: string;
       antigravityEffort?: string;
+      antigravityPermissionMode?: string;
       claudeEffort?: string;
       claudePermissionMode?: string;
       codexReasoningEffort?: string;
@@ -4907,6 +4928,7 @@ interface components {
       createdGroupId?: string;
       model?: string;
       antigravityEffort?: string;
+      antigravityPermissionMode?: string;
       claudeEffort?: components["schemas"]["ClaudeEffort"];
       claudePermissionMode?: components["schemas"]["ClaudePermissionMode"];
       codexReasoningEffort?: components["schemas"]["CodexReasoningEffort"];
@@ -5633,6 +5655,7 @@ export type DeviceSystem = components["schemas"]["DeviceSystem"];
 export type DeviceServiceState = components["schemas"]["DeviceServiceState"];
 export type DeviceOOMKills = components["schemas"]["DeviceOOMKills"];
 export type DeviceWorker = components["schemas"]["DeviceWorker"];
+export type DeviceProviderProxy = components["schemas"]["DeviceProviderProxy"];
 export type DeviceProxyFallback = components["schemas"]["DeviceProxyFallback"];
 export type AgentRuntimeSettings =
   components["schemas"]["AgentRuntimeSettings"];

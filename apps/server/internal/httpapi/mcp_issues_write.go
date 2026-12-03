@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/issues"
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -165,8 +166,8 @@ func (s *Server) createIssueForMCP(call mcpCall, by issues.Actor, scope accessSc
 		return "", err
 	}
 	input := request.CreateIssueInput
-	if input.Runtime != "claude" && input.Runtime != "codex" {
-		return "", issueRequestError(errors.New("runtime is required: claude or codex"))
+	if !runtimes.Caps(input.Runtime).AllowAutoDispatch {
+		return "", issueRequestError(errors.New("runtime is required: claude, codex or antigravity"))
 	}
 	input.WorkspaceID = requestedWorkspace(call.actor, input.WorkspaceID)
 	if err := workspaceRefusal(scope, strings.TrimSpace(input.WorkspaceID), store.WorkspaceRoleMember); err != nil {

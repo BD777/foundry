@@ -4,6 +4,7 @@
  */
 
 import { extensionConnectorDescriptors } from "../connectors/index.js";
+import { reportedProviderProxies } from "../platform/provider-proxy.js";
 import {
   instructionFileNames,
   instructionFileRevision,
@@ -546,6 +547,9 @@ export function availableDaemonCapabilities(): string[] {
     // worker_proxy_settings: set_worker_proxy saves or clears the Worker's
     // proxy for its owner (the device page's proxy warning, DEV-217).
     "worker_proxy_settings",
+    // provider_proxy_settings: set_provider_proxy saves or clears a per-provider
+    // outbound proxy on this device (provider-proxies.json).
+    "provider_proxy_settings",
   ];
 }
 
@@ -605,6 +609,7 @@ export function daemonRegistration(workspacePath: string): {
       },
       managedRoots: managedRoots(),
       connectors: extensionConnectorDescriptors(),
+      providerProxies: reportedProviderProxies(),
     },
     providerHealth,
     workspace: workspaceProjection,
@@ -641,6 +646,7 @@ export function daemonDeviceRegistration(): Omit<
       },
       managedRoots: managedRoots(),
       connectors: extensionConnectorDescriptors(),
+      providerProxies: reportedProviderProxies(),
     },
     providerHealth: providerHealthData(),
     workspaceFiles: [],

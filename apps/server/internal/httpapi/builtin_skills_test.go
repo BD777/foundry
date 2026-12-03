@@ -35,6 +35,11 @@ func TestSessionsGetTheirAgentsBuiltinSkills(t *testing.T) {
 	if len(codex) != 4 || codex[0].SkillID != "builtin-codex-foundry" || codex[1].SkillID != "builtin-codex-foundry-orchestration" || codex[3].SkillID != "skill-own-creator" {
 		t.Fatalf("codex refs = %+v", codex)
 	}
+	// Antigravity gets Foundry's shared built-in skills as well.
+	antigravity := withBuiltinSkills(workspace, "antigravity")
+	if len(antigravity) != 4 || antigravity[0].SkillID != "builtin-antigravity-foundry" || antigravity[1].SkillID != "builtin-antigravity-foundry-orchestration" || antigravity[3].SkillID != "skill-own-creator" {
+		t.Fatalf("antigravity refs = %+v", antigravity)
+	}
 }
 
 func TestBuiltinSkillPackageIsServedFromTheServer(t *testing.T) {

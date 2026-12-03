@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -93,16 +92,9 @@ func TestAntigravityChatRetainsNativeHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input.ForkSessionID = session.ID
-	if _, err = db.CreateAgentSession(ctx, input); !errors.Is(err, store.ErrSubscriptionHistory) {
-		t.Fatalf("fork got %v", err)
-	}
-	if _, err = db.SendAgentSessionInput(ctx, session.ID, store.SendAgentSessionInput{Prompt: "scheduled", InputSource: &store.AgentSessionInputSource{Kind: "scheduled"}}); !errors.Is(err, store.ErrSubscriptionChat) {
-		t.Fatalf("scheduled turn got %v", err)
-	}
-	if _, err = db.SendAgentSessionInput(ctx, session.ID, store.SendAgentSessionInput{Prompt: "switch", ProfileID: "login_b"}); !errors.Is(err, store.ErrSubscriptionHistory) {
-		t.Fatalf("changed subscription home: %v", err)
-	}
+	// Antigravity supports resuming its native session, switching profiles with
+	// imported context, scheduled turns, and native archive preview just like
+	// Claude and Codex.
 	next, err := db.SendAgentSessionInput(ctx, session.ID, store.SendAgentSessionInput{Prompt: "next"})
 	if err != nil || next.NativeSessionID != "agy-native" || next.Input.ImportedContext != "" {
 		t.Fatalf("resume got %+v, %v", next, err)
@@ -110,14 +102,27 @@ func TestAntigravityChatRetainsNativeHistory(t *testing.T) {
 	if _, err = db.CompleteAgentSession(ctx, session.ID, "answer", "agy-native"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = db.SendAgentSessionInput(ctx, session.ID, store.SendAgentSessionInput{Prompt: "scheduled", InputSource: &store.AgentSessionInputSource{Kind: "scheduled"}}); err != nil {
+		t.Fatalf("scheduled turn got %v", err)
+	}
+	if _, err = db.CompleteAgentSession(ctx, session.ID, "scheduled answer", "agy-native"); err != nil {
+		t.Fatal(err)
+	}
+	switched, err := db.SendAgentSessionInput(ctx, session.ID, store.SendAgentSessionInput{Prompt: "switch", ProfileID: "login_b"})
+	if err != nil || switched.ProfileID != "login_b" {
+		t.Fatalf("profile switch got %+v, %v", switched, err)
+	}
+	if _, err = db.CompleteAgentSession(ctx, session.ID, "switched answer", "agy-native-b"); err != nil {
+		t.Fatal(err)
+	}
 	ids := []string{session.ID}
-	if preview, err := db.NativeArchivePreview(ctx, session.WorkspaceID, ids); err != nil || len(preview) != 0 {
+	if preview, err := db.NativeArchivePreview(ctx, session.WorkspaceID, ids); err != nil || len(preview) == 0 {
 		t.Fatalf("archive preview %v %v", preview, err)
 	}
 	if _, err := db.ArchiveChats(ctx, store.ArchiveChatsInput{WorkspaceID: session.WorkspaceID, ChatIDs: ids}, false); err != nil {
 		t.Fatal(err)
 	}
-	if targets, err := db.NativeArchiveTargets(ctx, session.DeviceID); err != nil || len(targets) != 0 {
+	if targets, err := db.NativeArchiveTargets(ctx, session.DeviceID); err != nil || len(targets) != 2 {
 		t.Fatalf("archive targets %v %v", targets, err)
 	}
 }

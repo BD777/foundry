@@ -21,6 +21,10 @@ test("the / menu lists each skill name once, as the session resolves it", () => 
         builtin: [item("skill-creator", "Claude Code · Foundry")],
       },
       codex: { official: [item("imagegen", "Codex")], builtin: [] },
+      antigravity: {
+        official: [item("plan", "Antigravity")],
+        builtin: [item("foundry-orchestration", "Antigravity · Foundry")],
+      },
     },
   };
   const claude = composerSlashItems(skills, "claude");
@@ -36,6 +40,18 @@ test("the / menu lists each skill name once, as the session resolves it", () => 
   assert.deepEqual(
     composerSlashItems(skills, "codex").map((entry) => entry.value),
     ["imagegen", "code-review", "skill-creator", "notes"],
+  );
+  assert.deepEqual(
+    composerSlashItems(skills, "antigravity").map(
+      (entry) => `${entry.value}:${entry.tag ?? "workspace"}`,
+    ),
+    [
+      "plan:Antigravity",
+      "foundry-orchestration:Antigravity · Foundry",
+      "code-review:workspace",
+      "skill-creator:workspace",
+      "notes:workspace",
+    ],
   );
   assert.deepEqual(
     composerSlashItems(skills, undefined).map((entry) => entry.value),

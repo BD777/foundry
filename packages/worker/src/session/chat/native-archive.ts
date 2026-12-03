@@ -620,10 +620,18 @@ export function applyNativeArchive(
         !Number.isSafeInteger(item.generation) ||
         item.generation < 0 ||
         !["active", "archived"].includes(item.desired) ||
-        (item.provider !== "codex" && item.provider !== "claude")
+        (item.provider !== "codex" &&
+          item.provider !== "claude" &&
+          item.provider !== "antigravity")
       )
         throw new Error("Invalid native archive request");
       if (inUse) throw new Error("Native session is in use");
+      // Antigravity persists conversation summaries in SQLite; never mutate
+      // its database — Foundry records the archive state cleanly.
+      if (item.provider === "antigravity") {
+        result = { ...item, state: item.desired, error: undefined };
+        return result;
+      }
       const profiles = configuredAgentProfiles(item.workspacePath).filter(
         (profile) => profile.runtime === item.provider,
       );

@@ -129,6 +129,7 @@ export interface CreateAgentSessionInput {
   /** Continues this device-native chat: the new session adopts it. */
   chatId?: string;
   antigravityEffort?: string;
+  antigravityPermissionMode?: string;
   claudeEffort?: ClaudeEffort;
   claudePermissionMode?: ClaudePermissionMode;
   codexApprovalPolicy?: CodexApprovalPolicy;
@@ -176,6 +177,7 @@ export type SendAgentSessionMessageInput = Omit<
 
 export interface CreateAgentProfileInput {
   antigravityEffort?: string;
+  antigravityPermissionMode?: string;
   apiKey?: string;
   baseUrl?: string;
   claudeEffort?: ClaudeEffort;

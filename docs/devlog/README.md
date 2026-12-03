@@ -4,6 +4,14 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-03 Server / Web / Worker：[DEV-352 按 Device + Provider 独立配置 Agent Proxy 与统一 Steer 能力接口](DEV-352-agent-provider-proxy-and-steer-capabilities.md)。dev 已部署 DEV-352/352b/352c/352d/352e/352f（Server `18462bfc6720`、Web `66acd2b927f745c6`、Worker `0.5.7-dev.504.g38d28264.local.1796316801`），全部 7 台自有设备（`macbook`、`CanWendeMac-mini`、`byte-dev`、`sg-chaos`、`byte-dev-sg`、`cottoncpp`、`limen-canada`）均已更新在线。`foundry-worker proxy` 保持只管 Worker 自身；新增独立 `provider-proxies.json`（支持 `http(s)` 与 `socks5(h)`，自动合并回环 `NO_PROXY` 与本地 HTTP CONNECT→SOCKS5 转发桥，覆盖 CLI 安装/npm 元数据/登录/目录/会话全链路且脱敏）、Model Providers 四类页面按 Device+Provider 配置弹窗（DEV-352c 重构 Subscriptions 行头与左右双栏展开面板，全面收归 `components/ui/`，Chromium 亮/暗 1280 与 390 复验通过）与 MCP 支持；三端升级 `SteerCapabilities` 与 Antigravity 热连接 `Interrupt now`；DEV-352d 补齐无桌面 Linux 原生 `0600` 免口令默认 GNOME Keyring 自动初始化与非交互 D-Bus 解锁；DEV-352e 为 macOS `agy` 隔离 `HOME` 软链 `~/Library/Keychains` 与 `com.apple.security.plist`，根治 macOS 反复弹窗（本人确认已不再弹窗）；DEV-352f 解除 Antigravity 沙箱限制并补齐宿主机 Keyring/Proxy 预准备与持久 `scratch/.antigravity-home`，实机验证 `CanWendeMac-mini` 上 Assistant Item 只读沙箱会话 `sess_1796315233601311509` 已正常启动并流式输出。
+
+2026-12-03 Server / Web / Worker：[DEV-351 Agent Runtime 统一适配层与 Antigravity 一等公民对齐](DEV-351-runtime-registry-agy-skills.md)。dev 已部署 DEV-351b/c（Server `bb15bbcb90c8`、Web `8e73dd9e1b8215b1`、Worker `0.5.7-dev.504.g38d28264.local.1796304768`），`macbook`、`sg-chaos`、`CanWendeMac-mini`、`byte-dev`、`byte-dev-sg` 均已更新在线。完成三端统一 Runtime Registry 收口、解除 B5（保留 B1–B4）、补齐 Antigravity 回合 token/速度统计、`ask_question`（ACP `elicitation/create`）交互卡片、`bypassPermissions` 残留权限询问自动放行、原生对话同步与 `/` 技能菜单，待本人实机对话验收。
+
+2026-12-03 Server / Web / Worker：[DEV-350 Antigravity 权限模式与卡片回复](DEV-350-antigravity-permission-replies.md)。dev 已部署，sg-chaos 已更新并加载新版执行宿主。权限菜单和当前回合收答通过定向验证，待本人验收。
+
+2026-12-03 Server / Web / Worker：[DEV-349 Antigravity 订阅和账号检查](DEV-349-antigravity-keyring.md)。sg-chaos 已验证钥匙串自动解锁和账号邮箱读取。dev Web `b24d3b472c9aed2d` 已移除新增档案入口并修复重复检查。
+
 2026-12-03 Server / Web / Worker：[DEV-348 等你处理：多题一起回答](DEV-348-multi-question-answer.md)。dev Web `cee40e5fff36187a`、Server `a0db67c623fa`。三题回复与部分回复已验收。DEV-348b Worker `0.5.7-dev.504.g38d28264.local.1796272010` 已发布，sg-chaos 和 byte-dev 已加载。真实提问复验受 e2e-alice 配置的 Claude 周额度限制。
 
 2026-12-03 Server / Web：[DEV-347 等你处理的问题卡片](DEV-347-question-card.md)。dev Web `ef8838b109f13723`、Server `3392c12c07f0`，八个 Chromium 组合通过，真实 Claude 会话收到选项回答，待本人验收。

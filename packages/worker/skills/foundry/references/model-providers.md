@@ -16,7 +16,9 @@ their assistant manage them; an Issue's sessions and verifiers do not.
   run it; a new endpoint runs nowhere until you give it devices. `model` and
   `effort` are its defaults on every device.
 - `set_model_defaults` sets a subscription's or environment's default model
-  and effort on one device.
+  and effort on one device, and/or sets or clears a per-device outbound proxy
+  (`http://`, `https://`, `socks5://` or `socks5h://`) for any model provider
+  on that device (independent of `foundry-worker proxy`).
 - `worker_groups` lists the person's worker groups (`list`) or saves one
   (`save`): `members` is the whole list, each one model on one provider with
   its effort and `tokensPerMinute`. `get_execution_default` shows which group

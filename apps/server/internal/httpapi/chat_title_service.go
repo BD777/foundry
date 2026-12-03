@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/chattitle"
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -164,7 +165,7 @@ func (s *chatTitleService) SessionCompleted(ctx context.Context, session store.A
 		return
 	}
 	// Automatic naming happens once per chat; the title record guards reruns.
-	if session.Source != store.SessionSourceChat || session.Provider == "antigravity" {
+	if session.Source != store.SessionSourceChat || !runtimes.Caps(session.Provider).AllowAutoTitle {
 		return
 	}
 	if _, err := s.Start(ctx, session.WorkspaceID, session.ID, true); err != nil {
@@ -181,7 +182,7 @@ func (s *chatTitleService) StartGroupName(ctx context.Context, workspaceID, grou
 		return
 	}
 	latest := thread[len(thread)-1]
-	if latest.Provider == "antigravity" {
+	if !runtimes.Caps(latest.Provider).AllowAutoTitle {
 		return
 	}
 	messages := []chattitle.Message{}

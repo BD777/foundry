@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { daemonMessageTypes } from "@bd777/foundry-protocol";
 import { startServerMcpForwarder } from "../platform/server-link/server-mcp-forwarder.js";
 import { prepareConnectorInstanceSecretRequest } from "../session/connector-instance-secrets.js";
+import { allHarnessRuntimes } from "../harness/runtimes/index.js";
 import { foundryStatePath } from "../platform/state-root.js";
 import { collectSkillSnapshotGarbage } from "../skills/skill-snapshots.js";
 import { reapPrivateInputOwners } from "../platform/process/private-input-owners.js";
@@ -316,9 +317,9 @@ export async function serveExecutionHost(
     if (Date.now() < nextInputSweep || busy() || hasLiveAgentProcesses())
       return;
     nextInputSweep = Date.now() + 60 * 60 * 1000;
-    for (const runtime of ["codex", "claude"])
+    for (const rt of allHarnessRuntimes())
       reapPrivateInputOwners(
-        foundryStatePath("native-runtime", "owners", runtime),
+        foundryStatePath("native-runtime", "owners", rt.id),
         "native-config",
         { currentOwnerIdle: true, minAgeMs: 60 * 60 * 1000 },
       );

@@ -5,6 +5,7 @@ import {
   loadFoundryData,
 } from "../../api";
 import type { FoundryDataField } from "../../api-types";
+import { nativeRuntimeIds } from "../agent-runtime/runtime-registry";
 import type { SlashSuggestion } from "../ui/slash-menu";
 import { composerSlashItems, workspaceComposerSkills } from "./composer-slash";
 
@@ -14,9 +15,13 @@ const slashFields: readonly FoundryDataField[] = [
   "workspaceSkills",
 ];
 
-/** A native chat's id names its runtime: `native_claude_<id>` (lib/foundry-ids). */
+const nativeChatPattern = new RegExp(
+  `^native_(${nativeRuntimeIds.join("|")})_`,
+);
+
+/** A native chat's id names its runtime: `native_<runtime>_<id>` (lib/foundry-ids). */
 const nativeChatProvider = (sessionId: string) =>
-  /^native_(claude|codex)_/.exec(sessionId)?.[1];
+  nativeChatPattern.exec(sessionId)?.[1];
 
 async function sessionProvider(
   sessionId: string,

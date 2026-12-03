@@ -91,6 +91,14 @@ function permissionsValue(status: ChatSessionStatus): string {
       status.claudePermissionMode !== "default"
       ? t(`agents:permissionShort.claude.${status.claudePermissionMode}`)
       : t("chat:contextCard.status.defaultPermissions");
+  if (status.runtime === "antigravity")
+    return status.antigravityPermissionMode &&
+      status.antigravityPermissionMode !== "default"
+      ? t(
+          `agents:permissionShort.antigravity.${status.antigravityPermissionMode}`,
+          { defaultValue: status.antigravityPermissionMode },
+        )
+      : t("chat:contextCard.status.defaultPermissions");
   if (!status.codexSandboxMode && !status.codexApprovalPolicy)
     return t("chat:contextCard.status.defaultPermissions");
   const sandbox = status.codexSandboxMode

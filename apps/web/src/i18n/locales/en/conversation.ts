@@ -386,7 +386,7 @@ export const conversation = {
   },
   composer: {
     inputLabel: "Chat input",
-    placeholder: "Message Codex or Claude in this workspace…",
+    placeholder: "Message an agent in this workspace…",
     agentLabel: "Chat agent",
     stop: "Stop agent response",
     send: "Send chat message",
@@ -402,16 +402,22 @@ export const conversation = {
         "Delivered · Claude reads it after {{tool}} finishes (running {{elapsed}})",
       codex:
         "Delivered · Codex reads it when {{tool}} returns (running {{elapsed}})",
+      antigravity:
+        "Delivered · Antigravity interrupts {{tool}} to read it (running {{elapsed}})",
     },
     waitingToolMore: {
       claude:
         "Delivered · Claude reads it after {{tool}} and {{count}} more finish (running {{elapsed}})",
       codex:
         "Delivered · Codex reads it when {{tool}} and {{count}} more return (running {{elapsed}})",
+      antigravity:
+        "Delivered · Antigravity interrupts {{tool}} and {{count}} more to read it (running {{elapsed}})",
     },
     waitingStep: {
       claude: "Delivered · Claude reads it after its current step",
       codex: "Delivered · Codex reads it in its next step",
+      antigravity:
+        "Delivered · Antigravity interrupts the current turn to read it",
     },
     read: "{{agent}} read it at {{time}}",
     command: "the command",

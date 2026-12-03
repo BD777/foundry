@@ -2,6 +2,7 @@ import type {
   AgentModelOption,
   ClaudeEffort,
   CodexReasoningEffort,
+  NativeRuntimeId,
 } from "@bd777/foundry-protocol";
 import { i18n } from "../i18n";
 
@@ -64,4 +65,24 @@ export function antigravityEffortOptions(model: AgentModelOption | undefined) {
     value,
     label: effortLabel(value),
   }));
+}
+
+const effortOptionsByRuntime: Record<
+  NativeRuntimeId,
+  (model: AgentModelOption | undefined) => EffortOption<string>[]
+> = {
+  claude: () => claudeEffortOptions(),
+  codex: (model) => codexEffortOptions(model),
+  antigravity: (model) => antigravityEffortOptions(model),
+};
+
+/** Effort options for any registered native runtime. */
+export function runtimeEffortOptions(
+  runtime: string | undefined,
+  model: AgentModelOption | undefined,
+): EffortOption<string>[] {
+  if (runtime && Object.hasOwn(effortOptionsByRuntime, runtime)) {
+    return effortOptionsByRuntime[runtime as NativeRuntimeId](model);
+  }
+  return [];
 }

@@ -429,6 +429,7 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/devices/{deviceId}/worker/runner", s.handleReadDeviceRunner, deviceOwner("deviceId")),
 		fn("POST /api/devices/{deviceId}/worker/runner/switch", s.handleSwitchDeviceRunner, deviceOwner("deviceId")),
 		fn("PUT /api/devices/{deviceId}/worker/proxy", s.handleSetDeviceWorkerProxy, deviceOwner("deviceId")),
+		fn("PUT /api/devices/{deviceId}/provider-proxies/{providerId}", s.handleSetDeviceProviderProxy, deviceOwner("deviceId")),
 		fn("POST /api/devices/runtime-settings", s.handleUpsertAgentRuntimeSettings, inHandler()),
 		fn("POST /api/devices/{id}/resources/refresh", s.handleRefreshDeviceResources, inHandler()),
 		fn("GET /api/resources", s.handleListResources, filtered()),

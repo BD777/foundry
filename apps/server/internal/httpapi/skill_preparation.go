@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -100,8 +101,10 @@ func (h *DaemonHub) prepareSelectedSkills(ctx context.Context) error {
 		if refs, _, err = deviceSkillRefs(ctx, h.store, refs, workspace.DeviceID); err != nil {
 			return err
 		}
-		// Both runtime-specific built-ins are small, verified immutable versions.
-		refs = append(withBuiltinSkills(refs, "claude"), withBuiltinSkills(nil, "codex")...)
+		// Runtime-specific built-ins are small, verified immutable versions.
+		for _, rt := range runtimes.All() {
+			refs = append(refs, withBuiltinSkills(nil, rt.Name())...)
+		}
 		if seen[workspace.DeviceID] == nil {
 			seen[workspace.DeviceID] = map[string]bool{}
 		}

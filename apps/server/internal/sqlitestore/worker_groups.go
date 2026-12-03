@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/google/uuid"
 )
@@ -127,8 +128,8 @@ func normalizeWorkerGroup(group *store.StoredWorkerGroup) error {
 			return errors.New("worker group member provider kind is invalid")
 		case member.ProviderID == "":
 			return errors.New("worker group member provider is required")
-		case runtime != "claude" && runtime != "codex":
-			return errors.New("worker group member runtime must be claude or codex")
+		case !runtimes.Caps(runtime).AllowAutoDispatch:
+			return errors.New("worker group member runtime is not supported for worker groups")
 		case member.Model == "":
 			return errors.New("worker group member model is required")
 		case member.TokensPerMinute < 0:

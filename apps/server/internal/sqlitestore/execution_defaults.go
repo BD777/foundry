@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -118,7 +119,7 @@ func (s *Store) SetExecutionDefault(ctx context.Context, value store.StoredExecu
 			if alternative.ProviderID != "" || alternative.Runtime != "" || alternative.Model != "" || alternative.Effort != "" || alternative.ProviderKind != "" {
 				return errors.New("execution alternative is one model or one worker group, not both")
 			}
-		} else if alternative.ProviderID == "" || (alternative.Runtime != "claude" && alternative.Runtime != "codex") || alternative.Model == "" {
+		} else if alternative.ProviderID == "" || !runtimes.Caps(string(alternative.Runtime)).AllowAutoDispatch || alternative.Model == "" {
 			return errors.New("execution alternative needs a provider, runtime and model, or a worker group")
 		}
 		alternatives[index] = alternative
@@ -137,7 +138,7 @@ func (s *Store) SetExecutionDefault(ctx context.Context, value store.StoredExecu
 			if value.Model != "" || value.ProviderID != "" {
 				return errors.New("execution default is one model or one worker group, not both")
 			}
-		} else if value.ProviderID == "" || (value.Runtime != "claude" && value.Runtime != "codex") || value.Model == "" {
+		} else if value.ProviderID == "" || !runtimes.Caps(string(value.Runtime)).AllowAutoDispatch || value.Model == "" {
 			return errors.New("execution default needs a provider, runtime and model, or a worker group")
 		}
 	}

@@ -5,9 +5,11 @@ import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "../../i18n";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { FormField } from "../../components/ui/form-field";
 import { SelectMenu } from "../../components/ui/select-menu";
 import { Badge } from "../../components/ui/badge";
-import { AccountFieldLabel } from "./account-field";
+import { Subheading } from "../../components/ui/subheading";
+import { MutedText } from "../../components/ui/text";
 import {
   checkInspection,
   resetInspectionSource,
@@ -98,17 +100,23 @@ export function AccountInspection({
       );
   }
 
-  const checkLabel = t("inspection.checkAccount");
+  const checkLabel = t(
+    runtime === "antigravity"
+      ? "inspection.checkIdentity"
+      : "inspection.checkAccount",
+  );
   const busyLabel = t("inspection.checking");
 
   return (
     <section
-      className="fdy-account-inspection grid min-w-0 content-start gap-3.5 [&_p]:text-xs [&_p]:leading-[1.7] [&_p]:text-ink-muted"
+      className="fdy-account-inspection grid min-w-0 content-start gap-3"
       aria-label={t("inspection.sectionLabel", { runtime })}
       aria-busy={loading}
     >
-      <header className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
-        <strong>{t("inspection.title")}</strong>
+      <header className="flex flex-wrap items-center justify-between gap-2.5">
+        <Subheading as="h4" size="group">
+          {t("inspection.title")}
+        </Subheading>
         <Button
           size="sm"
           variant="secondary"
@@ -120,7 +128,9 @@ export function AccountInspection({
           {loading ? busyLabel : checkLabel}
         </Button>
       </header>
-      {!online ? <p role="status">{t("inspection.offline")}</p> : null}
+      {!online ? (
+        <MutedText role="status">{t("inspection.offline")}</MutedText>
+      ) : null}
       {error ? (
         <Alert
           actions={
@@ -134,20 +144,23 @@ export function AccountInspection({
         />
       ) : null}
       {result ? (
-        <div className="grid gap-3.5" aria-live="polite">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+        <div className="grid gap-3" aria-live="polite">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <Badge tone={result.status === "verified" ? "online" : "neutral"}>
               {t(`inspection.status.${result.status}`)}
             </Badge>
-            <span>
-              {result.accountLabel}
+            <span className="text-ink">
+              {result.accountLabel ||
+                (runtime === "antigravity" && result.status === "verified"
+                  ? t("inspection.identityUnavailable")
+                  : "")}
               {result.plan ? ` · ${result.plan}` : ""}
             </span>
           </div>
-          <p>{result.message}</p>
+          {result.message ? <MutedText>{result.message}</MutedText> : null}
           <AccountUsageWindows windows={result.usage} />
           {sourceMissing ? (
-            <p role="status">
+            <MutedText role="status">
               <Trans
                 ns="profiles"
                 i18nKey={
@@ -156,12 +169,12 @@ export function AccountInspection({
                     : "inspection.sourceGoneStale"
                 }
                 values={{ source: viewedSource }}
-                components={{ code: <code /> }}
+                components={{ code: <code className="font-mono text-2xs" /> }}
               />
-            </p>
+            </MutedText>
           ) : null}
           {sources.length > 1 ? (
-            <AccountFieldLabel>
+            <FormField>
               <span>{t("inspection.inspectAnother")}</span>
               <SelectMenu
                 ariaLabel={t("inspection.inspectLabel")}
@@ -185,7 +198,7 @@ export function AccountInspection({
                   )
                 }
               />
-            </AccountFieldLabel>
+            </FormField>
           ) : null}
           {sourceMissing && executionSource ? (
             <Button
@@ -197,39 +210,46 @@ export function AccountInspection({
               {t("inspection.backToFoundry")}
             </Button>
           ) : null}
-          <small className="text-2xs leading-[1.7] text-ink-muted wrap-anywhere">
-            <Trans
-              ns="profiles"
-              i18nKey="inspection.foundryUses"
-              values={{ source: executionSource }}
-              components={{ code: <code /> }}
-            />
-            {result.source !== executionSource
-              ? t("inspection.viewingOther")
-              : ""}
-            <br />
-            {t("inspection.lastChecked", {
-              time: new Date(result.checkedAt).toLocaleTimeString(
-                i18n.language,
-              ),
-            })}
-          </small>
+          <MutedText
+            as="div"
+            tone="faint"
+            className="grid gap-0.5 text-2xs leading-relaxed [&_code]:font-mono [&_code]:text-ink-muted"
+          >
+            <span>
+              <Trans
+                ns="profiles"
+                i18nKey="inspection.foundryUses"
+                values={{ source: executionSource }}
+                components={{ code: <code /> }}
+              />
+              {result.source !== executionSource
+                ? t("inspection.viewingOther")
+                : ""}
+            </span>
+            <span>
+              {t("inspection.lastChecked", {
+                time: new Date(result.checkedAt).toLocaleTimeString(
+                  i18n.language,
+                ),
+              })}
+            </span>
+          </MutedText>
         </div>
       ) : sourceMissing ? (
-        <div className="grid gap-3.5" aria-live="polite">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+        <div className="grid gap-3" aria-live="polite">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <Badge tone="neutral">
               {t("inspection.configurationUnavailable")}
             </Badge>
           </div>
-          <p role="status">
+          <MutedText role="status">
             <Trans
               ns="profiles"
               i18nKey="inspection.fallback"
               values={{ source: viewedSource }}
-              components={{ code: <code /> }}
+              components={{ code: <code className="font-mono text-2xs" /> }}
             />
-          </p>
+          </MutedText>
           {executionSource ? (
             <Button
               size="sm"
@@ -240,17 +260,21 @@ export function AccountInspection({
               {t("inspection.backToFoundry")}
             </Button>
           ) : null}
-          <small className="text-2xs leading-[1.7] text-ink-muted wrap-anywhere">
+          <MutedText
+            as="div"
+            tone="faint"
+            className="text-2xs leading-relaxed [&_code]:font-mono [&_code]:text-ink-muted"
+          >
             <Trans
               ns="profiles"
               i18nKey="inspection.foundryUses"
               values={{ source: executionSource }}
               components={{ code: <code /> }}
             />
-          </small>
+          </MutedText>
         </div>
       ) : online && loading ? (
-        <p role="status">{t("inspection.asking")}</p>
+        <MutedText role="status">{t("inspection.asking")}</MutedText>
       ) : null}
     </section>
   );

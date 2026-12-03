@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -44,7 +45,7 @@ func (s *Service) Create(ctx context.Context, by Actor, input store.CreateIssueI
 	}
 	s.events.Created(issue)
 	created := Created{Issue: issue, GitInitialized: initialized}
-	if issue.DraftContractRevision == nil || (issue.Runtime != "claude" && issue.Runtime != "codex") {
+	if issue.DraftContractRevision == nil || !runtimes.Caps(issue.Runtime).AllowAutoDispatch {
 		return created, nil
 	}
 	draft, err := s.store.ContractByRevision(ctx, issue.ID, *issue.DraftContractRevision)

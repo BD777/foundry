@@ -7,6 +7,7 @@ import { cn } from "../../lib/cn";
 import { Button } from "../ui/button";
 import { FieldHint } from "../ui/field";
 import { LoadingState } from "../ui/loading";
+import { selectTriggerVariants } from "../ui/select-menu";
 
 /** cmdk marks the active row with `data-selected`. */
 const itemClass =
@@ -80,11 +81,17 @@ export function ModelCombobox({
         <Button
           aria-label={ariaLabel}
           disabled={disabled}
-          className="fdy-model-combobox-trigger h-auto min-h-8.5 w-full justify-between gap-2 rounded-md px-2.5 py-1.75 font-mono text-xs font-normal active:scale-100"
-          variant="secondary"
+          className={cn(
+            "fdy-model-combobox-trigger",
+            selectTriggerVariants({ tone: "field" }),
+            value ? "font-mono font-normal" : "font-normal text-ink-muted",
+          )}
+          variant="ghost"
         >
-          <span>{value || placeholder || t("modelCombobox.selectModel")}</span>
-          <ChevronDown size={14} />
+          <span className="truncate">
+            {value || placeholder || t("modelCombobox.selectModel")}
+          </span>
+          <ChevronDown size={16} />
         </Button>
       </Popover.Trigger>
       <Popover.Portal>

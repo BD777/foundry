@@ -6,6 +6,7 @@ import type {
   QueuedDraft,
 } from "./conversation-types";
 import { annotatedPromptText } from "./annotations";
+import { defaultDeliveryForRuntime } from "./delivery-choices";
 import type { ConversationAnnotations } from "./use-conversation-annotations";
 import { whileSending } from "./conversation-storage";
 import type { ConversationDrafts } from "./use-conversation-drafts";
@@ -25,6 +26,7 @@ export interface ConversationInputContext {
   /** A server-kept queue (chats) replaces the browser's queue and dispatcher. */
   serverMode: boolean;
   queue: QueuedDraft[];
+  runtime?: string;
   canSteer: boolean;
   unavailable: boolean;
   drafts: ConversationDrafts;
@@ -290,7 +292,7 @@ export function submitDraft(
     void sendMessage(ctx);
     return;
   }
-  const chosen = delivery ?? "boundary";
+  const chosen = delivery ?? defaultDeliveryForRuntime(ctx.runtime);
   const item: QueuedDraft = {
     id: crypto.randomUUID(),
     text: text.trim(),

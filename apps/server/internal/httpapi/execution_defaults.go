@@ -8,6 +8,7 @@ import (
 
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -196,7 +197,7 @@ func (s *Server) validExecutionChoice(ctx context.Context, m providerManager, in
 	if value.ProviderID == "" || value.Model == "" {
 		return store.ExecutionModelChoice{}, &statusError{http.StatusBadRequest, errors.New("providerId and model, or workerGroupId, are required")}
 	}
-	if value.Runtime != "claude" && value.Runtime != "codex" {
+	if !runtimes.Caps(string(value.Runtime)).AllowAutoDispatch {
 		return store.ExecutionModelChoice{}, &statusError{http.StatusBadRequest, errors.New("runtime must be claude or codex")}
 	}
 	if err := checkEffort(string(value.Runtime), value.Effort); err != nil {

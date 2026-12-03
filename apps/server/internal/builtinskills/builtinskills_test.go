@@ -12,6 +12,7 @@ import (
 // bundled file changes, not just SKILL.md, for both native runtimes.
 func TestFoundrySkillPackageHasARecordedRevision(t *testing.T) {
 	revisions := map[int]string{
+		50: "1336b7d104cbefd3be9341a944e67425072871d285e0e1025754d11fa4199a7a", // DEV-352: per-device provider outbound proxy in model-providers reference
 		49: "53001dce9ea30e141a713fd5d6569218f9cc13c01174cd7e8ee60cd7b4a9fc24", // DEV-341: Windows Browser Use and per-session profiles
 		48: "6b2440052110c3178ce537005cac8e4609c681349fc3870cdfc624a4714faa53", // DEV-331: session skills come from Foundry; library skills are read-only, checkout_skill then publish_skill
 		47: "a5398260492bff727a4a791adef8b37a87447e99fe931202fefcd61451991366", // helpers read their parent chain; personQuote travels as a checked fact; reports carry the turn's facts
@@ -58,10 +59,11 @@ func TestFoundrySkillPackageHasARecordedRevision(t *testing.T) {
 	}
 	claude, _ := Lookup("builtin-claude-foundry")
 	codex, _ := Lookup("builtin-codex-foundry")
-	if claude.Revision != codex.Revision {
-		t.Fatal("both runtimes must receive the same Foundry revision")
+	antigravity, _ := Lookup("builtin-antigravity-foundry")
+	if claude.Revision != codex.Revision || claude.Revision != antigravity.Revision {
+		t.Fatal("all runtimes must receive the same Foundry revision")
 	}
-	for _, skill := range []Skill{claude, codex} {
+	for _, skill := range []Skill{claude, codex, antigravity} {
 		if want, ok := revisions[skill.Revision]; !ok || want != skill.Checksum {
 			t.Fatalf("%s revision %d has unrecorded package %s; bump and record the new revision", skill.ID, skill.Revision, skill.Checksum)
 		}
@@ -82,11 +84,13 @@ func TestFoundryOrchestrationSkillPackageHasARecordedRevision(t *testing.T) {
 	}
 	claude, _ := Lookup("builtin-claude-foundry-orchestration")
 	codex, _ := Lookup("builtin-codex-foundry-orchestration")
-	if claude.Revision != codex.Revision {
-		t.Fatal("both runtimes must receive the same Foundry orchestration revision")
+	antigravity, _ := Lookup("builtin-antigravity-foundry-orchestration")
+	if claude.Revision != codex.Revision || claude.Revision != antigravity.Revision {
+		t.Fatal("all runtimes must receive the same Foundry orchestration revision")
 	}
-	if claude.Checksum != codex.Checksum || claude.SourceDigest != codex.SourceDigest {
-		t.Fatal("both runtimes must receive the same Foundry orchestration bytes")
+	if claude.Checksum != codex.Checksum || claude.SourceDigest != codex.SourceDigest ||
+		claude.Checksum != antigravity.Checksum || claude.SourceDigest != antigravity.SourceDigest {
+		t.Fatal("all runtimes must receive the same Foundry orchestration bytes")
 	}
 	if want := revisions[claude.Revision]; want != claude.Checksum {
 		t.Fatalf("%s revision %d has unrecorded package %s; bump and record the new revision", claude.ID, claude.Revision, claude.Checksum)
@@ -108,8 +112,12 @@ func TestBuiltInSkillsPackageLikeWorkspaceSkills(t *testing.T) {
 	if len(codex) != 2 || codex[0].Name != "foundry" || codex[0].ID != "builtin-codex-foundry" || codex[1].Name != "foundry-orchestration" {
 		t.Fatalf("codex built-ins = %+v: Codex ships its own skill-creator; Foundry adds foundry and foundry-orchestration", codex)
 	}
-	if codex[0].Checksum != claude[1].Checksum || claude[1].Source != "Foundry" {
-		t.Fatal("both agents get the same foundry skill")
+	antigravity := ForRuntime("antigravity")
+	if len(antigravity) != 2 || antigravity[0].Name != "foundry" || antigravity[0].ID != "builtin-antigravity-foundry" || antigravity[1].Name != "foundry-orchestration" {
+		t.Fatalf("antigravity built-ins = %+v: Foundry adds foundry and foundry-orchestration", antigravity)
+	}
+	if codex[0].Checksum != claude[1].Checksum || antigravity[0].Checksum != claude[1].Checksum || claude[1].Source != "Foundry" {
+		t.Fatal("all agents get the same foundry skill")
 	}
 	skill := claude[0]
 	if skill.Description == "" || skill.ID != "builtin-claude-skill-creator" {

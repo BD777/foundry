@@ -15,6 +15,7 @@ import {
   type ConversationInputContext,
 } from "./conversation-actions";
 import { useConversationDrafts } from "./use-conversation-drafts";
+import { runtimeCapabilities } from "../agent-runtime/runtime-registry";
 import { useConversationAnnotations } from "./use-conversation-annotations";
 import { useLocalQueue } from "./use-local-queue";
 import {
@@ -81,7 +82,7 @@ export function useConversationInput(
   const active = Boolean(
     props.active || props.sending || busy.pending || awaiting.waiting,
   );
-  const steerableRuntime = runtime === "claude" || runtime === "codex";
+  const steerableRuntime = runtimeCapabilities(runtime).steer.modes.length > 0;
   const canSteer = Boolean(props.active && steerableRuntime && props.onSteer);
   const unavailable = Boolean(
     props.disabled || props.readOnly || props.attachmentUploading,
@@ -91,6 +92,7 @@ export function useConversationInput(
     threadKey,
     serverMode,
     queue,
+    runtime,
     canSteer,
     unavailable,
     drafts,

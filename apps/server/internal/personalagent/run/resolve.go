@@ -13,6 +13,7 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/permission"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -272,7 +273,7 @@ func validateExecutionChoice(choice store.ExecutionModelChoice) error {
 		}
 		return nil
 	}
-	if choice.ProviderID == "" || choice.Model == "" || (choice.Runtime != "claude" && choice.Runtime != "codex") {
+	if choice.ProviderID == "" || choice.Model == "" || !runtimes.Caps(string(choice.Runtime)).AllowAutoDispatch {
 		return invalid("an execution choice needs workerGroupId, or providerId, runtime and model")
 	}
 	return nil

@@ -231,6 +231,9 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 		session, err = s.store.GetAgentSessionRecord(ctx, session.ID)
 		return session, err
 	}
+	if session.Provider == "antigravity" && strings.HasPrefix(message, QuestionReplyOpen) {
+		return store.AgentSession{}, &Refusal{http.StatusConflict, errors.New("this permission request is no longer waiting for an answer")}
+	}
 	if refusal := s.policy.UnservedWorkspace(ctx, session.WorkspaceID); refusal != nil {
 		return store.AgentSession{}, &Refusal{http.StatusConflict, refusal}
 	}

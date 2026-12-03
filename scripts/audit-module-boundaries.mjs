@@ -117,7 +117,8 @@ export const serverPackages = {
   chattitle: [],
   redact: [],
   skillarchive: ["store"],
-  builtinskills: ["skillarchive"],
+  runtimes: [],
+  builtinskills: ["skillarchive", "runtimes"],
   skillrepo: ["skillarchive"],
   skilltools: ["store", "skillrepo"],
   testfixture: ["store"],
@@ -132,6 +133,7 @@ export const serverPackages = {
   browserevent: ["store", "eventstream"],
   sqlitestore: [
     "store",
+    "runtimes",
     "secretstore",
     "skillarchive",
     "chattitle",
@@ -181,6 +183,7 @@ export const serverPackages = {
   // workspacedigest importing the rules is no cycle.
   personalagent: [
     "store",
+    "runtimes",
     "sessions",
     "rollover",
     "workspacedigest",
@@ -202,7 +205,14 @@ export const serverPackages = {
   sessions: ["store", "eventstream", "browserevent"],
   // An Issue's lifecycle, whichever entry asks; httpapi implements its
   // port and never the reverse.
-  issues: ["store", "eventstream", "browserevent", "sessions", "keylock"],
+  issues: [
+    "store",
+    "runtimes",
+    "eventstream",
+    "browserevent",
+    "sessions",
+    "keylock",
+  ],
   workspacedigest: ["store", "personalagent", "redact", "textcut"],
   feishugateway: [
     "store",

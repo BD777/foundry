@@ -15,11 +15,12 @@ import type { CreateAgentProfileInput } from "../../api-types";
 import { createAgentProfile, listAgentModels } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
-import { SectionHeader } from "../../components/ui/page-header";
+import { FormFieldGroup } from "../../components/ui/form-field";
+import { Subheading } from "../../components/ui/subheading";
+import { MutedText } from "../../components/ui/text";
 import { ModelCombobox } from "../../components/agent-runtime/model-combobox";
 import { RuntimeDefaultFields } from "../../components/agent-runtime/runtime-default-fields";
 import { LoadingState } from "../../components/ui/loading";
-import { AccountField } from "./account-field";
 
 /**
  * Device-only defaults of a login or a connector's launch environment; the
@@ -48,6 +49,7 @@ export function DeviceAccountDefaults({
     label: profile.label,
     model: profile.model ?? "",
     antigravityEffort: profile.antigravityEffort,
+    antigravityPermissionMode: profile.antigravityPermissionMode,
     claudeEffort: profile.claudeEffort,
     claudePermissionMode: profile.claudePermissionMode,
     codexReasoningEffort: profile.codexReasoningEffort,
@@ -117,19 +119,20 @@ export function DeviceAccountDefaults({
     <section
       className={
         placement === "below"
-          ? "grid min-w-0 content-start gap-5 border-t border-line pt-5 [&>p]:leading-[1.6]"
-          : "grid min-w-0 content-start gap-5 border-l border-line pl-7 [&>p]:leading-[1.6] max-[1000px]:border-t max-[1000px]:border-l-0 max-[1000px]:pt-6 max-[1000px]:pl-0"
+          ? "grid min-w-0 content-start gap-4 border-t border-line-soft pt-4"
+          : "grid min-w-0 content-start gap-4 border-l border-line-soft pl-6 max-[960px]:border-t max-[960px]:border-l-0 max-[960px]:pt-5 max-[960px]:pl-0"
       }
       aria-label={t("accountDefaults.sectionLabel", {
         runtime: profile.runtime,
       })}
     >
-      <SectionHeader
-        level={3}
-        title={t("accountDefaults.title", { device: device.label })}
-        description={t("accountDefaults.hint")}
-      />
-      <AccountField>
+      <header className="grid gap-1">
+        <Subheading as="h4" size="group">
+          {t("accountDefaults.title", { device: device.label })}
+        </Subheading>
+        <MutedText>{t("accountDefaults.hint")}</MutedText>
+      </header>
+      <FormFieldGroup>
         <span>{t("accountDefaults.defaultModel")}</span>
         <ModelCombobox
           ariaLabel={
@@ -162,7 +165,9 @@ export function DeviceAccountDefaults({
         ) : loadError ? (
           <Alert tone="error" size="compact" title={loadError} />
         ) : catalogHint ? (
-          <FieldHint as="small">{catalogHint}</FieldHint>
+          <FieldHint as="small" className="mt-0">
+            {catalogHint}
+          </FieldHint>
         ) : null}
         {invalidModel ? (
           <Alert
@@ -188,9 +193,9 @@ export function DeviceAccountDefaults({
               : t("accountDefaults.useNativeDefault")}
           </Button>
         ) : null}
-      </AccountField>
+      </FormFieldGroup>
       {profile.runtime === "codex" ? (
-        <AccountField>
+        <FormFieldGroup>
           <label htmlFor={`context-window-${profile.id}`}>
             {t("accountDefaults.contextWindow")}
           </label>
@@ -208,7 +213,7 @@ export function DeviceAccountDefaults({
               })
             }
           />
-          <FieldHint as="small">
+          <FieldHint as="small" className="mt-0">
             {!draft.model
               ? t("accountDefaults.contextChooseModel")
               : t("accountDefaults.contextHint", {
@@ -218,11 +223,11 @@ export function DeviceAccountDefaults({
                 })}
           </FieldHint>
           {invalidWindow ? (
-            <FieldHint as="small" tone="error" role="alert">
+            <FieldHint as="small" className="mt-0" tone="error" role="alert">
               {t("contextWindows.invalid")}
             </FieldHint>
           ) : null}
-        </AccountField>
+        </FormFieldGroup>
       ) : null}
       <RuntimeDefaultFields
         catalog={catalog}

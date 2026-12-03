@@ -195,6 +195,10 @@ export function useChatRuntime({
     claudePermissionCandidate === "default"
       ? "bypassPermissions"
       : claudePermissionCandidate;
+  const antigravityPermissionMode =
+    selectedOverride.antigravityPermissionMode ??
+    selectedProfile?.antigravityPermissionMode ??
+    "bypassPermissions";
   const antigravityEffort =
     selectedOverride.antigravityEffort ??
     selectedProfile?.antigravityEffort ??
@@ -441,6 +445,7 @@ export function useChatRuntime({
     claudePermissionMode,
     codexApprovalPolicy,
     antigravityEffort,
+    antigravityPermissionMode,
     codexReasoningEffort,
     codexSandboxMode,
     codexSpeed,

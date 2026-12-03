@@ -209,20 +209,16 @@ func TestWorkspaceDefaultAgent(t *testing.T) {
 	}
 }
 
-func TestAntigravityRequiresExplicitSelection(t *testing.T) {
+func TestAntigravityFirstClassSelection(t *testing.T) {
 	t.Parallel()
 	login := defaultsAccount("personal_google", "antigravity", true)
 	login.LastWorkedAt = "2026-11-23T12:00:00Z"
 	accounts := []workspaceAccount{login}
-	if _, ok := pickAccount(accounts, "", login.ProfileID); ok {
-		t.Fatal("assistant device default selected the personal subscription")
+	if picked, ok := pickAccount(accounts, "", login.ProfileID); !ok || picked.Runtime != "antigravity" {
+		t.Fatalf("auto selection should admit antigravity: %+v, %t", picked, ok)
 	}
 	if _, ok := pickAccount(accounts, "antigravity", ""); !ok {
 		t.Fatal("explicit runtime selection must work")
-	}
-	accounts = append(accounts, defaultsAccount("codex_local", "codex", true))
-	if picked, _ := pickAccount(accounts, "", ""); picked.Runtime != "codex" {
-		t.Fatal("last-used Antigravity overrode the default")
 	}
 }
 func TestAntigravityProfileBoundary(t *testing.T) {
@@ -245,7 +241,7 @@ func TestAntigravityProfileBoundary(t *testing.T) {
 	}
 }
 
-func TestAntigravityRejectsAutomatedInputs(t *testing.T) {
+func TestAntigravityAcceptsAutomatedInputs(t *testing.T) {
 	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
@@ -263,8 +259,8 @@ func TestAntigravityRejectsAutomatedInputs(t *testing.T) {
 	} {
 		automated := direct
 		mutate(&automated)
-		if _, err := db.CreateAgentSession(ctx, automated); err == nil {
-			t.Fatal("automated Antigravity launch accepted")
+		if _, err := db.CreateAgentSession(ctx, automated); err != nil {
+			t.Fatalf("automated Antigravity launch failed: %v", err)
 		}
 	}
 }

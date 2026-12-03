@@ -1,9 +1,9 @@
+import type { NativeRuntimeId } from "@bd777/foundry-protocol";
 import { i18n } from "../../i18n";
 import type { FoundryData } from "../../api-types";
 import { runtimeMeta } from "../agent-runtime/runtime-mark";
+import { isNativeRuntime } from "../agent-runtime/runtime-registry";
 import type { SlashSuggestion } from "../ui/slash-menu";
-
-type Agent = "claude" | "codex";
 
 export interface ComposerSlashSkills {
   /** The workspace's skills: its selection and its owner's defaults. */
@@ -11,7 +11,7 @@ export interface ComposerSlashSkills {
   /** Each agent's skills, offered while that agent is selected. */
   byAgent?: Partial<
     Record<
-      Agent,
+      NativeRuntimeId,
       {
         /** The skills the agent ships. */
         official: SlashSuggestion[];
@@ -34,10 +34,9 @@ export function composerSlashItems(
   skills: ComposerSlashSkills | undefined,
   provider: string | undefined,
 ): SlashSuggestion[] {
-  const own =
-    provider === "claude" || provider === "codex"
-      ? skills?.byAgent?.[provider]
-      : undefined;
+  const own = isNativeRuntime(provider)
+    ? skills?.byAgent?.[provider]
+    : undefined;
   const builtin = own?.builtin ?? [];
   const builtinNames = lower(builtin);
   const workspace = (skills?.workspace ?? []).filter(

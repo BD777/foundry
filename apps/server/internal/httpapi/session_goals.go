@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -55,8 +56,8 @@ func (s *Server) handleControlSessionGoal(w http.ResponseWriter, r *http.Request
 		return
 	}
 	action := strings.TrimSpace(body.Action)
-	switch session.Provider {
-	case "codex":
+	switch runtimes.Caps(session.Provider).GoalControl {
+	case "rpc":
 		if action != "pause" && action != "resume" && action != "clear" {
 			writeError(w, http.StatusBadRequest, "action must be pause, resume or clear")
 			return
@@ -81,15 +82,15 @@ func (s *Server) handleControlSessionGoal(w http.ResponseWriter, r *http.Request
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sessionId": session.ID, "action": action})
-	case "claude":
+	case "command":
 		if action != "clear" {
-			writeError(w, http.StatusBadRequest, "Claude Code's /goal can only be cleared")
+			writeError(w, http.StatusBadRequest, "this runtime's /goal can only be cleared")
 			return
 		}
 		// A command between turns, never steered into a running one.
 		sent, err := s.sessionService.Send(r.Context(), session.ID, store.SendAgentSessionInput{Prompt: claudeGoalClear, RequireIdle: true, SentBySessionID: messageSender(actor)}, nil)
 		if errors.Is(err, store.ErrAgentSessionActive) {
-			writeError(w, http.StatusConflict, "Claude clears its goal between turns: stop the running turn or wait for it, then try again")
+			writeError(w, http.StatusConflict, "this runtime clears its goal between turns: stop the running turn or wait for it, then try again")
 			return
 		}
 		writeResult(w, s.presentSession(r.Context(), sessions.Slim(sent)), err)

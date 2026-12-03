@@ -201,6 +201,14 @@ components:
           type: string
         updateCommand:
           type: string
+        keyring:
+          description: Linux Secret Service readiness for Antigravity. Omitted when ready or not applicable.
+          type: string
+          enum:
+            - missing
+            - locked
+            - unavailable
+          x-go-type: string
     NativeCliInstallResult:
       description:
         NativeCliInstallResult is what running the official installer for a device's program
@@ -610,6 +618,16 @@ components:
           type: string
         antigravityEffort:
           type: string
+        antigravityPermissionMode:
+          type: string
+        proxy:
+          description:
+            "Redacted outbound proxy (scheme://host:port, never credentials) configured on this
+            device for this model provider."
+          type: string
+        proxyNoProxy:
+          description: "Optional NO_PROXY host list configured on this device for this model provider."
+          type: string
         claudeEffort:
           $ref: "#/components/schemas/ClaudeEffort"
         claudePermissionMode:
@@ -767,6 +785,8 @@ components:
         promptPrefix:
           type: string
         antigravityEffort:
+          type: string
+        antigravityPermissionMode:
           type: string
         claudeEffort:
           $ref: "#/components/schemas/ClaudeEffort"
@@ -1208,6 +1228,8 @@ components:
         promptPrefix:
           type: string
         antigravityEffort:
+          type: string
+        antigravityPermissionMode:
           type: string
         claudeEffort:
           type: string

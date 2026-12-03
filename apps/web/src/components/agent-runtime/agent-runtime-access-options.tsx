@@ -4,6 +4,7 @@ import type {
   CodexSandboxMode,
 } from "@bd777/foundry-protocol";
 import { useTranslation } from "react-i18next";
+import { antigravityPermissionOptions } from "../../lib/runtime-options";
 import { MenuHeading, MenuOption, MenuSection } from "./runtime-menu-parts";
 import type {
   ControlledRuntime,
@@ -37,6 +38,8 @@ const checkIcon = (
 
 /** The permissions menu's choices for the selected runtime. */
 export function AgentAccessOptions({
+  antigravityPermissionMode,
+  onAntigravityPermissionChange,
   claudePermission,
   codexApprovalPolicy,
   codexSandboxMode,
@@ -45,6 +48,8 @@ export function AgentAccessOptions({
   onCodexSandboxModeChange,
   selectedRuntime,
 }: {
+  antigravityPermissionMode?: string;
+  onAntigravityPermissionChange?: (value: string) => void;
   claudePermission: EffectiveClaudePermission;
   codexApprovalPolicy: CodexApprovalPolicy;
   codexSandboxMode: CodexSandboxMode;
@@ -54,6 +59,26 @@ export function AgentAccessOptions({
   selectedRuntime: ControlledRuntime;
 }) {
   const { t } = useTranslation("agents");
+  if (selectedRuntime === "antigravity") {
+    return (
+      <>
+        <MenuHeading>{t("controls.permissions")}</MenuHeading>
+        {antigravityPermissionOptions().map(({ value, label, summary }) => (
+          <MenuOption
+            key={value}
+            title={label}
+            summary={summary}
+            checkIcon={checkIcon}
+            icon={<Hand className={optionIconClass} size={18} />}
+            onClick={() => onAntigravityPermissionChange?.(value)}
+            selected={
+              value === (antigravityPermissionMode || "bypassPermissions")
+            }
+          />
+        ))}
+      </>
+    );
+  }
   if (selectedRuntime === "claude") {
     return (
       <>

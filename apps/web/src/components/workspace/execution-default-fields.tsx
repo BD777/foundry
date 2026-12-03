@@ -21,10 +21,10 @@ import { FieldHint } from "../ui/field";
 import { SelectMenu, type SelectMenuOption } from "../ui/select-menu";
 import {
   catalogModel,
-  claudeEffortOptions,
-  codexEffortOptions,
   effortLabel,
+  runtimeEffortOptions,
 } from "../../lib/agent-effort";
+import { runtimeCapabilities } from "../agent-runtime/runtime-registry";
 import { useProfileModels } from "./agent-default-fields";
 import { navigateToWorkerGroups } from "../../lib/in-app-navigation";
 import {
@@ -125,7 +125,7 @@ function choiceComplete(
     : Boolean(
         value.providerId &&
         value.model &&
-        (value.runtime === "claude" || value.runtime === "codex"),
+        runtimeCapabilities(value.runtime).supportsAutoDispatch,
       );
 }
 
@@ -244,11 +244,10 @@ function ExecutionChoiceFields({
   ];
   const effortOptions: SelectMenuOption[] = [
     { value: "", label: t("executionDefault.runtimeDefault") },
-    ...(value.runtime === "claude"
-      ? claudeEffortOptions()
-      : value.runtime === "codex"
-        ? codexEffortOptions(catalogModel(catalog, value.model ?? ""))
-        : []),
+    ...runtimeEffortOptions(
+      value.runtime,
+      catalogModel(catalog, value.model ?? ""),
+    ),
   ];
   const field = "grid min-w-0 gap-1.5";
   const fieldLabels: Record<

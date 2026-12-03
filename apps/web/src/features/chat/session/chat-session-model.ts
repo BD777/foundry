@@ -556,6 +556,7 @@ export function preferredChatId(chats: ChatThread[]): string {
 export type ChatComposerControls = Pick<
   CreateAgentSessionInput,
   | "antigravityEffort"
+  | "antigravityPermissionMode"
   | "claudePermissionMode"
   | "codexApprovalPolicy"
   | "codexSandboxMode"
@@ -583,6 +584,10 @@ export function chatComposerChoices(
     ...(agent.provider === "antigravity" && controls.antigravityEffort
       ? { antigravityEffort: controls.antigravityEffort }
       : {}),
+    antigravityPermissionMode:
+      agent.provider === "antigravity"
+        ? controls.antigravityPermissionMode
+        : undefined,
     claudeEffort: (claude && controls.claudeEffort) || undefined,
     claudePermissionMode: claude ? controls.claudePermissionMode : undefined,
     codexApprovalPolicy: codex ? controls.codexApprovalPolicy : undefined,

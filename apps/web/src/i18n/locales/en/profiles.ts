@@ -560,7 +560,6 @@ export const profiles = {
     installNative: "Install the native agent on this device.",
     noLogin:
       "No login in the worker’s configuration · Check other local configurations",
-    accountAndDefaults: "Account & defaults",
     deviceOffline: "Device offline",
     localLogin: "Local login",
     cliMissing: "{{name}} is not installed on this device yet.",
@@ -578,6 +577,25 @@ export const profiles = {
     installCliDone: "{{name}} is installed on {{device}}. Sign in to use it.",
     installCliFailed: "{{name}} could not be installed on {{device}}.",
     installCliLog: "Installer output",
+    installKeyring: "Install Linux keyring",
+    unlockKeyringHint:
+      "On a desktop, open the system keyring and unlock the default collection. On a headless device using GNOME Keyring, unlock it over SSH as the Worker user with gnome-keyring-daemon --unlock --components=secrets, then check again.",
+    installKeyringHint:
+      "Foundry installs the system keyring packages on {{device}}. The Worker needs permission to run the package manager without a password prompt.",
+    antigravityInstallHint:
+      "Foundry installs the official CLI on {{device}} and installs the system keyring packages if Linux needs them.",
+    keyring: {
+      missing: "Install the Linux keyring before signing in.",
+      locked:
+        "Create or unlock the default keyring as the Worker's Linux user, then check again.",
+      unavailable:
+        "The Worker cannot reach Linux Secret Service. Check the device's user D-Bus and keyring service.",
+    },
+    keyringBadge: {
+      missing: "Keyring missing",
+      locked: "Keyring locked",
+      unavailable: "Keyring unavailable",
+    },
     cliOutdated:
       "{{name}} {{version}} on {{device}} is older than the {{minimum}} Foundry needs. Update it there: {{command}}",
     checkFailed: "Could not check login.",
@@ -665,6 +683,8 @@ export const profiles = {
     recheckLocal: "Re-check local login",
     checkLocal: "Check local login",
     checkAccount: "Check account & usage",
+    checkIdentity: "Check signed-in account",
+    identityUnavailable: "The CLI did not report an account email.",
     checkingLocal: "Checking local login…",
     checking: "Checking…",
     sectionLabel: "{{runtime}} account verification",
@@ -701,7 +721,6 @@ export const profiles = {
   },
   subscriptions: {
     antigravity: "Antigravity subscription",
-    addProfile: "Add subscription profile",
     title: "Subscriptions",
     intro:
       "Each agent signs in to its official subscription on the selected device.",
@@ -737,5 +756,35 @@ export const profiles = {
     defaultsLabel: "Defaults for {{name}} on {{device}}",
     helpLabel: "About launch environments",
     help: "Each process of the agent starts through the connector's helper, which sets its endpoint and credential. The connector's own sign-in, profiles and removal stay on its Connectors page.",
+  },
+  providerProxy: {
+    button: "Proxy",
+    buttonConfigured: "Proxy",
+    buttonLabel: "Configure outbound proxy for {{name}} on {{device}}",
+    menuSet: "Outbound proxy…",
+    menuEdit: "Outbound proxy…",
+    configureAction: "Configure proxy",
+    summaryInline: "Proxy {{proxy}}",
+    sectionTitle: "Outbound proxy",
+    sectionNone: "Direct (no proxy configured)",
+    title: "Outbound proxy · {{name}}",
+    description:
+      "Routes this provider's agent processes on {{device}} through a dedicated proxy (http://, https://, socks5:// or socks5h://). Independent of foundry-worker proxy.",
+    address: "Proxy address",
+    addressPlaceholder: "http://127.0.0.1:7890 or socks5h://127.0.0.1:1080",
+    addressHint:
+      "Supports http://, https://, socks5:// and socks5h:// (optional user:password@). Credentials stay on {{device}} and are never shown again.",
+    addressInvalid:
+      "Use http://, https://, socks5:// or socks5h://host:port (optional user:password@, no path or query).",
+    noProxy: "Bypass hosts (NO_PROXY, optional)",
+    noProxyPlaceholder: ".corp.internal,10.0.0.0/8",
+    noProxyHint:
+      "Comma-separated hosts that bypass this proxy. localhost, 127.0.0.1 and ::1 are always bypassed automatically.",
+    current: "Current proxy on {{device}}: {{proxy}}",
+    save: "Save proxy",
+    clear: "Clear proxy",
+    saved: "Saved proxy for {{name}} on {{device}}.",
+    cleared: "Cleared proxy for {{name}} on {{device}}.",
+    saveFailed: "Could not save proxy: {{error}}",
   },
 };

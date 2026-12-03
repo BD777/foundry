@@ -14,6 +14,7 @@ import {
   effortLabel,
 } from "../../lib/agent-effort";
 import { i18n } from "../../i18n";
+import { antigravityPermissionOptions } from "../../lib/runtime-options";
 import type { RuntimeKind } from "./runtime-mark";
 
 export type ControlledRuntime = Exclude<RuntimeKind, "mock">;
@@ -103,6 +104,7 @@ export function resolveModelPanelState(input: {
 /** What the permissions trigger shows for the runtime's current access. */
 export function describePermission(input: {
   runtime: ControlledRuntime;
+  antigravityPermissionMode?: string;
   claudePermissionMode: ClaudePermissionMode;
   codexSandboxMode: CodexSandboxMode;
 }) {
@@ -111,6 +113,20 @@ export function describePermission(input: {
       ? "acceptEdits"
       : input.claudePermissionMode;
   const claude = input.runtime === "claude";
+  if (input.runtime === "antigravity") {
+    const mode = input.antigravityPermissionMode || "bypassPermissions";
+    const label =
+      antigravityPermissionOptions().find((option) => option.value === mode)
+        ?.label ?? i18n.t("agents:antigravityPermission.bypassPermissions");
+    return {
+      claudePermission,
+      triggerLabel: label,
+      triggerDescription: i18n.t("agents:controls.permissionsTrigger", {
+        label,
+      }),
+      danger: mode === "bypassPermissions",
+    };
+  }
   return {
     claudePermission,
     // The toolbar shows a short name; the full one stays in its tooltip,

@@ -324,6 +324,9 @@ export function chatSessionStatus(
     ...(session.profileLabel ? { profileLabel: session.profileLabel } : {}),
     ...(model ? { model } : {}),
     ...(effort ? { effort } : {}),
+    ...(session.provider === "antigravity" && session.antigravityPermissionMode
+      ? { antigravityPermissionMode: session.antigravityPermissionMode }
+      : {}),
     ...(session.provider === "claude" && session.claudePermissionMode
       ? { claudePermissionMode: session.claudePermissionMode }
       : {}),

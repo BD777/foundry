@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -275,13 +276,14 @@ func (s *Server) placeChatSteers(ctx context.Context, ref store.ChatQueueRef, tr
 	if err != nil || !found || !active {
 		return
 	}
-	// A step: a tool just ended, or one runs (for Codex, long enough that
-	// its response has finished), or the turn waits on a question.
+	// A step: a tool just ended, or one runs (waiting BoundarySettle when the
+	// runtime preempts streaming responses), or the turn waits on a question.
+	caps := runtimes.Caps(session.Provider)
 	boundary := settled || s.chatSteers.waitsOnQuestion(session.ID)
 	if startedAt, running := s.chatSteers.toolStartedAt(session.ID); running && !boundary {
 		wait := time.Duration(0)
-		if session.Provider == "codex" {
-			wait = chatBoundarySettle - time.Since(startedAt)
+		if settle := caps.Steer.BoundarySettle; settle > 0 {
+			wait = settle - time.Since(startedAt)
 		}
 		if wait > 0 {
 			s.chatSteers.schedule(session.ID, wait, func() {
@@ -293,6 +295,10 @@ func (s *Server) placeChatSteers(ctx context.Context, ref store.ChatQueueRef, tr
 	}
 	now := time.Now()
 	for _, item := range held {
+		if !caps.SupportsDelivery(item.Delivery) {
+			s.waitForTurnEnd(ctx, ref, item.ID)
+			continue
+		}
 		due := item.Delivery == store.DeliveryInterrupt || boundary
 		if !due && item.FallbackAt != "" {
 			if fallback, err := time.Parse(time.RFC3339Nano, item.FallbackAt); err == nil && !now.Before(fallback) {

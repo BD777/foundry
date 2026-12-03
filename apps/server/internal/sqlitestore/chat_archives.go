@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -513,7 +514,7 @@ func (s *Store) ArchiveChats(ctx context.Context, input store.ArchiveChatsInput,
 					// Native subagents and unified-exec terminals belong to this
 					// session runtime. Stale observations cannot outlive an idle
 					// owner and must never be paused, stopped, or block archive.
-					if w.Management == "observed" && (w.Source == "claude" || w.Source == "codex") && v.Status != "running" && v.Status != "queued" {
+					if w.Management == "observed" && runtimes.IsKnown(w.Source) && v.Status != "running" && v.Status != "queued" {
 						continue
 					}
 					// Foundry child sessions remain independent of their parent.

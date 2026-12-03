@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/issues"
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/foundry-dev/foundry/apps/server/internal/textcut"
 )
@@ -142,14 +143,14 @@ func (s *Server) issueRuntime(ctx context.Context, workspaceID string) (string, 
 	if err != nil {
 		return "", err
 	}
-	for _, provider := range []string{"claude", "codex"} {
+	for _, rt := range runtimes.WithCapability(func(c runtimes.Capabilities) bool { return c.AllowAutoDispatch }) {
 		for _, agent := range agents {
-			if agent.WorkspaceID == workspaceID && agent.Provider == provider && agent.Status != "unavailable" {
-				return provider, nil
+			if agent.WorkspaceID == workspaceID && agent.Provider == rt.Name() && agent.Status != "unavailable" {
+				return rt.Name(), nil
 			}
 		}
 	}
-	return "", errors.New("这个 Workspace 的设备上没有可用的 Claude 或 Codex。")
+	return "", errors.New("这个 Workspace 的设备上没有可用的智能体。")
 }
 
 // messageKey makes a resent Feishu event idempotent without merging two

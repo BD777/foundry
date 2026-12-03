@@ -8,6 +8,7 @@
 import type {
   AgentTurnUsage,
   ModelRequestUsage,
+  NativeRuntimeId,
 } from "@bd777/foundry-protocol";
 import { createReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
@@ -302,10 +303,95 @@ export async function findSessionLog(
   return undefined;
 }
 
+/**
+ * Antigravity native `transcript.jsonl` records: groups `PLANNER_RESPONSE`
+ * steps between explicit `USER_INPUT` boundaries into per-turn totals.
+ */
+export function antigravityNativeUsage(entries: unknown[]): NativeSessionUsage {
+  const turns: NativeTurnUsage[] = [];
+  const requests: NativeRequestUsage[] = [];
+  let turn: OpenTurn | undefined;
+  let acc = {
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 0,
+    modelRequests: 0,
+    model: undefined as string | undefined,
+  };
+  const close = () => {
+    if (!turn || acc.modelRequests === 0) return;
+    turns.push(
+      closeTurn(turn, {
+        inputTokens: acc.inputTokens,
+        cacheReadTokens: acc.cacheReadTokens,
+        cacheWriteTokens: acc.cacheWriteTokens,
+        outputTokens: acc.outputTokens,
+        modelRequests: acc.modelRequests,
+        ...(acc.model ? { model: acc.model } : {}),
+      }),
+    );
+    turn = undefined;
+    acc = {
+      inputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      modelRequests: 0,
+      model: undefined,
+    };
+  };
+  for (const raw of entries) {
+    const entry = optionalRecord(raw);
+    if (!entry) continue;
+    const at = timestamp(entry.created_at);
+    if (entry.type === "USER_INPUT" && entry.source === "USER_EXPLICIT") {
+      close();
+      turn = { startedAt: at, endedAt: at };
+      continue;
+    }
+    if (entry.type !== "PLANNER_RESPONSE") continue;
+    const uncached = count(entry.input_tokens);
+    const cacheReadTokens = count(entry.cache_read_tokens);
+    const cacheWriteTokens = count(entry.cache_write_tokens);
+    const outputTokens = count(entry.output_tokens);
+    const inputTokens = uncached + cacheReadTokens + cacheWriteTokens;
+    if (inputTokens + outputTokens <= 0) continue;
+    if (!turn) turn = { startedAt: at, endedAt: at };
+    if (at) turn.endedAt = at;
+    const model =
+      typeof entry.model === "string" && entry.model.trim()
+        ? entry.model.trim()
+        : undefined;
+    if (model) acc.model = model;
+    acc.inputTokens += inputTokens;
+    acc.cacheReadTokens += cacheReadTokens;
+    acc.cacheWriteTokens += cacheWriteTokens;
+    acc.outputTokens += outputTokens;
+    acc.modelRequests += 1;
+    const step =
+      typeof entry.step_index === "number" ? entry.step_index : requests.length;
+    requests.push({
+      usage: {
+        requestId: `agy_step_${step}`,
+        inputTokens,
+        cacheReadTokens,
+        cacheWriteTokens,
+        outputTokens,
+        ...(model ? { model } : {}),
+      },
+      toolUseIds: [],
+    });
+  }
+  close();
+  return { turns, requests };
+}
+
 /** Only the records the usage rules read, so a large log stays cheap. */
-const relevant: Record<"claude" | "codex", RegExp> = {
+const relevant: Record<NativeRuntimeId, RegExp> = {
   claude: /"type":"(user|assistant)"|"turn_duration"/,
   codex: /"(token_count|task_started|task_complete|turn_aborted)"/,
+  antigravity: /"type":"(USER_INPUT|PLANNER_RESPONSE)"/,
 };
 
 /**
@@ -313,11 +399,14 @@ const relevant: Record<"claude" | "codex", RegExp> = {
  * undefined when the device has no log for it.
  */
 export async function readNativeSessionUsage(
-  provider: "claude" | "codex",
+  provider: NativeRuntimeId,
   nativeSessionId: string,
   homes: string[],
 ): Promise<NativeSessionUsage | undefined> {
-  const path = await findSessionLog(provider, nativeSessionId, homes);
+  const path =
+    provider === "antigravity"
+      ? await findAntigravitySessionLog(nativeSessionId, homes)
+      : await findSessionLog(provider, nativeSessionId, homes);
   if (!path) return undefined;
   const entries: unknown[] = [];
   const lines = createInterface({
@@ -334,5 +423,29 @@ export async function readNativeSessionUsage(
   }
   return provider === "claude"
     ? claudeNativeUsage(entries)
-    : codexNativeUsage(entries);
+    : provider === "codex"
+      ? codexNativeUsage(entries)
+      : antigravityNativeUsage(entries);
+}
+
+async function findAntigravitySessionLog(
+  nativeSessionId: string,
+  homes: string[],
+): Promise<string | undefined> {
+  for (const home of homes) {
+    const candidate = resolve(
+      home,
+      "brain",
+      nativeSessionId,
+      ".system_generated",
+      "logs",
+      "transcript.jsonl",
+    );
+    try {
+      if ((await stat(candidate)).isFile()) return candidate;
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
 }

@@ -470,6 +470,9 @@ func (s *Server) answerQuestionInChat(ctx context.Context, item store.PendingIte
 		return errors.New("the chat takes input only from its channel")
 	}
 	text := agentQuestionReplyAt(item.MessageID, item.QuestionIndex(), item.Title, answer)
+	if handled, err := s.answerAntigravityTurn(ctx, item.WorkspaceID, item.SessionID, text, 0); handled || err != nil {
+		return err
+	}
 	queue, err := s.store.EnqueueChatMessage(ctx, item.WorkspaceID, item.SessionID, item.UserID, store.EnqueueChatMessageInput{
 		Text: text, Steer: true,
 	})

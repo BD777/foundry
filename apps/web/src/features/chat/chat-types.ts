@@ -40,6 +40,7 @@ import type {
 /** User-editable runtime settings for one selected Chat agent. */
 export interface ChatOverrideDraft {
   antigravityEffort?: string;
+  antigravityPermissionMode?: string;
   claudeEffort?: ClaudeEffort | "";
   claudePermissionMode?: ClaudePermissionMode;
   codexApprovalPolicy?: CodexApprovalPolicy;
@@ -308,6 +309,7 @@ export interface ChatSessionStatus {
   /** The model that answered, else the one the session asked for. */
   model?: string;
   effort?: string;
+  antigravityPermissionMode?: string;
   claudePermissionMode?: ClaudePermissionMode;
   codexSandboxMode?: CodexSandboxMode;
   codexApprovalPolicy?: CodexApprovalPolicy;

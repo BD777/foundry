@@ -96,10 +96,9 @@ test("a signed-out device offers Sign in; a signed-in one offers Sign out", asyn
   assert.ok(signIn, "the row offers Sign in");
   await act(async () => signIn.click());
   assert.equal(asked, 1);
-  assert.equal(
+  assert.ok(
     view.button("Actions for Claude Code on Studio Mac"),
-    null,
-    "nothing to sign out of",
+    "owned device exposes row menu for outbound proxy even before sign-in",
   );
 
   await view.render(

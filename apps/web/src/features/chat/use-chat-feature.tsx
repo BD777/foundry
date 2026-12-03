@@ -293,6 +293,7 @@ export function useChatFeature({
     claudePermissionMode,
     codexApprovalPolicy,
     antigravityEffort,
+    antigravityPermissionMode,
     codexReasoningEffort,
     codexSandboxMode,
     codexSpeed,
@@ -340,6 +341,7 @@ export function useChatFeature({
         claudePermissionMode,
         codexApprovalPolicy,
         antigravityEffort,
+        antigravityPermissionMode,
         codexReasoningEffort,
         codexSandboxMode,
         codexSpeed,
@@ -835,6 +837,10 @@ export function useChatFeature({
         claudePermissionMode={claudePermissionMode}
         codexApprovalPolicy={codexApprovalPolicy}
         antigravityEffort={antigravityEffort}
+        antigravityPermissionMode={antigravityPermissionMode}
+        onAntigravityPermissionModeChange={(value) =>
+          updateOverride({ antigravityPermissionMode: value })
+        }
         onAntigravityEffortChange={(value) =>
           updateOverride({ antigravityEffort: value })
         }

@@ -8,11 +8,12 @@ import (
 	"log"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
 func supportsNativeArchive(provider string) bool {
-	return provider == "claude" || provider == "codex"
+	return runtimes.Caps(provider).AllowNativeChatSync
 }
 
 // This file alone writes native_archive_targets. Generation fences prevent an

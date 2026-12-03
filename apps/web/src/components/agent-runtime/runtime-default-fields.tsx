@@ -2,9 +2,11 @@ import type { AgentProfileProjection } from "@bd777/foundry-protocol";
 import { useTranslation } from "react-i18next";
 import type { AgentModelOption } from "@bd777/foundry-protocol";
 import type { CreateAgentProfileInput } from "../../api-types";
+import { cn } from "../../lib/cn";
+import { FormField } from "../ui/form-field";
 import { SelectMenu } from "../ui/select-menu";
-import { profileFieldClass } from "./profile-field";
 import {
+  antigravityPermissionOptions,
   claudeEffortOptions,
   claudePermissionOptions,
   codexApprovalOptions,
@@ -17,6 +19,7 @@ import { antigravityEffortOptions, catalogModel } from "../../lib/agent-effort";
 type Values = Pick<
   CreateAgentProfileInput,
   | "antigravityEffort"
+  | "antigravityPermissionMode"
   | "claudeEffort"
   | "claudePermissionMode"
   | "codexReasoningEffort"
@@ -51,15 +54,22 @@ export function RuntimeDefaultFields({
   const acpEfforts = antigravityEffortOptions(catalogModel(catalog, model));
   const fields =
     runtime === "antigravity"
-      ? acpEfforts.length
-        ? [
-            {
-              field: "antigravityEffort" as const,
-              label: t("controls.effort"),
-              options: acpEfforts,
-            },
-          ]
-        : []
+      ? [
+          ...(acpEfforts.length
+            ? [
+                {
+                  field: "antigravityEffort" as const,
+                  label: t("controls.effort"),
+                  options: acpEfforts,
+                },
+              ]
+            : []),
+          {
+            field: "antigravityPermissionMode" as const,
+            label: t("controls.permissions"),
+            options: antigravityPermissionOptions(),
+          },
+        ]
       : runtime === "claude"
         ? [
             {
@@ -96,14 +106,26 @@ export function RuntimeDefaultFields({
             },
           ];
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-5">
+    <div
+      className={cn(
+        "grid gap-x-4 gap-y-4",
+        fields.length > 1
+          ? "grid-cols-2 max-[520px]:grid-cols-1"
+          : "grid-cols-1",
+      )}
+    >
       {fields.map(({ field, label, options }) => (
-        <label className={profileFieldClass} key={field}>
+        <FormField key={field}>
           <span>{label}</span>
           <SelectMenu
             ariaLabel={label}
             insideDialog={insideDialog}
-            value={value[field] ?? ""}
+            value={
+              value[field] ??
+              (field === "antigravityPermissionMode" && !inherit
+                ? "bypassPermissions"
+                : "")
+            }
             options={
               inherit
                 ? [
@@ -114,7 +136,7 @@ export function RuntimeDefaultFields({
             }
             onChange={(next) => onChange({ [field]: next || undefined })}
           />
-        </label>
+        </FormField>
       ))}
     </div>
   );

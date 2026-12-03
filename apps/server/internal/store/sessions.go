@@ -51,6 +51,7 @@ type SendAgentSessionInput struct {
 	ProfileID                      string                   `json:"profileId,omitempty"`
 	Model                          string                   `json:"model,omitempty"`
 	AntigravityEffort              string                   `json:"antigravityEffort,omitempty"`
+	AntigravityPermissionMode      string                   `json:"antigravityPermissionMode,omitempty"`
 	ClaudeEffort                   string                   `json:"claudeEffort,omitempty"`
 	ClaudePermissionMode           string                   `json:"claudePermissionMode,omitempty"`
 	CodexReasoningEffort           string                   `json:"codexReasoningEffort,omitempty"`
@@ -182,6 +183,7 @@ type CreateAgentSessionInput struct {
 	Model                          string                  `json:"model,omitempty"`
 	WorkerGroupID                  string                  `json:"workerGroupId,omitempty"`
 	AntigravityEffort              string                  `json:"antigravityEffort,omitempty"`
+	AntigravityPermissionMode      string                  `json:"antigravityPermissionMode,omitempty"`
 	ClaudeEffort                   string                  `json:"claudeEffort,omitempty"`
 	ClaudePermissionMode           string                  `json:"claudePermissionMode,omitempty"`
 	CodexReasoningEffort           string                  `json:"codexReasoningEffort,omitempty"`
@@ -256,16 +258,13 @@ func ValidSessionInputID(id string) bool {
 var ErrSubscriptionChat = errors.New("Antigravity subscriptions run person-authored Chat turns")
 var ErrSubscriptionHistory = errors.New("Antigravity keeps its own conversation history; start a new Chat to change profiles or runtimes, or resume the original Chat")
 
-// CheckSubscriptionChat keeps Antigravity launches on person-authored Chat inputs,
-// including when a session is switched, recovered or resumed from durable work.
+// CheckSubscriptionChat checks native-runtime invariants that the official CLI
+// itself cannot perform (such as native session forking on Antigravity).
 func (session AgentSession) CheckSubscriptionChat() error {
 	if session.Provider != "antigravity" {
 		return nil
 	}
-	if session.Source != SessionSourceChat || session.Role != "" || session.ParentSessionID != "" || session.IssueID != "" || session.WorkerGroupID != "" || session.Input.ExecutionBudget != nil || SessionInputSourceOf(session.Input).Kind != "person" {
-		return ErrSubscriptionChat
-	}
-	if session.Input.ImportedContext != "" || session.ForkNativeSessionID != "" {
+	if session.ForkNativeSessionID != "" {
 		return ErrSubscriptionHistory
 	}
 	return nil

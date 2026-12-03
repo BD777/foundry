@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -210,14 +211,16 @@ type mcpProvider struct {
 // mcpProviderDevice is a provider on one device: an API endpoint where it is
 // assigned, the others where the device reports them.
 type mcpProviderDevice struct {
-	DeviceID string                   `json:"deviceId"`
-	Device   string                   `json:"device"`
-	Online   bool                     `json:"online"`
-	Status   string                   `json:"status"`
-	Detail   string                   `json:"detail,omitempty"`
-	Model    string                   `json:"model,omitempty"`
-	Effort   string                   `json:"effort,omitempty"`
-	Check    *store.AgentProfileCheck `json:"check,omitempty"`
+	DeviceID     string                   `json:"deviceId"`
+	Device       string                   `json:"device"`
+	Online       bool                     `json:"online"`
+	Status       string                   `json:"status"`
+	Detail       string                   `json:"detail,omitempty"`
+	Model        string                   `json:"model,omitempty"`
+	Effort       string                   `json:"effort,omitempty"`
+	Proxy        string                   `json:"proxy,omitempty"`
+	ProxyNoProxy string                   `json:"proxyNoProxy,omitempty"`
+	Check        *store.AgentProfileCheck `json:"check,omitempty"`
 }
 
 func profileEffort(runtime, claudeEffort, codexEffort, antigravityEffort string) string {
@@ -258,12 +261,14 @@ func rowKind(row store.AgentProfileProjection) string {
 func (v providerView) deviceEntry(row store.AgentProfileProjection, withDefaults bool) mcpProviderDevice {
 	device := v.devices[row.DeviceID]
 	entry := mcpProviderDevice{
-		DeviceID: row.DeviceID,
-		Device:   device.Label,
-		Online:   device.Status == deviceStatusConnected,
-		Status:   row.Status,
-		Detail:   row.StatusDetail,
-		Check:    row.Check,
+		DeviceID:     row.DeviceID,
+		Device:       device.Label,
+		Online:       device.Status == deviceStatusConnected,
+		Status:       row.Status,
+		Detail:       row.StatusDetail,
+		Proxy:        row.Proxy,
+		ProxyNoProxy: row.ProxyNoProxy,
+		Check:        row.Check,
 	}
 	if withDefaults {
 		entry.Model = row.Model
@@ -667,7 +672,8 @@ func (s *Server) checkModelProviderForMCP(call mcpCall) (string, error) {
 }
 
 // setModelDefaultsForMCP saves a subscription's or launch environment's
-// default model and effort on one device, as the page's Defaults… does.
+// default model and effort on one device, and/or sets or clears a per-device
+// outbound proxy for any model provider on that device.
 func (s *Server) setModelDefaultsForMCP(call mcpCall) (string, error) {
 	ctx := call.r.Context()
 	m, err := s.providerManagerFor(ctx, call.actor)
@@ -679,54 +685,116 @@ func (s *Server) setModelDefaultsForMCP(call mcpCall) (string, error) {
 	if err := m.device(deviceID); err != nil {
 		return "", err
 	}
-	if _, owns, err := s.ownedProfile(ctx, m, providerID); err != nil {
-		return "", err
-	} else if owns {
-		return "", &statusError{http.StatusBadRequest, errors.New("an API endpoint's defaults hold on every device: set them with save_model_provider (model, effort)")}
+	_, hasModel := args["model"]
+	_, hasEffort := args["effort"]
+	_, hasProxy := args["proxy"]
+	_, hasNoProxy := args["proxyNoProxy"]
+	wantsDefaults := hasModel || hasEffort
+	wantsProxy := hasProxy || hasNoProxy
+	if !wantsDefaults && !wantsProxy {
+		return "", &statusError{http.StatusBadRequest, errors.New("pass model, effort, or proxy to update")}
 	}
-	row, err := s.deviceProfileProjection(ctx, deviceID, providerID)
-	if errors.Is(err, store.ErrNotFound) {
-		return "", &statusError{http.StatusNotFound, errors.New("provider not found on this device: " + providerID)}
-	}
+	_, ownsAPI, err := s.ownedProfile(ctx, m, providerID)
 	if err != nil {
 		return "", err
 	}
-	kind := rowKind(row)
-	if kind != providerKindSubscription && kind != providerKindEnvironment {
-		return "", &statusError{http.StatusBadRequest, errors.New("defaults are set here for a subscription or a launch environment on a device")}
-	}
-	// What the page's Defaults… form sends, from the row as the device has it.
-	input := store.CreateAgentProfileInput{
-		ID: row.ID, DeviceID: deviceID, ConfigScope: "device", ConnectionType: row.ConnectionType,
-		Runtime: row.Runtime, Label: row.Label, Model: row.Model,
-		AntigravityEffort: row.AntigravityEffort, ClaudeEffort: row.ClaudeEffort, ClaudePermissionMode: row.ClaudePermissionMode,
-		CodexReasoningEffort: row.CodexReasoningEffort, CodexSandboxMode: row.CodexSandboxMode,
-		CodexApprovalPolicy: row.CodexApprovalPolicy, CodexSpeed: row.CodexSpeed,
-		ContextWindows: row.ContextWindows, PromptPrefix: row.PromptPrefix,
-	}
-	if _, ok := args["model"]; ok {
-		input.Model = mcpArgString(args, "model")
-	}
-	if _, ok := args["effort"]; ok {
-		effort := mcpArgString(args, "effort")
-		if err := checkEffort(row.Runtime, effort); err != nil {
+	var kind string
+	var row store.AgentProfileProjection
+	if ownsAPI {
+		if wantsDefaults {
+			return "", &statusError{http.StatusBadRequest, errors.New("an API endpoint's defaults hold on every device: set them with save_model_provider (model, effort)")}
+		}
+		kind = providerKindAPI
+	} else {
+		row, err = s.deviceProfileProjection(ctx, deviceID, providerID)
+		if errors.Is(err, store.ErrNotFound) {
+			return "", &statusError{http.StatusNotFound, errors.New("provider not found on this device: " + providerID)}
+		}
+		if err != nil {
 			return "", err
 		}
-		if row.Runtime == "antigravity" {
-			input.AntigravityEffort = effort
-		} else if row.Runtime == "codex" {
-			input.CodexReasoningEffort = effort
-		} else {
-			input.ClaudeEffort = effort
+		kind = rowKind(row)
+		if kind == "" {
+			return "", &statusError{http.StatusBadRequest, errors.New("provider cannot be configured here: " + providerID)}
+		}
+		if wantsDefaults && kind != providerKindSubscription && kind != providerKindEnvironment {
+			return "", &statusError{http.StatusBadRequest, errors.New("defaults are set here for a subscription or a launch environment on a device")}
 		}
 	}
-	if message := checkDeviceProfileInput(&input); message != "" {
-		return "", &statusError{http.StatusBadRequest, errors.New(message)}
+	if wantsDefaults {
+		// What the page's Defaults… form sends, from the row as the device has it.
+		input := store.CreateAgentProfileInput{
+			ID: row.ID, DeviceID: deviceID, ConfigScope: "device", ConnectionType: row.ConnectionType,
+			Runtime: row.Runtime, Label: row.Label, Model: row.Model,
+			AntigravityEffort: row.AntigravityEffort, AntigravityPermissionMode: row.AntigravityPermissionMode, ClaudeEffort: row.ClaudeEffort, ClaudePermissionMode: row.ClaudePermissionMode,
+			CodexReasoningEffort: row.CodexReasoningEffort, CodexSandboxMode: row.CodexSandboxMode,
+			CodexApprovalPolicy: row.CodexApprovalPolicy, CodexSpeed: row.CodexSpeed,
+			ContextWindows: row.ContextWindows, PromptPrefix: row.PromptPrefix,
+		}
+		if hasModel {
+			input.Model = mcpArgString(args, "model")
+		}
+		if hasEffort {
+			effort := mcpArgString(args, "effort")
+			if err := checkEffort(row.Runtime, effort); err != nil {
+				return "", err
+			}
+			if row.Runtime == "antigravity" {
+				input.AntigravityEffort = effort
+			} else if row.Runtime == "codex" {
+				input.CodexReasoningEffort = effort
+			} else {
+				input.ClaudeEffort = effort
+			}
+		}
+		if message := checkDeviceProfileInput(&input); message != "" {
+			return "", &statusError{http.StatusBadRequest, errors.New(message)}
+		}
+		if _, err := s.saveDeviceProfile(ctx, input); err != nil {
+			return "", err
+		}
 	}
-	if _, err := s.saveDeviceProfile(ctx, input); err != nil {
-		return "", err
+	var updatedProxy *wsProviderProxySet
+	if wantsProxy {
+		if !hasProxy {
+			return "", &statusError{http.StatusBadRequest, errors.New("proxy is required when setting proxyNoProxy (use \"\" to clear the proxy)")}
+		}
+		rawProxy := mcpArgString(args, "proxy")
+		clearProxy := rawProxy == ""
+		var urlPtr *string
+		var noProxyPtr *string
+		if !clearProxy {
+			urlPtr = &rawProxy
+			if hasNoProxy {
+				np := mcpArgString(args, "proxyNoProxy")
+				noProxyPtr = &np
+			}
+		}
+		res, err := s.setDeviceProviderProxy(ctx, deviceID, providerID, urlPtr, noProxyPtr, clearProxy)
+		if err != nil {
+			return "", err
+		}
+		updatedProxy = &res
 	}
-	return s.providerAnswer(ctx, m, kind, providerID)
+	answer, err := s.providerAnswer(ctx, m, kind, providerID)
+	if err != nil || updatedProxy == nil {
+		return answer, err
+	}
+	// Overlay the confirmed proxy on the immediate answer in case the device's
+	// asynchronous registration refresh has not landed yet.
+	var decoded mcpProvider
+	if json.Unmarshal([]byte(answer), &decoded) == nil {
+		for i := range decoded.Devices {
+			if decoded.Devices[i].DeviceID == deviceID {
+				decoded.Devices[i].Proxy = updatedProxy.Proxy
+				decoded.Devices[i].ProxyNoProxy = updatedProxy.NoProxy
+			}
+		}
+		if encoded, err := encodeJSON(decoded); err == nil {
+			return encoded, nil
+		}
+	}
+	return answer, nil
 }
 
 // signInSubscriptionForMCP drives a subscription's sign-in on a device the

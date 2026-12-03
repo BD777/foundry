@@ -1,4 +1,4 @@
-import { readAntigravityCatalog } from "./native/antigravity-inspection.js";
+import { getHarnessRuntime } from "./runtimes/index.js";
 /**
  * Agent model listing. Native CLIs answer for their own logins; a compatible
  * endpoint is asked for its catalog over its own `/models` route, which is the
@@ -19,13 +19,10 @@ import {
   profileID,
   type AgentProfileLocalConfig,
 } from "./profiles.js";
+import { providerFetch } from "../platform/provider-proxy.js";
 import { nativeCliInvocation } from "./native/native-invocation.js";
 import { findOnPath } from "../platform/executable-path.js";
 import { codexCommandCandidates } from "./native/native-cli.js";
-import {
-  readClaudeCatalog,
-  readOfficialCodexCatalog,
-} from "./native/native-inspection.js";
 
 const execFileAsync = promisify(execFile);
 const localModelCache = new Map<
@@ -45,14 +42,14 @@ function isExecutableFile(candidate: string): boolean {
 export async function listAgentModelsConfig(
   input: UpsertAgentProfilePayload["profile"],
   _workspacePath: string,
-  nativeCatalog = {
-    claude: readClaudeCatalog,
-    codex: readOfficialCodexCatalog,
-  },
+  nativeCatalog?: Partial<
+    Record<
+      "claude" | "codex" | "antigravity",
+      () => Promise<AgentModelOption[]>
+    >
+  >,
 ): Promise<AgentModelOption[]> {
   const profile = profileConfigFromInput(input);
-  if (profile.runtime === "antigravity")
-    return readAntigravityCatalog(profileID(profile));
   const baseUrl = profile.baseUrl?.trim();
   const isLogin = profile.connectionType === "local_login";
   if (profile.connectionType === "external")
@@ -63,14 +60,15 @@ export async function listAgentModelsConfig(
           ? [profile.model]
           : []
     ).map((id) => ({ id }));
-  if (profile.runtime === "codex" && isLogin) return nativeCatalog.codex();
+  if (isLogin) {
+    const override = nativeCatalog?.[profile.runtime];
+    if (override) return override();
+    return getHarnessRuntime(profile.runtime).listNativeModels(profile);
+  }
   if (profile.runtime === "codex" && !baseUrl) {
     return listCodexLocalModels();
   }
-  if (isLogin && profile.runtime === "claude") return nativeCatalog.claude();
   if (!baseUrl) {
-    // A Claude login has no catalog command, and a login has no endpoint to
-    // ask even when a stale base URL is lying around.
     return profile.model?.trim() ? [{ id: profile.model.trim() }] : [];
   }
   return await listEndpointModels(profile, baseUrl);
@@ -106,7 +104,7 @@ export async function listEndpointModels(
 
   let lastRefusal = "";
   for (const url of catalogURLs(baseUrl)) {
-    const response = await fetch(url, {
+    const response = await providerFetch(profileID(profile), url, {
       headers,
       signal: AbortSignal.timeout(timeoutMs),
     });

@@ -41,6 +41,8 @@ export interface AgentRuntimeControlsProps {
   disabled?: boolean;
   side?: "top" | "bottom";
   antigravityEffort?: string;
+  antigravityPermissionMode?: string;
+  onAntigravityPermissionModeChange?: (value: string) => void;
   onAntigravityEffortChange?: (value: string) => void;
   claudeEffort: ClaudeEffort | "";
   claudePermissionMode: ClaudePermissionMode;
@@ -69,7 +71,10 @@ export interface AgentRuntimeControlsProps {
 export function AgentRuntimeControls(props: AgentRuntimeControlsProps) {
   const { disabled = false, onMenuOpenChange } = props;
   const showPermissions =
-    props.selectedRuntime !== "antigravity" && (props.showPermissions ?? true);
+    props.selectedRuntime === "antigravity"
+      ? props.onAntigravityPermissionModeChange !== undefined &&
+        (props.showPermissions ?? true)
+      : (props.showPermissions ?? true);
   const [accessOpen, setAccessOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -118,6 +123,7 @@ function AccessMenu({ controls, open, onOpenChange }: MenuProps) {
   const { t } = useTranslation("agents");
   const permission = describePermission({
     runtime: controls.selectedRuntime,
+    antigravityPermissionMode: controls.antigravityPermissionMode,
     claudePermissionMode: controls.claudePermissionMode,
     codexSandboxMode: controls.codexSandboxMode,
   });
@@ -156,6 +162,11 @@ function AccessMenu({ controls, open, onOpenChange }: MenuProps) {
             )}
           >
             <AgentAccessOptions
+              antigravityPermissionMode={controls.antigravityPermissionMode}
+              onAntigravityPermissionChange={(value) => {
+                controls.onAntigravityPermissionModeChange?.(value);
+                onOpenChange(false);
+              }}
               claudePermission={permission.claudePermission}
               codexApprovalPolicy={controls.codexApprovalPolicy}
               codexSandboxMode={controls.codexSandboxMode}

@@ -1478,6 +1478,8 @@ components:
               type: string
             antigravityEffort:
               type: string
+            antigravityPermissionMode:
+              type: string
             claudeEffort:
               $ref: ./profiles.yaml#/components/schemas/ClaudeEffort
             claudePermissionMode:

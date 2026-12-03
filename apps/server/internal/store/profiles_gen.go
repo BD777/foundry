@@ -238,9 +238,16 @@ type AgentProfileProjection struct {
 	Model     string            `json:"model,omitempty"`
 
 	// Models Models offered for this profile wherever a run is configured.
-	Models               []string             `json:"models,omitempty"`
-	PromptPrefix         string               `json:"promptPrefix,omitempty"`
-	AntigravityEffort    string               `json:"antigravityEffort,omitempty"`
+	Models                    []string `json:"models,omitempty"`
+	PromptPrefix              string   `json:"promptPrefix,omitempty"`
+	AntigravityEffort         string   `json:"antigravityEffort,omitempty"`
+	AntigravityPermissionMode string   `json:"antigravityPermissionMode,omitempty"`
+
+	// Proxy Redacted outbound proxy (scheme://host:port, never credentials) configured on this device for this model provider.
+	Proxy string `json:"proxy,omitempty"`
+
+	// ProxyNoProxy Optional NO_PROXY host list configured on this device for this model provider.
+	ProxyNoProxy         string               `json:"proxyNoProxy,omitempty"`
 	ClaudeEffort         ClaudeEffort         `json:"claudeEffort,omitempty"`
 	ClaudePermissionMode ClaudePermissionMode `json:"claudePermissionMode,omitempty"`
 
@@ -349,28 +356,29 @@ type CodexTransportReport struct {
 
 // CreateAgentProfileInput defines model for CreateAgentProfileInput.
 type CreateAgentProfileInput struct {
-	ContextWindows       jsonempty.Map[int64] `json:"contextWindows"`
-	ID                   string               `json:"id,omitempty"`
-	DeviceID             string               `json:"deviceId,omitempty"`
-	WorkspaceID          string               `json:"workspaceId,omitempty"`
-	Runtime              string               `json:"runtime"`
-	Label                string               `json:"label"`
-	ConfigScope          string               `json:"configScope"`
-	ConnectionType       string               `json:"connectionType"`
-	BaseURL              string               `json:"baseUrl,omitempty"`
-	Model                string               `json:"model,omitempty"`
-	Models               []string             `json:"models,omitempty"`
-	PromptPrefix         string               `json:"promptPrefix,omitempty"`
-	AntigravityEffort    string               `json:"antigravityEffort,omitempty"`
-	ClaudeEffort         string               `json:"claudeEffort,omitempty"`
-	ClaudePermissionMode string               `json:"claudePermissionMode,omitempty"`
-	CodexReasoningEffort string               `json:"codexReasoningEffort,omitempty"`
-	CodexSandboxMode     string               `json:"codexSandboxMode,omitempty"`
-	CodexApprovalPolicy  string               `json:"codexApprovalPolicy,omitempty"`
-	CodexSpeed           string               `json:"codexSpeed,omitempty"`
-	APIKey               string               `json:"apiKey,omitempty"`
-	Command              string               `json:"command,omitempty"`
-	Env                  map[string]string    `json:"env,omitempty"`
+	ContextWindows            jsonempty.Map[int64] `json:"contextWindows"`
+	ID                        string               `json:"id,omitempty"`
+	DeviceID                  string               `json:"deviceId,omitempty"`
+	WorkspaceID               string               `json:"workspaceId,omitempty"`
+	Runtime                   string               `json:"runtime"`
+	Label                     string               `json:"label"`
+	ConfigScope               string               `json:"configScope"`
+	ConnectionType            string               `json:"connectionType"`
+	BaseURL                   string               `json:"baseUrl,omitempty"`
+	Model                     string               `json:"model,omitempty"`
+	Models                    []string             `json:"models,omitempty"`
+	PromptPrefix              string               `json:"promptPrefix,omitempty"`
+	AntigravityEffort         string               `json:"antigravityEffort,omitempty"`
+	AntigravityPermissionMode string               `json:"antigravityPermissionMode,omitempty"`
+	ClaudeEffort              string               `json:"claudeEffort,omitempty"`
+	ClaudePermissionMode      string               `json:"claudePermissionMode,omitempty"`
+	CodexReasoningEffort      string               `json:"codexReasoningEffort,omitempty"`
+	CodexSandboxMode          string               `json:"codexSandboxMode,omitempty"`
+	CodexApprovalPolicy       string               `json:"codexApprovalPolicy,omitempty"`
+	CodexSpeed                string               `json:"codexSpeed,omitempty"`
+	APIKey                    string               `json:"apiKey,omitempty"`
+	Command                   string               `json:"command,omitempty"`
+	Env                       map[string]string    `json:"env,omitempty"`
 }
 
 // ExecutionDefaultScope defines model for ExecutionDefaultScope.
@@ -508,6 +516,9 @@ type NativeCli struct {
 	Outdated       bool                `json:"outdated,omitempty"`
 	InstallCommand string              `json:"installCommand,omitempty"`
 	UpdateCommand  string              `json:"updateCommand,omitempty"`
+
+	// Keyring Linux Secret Service readiness for Antigravity. Omitted when ready or not applicable.
+	Keyring string `json:"keyring,omitempty"`
 }
 
 // NativeCliInstallResult NativeCliInstallResult is what running the official installer for a device's program produced.
@@ -606,11 +617,12 @@ type ProfileDefinition struct {
 	ModelPrices map[string]ProfileModelPrice `json:"modelPrices,omitempty"`
 
 	// ContextWindows `contextWindows` is the person's own context window per model id, in tokens. A model without one runs with the window its endpoint reports, else the official model's, else 1M (decided by the worker).
-	ContextWindows       map[string]int64     `json:"contextWindows,omitempty"`
-	PromptPrefix         string               `json:"promptPrefix,omitempty"`
-	AntigravityEffort    string               `json:"antigravityEffort,omitempty"`
-	ClaudeEffort         ClaudeEffort         `json:"claudeEffort,omitempty"`
-	ClaudePermissionMode ClaudePermissionMode `json:"claudePermissionMode,omitempty"`
+	ContextWindows            map[string]int64     `json:"contextWindows,omitempty"`
+	PromptPrefix              string               `json:"promptPrefix,omitempty"`
+	AntigravityEffort         string               `json:"antigravityEffort,omitempty"`
+	AntigravityPermissionMode string               `json:"antigravityPermissionMode,omitempty"`
+	ClaudeEffort              ClaudeEffort         `json:"claudeEffort,omitempty"`
+	ClaudePermissionMode      ClaudePermissionMode `json:"claudePermissionMode,omitempty"`
 
 	// CodexReasoningEffort A reasoning effort the Codex model advertises. Codex types it as an open, non-empty string, so the values a model accepts come from its catalog (reasoningEfforts of AgentModelOption), not from this schema.
 	CodexReasoningEffort CodexReasoningEffort `json:"codexReasoningEffort,omitempty"`

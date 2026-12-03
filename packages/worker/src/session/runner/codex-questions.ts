@@ -6,6 +6,10 @@ import {
 } from "@bd777/foundry-protocol";
 import { codexNoResponse } from "../../harness/agent-runtime/codex-client.js";
 import {
+  parseElicitationForm,
+  questionCardMessage,
+} from "./elicitation-questions.js";
+import {
   approvalQuestionMessage,
   approvesAnswer,
   claudeQuestionWaitMs,
@@ -274,110 +278,7 @@ function questionMessage(
   itemId: string,
   questions: AgentQuestion[],
 ): TranscriptMessage {
-  const fallback = questions
-    .map((question) =>
-      [
-        question.title,
-        ...(question.options ?? []).map((option, index) => {
-          const description = question.descriptions?.[index];
-          return `- ${option}${description ? ` — ${description}` : ""}`;
-        }),
-      ].join("\n"),
-    )
-    .join("\n\n");
-  return { id: itemId, kind: "assistant", text: fallback, questions };
-}
-
-const yes = "Yes";
-const no = "No";
-
-/** One field of an elicitation form, as a question and its answer's value. */
-interface ElicitationField {
-  name: string;
-  question: AgentQuestion;
-  required: boolean;
-  value: (answer: string) => unknown;
-}
-
-function elicitationField(
-  name: string,
-  schema: Record<string, unknown>,
-  required: boolean,
-): ElicitationField | undefined {
-  const title = text(schema.title) || text(schema.description) || name;
-  const description =
-    text(schema.title) && text(schema.description)
-      ? text(schema.description)
-      : "";
-  const header = name.slice(0, 12);
-  const choices = (values: unknown[], labels?: unknown[]) => {
-    const options = values.map((value, index) =>
-      text(labels?.[index]) ? text(labels![index]) : String(value),
-    );
-    return {
-      options,
-      value: (answer: string) => {
-        const picked = answer
-          .split(", ")
-          .map((part) => values[options.indexOf(part)])
-          .filter((value) => value !== undefined);
-        return schema.type === "array" ? picked : picked[0];
-      },
-    };
-  };
-  let options: string[] | undefined;
-  let value: (answer: string) => unknown = (answer) => answer;
-  const oneOf = records(schema.oneOf ?? schema.anyOf);
-  const items = record(schema.items);
-  if (Array.isArray(schema.enum)) {
-    ({ options, value } = choices(
-      schema.enum,
-      schema.enumNames as unknown[] | undefined,
-    ));
-  } else if (oneOf.length && oneOf.every((entry) => "const" in entry)) {
-    ({ options, value } = choices(
-      oneOf.map((entry) => entry.const),
-      oneOf.map((entry) => entry.title),
-    ));
-  } else if (schema.type === "array") {
-    const itemChoices = records(items.anyOf ?? items.oneOf);
-    if (Array.isArray(items.enum)) ({ options, value } = choices(items.enum));
-    else if (itemChoices.every((entry) => "const" in entry))
-      ({ options, value } = choices(
-        itemChoices.map((entry) => entry.const),
-        itemChoices.map((entry) => entry.title),
-      ));
-    else return undefined;
-  } else if (schema.type === "boolean") {
-    options = [yes, no];
-    value = (answer) =>
-      answer === yes ? true : answer === no ? false : undefined;
-  } else if (schema.type === "number" || schema.type === "integer") {
-    value = (answer) => {
-      const number = Number(answer);
-      return Number.isFinite(number) &&
-        (schema.type === "number" || Number.isInteger(number))
-        ? number
-        : undefined;
-    };
-  } else if (schema.type !== "string") return undefined;
-  return {
-    name,
-    required,
-    value,
-    question: {
-      title,
-      header,
-      ...(options?.length
-        ? {
-            options,
-            unranked: true,
-            ...(schema.type === "array" ? { multiSelect: true } : {}),
-          }
-        : {}),
-      ...(description ? { detail: description } : {}),
-    },
-  };
+  return questionCardMessage(itemId, questions);
 }
 
 /**
@@ -410,9 +311,6 @@ function elicitationPrompt(
     return undefined;
   const schema = record(params.requestedSchema);
   const properties = Object.entries(record(schema.properties));
-  const required = new Set(
-    Array.isArray(schema.required) ? schema.required.map(String) : [],
-  );
   if (!properties.length)
     return approvalPrompt(
       itemId,
@@ -423,32 +321,13 @@ function elicitationPrompt(
       { action: "accept", content: {} },
       { action: "decline" },
     );
-  const fields = properties.map(([name, field]) =>
-    elicitationField(name, record(field), required.has(name)),
-  );
-  if (fields.some((field) => !field)) return undefined;
-  const form = fields as ElicitationField[];
-  const questions = form.map((field) => field.question);
+  const form = parseElicitationForm(params.requestedSchema);
+  if (!form) return undefined;
   return {
     itemId,
-    message: {
-      ...questionMessage(itemId, questions),
-      text: paragraphs(message, questionMessage(itemId, questions).text),
-    },
+    message: questionCardMessage(itemId, form.questions, message),
     what,
-    accept: (answers) => {
-      const content: Record<string, unknown> = {};
-      for (const [index, field] of form.entries()) {
-        const answer = answers[index]?.trim() ?? "";
-        const value = answer ? field.value(answer) : undefined;
-        if (value === undefined) {
-          if (field.required) return { action: "decline" };
-          continue;
-        }
-        content[field.name] = value;
-      }
-      return { action: "accept", content };
-    },
+    accept: (answers) => form.encodeAnswers(answers),
     decline: { action: "decline" },
   };
 }

@@ -164,6 +164,9 @@ test("Enter, Ctrl/⌘+Enter and Alt/⌥+Enter pick a delivery", () => {
   assert.equal(deliveryForModifier("none"), "boundary");
   assert.equal(deliveryForModifier("mod"), "interrupt");
   assert.equal(deliveryForModifier("alt"), "turn_end");
+  assert.equal(deliveryForModifier("none", "antigravity"), "turn_end");
+  assert.equal(deliveryForModifier("mod", "antigravity"), "interrupt");
+  assert.equal(deliveryForModifier("alt", "antigravity"), "turn_end");
   assert.equal(deliveryShortcut("interrupt", true), "⌘ Enter");
   assert.equal(deliveryShortcut("interrupt", false), "Ctrl+Enter");
   assert.equal(deliveryShortcut("turn_end", false), "Alt+Enter");
@@ -193,6 +196,15 @@ test("the menu says when each delivery lands, Claude's interrupt after its tool 
   );
   assert.match(claude[1].reason, /current tool call/);
   assert.doesNotMatch(codex[1].reason, /tool call/);
+  const antigravity = deliveryOptions(t, "antigravity", { mac: false });
+  assert.deepEqual(
+    antigravity.map((option) => option.value),
+    ["interrupt", "turn_end"],
+  );
+  assert.deepEqual(
+    antigravity.map((option) => option.shortcut),
+    ["Ctrl+Enter", "Enter"],
+  );
   assert.ok(
     deliveryOptions(t, "codex", { disabled: true }).every(
       (option) => option.disabled,
