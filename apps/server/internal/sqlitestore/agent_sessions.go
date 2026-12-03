@@ -1068,7 +1068,11 @@ func (s *Store) SetAgentSessionNativeSessionID(ctx context.Context, sessionID st
 		if nativeSessionID == "" {
 			return nil
 		}
-		if err := tx.attachNativeSession(ctx, &session, nativeSessionID, session.Input.ID); err != nil {
+		// Claim and bind the native session without advancing last_input_id yet:
+		// if this in-flight turn is canceled or fails before completing, the
+		// next turn must still carry its prompt in ImportedContext rather than
+		// assuming the native transcript persisted it.
+		if err := tx.attachNativeSession(ctx, &session, nativeSessionID, ""); err != nil {
 			return err
 		}
 		if session.NativeSessionID == result.NativeSessionID {
@@ -1108,7 +1112,11 @@ func (s *Store) completeAgentSession(ctx context.Context, id string, response st
 	session.Status = "completed"
 	session.Response = strings.TrimSpace(response)
 	session.Error = ""
-	if err := s.attachNativeSession(ctx, &session, nativeSessionID, session.Input.ID); err != nil {
+	effectiveNativeID := strings.TrimSpace(nativeSessionID)
+	if effectiveNativeID == "" {
+		effectiveNativeID = strings.TrimSpace(session.NativeSessionID)
+	}
+	if err := s.attachNativeSession(ctx, &session, effectiveNativeID, session.Input.ID); err != nil {
 		return store.AgentSession{}, err
 	}
 	settleNativeFork(&session)
