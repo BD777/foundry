@@ -4,6 +4,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-02 Server：[DEV-342 助理改不了 Cloudflare DNS：权限包「可写」没映射到 Cloudflare 级别，助理路径写死只读](DEV-342-assistant-cloudflare-write.md)：助理自己的对话按权限包读写、每次改动走确认卡片；拒绝文案指向助理设置。dev Server `616fe5745eb2`；本人 12-02 批准确认卡，记录已创建、外网可达；待本人确认验收。
+
 2026-12-01 Server + Web + Worker：[DEV-341 Foundry Worker 支持 Windows](DEV-341-windows-worker.md)：已合入 #324 并部署 dev，Server `176f035a0eb9`、Web `a31d53f10c86fff9`、Worker `0.5.7-dev.484.gc9835cfe`。待本人在 Windows 上验收。
 
 2026-12-01 Web + Server + Worker：DEV-340 [事项详情与「聊聊这件事」](DEV-340-item-conversation.md)（已部署、自测通过，待本人验收）。详情突出原话与「现在」，首次在事项内发消息时开专属对话并接手跟进。已用真实浏览器验证两种跟进场景、附件和进展写回。
