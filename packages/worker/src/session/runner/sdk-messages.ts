@@ -25,10 +25,7 @@ import {
   processLabels,
   sessionEventLabels,
 } from "@bd777/foundry-protocol";
-import {
-  claudeQuestionMessage,
-  claudeQuestionTool,
-} from "./claude-questions.js";
+import { claudeQuestionTool } from "./claude-questions.js";
 
 export class ClaudeAgentTurnError extends Error {
   readonly subtype: string;
@@ -609,18 +606,9 @@ export function claudeContentBlockProcessEvent(
   const record = block as Record<string, unknown>;
   const type = sdkString(record.type);
   if (type === "tool_use" && record.name === claudeQuestionTool) {
-    // A question is the person's to answer, not a step: shown once its
-    // input is complete (the assistant message), as a question.
-    const message = done
-      ? undefined
-      : claudeQuestionMessage(sdkString(record.id), record.input);
-    return message
-      ? {
-          label: sessionEventLabels.responseStream,
-          detail: message.text,
-          message,
-        }
-      : undefined;
+    // This is the model's proposed call. The native permission callback
+    // publishes the question after Claude Code validates the call.
+    return undefined;
   }
   if (type === "tool_use" || type === "server_tool_use") {
     return {

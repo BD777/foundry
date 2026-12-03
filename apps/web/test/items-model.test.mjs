@@ -84,33 +84,65 @@ test("a custom range includes both calendar days and ignores an unreadable side"
   assert.deepEqual(model.customRange("10/01/2026", ""), {});
 });
 
-test("the mark follows the owner, then the helper that works on the item", () => {
-  assert.deepEqual(model.itemMark(item("a")), { kind: "person" });
-  assert.deepEqual(model.itemMark(item("b", { owner: "assistant" })), {
-    kind: "assistant",
-    state: "idle",
-  });
+test("item marks use closed status, owner, requests, running, then queued", () => {
   const running = helper("running");
-  assert.deepEqual(
-    model.itemMark(item("c", { owner: "assistant", helpers: [running] })),
-    { kind: "assistant", state: "running", helper: running },
-  );
+  const queued = helper("queued");
   const asking = helper("asking");
-  assert.equal(
-    model.itemMark(
-      item("d", {
-        owner: "assistant",
-        helpers: [helper("queued"), asking],
-      }),
-    ).state,
-    "asking",
-  );
-  // A finished helper no longer makes the item busy.
-  assert.equal(
-    model.itemMark(item("e", { owner: "assistant", helpers: [helper("done")] }))
-      .state,
-    "idle",
-  );
+  const needsYou = [{ id: "pnd_1" }, { id: "pnd_2" }];
+  const cases = [
+    [
+      "person",
+      { owner: "person", needsYou, helpers: [running] },
+      { kind: "person" },
+    ],
+    [
+      "requests",
+      { needsYou, helpers: [running] },
+      { kind: "assistant", state: "asking", count: 2, helper: undefined },
+    ],
+    [
+      "overlapping request and helper",
+      { needsYou, helpers: [asking] },
+      { kind: "assistant", state: "asking", count: 2, helper: asking },
+    ],
+    [
+      "helper question",
+      { helpers: [queued, running, asking] },
+      { kind: "assistant", state: "asking", count: 1, helper: asking },
+    ],
+    [
+      "running ahead of queued",
+      { helpers: [queued, running] },
+      { kind: "assistant", state: "running", helper: running },
+    ],
+    [
+      "queued",
+      { helpers: [queued] },
+      { kind: "assistant", state: "queued", helper: queued },
+    ],
+    [
+      "idle",
+      { helpers: [helper("done"), helper("failed")] },
+      { kind: "assistant", state: "idle" },
+    ],
+    [
+      "done",
+      { status: "done", needsYou, helpers: [running] },
+      { kind: "closed", state: "done" },
+    ],
+    [
+      "dropped",
+      { owner: "person", status: "dropped" },
+      { kind: "closed", state: "dropped" },
+    ],
+  ];
+  for (const [label, fields, expected] of cases) {
+    assert.deepEqual(
+      model.itemMark(item(label, { owner: "assistant", ...fields })),
+      expected,
+      label,
+    );
+  }
 });
 
 test("closed today is what the card folds: done or dropped since local midnight", () => {
@@ -167,17 +199,17 @@ test("linked session ids gather every item helper, so the card can hide them", (
   assert.deepEqual([...ids].sort(), ["sess_a", "sess_b"]);
 });
 
-test("the review is Markdown built from counts and the items under each status", () => {
+test("the review is Markdown built from counts and the items under each report group", () => {
   const labels = {
     title: "Items review",
     range: "2026-10-11 – 2026-10-17",
-    counts: {
-      created: "New",
+    summary: "1 done · 1 moved forward",
+    groups: {
       done: "Done",
-      open: "Open",
-      dropped: "Not doing it",
+      new: "New",
+      movedForward: "Moved forward",
+      dropped: "Not doing",
     },
-    statuses: { open: "Open", done: "Done", dropped: "Not doing it" },
     owners: { person: "You", assistant: "Assistant" },
     updated: "Updated",
     closed: "Finished",
@@ -187,10 +219,10 @@ test("the review is Markdown built from counts and the items under each status",
     {
       from: "2026-10-11T16:00:00.000Z",
       to: "2026-10-18T16:00:00.000Z",
-      counts: { created: 2, done: 1, open: 1, dropped: 0 },
+      counts: { done: 1, new: 0, movedForward: 1, dropped: 0 },
       groups: [
         {
-          status: "open",
+          kind: "movedForward",
           items: [
             item("open", {
               owner: "assistant",
@@ -200,7 +232,7 @@ test("the review is Markdown built from counts and the items under each status",
           ],
         },
         {
-          status: "done",
+          kind: "done",
           items: [
             item("done", {
               status: "done",
@@ -210,14 +242,15 @@ test("the review is Markdown built from counts and the items under each status",
             }),
           ],
         },
-        { status: "dropped", items: [] },
+        { kind: "dropped", items: [] },
       ],
     },
     labels,
   );
   assert.match(markdown, /^# Items review\n/);
-  assert.match(markdown, /New 2 · Done 1 · Open 1 · Not doing it 0/);
-  assert.match(markdown, /## Open \(1\)/);
+  assert.match(markdown, /1 done · 1 moved forward/);
+  assert.doesNotMatch(markdown, /## (New|Not doing)/);
+  assert.match(markdown, /## Moved forward \(1\)/);
   assert.match(
     markdown,
     /- \*\*item open\*\* \(Assistant; Updated 2026-10-14\)/,

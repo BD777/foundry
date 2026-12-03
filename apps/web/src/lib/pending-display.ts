@@ -22,6 +22,19 @@ export interface PendingDisplayItem {
   eventId?: string;
 }
 
+/** Questions whose answer choices can be read before the background. */
+export function pendingDecisionQuestion(item: {
+  source: string;
+  approval?: boolean;
+}): boolean {
+  return (
+    !item.approval &&
+    (item.source === "question" ||
+      item.source === "assistant_question" ||
+      item.source === "issue_question")
+  );
+}
+
 /**
  * A request: an open item the person handles that asks something of them.
  * A notice is for their information only, so no count includes it: the

@@ -2,6 +2,7 @@ package sqlitestore
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -704,10 +705,7 @@ func (s *Store) addLinkedHelpers(ctx context.Context, assistantID string, items 
 	return nil
 }
 
-// ReportPersonalAgentItems reviews [from, to), two RFC 3339 instants. Archived
-// items count. Created counts items created in the range; done and dropped
-// count items closed in the range with that status; open counts items open
-// at to. Groups hold the items created, updated or closed in the range, by status.
+// ReportPersonalAgentItems groups what happened in [from, to), including archived items.
 func (s *Store) ReportPersonalAgentItems(ctx context.Context, assistantID, from, to string) (store.PersonalAgentItemRangeReport, error) {
 	start, err := parseInstant("from", from)
 	if err != nil {
@@ -720,48 +718,73 @@ func (s *Store) ReportPersonalAgentItems(ctx context.Context, assistantID, from,
 	if !start.Before(end) {
 		return store.PersonalAgentItemRangeReport{}, fmt.Errorf("%w: from must be before to", store.ErrPersonalAgentItemInvalid)
 	}
-	inRange := func(column string) string {
-		return `(julianday(` + column + `) >= julianday(?) AND julianday(` + column + `) < julianday(?))`
-	}
-	count := func(condition string, args ...any) (int, error) {
-		var n int
-		err := s.reader().QueryRowContext(ctx, `SELECT COUNT(*) FROM pa_items WHERE assistant_id = ? AND text <> '' AND `+condition,
-			append([]any{assistantID}, args...)...).Scan(&n)
-		if err != nil {
-			return 0, fmt.Errorf("count personal agent items for report: %w", err)
-		}
-		return n, nil
-	}
-	var report store.PersonalAgentItemRangeReport
-	report.From, report.To = from, to
-	if report.Counts.Created, err = count(inRange("created_at"), from, to); err != nil {
-		return report, err
-	}
-	if report.Counts.Done, err = count("status = ? AND "+inRange("closed_at"), store.PersonalAgentItemDone, from, to); err != nil {
-		return report, err
-	}
-	if report.Counts.Dropped, err = count("status = ? AND "+inRange("closed_at"), store.PersonalAgentItemDropped, from, to); err != nil {
-		return report, err
-	}
-	if report.Counts.Open, err = count(`julianday(created_at) < julianday(?) AND (closed_at = '' OR julianday(closed_at) >= julianday(?))`, to, to); err != nil {
-		return report, err
-	}
-	items, err := s.queryItems(ctx, `assistant_id = ? AND text <> '' AND (`+inRange("created_at")+` OR `+inRange("updated_at")+` OR `+inRange("closed_at")+`)
-		ORDER BY julianday(updated_at) DESC, rowid DESC`, assistantID, from, to, from, to, from, to)
+	// Classify from one query so counts and rows agree even if items are
+	// changing during the review. Closing an item takes priority over creation.
+	rows, err := s.reader().QueryContext(ctx, `WITH classified AS (
+		SELECT `+itemColumns+`, rowid AS item_rowid,
+			CASE
+				WHEN julianday(closed_at) >= julianday(:from) AND julianday(closed_at) < julianday(:to)
+					THEN CASE status WHEN :done THEN :reportDone WHEN :dropped THEN :reportDropped ELSE '' END
+				WHEN julianday(created_at) >= julianday(:from) AND julianday(created_at) < julianday(:to)
+					THEN :reportNew
+				WHEN status = :open AND julianday(created_at) < julianday(:from) AND EXISTS (
+					SELECT 1 FROM pa_item_events AS event
+					WHERE event.assistant_id = pa_items.assistant_id AND event.item_id = pa_items.id
+						AND event.kind IN (:helperStarted, :helperEnded, :statusChanged, :needsYouOpened, :needsYouAnswered, :summaryUpdated)
+						AND julianday(event.at) >= julianday(:from) AND julianday(event.at) < julianday(:to)
+				) THEN :reportMovedForward
+				ELSE ''
+			END AS report_kind
+		FROM pa_items
+		WHERE assistant_id = :assistant AND text <> ''
+	)
+	SELECT `+itemColumns+`, report_kind FROM classified WHERE report_kind <> ''
+	ORDER BY julianday(updated_at) DESC, item_rowid DESC`,
+		sql.Named("from", from), sql.Named("to", to), sql.Named("assistant", assistantID),
+		sql.Named("done", store.PersonalAgentItemDone), sql.Named("dropped", store.PersonalAgentItemDropped),
+		sql.Named("open", store.PersonalAgentItemOpen),
+		sql.Named("reportDone", store.PersonalAgentItemReportKindDone), sql.Named("reportDropped", store.PersonalAgentItemReportKindDropped),
+		sql.Named("reportNew", store.PersonalAgentItemReportKindNew), sql.Named("reportMovedForward", store.PersonalAgentItemReportKindMovedForward),
+		sql.Named("helperStarted", store.PersonalAgentItemEventHelperStarted), sql.Named("helperEnded", store.PersonalAgentItemEventHelperEnded),
+		sql.Named("statusChanged", store.PersonalAgentItemEventStatusChanged), sql.Named("needsYouOpened", store.PersonalAgentItemEventNeedsYouOpened),
+		sql.Named("needsYouAnswered", store.PersonalAgentItemEventNeedsYouAnswered), sql.Named("summaryUpdated", store.PersonalAgentItemEventSummaryUpdated))
 	if err != nil {
-		return report, err
+		return store.PersonalAgentItemRangeReport{}, fmt.Errorf("report personal agent items: %w", err)
 	}
-	report.Groups = []store.PersonalAgentItemStatusGroup{
-		{Status: store.PersonalAgentItemOpen, Items: []store.PersonalAgentListItem{}},
-		{Status: store.PersonalAgentItemDone, Items: []store.PersonalAgentListItem{}},
-		{Status: store.PersonalAgentItemDropped, Items: []store.PersonalAgentListItem{}},
-	}
-	for _, item := range items {
-		for index := range report.Groups {
-			if report.Groups[index].Status == item.Status {
-				report.Groups[index].Items = append(report.Groups[index].Items, item)
-			}
+	defer rows.Close()
+
+	grouped := make(map[store.PersonalAgentItemReportKind][]store.PersonalAgentListItem)
+	var items []store.PersonalAgentListItem
+	for rows.Next() {
+		var kind store.PersonalAgentItemReportKind
+		item, err := scanItem(rows, &kind)
+		if err != nil {
+			return store.PersonalAgentItemRangeReport{}, err
 		}
+		grouped[kind] = append(grouped[kind], item)
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return store.PersonalAgentItemRangeReport{}, err
+	}
+
+	report := store.PersonalAgentItemRangeReport{
+		From: from,
+		To:   to,
+		Counts: store.PersonalAgentItemReportCounts{
+			Done:         len(grouped[store.PersonalAgentItemReportKindDone]),
+			New:          len(grouped[store.PersonalAgentItemReportKindNew]),
+			MovedForward: len(grouped[store.PersonalAgentItemReportKindMovedForward]),
+			Dropped:      len(grouped[store.PersonalAgentItemReportKindDropped]),
+		},
+	}
+	for _, kind := range []store.PersonalAgentItemReportKind{
+		store.PersonalAgentItemReportKindDone,
+		store.PersonalAgentItemReportKindNew,
+		store.PersonalAgentItemReportKindMovedForward,
+		store.PersonalAgentItemReportKindDropped,
+	} {
+		report.Groups = append(report.Groups, store.PersonalAgentItemRangeGroup{Kind: kind, Items: grouped[kind]})
 	}
 	if report.Helpers, err = s.itemHelpers(ctx, assistantID, items); err != nil {
 		return report, err

@@ -28,6 +28,7 @@ export type {
   PersonalAgentItemReport,
   PersonalAgentItemReportCounts,
   PersonalAgentItemReportGroup,
+  PersonalAgentItemReportKind,
   PersonalAgentItemRouteDecision,
   PersonalAgentItemStatus,
   PersonalAgentWorkReference,

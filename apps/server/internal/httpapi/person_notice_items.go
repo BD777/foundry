@@ -469,8 +469,9 @@ func (s *Server) answerQuestionInChat(ctx context.Context, item store.PendingIte
 	if _, channelChat := s.messageChannelSessionOf(ctx, item.SessionID); channelChat {
 		return errors.New("the chat takes input only from its channel")
 	}
+	text := agentQuestionReplyAt(item.MessageID, item.QuestionIndex(), item.Title, answer)
 	queue, err := s.store.EnqueueChatMessage(ctx, item.WorkspaceID, item.SessionID, item.UserID, store.EnqueueChatMessageInput{
-		Text: agentQuestionReplyText(item.MessageID, item.Title, answer), Steer: true,
+		Text: text, Steer: true,
 	})
 	if err != nil {
 		return err

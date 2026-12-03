@@ -6,6 +6,7 @@ import { act, createElement } from "react";
 import {
   agentQuestionReplyText,
   nativeQuestionItemId,
+  parseAgentQuestionReply,
 } from "@bd777/foundry-protocol";
 
 register("./bundler-resolve.mjs", import.meta.url);
@@ -511,6 +512,7 @@ test("the global page labels where every item came from and filters by assistant
         sessionId: "sess_a",
         sessionTitle: "Quarterly plan",
         title: "Work question",
+        excerpt: "Work question",
       }),
       item({
         id: "b",
@@ -519,19 +521,30 @@ test("the global page labels where every item came from and filters by assistant
         sessionId: "sess_b",
         sessionTitle: "Trip",
         title: "Home question",
+        excerpt: "Home question",
       }),
       item({
         id: "none",
         sessionId: "sess_none",
         sessionTitle: "Personal project",
         title: "Unassigned question",
+        excerpt: "Unassigned question",
       }),
     ],
   };
   const { host, root } = await render(list);
-  assert.match(host.textContent, /Assistant · Work/);
-  assert.match(host.textContent, /Assistant · Home/);
-  assert.match(host.textContent, /Chat · Personal project/);
+  assert.match(
+    host.querySelector("#pending-item-a").textContent,
+    /Decision requested·Quarterly plan/,
+  );
+  assert.match(
+    host.querySelector("#pending-item-b").textContent,
+    /Decision requested·Trip/,
+  );
+  assert.match(
+    host.querySelector("#pending-item-none").textContent,
+    /Decision requested·Personal project/,
+  );
   await act(async () => buttonNamed(host, "Work").click());
   assert.match(host.textContent, /Work question/);
   assert.doesNotMatch(host.textContent, /Home question|Unassigned question/);
@@ -571,6 +584,117 @@ const optionButton = (host, label) =>
     (button) => accessibleName(button) === label,
   );
 
+test("a three-question call selects locally and sends all indexes in one reply", async () => {
+  const questions = [
+    item({
+      id: "multi-0",
+      questionIndex: 0,
+      title: "Which draft?",
+      excerpt: "Which draft?",
+      options: ["First draft", "Second draft"],
+    }),
+    item({
+      id: "multi-1",
+      questionIndex: 1,
+      title: "Who follows up?",
+      excerpt: "Who follows up?",
+    }),
+    item({
+      id: "multi-2",
+      questionIndex: 2,
+      title: "Which route?",
+      excerpt: "Which route?",
+      options: ["Test route"],
+    }),
+  ].map((question) => ({ ...question, messageId: "turn/call_multi" }));
+  const { host, root, calls } = await render({
+    open: 3,
+    bySession: { sess_1: 3 },
+    items: [...questions].reverse(),
+  });
+  try {
+    const card = host.querySelector("article");
+    assert.equal(host.querySelectorAll("article").length, 1);
+    assert.deepEqual(
+      [...card.querySelectorAll("legend")].map((node) => node.textContent),
+      ["1/3", "2/3", "3/3"],
+    );
+    const send = buttonNamed(card, "Send answers");
+    const field = card.querySelector("textarea");
+    assert.ok(field, "free-text question has an immediate textarea");
+    assert.equal(field.labels[0].textContent, "Answer to question 2");
+    assert.ok(field.classList.contains("fdy-field-boxed"));
+    assert.ok(field.classList.contains("field-sizing-content"));
+    const first = card.querySelector(
+      '[role="radio"][aria-label="First draft"]',
+    );
+    assert.ok(first.querySelector(".lucide-circle"));
+    assert.equal(first.querySelector(".lucide-chevron-right"), null);
+    const posted = () =>
+      calls.filter(
+        (call) => call.method === "POST" && call.path.endsWith("/queue"),
+      );
+    assert.ok(send.disabled);
+    await act(async () => optionButton(card, "First draft").click());
+    assert.equal(first.getAttribute("aria-checked"), "true");
+    assert.equal(posted().length, 0);
+    assert.ok(send.disabled);
+    await act(async () => optionButton(card, "Second draft").click());
+    assert.equal(first.getAttribute("aria-checked"), "false");
+    await act(async () => optionButton(card, "Test route").click());
+    assert.ok(send.disabled);
+    await typeInto(field, "The weekend lead");
+    assert.equal(send.disabled, false);
+    assert.ok(send.classList.contains("fdy-button-primary"));
+    assert.equal(posted().length, 0);
+    await act(async () => send.click());
+    assert.equal(posted().length, 1);
+    assert.deepEqual(
+      parseAgentQuestionReply(posted()[0].body.text).map(
+        ({ itemId, index, answer }) => [itemId, index, answer],
+      ),
+      [
+        ["call_multi", 0, "Second draft"],
+        ["call_multi", 1, "The weekend lead"],
+        ["call_multi", 2, "Test route"],
+      ],
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("a lone unanswered question still sends on one click with its original index", async () => {
+  const { host, root, calls } = await render({
+    open: 1,
+    bySession: { sess_1: 1 },
+    items: [
+      item({
+        messageId: "turn/call_multi",
+        questionIndex: 2,
+        options: ["Use test route"],
+      }),
+    ],
+  });
+  try {
+    assert.equal(buttonNamed(host, "Send answers"), undefined);
+    const option = optionButton(host, "Use test route");
+    assert.ok(option.querySelector(".lucide-chevron-right"));
+    await act(async () => option.click());
+    const sent = calls.find(
+      (call) => call.method === "POST" && call.path.endsWith("/queue"),
+    );
+    assert.ok(sent);
+    const [reply] = parseAgentQuestionReply(sent.body.text);
+    assert.equal(reply.index, 2);
+    assert.equal(reply.answer, "Use test route");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 test("an option is a button named by its label; the recommended mark is described, not named (DEV-296)", async () => {
   const list = {
     open: 1,
@@ -593,7 +717,7 @@ test("an option is a button named by its label; the recommended mark is describe
   for (const option of [first, second]) {
     assert.equal(option.tagName, "BUTTON");
     assert.equal(option.type, "button");
-    assert.equal(option.hasAttribute("aria-label"), false);
+    assert.ok(option.getAttribute("aria-label"));
     assert.equal(option.hasAttribute("tabindex"), false);
   }
   // The recommended option says so as its description, not inside its name.
@@ -602,7 +726,7 @@ test("an option is a button named by its label; the recommended mark is describe
     first.getAttribute("aria-describedby"),
   );
   assert.equal(described?.textContent, "Recommended");
-  assert.match(first.textContent, /Recommended/);
+  assert.match(first.parentElement.textContent, /Recommended/);
   // A button is answered by its click, which the browser also fires for Enter
   // on the focused button: the reply goes to the question's own answer route.
   await act(async () => second.click());
@@ -625,35 +749,55 @@ test("the page shows an item in its own words and replies into its chat", async 
         options: ["Alpha (Recommended)", "Run them too"],
         recommendation: "Alpha (Recommended)",
         context: "I checked the nine rows.",
+        questionDetails: {
+          header: "Closed rows",
+          descriptions: [
+            "Preserve the earlier results.",
+            "Replace the earlier results.",
+          ],
+        },
         occurrences: 2,
       }),
     ],
   };
   const { host, root, calls } = await render(list);
   assert.match(host.textContent, /Open · 1/);
-  // The question is the headline, shown once; its context stays folded.
-  assert.equal(host.querySelectorAll(".fdy-pending-item-excerpt").length, 0);
-  assert.match(
+  assert.equal(
     host.querySelector(".fdy-pending-item-title").textContent,
-    /Keep the closed rows blocked\?/,
+    "Closed rows",
   );
+  const ask = host.querySelector(".fdy-pending-question-ask");
+  const choices = optionButton(host, "Alpha").closest('[role="group"]');
+  const background = host.querySelector(".fdy-pending-question-background");
+  assert.equal(ask.textContent, "Keep the closed rows blocked?");
+  assert.ok(
+    ask.compareDocumentPosition(choices) &
+      window.Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  assert.ok(
+    choices.compareDocumentPosition(background) &
+      window.Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  assert.equal(background.textContent, "I checked the nine rows.");
   assert.match(host.textContent, /Seen 2 times/);
   // One recommended mark: the tag, not the Agent's own suffix as well.
   assert.equal(
     host.querySelectorAll(".fdy-pending-item-recommended").length,
     1,
   );
-  // The recommended option is the filled one, saying so in words.
   const recommended = optionButton(host, "Alpha");
-  assert.ok(recommended, host.innerHTML);
-  assert.match(recommended.className, /fdy-button-primary/);
-  assert.match(recommended.textContent, /Alpha· Recommended/);
-  // The three ways to close it sit side by side; the menu only navigates.
-  assert.ok(buttonNamed(host, "Done"));
-  assert.ok(buttonNamed(host, "Abandon"));
-  assert.ok(buttonNamed(host, "Not for me"));
+  const [badge, description] = recommended
+    .getAttribute("aria-describedby")
+    .split(" ")
+    .map((id) => host.ownerDocument.getElementById(id));
+  assert.match(badge.parentElement.textContent, /^Alpha Recommended$/);
+  assert.equal(description.textContent, "Preserve the earlier results.");
+  assert.ok(description.querySelector(".line-clamp-4"));
+  assert.equal(buttonNamed(host, "Done"), undefined);
+  assert.equal(buttonNamed(host, "Abandon"), undefined);
+  assert.equal(buttonNamed(host, "Not for me"), undefined);
   assert.equal(buttonNamed(host, "Open message"), undefined);
-  assert.ok(buttonNamed(host, "Reply"));
+  assert.ok(buttonNamed(host, "Reply…"));
   // An option is the answer: one click sends it into the chat.
   await act(async () => optionButton(host, "Run them too").click());
   const sent = calls.find((call) =>
@@ -666,15 +810,14 @@ test("the page shows an item in its own words and replies into its chat", async 
     sent.body.text,
     "> Keep the closed rows blocked?\n\nRun them too",
   );
-  const menu = await openMenu(host, "More for “Keep the closed rows blocked?”");
-  assert.deepEqual(menu, ["Open message", "Show context"]);
-  await act(async () =>
-    document.body.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    ),
-  );
-  // Abandoning it is its own state, neither done nor not-for-me.
-  await act(async () => buttonNamed(host, "Abandon").click());
+  const menu = await openMenu(host, "More for “Closed rows”");
+  assert.deepEqual(menu, [
+    "Open message",
+    "Mark handled without answering",
+    "Drop this request",
+    "Mark as someone else’s decision",
+  ]);
+  await act(async () => menuItem("Drop this request").click());
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
   const state = calls.find((call) =>
     call.path.includes("/api/pending-items/pnd_1/state"),
@@ -781,7 +924,8 @@ test("a person can close an item as not needed without a confirmation", async ()
     bySession: { sess_1: 1 },
     items: [item({ id: "not_for_me" })],
   });
-  const action = buttonNamed(host, "Not for me");
+  await openMenu(host, "More for “Decision requested”");
+  const action = menuItem("Mark as someone else’s decision");
   assert.ok(action);
   await act(async () => action.click());
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
@@ -834,8 +978,8 @@ test("an Issue's question is answered on the Issue, not in a chat", async (t) =>
     ],
   };
   const { host, root, calls } = await render(list);
-  assert.match(host.textContent, /Issue question/);
-  await act(async () => buttonNamed(host, "Reply").click());
+  assert.match(host.textContent, /May I deploy\?/);
+  await act(async () => buttonNamed(host, "Reply…").click());
   const textarea = host.querySelector("textarea");
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(
@@ -914,7 +1058,7 @@ test("the open chat pins what it waits for above its composer, and opens into th
       bySession: { sess_1: 2 },
       items: [
         item({ id: "a", title: "Keep the closed rows blocked?" }),
-        item({ id: "b", title: "Ship on Friday?" }),
+        item({ id: "b", title: "Ship on Friday?", excerpt: "Ship on Friday?" }),
         item({ id: "c", sessionId: "sess_2", title: "Elsewhere?" }),
         item({ id: "d", state: "done", title: "Already done?" }),
       ],
@@ -1127,6 +1271,7 @@ test("one list: what the assistant handles waits apart, what came to the person 
         sessionId: "sess_4",
         sessionTitle: "Weekly report",
         title: "Choose the report format",
+        excerpt: "Choose the report format",
         handler: "person",
         handedReason: "assistant_timeout",
         outcome: "escalated_timeout",
@@ -1137,7 +1282,7 @@ test("one list: what the assistant handles waits apart, what came to the person 
   assert.match(host.textContent, /Needs you/);
   assert.match(
     host.textContent,
-    /Your assistant: The helper needs your pick of colour/,
+    /BackgroundThe helper needs your pick of colour/,
   );
   assert.match(
     host.textContent,
@@ -1199,6 +1344,7 @@ test("an entry names the item it is stuck on and links to it", async () => {
         itemId: "pai_passport",
         itemAssistantId: "asst_1",
         itemText: "Renew the passport",
+        notice: { state: "sent" },
       }),
       item({ id: "pnd_free", sessionId: "sess_2", title: "Which day?" }),
     ],
@@ -1209,6 +1355,12 @@ test("an entry names the item it is stuck on and links to it", async () => {
     );
     assert.equal(links.length, 1);
     assert.equal(links[0].textContent, "Item: Renew the passport");
+    const meta = links[0].closest("p");
+    assert.match(
+      meta.textContent,
+      /^·Item: Renew the passport·.*·Sent to Feishu$/,
+    );
+    assert.ok(meta.querySelector("time"));
     assert.equal(
       links[0].getAttribute("href"),
       pathForAppRoute({
@@ -1542,7 +1694,7 @@ test("a notice is a short row the person can open or dismiss", async () => {
   host.remove();
 });
 
-test("a hand-over shows the assistant's note as its reason, clamped, and says who handed it over", async () => {
+test("a question shows the assistant’s hand-over note in its background preview", async () => {
   const note =
     "The export needs your pick of colour for the header: three palettes pass the contrast check, and the helper waits at the next step until you choose one, then finishes the report.";
   const handed = item({
@@ -1559,13 +1711,10 @@ test("a hand-over shows the assistant's note as its reason, clamped, and says wh
     bySession: { sess_1: 1 },
     items: [handed],
   });
-  const block = host.querySelector(".fdy-pending-item-handed");
-  assert.ok(block, "the hand-over is its own block");
-  assert.equal(block.textContent, `Your assistant: ${note}`);
-  assert.ok(
-    block.querySelector(".fdy-clamped-text .line-clamp-3"),
-    "the note clamps to three lines and offers the rest",
-  );
+  const block = host.querySelector(".fdy-pending-question-background");
+  assert.ok(block, "the hand-over is background");
+  assert.equal(block.textContent, note);
+  assert.ok(block.classList.contains("line-clamp-2"));
   await act(async () => root.unmount());
   host.remove();
 });
@@ -1632,9 +1781,9 @@ test("a long hand-over whose title is its note cut short shows the note once", a
   });
   const card = host.querySelector(".fdy-pending-item");
   assert.equal(card.textContent.split("找到两批候选").length - 1, 1);
-  const lead = card.querySelector(".fdy-pending-item-lead");
-  assert.ok(lead, "the whole note leads the card");
-  assert.ok(lead.querySelector(".fdy-clamped-text .line-clamp-4"));
+  const ask = card.querySelector(".fdy-pending-question-ask");
+  assert.equal(ask.textContent, note);
+  assert.ok(ask.classList.contains("line-clamp-2"));
   assert.equal(host.querySelector(".fdy-pending-item-handed"), null);
   assert.ok(host.querySelector(".fdy-pending-item-handed-meta"));
   assert.equal(host.querySelectorAll(".fdy-pending-item-excerpt").length, 0);
@@ -1704,10 +1853,14 @@ test("an open item says where it began: the person's own words, where and when",
     line.textContent,
     /You said in openlark · direct chat with Gao · .*: \/ai rerun the dozen cases/,
   );
-  // The assistant's own words name their speaker: its "I" is the assistant.
+  assert.equal(line.closest("details").open, false);
+  assert.equal(
+    line.closest("details").querySelector("summary").textContent,
+    "Your message",
+  );
   assert.match(
-    host.querySelector(".fdy-pending-item-title").textContent,
-    /^ByteWork: Pick A or B/,
+    host.querySelector(".fdy-pending-question-ask").textContent,
+    /Pick A or B/,
   );
   await act(async () => root.unmount());
   host.remove();
@@ -1814,9 +1967,9 @@ test("the assistant's answer sits under its mark, clamped to two lines; without 
     (card) => card.textContent.includes("Pick the export format"),
   );
   assert.ok(longCard, "the answered card");
-  const clamped = longCard.querySelector(".fdy-clamped-text");
+  const clamped = longCard.querySelector(".fdy-pending-item-answer");
   assert.ok(clamped, "the answer is a clamped text");
-  assert.ok(clamped.querySelector(".line-clamp-2"), "two lines");
+  assert.ok(clamped.classList.contains("line-clamp-2"), "two lines");
   assert.equal(clamped.textContent, answer);
   const mark = longCard.querySelector(".fdy-pending-item-decided");
   assert.ok(
@@ -1829,7 +1982,7 @@ test("the assistant's answer sits under its mark, clamped to two lines; without 
   );
   assert.ok(bareCard, "the card without an answer");
   assert.ok(bareCard.querySelector(".fdy-pending-item-decided"));
-  assert.equal(bareCard.querySelector(".fdy-clamped-text"), null);
+  assert.equal(bareCard.querySelector(".fdy-pending-item-answer"), null);
   await act(async () => root.unmount());
   host.remove();
 });
@@ -1895,7 +2048,10 @@ test("an item the assistant closed with a reason says so, not that it decided it
   assert.ok(withoutReason, "the closed card without a reason");
   assert.match(withoutReason.textContent, /Closed by the assistant/);
   assert.doesNotMatch(withoutReason.textContent, /Closed by the assistant:/);
-  assert.equal(withoutReason.querySelector(".fdy-clamped-text"), null);
+  assert.equal(
+    withoutReason.querySelector(".fdy-pending-item-closed.line-clamp-2"),
+    null,
+  );
   assert.equal(withoutReason.querySelector(".fdy-pending-item-decided"), null);
   assert.doesNotMatch(withoutReason.textContent, /Your assistant decided this/);
   await act(async () => root.unmount());
@@ -2005,7 +2161,7 @@ test("a reply to an older question item names that question's message, so it ans
     article.textContent.includes("Q4 cumulative or per month?"),
   );
   assert.ok(olderCard, "the older question is listed");
-  await act(async () => buttonNamed(olderCard, "Reply").click());
+  await act(async () => buttonNamed(olderCard, "Reply…").click());
   const textarea = olderCard.querySelector("textarea");
   assert.ok(textarea, "its own reply box");
   await act(async () => {
@@ -2104,6 +2260,7 @@ test("an assistant's question is answered through its item, one option at a time
         id: "pnd_q1",
         source: "assistant_question",
         sessionId: "sess_home",
+        conversationAssistant: { id: "asst_1", name: "Ada", isDefault: true },
         title: "Which folder should the receipt go to?",
         excerpt: "Which folder should the receipt go to?",
         options: ["Q3 folder", "Travel"],
@@ -2111,7 +2268,10 @@ test("an assistant's question is answered through its item, one option at a time
     ],
   };
   const { host, root, calls } = await render(list);
-  assert.match(host.textContent, /Your assistant asks/, host.innerHTML);
+  assert.match(
+    host.querySelector("#pending-item-pnd_q1").textContent,
+    /Decision requested·Ada/,
+  );
   await act(async () => optionButton(host, "Travel").click());
   const answered = calls.find((call) =>
     call.path.endsWith("/api/pending-items/pnd_q1/answer"),
@@ -2459,7 +2619,7 @@ test("an answer that is not a chat message takes no files and offers no skills",
       }),
     ],
   });
-  await act(async () => buttonNamed(host, "Reply").click());
+  await act(async () => buttonNamed(host, "Reply…").click());
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
   assert.ok(host.querySelector("textarea"), "the reply box");
   assert.equal(host.querySelector('button[aria-label="Attach context"]'), null);

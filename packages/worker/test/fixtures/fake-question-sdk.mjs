@@ -1,10 +1,11 @@
 // A stand-in for the Claude Agent SDK, loaded through
 // fake-question-sdk-hooks.mjs. Like Claude Code, it offers AskUserQuestion
-// only when the host answers permission prompts (canUseTool): then it asks
-// the question below, waits for canUseTool's answer and answers with what it
-// heard; without one it answers in text. It never contacts a provider.
+// only when the host answers permission prompts (canUseTool). It emits the
+// proposed call, then rejects invalid input or asks the host for an answer.
+// Without a host it answers in text. It never contacts a provider.
 export const received = [];
 export const calls = [];
+export const rejectedQuestionPrompt = "Ask with an empty options list";
 export const question = {
   questions: [
     {
@@ -45,6 +46,21 @@ export function query({ prompt, options }) {
       while (await read());
       return;
     }
+    const rejected = received.at(-1) === rejectedQuestionPrompt;
+    const input = rejected
+      ? {
+          questions: [
+            question.questions[0],
+            {
+              question: "Who handles weekends?",
+              header: "Coverage",
+              multiSelect: false,
+              options: [],
+            },
+            question.questions[1],
+          ],
+        }
+      : question;
     yield {
       type: "assistant",
       session_id: "question-session",
@@ -55,11 +71,31 @@ export function query({ prompt, options }) {
             type: "tool_use",
             id: toolUseID,
             name: "AskUserQuestion",
-            input: question,
+            input,
           },
         ],
       },
     };
+    if (rejected) {
+      yield {
+        type: "user",
+        session_id: "question-session",
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: toolUseID,
+              is_error: true,
+              content: "InputValidationError: questions.1.options is too small",
+            },
+          ],
+        },
+      };
+      yield* answer("Claude Code rejected the question.");
+      while (await read());
+      return;
+    }
     const denied = await options.canUseTool(
       "Bash",
       { command: "git push" },

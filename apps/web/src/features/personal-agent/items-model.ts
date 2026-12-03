@@ -2,45 +2,43 @@ import type {
   PersonalAgentItem,
   PersonalAgentItemHelper,
   PersonalAgentItemReport,
-  PersonalAgentItemReportCounts,
-  PersonalAgentItemStatus,
+  PersonalAgentItemReportKind,
 } from "@bd777/foundry-protocol";
 
 // 「事项」 as the side card and the items page read it. Everything here is
 // derived from stored facts (owner, status, helpers, times); nothing decides
 // what an item means.
 
-/** The helper states that mean work goes on or waits for the person. */
-const liveHelperStatuses = new Set(["queued", "running", "asking"]);
-
-/** What an item's lead mark shows: a person's checkbox, or the assistant's state. */
+/** The state shown by the item's lead and status text. */
 export type ItemMark =
   | { kind: "person" }
+  | { kind: "closed"; state: "done" | "dropped" }
   | {
       kind: "assistant";
-      state: "asking" | "running" | "idle";
+      state: "asking";
+      count: number;
       helper?: PersonalAgentItemHelper;
-    };
-
-/** The helper that is working on or waiting for the person about an item. */
-export function liveHelper(
-  item: PersonalAgentItem,
-): PersonalAgentItemHelper | undefined {
-  const live = item.helpers.filter((helper) =>
-    liveHelperStatuses.has(helper.status),
-  );
-  return live.find((helper) => helper.status === "asking") ?? live[0];
-}
+    }
+  | {
+      kind: "assistant";
+      state: "running" | "queued";
+      helper: PersonalAgentItemHelper;
+    }
+  | { kind: "assistant"; state: "idle" };
 
 export function itemMark(item: PersonalAgentItem): ItemMark {
+  if (item.status !== "open") return { kind: "closed", state: item.status };
   if (item.owner === "person") return { kind: "person" };
-  const helper = liveHelper(item);
-  if (!helper) return { kind: "assistant", state: "idle" };
-  return {
-    kind: "assistant",
-    state: helper.status === "asking" ? "asking" : "running",
-    helper,
-  };
+  const asking = item.helpers.filter((helper) => helper.status === "asking");
+  // The Needs you entries can already include the helpers' questions.
+  const count = item.needsYou?.length || asking.length;
+  if (count > 0)
+    return { kind: "assistant", state: "asking", count, helper: asking[0] };
+  const running = item.helpers.find((helper) => helper.status === "running");
+  if (running) return { kind: "assistant", state: "running", helper: running };
+  const queued = item.helpers.find((helper) => helper.status === "queued");
+  if (queued) return { kind: "assistant", state: "queued", helper: queued };
+  return { kind: "assistant", state: "idle" };
 }
 
 /** Local midnight at the start of `now`'s day. */
@@ -225,8 +223,8 @@ export interface ReportLabels {
   title: string;
   /** The range, already formatted for the reader. */
   range: string;
-  counts: Record<keyof PersonalAgentItemReportCounts, string>;
-  statuses: Record<PersonalAgentItemStatus, string>;
+  summary: string;
+  groups: Record<PersonalAgentItemReportKind, string>;
   owners: Record<PersonalAgentItem["owner"], string>;
   updated: string;
   closed: string;
@@ -242,32 +240,17 @@ function localDate(iso: string | undefined): string {
 
 /**
  * The review as Markdown, built only from the report's data: counts, then
- * the items under each status with the first line of their summary.
+ * the items under each group with the first line of their summary.
  */
 export function reportMarkdown(
   report: PersonalAgentItemReport,
   labels: ReportLabels,
 ): string {
-  const { counts } = report;
-  const lines: string[] = [
-    `# ${labels.title}`,
-    "",
-    labels.range,
-    "",
-    [
-      `${labels.counts.created} ${counts.created}`,
-      `${labels.counts.done} ${counts.done}`,
-      `${labels.counts.open} ${counts.open}`,
-      `${labels.counts.dropped} ${counts.dropped}`,
-    ].join(" · "),
-  ];
+  const lines = [`# ${labels.title}`, "", labels.range];
   const populated = report.groups.filter((group) => group.items.length > 0);
-  if (populated.length === 0) lines.push("", labels.empty);
+  lines.push("", populated.length ? labels.summary : labels.empty);
   for (const group of populated) {
-    lines.push(
-      "",
-      `## ${labels.statuses[group.status]} (${group.items.length})`,
-    );
+    lines.push("", `## ${labels.groups[group.kind]} (${group.items.length})`);
     for (const item of group.items) {
       const dates = [
         `${labels.updated} ${localDate(item.updatedAt)}`,

@@ -6,9 +6,11 @@ import (
 	"log"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
+	"github.com/google/uuid"
 )
 
 // Signals waiting on an item (DEV-324, assistant.SignalTarget): a helper's
@@ -18,7 +20,72 @@ import (
 // one is reachable again (itemSignalPumpInterval). From the inbox on it is
 // delivered like any other message.
 
-const itemSignalPumpInterval = 5 * time.Second
+const (
+	itemSignalPumpInterval = 5 * time.Second
+	itemIdleAfter          = 24 * time.Hour
+	itemIdleNoticeKind     = "item_idle"
+)
+
+func (s *Server) itemHelperEnded(ctx context.Context, helper store.AgentSession) {
+	ref := s.assistant.ItemOfHelper(ctx, helper)
+	if ref.ItemID != "" {
+		s.signalIdleItems(ctx, ref, time.Time{})
+	}
+}
+
+// sweepIdleItems catches items that stayed idle without an ending to report
+// or that changed since their last idle fact.
+func (s *Server) sweepIdleItems(ctx context.Context, now time.Time) {
+	s.signalIdleItems(ctx, store.PersonalAgentItemRef{}, now.Add(-itemIdleAfter))
+}
+
+func (s *Server) signalIdleItems(ctx context.Context, ref store.PersonalAgentItemRef, cutoff time.Time) {
+	items, err := s.store.ListIdlePersonalAgentItems(ctx, ref, cutoff)
+	if err != nil {
+		log.Printf("item signals: list idle: %v", err)
+		return
+	}
+	requestsByUser := map[string]map[string][]store.PersonalAgentItemNeedsYou{}
+	for _, item := range items {
+		requests, loaded := requestsByUser[item.UserID]
+		if !loaded {
+			requests, err = s.needsYouByItem(ctx, item.UserID)
+			requestsByUser[item.UserID] = requests
+			if err != nil {
+				log.Printf("item %s: count unanswered requests: %v", item.ItemID, err)
+			}
+		}
+		// A failed lookup leaves a nil map. The sweep requires zero open
+		// requests, while a helper ending reports the actual count.
+		if requests == nil {
+			continue
+		}
+		unanswered := len(requests[item.ItemID])
+		if !cutoff.IsZero() && unanswered != 0 {
+			continue
+		}
+		s.signalIdleItem(ctx, item, unanswered)
+	}
+}
+
+func (s *Server) signalIdleItem(ctx context.Context, item store.IdlePersonalAgentItem, unanswered int) {
+	prompt := personalagent.Notice(fmt.Sprintf(
+		"Open assistant-owned item %s: %q\nNo helper running.\nUnanswered person requests: %d.\nLast recorded progress: %s.\n"+
+			"Tools, where available: dispatch_item continues authorized work. update_list records progress, marks an item done with completion evidence or dropped with a reason, and sets the time from the person's own words. needs_you can ask the person.",
+		item.ItemID, item.Text, unanswered, item.LastProgressAt))
+	created, err := s.store.QueuePersonalAgentItemSignal(ctx, store.PersonalAgentItemSignal{
+		ID: uuid.NewString(), AssistantID: item.AssistantID, ItemID: item.ItemID, SenderSessionID: store.PersonalAgentItemSignalSystemSender,
+		Prompt: prompt, Delivery: store.DeliveryTurnEnd, ItemUpdatedAt: item.UpdatedAt,
+		Source: &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: itemIdleNoticeKind},
+	})
+	if err != nil {
+		log.Printf("item %s: queue idle fact: %v", item.ItemID, err)
+		return
+	}
+	if created {
+		s.sendWaitingItemSignals(ctx, s.assistant.ItemSignalTarget(ctx, item.PersonalAgentItemRef))
+	}
+}
 
 // queueItemSignal keeps item (a signal for no session yet) on the item
 // target names; a newer one with the same mergeKey replaces it.
@@ -49,24 +116,43 @@ func (s *Server) sendWaitingItemSignals(ctx context.Context, target assistant.Si
 		return
 	}
 	sent := false
+	var handoff *store.PersonalAgentItemSignalHandoff
+	if target.PreviousHolderID != "" {
+		handoff = &store.PersonalAgentItemSignalHandoff{
+			PersonalAgentItemRef: store.PersonalAgentItemRef{AssistantID: target.AssistantID, ItemID: target.ItemID},
+			PreviousHolderID:     target.PreviousHolderID,
+		}
+	}
 	for _, signal := range signals {
+		prompt := signal.Prompt
+		if signal.Source != nil && signal.Source.NoticeKind == itemIdleNoticeKind {
+			switch {
+			case handoff != nil:
+				prompt += fmt.Sprintf("\nFollowing: this session (the previous follower %s is %s).",
+					target.PreviousHolderID, target.PreviousHolderState)
+			case target.Via == assistant.SignalViaHolder:
+				prompt += "\nFollowing: this session."
+			default:
+				prompt += "\nFollowing: this item has no reachable holder."
+			}
+		} else {
+			prompt += fmt.Sprintf("\n(Foundry kept this on item %s from %s, while no session followed the item.)",
+				signal.ItemID, signal.CreatedAt.UTC().Format(time.RFC3339))
+		}
 		item := store.SessionInboxItem{
 			SessionID: target.SessionID, InputID: signal.ID, SenderSessionID: signal.SenderSessionID,
-			Prompt: signal.Prompt + fmt.Sprintf("\n(Foundry kept this on item %s from %s, while no session followed the item.)",
-				signal.ItemID, signal.CreatedAt.UTC().Format(time.RFC3339)),
+			Prompt:            prompt,
 			RequestedDelivery: signal.Delivery, InputSource: signal.Source,
 		}
-		admission, err := s.store.AdmitSessionInboxItem(ctx, item, store.SessionInboxRules{Now: time.Now().UTC()})
+		admission, delivered, err := s.store.DeliverPersonalAgentItemSignal(ctx, item, time.Now().UTC(), handoff)
 		if err != nil {
 			log.Printf("item %s: send waiting signal %s to %s: %v", target.ItemID, signal.ID, target.SessionID, err)
 			return
 		}
-		if err := s.store.MarkPersonalAgentItemSignalSent(ctx, signal.ID, target.SessionID, time.Now()); err != nil {
-			log.Printf("item %s: mark signal %s sent: %v", target.ItemID, signal.ID, err)
-			return
+		if delivered {
+			sessions.LogInboxItem("admitted", admission.Item)
+			sent = true
 		}
-		sessions.LogInboxItem("admitted", admission.Item)
-		sent = true
 	}
 	if sent {
 		s.sessionService.WakeInbox()

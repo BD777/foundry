@@ -233,6 +233,8 @@ type Ports struct {
 	// ItemClaimed hears that a session claimed an item, so the signals
 	// waiting on it go out (signals.go). Optional.
 	ItemClaimed func(assistantID, itemID string)
+	// SweepIdleItems looks for items due for an idle fact. Optional.
+	SweepIdleItems func(ctx context.Context, now time.Time)
 }
 
 // ChannelTarget is where a message channel's turn runs (DEV-203): the
@@ -289,6 +291,7 @@ type Service struct {
 	archiveItemSessions func(ctx context.Context, recordAs, assistantID, itemID string, sessionIDs []string) error
 	restoreItemSessions func(ctx context.Context, recordAs, assistantID, itemID string, cascaded []store.PersonalAgentItemEvent) error
 	itemClaimed         func(assistantID, itemID string)
+	sweepIdleItems      func(ctx context.Context, now time.Time)
 
 	// notices gathers the events of the assistant's tasks for its
 	// conversations (supervision.go).
@@ -316,8 +319,9 @@ func New(st Store, events sessions.ChangeNotifier, ports Ports) *Service {
 		origin: ports.Origin, fileTimeout: ports.FileTimeout,
 		messageChannels: ports.MessageChannels, channelTarget: ports.ChannelTarget, channelOf: ports.ChannelOf,
 		archiveItemSessions: ports.ArchiveItemSessions, restoreItemSessions: ports.RestoreItemSessions,
-		itemClaimed: ports.ItemClaimed,
-		inboxKick:   make(chan struct{}, 1),
+		itemClaimed:    ports.ItemClaimed,
+		sweepIdleItems: ports.SweepIdleItems,
+		inboxKick:      make(chan struct{}, 1),
 	}
 }
 

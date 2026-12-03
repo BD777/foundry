@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   Virtuoso,
   type Components,
@@ -102,6 +103,7 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
   scrollController,
   showScrollToLatest,
   threadKey,
+  turnOutlineHost,
   focusMessageId,
   onMessageFocused,
 }: {
@@ -138,6 +140,7 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
   scrollController: ChatScrollFollowController;
   showScrollToLatest: boolean;
   threadKey: string;
+  turnOutlineHost?: HTMLElement | null;
   /**
    * A message a link opened the chat at: scrolled to once it is loaded (the
    * host reads back to it).
@@ -315,6 +318,16 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
     ],
   );
 
+  const turnMenu = navigation.enabled ? (
+    <ChatTurnMenu
+      activeIndex={navigation.activeIndex}
+      anchors={anchors}
+      inHeader={turnOutlineHost !== undefined}
+      key={`menu:${threadKey}`}
+      onNavigate={navigateToTurn}
+    />
+  ) : null;
+
   return (
     <div
       className={cn(
@@ -323,14 +336,11 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
       )}
       data-turn-count={anchors.length}
     >
-      {navigation.enabled ? (
-        <ChatTurnMenu
-          activeIndex={navigation.activeIndex}
-          anchors={anchors}
-          key={`menu:${threadKey}`}
-          onNavigate={navigateToTurn}
-        />
-      ) : null}
+      {turnOutlineHost
+        ? turnMenu && createPortal(turnMenu, turnOutlineHost)
+        : turnOutlineHost === undefined
+          ? turnMenu
+          : null}
       <Virtuoso<ChatMessageItem, ChatListContext>
         alignToBottom
         atBottomThreshold={24}

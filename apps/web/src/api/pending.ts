@@ -1,3 +1,4 @@
+import type { PendingQuestionDetails } from "@bd777/foundry-protocol";
 import { request, type RequestOptions } from "./http";
 
 /**
@@ -121,6 +122,7 @@ export interface PendingItem {
   /** The transcript event, and message, it was found in. */
   eventId?: string;
   messageId?: string;
+  questionIndex?: number;
   source: PendingSource;
   /**
    * "permission" on a needs_hands item; an Issue question's kind; the
@@ -133,6 +135,7 @@ export interface PendingItem {
   context?: string;
   options?: string[];
   recommendation?: string;
+  questionDetails?: PendingQuestionDetails;
   occurrences: number;
   /** An unprocessed message's failed attempt: its category and reset time. */
   failureCategory?: PendingFailureCategory;

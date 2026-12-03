@@ -47,6 +47,7 @@ type listItemArgs struct {
 	At        *string                      `json:"at,omitempty"`
 	Remind    *bool                        `json:"remind,omitempty"`
 	Status    *string                      `json:"status,omitempty"`
+	Reason    string                       `json:"reason,omitempty"`
 	Owner     *string                      `json:"owner,omitempty"`
 	Summary   *string                      `json:"summary,omitempty"`
 	TaskID    *string                      `json:"taskId,omitempty"`
@@ -65,12 +66,10 @@ const listNoteUngrounded = "not added: the quote is not in anything the person w
 const listNoteUngroundedDecision = "not recorded: the quote is not in anything the person wrote in this conversation. A decision rests on their own words; quote them exactly."
 
 // planUpdateList adds or changes one item of the person's list, archives or
-// restores it, or claims or releases it for the calling session. What it says
-// of the person (text, when, time, reminder, status) must rest on their words
-// in this conversation; the owner, the summary, the home, the linked task, the
-// archive and the claim are bookkeeping and need no quote. A workspace
-// session (scope.Workspace) adds items with their home there and changes only
-// items whose home is there. Its audit keeps the op and the item id only.
+// restores it, or claims or releases it for the calling session. Capturing
+// items or editing the person's words and time needs a quote. Plan and status
+// changes are decisions of the agent keeping the item. A workspace session
+// keeps the items whose home is there. The audit keeps the op and item id.
 func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[string]json.RawMessage) (Write, error) {
 	var spec listSpec
 	if err := DecodeArgs(args, &spec); err != nil {
@@ -123,13 +122,12 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	case "decide":
 		return s.planItemDecision(ctx, scope, item, spec.Item, recordAs, write)
 	}
-	homeChanged, err := s.resolveItemHome(scope, spec, &item)
-	if err != nil {
+	if err := s.resolveItemHome(scope, spec, &item); err != nil {
 		return write, err
 	}
 	write.WorkspaceID = item.HomeWorkspaceID
 	location := s.PersonLocation(ctx, scope.Agent)
-	personal := false
+	personal := spec.Op == "add"
 	if spec.Item.Plan != nil {
 		if err := s.validateItemPlan(ctx, agent, item.ID, spec.Item.Plan, item.HomeWorkspaceID); err != nil {
 			return write, err
@@ -148,7 +146,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 			plan.Acceptance = item.Plan.Acceptance
 		}
 		plan.WorkspaceID = item.HomeWorkspaceID
-		item.Plan, personal = &plan, true
+		item.Plan = &plan
 	}
 	if spec.Item.Text != nil {
 		text, err := personalagent.ListItemText(*spec.Item.Text)
@@ -176,11 +174,23 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	if spec.Item.Remind != nil {
 		remindSet, item.Remind, personal = *spec.Item.Remind && !item.Remind, *spec.Item.Remind, true
 	}
+	reason := strings.TrimSpace(spec.Item.Reason)
+	statusChanged := false
 	if spec.Item.Status != nil {
 		if err := personalagent.ListItemStatus(*spec.Item.Status); err != nil {
 			return write, invalid("%v", err)
 		}
-		item.Status, personal = *spec.Item.Status, true
+		statusChanged = *spec.Item.Status != item.Status
+		item.Status = *spec.Item.Status
+	}
+	if spec.Item.Reason != "" {
+		if spec.Op != "update" || spec.Item.Status == nil {
+			return write, invalid("item.reason belongs to a status update")
+		}
+		if utf8.RuneCountInString(reason) > 300 {
+			return write, invalid("item.reason must be at most 300 characters")
+		}
+		item.StatusReason = reason
 	}
 	if spec.Item.Owner != nil {
 		owner, err := listOwner(*spec.Item.Owner)
@@ -222,7 +232,10 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 				"item %s has %d unanswered request waiting on the person (plan.waitingOn person): it closes once the person answered it, or after a plan without waitingOn person withdrew it", item.ID, unanswered)
 		}
 	}
-	if spec.Op == "update" && !personal && taskID == "" && spec.Item.Owner == nil && spec.Item.Summary == nil && !homeChanged && spec.Item.Home == nil {
+	if spec.Op == "update" && statusChanged && (item.Status == store.PersonalAgentItemDropped || item.Status == store.PersonalAgentItemOpen) && reason == "" {
+		return write, invalid("item.reason is required when dropping or reopening an item")
+	}
+	if spec.Op == "update" && !listItemChangesFields(spec.Item) {
 		return write, invalid("nothing to change: give the fields to set")
 	}
 	if item.Remind && item.At == "" {
@@ -339,7 +352,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 // archive and restore do not take.
 func listItemChangesFields(item listItemArgs) bool {
 	return item.Plan != nil || item.Text != nil || item.When != nil || item.At != nil || item.Remind != nil ||
-		item.Status != nil || item.Owner != nil || item.Summary != nil || item.TaskID != nil || item.Home != nil
+		item.Status != nil || item.Owner != nil || item.Summary != nil || item.TaskID != nil || item.Home != nil || item.Reason != ""
 }
 
 // itemActorOf is who an item's timeline says made a change through scope:
@@ -392,8 +405,8 @@ func (s *Service) scopeItem(ctx context.Context, scope Scope, id string) (store.
 // older plan.workspaceId, which names the same thing. A new home must be a
 // workspace scope reaches (for the assistant, its permission package allows
 // it), or "" for the assistant's inbox. A workspace session's new item has
-// its home there. It reports whether the home changed.
-func (s *Service) resolveItemHome(scope Scope, spec listSpec, item *store.PersonalAgentListItem) (bool, error) {
+// its home there.
+func (s *Service) resolveItemHome(scope Scope, spec listSpec, item *store.PersonalAgentListItem) error {
 	home, given := item.HomeWorkspaceID, false
 	if spec.Item.Plan != nil && spec.Item.Plan.WorkspaceID != "" {
 		home, given = spec.Item.Plan.WorkspaceID, true
@@ -401,25 +414,25 @@ func (s *Service) resolveItemHome(scope Scope, spec listSpec, item *store.Person
 	if spec.Item.Home != nil {
 		named := strings.TrimSpace(*spec.Item.Home)
 		if given && named != home {
-			return false, invalid("item.home and plan.workspaceId name different workspaces; give item.home only")
+			return invalid("item.home and plan.workspaceId name different workspaces; give item.home only")
 		}
 		home = named
 	}
 	if home == item.HomeWorkspaceID {
-		return false, nil
+		return nil
 	}
 	if spec.Op == "add" && scope.Workspace != "" {
-		return false, invalid("a new item from this session has its home in this session's workspace %s; leave item.home out, and move it later with update", scope.Workspace)
+		return invalid("a new item from this session has its home in this session's workspace %s; leave item.home out, and move it later with update", scope.Workspace)
 	}
 	if home != "" && !scope.Reaches(home) {
 		if scope.Workspace != "" {
-			return false, refuse(store.PersonalAgentRefusalInvalid, http.StatusNotFound, "no workspace %s the person can reach: item.home is one of their workspaces, or empty for the assistant's inbox", home)
+			return refuse(store.PersonalAgentRefusalInvalid, http.StatusNotFound, "no workspace %s the person can reach: item.home is one of their workspaces, or empty for the assistant's inbox", home)
 		}
-		return false, refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden,
+		return refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden,
 			"not allowed: this assistant's permissions do not include project %s; the person adds it in the assistant's settings → Permissions.", home)
 	}
 	item.HomeWorkspaceID = home
-	return true, nil
+	return nil
 }
 
 // planItemClaim makes the calling session the item's holder (claim), or lets
@@ -1105,7 +1118,7 @@ var reminderInterval = time.Minute
 const itemArchiveAfter = 7 * 24 * time.Hour
 
 // sendDueReminders sends the reminders and daily digests that are
-// due now, and archives the items closed long enough ago.
+// due now, archives the items closed long enough ago, and checks idle items.
 func (s *Service) sendDueReminders(ctx context.Context) {
 	now := time.Now()
 	if err := s.SendReminders(ctx, now); err != nil && ctx.Err() == nil {
@@ -1116,6 +1129,9 @@ func (s *Service) sendDueReminders(ctx context.Context) {
 	}
 	if err := s.archiveFinishedItems(ctx, now); err != nil && ctx.Err() == nil {
 		log.Printf("personal agent items: archive finished: %v", err)
+	}
+	if s.sweepIdleItems != nil && ctx.Err() == nil {
+		s.sweepIdleItems(ctx, now)
 	}
 }
 

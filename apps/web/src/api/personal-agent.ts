@@ -308,8 +308,10 @@ export function resumePersonalAgent(
 /** The sessions of the assistant's own project, without their transcripts. */
 export function listPersonalAgentSessions(
   workspaceId: string,
+  includeArchived = false,
 ): Promise<AgentSession[]> {
   const params = new URLSearchParams({ workspaceId });
+  if (includeArchived) params.set("archived", "include");
   return request("GET", `/api/agent-sessions?${params.toString()}`);
 }
 
@@ -421,7 +423,7 @@ export function updatePersonalAgentItem(
   );
 }
 
-/** The deterministic review of a range, built from items and their times. */
+/** The review of changes to items in a date range. */
 export function getPersonalAgentItemReport(
   assistantId: string | undefined,
   from: string,

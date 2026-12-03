@@ -6261,6 +6261,22 @@
         }
       }
     },
+    "PendingQuestionDetails": {
+      "type": "object",
+      "description": "Presentation metadata retained from the runtime's structured question.",
+      "properties": {
+        "header": { "type": "string" },
+        "descriptions": {
+          "type": "array",
+          "description": "Descriptions indexed by the pending item's option order.",
+          "items": { "type": "string" }
+        },
+        "background": {
+          "type": "string",
+          "description": "Additional detail supplied by the question tool."
+        }
+      }
+    },
     "PendingItemAnswerInput": {
       "type": "object",
       "required": ["text"],
@@ -7048,35 +7064,27 @@
         "plan": { "$ref": "#/$defs/PersonalAgentItemPlanChoice" }
       }
     },
+    "PersonalAgentItemReportKind": {
+      "type": "string",
+      "enum": ["done", "new", "movedForward", "dropped"]
+    },
     "PersonalAgentItemReportCounts": {
       "type": "object",
-      "required": ["created", "done", "dropped", "open"],
+      "required": ["done", "new", "movedForward", "dropped"],
       "additionalProperties": false,
       "properties": {
-        "created": {
-          "description": "Items created in the range.",
-          "type": "integer"
-        },
-        "done": {
-          "description": "Items completed in the range.",
-          "type": "integer"
-        },
-        "dropped": {
-          "description": "Items dropped in the range.",
-          "type": "integer"
-        },
-        "open": {
-          "description": "Items still open at the end of the range.",
-          "type": "integer"
-        }
+        "done": { "type": "integer" },
+        "new": { "type": "integer" },
+        "movedForward": { "type": "integer" },
+        "dropped": { "type": "integer" }
       }
     },
     "PersonalAgentItemReportGroup": {
       "type": "object",
-      "required": ["status", "items"],
+      "required": ["kind", "items"],
       "additionalProperties": false,
       "properties": {
-        "status": { "$ref": "#/$defs/PersonalAgentItemStatus" },
+        "kind": { "$ref": "#/$defs/PersonalAgentItemReportKind" },
         "items": {
           "type": "array",
           "items": { "$ref": "#/$defs/PersonalAgentItem" }
@@ -7084,7 +7092,7 @@
       }
     },
     "PersonalAgentItemReport": {
-      "description": "GET /api/personal-agent/items/report?from=&to=: the deterministic review of a range, built only from items and their times; from and to are RFC 3339 instants, the range is [from, to). Archived items count. An item belongs to the range when it was created, updated or closed in it. counts.created: createdAt in range. counts.done and counts.dropped: closedAt in range with that status. counts.open: items open at to (createdAt before to, and not closed before to). groups hold the items in range by status (open, done, dropped). The person may ask the assistant to write prose from it; the report itself is data.",
+      "description": "GET /api/personal-agent/items/report?from=&to= reviews the half-open range [from, to), using RFC 3339 instants. Each item appears at most once. An item with status done or dropped and closedAt in the range goes in that group. Otherwise, an item created in the range with no closure in the range is new. An item created before the range that is still open and has a substantive timeline event in the range moved forward. Archived items are eligible. Counts match the group sizes.",
       "type": "object",
       "required": ["from", "to", "counts", "groups"],
       "additionalProperties": false,

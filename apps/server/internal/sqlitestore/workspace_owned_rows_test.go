@@ -396,6 +396,10 @@ func TestOpenPrunesRowsOfDeletedWorkspacesIssuesAndSessions(t *testing.T) {
 			VALUES ('iss_120/accept', 'key', 'sha', '{}'), ('agent-sessions/messages:sess_gone', 'key', 'sha', '{}')`,
 		`INSERT INTO session_tokens (token_hash, session_id, created_at, last_used_at, expires_at)
 			VALUES ('hash_gone', 'sess_gone', '', '', '')`,
+		`INSERT INTO pa_item_signals (id, assistant_id, item_id, sender_session_id, prompt, delivery, created_at)
+			VALUES ('signal_gone', 'assistant', 'item', 'sess_gone', '', 'turn_end', ''),
+				('signal_system', 'assistant', 'item', '`+store.PersonalAgentItemSignalSystemSender+`', '', 'turn_end', ''),
+				('signal_no_sender', 'assistant', 'item', '', '', 'turn_end', '')`,
 		`INSERT INTO native_account_dispatches (session_id, input_id, device_id, runtime, account_label)
 			VALUES ('sess_gone', 'input_gone', 'dev_home', 'claude', 'held@example.test')`,
 		`INSERT INTO native_account_holds (device_id, runtime, account_label, hold_json)
@@ -429,7 +433,7 @@ func TestOpenPrunesRowsOfDeletedWorkspacesIssuesAndSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := "chat_queue_items=1 evidence_records=2 evidence_requests=2 issues=1 native_account_dispatches=1 session_tokens=1 workspace_members=1"
+	want := "chat_queue_items=1 evidence_records=2 evidence_requests=2 issues=1 native_account_dispatches=1 pa_item_signals=1 session_tokens=1 workspace_members=1"
 	if !strings.Contains(logged.String(), want) {
 		t.Fatalf("log = %q, want counts %q", logged.String(), want)
 	}
@@ -449,6 +453,8 @@ func TestOpenPrunesRowsOfDeletedWorkspacesIssuesAndSessions(t *testing.T) {
 		`SELECT count(*) FROM evidence_requests WHERE scope IN ('issues/create', 'agent-sessions/create')`: 2,
 		`SELECT count(*) FROM skill_bundle_selections WHERE scope = 'user'`:                                1,
 		`SELECT count(*) FROM native_account_holds WHERE device_id = 'dev_home' AND active = 1`:            1,
+		`SELECT count(*) FROM pa_item_signals WHERE id = 'signal_gone'`:                                    0,
+		`SELECT count(*) FROM pa_item_signals WHERE id IN ('signal_system', 'signal_no_sender')`:           2,
 	} {
 		if got := countRows(t, reopened, query); got != want {
 			t.Errorf("%s = %d, want %d", query, got, want)

@@ -39,7 +39,11 @@ export interface ConversationFocusProps {
 
 /** Complete Chat/Issue UI. Hosts provide data and transport callbacks, never input markup. */
 export function Conversation(
-  props: ConversationProps & ConversationFocusProps,
+  props: ConversationProps &
+    ConversationFocusProps & {
+      /** Host header for the outline, or null while the host is mounting. */
+      turnOutlineHost?: HTMLElement | null;
+    },
 ) {
   const { t } = useTranslation("conversation");
   const scroll = useChatScrollFollow(props.threadKey);
@@ -145,6 +149,7 @@ export function Conversation(
           onHiddenTurnsChange={props.onHiddenTurnsChange}
           onAnswerQuestion={props.readOnly ? undefined : onAnswerQuestion}
           threadKey={props.threadKey}
+          turnOutlineHost={props.turnOutlineHost}
           focusMessageId={sourceFocusId ?? props.focusMessageId}
           onMessageFocused={() => {
             if (sourceFocusId) setSourceFocusId(undefined);

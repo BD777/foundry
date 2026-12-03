@@ -93,6 +93,30 @@ func (e PersonalAgentItemPlanChoiceRoute) Valid() bool {
 	}
 }
 
+// Defines values for PersonalAgentItemReportKind.
+const (
+	PersonalAgentItemReportKindDone         PersonalAgentItemReportKind = "done"
+	PersonalAgentItemReportKindDropped      PersonalAgentItemReportKind = "dropped"
+	PersonalAgentItemReportKindMovedForward PersonalAgentItemReportKind = "movedForward"
+	PersonalAgentItemReportKindNew          PersonalAgentItemReportKind = "new"
+)
+
+// Valid indicates whether the value is a known member of the PersonalAgentItemReportKind enum.
+func (e PersonalAgentItemReportKind) Valid() bool {
+	switch e {
+	case PersonalAgentItemReportKindDone:
+		return true
+	case PersonalAgentItemReportKindDropped:
+		return true
+	case PersonalAgentItemReportKindMovedForward:
+		return true
+	case PersonalAgentItemReportKindNew:
+		return true
+	default:
+		return false
+	}
+}
+
 // AddMemoryEntryInput POST /api/assistants/{id}/memory/layers/{scope}/entries. The person writes a fact into a layer, which is created the first time; requestId makes a retry the same write.
 type AddMemoryEntryInput struct {
 	RequestID string `json:"requestId"`
@@ -525,7 +549,7 @@ type PersonalAgentItemPlanChoice struct {
 // PersonalAgentItemPlanChoiceRoute The route the person picked; Foundry records it as given.
 type PersonalAgentItemPlanChoiceRoute string
 
-// PersonalAgentItemReport GET /api/personal-agent/items/report?from=&to=: the deterministic review of a range, built only from items and their times; from and to are RFC 3339 instants, the range is [from, to). Archived items count. An item belongs to the range when it was created, updated or closed in it. counts.created: createdAt in range. counts.done and counts.dropped: closedAt in range with that status. counts.open: items open at to (createdAt before to, and not closed before to). groups hold the items in range by status (open, done, dropped). The person may ask the assistant to write prose from it; the report itself is data.
+// PersonalAgentItemReport GET /api/personal-agent/items/report?from=&to= reviews the half-open range [from, to), using RFC 3339 instants. Each item appears at most once. An item with status done or dropped and closedAt in the range goes in that group. Otherwise, an item created in the range with no closure in the range is new. An item created before the range that is still open and has a substantive timeline event in the range moved forward. Archived items are eligible. Counts match the group sizes.
 type PersonalAgentItemReport struct {
 	From   string                                       `json:"from"`
 	To     string                                       `json:"to"`
@@ -535,25 +559,20 @@ type PersonalAgentItemReport struct {
 
 // PersonalAgentItemReportCounts defines model for PersonalAgentItemReportCounts.
 type PersonalAgentItemReportCounts struct {
-	// Created Items created in the range.
-	Created int `json:"created"`
-
-	// Done Items completed in the range.
-	Done int `json:"done"`
-
-	// Dropped Items dropped in the range.
-	Dropped int `json:"dropped"`
-
-	// Open Items still open at the end of the range.
-	Open int `json:"open"`
+	Done         int `json:"done"`
+	New          int `json:"new"`
+	MovedForward int `json:"movedForward"`
+	Dropped      int `json:"dropped"`
 }
 
 // PersonalAgentItemReportGroup defines model for PersonalAgentItemReportGroup.
 type PersonalAgentItemReportGroup struct {
-	// Status An item is open, done or dropped; "in progress" and "waiting" are derived from its helpers and needs_you items, never stored.
-	Status PersonalAgentItemStatus           `json:"status"`
-	Items  jsonempty.List[PersonalAgentItem] `json:"items"`
+	Kind  PersonalAgentItemReportKind       `json:"kind"`
+	Items jsonempty.List[PersonalAgentItem] `json:"items"`
 }
+
+// PersonalAgentItemReportKind defines model for PersonalAgentItemReportKind.
+type PersonalAgentItemReportKind string
 
 // PersonalAgentItemRouteDecision The assistant's explainable routing decision for an item.
 type PersonalAgentItemRouteDecision = PersonalAgentRouteDecision

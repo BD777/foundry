@@ -217,15 +217,26 @@ func TestPersonalAgentItemReportRouteAndRange(t *testing.T) {
 	expectNoForbiddenItemKeys(t, recorder.Body.String())
 	body := decodeItemBody(t, recorder)
 	counts, _ := body["counts"].(map[string]any)
-	if counts["created"] != float64(3) || counts["done"] != float64(1) || counts["dropped"] != float64(1) || counts["open"] != float64(1) {
-		t.Fatalf("counts = %v", counts)
+	for kind, count := range map[string]float64{"done": 1, "new": 1, "movedForward": 0, "dropped": 1} {
+		if counts[kind] != count {
+			t.Fatalf("counts = %v", counts)
+		}
 	}
 	groups, _ := body["groups"].([]any)
-	if len(groups) != 3 {
-		t.Fatalf("groups = %v", body["groups"])
+	if len(groups) != 4 {
+		t.Fatalf("groups = %v", groups)
 	}
-	if first := groups[0].(map[string]any); first["status"] != store.PersonalAgentItemOpen || !strings.Contains(recorder.Body.String(), open.ID) {
-		t.Fatalf("open group = %v", first)
+	for index, expected := range []struct{ kind, id string }{
+		{"done", done.ID}, {"new", open.ID}, {"movedForward", ""}, {"dropped", dropped.ID},
+	} {
+		group := groups[index].(map[string]any)
+		items, ok := group["items"].([]any)
+		if group["kind"] != expected.kind || !ok || float64(len(items)) != counts[expected.kind] {
+			t.Fatalf("group = %v", group)
+		}
+		if expected.id != "" && items[0].(map[string]any)["id"] != expected.id {
+			t.Fatalf("group %s items = %v", expected.kind, items)
+		}
 	}
 
 	// The literal route answers, not the item route: no range is 400 here, and

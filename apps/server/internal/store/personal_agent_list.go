@@ -128,6 +128,8 @@ type PersonalAgentListItem struct {
 	SourceInboxID  string `json:"sourceInboxId,omitempty"`
 	CaptureKey     string `json:"-"`
 	CaptureHash    string `json:"-"`
+	// StatusReason is used on save for the timeline event of a status change.
+	StatusReason string `json:"-"`
 	// Plan.WorkspaceID is HomeWorkspaceID as read; the store never keeps it
 	// in the plan, so home has one source.
 	Plan *PersonalAgentItemPlan `json:"plan,omitempty"`
@@ -261,20 +263,20 @@ type PersonalAgentItemPage struct {
 }
 
 // PersonalAgentItemRangeReport is the deterministic review of [From, To),
-// built only from items and their times.
+// built from item timestamps, status and substantive timeline events.
 type PersonalAgentItemRangeReport struct {
 	From   string
 	To     string
 	Counts PersonalAgentItemReportCounts
-	Groups []PersonalAgentItemStatusGroup
+	Groups []PersonalAgentItemRangeGroup
 	// Helpers are the helpers of the items in Groups, by item.
 	Helpers map[string][]PersonalAgentTask
 }
 
-// PersonalAgentItemStatusGroup holds the items of one status in a report's range.
-type PersonalAgentItemStatusGroup struct {
-	Status string
-	Items  []PersonalAgentListItem
+// PersonalAgentItemRangeGroup holds the items of one report category.
+type PersonalAgentItemRangeGroup struct {
+	Kind  PersonalAgentItemReportKind
+	Items []PersonalAgentListItem
 }
 
 // PersonalAgentArchivedItem is an item the time rule archived, with the

@@ -29,7 +29,7 @@ import {
   ItemLead,
   stateLabel,
 } from "./items-marks";
-import { itemMark, linkedSessionIds, type ItemMark } from "./items-model";
+import { itemMark, linkedSessionIds } from "./items-model";
 
 /** The rows the card shows; the rest sit behind 「全部」. */
 const shownRows = 6;
@@ -182,29 +182,32 @@ export function ItemsCard({
 /** The row's second line: who has the item and what is going on, in words. */
 function detailLine(
   item: PersonalAgentItem,
-  mark: ItemMark,
   t: TFunction<"personalAgent">,
 ): string {
+  const mark = itemMark(item);
+  const status = stateLabel(item, t);
   const origin = item.origin;
   if (origin?.kind === "channel" && origin.requester)
-    return t("items.card.fromChannel", {
-      source: origin.name || origin.source || "",
-      requester: origin.requester,
-    });
+    return [
+      status,
+      t("items.card.fromChannel", {
+        source: origin.name || origin.source || "",
+        requester: origin.requester,
+      }),
+    ].join(" · ");
   if (mark.kind === "person")
-    return item.when
-      ? t("items.card.youWhen", { when: item.when })
-      : t("items.card.you");
-  const when = relativeWhen(item.updatedAt);
-  if (mark.state === "idle") return t("items.card.assistantIdle", { when });
+    return [status, item.when].filter(Boolean).join(" · ");
   const helper =
-    mark.helper?.title || mark.helper?.project || t("items.helper.unnamed");
-  return t(
-    mark.state === "asking"
-      ? "items.card.assistantAsking"
-      : "items.card.assistantRunning",
-    { helper, when },
-  );
+    mark.kind === "assistant" && mark.state !== "idle"
+      ? mark.helper
+      : undefined;
+  return [
+    status,
+    helper ? helper.title || helper.project || t("items.helper.unnamed") : "",
+    relativeWhen(item.updatedAt),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function ItemRow({
@@ -231,10 +234,7 @@ function ItemRow({
         onClick={() => onOpen(item.id)}
         title={item.text}
       >
-        <ContextRowCopy
-          detail={detailLine(item, itemMark(item), t)}
-          title={item.text}
-        />
+        <ContextRowCopy detail={detailLine(item, t)} title={item.text} />
         <ChevronRight
           aria-hidden="true"
           className="flex-none text-ink-faint"
@@ -255,9 +255,7 @@ function ClosedRow({
   const { t } = useTranslation("personalAgent");
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <span className="flex w-7 flex-none justify-center">
-        <ClosedMark done={item.status === "done"} />
-      </span>
+      <ItemLead item={item} />
       <ContextRow
         className="min-w-0 flex-1"
         onClick={() => onOpen(item.id)}
@@ -300,11 +298,11 @@ function TaskRow({
         ) : (
           <AssistantMark
             state={
-              task.status === "asking"
-                ? "asking"
-                : task.status === "running"
-                  ? "running"
-                  : "idle"
+              task.status === "asking" ||
+              task.status === "running" ||
+              task.status === "queued"
+                ? task.status
+                : "idle"
             }
           />
         )}

@@ -68,10 +68,16 @@ type childReportReactions struct{ s *Server }
 // SessionChanged decides from the ended turn itself: Foundry may already
 // have started the child's next turn with a waiting message.
 func (r childReportReactions) SessionChanged(ctx context.Context, change sessions.Change, session store.AgentSession) {
-	if change != sessions.Completed || session.ParentSessionID == "" {
+	if change != sessions.Completed {
 		return
 	}
-	r.s.reportChildTurn(ctx, session)
+	if session.ParentSessionID != "" {
+		r.s.reportChildTurn(ctx, session)
+	}
+	// Task observers have already recorded the helper's actual status.
+	// The item fact follows the report, including when the report was
+	// skipped (for example an opted-out or canceled helper).
+	r.s.itemHelperEnded(ctx, session)
 }
 
 // childReportTarget is the session the child reports to (or, with

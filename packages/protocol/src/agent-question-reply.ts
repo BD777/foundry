@@ -45,13 +45,14 @@ export function agentQuestionReplyText(
   itemId: string,
   questions: AgentQuestion[],
   answers: string[],
+  indexes?: readonly number[],
 ): string {
   const entries = questions.flatMap((question, index) => {
     const answer = answers[index]?.trim();
     return answer
       ? [
           {
-            questionItemId: questionItemId(itemId, index),
+            questionItemId: questionItemId(itemId, indexes?.[index] ?? index),
             question: question.title,
             answer,
           },

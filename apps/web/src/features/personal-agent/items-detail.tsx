@@ -1,12 +1,16 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import {
+  useState,
+  type ComponentProps,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
   Bot,
-  ChevronLeft,
   ExternalLink,
   FolderOpen,
-  MessageSquare,
+  Pencil,
   Sparkles,
   Trash2,
   User,
@@ -54,16 +58,16 @@ import { personalItemActions } from "./use-personal-items";
 
 export interface ItemDetailProps {
   assistantId?: string;
-  detail?: PersonalAgentItemDetail;
-  error: string;
+  detail: PersonalAgentItemDetail;
+  renderPendingQuestion?: ComponentProps<
+    typeof ItemNeedsYou
+  >["renderPendingQuestion"];
   /** The open items, for a plan's dependencies. */
   items: PersonalAgentItem[];
   operations: PersonalAgentOperation[];
   workspaces: WorkspaceProjection[];
-  onBack: () => void;
   /** Back to the assistant's conversation, after asking it to continue. */
   onOpenAssistant: () => void;
-  onOpenChat?: () => void;
   /** After a change: the lists and this item read again. */
   onChanged: () => Promise<void>;
   /** After the person deleted it: the selection clears. */
@@ -79,13 +83,11 @@ export interface ItemDetailProps {
 export function ItemDetail({
   assistantId,
   detail,
-  error,
+  renderPendingQuestion,
   items,
   operations,
   workspaces,
-  onBack,
   onOpenAssistant,
-  onOpenChat,
   onChanged,
   onDeleted,
 }: ItemDetailProps) {
@@ -96,20 +98,6 @@ export function ItemDetail({
   const [draft, setDraft] = useState("");
   const [choosingHome, setChoosingHome] = useState(false);
 
-  if (!detail) {
-    return (
-      <div className="grid gap-3">
-        <BackButton onBack={onBack} t={t} />
-        {error ? (
-          <Alert title={t("items.detail.loadFailed")} tone="error">
-            {error}
-          </Alert>
-        ) : (
-          <p className="text-sm text-ink-muted">{t("loading")}</p>
-        )}
-      </div>
-    );
-  }
   const { item, events } = detail;
   const open = item.status === "open";
 
@@ -222,7 +210,7 @@ export function ItemDetail({
     ) : (
       ""
     ),
-    item.holderSessionId ? (
+    open && item.holderSessionId ? (
       <FollowingLink key="holder" sessionId={item.holderSessionId} />
     ) : (
       ""
@@ -230,117 +218,101 @@ export function ItemDetail({
   ];
   return (
     <article
-      aria-labelledby="fdy-items-detail-title"
-      className="grid content-start gap-5"
+      aria-label={t("items.detail.label")}
+      className="grid min-w-0 content-start gap-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <BackButton onBack={onBack} t={t} />
-        {onOpenChat ? (
-          <Button
-            className="ms-auto"
-            onClick={onOpenChat}
-            size="sm"
-            variant="secondary"
-          >
-            <MessageSquare aria-hidden="true" size={15} />
-            {t("items.chat.open")}
-          </Button>
-        ) : null}
-      </div>
-      <header className="grid gap-1.5">
-        <div className="flex min-w-0 items-start gap-2">
-          {editing ? (
-            <form className="flex min-w-0 flex-1 gap-2" onSubmit={saveText}>
-              <TextInput
-                aria-label={t("items.detail.title")}
-                autoFocus
-                className="min-w-0 flex-1"
-                disabled={pending}
-                onChange={(event) => setDraft(event.target.value)}
-                tone="boxed"
-                value={draft}
-              />
-              <Button disabled={pending} size="sm" type="submit">
-                {pending ? t("items.detail.saving") : t("items.detail.save")}
-              </Button>
-              <Button
-                disabled={pending}
-                onClick={() => setEditing(false)}
-                size="sm"
-                type="button"
-                variant="ghost"
-              >
-                {t("items.detail.cancel")}
-              </Button>
-            </form>
-          ) : (
-            <>
-              <h2
-                className="min-w-0 flex-1 text-xl leading-tight font-semibold wrap-anywhere text-ink"
-                id="fdy-items-detail-title"
-              >
-                {item.text}
-              </h2>
-              <Button onClick={startEditing} size="sm" variant="secondary">
-                {t("items.detail.edit")}
-              </Button>
-              <RowMenu
-                items={[
-                  ...(open
-                    ? [
-                        {
-                          key: "continue",
-                          label: t("items.detail.askContinue"),
-                          icon: <Sparkles aria-hidden="true" size={15} />,
-                          onSelect: () => void askToContinue(),
-                        },
-                      ]
-                    : []),
-                  ...(open && !item.archivedAt
-                    ? [
-                        {
-                          key: "home",
-                          label: t("items.detail.changeHome"),
-                          icon: <FolderOpen aria-hidden="true" size={15} />,
-                          onSelect: () => setChoosingHome(true),
-                        },
-                      ]
-                    : []),
-                  {
-                    key: "owner",
-                    label:
-                      item.owner === "person"
-                        ? t("items.detail.changeToAssistant")
-                        : t("items.detail.changeToMe"),
-                    icon:
-                      item.owner === "person" ? (
-                        <Bot aria-hidden="true" size={15} />
-                      ) : (
-                        <User aria-hidden="true" size={15} />
-                      ),
-                    onSelect: () => void changeOwner(),
-                  },
-                  {
-                    key: "delete",
-                    label: t("items.detail.delete"),
-                    icon: <Trash2 aria-hidden="true" size={15} />,
-                    tone: "danger" as const,
-                    confirm: {
-                      title: t("items.detail.deleteTitle", { text: item.text }),
-                      body: t("items.detail.deleteBody"),
-                      action: t("items.detail.deleteAction"),
+      <header className="grid min-w-0 gap-1.5">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-sm text-ink-muted wrap-anywhere">
+            {joinParts(infoParts)}
+          </p>
+          <RowMenu
+            disabled={pending}
+            items={[
+              {
+                key: "edit",
+                label: t("items.detail.edit"),
+                icon: <Pencil aria-hidden="true" size={15} />,
+                onSelect: startEditing,
+              },
+              ...(open
+                ? [
+                    {
+                      key: "continue",
+                      label: t("items.detail.askContinue"),
+                      icon: <Sparkles aria-hidden="true" size={15} />,
+                      onSelect: () => void askToContinue(),
                     },
-                    onSelect: () => void remove(),
-                  },
-                ]}
-                label={t("items.detail.moreFor", { text: item.text })}
-              />
-            </>
-          )}
+                  ]
+                : []),
+              ...(open && !item.archivedAt
+                ? [
+                    {
+                      key: "home",
+                      label: t("items.detail.changeHome"),
+                      icon: <FolderOpen aria-hidden="true" size={15} />,
+                      onSelect: () => setChoosingHome(true),
+                    },
+                  ]
+                : []),
+              {
+                key: "owner",
+                label:
+                  item.owner === "person"
+                    ? t("items.detail.changeToAssistant")
+                    : t("items.detail.changeToMe"),
+                icon:
+                  item.owner === "person" ? (
+                    <Bot aria-hidden="true" size={15} />
+                  ) : (
+                    <User aria-hidden="true" size={15} />
+                  ),
+                onSelect: () => void changeOwner(),
+              },
+              {
+                key: "delete",
+                label: t("items.detail.delete"),
+                icon: <Trash2 aria-hidden="true" size={15} />,
+                tone: "danger" as const,
+                confirm: {
+                  title: t("items.detail.deleteTitle", { text: item.text }),
+                  body: t("items.detail.deleteBody"),
+                  action: t("items.detail.deleteAction"),
+                },
+                onSelect: () => void remove(),
+              },
+            ]}
+            label={t("items.detail.moreFor", { text: item.text })}
+          />
         </div>
-        <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-sm text-ink-muted wrap-anywhere">
-          {joinParts(infoParts)}
-        </p>
+        {editing ? (
+          <form
+            className="flex min-w-0 flex-wrap justify-end gap-2"
+            onSubmit={saveText}
+          >
+            <TextInput
+              aria-label={t("items.detail.title")}
+              autoFocus
+              className="min-w-0 basis-full"
+              disabled={pending}
+              onChange={(event) => setDraft(event.target.value)}
+              tone="boxed"
+              value={draft}
+            />
+            <Button disabled={pending} size="sm" type="submit">
+              {pending ? t("items.detail.saving") : t("items.detail.save")}
+            </Button>
+            <Button
+              disabled={pending}
+              onClick={() => setEditing(false)}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              {t("items.detail.cancel")}
+            </Button>
+          </form>
+        ) : null}
         {item.touches?.length ? (
           <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs wrap-anywhere">
             <span className="text-ink-muted">{t("items.home.touches")}</span>
@@ -387,7 +359,7 @@ export function ItemDetail({
           pending={pending}
         />
       </div>
-      <ItemNeedsYou item={item} />
+      <ItemNeedsYou item={item} renderPendingQuestion={renderPendingQuestion} />
       <ItemNow
         item={item}
         onAskContinue={() => void askToContinue()}
@@ -596,26 +568,6 @@ function ItemNow({
         </div>
       ) : null}
     </DetailSection>
-  );
-}
-
-function BackButton({
-  onBack,
-  t,
-}: {
-  onBack: () => void;
-  t: TFunction<"personalAgent">;
-}) {
-  return (
-    <Button
-      className="justify-self-start sidebar:hidden"
-      onClick={onBack}
-      size="sm"
-      variant="ghost"
-    >
-      <ChevronLeft aria-hidden="true" size={14} />
-      {t("items.detail.back")}
-    </Button>
   );
 }
 

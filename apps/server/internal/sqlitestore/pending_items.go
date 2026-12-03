@@ -63,6 +63,26 @@ func (s *Store) setupPendingItems(ctx context.Context) error {
 		`DELETE FROM pending_items WHERE source = 'answer'`,
 		`DELETE FROM agent_session_events WHERE session_id IN (SELECT id FROM agent_sessions WHERE json_extract(payload_json, '$.source') = 'triage')`,
 		`DELETE FROM agent_sessions WHERE json_extract(payload_json, '$.source') = 'triage'`,
+		// Recover presentation fields for open questions recorded before DEV-347.
+		// Match the original event, message and question index, including when
+		// the runtime asked several questions with the same title.
+		`WITH legacy_question_details AS MATERIALIZED (
+			SELECT p.id, json_object(
+				'header', json_extract(q.value, '$.header'),
+				'descriptions', json_extract(q.value, '$.descriptions'),
+				'background', json_extract(q.value, '$.detail')
+			) AS details
+			FROM pending_items p
+			JOIN agent_session_events e ON e.id = json_extract(p.payload_json, '$.eventId') AND e.session_id = p.session_id
+			JOIN json_each(e.payload_json, '$.message.questions') q
+			WHERE p.source = 'question' AND p.state = 'open'
+				AND json_type(p.payload_json, '$.questionDetails') IS NULL
+				AND COALESCE(json_extract(p.payload_json, '$.approval'), 0) = 0
+				AND json_extract(e.payload_json, '$.message.id') = json_extract(p.payload_json, '$.messageId')
+				AND p.item_key = 'question:' || p.session_id || ':' || json_extract(p.payload_json, '$.messageId') || ':' || q.key
+		)
+		UPDATE pending_items AS p SET payload_json = json_set(p.payload_json, '$.questionDetails', json(q.details))
+		FROM legacy_question_details q WHERE p.id = q.id`,
 	}
 	for _, statement := range statements {
 		if _, err := s.conn().ExecContext(ctx, statement); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
@@ -181,6 +201,7 @@ func (s *Store) RecordPendingItem(ctx context.Context, item store.PendingItem) (
 		next := existing
 		next.Title, next.Excerpt, next.Context = item.Title, item.Excerpt, item.Context
 		next.Options, next.Recommendation, next.Rule = item.Options, item.Recommendation, item.Rule
+		next.QuestionDetails = item.QuestionDetails
 		next.Count = item.Count
 		if item.Source == store.PendingSourceTurnFailed {
 			next.SessionID, next.WorkspaceID = item.SessionID, item.WorkspaceID
@@ -214,6 +235,7 @@ func (s *Store) RecordPendingItem(ctx context.Context, item store.PendingItem) (
 func pendingSame(a, b store.PendingItem) bool {
 	return a.Title == b.Title && a.Excerpt == b.Excerpt && a.Context == b.Context &&
 		slices.Equal(a.Options, b.Options) && a.Recommendation == b.Recommendation && a.Rule == b.Rule &&
+		samePendingQuestionDetails(a.QuestionDetails, b.QuestionDetails) &&
 		a.Occurrences == b.Occurrences && a.Count == b.Count && a.EventID == b.EventID && a.MessageID == b.MessageID &&
 		a.SessionID == b.SessionID && a.WorkspaceID == b.WorkspaceID && a.Handler == b.Handler &&
 		a.DeadlineAt == b.DeadlineAt && a.AcknowledgedAt == b.AcknowledgedAt &&
@@ -221,6 +243,13 @@ func pendingSame(a, b store.PendingItem) bool {
 		a.FailureCategory == b.FailureCategory && a.FailureProvider == b.FailureProvider &&
 		a.FailureAccountID == b.FailureAccountID && a.FailureResetAt == b.FailureResetAt &&
 		slices.Equal(a.FailureSessions, b.FailureSessions)
+}
+
+func samePendingQuestionDetails(a, b *store.PendingQuestionDetails) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Header == b.Header && a.Background == b.Background && slices.Equal(a.Descriptions, b.Descriptions)
 }
 
 // mergeStrings appends values not already present, preserving their order.
@@ -424,6 +453,9 @@ func (s *Store) ResolvePendingItems(ctx context.Context, resolution store.Pendin
 				continue
 			}
 			if resolution.MessageID != "" && nativeMessageID(item.MessageID) != nativeMessageID(resolution.MessageID) {
+				continue
+			}
+			if resolution.QuestionIndex != nil && item.QuestionIndex() != *resolution.QuestionIndex {
 				continue
 			}
 			if resolution.Rule != "" && item.Rule != resolution.Rule {

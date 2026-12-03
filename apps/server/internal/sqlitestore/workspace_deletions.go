@@ -159,6 +159,7 @@ const (
 	issueRequestOwner    = `CASE WHEN scope GLOB 'iss_[0-9]*/*' OR scope GLOB 'ISS-[0-9]*/*' THEN substr(scope, 1, instr(scope, '/') - 1) END`
 	sessionRequestOwner  = `CASE WHEN scope GLOB 'agent-sessions/messages:*' THEN substr(scope, length('agent-sessions/messages:') + 1) END`
 	workspaceBundleOwner = `CASE WHEN scope IN ('workspace', 'workspace-off') THEN owner_id END`
+	itemSignalOwner      = `NULLIF(sender_session_id, '` + store.PersonalAgentItemSignalSystemSender + `')`
 )
 
 // workspaceOwnedRows is everything a workspace owns, directly or through its
@@ -211,10 +212,10 @@ var workspaceOwnedRows = []ownedRows{
 	// A conversation break is the record of the session it ended (DEV-336):
 	// it goes with that session.
 	{"pa_conversation_breaks", "session_id", ownerSession},
-	// A workspace session's helper is tied to its item, and its signals wait
-	// on the item, only while it exists.
+	// Helper signals follow the sending session. Foundry's signals are
+	// owned by their item and keep the idle delivery record across starts.
 	{"pa_item_helpers", "session_id", ownerSession},
-	{"pa_item_signals", "sender_session_id", ownerSession},
+	{"pa_item_signals", itemSignalOwner, ownerSession},
 	{"pending_items", "issue_id", ownerIssue},
 	{"evidence_records", "issue_id", ownerIssue},
 	{"feishu_chat_threads", "issue_id", ownerIssue},

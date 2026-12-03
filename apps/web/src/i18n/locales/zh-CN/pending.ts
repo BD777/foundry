@@ -59,6 +59,18 @@ export const pending: Translation<typeof en> = {
     withdrawn: "已撤回",
   },
   item: {
+    questionSet: "{{count}} 个问题",
+    sendAnswers: "发送回答",
+    answerEveryQuestion: "请回答所有问题后再发送。",
+    answerFor: "第 {{number}} 个问题的回答",
+    questionTopic: "需要你决定",
+    questionReply: "回复…",
+    questionBackground: "背景",
+    showQuestion: "查看完整问题",
+    yourMessage: "你的原话",
+    closeQuestionDone: "标为已处理，不回复",
+    closeQuestionAbandoned: "放弃此请求",
+    closeQuestionDismissed: "标为由他人决定",
     startedIn: {
       direct: "{{channel}} · 与 {{name}} 的私聊",
       group: "{{channel}} · {{name}}",

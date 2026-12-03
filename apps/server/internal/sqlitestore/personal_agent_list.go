@@ -161,13 +161,14 @@ func (s *Store) addColumnIfMissing(ctx context.Context, table, column, definitio
 
 const itemColumns = `id, user_id, assistant_id, text, when_text, at, remind, status, quote, source_session_id, created_at, updated_at, closed_at, reminded_at, revision, source_input_id, capture_key, capture_hash, plan_json, source_inbox_id, intent_revision, owner, summary, origin_json, archived_at, home_workspace_id, holder_session_id`
 
-func scanItem(row interface{ Scan(...any) error }) (store.PersonalAgentListItem, error) {
+func scanItem(row interface{ Scan(...any) error }, extraColumns ...any) (store.PersonalAgentListItem, error) {
 	var item store.PersonalAgentListItem
 	var plan, origin string
-	err := row.Scan(&item.ID, &item.UserID, &item.AssistantID, &item.Text, &item.When, &item.At, &item.Remind, &item.Status, &item.Quote,
+	columns := []any{&item.ID, &item.UserID, &item.AssistantID, &item.Text, &item.When, &item.At, &item.Remind, &item.Status, &item.Quote,
 		&item.SourceSessionID, &item.CreatedAt, &item.UpdatedAt, &item.ClosedAt, &item.RemindedAt,
 		&item.Revision, &item.SourceInputID, &item.CaptureKey, &item.CaptureHash, &plan, &item.SourceInboxID, &item.IntentRevision,
-		&item.Owner, &item.Summary, &origin, &item.ArchivedAt, &item.HomeWorkspaceID, &item.HolderSessionID)
+		&item.Owner, &item.Summary, &origin, &item.ArchivedAt, &item.HomeWorkspaceID, &item.HolderSessionID}
+	err := row.Scan(append(columns, extraColumns...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, store.ErrNotFound
 	}
@@ -373,6 +374,7 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 		if err := tx.recordItemChanges(ctx, actor, now, previous, item); err != nil {
 			return err
 		}
+		item.StatusReason = ""
 		// A plan change (progress, next action, evidence) records no event.
 		tx.itemChanged(item, previous.HomeWorkspaceID, item.HomeWorkspaceID)
 		if item.Plan != nil {
@@ -401,7 +403,7 @@ func (s *Store) recordItemChanges(ctx context.Context, actor, now string, previo
 		}
 	}
 	if previous.Status != item.Status {
-		if err := record(store.PersonalAgentItemEventStatusChanged, store.PersonalAgentItemEventDetail{From: previous.Status, To: item.Status}); err != nil {
+		if err := record(store.PersonalAgentItemEventStatusChanged, store.PersonalAgentItemEventDetail{From: previous.Status, To: item.Status, Reason: item.StatusReason}); err != nil {
 			return err
 		}
 	}

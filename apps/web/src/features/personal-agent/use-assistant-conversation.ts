@@ -109,6 +109,7 @@ export function useAssistantConversation(
   workspaceId: string,
   formerWorkspaceIds: readonly string[] = [],
   itemId?: string,
+  includeArchived = false,
 ) {
   const former = formerWorkspaceIds.join("\n");
   const [sessions, setSessions] = useState<Map<string, AgentSession>>(
@@ -189,12 +190,14 @@ export function useAssistantConversation(
     try {
       const [listed, received] = await Promise.all([
         Promise.all([
-          listPersonalAgentSessions(workspaceId),
+          listPersonalAgentSessions(workspaceId, includeArchived),
           // A project it left may be gone; its conversations go with it.
           ...former
             .split("\n")
             .filter(Boolean)
-            .map((id) => listPersonalAgentSessions(id).catch(() => [])),
+            .map((id) =>
+              listPersonalAgentSessions(id, includeArchived).catch(() => []),
+            ),
         ]).then((workspaces) => workspaces.flat()),
         readInbox(),
       ]);
@@ -267,7 +270,15 @@ export function useAssistantConversation(
       setFailedReads((count) => count + 1);
       setState((current) => (current === "ready" ? current : "failed"));
     }
-  }, [assistantId, workspaceId, former, itemId, readInbox, readBreaks]);
+  }, [
+    assistantId,
+    workspaceId,
+    former,
+    itemId,
+    includeArchived,
+    readInbox,
+    readBreaks,
+  ]);
 
   useEffect(() => {
     mounted.current = true;

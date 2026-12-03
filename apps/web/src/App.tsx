@@ -91,7 +91,6 @@ export function App() {
     selectedAssistantId: location.selectedAssistantId,
     selectedIssueId,
     selectedItemId: location.selectedItemId,
-    itemConversation: location.itemConversation,
     selectedDeviceId,
     deviceSection: location.deviceSection,
     chatView: location.chatView,
@@ -218,6 +217,7 @@ export function App() {
               providerTab={providerTab}
               onWorkspaceEvent={handleWorkspaceEvent}
               pending={pending}
+              sidebarCollapsed={preferences.sidebarCollapsed}
             />
           </ErrorBoundary>
         </FoundryView>

@@ -86,6 +86,7 @@ export function AssistantConversation({
   notify,
   proposalActions,
   readOnly,
+  turnOutlineHost,
   workspaces,
 }: {
   agent: PersonalAgent;
@@ -97,6 +98,8 @@ export function AssistantConversation({
   notify: (message: string, tone?: ToastTone) => Promise<void>;
   proposalActions?: ProposalActions;
   readOnly?: boolean;
+  /** Place the transcript outline in a host header. */
+  turnOutlineHost?: HTMLElement | null;
   workspaces: WorkspaceProjection[];
 }) {
   const { t } = useTranslation("personalAgent");
@@ -399,6 +402,7 @@ export function AssistantConversation({
         itemId ? "items.chat.placeholder" : "conversation.placeholder",
       )}
       readOnly={readOnly}
+      turnOutlineHost={turnOutlineHost}
       sendLabel={t("conversation.send")}
       stopLabel={t("conversation.stopReply")}
       storageKeyPrefix={conversationStoragePrefixes.chat}

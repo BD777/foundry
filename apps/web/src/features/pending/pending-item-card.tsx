@@ -17,7 +17,6 @@ import {
   ListChecks,
   MessagesSquare,
   PackageX,
-  Quote,
   RotateCcw,
   ScrollText,
   X,
@@ -26,7 +25,6 @@ import type { ChatAttachment } from "@bd777/foundry-protocol";
 import {
   ApiError,
   type PendingItem,
-  type PendingOrigin,
   type PendingSettableState,
 } from "../../api";
 import { Alert } from "../../components/ui/alert";
@@ -38,7 +36,8 @@ import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
 import { RowMenu, type RowMenuItem } from "../../components/ui/row-menu";
 import { cn } from "../../lib/cn";
-import { clockTime, relativeWhen } from "../../lib/time-format";
+import { pendingDecisionQuestion } from "../../lib/pending-display";
+import { relativeWhen } from "../../lib/time-format";
 import {
   pendingApprovalDetail,
   pendingCanReply,
@@ -60,6 +59,13 @@ import type { PendingItems } from "./use-pending-items";
 import { PendingItemRef } from "./pending-item-ref";
 import { ConnectorWriteItemCard } from "./connector-write-item-card";
 import { PendingReply } from "./pending-reply";
+import { NoticeItemCard } from "./notice-item-card";
+import { PendingQuestionSet } from "./pending-question-set";
+import {
+  PendingOriginLine,
+  PendingQuestionChoices,
+  PendingQuestionContent,
+} from "./pending-question-card";
 
 /** What kind of thing waits, by shape and tone: never by color alone. */
 const kindIcon = {
@@ -78,17 +84,7 @@ const kindIcon = {
   item_wait: { icon: ListChecks, tone: "brass" },
 } as const;
 
-/**
- * One pending item, read top to bottom: what it asks (a plain headline, the
- * fix for a failed turn), a quiet line saying what kind it is and when, then
- * the one thing to do. A question's options are that action, its
- * recommended option filled; a failed turn goes to the chat; a step only the
- * person can take opens where it is done. Reply stays beside it; opening the
- * message, the context or the error, and marking done sit in one "…" menu.
- * "Not for me" is a visible action. `compact` is the density of the bar
- * above a chat's composer;
- * `where` says whether the item is shown inside its own chat.
- */
+/** Pending item actions and layout shared by the inbox, chat and item views. */
 export function PendingItemCard({
   item,
   onOpenMessage,
@@ -97,11 +93,16 @@ export function PendingItemCard({
   where = "page",
   readOnly = false,
   showOrigin = false,
+  questionSet,
 }: {
   item: PendingItem;
   /** Opens the transcript at the item's message (or its Issue). */
   onOpenMessage: (item: PendingItem) => void;
-  pending: Pick<PendingItems, "changeState" | "reply" | "retry" | "decide">;
+  pending: Pick<
+    PendingItems,
+    "changeState" | "reply" | "replySet" | "retry" | "decide"
+  >;
+  questionSet?: PendingItem[];
   density?: "comfortable" | "compact";
   where?: "page" | "chat";
   /** Shown, not acted on: an item the person's assistant handles. */
@@ -119,9 +120,17 @@ export function PendingItemCard({
   const [busy, setBusy] = useState<"" | "send" | "state">("");
   const [sendingOption, setSendingOption] = useState("");
   const [error, setError] = useState("");
-  // A saved message reads and acts differently from every other item
-  // (DEV-254): its words and why in one line, retry / not-process / attempt
-  // in one row, the error behind a disclosure below them.
+  if (questionSet && questionSet.length > 1)
+    return (
+      <PendingQuestionSet
+        compact={density === "compact"}
+        key={questionSet.map((question) => question.id).join(":")}
+        onOpenMessage={onOpenMessage}
+        questions={questionSet}
+        readOnly={readOnly}
+        replySet={pending.replySet}
+      />
+    );
   if (item.source === "assistant_inbox")
     return (
       <InboxItemCard
@@ -149,6 +158,11 @@ export function PendingItemCard({
       />
     );
   const resolved = pendingResolved(item);
+  const question = pendingDecisionQuestion(item);
+  const topic =
+    item.questionDetails?.header?.trim() ||
+    item.itemText ||
+    t("item.questionTopic");
   const own = pendingPersonal(item);
   const failure = pendingFailure(item);
   const known = failure && failure.kind !== "other";
@@ -206,7 +220,6 @@ export function PendingItemCard({
   // The assistant closed it with a reason and no answer: not a decision.
   const assistantClosed = resolved && item.outcome === "assistant_closed";
   const closeReason = (item.closeReason ?? "").trim();
-  // What an approval asks the person to allow: the command or the paths.
   const approvalDetail = pendingApprovalDetail(item);
   // A classified failure says what to do; its raw error waits in the menu.
   const detail =
@@ -302,7 +315,7 @@ export function PendingItemCard({
       icon: <ArrowUpRight aria-hidden="true" size={15} />,
       onSelect: () => onOpenMessage(item),
     });
-  if (item.context)
+  if (item.context && !question)
     menu.push({
       key: "context",
       label:
@@ -318,6 +331,33 @@ export function PendingItemCard({
       icon: <CircleAlert aria-hidden="true" size={15} />,
       onSelect: () => setShown((value) => (value === "error" ? "" : "error")),
     });
+  const canClose = !resolved && !readOnly;
+  const closeActions = [
+    {
+      state: "done",
+      Icon: Check,
+      label: t(question ? "item.closeQuestionDone" : "item.done"),
+    },
+    {
+      state: "abandoned",
+      Icon: Ban,
+      label: t(question ? "item.closeQuestionAbandoned" : "item.abandon"),
+    },
+    {
+      state: "dismissed",
+      Icon: X,
+      label: t(question ? "item.closeQuestionDismissed" : "item.notNeeded"),
+    },
+  ] as const;
+  if (question && canClose)
+    for (const { state, Icon, label } of closeActions)
+      menu.push({
+        key: state,
+        label,
+        icon: <Icon aria-hidden="true" size={15} />,
+        onSelect: () => void change(state),
+      });
+
   // An item the assistant handles offers only where it was found.
   if (resolved && !readOnly)
     menu.push({
@@ -330,7 +370,16 @@ export function PendingItemCard({
   let action: ReactNode = null;
   if (readOnly) {
     action = null;
-  } else if (primary === "options")
+  } else if (primary === "options" && question)
+    action = (
+      <PendingQuestionChoices
+        item={item}
+        disabled={Boolean(busy)}
+        sendingOption={sendingOption}
+        onChoose={(option) => void send(pendingOptionLabel(option), option)}
+      />
+    );
+  else if (primary === "options")
     action = (
       <div
         aria-label={t("item.options")}
@@ -375,9 +424,14 @@ export function PendingItemCard({
     );
   else if (primary === "reply" && !replying)
     action = (
-      <Button disabled={Boolean(busy)} onClick={openReply} size="sm">
+      <Button
+        className={question ? "justify-self-start" : undefined}
+        disabled={Boolean(busy)}
+        onClick={openReply}
+        size="sm"
+      >
         <CornerDownLeft aria-hidden="true" size={14} />
-        {t("item.reply")}
+        {t(question ? "item.questionReply" : "item.reply")}
       </Button>
     );
   else if (primary === "open")
@@ -400,50 +454,112 @@ export function PendingItemCard({
   const secondaryReply =
     canReply && primary !== "reply" && !replying ? (
       <Button
+        className={question ? "justify-self-start" : undefined}
         disabled={Boolean(busy)}
         onClick={openReply}
         size="sm"
         variant="ghost"
       >
         <CornerDownLeft aria-hidden="true" size={14} />
-        {t("item.reply")}
+        {t(question ? "item.questionReply" : "item.reply")}
       </Button>
     ) : null;
-  // Three ways the person closes an item, side by side: settled (done),
-  // dropped (abandoned), or not theirs (dismissed). A helper waiting on the
-  // question is told which (the server sends it the no-answer reply).
   const closers =
-    !resolved && !readOnly ? (
-      <>
-        <Button
-          disabled={Boolean(busy)}
-          onClick={() => void change("done")}
-          size="sm"
-          variant="ghost"
-        >
-          <Check aria-hidden="true" size={14} />
-          {t("item.done")}
-        </Button>
-        <Button
-          disabled={Boolean(busy)}
-          onClick={() => void change("abandoned")}
-          size="sm"
-          variant="ghost"
-        >
-          <Ban aria-hidden="true" size={14} />
-          {t("item.abandon")}
-        </Button>
-        <Button
-          disabled={Boolean(busy)}
-          onClick={() => void change("dismissed")}
-          size="sm"
-          variant="ghost"
-        >
-          <X aria-hidden="true" size={14} />
-          {t("item.notNeeded")}
-        </Button>
-      </>
+    !question && canClose
+      ? closeActions.map(({ state, Icon, label }) => (
+          <Button
+            disabled={Boolean(busy)}
+            key={state}
+            onClick={() => void change(state)}
+            size="sm"
+            variant="ghost"
+          >
+            <Icon aria-hidden="true" size={14} />
+            {label}
+          </Button>
+        ))
+      : null;
+
+  const replyArea = replying ? (
+    <PendingReply
+      compact={compact}
+      draft={draft}
+      inputRef={replyRef}
+      item={item}
+      onCancel={() => setReplying(false)}
+      onDraftChange={setDraft}
+      onSend={(text, attachments) => send(text, "", attachments)}
+      sending={busy === "send"}
+      title={question ? topic : title}
+    />
+  ) : null;
+  const sentFact = noticeText ? (
+    <span className="fdy-pending-item-card-sent">{noticeText}</span>
+  ) : null;
+  const handedMeta =
+    handedByAssistant && !handedNote ? (
+      <span className="fdy-pending-item-handed-meta text-ink-muted">
+        {t("item.handedMeta")}
+      </span>
     ) : null;
+  const meta = (
+    <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
+      {question && item.itemId ? <PendingItemRef inline item={item} /> : null}
+      {!question && showOrigin ? (
+        <span className="text-ink">
+          {t(`item.origin.${origin.kind}`, { name: origin.name })}
+        </span>
+      ) : null}
+      {!question ? (
+        <span className="text-ink-muted">{t(`source.${item.source}`)}</span>
+      ) : null}
+      {!question && handedMeta}
+      <time
+        className="tabular-nums"
+        dateTime={resolved ? item.resolvedAt : item.createdAt}
+        title={resolved ? item.resolvedAt : item.createdAt}
+      >
+        {when}
+      </time>
+      {question && sentFact}
+      {question && handedMeta}
+      {question && handedReasonText ? (
+        <span className="fdy-pending-item-reason">{handedReasonText}</span>
+      ) : null}
+      {item.occurrences > 1 ? (
+        <span>{t("item.occurrences", { count: item.occurrences })}</span>
+      ) : null}
+      {!question && sentFact}
+    </MetaLine>
+  );
+  const resolution = (
+    <>
+      {assistantDecided ? (
+        <p className="fdy-pending-item-decided min-w-0">
+          <Badge dot={false} size="xs" tone="brass">
+            {t("item.assistantDecided")}
+          </Badge>
+        </p>
+      ) : null}
+      {assistantDecided && item.answer?.trim() ? (
+        <ClampedText clamp={2} className="fdy-pending-item-answer" tone="ink">
+          {item.answer.trim()}
+        </ClampedText>
+      ) : null}
+      {assistantClosed && !closeReason ? (
+        <p className="fdy-pending-item-closed min-w-0">
+          <Badge dot={false} size="xs">
+            {t("item.assistantClosed")}
+          </Badge>
+        </p>
+      ) : null}
+      {assistantClosed && closeReason ? (
+        <ClampedText clamp={2} className="fdy-pending-item-closed" tone="ink">
+          {t("item.assistantClosedReason", { reason: closeReason })}
+        </ClampedText>
+      ) : null}
+    </>
+  );
 
   return (
     <article
@@ -453,6 +569,7 @@ export function PendingItemCard({
         compact ? "gap-x-2.5 px-1 py-2" : "px-4 py-3.5 max-[640px]:px-3",
       )}
       data-state={item.state}
+      data-question={question || undefined}
     >
       <IconBox
         aria-hidden="true"
@@ -462,317 +579,145 @@ export function PendingItemCard({
       >
         <KindIcon size={compact ? 13 : 15} />
       </IconBox>
-      <div className="grid min-w-0 gap-1">
-        {lead ? (
-          <div
-            className="fdy-pending-item-title fdy-pending-item-lead min-w-0"
-            id={titleId}
-          >
-            <ClampedText
-              clamp={4}
-              lessLabel={t("item.showLess")}
-              moreLabel={t("item.showMore")}
-              size={compact ? "xs" : "sm"}
-              tone={resolved ? "muted" : "ink"}
+      {question ? (
+        <PendingQuestionContent
+          compact={compact}
+          item={item}
+          meta={meta}
+          titleId={titleId}
+          topic={topic}
+        >
+          {resolution}
+          {action}
+          {secondaryReply}
+          {replyArea}
+          {error ? <Alert size="compact" title={error} tone="error" /> : null}
+        </PendingQuestionContent>
+      ) : (
+        <div className="grid min-w-0 gap-1">
+          {lead ? (
+            <div
+              className="fdy-pending-item-title fdy-pending-item-lead min-w-0"
+              id={titleId}
+            >
+              <ClampedText
+                clamp={4}
+                lessLabel={t("item.showLess")}
+                moreLabel={t("item.showMore")}
+                size={compact ? "xs" : "sm"}
+                tone={resolved ? "muted" : "ink"}
+              >
+                {leadSpeaker ? (
+                  <strong className="fdy-pending-item-speaker font-semibold">
+                    {leadSpeaker}{" "}
+                  </strong>
+                ) : null}
+                {lead}
+              </ClampedText>
+            </div>
+          ) : (
+            <strong
+              className={cn(
+                "fdy-pending-item-title min-w-0 leading-[1.45] font-semibold wrap-anywhere",
+                compact ? "text-xs" : "text-sm",
+                resolved ? "text-ink-muted" : "text-ink",
+              )}
+              id={titleId}
             >
               {leadSpeaker ? (
-                <strong className="fdy-pending-item-speaker font-semibold">
-                  {leadSpeaker}{" "}
-                </strong>
+                <span className="fdy-pending-item-speaker">{leadSpeaker} </span>
               ) : null}
-              {lead}
-            </ClampedText>
-          </div>
-        ) : (
-          <strong
-            className={cn(
-              "fdy-pending-item-title min-w-0 leading-[1.45] font-semibold wrap-anywhere",
-              compact ? "text-xs" : "text-sm",
-              resolved ? "text-ink-muted" : "text-ink",
-            )}
-            id={titleId}
-          >
-            {leadSpeaker ? (
-              <span className="fdy-pending-item-speaker">{leadSpeaker} </span>
-            ) : null}
-            {title}
-          </strong>
-        )}
-        {item.origin && !resolved ? (
-          <PendingOriginLine origin={item.origin} />
-        ) : null}
-        <PendingItemRef item={item} />
-        <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
-          {showOrigin ? (
-            <span className="text-ink">
-              {t(`item.origin.${origin.kind}`, { name: origin.name })}
-            </span>
+              {title}
+            </strong>
+          )}
+          {item.origin && !resolved ? (
+            <PendingOriginLine origin={item.origin} />
           ) : null}
-          <span className="text-ink-muted">{t(`source.${item.source}`)}</span>
-          {handedByAssistant && !handedNote ? (
-            <span className="fdy-pending-item-handed-meta text-ink-muted">
-              {t("item.handedMeta")}
-            </span>
+          <PendingItemRef item={item} />
+          {meta}
+          {hint ? (
+            <p className="fdy-pending-item-fix text-xs leading-[1.5] text-ink-muted">
+              {hint}
+            </p>
           ) : null}
-          <time
-            className="tabular-nums"
-            dateTime={resolved ? item.resolvedAt : item.createdAt}
-            title={resolved ? item.resolvedAt : item.createdAt}
-          >
-            {when}
-          </time>
-          {item.occurrences > 1 ? (
-            <span>{t("item.occurrences", { count: item.occurrences })}</span>
+          {resolution}
+          {handedNote ||
+          (handedReasonText && item.handedReason !== "assistant_timeout") ? (
+            <div className="fdy-pending-item-handed min-w-0 rounded-lg bg-panel-soft px-2.5 py-2">
+              <ClampedText
+                clamp={3}
+                lessLabel={t("item.showLess")}
+                moreLabel={t("item.showMore")}
+                size="sm"
+                tone="ink"
+              >
+                <strong className="font-semibold">
+                  {t("item.fromAssistant")}
+                </strong>{" "}
+                {handedNote || handedReasonText}
+              </ClampedText>
+            </div>
+          ) : handedReasonText ? (
+            <p className="fdy-pending-item-reason min-w-0 text-xs leading-[1.5] text-ink-muted wrap-anywhere">
+              {handedReasonText}
+            </p>
           ) : null}
-          {noticeText ? (
-            <span className="fdy-pending-item-card-sent">{noticeText}</span>
-          ) : null}
-        </MetaLine>
-        {hint ? (
-          <p className="fdy-pending-item-fix text-xs leading-[1.5] text-ink-muted">
-            {hint}
-          </p>
-        ) : null}
-        {assistantDecided ? (
-          <p className="fdy-pending-item-decided min-w-0">
-            <Badge dot={false} size="xs" tone="brass">
-              {t("item.assistantDecided")}
-            </Badge>
-          </p>
-        ) : null}
-        {assistantDecided && item.answer?.trim() ? (
-          <ClampedText
-            clamp={2}
-            lessLabel={t("item.showLess")}
-            moreLabel={t("item.showMore")}
-            size="sm"
-            tone="ink"
-          >
-            {item.answer.trim()}
-          </ClampedText>
-        ) : null}
-        {assistantClosed && !closeReason ? (
-          <p className="fdy-pending-item-closed min-w-0">
-            <Badge dot={false} size="xs">
-              {t("item.assistantClosed")}
-            </Badge>
-          </p>
-        ) : null}
-        {assistantClosed && closeReason ? (
-          <ClampedText
-            clamp={2}
-            className="fdy-pending-item-closed"
-            lessLabel={t("item.showLess")}
-            moreLabel={t("item.showMore")}
-            size="sm"
-            tone="ink"
-          >
-            {t("item.assistantClosedReason", { reason: closeReason })}
-          </ClampedText>
-        ) : null}
-        {handedNote ||
-        (handedReasonText && item.handedReason !== "assistant_timeout") ? (
-          <div className="fdy-pending-item-handed min-w-0 rounded-lg bg-panel-soft px-2.5 py-2">
+          {detail ? (
             <ClampedText
               clamp={3}
-              lessLabel={t("item.showLess")}
-              moreLabel={t("item.showMore")}
-              size="sm"
-              tone="ink"
-            >
-              <strong className="font-semibold">
-                {t("item.fromAssistant")}
-              </strong>{" "}
-              {handedNote || handedReasonText}
-            </ClampedText>
-          </div>
-        ) : handedReasonText ? (
-          <p className="fdy-pending-item-reason min-w-0 text-xs leading-[1.5] text-ink-muted wrap-anywhere">
-            {handedReasonText}
-          </p>
-        ) : null}
-        {detail ? (
-          <ClampedText
-            clamp={3}
-            className="fdy-pending-item-excerpt"
-            lessLabel={t("item.showLess")}
-            moreLabel={t("item.showMore")}
-            size="xs"
-          >
-            {detail}
-          </ClampedText>
-        ) : null}
-        {approvalDetail ? (
-          <div className="fdy-pending-item-approval min-w-0 rounded-lg bg-panel-soft px-2.5 py-2">
-            <ClampedText
-              clamp={3}
-              className="font-mono break-all"
+              className="fdy-pending-item-excerpt"
               lessLabel={t("item.showLess")}
               moreLabel={t("item.showMore")}
               size="xs"
-              tone="ink"
             >
-              {approvalDetail}
+              {detail}
             </ClampedText>
-          </div>
-        ) : null}
-        {shown ? (
-          <blockquote
-            aria-label={
-              shown === "context" ? t("item.context") : t("item.error")
-            }
-            className="fdy-pending-item-shown max-h-60 overflow-y-auto rounded-r-sm border-l-2 border-line-strong py-0.5 pl-2.5 text-xs leading-[1.55] whitespace-pre-wrap text-ink-muted wrap-anywhere"
-          >
-            {shown === "context" ? item.context : item.excerpt}
-          </blockquote>
-        ) : null}
-        {replying ? (
-          <PendingReply
-            compact={compact}
-            draft={draft}
-            inputRef={replyRef}
-            item={item}
-            onCancel={() => setReplying(false)}
-            onDraftChange={setDraft}
-            onSend={(text, attachments) => send(text, "", attachments)}
-            sending={busy === "send"}
-            title={title}
-          />
-        ) : null}
-        {error ? <Alert size="compact" title={error} tone="error" /> : null}
-        {action || secondaryReply || closers ? (
-          <div
-            className={cn(
-              "flex min-w-0 flex-wrap items-center gap-1.5",
-              compact ? "mt-1" : "mt-1.5",
-            )}
-          >
-            {action}
-            {secondaryReply}
-            {closers}
-          </div>
-        ) : null}
-      </div>
+          ) : null}
+          {approvalDetail ? (
+            <div className="fdy-pending-item-approval min-w-0 rounded-lg bg-panel-soft px-2.5 py-2">
+              <ClampedText
+                clamp={3}
+                className="font-mono break-all"
+                lessLabel={t("item.showLess")}
+                moreLabel={t("item.showMore")}
+                size="xs"
+                tone="ink"
+              >
+                {approvalDetail}
+              </ClampedText>
+            </div>
+          ) : null}
+          {shown ? (
+            <blockquote
+              aria-label={
+                shown === "context" ? t("item.context") : t("item.error")
+              }
+              className="fdy-pending-item-shown max-h-60 overflow-y-auto rounded-r-sm border-l-2 border-line-strong py-0.5 pl-2.5 text-xs leading-[1.55] whitespace-pre-wrap text-ink-muted wrap-anywhere"
+            >
+              {shown === "context" ? item.context : item.excerpt}
+            </blockquote>
+          ) : null}
+          {replyArea}
+          {error ? <Alert size="compact" title={error} tone="error" /> : null}
+          {action || secondaryReply || closers ? (
+            <div
+              className={cn(
+                "flex min-w-0 flex-wrap items-center gap-1.5",
+                compact ? "mt-1" : "mt-1.5",
+              )}
+            >
+              {action}
+              {secondaryReply}
+              {closers}
+            </div>
+          ) : null}
+        </div>
+      )}
       <RowMenu
         disabled={Boolean(busy)}
         items={menu}
-        label={t("item.more", { title })}
+        label={t("item.more", { title: question ? topic : title })}
       />
-    </article>
-  );
-}
-
-/**
- * A note the assistant's session sends the person that needs no decision
- * (DEV-278): what it says, where it came from, and two things it allows —
- * open the conversation, or say it was read.
- */
-function NoticeItemCard({
-  item,
-  onOpenMessage,
-  pending,
-  showOrigin,
-}: {
-  item: PendingItem;
-  onOpenMessage: (item: PendingItem) => void;
-  pending: Pick<PendingItems, "changeState">;
-  showOrigin: boolean;
-}) {
-  const { t } = useTranslation("pending");
-  const titleId = useId();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const resolved = pendingResolved(item);
-  const note = (item.note || item.excerpt || item.title).trim();
-  const origin = pendingOrigin(
-    item,
-    t("page.untitled"),
-    t("page.personal"),
-    t("page.defaultAssistant"),
-  );
-  const dismiss = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await pending.changeState(item, "dismissed");
-    } catch (reason) {
-      setError(
-        t("item.changeFailed", {
-          error: reason instanceof Error ? reason.message : String(reason),
-        }),
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <article
-      aria-labelledby={titleId}
-      className="fdy-pending-item grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 px-4 py-3.5 not-first:border-t not-first:border-line-soft max-[640px]:px-3"
-      data-source={item.source}
-      data-state={item.state}
-    >
-      <IconBox
-        aria-hidden="true"
-        className={resolved ? "opacity-60" : undefined}
-        size="chat"
-        tone={resolved ? "muted" : "brass"}
-      >
-        <Info size={15} />
-      </IconBox>
-      <div className="grid min-w-0 gap-1.5">
-        <p
-          className={cn(
-            "min-w-0 text-sm leading-[1.45] wrap-anywhere",
-            resolved ? "text-ink-muted" : "text-ink",
-          )}
-          id={titleId}
-        >
-          {note}
-        </p>
-        <PendingItemRef item={item} />
-        <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
-          {showOrigin ? (
-            <span className="text-ink">
-              {t(`item.origin.${origin.kind}`, { name: origin.name })}
-            </span>
-          ) : null}
-          <span className="text-ink-muted">{t("source.notice")}</span>
-          <time
-            className="tabular-nums"
-            dateTime={resolved ? item.resolvedAt : item.createdAt}
-            title={resolved ? item.resolvedAt : item.createdAt}
-          >
-            {resolved
-              ? t("item.resolved", {
-                  state: t(`state.${item.state}`),
-                  when: relativeWhen(item.resolvedAt || item.updatedAt),
-                })
-              : relativeWhen(item.createdAt)}
-          </time>
-        </MetaLine>
-        {!resolved ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {item.sessionId ? (
-              <Button onClick={() => onOpenMessage(item)} size="sm">
-                {t("item.openMessage")}
-                <ArrowRight aria-hidden="true" size={14} />
-              </Button>
-            ) : null}
-            <Button
-              disabled={busy}
-              onClick={() => void dismiss()}
-              size="sm"
-              variant="ghost"
-            >
-              <Check aria-hidden="true" size={14} />
-              {t("item.gotIt")}
-            </Button>
-          </div>
-        ) : null}
-        {error ? <Alert size="compact" title={error} tone="error" /> : null}
-      </div>
     </article>
   );
 }
@@ -951,38 +896,4 @@ function failureHint(failure: PendingFailure, t: TFunction<"pending">): string {
   // An unclassified failure has no advice beyond its title.
   if (failure.kind === "other") return "";
   return t(`failure.${failure.kind}.hint`);
-}
-
-/**
- * Where an item began, so the person recalls what it is about: their own
- * words that set its work going, and where and when they said them.
- */
-function PendingOriginLine({ origin }: { origin: PendingOrigin }) {
-  const { t } = useTranslation("pending");
-  const where = origin.channel
-    ? t(
-        origin.conversationKind === "direct"
-          ? "item.startedIn.direct"
-          : "item.startedIn.group",
-        { channel: origin.channel, name: origin.conversation || "" },
-      )
-    : t("item.startedIn.chat");
-  return (
-    <div className="fdy-pending-item-origin flex min-w-0 items-start gap-1.5 border-l-2 border-line-strong pl-2.5">
-      <Quote
-        aria-hidden="true"
-        className="mt-0.5 flex-none text-ink-faint"
-        size={12}
-      />
-      <ClampedText clamp={2} size="xs">
-        <span className="text-ink-faint">
-          {t("item.startedSaid", {
-            where,
-            when: clockTime(origin.at, { date: "short" }),
-          })}
-        </span>{" "}
-        <span className="text-ink">{origin.text}</span>
-      </ClampedText>
-    </div>
-  );
 }
