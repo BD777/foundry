@@ -90,12 +90,21 @@ jobs:
           go-cache: go
       - name: Vet and test the Server
         run: pnpm verify:go
+
+  go-race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go-cache: go-race
       - name: Run Go race detector on storage layer
         working-directory: apps/server
         run: go test -race -timeout 10m ./internal/sqlitestore
 
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -125,7 +134,7 @@ jobs:
 
   verify:
     if: always()
-    needs: [web, packages, go, e2e]
+    needs: [web, packages, go, go-race, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -133,7 +142,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "web, packages, go, e2e: $RESULTS"
+          echo "web, packages, go, go-race, e2e: $RESULTS"
           for result in $RESULTS; do
             [ "$result" = success ] || exit 1
           done
