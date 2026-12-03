@@ -160,7 +160,7 @@ func (g *CloudflareGateway) bindingFor(ctx context.Context, session store.AgentS
 		if err != nil {
 			return none, err
 		}
-		binding, err := g.assistantCloudflareBinding(ctx, account, owner, policy)
+		binding, err := g.assistantCloudflareBinding(ctx, account, owner)
 		if err != nil {
 			return none, err
 		}
@@ -207,9 +207,15 @@ func (g *CloudflareGateway) assistantCloudflareAccount(ctx context.Context, owne
 	return store.ExternalAccount{}, &CloudflareRefusal{Message: "this person has no Cloudflare account the assistant may use", Reason: RefusalNoGrant}
 }
 
-func (g *CloudflareGateway) assistantCloudflareBinding(ctx context.Context, account store.ExternalAccount, owner string, policy externalaccounts.Policy) (store.ExternalAccountBinding, error) {
+// assistantCloudflareBinding is what the assistant's own conversation holds:
+// the zones bound anywhere, at the highest level. Its permission package (off,
+// read, write) and the confirmation card every Cloudflare change needs decide
+// the rest in the pipeline; a workspace binding's level is for that
+// workspace's sessions.
+func (g *CloudflareGateway) assistantCloudflareBinding(ctx context.Context, account store.ExternalAccount, owner string) (store.ExternalAccountBinding, error) {
+	levels := externalaccounts.CloudflareAccessLevels
 	binding := store.ExternalAccountBinding{
-		AccountID: account.ID, GrantedBy: owner, Access: externalaccounts.CloudflareAccessRead,
+		AccountID: account.ID, GrantedBy: owner, Access: levels[len(levels)-1].Name,
 	}
 	seen := map[string]bool{}
 	for _, workspaceID := range account.WorkspaceIDs {
@@ -228,9 +234,6 @@ func (g *CloudflareGateway) assistantCloudflareBinding(ctx context.Context, acco
 				}
 			}
 		}
-	}
-	if !policy.Write(account.ID) {
-		binding.Access = externalaccounts.CloudflareAccessRead
 	}
 	return binding, nil
 }
