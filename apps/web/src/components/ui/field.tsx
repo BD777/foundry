@@ -86,12 +86,23 @@ FileInput.displayName = "FileInput";
 export interface TextareaProps
   extends
     ComponentPropsWithoutRef<"textarea">,
-    VariantProps<typeof fieldVariants> {}
+    VariantProps<typeof fieldVariants> {
+  /** Grow with the text from a two-line starting height. */
+  autoGrow?: boolean;
+}
 
 export const Textarea = forwardRef<ElementRef<"textarea">, TextareaProps>(
-  ({ className, fieldSize, resize, tone, ...props }, ref) => (
+  ({ autoGrow = false, className, fieldSize, resize, tone, ...props }, ref) => (
     <textarea
-      className={fieldVariants({ className, fieldSize, resize, tone })}
+      className={fieldVariants({
+        className: cn(
+          autoGrow && "max-h-48 min-h-13 field-sizing-content overflow-y-auto",
+          className,
+        ),
+        fieldSize,
+        resize,
+        tone,
+      })}
       ref={ref}
       {...props}
     />

@@ -13,6 +13,20 @@ x-oapi-codegen:
 paths: {}
 components:
   schemas:
+    PendingQuestionDetails:
+      type: object
+      description: Presentation metadata retained from the runtime's structured question.
+      properties:
+        header:
+          type: string
+        descriptions:
+          type: array
+          description: Descriptions indexed by the pending item's option order.
+          items:
+            type: string
+        background:
+          type: string
+          description: Additional detail supplied by the question tool.
     PendingItemAnswerInput:
       type: object
       required:

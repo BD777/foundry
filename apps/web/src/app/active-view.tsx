@@ -3,6 +3,7 @@ import { ownedDeviceCandidates } from "../lib/devices";
 import { useCallback, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { AgentSession } from "@bd777/foundry-protocol";
+import type { PendingItem } from "../api";
 import { sessionTranscriptItems } from "../features/chat";
 import type {
   AssistantSettingsSection,
@@ -11,7 +12,10 @@ import type {
 import type { ConnectorType } from "../lib/connector-types";
 import type { ProviderTab } from "../lib/provider-tabs";
 import { navigateToItems } from "../lib/in-app-navigation";
-import { pendingRequest } from "../lib/pending-display";
+import {
+  pendingDecisionQuestion,
+  pendingRequest,
+} from "../lib/pending-display";
 import {
   AssistantHome,
   AssistantItemsPage,
@@ -29,6 +33,8 @@ import {
 import {
   openPendingItem,
   PendingFeature,
+  PendingItemCard,
+  pendingCards,
   type PendingItems,
 } from "../features/pending";
 import { ProfilesFeature } from "../features/profiles";
@@ -83,6 +89,7 @@ export interface ActiveViewProps extends AppViewContext {
   onWorkspaceEvent: (event: WorkspacesFeatureEvent) => Promise<boolean | void>;
   /** The person's pending items, read once for the whole shell. */
   pending: PendingItems;
+  sidebarCollapsed: boolean;
 }
 
 /** The page the route shows, wired to the shell's data and navigation. */
@@ -100,6 +107,7 @@ export function ActiveView({
   providerTab,
   onWorkspaceEvent,
   pending,
+  sidebarCollapsed,
   ...context
 }: ActiveViewProps) {
   const { current, location, setNotice, workspaceData } = context;
@@ -165,6 +173,23 @@ export function ActiveView({
     }
   }
 
+  const requestCards = pendingCards(
+    pending.list?.items.filter(pendingRequest) ?? [],
+  );
+  const renderPendingQuestion = (
+    item: PendingItem | undefined,
+    questionSet?: PendingItem[],
+  ) =>
+    item && pendingRequest(item) && pendingDecisionQuestion(item) ? (
+      <PendingItemCard
+        density="compact"
+        item={item}
+        onOpenMessage={openPendingItem}
+        pending={pending}
+        questionSet={questionSet}
+      />
+    ) : null;
+
   switch (activeView) {
     case "assistants":
       return (
@@ -204,7 +229,13 @@ export function ActiveView({
           needsYou={
             pending.list && {
               count: pending.list.open,
-              items: pending.list.items.filter(pendingRequest),
+              items: requestCards.map(({ item }) => item),
+              renderQuestion: (item) =>
+                renderPendingQuestion(
+                  item,
+                  requestCards.find((card) => card.item.id === item.id)
+                    ?.questionSet,
+                ),
             }
           }
           onEvent={handleAssistantEvent}
@@ -216,15 +247,19 @@ export function ActiveView({
         <AssistantItemsPage
           onOpenAssistant={() => location.setActiveView("assistant")}
           devices={data.devices}
-          itemConversation={location.itemConversation}
-          onItemConversationChange={(open) =>
-            location.setItemConversation(open ? true : undefined)
-          }
-          onSelectItem={(itemId) => {
-            location.setSelectedItemId(itemId ?? "");
-            location.setItemConversation(undefined);
+          onSelectItem={(itemId) => location.setSelectedItemId(itemId ?? "")}
+          renderPendingQuestion={(id) => {
+            const card = requestCards.find(
+              ({ item, questionSet }) =>
+                item.id === id ||
+                questionSet?.some((question) => question.id === id),
+            );
+            return card && card.item.id !== id
+              ? false
+              : renderPendingQuestion(card?.item, card?.questionSet);
           }}
           selectedItemId={location.selectedItemId || undefined}
+          sidebarCollapsed={sidebarCollapsed}
           workspaces={data.workspaces}
           workspacesLoaded={workspaceData.apiState !== "loading"}
         />

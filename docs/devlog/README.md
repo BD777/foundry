@@ -4,6 +4,18 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-03 Server / Web / Worker：[DEV-348 等你处理：多题一起回答](DEV-348-multi-question-answer.md)。dev Web `cee40e5fff36187a`、Server `a0db67c623fa`。三题回复与部分回复已验收。DEV-348b Worker `0.5.7-dev.504.g38d28264.local.1796272010` 已发布，sg-chaos 和 byte-dev 已加载。真实提问复验受 e2e-alice 配置的 Claude 周额度限制。
+
+2026-12-03 Server / Web：[DEV-347 等你处理的问题卡片](DEV-347-question-card.md)。dev Web `ef8838b109f13723`、Server `3392c12c07f0`，八个 Chromium 组合通过，真实 Claude 会话收到选项回答，待本人验收。
+
+2026-12-03 Server：[DEV-346 助理负责的事项闲下来时，给跟进会话一条事实](DEV-346-idle-item-signal.md)。dev Server `57725042ce2a`、Web `5af501241280e391` 已发布。两次交接及启动清理均保留 11 条系统信号，两条目标事项未重发。
+
+2026-12-03 Server / Web：[DEV-345 回顾按期间内的变化分组](DEV-345-review-rule.md)。dev Server `3392c12c07f0`、Web `ef8838b109f13723` 已发布，Chromium 已验证中英文、四组与计数、空范围、390px 和剪贴板，待本人验收。
+
+2026-12-02 Web：[DEV-344 事项状态用图标和文字一起说明](DEV-344-item-state-marks.md)。dev Web `bf7d885fea4116a4`，助理闲置显示暂停图标和「助理负责 · 当前没在做」，等你处理的图标与文字共用警示色。五种打开状态和两种关闭状态已用 Chromium 复测，待本人验收。
+
+2026-12-02 Web：[DEV-343 事项页对话优先，详情可展开](DEV-343-items-chat-first.md)。dev Web `403aa4191fb166c4`，v4 将等你处理数量放入事项副信息并隐藏手机重复标题。英文进行中与回顾已在 Chromium 复测，待本人验收。
+
 2026-12-02 Server：[DEV-342 助理改不了 Cloudflare DNS：权限包「可写」没映射到 Cloudflare 级别，助理路径写死只读](DEV-342-assistant-cloudflare-write.md)：助理自己的对话按权限包读写、每次改动走确认卡片；拒绝文案指向助理设置。dev Server `616fe5745eb2`；本人 12-02 批准确认卡，记录已创建、外网可达；待本人确认验收。
 
 2026-12-01 Server + Web + Worker：[DEV-341 Foundry Worker 支持 Windows](DEV-341-windows-worker.md)：已合入 #324 并部署 dev，Server `176f035a0eb9`、Web `a31d53f10c86fff9`、Worker `0.5.7-dev.484.gc9835cfe`。待本人在 Windows 上验收。

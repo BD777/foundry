@@ -256,6 +256,7 @@ function AssistantHomeReady({
       <NeedsYouSection
         count={needsYou?.count ?? 0}
         items={needsYou?.items}
+        renderQuestion={needsYou?.renderQuestion}
         onOpenItem={(itemId) => onEvent({ type: "pending.item", itemId })}
       />
       <ItemsCard

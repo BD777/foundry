@@ -478,11 +478,6 @@ async function handleClaudeContinuationMessage(
     for (const event of claudeProcessEvents(message)) {
       if (event.message?.kind === "commentary")
         emitForClaudeRuntime(runtime, event);
-      else if (event.message?.questions)
-        emitForClaudeRuntime(runtime, {
-          ...event,
-          message: runtime.questions?.shown(event.message) ?? event.message,
-        });
     }
     const text = claudeMessageText(message);
     if (text) {
@@ -746,9 +741,7 @@ async function routeActiveClaudeMessage(
       processEvent.metadata?.nativeAccountError
         ? { ...processEvent.metadata, nativeAccountInputId: turn.commandId }
         : processEvent.metadata,
-      processEvent.message?.questions && runtime.questions
-        ? runtime.questions.shown(processEvent.message)
-        : processEvent.message,
+      processEvent.message,
     );
   }
   // A tool call runs from Claude's call until its result. A question shows

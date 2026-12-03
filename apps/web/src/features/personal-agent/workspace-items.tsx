@@ -136,7 +136,7 @@ function WorkspaceItemGroup({
           >
             <ContextRowCopy
               detail={[
-                ownerLabel(item.owner, t),
+                item.status === "open" ? "" : ownerLabel(item.owner, t),
                 stateLabel(item, t),
                 workspaces
                   ? workspaceLabel(item.homeWorkspaceId, workspaces, t)

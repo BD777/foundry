@@ -21,7 +21,7 @@ process.env.FOUNDRY_CLAUDE_BIN = cli;
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 register("./fixtures/fake-question-sdk-hooks.mjs", import.meta.url);
-const { received, calls, question } =
+const { received, calls, question, rejectedQuestionPrompt } =
   await import("./fixtures/fake-question-sdk.mjs");
 const { closeAllActiveRuntimes } =
   await import("../dist/session/runner/active-runtimes.js");
@@ -143,6 +143,7 @@ test("a person's chat sees Claude's question and its answer settles the call", a
   );
   const result = await finished;
 
+  assert.equal(events.filter((event) => event.message?.questions).length, 1);
   assert.deepEqual(calls.at(-1).result.updatedInput.answers, {
     "Which greeting should the README use?": "Bonjour",
     "Which extras?": "Emoji, Signature",
@@ -158,6 +159,17 @@ test("a person's chat sees Claude's question and its answer settles the call", a
     (event) => event.label === "Steered into active turn",
   );
   assert.equal(steered.detail, reply.trim());
+});
+
+test("a Claude tool call rejected before permission publishes no pending questions", async () => {
+  const session = chatSession({
+    input: { id: randomUUID(), prompt: rejectedQuestionPrompt },
+  });
+  const { events, finished } = await runTurn(session);
+  const result = await finished;
+
+  assert.equal(result.response, "Claude Code rejected the question.");
+  assert.equal(asked(events), undefined);
 });
 
 test("a no-answer reply denies a waiting question; it is not taken, so its reason reaches Claude", async () => {

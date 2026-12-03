@@ -11,12 +11,11 @@ import {
 import { EmptyState } from "../../components/ui/empty-state";
 import { Subheading } from "../../components/ui/subheading";
 import { relativeWhen } from "../../lib/time-format";
-import { groupByDay, type ItemDayGroup } from "./items-model";
-import { ItemNeedsYouBadge } from "./items-needs-you";
+import { groupByDay, itemMark, type ItemDayGroup } from "./items-model";
 import {
   ItemLead,
   originLabel,
-  statusWords,
+  stateLabel,
   whenLabel,
   workspaceLabel,
 } from "./items-marks";
@@ -63,26 +62,58 @@ export function ItemsList({
       {groups.map((group) => {
         const label = dayLabel(group, t, i18n.language);
         return (
-          <section aria-label={label} className="grid gap-1.5" key={group.key}>
-            <Subheading size="caption">{label}</Subheading>
-            <ContextList className="gap-1">
-              {group.items.map((item) => (
-                <ItemListRow
-                  busy={busyId === item.id}
-                  item={item}
-                  key={item.id}
-                  onOpen={onOpen}
-                  onTick={onTick}
-                  selected={item.id === selectedItemId}
-                  workspaces={workspaces}
-                  workspacesLoaded={workspacesLoaded}
-                />
-              ))}
-            </ContextList>
-          </section>
+          <ItemListSection
+            busyId={busyId}
+            heading={label}
+            items={group.items}
+            key={group.key}
+            label={label}
+            onOpen={onOpen}
+            onTick={onTick}
+            selectedItemId={selectedItemId}
+            workspaces={workspaces}
+            workspacesLoaded={workspacesLoaded}
+          />
         );
       })}
     </div>
+  );
+}
+
+export function ItemListSection({
+  busyId,
+  heading,
+  items,
+  label,
+  onOpen,
+  onTick,
+  selectedItemId,
+  workspaces,
+  workspacesLoaded = true,
+}: Omit<ItemsListProps, "narrowed"> & { heading: string; label: string }) {
+  return (
+    <section
+      aria-label={label}
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5"
+    >
+      <Subheading size="caption">{heading}</Subheading>
+      {items.length > 0 ? (
+        <ContextList className="gap-1">
+          {items.map((item) => (
+            <ItemListRow
+              busy={busyId === item.id}
+              item={item}
+              key={item.id}
+              onOpen={onOpen}
+              onTick={onTick}
+              selected={item.id === selectedItemId}
+              workspaces={workspaces}
+              workspacesLoaded={workspacesLoaded}
+            />
+          ))}
+        </ContextList>
+      ) : null}
+    </section>
   );
 }
 
@@ -120,6 +151,21 @@ function ItemListRow({
   const { t, i18n } = useTranslation("personalAgent");
   // Only a channel names someone else; the person's own web and self-chat items need no origin.
   const origin = item.origin?.kind === "channel" ? originLabel(item, t) : "";
+  const mark = itemMark(item);
+  const waiting = mark.kind === "assistant" && mark.state === "asking";
+  const meta = [
+    whenLabel(item, i18n.language, t),
+    // The inbox is where an item lives by default; only a workspace is named.
+    item.homeWorkspaceId
+      ? workspaceLabel(item.homeWorkspaceId, workspaces, t, workspacesLoaded)
+      : "",
+    item.status === "open" && item.holderSessionId
+      ? t("items.detail.following")
+      : "",
+    origin,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div className="flex min-w-0 items-center gap-1">
       <ItemLead busy={busy} item={item} onTick={onTick} />
@@ -130,34 +176,26 @@ function ItemListRow({
         title={item.text}
       >
         <ContextRowCopy
-          detail={[
-            ...statusWords(item, t),
-            whenLabel(item, i18n.language, t),
-            // The inbox is where an item lives by default; only a workspace is named.
-            item.homeWorkspaceId
-              ? workspaceLabel(
-                  item.homeWorkspaceId,
-                  workspaces,
-                  t,
-                  workspacesLoaded,
-                )
-              : "",
-            item.holderSessionId ? t("items.detail.following") : "",
-            origin,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          detail={
+            waiting ? (
+              <span className="flex min-w-0 items-center gap-1">
+                <span className="flex-none text-warning-text">
+                  {stateLabel(item, t)}
+                </span>
+                {meta ? <span className="truncate">· {meta}</span> : null}
+              </span>
+            ) : (
+              [stateLabel(item, t), meta].filter(Boolean).join(" · ")
+            )
+          }
           title={item.text}
         />
-        <span className="flex flex-none flex-col items-end gap-1">
-          <time
-            className="text-2xs leading-tight text-ink-faint"
-            dateTime={item.updatedAt}
-          >
-            {relativeWhen(item.updatedAt)}
-          </time>
-          <ItemNeedsYouBadge item={item} />
-        </span>
+        <time
+          className="flex-none text-2xs leading-tight text-ink-faint"
+          dateTime={item.updatedAt}
+        >
+          {relativeWhen(item.updatedAt)}
+        </time>
       </ContextRow>
     </div>
   );

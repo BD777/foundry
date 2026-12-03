@@ -116,8 +116,13 @@ func TestPendingItemsFollowWhatSessionsRecord(t *testing.T) {
 		ID: "evt_answer", SessionID: sessionID, Label: "Response stream", Level: "info", At: time.Now().UTC().Format(time.RFC3339Nano),
 		Message: &store.TranscriptMessage{
 			ID: "turn/call_1", Kind: "assistant", Delivery: "async",
-			Text:      "I checked the nine rows.\n\nThree are already closed.",
-			Questions: []store.AgentQuestion{{Title: "Keep the three closed rows blocked?", Options: []string{"Keep them blocked (Recommended)", "Run them too"}}},
+			Text: "I checked the nine rows.\n\nThree are already closed.",
+			Questions: []store.AgentQuestion{{
+				Title: "Keep the three closed rows blocked?", Header: "Closed rows",
+				Options:      []string{"Keep them blocked (Recommended)", "Run them too"},
+				Descriptions: []string{"Keep their existing results.", "Replace their existing results."},
+				Detail:       "The prior run already passed.",
+			}},
 		},
 	}
 	reactions.SessionEventRecorded(ctx, question)
@@ -128,6 +133,17 @@ func TestPendingItemsFollowWhatSessionsRecord(t *testing.T) {
 		asked.Recommendation != "Keep them blocked (Recommended)" || len(asked.Options) != 2 || asked.MessageID != "turn/call_1" ||
 		!strings.Contains(asked.Context, "Three are already closed.") || asked.SessionTitle == "" || asked.WorkspaceName != "Pending" {
 		t.Fatalf("question item = %+v", asked)
+	}
+	if details := asked.QuestionDetails; details == nil || details.Header != "Closed rows" ||
+		details.Background != "The prior run already passed." || len(details.Descriptions) != 2 ||
+		details.Descriptions[1] != "Replace their existing results." {
+		t.Fatalf("question details = %+v", details)
+	}
+	question.Message.Questions[0].Descriptions[1] = "Rerun all three rows."
+	reactions.SessionEventRecorded(ctx, question)
+	if updated := f.item(store.PendingSourceQuestion); updated.Occurrences != 1 ||
+		updated.QuestionDetails.Descriptions[1] != "Rerun all three rows." {
+		t.Fatalf("updated question = %+v", updated)
 	}
 
 	reactions.SessionEventRecorded(ctx, store.AgentSessionEvent{ID: "evt_denied", SessionID: sessionID, Label: store.ProcessLabelPermissionDenied, Detail: "Write to /etc/hosts was denied"})

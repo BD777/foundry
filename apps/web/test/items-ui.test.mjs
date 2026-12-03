@@ -188,8 +188,8 @@ test("a person's item ticks done; the assistant's running item says whose helper
   );
   const text = page.container.textContent;
   assert.match(text, /buy paper/);
-  assert.match(text, /You · after work/);
-  assert.match(text, /Assistant · ccm-omh-integration in progress/);
+  assert.match(text, /Your to-do · after work/);
+  assert.match(text, /Assistant working · ccm-omh-integration/);
   const tick = page.container.querySelector(
     'input[type="checkbox"][aria-label="Mark “buy paper” done"]',
   );
@@ -278,34 +278,57 @@ test("a helper without an item shows apart; one of an item stays on the item", a
   await page.unmount();
 });
 
-test("open items read To do; In progress only where a helper is running", async () => {
-  const page = await mount(ItemsList, {
-    items: [
-      item("ticket", { text: "buy paper" }),
-      item("ccm", {
-        owner: "assistant",
-        text: "check the rollout",
-        helpers: [
-          {
-            sessionId: "sess_ccm",
-            title: "ccm",
-            status: "running",
-            readOnly: false,
-          },
-        ],
-      }),
-      item("idle", { owner: "assistant", text: "keep the digest" }),
+test("each item row names its state in both the lead and the visible words", async () => {
+  const withHelper = (status) => ({
+    owner: "assistant",
+    helpers: [{ sessionId: `sess_${status}`, status, readOnly: false }],
+  });
+  const cases = [
+    ["buy paper", {}, "Your to-do", 'input[aria-description="Your to-do"]'],
+    [
+      "confirm date",
+      withHelper("asking"),
+      "Waiting on you: 1",
+      ".lucide-circle-help",
     ],
-    selectedItemId: undefined,
+    [
+      "check rollout",
+      withHelper("running"),
+      "Assistant working",
+      ".lucide-loader-circle",
+    ],
+    [
+      "write notes",
+      withHelper("queued"),
+      "Waiting its turn",
+      ".lucide-loader-circle",
+    ],
+    [
+      "keep digest",
+      { owner: "assistant" },
+      "Assistant's · nothing running",
+      ".lucide-circle-pause",
+    ],
+    ["send digest", { status: "done" }, "Done", ".lucide-check"],
+    ["print digest", { status: "dropped" }, "Not doing it", ".lucide-minus"],
+  ];
+  const page = await mount(ItemsList, {
+    items: cases.map(([text, fields], index) =>
+      item(String(index), { text, ...fields }),
+    ),
+    workspaces,
     busyId: "",
     onOpen: () => {},
     onTick: () => {},
   });
-  const text = page.container.textContent;
-  assert.match(text, /Your to-do/);
-  assert.match(text, /Assistant is on it · In progress/);
-  assert.match(text, /Assistant is on it/);
-  assert.doesNotMatch(text, /Your to-do · In progress/);
+  for (const [title, , words, icon] of cases) {
+    const row = page.container.querySelector(`button[title="${title}"]`);
+    assert.equal(row.querySelector("em").textContent, words, title);
+    const lead = row.previousElementSibling;
+    assert.ok(lead.querySelector(icon), title);
+    if (lead.getAttribute("role") === "img")
+      assert.equal(lead.getAttribute("aria-label"), words, title);
+  }
   await page.unmount();
 });
 
@@ -371,13 +394,16 @@ test("an empty review says so and its actions are disabled with the reason", asy
     report: {
       from: "2026-11-01T00:00:00Z",
       to: "2026-11-02T00:00:00Z",
-      counts: { created: 0, done: 0, dropped: 0, open: 0 },
+      counts: { done: 0, new: 0, movedForward: 0, dropped: 0 },
       groups: [],
     },
     error: "",
     rangeLabel: "Today",
-    askText: "Summarise",
-    onBack: () => {},
+    periodLabel: "Today",
+    busyId: "",
+    workspaces,
+    onOpen: () => {},
+    onTick: () => {},
     onAsked: () => {},
   });
   const empty = page.container.querySelector('[role="status"]');
@@ -395,6 +421,130 @@ test("an empty review says so and its actions are disabled with the reason", asy
     );
   }
   await page.unmount();
+});
+
+test("review is a list tab with actionable rows and the only date range", async () => {
+  const waiting = item("waiting", {
+    owner: "assistant",
+    text: "Confirm the handover schedule",
+    needsYou: [
+      { id: "ask-1", kind: "question" },
+      { id: "ask-2", kind: "question" },
+    ],
+    summary:
+      "Private drafting notes from /tmp/review-plan.md and sess_internal",
+  });
+  const open = item("still-open", { text: "Prepare the handouts" });
+  const helperQuestion = item("helper-question", {
+    owner: "assistant",
+    text: "Choose the handout format",
+    helpers: [{ sessionId: "sess_ask", status: "asking", readOnly: false }],
+  });
+  const done = item("done", { status: "done", text: "Book the meeting room" });
+  calls.length = 0;
+  answer = (method, url) => {
+    if (method === "POST" && url.pathname === "/api/personal-agent/inbox")
+      return {};
+    if (method !== "GET") return undefined;
+    if (url.pathname === "/api/personal-agent/items")
+      return { items: [], total: 0, offset: 0 };
+    if (url.pathname === "/api/personal-agent/items/report")
+      return {
+        from: url.searchParams.get("from"),
+        to: url.searchParams.get("to"),
+        counts: { done: 1, new: 1, movedForward: 2, dropped: 0 },
+        groups: [
+          { kind: "done", items: [done] },
+          { kind: "new", items: [open] },
+          { kind: "movedForward", items: [waiting, helperQuestion] },
+          { kind: "dropped", items: [] },
+        ],
+      };
+    return undefined;
+  };
+  const selected = [];
+  let openedAssistant = false;
+  const page = await mount(AssistantItemsPage, {
+    onSelectItem: (id) => selected.push(id),
+    onOpenAssistant: () => {
+      openedAssistant = true;
+    },
+    workspaces,
+  });
+  const view = (name) =>
+    [...page.container.querySelectorAll('[role="radio"]')].find(
+      (button) => button.textContent === name,
+    );
+  try {
+    for (const [tab, value] of [
+      ["Finished", "finished"],
+      ["Archived", "archived"],
+    ]) {
+      await act(async () => view(tab).click());
+      const read = calls.findLast(
+        (call) => call.path === "/api/personal-agent/items",
+      );
+      assert.equal(read.query.get("view"), value);
+      assert.equal(read.query.has("from") || read.query.has("to"), false);
+      assert.equal(
+        Boolean(page.container.querySelector('[aria-label^="Time range"]')),
+        false,
+      );
+    }
+    await act(async () => view("Review").click());
+    const text = page.container.textContent;
+    assert.match(text, /This week: 1 done · 1 new · 2 moved forward/);
+    assert.match(text, /Finished, added or moved forward in this period/);
+    assert.deepEqual(
+      [...page.container.querySelectorAll("section[aria-label]")].map((el) =>
+        el.getAttribute("aria-label"),
+      ),
+      ["Done", "New", "Moved forward"],
+    );
+    assert.match(text, /Moved forward · 2.*Waiting on you: 2/s);
+    assert.ok(
+      page.container.querySelector(
+        'section[aria-label="Moved forward"] button[title="Choose the handout format"]',
+      ),
+    );
+    assert.doesNotMatch(
+      text,
+      /Private drafting notes|review-plan\.md|sess_internal/,
+    );
+    assert.equal(
+      Boolean(page.container.querySelector('input[type="search"]')),
+      false,
+    );
+    const waitingRow = page.container.querySelector(
+      'button[title="Confirm the handover schedule"]',
+    );
+    await act(async () => waitingRow.click());
+    assert.deepEqual(selected, [waiting.id]);
+    const reportRead = calls.findLast((call) =>
+      call.path.endsWith("/items/report"),
+    );
+    assert.ok(reportRead.query.get("from") && reportRead.query.get("to"));
+    const action = (name) =>
+      [...page.container.querySelectorAll("button")].find(
+        (button) => button.textContent.trim() === name,
+      );
+    await act(async () => action("Copy as Markdown").click());
+    const markdown = await navigator.clipboard.readText();
+    assert.match(
+      markdown,
+      /## Done \(1\)[\s\S]+## New \(1\)[\s\S]+## Moved forward \(2\)/,
+    );
+    assert.doesNotMatch(markdown, /## (Waiting on you|Not doing)/);
+    await act(async () => action("Ask the assistant to write it up").click());
+    const request = calls.findLast(({ method }) => method === "POST");
+    assert.equal(
+      request.body.text.split("\n\n").slice(1).join("\n\n"),
+      markdown,
+    );
+    assert.equal(openedAssistant, true);
+  } finally {
+    await page.unmount();
+  }
 });
 
 test("the detail shows its plan and its helper opens in a new tab", async () => {
@@ -440,8 +590,6 @@ test("the detail shows its plan and its helper opens in a new tab", async () => 
   const page = await mount(ItemDetail, {
     assistantId: "asst_1",
     detail,
-    error: "",
-    onBack: () => {},
     onOpenAssistant: () => {},
     items: [],
     operations: [],
@@ -450,7 +598,11 @@ test("the detail shows its plan and its helper opens in a new tab", async () => 
     onDeleted: () => {},
   });
   const text = page.container.textContent;
-  assert.match(text, /ship the items page/);
+  assert.doesNotMatch(
+    text,
+    /ship the items page/,
+    "the title lives in the conversation header",
+  );
   assert.match(text, /Assistant · OpenLark · Zhang|OpenLark · Zhang/);
   assert.match(text, /please ship it/);
   assert.match(text, /Progress: In progress/);
@@ -489,8 +641,6 @@ test("the timeline says what an item waited on the person for and their answer, 
   const page = await mount(ItemDetail, {
     assistantId: "asst_1",
     detail,
-    error: "",
-    onBack: () => {},
     onOpenAssistant: () => {},
     items: [],
     operations: [],
@@ -509,18 +659,16 @@ test("the timeline says what an item waited on the person for and their answer, 
   await page.unmount();
 });
 
-test("a detail that failed to load says so", async () => {
-  const page = await mount(ItemDetail, {
-    assistantId: "asst_1",
-    detail: undefined,
-    error: "not found",
-    onBack: () => {},
-    onOpenAssistant: () => {},
-    items: [],
-    operations: [],
-    workspaces: [],
-    onChanged: noop,
-    onDeleted: () => {},
+test("a selected item that failed to load says so", async () => {
+  answer = (method, url) =>
+    method === "GET" && url.pathname === "/api/personal-agent/items"
+      ? { items: [], total: 0, offset: 0 }
+      : undefined;
+  const page = await mount(AssistantItemsPage, {
+    selectedItemId: "missing",
+    onSelectItem() {},
+    onOpenAssistant() {},
+    workspaces,
   });
   assert.match(page.container.textContent, /Couldn't load this item/);
   assert.match(page.container.textContent, /not found/);
@@ -550,8 +698,6 @@ function detailProps(detail) {
   return {
     assistantId: "asst_1",
     detail,
-    error: "",
-    onBack: () => {},
     onOpenAssistant: () => {},
     items: [],
     operations: [],
@@ -577,6 +723,20 @@ async function openMenu(container, name) {
     ),
   );
   return [...window.document.querySelectorAll("[role=menuitem]")];
+}
+
+// RowMenu dispatches its action when Radix restores focus after unmount.
+async function selectMenuItem(menu, label, container, selector) {
+  const option = menu.find((entry) => entry.textContent === label);
+  assert.ok(option, `the menu offers ${label}`);
+  await act(async () => option.click());
+  const deadline = Date.now() + 2000;
+  do {
+    const result = container.querySelector(selector);
+    if (result) return result;
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  } while (Date.now() < deadline);
+  assert.fail(`${label} did not render ${selector} after the menu closed`);
 }
 
 test("the status line says where the item lives and which chat follows it; its home changes from the menu", async () => {
@@ -650,37 +810,56 @@ test("the status line says where the item lives and which chat follows it; its h
   assert.match(text, /Another chat took it over/);
   assert.match(text, /The chat stopped following it/);
   const menu = await openMenu(page.container, "item ledger");
-  const change = menu.find(
-    (option) => option.textContent === "Change workspace",
-  );
-  assert.ok(change, "an open item's home can be changed from its menu");
-  await act(async () => change.click());
-  assert.ok(
-    page.container.querySelector('[aria-label^="Choose the workspace"]'),
-    "changing shows the workspace choice",
+  await selectMenuItem(
+    menu,
+    "Change workspace",
+    page.container,
+    '[aria-label^="Choose the workspace"]',
   );
   await page.unmount();
 });
 
-test("a closed item says it is done and its home is not changed", async () => {
-  const page = await mount(
-    ItemDetail,
-    detailProps({
-      item: item("closed", {
-        text: "item closed",
-        status: "done",
-        closedAt: nowIso,
-      }),
-      events: [],
+test("closed items keep their status and omit the current following label", async () => {
+  const closed = ["done", "dropped"].map((status) =>
+    item(status, {
+      status,
+      closedAt: nowIso,
+      holderSessionId: "sess_previous_holder",
     }),
   );
-  assert.match(page.container.textContent, /Done/);
-  const menu = await openMenu(page.container, "item closed");
-  assert.ok(
-    !menu.some((option) => option.textContent === "Change workspace"),
-    "a closed item's home is not changed",
-  );
-  await page.unmount();
+  const list = await mount(ItemsList, {
+    items: closed,
+    workspaces,
+    busyId: "",
+    onOpen() {},
+    onTick() {},
+  });
+  try {
+    for (const [entry, label] of [
+      [closed[0], "Done"],
+      [closed[1], "Not doing it"],
+    ]) {
+      const row = list.container.querySelector(`button[title="${entry.text}"]`);
+      assert.match(row.textContent, new RegExp(label));
+      assert.doesNotMatch(row.textContent, /Following/);
+      const page = await mount(
+        ItemDetail,
+        detailProps({ item: entry, events: [] }),
+      );
+      try {
+        assert.match(page.container.textContent, new RegExp(label));
+        assert.doesNotMatch(page.container.textContent, /Following/);
+        const menu = await openMenu(page.container, entry.text);
+        assert.ok(
+          !menu.some((option) => option.textContent === "Change workspace"),
+        );
+      } finally {
+        await page.unmount();
+      }
+    }
+  } finally {
+    await list.unmount();
+  }
 });
 
 test("the person's own item shows its words, not empty sections", async () => {
@@ -832,6 +1011,185 @@ test("the overview's ten rows go first to items living here, the rest to those t
   await page.unmount();
 });
 
+test("a selected item opens its conversation with the full title available", async () => {
+  const selected = item("conversation", {
+    text: "整理十二月发布准备：验收报名页面、组队流程以及最后一轮反馈的归档和后续工作",
+  });
+  const assistantId = "asst_items";
+  answer = (method, url) => {
+    if (method !== "GET") return undefined;
+    if (url.pathname === "/api/personal-agent/items")
+      return { items: [selected], total: 1, offset: 0 };
+    if (url.pathname.endsWith("/items/conversation"))
+      return { assistantId, item: selected, events: [] };
+    if (url.pathname === `/api/assistants/${assistantId}`)
+      return { agent: { id: assistantId, workspaceId: "ws_items" } };
+    if (
+      url.pathname === "/api/agent-sessions" ||
+      url.pathname.startsWith(`/api/assistants/${assistantId}/`)
+    )
+      return [];
+    return undefined;
+  };
+  const page = await mount(AssistantItemsPage, {
+    selectedItemId: selected.id,
+    onSelectItem() {},
+    onOpenAssistant() {},
+    workspaces,
+  });
+  const chat = page.container.querySelector('[aria-label="Item conversation"]');
+  assert.equal(chat.querySelector("h2").title, selected.text);
+  assert.match(chat.textContent, /Start a conversation about this item/);
+  assert.equal(
+    chat.querySelector("button[aria-expanded]").textContent,
+    "Details",
+  );
+  assert.equal(page.container.querySelector("article"), null);
+  await page.unmount();
+  const archived = {
+    ...selected,
+    status: "done",
+    closedAt: nowIso,
+    archivedAt: nowIso,
+  };
+  const openAnswer = answer;
+  answer = (method, url) =>
+    method === "GET" && url.pathname.endsWith("/items/conversation")
+      ? { assistantId, item: archived, events: [] }
+      : openAnswer(method, url);
+  calls.length = 0;
+  const archivedPage = await mount(AssistantItemsPage, {
+    selectedItemId: archived.id,
+    onSelectItem() {},
+    onOpenAssistant() {},
+    workspaces,
+  });
+  assert.ok(
+    calls.some(
+      ({ path, query }) =>
+        path === "/api/agent-sessions" && query.get("archived") === "include",
+    ),
+    "archived item history includes its archived sessions",
+  );
+  const archivedChat = archivedPage.container.querySelector(
+    '[aria-label="Item conversation"]',
+  );
+  assert.equal(
+    archivedChat.querySelector("textarea"),
+    null,
+    "archived chat is read-only",
+  );
+  await archivedPage.unmount();
+});
+
+test("item sheets start closed and never change the saved column preference", async () => {
+  const items = [item("first"), item("second")];
+  const assistantId = "asst_items";
+  const storageKey = "foundry:items:details-column-open";
+  const width = window.innerWidth;
+  window.localStorage.removeItem(storageKey);
+  answer = (method, url) => {
+    if (method !== "GET") return undefined;
+    if (url.pathname === "/api/personal-agent/items")
+      return { items, total: items.length, offset: 0 };
+    const selected = items.find((entry) =>
+      url.pathname.endsWith(`/items/${entry.id}`),
+    );
+    if (selected) return { assistantId, item: selected, events: [] };
+    if (url.pathname === `/api/assistants/${assistantId}`)
+      return { agent: { id: assistantId, workspaceId: "ws_items" } };
+    return [];
+  };
+
+  let page;
+  const openItem = async (selectedItemId, viewport) => {
+    await page?.unmount();
+    window.happyDOM.setViewport({ width: viewport });
+    page = await mount(AssistantItemsPage, {
+      selectedItemId,
+      onSelectItem() {},
+      onOpenAssistant() {},
+      workspaces,
+    });
+    return [...page.container.querySelectorAll("header button")].find(
+      (button) => button.textContent === "Details",
+    );
+  };
+
+  try {
+    const narrow = await openItem("first", 1200);
+    assert.equal(narrow.getAttribute("aria-expanded"), "false");
+    await act(async () => narrow.click());
+    assert.equal(narrow.getAttribute("aria-expanded"), "true");
+    const close = window.document.querySelector(
+      '[role="dialog"] button[aria-label="Close Details"]',
+    );
+    assert.ok(close, "the sheet has a close button");
+    await act(async () => close.click());
+
+    const wide = await openItem("first", 1500);
+    assert.equal(wide.getAttribute("aria-expanded"), "true");
+    await act(async () => wide.click());
+    assert.equal(window.localStorage.getItem(storageKey), "false");
+
+    const mobile = await openItem("first", 390);
+    await act(async () => mobile.click());
+    assert.equal(mobile.getAttribute("aria-expanded"), "true");
+    assert.equal(window.localStorage.getItem(storageKey), "false");
+
+    const next = await openItem("second", 390);
+    assert.equal(next.getAttribute("aria-expanded"), "false");
+    const wideAgain = await openItem("second", 1500);
+    assert.equal(wideAgain.getAttribute("aria-expanded"), "false");
+  } finally {
+    await page?.unmount();
+    window.happyDOM.setViewport({ width });
+    window.localStorage.removeItem(storageKey);
+  }
+});
+
+test("a selected item without an assistant keeps its details in the main pane", async () => {
+  const selected = item("unassigned", { summary: "Confirm the room booking." });
+  answer = (method, url) => {
+    if (method !== "GET") return undefined;
+    if (url.pathname === "/api/personal-agent/items")
+      return { items: [selected], total: 1, offset: 0 };
+    if (url.pathname.endsWith("/items/unassigned"))
+      return { item: selected, events: [] };
+    return undefined;
+  };
+  const page = await mount(AssistantItemsPage, {
+    selectedItemId: selected.id,
+    onSelectItem() {},
+    onOpenAssistant() {},
+    workspaces,
+  });
+  const chat = page.container.querySelector('[aria-label="Item conversation"]');
+  assert.match(chat.textContent, /Set up your assistant/);
+  assert.match(
+    chat.querySelector("article").textContent,
+    /Confirm the room booking/,
+  );
+  assert.equal(
+    chat.querySelector(":scope > header button[aria-expanded]"),
+    null,
+  );
+  assert.equal(
+    chat.querySelector("article h2"),
+    null,
+    "the title belongs in the pane header",
+  );
+  const menu = await openMenu(chat, selected.text);
+  const editor = await selectMenuItem(
+    menu,
+    "Edit title",
+    chat,
+    'input[aria-label="Title"]',
+  );
+  assert.equal(editor.value, selected.text);
+  await page.unmount();
+});
+
 test("the items page filters by workspace or the inbox: read from the URL once, written back on change", async () => {
   calls.length = 0;
   answer = (method, url) =>
@@ -946,6 +1304,7 @@ test("before the workspaces are read, a workspace not in the list is not yet cal
 
 test("an item shows what waits on the person: a count on its row, the entries in its detail", async () => {
   const waiting = item("waiting", {
+    owner: "assistant",
     text: "renew the passport",
     needsYou: [
       {
@@ -976,14 +1335,17 @@ test("an item shows what waits on the person: a count on its row, the entries in
   );
   assert.equal(rows.length, 1);
   assert.match(rows[0].textContent, /renew the passport/);
-  assert.match(rows[0].textContent, /Waiting on you: 2/);
+  assert.equal(rows[0].querySelector("em").textContent, "Waiting on you: 2");
   await list.unmount();
 
   const page = await mount(
     ItemDetail,
     detailProps({ item: waiting, events: [] }),
   );
-  assert.match(page.container.textContent, /Waiting on you: 2/);
+  assert.equal(
+    page.container.textContent.match(/Waiting on you: 2/g)?.length,
+    1,
+  );
   const links = [...page.container.querySelectorAll("a")].filter((link) =>
     /Which photo|Not logged in/.test(link.textContent),
   );

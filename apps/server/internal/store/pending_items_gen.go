@@ -7,3 +7,14 @@ type PendingItemAnswerInput struct {
 	// Text The person's answer as they typed it. Foundry trims it; an answer to an assistant's question goes to that conversation as the person's own words.
 	Text string `json:"text"`
 }
+
+// PendingQuestionDetails Presentation metadata retained from the runtime's structured question.
+type PendingQuestionDetails struct {
+	Header string `json:"header,omitempty"`
+
+	// Descriptions Descriptions indexed by the pending item's option order.
+	Descriptions []string `json:"descriptions,omitempty"`
+
+	// Background Additional detail supplied by the question tool.
+	Background string `json:"background,omitempty"`
+}

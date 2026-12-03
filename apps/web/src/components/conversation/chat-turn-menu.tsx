@@ -8,16 +8,19 @@ import { List } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
+import { cn } from "../../lib/cn";
 import type { ChatTurnAnchor } from "./chat-turn-navigation";
 
 /** Compact navigation shares the rail's anchors and virtualizer jump command. */
 export const ChatTurnMenu = memo(function ChatTurnMenu({
   activeIndex,
   anchors,
+  inHeader = false,
   onNavigate,
 }: {
   activeIndex: number;
   anchors: readonly ChatTurnAnchor[];
+  inHeader?: boolean;
   onNavigate: (anchor: ChatTurnAnchor) => void;
 }) {
   const { t } = useTranslation("conversation");
@@ -37,18 +40,37 @@ export const ChatTurnMenu = memo(function ChatTurnMenu({
   }, [open]);
 
   return (
-    <div className="col-span-full row-start-1 flex justify-end border-b border-line px-(--fdy-chat-content-padding) py-1 fine-pointer:@min-[560px]/chat-conversation:hidden">
+    <div
+      className={
+        inHeader
+          ? "flex-none"
+          : "col-span-full row-start-1 flex justify-end border-b border-line px-(--fdy-chat-content-padding) py-1 fine-pointer:@min-[560px]/chat-conversation:hidden"
+      }
+    >
       <DropdownMenu.Root open={open} onOpenChange={setOpen} modal={false}>
         <DropdownMenu.Trigger asChild>
           <Button
             aria-label={t("turns.outline")}
-            className="min-h-8 gap-2 px-2 py-1 text-xs text-ink-muted"
+            className={cn(
+              "min-h-8 gap-2 px-2 py-1 text-xs text-ink-muted",
+              inHeader && "max-sidebar:size-8 max-sidebar:p-0",
+            )}
             ref={triggerRef}
+            title={inHeader ? t("turns.outline") : undefined}
             variant="ghost"
           >
             <List size={16} />
-            {t("turns.outline")}
-            <span className="text-ink-faint tabular-nums">
+            {inHeader ? (
+              <span className="max-sidebar:hidden">{t("turns.outline")}</span>
+            ) : (
+              t("turns.outline")
+            )}
+            <span
+              className={cn(
+                "text-ink-faint tabular-nums",
+                inHeader && "max-sidebar:hidden",
+              )}
+            >
               {activeIndex + 1} / {anchors.length}
             </span>
           </Button>

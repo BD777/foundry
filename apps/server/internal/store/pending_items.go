@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"strconv"
 	"strings"
 )
 
@@ -198,11 +199,12 @@ type PendingItem struct {
 	Title string `json:"title"`
 	// Excerpt is the source's own words; Context, when set, is the text
 	// around it (the answer that asked, the command that failed).
-	Excerpt        string   `json:"excerpt"`
-	Context        string   `json:"context,omitempty"`
-	Options        []string `json:"options,omitempty"`
-	Recommendation string   `json:"recommendation,omitempty"`
-	Occurrences    int      `json:"occurrences"`
+	Excerpt         string                  `json:"excerpt"`
+	Context         string                  `json:"context,omitempty"`
+	Options         []string                `json:"options,omitempty"`
+	Recommendation  string                  `json:"recommendation,omitempty"`
+	Occurrences     int                     `json:"occurrences"`
+	QuestionDetails *PendingQuestionDetails `json:"questionDetails,omitempty"`
 	// Approval says a question asks for approval: its options are Approve and
 	// Deny, and a reply that is neither does not decide it (DEV-294).
 	Approval bool `json:"approval,omitempty"`
@@ -292,6 +294,17 @@ type PendingConnectorWriteDetail struct {
 	FromHelper bool `json:"fromHelper,omitempty"`
 }
 
+// QuestionIndex is the position in the native tool call. Historical rows
+// already encode it in their deduplication key.
+func (item PendingItem) QuestionIndex() int {
+	suffix, found := strings.CutPrefix(item.Key, "question:"+item.SessionID+":"+item.MessageID+":")
+	index, err := strconv.Atoi(suffix)
+	if !found || err != nil || index < 0 {
+		return 0
+	}
+	return index
+}
+
 // PendingResolution resolves the open items a filter selects: a session's
 // items found before a time, an Issue's, or the item with a key.
 type PendingResolution struct {
@@ -306,7 +319,8 @@ type PendingResolution struct {
 	ExceptKey string
 	// MessageID limits it to items found in this transcript message, named
 	// with or without a turn prefix ("<input>/").
-	MessageID string
+	MessageID     string
+	QuestionIndex *int
 	// Rule limits it to items with this rule.
 	Rule             string
 	State            string

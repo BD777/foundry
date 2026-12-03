@@ -12,6 +12,7 @@ import { PendingItemCard } from "./pending-item-card";
 import { openPendingItem } from "./pending-feature";
 import {
   pendingForSession,
+  pendingCards,
   pendingHeadline,
   pendingRequest,
 } from "./pending-model";
@@ -35,17 +36,18 @@ export function PendingChatBar({
   const { t } = useTranslation("pending");
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
-  const items = useMemo(
+  const requests = useMemo(
     () =>
       pendingForSession(pending.list?.items ?? [], sessionId).filter(
         pendingRequest,
       ),
     [pending.list, sessionId],
   );
+  const items = pendingCards(requests);
   if (items.length === 0) return null;
   const at = Math.min(index, items.length - 1);
   const current = items[at]!;
-  const first = pendingHeadline(items[0]!);
+  const first = pendingHeadline(items[0]!.item);
   return (
     <section
       aria-label={t("chat.title")}
@@ -65,7 +67,7 @@ export function PendingChatBar({
             size={14}
           />
           <strong className="flex-none font-[650] text-ink">
-            {t("chat.bar", { count: items.length })}
+            {t("chat.bar", { count: requests.length })}
           </strong>
           {open ? (
             <span className="min-w-0 flex-1" />
@@ -73,7 +75,7 @@ export function PendingChatBar({
             <span className="min-w-0 flex-1 truncate text-left text-ink-muted">
               {first.pathDenied
                 ? t("item.permissionDenied", { path: first.pathDenied })
-                : first.text}
+                : items[0]!.item.questionDetails?.header || first.text}
             </span>
           )}
           {open ? (
@@ -118,13 +120,14 @@ export function PendingChatBar({
         <div className="max-h-[40vh] min-w-0 overflow-y-auto">
           <PendingItemCard
             density="compact"
-            item={current}
-            key={current.id}
+            item={current.item}
+            key={current.item.id}
             onOpenMessage={(target) => {
               setOpen(false);
               openPendingItem(target);
             }}
             pending={pending}
+            questionSet={current.questionSet}
             where="chat"
           />
         </div>

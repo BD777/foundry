@@ -350,7 +350,7 @@ export class ClaudeQuestionGate {
     private readonly to: SessionQuestionsTo,
     private readonly host: {
       sessionId: string;
-      /** Shows a prompt the stream does not (an approval). */
+      /** Shows a native question or approval when Claude asks for permission. */
       show: (message: TranscriptMessage) => void;
       waitMs?: number;
       /** The mode an approved plan continues in (claudePermissionModeAfterPlan). */
@@ -373,24 +373,40 @@ export class ClaudeQuestionGate {
   ): Promise<ClaudePermissionResult> => {
     const callId = options.toolUseID;
     if (tool === claudeQuestionTool && callId)
-      return this.to === "person"
-        ? this.wait(callId, input, options.signal)
-        : Promise.resolve(relayedQuestion);
+      return this.ask(callId, input, options.signal);
     if (tool === claudePlanApprovalTool && callId)
       return this.approve(tool, callId, input, options);
     return Promise.resolve(deniedWithoutApprover(tool, options));
   };
 
-  /** A prompt as the chat shows it: a relayed one waits for the next turn. */
-  shown(message: TranscriptMessage): TranscriptMessage {
-    return this.to === "parent" && message.questions?.length
-      ? { ...message, delivery: "next_turn" }
-      : message;
-  }
-
   /** Whether a question waits for its answer. */
   get waits(): boolean {
     return this.waiting.size > 0;
+  }
+
+  private ask(
+    callId: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<ClaudePermissionResult> {
+    const message = claudeQuestionMessage(callId, input);
+    if (!message)
+      return Promise.resolve({
+        behavior: "deny",
+        message: "No displayable questions were provided.",
+      });
+    if (signal?.aborted)
+      return Promise.resolve({
+        behavior: "deny",
+        message: "The turn was interrupted; NOT performed.",
+      });
+    if (this.to === "parent") {
+      this.host.show({ ...message, delivery: "next_turn" });
+      return Promise.resolve(relayedQuestion);
+    }
+    const result = this.wait(callId, input, signal);
+    this.host.show(message);
+    return result;
   }
 
   private approve(
@@ -405,9 +421,10 @@ export class ClaudeQuestionGate {
       if (relayed.approved.delete(tool))
         return Promise.resolve(approved(tool, input, this.host.afterPlan));
       relayed.asked.set(itemId, tool);
-      this.host.show(
-        this.shown(claudeApprovalMessage(itemId, tool, input, options)),
-      );
+      this.host.show({
+        ...claudeApprovalMessage(itemId, tool, input, options),
+        delivery: "next_turn",
+      });
       return Promise.resolve(relayedApproval(tool));
     }
     this.host.show(claudeApprovalMessage(itemId, tool, input, options));

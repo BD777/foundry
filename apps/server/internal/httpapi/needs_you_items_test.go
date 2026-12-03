@@ -100,7 +100,7 @@ func TestAnItemWaitingOnThePersonIsARequestAnsweredToItsHolder(t *testing.T) {
 		t.Fatalf("a second reconcile changed the waits: %+v", again)
 	}
 
-	if _, text, failed := update(map[string]any{"status": "dropped"}); !failed || !strings.Contains(text, "1 unanswered request") {
+	if _, text, failed := update(map[string]any{"status": "dropped", "reason": "The rerun is no longer needed."}); !failed || !strings.Contains(text, "1 unanswered request") {
 		t.Fatalf("an item waiting on the person was closed: %s", text)
 	}
 
@@ -155,7 +155,7 @@ func TestAnItemWaitingOnThePersonIsARequestAnsweredToItsHolder(t *testing.T) {
 	if withdrawn, err := f.server.store.GetPendingItem(ctx, f.aliceID, second[0].ID); err != nil || withdrawn.State != store.PendingSuperseded {
 		t.Fatalf("the withdrawn request = %+v (%v), want superseded", withdrawn, err)
 	}
-	if _, text, failed := update(map[string]any{"status": "dropped"}); failed {
+	if _, text, failed := update(map[string]any{"status": "dropped", "reason": "The rerun is no longer needed."}); failed {
 		t.Fatalf("an item with nothing waiting could not close: %s", text)
 	}
 }

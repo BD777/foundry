@@ -115,6 +115,7 @@ func answerTextOf(message string) string {
 // itemAnswer is the answer an answer envelope gives one question item.
 type itemAnswer struct {
 	itemID string
+	index  int
 	text   string
 }
 
@@ -136,36 +137,32 @@ func answersByItem(message string) (answers []itemAnswer, named bool) {
 		Answer         string `json:"answer"`
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(body)), &entries); err != nil {
-		return nil, false
+		return nil, true
 	}
-	byItem := map[string][]string{}
-	var order []string
 	for _, entry := range entries {
-		itemID := replyItemID(entry.QuestionItemID)
+		itemID, index, ok := replyItemTarget(entry.QuestionItemID)
 		answer := strings.TrimSpace(entry.Answer)
-		if itemID == "" || answer == "" {
+		if !ok || answer == "" {
 			continue
 		}
-		if _, seen := byItem[itemID]; !seen {
-			order = append(order, itemID)
-		}
-		byItem[itemID] = append(byItem[itemID], answer)
-	}
-	for _, itemID := range order {
-		answers = append(answers, itemAnswer{itemID: itemID, text: strings.Join(byItem[itemID], "\n")})
+		answers = append(answers, itemAnswer{itemID: itemID, index: index, text: answer})
 	}
 	return answers, true
 }
 
-// replyItemID is the runtime's question item an envelope entry names: the second
-// element of its questionItemId array, ["request_user_input_async", "<call id>", <index>].
-func replyItemID(questionItemID string) string {
-	var target []any
-	if json.Unmarshal([]byte(questionItemID), &target) != nil || len(target) < 2 {
-		return ""
+// replyItemTarget decodes the call ID and question index of an envelope entry.
+func replyItemTarget(questionItemID string) (string, int, bool) {
+	var target []json.RawMessage
+	if json.Unmarshal([]byte(questionItemID), &target) != nil || len(target) != 3 {
+		return "", 0, false
 	}
-	itemID, _ := target[1].(string)
-	return itemID
+	var itemID string
+	var index *int
+	if json.Unmarshal(target[1], &itemID) != nil || itemID == "" ||
+		json.Unmarshal(target[2], &index) != nil || index == nil || *index < 0 {
+		return "", 0, false
+	}
+	return itemID, *index, true
 }
 
 // pendingAnswerable are the sources an answer to a session settles.
@@ -277,8 +274,10 @@ func (r pendingReactions) answeredBy(ctx context.Context, session store.AgentSes
 		Sources: pendingAnswerable, Outcome: outcome, AcknowledgedAt: acknowledgedAt,
 	}
 	if answers, named := answersByItem(message); named {
+		resolution.Sources = []string{store.PendingSourceQuestion}
 		for _, answer := range answers {
 			resolution.MessageID = answer.itemID
+			resolution.QuestionIndex = &answer.index
 			resolution.Answer = store.PendingAnswer{Text: answer.text, By: by}
 			r.resolve(ctx, resolution)
 		}
@@ -306,7 +305,7 @@ func (s *Server) observeQuestionSettled(ctx context.Context, event store.AgentSe
 		return true
 	}
 	session, kept := s.pendingSession(ctx, event.SessionID)
-	if !kept || s.assistant.ResponsibleFor(ctx, session).Party == assistant.ResponsiblePerson {
+	if !kept || (session.Provider != "antigravity" && s.assistant.ResponsibleFor(ctx, session).Party == assistant.ResponsiblePerson) {
 		return true
 	}
 	pendingReactions{s}.resolve(ctx, store.PendingResolution{SessionID: event.SessionID, MessageID: messageID, State: store.PendingSuperseded, Sources: []string{store.PendingSourceQuestion}})
@@ -385,7 +384,7 @@ func pendingItemsFromEvent(event store.AgentSessionEvent, holdsTurn bool) []stor
 				Key:   "question:" + event.SessionID + ":" + message.ID + ":" + strconv.Itoa(index),
 				Title: pendingTitle(title), Excerpt: textcut.Excerpt(title, pendingExcerptLimit), Context: answer,
 				Options: question.Options, Recommendation: pendingRecommendation(question.Options), Approval: question.Approval,
-				Detail: approvalDetail(question),
+				Detail: approvalDetail(question), QuestionDetails: pendingQuestionDetails(question),
 			})
 		}
 		return items
@@ -403,6 +402,15 @@ func pendingItemsFromEvent(event store.AgentSessionEvent, holdsTurn bool) []stor
 		}}
 	}
 	return nil
+}
+
+func pendingQuestionDetails(question store.AgentQuestion) *store.PendingQuestionDetails {
+	if question.Approval {
+		return nil
+	}
+	return &store.PendingQuestionDetails{
+		Header: question.Header, Descriptions: question.Descriptions, Background: question.Detail,
+	}
 }
 
 // approvalDetail is what an approval asks about (its command, or the changes),
@@ -459,6 +467,7 @@ type pendingItemView struct {
 	SessionTitle  string `json:"sessionTitle,omitempty"`
 	WorkspaceName string `json:"workspaceName,omitempty"`
 	AssistantName string `json:"assistantName,omitempty"`
+	QuestionIndex *int   `json:"questionIndex,omitempty"`
 	// MessageAt is when an unprocessed assistant message was sent: its inbox
 	// entry's time, which the item (recorded later) does not carry (DEV-254).
 	MessageAt string `json:"messageAt,omitempty"`
@@ -560,6 +569,10 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 	bot := s.cachedNoticeBot()
 	for _, item := range items {
 		view := pendingItemView{PendingItem: item, AssistantName: assistantNames[item.AssistantID]}
+		if item.Source == store.PendingSourceQuestion {
+			index := item.QuestionIndex()
+			view.QuestionIndex = &index
+		}
 		link := links[item.SessionID]
 		if item.Source == store.PendingSourceAssistantInbox {
 			if _, entry, err := s.inboxItemEntry(ctx, user, item); err == nil {

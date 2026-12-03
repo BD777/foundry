@@ -3253,6 +3253,14 @@ interface components {
       /** @description Why the guide changed: which sessions, what happened. */
       changeSummary: string;
     };
+    /** @description Presentation metadata retained from the runtime's structured question. */
+    PendingQuestionDetails: {
+      header?: string;
+      /** @description Descriptions indexed by the pending item's option order. */
+      descriptions?: string[];
+      /** @description Additional detail supplied by the question tool. */
+      background?: string;
+    };
     PendingItemAnswerInput: {
       /** @description The person's answer as they typed it. Foundry trims it; an answer to an assistant's question goes to that conversation as the person's own words. */
       text: string;
@@ -3675,21 +3683,19 @@ interface components {
       archived?: boolean;
       plan?: components["schemas"]["PersonalAgentItemPlanChoice"];
     };
+    /** @enum {string} */
+    PersonalAgentItemReportKind: "done" | "new" | "movedForward" | "dropped";
     PersonalAgentItemReportCounts: {
-      /** @description Items created in the range. */
-      created: number;
-      /** @description Items completed in the range. */
       done: number;
-      /** @description Items dropped in the range. */
+      new: number;
+      movedForward: number;
       dropped: number;
-      /** @description Items still open at the end of the range. */
-      open: number;
     };
     PersonalAgentItemReportGroup: {
-      status: components["schemas"]["PersonalAgentItemStatus"];
+      kind: components["schemas"]["PersonalAgentItemReportKind"];
       items: components["schemas"]["PersonalAgentItem"][];
     };
-    /** @description GET /api/personal-agent/items/report?from=&to=: the deterministic review of a range, built only from items and their times; from and to are RFC 3339 instants, the range is [from, to). Archived items count. An item belongs to the range when it was created, updated or closed in it. counts.created: createdAt in range. counts.done and counts.dropped: closedAt in range with that status. counts.open: items open at to (createdAt before to, and not closed before to). groups hold the items in range by status (open, done, dropped). The person may ask the assistant to write prose from it; the report itself is data. */
+    /** @description GET /api/personal-agent/items/report?from=&to= reviews the half-open range [from, to), using RFC 3339 instants. Each item appears at most once. An item with status done or dropped and closedAt in the range goes in that group. Otherwise, an item created in the range with no closure in the range is new. An item created before the range that is still open and has a substantive timeline event in the range moved forward. Archived items are eligible. Counts match the group sizes. */
     PersonalAgentItemReport: {
       from: string;
       to: string;
@@ -5872,6 +5878,8 @@ export type ModelGuideResolveBatchResult =
   components["schemas"]["ModelGuideResolveBatchResult"];
 export type ModelGuideUpsertInput =
   components["schemas"]["ModelGuideUpsertInput"];
+export type PendingQuestionDetails =
+  components["schemas"]["PendingQuestionDetails"];
 export type PendingItemAnswerInput =
   components["schemas"]["PendingItemAnswerInput"];
 export type ConnectorAccessLevel =
@@ -5946,6 +5954,8 @@ export type PersonalAgentItemPlanChoice =
   components["schemas"]["PersonalAgentItemPlanChoice"];
 export type PersonalAgentItemEditInput =
   components["schemas"]["PersonalAgentItemEditInput"];
+export type PersonalAgentItemReportKind =
+  components["schemas"]["PersonalAgentItemReportKind"];
 export type PersonalAgentItemReportCounts =
   components["schemas"]["PersonalAgentItemReportCounts"];
 export type PersonalAgentItemReportGroup =

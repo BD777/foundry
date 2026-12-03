@@ -50,6 +50,9 @@ type SignalTarget struct {
 	// TookOver: SessionID is a later part of the assistant's conversation
 	// than the one the rule named (DEV-336).
 	TookOver bool
+	// A home fallback can replace an archived or missing holder on delivery.
+	PreviousHolderID    string
+	PreviousHolderState string
 }
 
 // Queued reports whether the signal waits on its item.
@@ -60,14 +63,7 @@ func (t SignalTarget) Queued() bool { return t.SessionID == "" && t.ItemID != ""
 // the session works on no item.
 func (s *Service) SignalTarget(ctx context.Context, session store.AgentSession, follower string) SignalTarget {
 	_, task, isTask := s.TaskOf(ctx, session)
-	var ref store.PersonalAgentItemRef
-	if isTask && task.ItemID != "" {
-		ref = store.PersonalAgentItemRef{AssistantID: task.AssistantID, ItemID: task.ItemID}
-	} else if linked, err := s.store.PersonalAgentItemOfHelper(ctx, session.ID); err == nil {
-		ref = linked
-	} else if !errors.Is(err, store.ErrNotFound) {
-		log.Printf("signal of %s: read its item: %v", session.ID, err)
-	}
+	ref := s.helperItem(ctx, session.ID, task)
 	item, onItem := s.liveItem(ctx, ref)
 	if onItem {
 		// The holder follows its conversation: a part a break led to takes
@@ -101,6 +97,24 @@ func (s *Service) SignalTarget(ctx context.Context, session store.AgentSession, 
 	return target
 }
 
+// ItemOfHelper names the item a helper works on through an assistant task or
+// a workspace helper link.
+func (s *Service) ItemOfHelper(ctx context.Context, session store.AgentSession) store.PersonalAgentItemRef {
+	_, task, _ := s.TaskOf(ctx, session)
+	return s.helperItem(ctx, session.ID, task)
+}
+
+func (s *Service) helperItem(ctx context.Context, sessionID string, task store.PersonalAgentTask) store.PersonalAgentItemRef {
+	if task.ItemID != "" {
+		return store.PersonalAgentItemRef{AssistantID: task.AssistantID, ItemID: task.ItemID}
+	}
+	ref, err := s.store.PersonalAgentItemOfHelper(ctx, sessionID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		log.Printf("signal of %s: read its item: %v", sessionID, err)
+	}
+	return ref
+}
+
 // ItemSignalTarget is where an item's waiting signals go: its live holder,
 // else the assistant's latest conversation; "" while neither is reachable.
 func (s *Service) ItemSignalTarget(ctx context.Context, ref store.PersonalAgentItemRef) SignalTarget {
@@ -114,6 +128,15 @@ func (s *Service) ItemSignalTarget(ctx context.Context, ref store.PersonalAgentI
 		target.TookOver = holder != item.HolderSessionID
 	} else if conversation := s.itemConversation(ctx, item.AssistantID, ""); conversation != "" {
 		target.SessionID, target.Via = conversation, SignalViaAssistant
+		if item.HolderSessionID != "" && item.Status == store.PersonalAgentItemOpen && item.ArchivedAt == "" {
+			previous, err := s.store.GetAgentSessionSummary(ctx, item.HolderSessionID)
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				target.PreviousHolderID, target.PreviousHolderState = item.HolderSessionID, "deleted"
+			case err == nil && previous.ArchivedAt != "":
+				target.PreviousHolderID, target.PreviousHolderState = item.HolderSessionID, "archived"
+			}
+		}
 	}
 	return target
 }

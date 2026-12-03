@@ -258,7 +258,11 @@ const (
 // agentQuestionReplyText is the answer to the first question of item
 // itemID, in the envelope of @bd777/foundry-protocol agentQuestionReplyText.
 func agentQuestionReplyText(itemID, question, answer string) string {
-	target, _ := json.Marshal([]any{"request_user_input_async", nativeQuestionID(itemID), 0})
+	return agentQuestionReplyAt(itemID, 0, question, answer)
+}
+
+func agentQuestionReplyAt(itemID string, index int, question, answer string) string {
+	target, _ := json.Marshal([]any{"request_user_input_async", nativeQuestionID(itemID), index})
 	entries, _ := json.Marshal([]map[string]string{{"questionItemId": string(target), "question": question, "answer": answer}})
 	return agentQuestionReplyOpen + "\n" + string(entries) + "\n" + agentQuestionReplyClose + "\n"
 }
@@ -267,6 +271,7 @@ func agentQuestionReplyText(itemID, question, answer string) string {
 // the question's title.
 type questionRef struct {
 	itemID   string
+	index    int
 	question string
 }
 
@@ -277,7 +282,7 @@ type questionRef struct {
 func agentQuestionNoAnswerText(reason string, questions []questionRef) (string, error) {
 	entries := make([]map[string]any, 0, len(questions))
 	for _, question := range questions {
-		target, err := json.Marshal([]any{"request_user_input_async", nativeQuestionID(question.itemID), 0})
+		target, err := json.Marshal([]any{"request_user_input_async", nativeQuestionID(question.itemID), question.index})
 		if err != nil {
 			return "", fmt.Errorf("encode question %s: %w", question.itemID, err)
 		}

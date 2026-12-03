@@ -2513,11 +2513,10 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: add or update the person's items, plans, done things"
     },
-    "description": "Keep the person's list of items: what they plan, are doing or did, in their words. They see and edit it on their home page; your handed-off work is list_tasks. op add makes an item (status open by default); update changes the given fields of item.id (include revision); archive and restore take only item.id: archive needs a closed item with no helper running, restore gives back the helper sessions the archive took. owner is person (they do it) or assistant (you do it through helpers). summary replaces the item's running context in Markdown, at most 1500 characters. when is their words for the time; at a clock time (RFC 3339 or \"2026-10-15 18:30\" in their zone); remind with at makes Foundry send you one reminder notice at that time. taskId is your task (list_tasks) that helps with this item; it moves here from the item it was on. Items about the person need item.quote, their own words from this conversation. The same intentKey answers the same item (safe to retry). plan records progress, a next action, waiting reason, dependencies, acceptance (what counts as done; a plan without it keeps the criteria) and evidence; plan.waitingOn person with progress waiting makes waitingFor a request in the person's Needs you (one question in their language): their answer comes as a message to whoever follows the item (its holder, else the assistant), and the item's timeline records it; a plan without waitingOn person withdraws it, and an item with an unanswered request is not closed; keep them current rather than packing status into the summary; an execute plan is what dispatch_item runs. op decide records one decision the person made about the item: item.decision (what they decided), item.quote (their own words from this conversation) and item.supersedes (the id of the earlier decision it replaces); decisions are appended, never edited. item.home is the workspace responsible for the item (\"\" hands it to the assistant's inbox); plan.workspaceId is the same field. op claim makes this session the item's holder, the session following it (a new claim replaces the one before); release lets it go. A session the person started in a workspace keeps the items whose home is that workspace: its new items get that home, and it changes, claims and releases only those.",
-    "summary": "Adds to or updates the person's list of items (plans and done things) from their own words; keeps each item's owner, summary, home, holder and archive; can set a reminder.",
+    "description": "Keep the person’s items. add captures an item in their own words (status open by default, intentKey prevents duplicate captures). update changes the given fields of item.id with its revision. A quote from this conversation is required to add or change text, when, at or remind. Plan and status updates can use the agent’s judgement. Marking an existing item done requires plan.evidence with result references. Dropping or reopening requires item.reason. An unanswered person request blocks closing. A plan with progress waiting and waitingOn person puts waitingFor in Needs you. The answer reaches the item’s follower, and a plan without waitingOn person withdraws the request. An execute plan is what dispatch_item runs. A plan update without acceptance keeps existing criteria. archive needs a closed item with no live helper. restore brings back helpers the archive took. claim follows the item, replacing its current holder. release stops following it. decide appends the person’s decision using item.decision and their quote. item.supersedes names an earlier decision it replaces. item.home names the responsible workspace (empty for the assistant’s inbox). Workspace sessions keep only items homed there.",
+    "summary": "Captures the person’s items and records their progress, status, ownership and reminders.",
     "limits": [
       "One item per call; text at most 200 characters, when at most 60, summary at most 1500.",
-      "Only from the person's own words in this conversation: anything else is refused.",
       "A reminder needs a time still to come and goes out once, unless the assistant is stopped.",
       "The person ticks, edits and deletes items on the assistant's home page.",
       "The person's assistant keeps its whole list, and moves a home only to a project its permissions include; a session the person started in a workspace keeps only the items homed there and needs no assistant permissions, and taskId is the assistant's alone. An Issue's sessions, verifiers and the assistant's helpers do not have it."
@@ -2566,7 +2565,12 @@
             "status": {
               "type": "string",
               "enum": ["open", "done", "dropped"],
-              "description": "open (to do or doing), done, or dropped (they will not do it)."
+              "description": "open, done with completion evidence, or dropped with a reason."
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 300,
+              "description": "Why the item was dropped or reopened. Recorded on the status change in the timeline."
             },
             "owner": {
               "type": "string",
@@ -2584,7 +2588,7 @@
             },
             "quote": {
               "type": "string",
-              "description": "The person's own words this rests on, from this conversation (… for words left out); not needed to change only owner, summary, home or taskId."
+              "description": "The person's own words from this conversation (… for words left out). Required for add, decide, and edits to text, when, at or remind."
             },
             "home": {
               "type": "string",
@@ -2840,7 +2844,9 @@
         },
         "options": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "ask, and hand_over when it adds the item: 2 to 4 short answers the person can pick from, each at most 80 characters; end the one you recommend with (推荐). Their pick comes back as their answer."
         },
         "note": {
@@ -3117,8 +3123,13 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "workspaceId": { "type": "string" },
-        "skillId": { "type": "string", "description": "Library Skill id." },
+        "workspaceId": {
+          "type": "string"
+        },
+        "skillId": {
+          "type": "string",
+          "description": "Library Skill id."
+        },
         "revision": {
           "type": "integer",
           "minimum": 1,
@@ -3128,7 +3139,9 @@
       "required": ["workspaceId", "skillId"],
       "additionalProperties": false
     },
-    "annotations": { "readOnlyHint": false },
+    "annotations": {
+      "readOnlyHint": false
+    },
     "summary": "Check out a library Skill as a workspace draft.",
     "limits": [
       "Requires writable workspace membership and a connected Worker that supports checkout."

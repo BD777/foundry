@@ -30,6 +30,7 @@ import { PendingItemCard } from "./pending-item-card";
 import {
   groupPendingItems,
   pendingByAssistant,
+  pendingCards,
   pendingFocusItemId,
   pendingItemDomId,
   pendingMatchesAssistant,
@@ -228,12 +229,20 @@ export function PendingFeature({ pending }: { pending: PendingItems }) {
                 ) : null}
               </header>
               <div className="grid min-w-0 rounded-xl bg-panel shadow-card">
-                {group.items.map((item) => (
-                  <div id={pendingItemDomId(item.id)} key={item.id}>
+                {pendingCards(group.items).map(({ item, questionSet }) => (
+                  <div
+                    id={pendingItemDomId(
+                      questionSet?.find(
+                        (question) => question.id === focusItemId,
+                      )?.id ?? item.id,
+                    )}
+                    key={item.id}
+                  >
                     <PendingItemCard
                       item={item}
                       onOpenMessage={openPendingItem}
                       pending={pending}
+                      questionSet={questionSet}
                       showOrigin
                     />
                   </div>
@@ -250,12 +259,13 @@ export function PendingFeature({ pending }: { pending: PendingItems }) {
           </DisclosureSummary>
           <FieldHint>{t("page.assistantHandlingHint")}</FieldHint>
           <div className="grid min-w-0 rounded-xl bg-panel shadow-card">
-            {assistantItems.map((item) => (
+            {pendingCards(assistantItems).map(({ item, questionSet }) => (
               <PendingItemCard
                 item={item}
                 key={item.id}
                 onOpenMessage={openPendingItem}
                 pending={pending}
+                questionSet={questionSet}
                 readOnly
                 showOrigin
               />

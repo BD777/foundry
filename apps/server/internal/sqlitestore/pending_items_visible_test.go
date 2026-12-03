@@ -2,10 +2,51 @@ package sqlitestore
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
+
+func TestPendingQuestionDetailsBackfill(t *testing.T) {
+	db, ctx := newTestStore(t), context.Background()
+	event := store.AgentSessionEvent{
+		ID: "evt_question", SessionID: "sess_questions", Label: "Response stream", Level: "info",
+		Message: &store.TranscriptMessage{
+			ID: "msg_questions", Questions: []store.AgentQuestion{
+				{Title: "Continue?", Header: "Build"},
+				{Title: "Continue?", Header: "Deploy", Options: []string{"Yes", "No"}, Descriptions: []string{"Ship the build.", "Keep the live version."}},
+			},
+		},
+	}
+	if err := db.saveAgentSessionEvent(ctx, event, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	item, _, err := db.RecordPendingItem(ctx, store.PendingItem{
+		UserID: "user_questions", WorkspaceID: "ws_questions", SessionID: event.SessionID,
+		Source: store.PendingSourceQuestion, Key: "question:sess_questions:msg_questions:1",
+		EventID: event.ID, MessageID: event.Message.ID, Title: "Continue?", Options: []string{"Yes", "No"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := db.setupPendingItems(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := db.GetPendingItem(ctx, item.UserID, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := got.QuestionDetails
+	if details == nil || details.Header != "Deploy" ||
+		!slices.Equal(details.Descriptions, []string{"Ship the build.", "Keep the live version."}) ||
+		got.UpdatedAt != item.UpdatedAt || got.State != item.State {
+		t.Fatalf("backfilled question = %+v, details = %+v", got, details)
+	}
+}
 
 // ListVisiblePendingItems is the one rule both the assistant's card and the
 // Needs-you page read: an item whose session was archived is in neither,

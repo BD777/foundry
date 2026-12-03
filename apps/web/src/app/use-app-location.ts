@@ -39,8 +39,6 @@ export interface AppLocation {
   setSelectedIssueId: Dispatch<SetStateAction<string>>;
   /** The 「事项」 item whose detail the items page shows; empty for none. */
   selectedItemId: string;
-  itemConversation?: true;
-  setItemConversation: Dispatch<SetStateAction<true | undefined>>;
   setSelectedItemId: Dispatch<SetStateAction<string>>;
   /** Shows a route the browser went back or forward to. */
   showRoute: (route: AppRoute) => void;
@@ -102,10 +100,6 @@ export function useAppLocation(): AppLocation {
     () => initialRoute.selectedItemId ?? "",
   );
 
-  const [itemConversation, setItemConversation] = useState(
-    initialRoute.itemConversation,
-  );
-
   const selectChat = useCallback((chatId: string) => {
     setChatView("active");
     updateSelectedChatId(chatId);
@@ -128,8 +122,6 @@ export function useAppLocation(): AppLocation {
     setSelectedIssueId,
     selectedItemId,
     setSelectedItemId,
-    itemConversation,
-    setItemConversation,
     showRoute: (shown) => {
       const route = shownRoute(shown);
       setActiveView(route.view);
@@ -148,7 +140,6 @@ export function useAppLocation(): AppLocation {
       }
       if (route.view === "items") {
         setSelectedItemId(route.selectedItemId ?? "");
-        setItemConversation(route.itemConversation);
       }
     },
     openDevices: (deviceId, section) => {

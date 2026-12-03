@@ -72,7 +72,12 @@ type assistantFixture struct {
 
 func newAssistantFixture(t *testing.T) assistantFixture {
 	t.Helper()
-	f := assistantFixture{isolationFixture: newIsolationFixture(t), lifecycle: &fakeLifecycle{}}
+	return newAssistantFixtureOn(t, newIsolationFixture(t))
+}
+
+func newAssistantFixtureOn(t *testing.T, isolation isolationFixture) assistantFixture {
+	t.Helper()
+	f := assistantFixture{isolationFixture: isolation, lifecycle: &fakeLifecycle{}}
 	ctx, db := context.Background(), f.server.store
 	registerDeviceForTest(t, f.server, registrationBody("dev_alice", "ws_pa"))
 	for _, register := range []struct{ device, workspace string }{{"dev_alice", "ws_pa"}, {"dev_alice", "ws_alice"}, {"dev_bob", "ws_bob"}} {

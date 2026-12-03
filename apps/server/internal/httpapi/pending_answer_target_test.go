@@ -57,3 +57,34 @@ func TestPlainSteerAnswersEverySessionQuestion(t *testing.T) {
 		t.Fatalf("answered = %+v, want both questions answered by the plain steer", answered)
 	}
 }
+
+func TestAnswerEnvelopeKeepsUnansweredQuestionsInSameCallOpen(t *testing.T) {
+	f := newNeedsYouFixture(t)
+	ctx := context.Background()
+	event := store.AgentSessionEvent{
+		ID: "evt_multi", SessionID: f.chat.ID, At: formatPendingTime(time.Now()),
+		Message: &store.TranscriptMessage{ID: "turn/item_multi", Questions: []store.AgentQuestion{
+			{Title: "First?"}, {Title: "Second?"}, {Title: "Third?"},
+		}},
+	}
+	reactions := pendingReactions{f.server}
+	reactions.SessionEventRecorded(ctx, event)
+	if open := openItemsOf(t, f); len(open) != 3 || open["Second?"].QuestionIndex() != 1 {
+		t.Fatalf("open before answer = %+v", open)
+	}
+	at := formatPendingTime(time.Now().Add(time.Second))
+	reactions.answeredBy(ctx, f.chat, "", at, agentQuestionReplyAt("item_multi", 1, "Second?", "two"))
+	if open := openItemsOf(t, f); len(open) != 2 || open["First?"].ID == "" || open["Third?"].ID == "" {
+		t.Fatalf("open after partial answer = %+v", open)
+	}
+	reply := agentQuestionReplyOpen + `[
+		{"questionItemId":"[\"request_user_input_async\",\"item_multi\",0]","answer":"one"},
+		{"questionItemId":"[\"request_user_input_async\",\"item_multi\",2]","answer":"three"}
+	]` + agentQuestionReplyClose
+	reactions.answeredBy(ctx, f.chat, "", at, reply)
+	answered := itemsInStates(t, f, store.PendingReplied)
+	if len(answered) != 3 || answered["First?"].Answer != "one" ||
+		answered["Second?"].Answer != "two" || answered["Third?"].Answer != "three" {
+		t.Fatalf("answers = %+v", answered)
+	}
+}

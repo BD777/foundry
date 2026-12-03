@@ -1,4 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
+import { ChevronRight } from "lucide-react";
 import {
   createElement,
   useId,
@@ -58,6 +59,10 @@ export interface ClampedTextProps extends VariantProps<
   /** The toggle's labels; the shared text when the caller has none. */
   moreLabel?: string;
   lessLabel?: string;
+  /** Labels a preview and puts its disclosure control above the text. */
+  previewLabel?: string;
+  /** Keeps the disclosure interactive inside a row with its own action. */
+  toggleClassName?: string;
 }
 
 /**
@@ -75,6 +80,8 @@ export function ClampedText({
   className,
   moreLabel,
   lessLabel,
+  previewLabel,
+  toggleClassName,
 }: ClampedTextProps) {
   const { t } = useTranslation("ui");
   const text = useRef<HTMLElement>(null);
@@ -106,8 +113,38 @@ export function ClampedText({
       observer.disconnect();
     };
   }, [children, clamp, expanded]);
+  const toggle = overflows ? (
+    <Button
+      aria-controls={id}
+      aria-expanded={expanded}
+      className={cn("text-xs text-ink-muted hover:text-ink", toggleClassName)}
+      onClick={() => setExpanded((value) => !value)}
+      size="inline"
+      variant="link"
+    >
+      {previewLabel ? (
+        <>
+          <ChevronRight
+            aria-hidden="true"
+            className={expanded ? "rotate-90" : undefined}
+            size={12}
+          />
+          {previewLabel}
+        </>
+      ) : expanded ? (
+        (lessLabel ?? t("text.showLess"))
+      ) : (
+        (moreLabel ?? t("text.showMore"))
+      )}
+    </Button>
+  ) : null;
   return (
     <div className="fdy-clamped-text grid min-w-0 justify-items-start gap-0.5">
+      {previewLabel
+        ? (toggle ?? (
+            <span className="text-xs text-ink-muted">{previewLabel}</span>
+          ))
+        : null}
       {createElement(
         as,
         {
@@ -122,20 +159,7 @@ export function ClampedText({
         },
         children,
       )}
-      {overflows ? (
-        <Button
-          aria-controls={id}
-          aria-expanded={expanded}
-          className="text-xs text-ink-muted hover:text-ink"
-          onClick={() => setExpanded((value) => !value)}
-          size="inline"
-          variant="link"
-        >
-          {expanded
-            ? (lessLabel ?? t("text.showLess"))
-            : (moreLabel ?? t("text.showMore"))}
-        </Button>
-      ) : null}
+      {previewLabel ? null : toggle}
     </div>
   );
 }

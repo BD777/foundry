@@ -309,7 +309,7 @@ func TestAssistantKeepsItemOwnerSummaryAndArchive(t *testing.T) {
 		t.Fatalf("archive an open item: %s", text)
 	}
 	_, helper := itemHelper(t, f, agent, id, "send the recruiter reply", false)
-	if text, failed = update(map[string]any{"op": "update", "item": map[string]any{"id": id, "status": "dropped", "quote": quote}}); failed {
+	if text, failed = update(map[string]any{"op": "update", "item": map[string]any{"id": id, "status": "dropped", "reason": "The replies are no longer needed."}}); failed {
 		t.Fatalf("drop the item: %s", text)
 	}
 	if text, failed = update(map[string]any{"op": "archive", "item": map[string]any{"id": id}}); !failed || !strings.Contains(text, "no helper of it is running") {
@@ -331,7 +331,7 @@ func TestAssistantKeepsItemOwnerSummaryAndArchive(t *testing.T) {
 	if text, failed = update(map[string]any{"op": "archive", "item": map[string]any{"id": id}}); failed {
 		t.Fatalf("archive again: %s", text)
 	}
-	if text, failed = update(map[string]any{"op": "update", "item": map[string]any{"id": id, "status": "open", "quote": quote}}); failed {
+	if text, failed = update(map[string]any{"op": "update", "item": map[string]any{"id": id, "status": "open", "reason": "The replies are needed again."}}); failed {
 		t.Fatalf("reopen an archived item: %s", text)
 	}
 	stored, err := f.server.store.GetPersonalAgentItem(ctx, agent.ID, id)

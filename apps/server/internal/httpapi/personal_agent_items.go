@@ -324,7 +324,7 @@ func (s *Server) handleReportPersonalAgentItems(w http.ResponseWriter, r *http.R
 			}
 			items = append(items, view)
 		}
-		groups = append(groups, store.PersonalAgentItemReportGroup{Status: group.Status, Items: items})
+		groups = append(groups, store.PersonalAgentItemReportGroup{Kind: group.Kind, Items: items})
 	}
 	writeResult(w, store.PersonalAgentItemReport{From: report.From, To: report.To, Counts: report.Counts, Groups: groups}, nil)
 }

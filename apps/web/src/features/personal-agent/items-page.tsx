@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type {
@@ -29,7 +29,7 @@ import {
   rangePresets,
   type RangePreset,
 } from "./items-model";
-import { ItemConversation } from "./item-conversation";
+import { ItemConversation, ItemPaneHeader } from "./item-conversation";
 import { ItemDetail } from "./items-detail";
 import { homeOptions } from "./items-home";
 import { ItemsList } from "./items-list";
@@ -43,17 +43,16 @@ import {
   usePersonalOperations,
 } from "./use-personal-items";
 
-/** The page's tabs: the view the server keeps each item in. */
-type ItemsTab = "open" | "finished" | "archived";
+type ItemsTab = "open" | "finished" | "archived" | "review";
 type RangeChoice = RangePreset | "custom";
 
 export interface AssistantItemsPageProps {
   assistantId?: string;
-  /** The item whose detail is open; the URL names it. */
+  /** The item whose conversation is open; the URL names it. */
   selectedItemId?: string;
-  itemConversation?: true;
+  renderPendingQuestion?: (id: string) => ReactNode;
+  sidebarCollapsed?: boolean;
   devices?: DeviceProjection[];
-  onItemConversationChange?: (open: boolean) => void;
   onSelectItem: (itemId: string | undefined) => void;
   /** Back to the assistant's conversation, e.g. after asking for a summary. */
   onOpenAssistant: () => void;
@@ -68,23 +67,23 @@ export interface AssistantItemsPageProps {
 
 /**
  * 「事项」: every item the person has, by tab (open, finished, archived), by
- * the time it last changed, searched, a page at a time; the one item's detail
- * beside it, or the review of a range in its place.
+ * the time it last changed, searched, a page at a time; the selected item's conversation
+ * beside it. Review groups the changes in the selected period.
  */
 export function AssistantItemsPage({
   assistantId,
   devices = [],
-  itemConversation,
-  onItemConversationChange,
+  sidebarCollapsed = false,
   selectedItemId,
+  renderPendingQuestion,
   onSelectItem,
   onOpenAssistant,
   workspaces,
   workspacesLoaded = true,
 }: AssistantItemsPageProps) {
-  const { t, i18n } = useTranslation("personalAgent");
+  const { t } = useTranslation("personalAgent");
   const [tab, setTab] = useState<ItemsTab>("open");
-  const [range, setRange] = useState<RangeChoice>("all");
+  const [range, setRange] = useState<RangeChoice>("week");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [search, setSearch] = useState("");
@@ -98,31 +97,23 @@ export function AssistantItemsPage({
     replacePageQuery({ [itemsWorkspaceParam]: value });
   };
   const query = useDebounced(search.trim(), 250);
-  const [reviewing, setReviewing] = useState(false);
+  const reviewing = tab === "review";
   const [busyId, setBusyId] = useState("");
   const [tickError, setTickError] = useState("");
 
-  // Open items are what is open now: the range applies to finished and
-  // archived ones, and to the review, which always reads the chosen range.
-  const shownRange = tab === "open" && !reviewing ? "all" : range;
   const bounds =
-    shownRange === "custom"
-      ? customRange(customFrom, customTo)
-      : rangeFor(shownRange);
+    range === "custom" ? customRange(customFrom, customTo) : rangeFor(range);
   const list = usePagedPersonalItems(
     assistantId,
-    reviewing
+    tab === "review"
       ? undefined
       : {
           view: tab,
-          from: bounds.from,
-          to: bounds.to,
           ...itemsFilterQuery(workspaceFilter),
           q: query || undefined,
         },
   );
   const detail = usePersonalItemDetail(assistantId, selectedItemId);
-  const chatOpen = Boolean(itemConversation && selectedItemId && !reviewing);
   const operations = usePersonalOperations(assistantId);
   const review = usePersonalItemReport(
     assistantId,
@@ -134,8 +125,9 @@ export function AssistantItemsPage({
       : undefined,
   );
 
+  const reloadList = reviewing ? review.reload : list.reload;
   const reloadAll = async () => {
-    await Promise.all([list.reload(), detail.reload()]);
+    await Promise.all([reloadList(), detail.reload()]);
   };
 
   const tick = async (item: PersonalAgentItem) => {
@@ -155,6 +147,7 @@ export function AssistantItemsPage({
     { value: "open", label: t("items.tabs.open") },
     { value: "finished", label: t("items.tabs.finished") },
     { value: "archived", label: t("items.tabs.archived") },
+    { value: "review", label: t("items.tabs.review") },
   ];
   const rangeOptions: SegmentOption<RangeChoice>[] = [
     ...rangePresets.map((preset) => ({
@@ -163,37 +156,41 @@ export function AssistantItemsPage({
     })),
     { value: "custom", label: t("items.range.custom") },
   ];
-  const described = describeRange(bounds, t, i18n.language);
+  const rangeLabel = describeRange(bounds, t);
   const rangePicker = (
-    <div className="flex flex-wrap items-center gap-2">
-      <SegmentedControl
-        aria-label={t("items.range.label")}
-        onValueChange={setRange}
+    <>
+      <SelectMenu
+        ariaLabel={t("items.range.label")}
+        onChange={(value) => setRange(value as RangeChoice)}
         options={rangeOptions}
-        size="sm"
+        tone="boxed"
         value={range}
-        wrap
       />
       {range === "custom" ? (
-        <>
-          <TextInput
-            aria-label={t("items.range.from")}
-            onChange={(event) => setCustomFrom(event.target.value)}
-            tone="boxed"
-            type="date"
-            value={customFrom}
-          />
-          <span className="text-sm text-ink-muted">–</span>
-          <TextInput
-            aria-label={t("items.range.to")}
-            onChange={(event) => setCustomTo(event.target.value)}
-            tone="boxed"
-            type="date"
-            value={customTo}
-          />
-        </>
+        <div className="grid min-w-0 grid-cols-[repeat(2,minmax(0,1fr))] gap-2">
+          <label className="grid min-w-0 gap-1 text-xs text-ink-muted">
+            {t("items.range.from")}
+            <TextInput
+              className="w-full min-w-0"
+              onChange={(event) => setCustomFrom(event.target.value)}
+              tone="boxed"
+              type="date"
+              value={customFrom}
+            />
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs text-ink-muted">
+            {t("items.range.to")}
+            <TextInput
+              className="w-full min-w-0"
+              onChange={(event) => setCustomTo(event.target.value)}
+              tone="boxed"
+              type="date"
+              value={customTo}
+            />
+          </label>
+        </div>
       ) : null}
-    </div>
+    </>
   );
 
   const choices = homeOptions(workspaces);
@@ -221,49 +218,52 @@ export function AssistantItemsPage({
       : []),
   ];
 
-  const listError = list.error || detail.error;
-  const closeItemConversation = () => {
-    onItemConversationChange?.(false);
-    void detail.reload();
-  };
   const shown = list.items.length;
+  const backToList = () => onSelectItem(undefined);
+  const reviewItems =
+    review.value?.groups.flatMap((group) => group.items) ?? [];
+  const visibleItems = reviewing ? reviewItems : list.items;
+  const rowProps = {
+    busyId,
+    onOpen: onSelectItem,
+    onTick: (item: PersonalAgentItem) => void tick(item),
+    selectedItemId,
+    workspaces,
+    workspacesLoaded,
+  };
+
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]">
-      <header
+    <div className="flex h-full min-h-0 min-w-0">
+      <div
         className={cn(
-          "grid grid-cols-[minmax(0,1fr)] gap-2.5 border-b border-line px-5.5 pt-4.5 pb-3.5 max-sidebar:px-4 max-sidebar:pt-3.5 max-sidebar:pb-3",
-          selectedItemId && !reviewing && "max-sidebar:hidden",
+          "flex min-h-0 min-w-0 flex-1 flex-col sidebar:w-[312px] sidebar:flex-none",
+          selectedItemId && "max-sidebar:hidden",
         )}
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2">
-          <h1 className="text-2xl leading-tight font-semibold wrap-anywhere text-ink">
+        <header className="grid min-w-0 flex-none grid-cols-[minmax(0,1fr)] gap-2 border-b border-line px-3 py-2">
+          <h1 className="text-base font-semibold text-ink max-sidebar:hidden">
             {t("items.title")}
           </h1>
-          <Button
-            className="ms-auto"
-            disabled={reviewing}
-            onClick={() => setReviewing(true)}
+          <SegmentedControl
+            aria-label={t("items.tabs.label")}
+            onValueChange={setTab}
+            options={tabOptions}
             size="sm"
-            variant="secondary"
-          >
-            {t("items.review.open")}
-          </Button>
-        </div>
-        {reviewing ? (
-          rangePicker
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <SegmentedControl
-                aria-label={t("items.tabs.label")}
-                onValueChange={setTab}
-                options={tabOptions}
-                size="sm"
-                value={tab}
-              />
+            value={tab}
+            wrap
+          />
+          {reviewing ? (
+            <>
+              {rangePicker}
+              <p className="text-xs text-ink-muted">
+                {t("items.review.description")}
+              </p>
+            </>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2">
               <SelectMenu
                 ariaLabel={t("items.filter.workspace")}
-                className="max-w-56"
+                className="max-w-32"
                 onChange={chooseWorkspace}
                 options={workspaceFilterOptions}
                 tone="boxed"
@@ -271,7 +271,7 @@ export function AssistantItemsPage({
               />
               <TextInput
                 aria-label={t("items.search.label")}
-                className="ms-auto w-56 max-w-full max-sidebar:ms-0 max-sidebar:w-full"
+                className="min-w-0 flex-1"
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder={t("items.search.placeholder")}
                 tone="boxed"
@@ -279,166 +279,144 @@ export function AssistantItemsPage({
                 value={search}
               />
             </div>
-            {tab === "open" ? null : rangePicker}
-          </>
-        )}
-      </header>
-      {reviewing ? (
-        <div className="min-h-0 overflow-y-auto">
-          <ItemsReview
-            askText={described.ask}
-            assistantId={assistantId}
-            error={review.error}
-            onAsked={onOpenAssistant}
-            onBack={() => setReviewing(false)}
-            rangeLabel={described.label}
-            report={review.value}
-          />
-        </div>
-      ) : (
-        <div className="row-start-2 grid min-h-0 grid-cols-[minmax(0,1fr)] sidebar:grid-cols-[minmax(300px,400px)_minmax(0,1fr)]">
-          <div
-            className={cn(paneClass, selectedItemId && "max-sidebar:hidden")}
-          >
-            {listError ? (
-              <Alert
-                className="mb-3"
-                title={t("items.list.loadFailed")}
-                tone="error"
-              >
-                {listError}
-              </Alert>
-            ) : null}
-            {tickError ? (
-              <Alert
-                className="mb-3"
-                title={t("items.card.tickFailed")}
-                tone="error"
-              >
-                {tickError}
-              </Alert>
-            ) : null}
-            {list.loading ? (
-              <Skeleton label={t("loading")} rows={4} />
-            ) : (
-              <>
-                <ItemsList
-                  busyId={busyId}
-                  items={list.items}
-                  narrowed={
-                    tab !== "open" ||
-                    Boolean(workspaceFilter) ||
-                    Boolean(query) ||
-                    shownRange !== "all"
-                  }
-                  workspaces={workspaces}
-                  workspacesLoaded={workspacesLoaded}
-                  onOpen={(itemId) => onSelectItem(itemId)}
-                  onTick={(item) => void tick(item)}
-                  selectedItemId={selectedItemId}
-                />
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                  {list.hasMore ? (
-                    <Button
-                      onClick={() => void list.loadMore()}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      {t("items.list.loadMore")}
-                    </Button>
-                  ) : null}
-                  {shown > 0 ? (
-                    <p className="text-xs text-ink-faint">
-                      {t("items.list.shown", { shown, total: list.total })}
-                    </p>
-                  ) : null}
-                </div>
-              </>
-            )}
-          </div>
-          <div
-            className={cn(
-              chatOpen && detail.value ? "min-h-0 min-w-0" : paneClass,
-              "sidebar:border-s sidebar:border-line",
-              !selectedItemId && "max-sidebar:hidden",
-            )}
-          >
-            {chatOpen && detail.value ? (
-              <ItemConversation
-                assistantId={detail.value.assistantId}
-                devices={devices}
-                item={detail.value.item}
-                key={JSON.stringify([
-                  detail.value.assistantId ?? "",
-                  selectedItemId,
-                ])}
-                onBack={closeItemConversation}
-                refreshItem={detail.reload}
-                workspaces={workspaces}
+          )}
+        </header>
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-3 py-3">
+          {!reviewing && list.error ? (
+            <Alert
+              className="mb-3"
+              title={t("items.list.loadFailed")}
+              tone="error"
+            >
+              {list.error}
+            </Alert>
+          ) : null}
+          {tickError ? (
+            <Alert
+              className="mb-3"
+              title={t("items.card.tickFailed")}
+              tone="error"
+            >
+              {tickError}
+            </Alert>
+          ) : null}
+          {reviewing ? (
+            <ItemsReview
+              {...rowProps}
+              assistantId={assistantId}
+              error={review.error}
+              onAsked={onOpenAssistant}
+              periodLabel={
+                range === "custom" ? rangeLabel : t(`items.range.${range}`)
+              }
+              rangeLabel={rangeLabel}
+              report={review.value}
+            />
+          ) : list.loading ? (
+            <Skeleton label={t("loading")} rows={4} />
+          ) : (
+            <>
+              <ItemsList
+                {...rowProps}
+                items={list.items}
+                narrowed={
+                  tab !== "open" || Boolean(workspaceFilter) || Boolean(query)
+                }
               />
-            ) : selectedItemId ? (
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                {list.hasMore ? (
+                  <Button
+                    onClick={() => void list.loadMore()}
+                    size="sm"
+                    variant="secondary"
+                  >
+                    {t("items.list.loadMore")}
+                  </Button>
+                ) : null}
+                {shown > 0 ? (
+                  <p className="text-xs text-ink-faint">
+                    {t("items.list.shown", { shown, total: list.total })}
+                  </p>
+                ) : null}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col sidebar:border-s sidebar:border-line",
+          !selectedItemId && "max-sidebar:hidden",
+        )}
+      >
+        {selectedItemId ? (
+          detail.value ? (
+            <ItemConversation
+              assistantId={detail.value.assistantId}
+              devices={devices}
+              item={detail.value.item}
+              key={JSON.stringify([
+                detail.value.assistantId ?? "",
+                selectedItemId,
+              ])}
+              onBack={backToList}
+              refreshItem={detail.reload}
+              sidebarCollapsed={sidebarCollapsed}
+              workspaces={workspaces}
+            >
               <ItemDetail
                 assistantId={assistantId}
                 detail={detail.value}
-                error={detail.error}
-                items={list.items.filter((entry) => entry.status === "open")}
-                key={selectedItemId}
-                onBack={() => onSelectItem(undefined)}
+                items={visibleItems.filter((entry) => entry.status === "open")}
                 onChanged={reloadAll}
                 onOpenAssistant={onOpenAssistant}
-                onOpenChat={
-                  onItemConversationChange
-                    ? () => onItemConversationChange(true)
-                    : undefined
-                }
                 onDeleted={() => {
-                  onSelectItem(undefined);
-                  void list.reload();
+                  backToList();
+                  void reloadList();
                 }}
                 operations={operations.value ?? []}
+                renderPendingQuestion={renderPendingQuestion}
                 workspaces={workspaces}
               />
-            ) : list.items.length ? (
-              // With no item to choose, the list's own empty state says it all.
-              <EmptyState
-                body={t("items.page.selectBody")}
-                size="pane"
-                title={t("items.page.selectTitle")}
-              />
-            ) : null}
-          </div>
-        </div>
-      )}
+            </ItemConversation>
+          ) : (
+            <>
+              <ItemPaneHeader onBack={backToList} />
+              <div className="p-4">
+                {detail.error ? (
+                  <Alert title={t("items.detail.loadFailed")} tone="error">
+                    {detail.error}
+                  </Alert>
+                ) : (
+                  <Skeleton label={t("loading")} rows={3} />
+                )}
+              </div>
+            </>
+          )
+        ) : visibleItems.length ? (
+          <EmptyState
+            body={t("items.page.selectBody")}
+            size="pane"
+            title={t("items.page.selectTitle")}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
 
-/** The list's and the detail's pane: the same insets, so their tops align. */
-const paneClass = "min-h-0 overflow-y-auto px-5.5 py-4 max-sidebar:px-4";
-
-/** The range as the reader sees it, and the short form the review's message names. */
+/** The inclusive date range shown to the reader. */
 function describeRange(
   bounds: { from?: string; to?: string },
   t: TFunction<"personalAgent">,
-  language: string,
-): { label: string; ask: string } {
-  if (!bounds.from && !bounds.to)
-    return {
-      label: t("items.range.all"),
-      ask: t("items.review.askAll"),
-    };
-  // The window is half-open: its last day is the day before `to`.
-  const first = bounds.from ? new Date(bounds.from) : undefined;
-  const last = bounds.to ? new Date(Date.parse(bounds.to) - 1) : undefined;
-  const short = new Intl.DateTimeFormat(language, {
-    month: "numeric",
-    day: "numeric",
-  });
-  const shortRange = `${first ? short.format(first) : ""}–${last ? short.format(last) : ""}`;
-  return {
-    label: `${first ? dateOnly(bounds.from ?? "") : ""} – ${last ? dateOnly(last.toISOString()) : ""}`,
-    ask: t("items.review.askText", { range: shortRange }),
-  };
+): string {
+  if (!bounds.from && !bounds.to) return t("items.range.all");
+  const first = bounds.from ? dateOnly(bounds.from) : "";
+  // The window is half-open. Show the last day inside it.
+  const last = bounds.to
+    ? dateOnly(new Date(Date.parse(bounds.to) - 1).toISOString())
+    : "";
+  return `${first} – ${last}`;
 }
 
 /** A value that follows its source after `delayMs` of no change. */

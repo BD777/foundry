@@ -3,6 +3,7 @@ package sqlitestore
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -357,31 +358,67 @@ func TestPersonalAgentItemReportCountsRange(t *testing.T) {
 	if _, err := db.SetPersonalAgentItemArchived(ctx, store.PersonalAgentActorPerson, "asst_a", dropped.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	open := add("Open in range", store.PersonalAgentItemOpen)
-	setItemTimes(t, db, open.ID, "2026-11-15T00:00:00Z", "2026-11-15T00:00:00Z", "")
+	newItem := add("New in range", store.PersonalAgentItemOpen)
+	setItemTimes(t, db, newItem.ID, "2026-11-10T00:00:00Z", "2026-11-10T00:00:00Z", "")
 	stale := add("Open since before", store.PersonalAgentItemOpen)
 	setItemTimes(t, db, stale.ID, "2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z", "")
-	closedAfter := add("Done after the range", store.PersonalAgentItemDone)
-	setItemTimes(t, db, closedAfter.ID, "2026-11-14T00:00:00Z", "2026-11-18T10:00:00Z", "2026-11-18T10:00:00Z")
+	closedAfter := add("Done at the exclusive end", store.PersonalAgentItemDone)
+	setItemTimes(t, db, closedAfter.ID, "2026-11-14T00:00:00Z", "2026-11-17T00:00:00Z", "2026-11-17T00:00:00Z")
+
+	addEvent := func(item store.PersonalAgentListItem, kind, at string) {
+		t.Helper()
+		if err := db.recordItemEvent(ctx, item, at, store.PersonalAgentActorAssistant, kind, store.PersonalAgentItemEventDetail{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edited := add("Text edit only", store.PersonalAgentItemOpen)
+	setItemTimes(t, db, edited.ID, "2026-11-01T00:00:00Z", "2026-11-11T00:00:00Z", "")
+	addEvent(edited, store.PersonalAgentItemEventEdited, "2026-11-11T00:00:00Z")
+	addEvent(edited, store.PersonalAgentItemEventSummaryUpdated, "2026-11-17T00:00:00Z")
+	addEvent(newItem, store.PersonalAgentItemEventSummaryUpdated, "2026-11-11T00:00:00Z")
+
+	var moved []string
+	for _, kind := range []string{
+		store.PersonalAgentItemEventHelperStarted,
+		store.PersonalAgentItemEventHelperEnded,
+		store.PersonalAgentItemEventStatusChanged,
+		store.PersonalAgentItemEventNeedsYouOpened,
+		store.PersonalAgentItemEventNeedsYouAnswered,
+		store.PersonalAgentItemEventSummaryUpdated,
+	} {
+		item := add(kind, store.PersonalAgentItemOpen)
+		// Some timeline events leave the item's own updated_at untouched.
+		setItemTimes(t, db, item.ID, "2026-11-01T00:00:00Z", "2026-11-01T00:00:00Z", "")
+		addEvent(item, kind, "2026-11-10T00:00:00Z")
+		moved = append([]string{item.ID}, moved...)
+	}
 
 	report, err := db.ReportPersonalAgentItems(ctx, "asst_a", "2026-11-10T00:00:00Z", "2026-11-17T00:00:00Z")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Counts.Created != 3 || report.Counts.Done != 1 || report.Counts.Dropped != 1 || report.Counts.Open != 3 {
-		t.Fatalf("counts = %+v", report.Counts)
+	want := []struct {
+		kind  store.PersonalAgentItemReportKind
+		ids   []string
+		count int
+	}{
+		{store.PersonalAgentItemReportKindDone, []string{finished.ID}, report.Counts.Done},
+		{store.PersonalAgentItemReportKindNew, []string{closedAfter.ID, newItem.ID}, report.Counts.New},
+		{store.PersonalAgentItemReportKindMovedForward, moved, report.Counts.MovedForward},
+		{store.PersonalAgentItemReportKindDropped, []string{dropped.ID}, report.Counts.Dropped},
 	}
-	groups := map[string][]string{}
-	for _, group := range report.Groups {
+	if len(report.Groups) != len(want) {
+		t.Fatalf("groups = %v", report.Groups)
+	}
+	for i, expected := range want {
+		group := report.Groups[i]
+		var ids []string
 		for _, item := range group.Items {
-			groups[group.Status] = append(groups[group.Status], item.ID)
+			ids = append(ids, item.ID)
 		}
-	}
-	if len(groups[store.PersonalAgentItemOpen]) != 1 || groups[store.PersonalAgentItemOpen][0] != open.ID {
-		t.Fatalf("open group = %v", groups[store.PersonalAgentItemOpen])
-	}
-	if len(groups[store.PersonalAgentItemDone]) != 2 || len(groups[store.PersonalAgentItemDropped]) != 1 {
-		t.Fatalf("groups = %v", groups)
+		if group.Kind != expected.kind || !slices.Equal(ids, expected.ids) || expected.count != len(ids) {
+			t.Errorf("group %s IDs %v, count %d; want %s %v", group.Kind, ids, expected.count, expected.kind, expected.ids)
+		}
 	}
 	if _, err := db.ReportPersonalAgentItems(ctx, "asst_a", "2026-11-17T00:00:00Z", "2026-11-10T00:00:00Z"); !errors.Is(err, store.ErrPersonalAgentItemInvalid) {
 		t.Fatalf("a backwards range: %v", err)

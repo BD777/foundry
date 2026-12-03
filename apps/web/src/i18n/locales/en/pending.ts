@@ -59,6 +59,18 @@ export const pending = {
     withdrawn: "Withdrawn",
   },
   item: {
+    questionSet: "{{count}} questions",
+    sendAnswers: "Send answers",
+    answerEveryQuestion: "Answer every question to send.",
+    answerFor: "Answer to question {{number}}",
+    questionTopic: "Decision requested",
+    questionReply: "Reply…",
+    questionBackground: "Background",
+    showQuestion: "Show full question",
+    yourMessage: "Your message",
+    closeQuestionDone: "Mark handled without answering",
+    closeQuestionAbandoned: "Drop this request",
+    closeQuestionDismissed: "Mark as someone else’s decision",
     startedIn: {
       direct: "{{channel}} · direct chat with {{name}}",
       group: "{{channel}} · {{name}}",

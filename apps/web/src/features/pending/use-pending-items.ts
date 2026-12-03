@@ -18,6 +18,7 @@ import {
   pendingReplyRoute,
   pendingReplyText,
   pendingRequest,
+  pendingSetReplyText,
 } from "./pending-model";
 
 /** How often the list is read again while the page is visible. */
@@ -40,6 +41,10 @@ export interface PendingItems {
     item: PendingItem,
     text: string,
     attachments?: ChatAttachment[],
+  ) => Promise<void>;
+  replySet: (
+    questions: readonly PendingItem[],
+    answers: string[],
   ) => Promise<void>;
   /** Asks for one more attempt of an unprocessed assistant message. */
   retry: (item: PendingItem) => Promise<void>;
@@ -135,6 +140,23 @@ export function usePendingItems(enabled = true): PendingItems {
     [refresh],
   );
 
+  const replySet = useCallback<PendingItems["replySet"]>(
+    async (questions, answers) => {
+      const result = await enqueueChatMessage(
+        questions[0]!.sessionId!,
+        {
+          text: pendingSetReplyText(questions, answers),
+          runSettings: {},
+          steer: true,
+        },
+        crypto.randomUUID(),
+      );
+      if (!result.ok) throw new Error(result.error);
+      refresh();
+    },
+    [refresh],
+  );
+
   const decide = useCallback<PendingItems["decide"]>(
     async (item, allow) => {
       await decidePendingItem(item.id, allow);
@@ -143,7 +165,7 @@ export function usePendingItems(enabled = true): PendingItems {
     [refresh],
   );
 
-  return { list, failed, refresh, changeState, reply, retry, decide };
+  return { list, failed, refresh, changeState, reply, replySet, retry, decide };
 }
 
 /** The list the app shows: without Issues' items while Issues are off. */

@@ -35,6 +35,8 @@ export const buttonVariants = cva(
         danger:
           "fdy-button-danger bg-red-tint text-(--fdy-error-text) shadow-[0_0_0_1px_color-mix(in_oklab,var(--red)_30%,transparent)] hover:bg-[color-mix(in_oklab,var(--red)_20%,var(--surface))]",
         ghost: "fdy-button-ghost text-ink hover:bg-hover-2",
+        choice:
+          "rounded-md bg-panel-soft text-ink hover:bg-hover-2 active:scale-100",
         /**
          * No background of its own, hovered or not: a click target filling a
          * row or card whose surface owns hover, so one layer changes color.

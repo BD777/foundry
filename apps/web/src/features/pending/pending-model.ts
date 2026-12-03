@@ -291,6 +291,7 @@ export function pendingReplyText(item: PendingItem, reply: string): string {
       nativeQuestionItemId(messageId),
       [{ title: item.title.trim() }],
       [reply],
+      [item.questionIndex ?? 0],
     );
   const quoted = item.excerpt
     .trim()
@@ -301,6 +302,62 @@ export function pendingReplyText(item: PendingItem, reply: string): string {
   return /^\/[\w-]+(?:\s|$)/.test(text)
     ? `${text}\n\n${quoted}`
     : `${quoted}\n\n${text}`;
+}
+
+export interface PendingCardEntry {
+  item: PendingItem;
+  questionSet?: PendingItem[];
+}
+
+/** One card per open tool call, keeping its original question indexes. */
+export function pendingCards(
+  items: readonly PendingItem[],
+): PendingCardEntry[] {
+  const cards: PendingCardEntry[] = [];
+  const sets = new Map<string, PendingCardEntry>();
+  for (const item of items) {
+    if (
+      item.state !== "open" ||
+      item.source !== "question" ||
+      item.approval ||
+      !item.sessionId ||
+      !item.messageId ||
+      item.questionIndex === undefined
+    ) {
+      cards.push({ item });
+      continue;
+    }
+    const key = JSON.stringify([
+      item.sessionId,
+      item.messageId,
+      item.handler ?? "person",
+    ]);
+    const existing = sets.get(key);
+    if (existing?.questionSet) {
+      existing.questionSet.push(item);
+    } else {
+      const card = { item, questionSet: [item] };
+      cards.push(card);
+      sets.set(key, card);
+    }
+  }
+  for (const card of sets.values()) {
+    card.questionSet!.sort((a, b) => a.questionIndex! - b.questionIndex!);
+    card.item = card.questionSet![0]!;
+  }
+  return cards;
+}
+
+export function pendingSetReplyText(
+  questions: readonly PendingItem[],
+  answers: string[],
+): string {
+  return agentQuestionReplyText(
+    nativeQuestionItemId(questions[0]!.messageId!),
+    questions.map((item) => ({ title: item.excerpt.trim() || item.title })),
+    answers,
+    questions.map((item) => item.questionIndex!),
+  );
 }
 
 /** Items of one chat, open first. */

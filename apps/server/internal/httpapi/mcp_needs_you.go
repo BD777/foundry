@@ -246,14 +246,14 @@ func (s *Server) resolveNeedsYou(call mcpCall, scope assistant.Scope, helper sto
 // answerToItem is the reply envelope that answers an item's question, so the
 // answer lands on that question and not on the helper's newest one.
 func (s *Server) answerToItem(ctx context.Context, helper store.AgentSession, item store.PendingItem, answer string) string {
-	return agentQuestionReplyText(item.MessageID, s.questionOf(ctx, helper, item), answer)
+	return agentQuestionReplyAt(item.MessageID, item.QuestionIndex(), s.questionOf(ctx, helper, item), answer)
 }
 
 // questionOf is the question an item asks: its title in the helper's event,
 // else the item's own title.
 func (s *Server) questionOf(ctx context.Context, helper store.AgentSession, item store.PendingItem) string {
-	if event, found := s.questionEvent(ctx, helper, item.MessageID); found && len(event.Message.Questions) > 0 {
-		return event.Message.Questions[0].Title
+	if event, found := s.questionEvent(ctx, helper, item.MessageID); found && item.QuestionIndex() < len(event.Message.Questions) {
+		return event.Message.Questions[item.QuestionIndex()].Title
 	}
 	return item.Title
 }
@@ -263,7 +263,7 @@ func (s *Server) questionOf(ctx context.Context, helper store.AgentSession, item
 func (s *Server) noAnswerPrompt(ctx context.Context, helper store.AgentSession, waiting []store.PendingItem, reason string) (string, error) {
 	questions := make([]questionRef, 0, len(waiting))
 	for _, item := range waiting {
-		questions = append(questions, questionRef{itemID: item.MessageID, question: s.questionOf(ctx, helper, item)})
+		questions = append(questions, questionRef{itemID: item.MessageID, index: item.QuestionIndex(), question: s.questionOf(ctx, helper, item)})
 	}
 	return agentQuestionNoAnswerText(reason, questions)
 }
