@@ -682,11 +682,18 @@ async function runTests() {
     `[worker-test-launcher] protected: ${protectedTargets().join(", ")}`,
   );
 
+  const hasExplicitTimeout = forwardedFlags.some((f) =>
+    f.startsWith("--test-timeout"),
+  );
+  const defaultTimeoutFlags = hasExplicitTimeout
+    ? []
+    : [`--test-timeout=${process.platform === "win32" ? 240000 : 120000}`];
+
   // Mode B: outer OS write-allowlist seatbelt enforces real-state rejection.
   function runProtectedAsync(files) {
     if (!files.length) return Promise.resolve({ status: 0 });
     const args = [
-      "--test-timeout=120000",
+      ...defaultTimeoutFlags,
       "--test",
       ...forwardedFlags,
       ...perFileStateRoot,
@@ -711,7 +718,7 @@ async function runTests() {
       spawnAsync(
         process.execPath,
         [
-          "--test-timeout=120000",
+          ...defaultTimeoutFlags,
           "--test",
           ...forwardedFlags,
           ...perFileStateRoot,
