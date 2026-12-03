@@ -37,6 +37,7 @@ func (f isolationFixture) bobRole(t *testing.T) string {
 }
 
 func TestOwnerSharesAWorkspaceAndRolesTakeEffect(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	status := func(session, method, path, body string) int {
 		return doAuthCall(t, f.handler, f.as(session, method, path, body)).Code
@@ -128,6 +129,7 @@ func TestOwnerSharesAWorkspaceAndRolesTakeEffect(t *testing.T) {
 }
 
 func TestRemovingAMemberStopsTheirSessionsAndAgentTokens(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store
@@ -189,6 +191,7 @@ func TestRemovingAMemberStopsTheirSessionsAndAgentTokens(t *testing.T) {
 }
 
 func TestMembershipChangesEndTheAccountsEventStream(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()
@@ -226,6 +229,7 @@ func TestMembershipChangesEndTheAccountsEventStream(t *testing.T) {
 // with a reach that includes it; a device reporting a workspace it already
 // had leaves the stream alone.
 func TestNewWorkspaceOnADeviceEndsItsOwnersEventStream(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	t.Cleanup(live.Close) // after the streams below close
@@ -275,6 +279,7 @@ func TestNewWorkspaceOnADeviceEndsItsOwnersEventStream(t *testing.T) {
 // stream delivered and is told to resync, so it reads the workspace it can
 // now see instead of resuming with its old view.
 func TestAccessChangeMakesTheResumingStreamResync(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()
@@ -329,6 +334,7 @@ func TestAccessChangeMakesTheResumingStreamResync(t *testing.T) {
 }
 
 func TestInviteCanCarryAWorkspaceTheAdminOwns(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	if got := doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, "/api/invites",
 		`{"role":"member","workspaceId":"ws_bob","workspaceRole":"viewer"}`)).Code; got != http.StatusNotFound {

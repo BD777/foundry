@@ -22,6 +22,7 @@ func (f accountsFixture) workerGroupActor(t *testing.T) Actor {
 // takes only a member whose provider runs on the workspace's device, then
 // the one with the most quota left.
 func TestWorkerGroupPicksAMemberItsDeviceCanRunAcrossProviders(t *testing.T) {
+	t.Parallel()
 	f := newAccountsFixture(t)
 	ctx := context.Background()
 	actor := f.workerGroupActor(t)
@@ -54,6 +55,7 @@ func TestWorkerGroupPicksAMemberItsDeviceCanRunAcrossProviders(t *testing.T) {
 }
 
 func TestWorkerGroupWithNoUsableMemberRefusesAndListsWhy(t *testing.T) {
+	t.Parallel()
 	f := newAccountsFixture(t)
 	ctx := context.Background()
 	group, err := f.db.SaveWorkerGroup(ctx, store.StoredWorkerGroup{
@@ -79,6 +81,7 @@ func TestWorkerGroupWithNoUsableMemberRefusesAndListsWhy(t *testing.T) {
 }
 
 func TestExecutionDefaultCanBeAWorkerGroup(t *testing.T) {
+	t.Parallel()
 	f := newAccountsFixture(t)
 	ctx := context.Background()
 	actor := f.workerGroupActor(t)
@@ -103,6 +106,7 @@ func TestExecutionDefaultCanBeAWorkerGroup(t *testing.T) {
 }
 
 func TestAntigravityNeverAdmittedToWorkerGroup(t *testing.T) {
+	t.Parallel()
 	f := newAccountsFixture(t)
 	group := store.StoredWorkerGroup{OwnerUserID: f.aliceID, Label: "Auto assignment", Members: []store.WorkerGroupMember{{ProviderKind: "subscription", ProviderID: "antigravity_local", Runtime: "antigravity", Model: "synthetic"}}}
 	if _, err := f.db.SaveWorkerGroup(context.Background(), group); err == nil {

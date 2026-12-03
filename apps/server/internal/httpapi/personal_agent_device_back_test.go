@@ -175,7 +175,7 @@ func TestAssistantHearsWhenAComputerIsBack(t *testing.T) {
 // offline is kept for when that computer is back.
 func TestAssistantWriteRefusedOfflineIsKeptForTheComputer(t *testing.T) {
 	f := newAssistantFixture(t)
-	lifecycleFor = func(*Server) workspaceLifecycle { return offlineLifecycle{f.lifecycle} }
+	f.server.testLifecycle = offlineLifecycle{f.lifecycle}
 	text, failed := f.tool(t, f.token, "create_workspace", map[string]any{"name": "Albums", "deviceId": "dev_alice", "source": map[string]any{"kind": "empty"}})
 	if !failed || !strings.Contains(text, sessions.ErrLocalDaemonNotConnected.Error()) {
 		t.Fatalf("create on an offline computer: %s", text)

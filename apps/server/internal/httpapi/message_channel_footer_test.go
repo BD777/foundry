@@ -12,6 +12,7 @@ import (
 // never on another session of the same account, another account, or a
 // channel that turned its footer off.
 func TestMessageChannelWriteFooterOnlyForItsAssistantsSessions(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	accountID := f.channel.Source.AccountID

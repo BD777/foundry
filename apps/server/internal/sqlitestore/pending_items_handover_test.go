@@ -11,6 +11,7 @@ import (
 // handed over by that turn counts for it, and an item the person answers no
 // longer counts (DEV-279).
 func TestOpenHandOverIsScopedToItsTurn(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	const user = "user_handover"
 	open := func(key string) store.PendingItem {

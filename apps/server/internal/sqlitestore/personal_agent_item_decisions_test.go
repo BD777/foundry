@@ -13,6 +13,7 @@ import (
 // decision supersedes an earlier one of the same item only; nothing edits or
 // removes the earlier one.
 func TestPersonalAgentItemDecisionsAppendAndSupersede(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Item ledger"})
 	if err != nil {

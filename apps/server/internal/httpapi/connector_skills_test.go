@@ -16,6 +16,7 @@ import (
 // and a session that receives the connector gets its Skills, marked with
 // the bundle. Without a followed bundle the pages say which package to follow.
 func TestConnectorToolSkillsComeFromTheFollowedPackageBundle(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	registry := &npmRegistryFake{name: "corpcli", tarballs: map[string][]byte{}}
 	registry.server = httptest.NewServer(registry)

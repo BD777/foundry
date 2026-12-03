@@ -62,6 +62,7 @@ func appendCatchUpEvents(t *testing.T, db store.Store, sessionID, prefix string,
 // so and gets none; a cursor of another session is gone; a cursor no read
 // returned, or one named with eventsBefore, is refused.
 func TestCatchUpReadsTheEventsAfterACursor(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerCatchUpDaemon(t, db, "dev_catchup", "ws_catchup", "agent_catchup")
@@ -161,6 +162,7 @@ func TestCatchUpReadsTheEventsAfterACursor(t *testing.T) {
 // A catch-up is a session read: a caller who cannot read the session is
 // refused exactly as the plain read refuses it.
 func TestCatchUpIsRefusedLikeTheSessionRead(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store

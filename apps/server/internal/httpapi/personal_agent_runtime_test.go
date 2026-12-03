@@ -9,6 +9,7 @@ import (
 )
 
 func TestAssistantRuntimeDoesNotReplaceExplicitMissingAccount(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent, err := f.server.store.GetPersonalAgent(ctx, f.aliceID)
@@ -26,6 +27,7 @@ func TestAssistantRuntimeDoesNotReplaceExplicitMissingAccount(t *testing.T) {
 }
 
 func TestAssistantRunDetectsCachedNativeAccountChange(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	bindSyntheticKnowledgeAccount(t, f, "ws_pa", "chosen", "codex:local_login", "Synthetic account A")

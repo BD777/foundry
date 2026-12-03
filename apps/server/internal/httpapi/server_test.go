@@ -25,6 +25,7 @@ import (
 )
 
 func TestHealthz(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	server := NewServer(store)
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)
@@ -47,6 +48,7 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestFoundryDataSupportsConditionalRefresh(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newTestStore(t))
 	firstRequest := httptest.NewRequest(http.MethodGet, "/api/foundry-data", nil)
 	firstResponse := httptest.NewRecorder()
@@ -74,6 +76,7 @@ func TestFoundryDataSupportsConditionalRefresh(t *testing.T) {
 }
 
 func TestAPIAuthorizationAndCORS(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	session := setupOwner(t, server, handler)
 
@@ -112,6 +115,7 @@ func TestAPIAuthorizationAndCORS(t *testing.T) {
 }
 
 func TestAgentProfileRejectsControlPlaneSecrets(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	server := NewServer(store)
 
@@ -125,6 +129,7 @@ func TestAgentProfileRejectsControlPlaneSecrets(t *testing.T) {
 }
 
 func TestAPIRejectsUnknownJSONFields(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	server := NewServer(store)
 
@@ -136,6 +141,7 @@ func TestAPIRejectsUnknownJSONFields(t *testing.T) {
 }
 
 func TestDaemonWebSocketRequiresPairingAndTrustedOrigin(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	server := NewServerWithOptions(store, ServerOptions{
 		AllowedOrigin: "http://127.0.0.1:31983",
@@ -176,6 +182,7 @@ func TestDaemonWebSocketRequiresPairingAndTrustedOrigin(t *testing.T) {
 // images over the daemon channel and never touches a workspace path itself.
 // The registered path does not even exist on the server's disk.
 func TestAttachmentsGoThroughTheWorkspaceDevice(t *testing.T) {
+	t.Parallel()
 	store := newEmptyTestStore(t)
 	server := NewServer(store)
 	testServer := serveForTest(t, server)
@@ -281,6 +288,7 @@ func TestAttachmentsGoThroughTheWorkspaceDevice(t *testing.T) {
 }
 
 func TestBrowserEventHubStreamsEvents(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newTestStore(t))
 	streamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		server.handleEvents(w, r.WithContext(contextWithScope(r.Context(), accessScope{all: true})))
@@ -331,6 +339,7 @@ func TestBrowserEventHubStreamsEvents(t *testing.T) {
 }
 
 func TestIssuesRoundTrip(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	server := NewServer(store)
 
@@ -361,6 +370,7 @@ func TestIssuesRoundTrip(t *testing.T) {
 }
 
 func TestDaemonChatSyncUpsertsNativeSession(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	server := NewServer(store)
 
@@ -424,6 +434,7 @@ func TestDaemonChatSyncUpsertsNativeSession(t *testing.T) {
 }
 
 func TestClaimedNativeChatIsMergedIntoFoundryThread(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 
@@ -537,6 +548,7 @@ func TestClaimedNativeChatIsMergedIntoFoundryThread(t *testing.T) {
 
 // A session for an offline device is kept, queued, and waits for it.
 func TestCreateAgentSessionForAnOfflineDeviceWaits(t *testing.T) {
+	t.Parallel()
 	store := newEmptyTestStore(t)
 	server := NewServer(store)
 
@@ -561,6 +573,7 @@ func TestCreateAgentSessionForAnOfflineDeviceWaits(t *testing.T) {
 }
 
 func TestDeleteWorkspaceRemovesControlPlaneData(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, storepkg.DaemonRegistration{
@@ -683,6 +696,7 @@ func TestDeleteWorkspaceRemovesControlPlaneData(t *testing.T) {
 }
 
 func TestDeleteWorkspaceNotifiesConnectedDaemon(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	server := NewServer(db)
 	testServer := serveForTest(t, server)
@@ -782,6 +796,7 @@ func TestDeleteWorkspaceNotifiesConnectedDaemon(t *testing.T) {
 }
 
 func TestDaemonWebSocketRoundTrip(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	server := NewServer(store)
 	created := postJSONForTest(t, server, "/api/issues", `{"workspaceId":"ws_ws","sourceInput":"WebSocket scoped issue","runtime":"mock"}`, http.StatusCreated)
@@ -936,6 +951,7 @@ func TestDaemonWebSocketRoundTrip(t *testing.T) {
 }
 
 func TestIssueExecutionWithoutResultBlocksTheIssue(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	server := NewServer(db)
@@ -974,6 +990,7 @@ func TestIssueExecutionWithoutResultBlocksTheIssue(t *testing.T) {
 }
 
 func TestDaemonWebSocketFileReadAndAgentSession(t *testing.T) {
+	t.Parallel()
 	store := newEmptyTestStore(t)
 	server := NewServer(store)
 	testServer := serveForTest(t, server)
@@ -1366,6 +1383,7 @@ func TestDaemonWebSocketFileReadAndAgentSession(t *testing.T) {
 }
 
 func TestAgentSessionDispatchesAfterWorkspaceReadyRegistration(t *testing.T) {
+	t.Parallel()
 	store := newEmptyTestStore(t)
 	server := NewServer(store)
 	testServer := serveForTest(t, server)
@@ -1462,6 +1480,7 @@ func TestAgentSessionDispatchesAfterWorkspaceReadyRegistration(t *testing.T) {
 }
 
 func TestDaemonRegistrationRedeliversQueuedAgentSessions(t *testing.T) {
+	t.Parallel()
 	store := newEmptyTestStore(t)
 	workspace := storepkg.WorkspaceProjection{
 		ID:             "ws_redeliver",
@@ -1569,6 +1588,7 @@ func TestDaemonRegistrationRedeliversQueuedAgentSessions(t *testing.T) {
 }
 
 func TestAgentSessionThreadEndpointReturnsTheWholeConversation(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, storepkg.DaemonRegistration{
@@ -1658,6 +1678,7 @@ func TestAgentSessionThreadEndpointReturnsTheWholeConversation(t *testing.T) {
 }
 
 func TestListAgentSessionsFailsStaleRunningSession(t *testing.T) {
+	t.Parallel()
 	store := newEmptyTestStore(t)
 	workspacePath := t.TempDir()
 	if err := store.RegisterDaemon(context.Background(), storepkg.DaemonRegistration{
@@ -1718,6 +1739,7 @@ func TestListAgentSessionsFailsStaleRunningSession(t *testing.T) {
 }
 
 func TestLateSessionStartedDoesNotReopenCompletedAgentSession(t *testing.T) {
+	t.Parallel()
 	store := newEmptyTestStore(t)
 	if err := store.RegisterDaemon(context.Background(), storepkg.DaemonRegistration{
 		Device: storepkg.DeviceProjection{
@@ -1818,6 +1840,7 @@ func TestLateSessionStartedDoesNotReopenCompletedAgentSession(t *testing.T) {
 }
 
 func TestDevResetDemo(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	server := withTestOwner(NewServerWithOptions(store, ServerOptions{EnableDevReset: true}))
 
@@ -1952,6 +1975,8 @@ var connectedWorkerNews = map[string]bool{
 // over connectedWorkerNews.
 func readWSEnvelopeForTest(t *testing.T, conn *websocket.Conn, expectedType string, envelope any) string {
 	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(15 * time.Second))
+	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
 	for {
 		var raw json.RawMessage
 		if err := conn.ReadJSON(&raw); err != nil {
@@ -2027,7 +2052,7 @@ func readWSPayloadEnvelopeForTest(t *testing.T, conn *websocket.Conn, expectedTy
 
 func newTestStore(t *testing.T) *sqlitestore.Store {
 	t.Helper()
-	store, err := sqlitestore.OpenDemo(t.TempDir() + "/foundry.db")
+	store, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{SeedDemo: true})
 	if err != nil {
 		t.Fatalf("open sqlite store: %v", err)
 	}
@@ -2041,7 +2066,7 @@ func newTestStore(t *testing.T) *sqlitestore.Store {
 
 func newEmptyTestStore(t *testing.T) *sqlitestore.Store {
 	t.Helper()
-	store, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	store, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatalf("open sqlite store: %v", err)
 	}

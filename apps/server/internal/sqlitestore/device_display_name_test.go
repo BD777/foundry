@@ -9,6 +9,7 @@ import (
 // A name given on the server survives the worker re-registering with its
 // hostname, and every workspace on the device shows it.
 func TestRenamedDeviceKeepsItsNameAcrossRegistrations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openTestStore(t, filepath.Join(t.TempDir(), "foundry.db"))
 	first := registrationInput(t, "ws_named", "first")
@@ -42,6 +43,7 @@ func TestRenamedDeviceKeepsItsNameAcrossRegistrations(t *testing.T) {
 // A server starting up holds no connections, so presence left from before
 // is cleared until each worker reconnects.
 func TestMarkAllDevicesOfflineClearsStalePresence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openTestStore(t, filepath.Join(t.TempDir(), "foundry.db"))
 	registration := registrationInput(t, "ws_presence", "first")

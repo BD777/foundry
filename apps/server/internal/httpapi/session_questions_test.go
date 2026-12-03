@@ -13,6 +13,7 @@ import (
 // A child's question reaches its parent's inbox as soon as it is recorded,
 // with how to answer; the parent's plain answer becomes the reply envelope.
 func TestChildQuestionIsRelayedAndAnsweredInPlainText(t *testing.T) {
+	t.Parallel()
 	f := newChildReportFixture(t)
 	ctx := context.Background()
 	question := store.AgentSessionEvent{
@@ -81,6 +82,7 @@ func TestChildQuestionIsRelayedAndAnsweredInPlainText(t *testing.T) {
 
 // An approval tells the parent how to approve or deny, with the plan.
 func TestRelayedApprovalCarriesThePlan(t *testing.T) {
+	t.Parallel()
 	s := NewServer(newTestStore(t))
 	text := s.relayedQuestionText(store.AgentSession{ID: "sess_child", Title: "Refactor"}, assistant.SignalTarget{}, store.TranscriptMessage{
 		ID: "approval_toolu_p", Questions: []store.AgentQuestion{{Title: "Approve this plan?", Options: []string{"Approve", "Deny"}, Approval: true, Detail: "1. Split the module"}},
@@ -96,6 +98,7 @@ func TestRelayedApprovalCarriesThePlan(t *testing.T) {
 // saying the child keeps working; the parent's plain answer becomes the reply
 // envelope until the child has taken an answer, then a plain message again.
 func TestAsyncChildQuestionIsRelayedAndAnsweredByParent(t *testing.T) {
+	t.Parallel()
 	f := newChildReportFixture(t)
 	ctx := context.Background()
 	if _, err := f.db.StartAgentSession(ctx, f.child.ID); err != nil {
@@ -156,6 +159,7 @@ func TestAsyncChildQuestionIsRelayedAndAnsweredByParent(t *testing.T) {
 // The person answers the child's question in its chat before the parent is
 // told: nothing is relayed, and the parent's text is no answer.
 func TestAsyncChildQuestionAnsweredByThePersonIsNotRelayed(t *testing.T) {
+	t.Parallel()
 	f := newChildReportFixture(t)
 	ctx := context.Background()
 	if _, err := f.db.StartAgentSession(ctx, f.child.ID); err != nil {
@@ -198,6 +202,7 @@ func TestAsyncChildQuestionAnsweredByThePersonIsNotRelayed(t *testing.T) {
 // gets the question with the hand-over hint; a stopped one gets nothing (the
 // person already has the item in their list).
 func TestAsyncHelperQuestionFollowsTheAssistantState(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

@@ -19,6 +19,7 @@ import (
 // workspace's viewers get the updates; the list read afterwards says how
 // each subagent ended, as its event did.
 func TestSubagentUpdatesArePushedOnePerSubagent(t *testing.T) {
+	t.Parallel()
 	previous := sessions.SubagentEndCoalesce
 	sessions.SubagentEndCoalesce = 200 * time.Millisecond
 	t.Cleanup(func() { sessions.SubagentEndCoalesce = previous })

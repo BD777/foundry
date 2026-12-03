@@ -16,6 +16,7 @@ import (
 // Every Foundry tool says, for people, what it does and where it stops, and
 // agents are never sent those fields.
 func TestEveryFoundryToolHasASummaryAndLimits(t *testing.T) {
+	t.Parallel()
 	for _, tool := range remoteMCPTools {
 		if strings.TrimSpace(tool.summary) == "" || len(tool.summary) > 200 {
 			t.Errorf("%s: summary %q, want one line of at most 200 bytes", tool.name, tool.summary)
@@ -45,6 +46,7 @@ func TestEveryFoundryToolHasASummaryAndLimits(t *testing.T) {
 
 // The limits people read name the numbers the server enforces.
 func TestFoundryToolLimitsNameTheEnforcedNumbers(t *testing.T) {
+	t.Parallel()
 	limits := map[string]string{}
 	for _, tool := range remoteMCPTools {
 		limits[tool.name] = strings.Join(tool.limits, " ")
@@ -76,6 +78,7 @@ func TestFoundryToolLimitsNameTheEnforcedNumbers(t *testing.T) {
 // The foundry skill's page reads the skill agents get and the tools each
 // role is given, from the same rule tools/list applies.
 func TestFoundrySkillShowsWhatAgentsGet(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	response := doAuthCall(t, f.handler, f.as(f.alice, http.MethodGet, "/api/builtin-skills/foundry", ""))
 	expectStatus(t, response, http.StatusOK, "the foundry skill")

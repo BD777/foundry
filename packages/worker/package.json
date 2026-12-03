@@ -28,6 +28,8 @@
     "foundry-worker": "node scripts/run-cli.mjs",
     "prepack": "pnpm build",
     "test": "pnpm --filter @bd777/foundry-protocol build && pnpm build && node scripts/run-worker-tests.mjs",
+    "test:legacy": "pnpm --filter @bd777/foundry-protocol build && pnpm build && node scripts/run-worker-tests.mjs --legacy",
+    "test:all": "pnpm --filter @bd777/foundry-protocol build && pnpm build && node scripts/run-worker-tests.mjs --all",
     "test:probe": "node scripts/run-worker-tests.mjs --probe",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

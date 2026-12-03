@@ -43,6 +43,7 @@ func cardNotice(t *testing.T, f *pendingFixture, agent store.PersonalAgent, id, 
 // it answered and changes nothing. A press from another card, another person,
 // or an option the notice does not have is refused.
 func TestNoticeCardPressSettlesOnce(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question")
 	ctx := context.Background()
 	notice := cardNotice(t, f, agent, "q_card", "card_q_card")
@@ -87,6 +88,7 @@ func TestNoticeCardPressSettlesOnce(t *testing.T) {
 
 // The card's facts are the assistant's name, the item's project and its words.
 func TestNoticeCardFactsReadTheItem(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question")
 	ctx := context.Background()
 	notice := cardNotice(t, f, agent, "q_facts", "card_q_facts")
@@ -101,6 +103,7 @@ func TestNoticeCardFactsReadTheItem(t *testing.T) {
 
 // A sink named by the built-in bot is the bot's own id, not a connector's.
 func TestNoticeSinkIDOfTheBotIsItsOwn(t *testing.T) {
+	t.Parallel()
 	if got := noticeSinkID(feishu.NoticeSinkID); got != feishu.NoticeSinkID {
 		t.Fatalf("sink id of the bot = %q, want %q", got, feishu.NoticeSinkID)
 	}

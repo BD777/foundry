@@ -19,6 +19,7 @@ import (
 )
 
 func TestPromotionClosure(t *testing.T) {
+	t.Parallel()
 	dep := func(name string) store.SkillDependency {
 		return store.SkillDependency{SkillName: name, Strength: store.SkillDependencyRequired, Status: "resolved", TargetRoot: "/skills", TargetDirName: name}
 	}
@@ -55,6 +56,7 @@ func TestPromotionClosure(t *testing.T) {
 }
 
 func TestPromotionHTTPPublishesRequiredClosureAndRejectsStalePlan(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	server := NewServer(db)
 	httpServer := serveForTest(t, server)
@@ -173,6 +175,7 @@ func TestPromotionHTTPPublishesRequiredClosureAndRejectsStalePlan(t *testing.T) 
 }
 
 func TestPromotionPreviewUsesPersistedGraphWithoutDaemon(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	if _, err := db.ReplaceDeviceSkills(context.Background(), store.ReplaceDeviceSkillsInput{DeviceID: "offline", Skills: []store.DeviceSkill{
 		{Root: "/skills", DirName: "a", Name: "a", DependenciesAnalyzed: true, SourceDigest: "snapshot"},
@@ -193,6 +196,7 @@ func TestPromotionPreviewUsesPersistedGraphWithoutDaemon(t *testing.T) {
 // A reviewed draft closure publishes verified snapshots, advances its checkout
 // base, and selects both nodes atomically.
 func TestPublishDraftClosureAndRevisionGuards(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newEmptyTestStore(t)
 	s := NewServer(db)
@@ -316,6 +320,7 @@ func TestPublishDraftClosureAndRevisionGuards(t *testing.T) {
 }
 
 func TestPublishSkillTool(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	source := store.DeviceSkill{Name: "demo", Root: "root", DirName: "demo", SourceDigest: "source", DependenciesAnalyzed: true}
 	if _, err := f.db.ReplaceDeviceSkills(context.Background(), store.ReplaceDeviceSkillsInput{DeviceID: "dev_alice", Skills: []store.DeviceSkill{source}}); err != nil {

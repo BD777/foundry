@@ -22,6 +22,7 @@ import (
 // the computer it is usable from. A GitHub account once failed the whole
 // digest here ("not a connector extension instance").
 func TestDigestAndPromptSurviveExtensionAndPlainAccounts(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixtureReporting(t, []any{acmeServerHeldExtension(), corpcliExtension()})
 	ctx := context.Background()
 	pairDigestDevice(t, f, "dev_home")
@@ -156,6 +157,7 @@ func accountsOfComputer(devices []store.DeviceDigest, deviceID string) map[strin
 // A login the computer gives its sessions replaces the bare binding of the
 // same account, so no connector is named twice (mergeConnectorRefs).
 func TestMergeConnectorRefsKeepsTheComputerLine(t *testing.T) {
+	t.Parallel()
 	logins := []store.DigestConnector{{Name: "openlark", AccountID: "ext_openlark"}, {Name: "Feishu", AccountID: "ext_feishu"}}
 	computer := []store.DigestConnector{{Name: "OpenLark (olk): through byte-dev's network", AccountID: "ext_openlark"}}
 	got := mergeConnectorRefs(logins, computer)

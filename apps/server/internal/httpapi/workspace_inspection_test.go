@@ -13,6 +13,7 @@ import (
 )
 
 func TestWorkspaceInspectionUsesRegisteredDeviceAndExplicitRescan(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	reg := store.DaemonRegistration{Device: store.DeviceProjection{ID: "inspection-device"}, Workspace: store.WorkspaceProjection{ID: "ws_inspection", LocalPath: "/only-on-device"}}
 	if err := db.RegisterDaemon(context.Background(), reg); err != nil {

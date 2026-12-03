@@ -54,6 +54,7 @@ func repositorySourceToolNames() []string {
 }
 
 func TestSkillRepositorySourceToolChangesTheSourceForAnAdminChat(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	repo := skillRepositorySourceTestRepo(t, f)
 	call := mcpToolCaller(t, f.handler, skillRepositorySourceSession(t, f, store.CreateAgentSessionInput{
@@ -92,6 +93,7 @@ func TestSkillRepositorySourceToolChangesTheSourceForAnAdminChat(t *testing.T) {
 }
 
 func TestSkillRepositorySourceToolRefusesNonAdminsIssueExecutionsAndVerifiers(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	repo := skillRepositorySourceTestRepo(t, f)
 	arguments := map[string]any{"repositoryId": repo.ID, "deviceId": "dev_bob"}
@@ -150,6 +152,7 @@ func TestSkillRepositorySourceToolRefusesNonAdminsIssueExecutionsAndVerifiers(t 
 }
 
 func TestSkillRepositorySourceToolAndHTTPRouteAnswerUnknownDevicesTheSame(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	repo := skillRepositorySourceTestRepo(t, f)
 	call := mcpToolCaller(t, f.handler, skillRepositorySourceSession(t, f, store.CreateAgentSessionInput{

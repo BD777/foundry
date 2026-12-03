@@ -9,6 +9,7 @@ import (
 )
 
 func TestInboxEntryNeedsThePersonOnlyWhenAnAttemptFailedOrItWaitsOnThem(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		entry store.PersonalAgentInboxEntry
@@ -31,6 +32,7 @@ func TestInboxEntryNeedsThePersonOnlyWhenAnAttemptFailedOrItWaitsOnThem(t *testi
 }
 
 func TestFailedInboxAttemptIsOneItemOnItsMessage(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -102,6 +104,7 @@ func TestFailedInboxAttemptIsOneItemOnItsMessage(t *testing.T) {
 }
 
 func TestInboxRetryBeforeTheNativeEndReceiptIsRefusedWithItsCode(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -135,6 +138,7 @@ func TestInboxRetryBeforeTheNativeEndReceiptIsRefusedWithItsCode(t *testing.T) {
 }
 
 func TestUnprocessedMessageShowsWhenItWasSent(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -155,6 +159,7 @@ func TestUnprocessedMessageShowsWhenItWasSent(t *testing.T) {
 }
 
 func TestFailedItemInboxAttemptStaysInNeedsYouAfterHandoffAndClosesOnRecovery(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

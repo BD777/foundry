@@ -93,6 +93,7 @@ func retryRowFor(t *testing.T, f *childReportFixture) store.SessionRetry {
 // With the tier 1 account's breaker open, a rate-limited retry moves to the
 // tier 2 member after a short settle, and claiming it runs on that account.
 func TestBreakerOpenFailsOverToTierTwo(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	openAccountBreaker(t, f, "profile_lineage")
 	if !failRetryAttempt(t, f, 1) {
@@ -123,6 +124,7 @@ func TestBreakerOpenFailsOverToTierTwo(t *testing.T) {
 
 // One isolated 429 on a healthy account keeps the same model.
 func TestIsolatedRateLimitKeepsTheSameModel(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	if !failRetryAttempt(t, f, 1) {
 		t.Fatal("the rate-limited turn was not retried")
@@ -136,6 +138,7 @@ func TestIsolatedRateLimitKeepsTheSameModel(t *testing.T) {
 // A manual switch to a same-group member rewrites the pending retry and makes
 // it due now.
 func TestManualSwitchRewritesPendingRetryAndRunsNow(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	ctx := context.Background()
 	if !failRetryAttempt(t, f, 1) {
@@ -168,6 +171,7 @@ func TestManualSwitchRewritesPendingRetryAndRunsNow(t *testing.T) {
 // A switch while the session runs is taken, reported as next_turn, and
 // applied to the next turn once the running one settles.
 func TestRunningSwitchIsDeferredToTheNextTurn(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	ctx := context.Background()
 	input := store.SendAgentSessionInput{ProfileID: "profile_fallback", Model: "model-b"}
@@ -198,6 +202,7 @@ func TestRunningSwitchIsDeferredToTheNextTurn(t *testing.T) {
 // A session on the fallback stays there while its primary is limited, and
 // returns to the primary once the primary's breaker has recovered.
 func TestSettledSessionReturnsToPrimaryAfterRecovery(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	ctx := context.Background()
 	input := store.SendAgentSessionInput{ProfileID: "profile_fallback", Model: "model-b"}
@@ -236,6 +241,7 @@ func TestSettledSessionReturnsToPrimaryAfterRecovery(t *testing.T) {
 // With the tier 1 account's breaker open, admission chooses the tier 2 member
 // and the routing note explains why.
 func TestAdmissionChoosesTierTwoWhenTierOneIsOpen(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	ctx := context.Background()
 	openAccountBreaker(t, f, "profile_lineage")
@@ -266,6 +272,7 @@ func TestAdmissionChoosesTierTwoWhenTierOneIsOpen(t *testing.T) {
 // The group view reports each account's breaker: state, cooldown and the
 // signals in the window.
 func TestWorkerGroupViewReportsDomainState(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	ctx := context.Background()
 	openAccountBreaker(t, f, "profile_lineage")
@@ -289,6 +296,7 @@ func TestWorkerGroupViewReportsDomainState(t *testing.T) {
 
 // A restart replays the storm from the stored events of the active sessions.
 func TestRestartReplaysRateLimitStormFromEvents(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	ctx := context.Background()
 	at := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano)

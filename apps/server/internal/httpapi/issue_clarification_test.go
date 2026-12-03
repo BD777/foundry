@@ -14,6 +14,7 @@ import (
 // A message about the draft goes to the Issue's clarification session; the
 // reply the device reports lands in the Issue conversation.
 func TestIssueClarificationRunsAsTheIssuesSession(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	server := NewServer(db)
@@ -103,6 +104,7 @@ func TestIssueClarificationRunsAsTheIssuesSession(t *testing.T) {
 
 // The clarification session's token reads its workspace and nothing more.
 func TestClarificationTokenOnlyReads(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	server := NewServer(db)

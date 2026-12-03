@@ -6,6 +6,7 @@ import "testing"
 // in a channel turn, or what they typed in Foundry; never what another
 // session or Foundry sent.
 func TestPersonWordsOf(t *testing.T) {
+	t.Parallel()
 	channel := `{"label":"User message","metadata":{"inputSource":{"kind":"channel"},"channelOrigin":{"channelName":"openlark","source":"openlark","conversation":{"id":"c1","kind":"direct","name":"高逸斌"},"messages":[{"at":"2026-11-19T05:12:50Z","text":"前天那批 case 修好了","sender":{"name":"高逸斌","isSelf":false}},{"at":"2026-11-19T05:12:56Z","text":"/ai 确认一下，然后用autorun重跑我们前天那十几个case的复现","sender":{"name":"邓灿文","isSelf":true}}]}},"message":{"at":"2026-11-19T05:13:03Z","text":"[Message channel: …]"}}`
 	origin, ok := personWordsOf(channel)
 	if !ok || origin.Text != "/ai 确认一下，然后用autorun重跑我们前天那十几个case的复现" || origin.Channel != "openlark" ||

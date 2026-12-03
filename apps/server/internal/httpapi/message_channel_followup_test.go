@@ -149,6 +149,7 @@ func followUpChanges(cursor string, items ...map[string]any) map[string]any {
 // A trigger and then a message of the same thread without a trigger start
 // and continue one channel session, and the deliveries API shows both.
 func TestFollowUpInTheSameThreadContinuesTheChannelSession(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	agent, err := f.db.CreatePersonalAgent(ctx, store.PersonalAgent{

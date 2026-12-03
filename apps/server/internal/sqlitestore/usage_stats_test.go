@@ -11,6 +11,7 @@ import (
 )
 
 func TestUsageRecordIsIdempotentAndRollsUpDaily(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	first := usageTurnForTest("sess_usage", "input_1", "2026-11-10T01:00:00Z")
@@ -86,6 +87,7 @@ func TestUsageRecordIsIdempotentAndRollsUpDaily(t *testing.T) {
 }
 
 func TestUsageTerminalUpdatePreservesReportedUsage(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	turn := usageTurnForTest("sess_failed", "input_failed", "2026-11-11T01:00:00Z")
@@ -124,6 +126,7 @@ func TestUsageTerminalUpdatePreservesReportedUsage(t *testing.T) {
 }
 
 func TestUsageRepriceUpdatesDailyCostAndPreservesReported(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	estimated := usageTurnForTest("sess_estimated", "input_estimated", "2026-11-11T02:00:00Z")
@@ -165,6 +168,7 @@ func TestUsageRepriceUpdatesDailyCostAndPreservesReported(t *testing.T) {
 }
 
 func TestUsageRetentionDeletesOnlyOldRequests(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
@@ -196,6 +200,7 @@ func TestUsageRetentionDeletesOnlyOldRequests(t *testing.T) {
 }
 
 func TestUsageBackfillResumesAndCoexistsWithRealtime(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_backfill", "agent_backfill")

@@ -210,6 +210,7 @@ func startedQueueSession(t *testing.T, backing store.Store) store.AgentSession {
 // acknowledged again and nothing else: it is not streamed again and does not
 // make viewers re-read the session's subagents.
 func TestDaemonEventSentAgainIsOnlyAcknowledged(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	session := startedQueueSession(t, backing)
 	server := NewServer(backing)
@@ -247,6 +248,7 @@ func TestDaemonEventSentAgainIsOnlyAcknowledged(t *testing.T) {
 
 // Repeated subagent starts and ends change the list's revision once each.
 func TestSubagentLifecycleSentAgainChangesNothing(t *testing.T) {
+	t.Parallel()
 	cache := newSubagentListCache()
 	event := func(label string) store.AgentSessionEvent {
 		metadata := &store.AgentSessionEventMetadata{TaskID: "task_1"}
@@ -277,6 +279,7 @@ func TestSubagentLifecycleSentAgainChangesNothing(t *testing.T) {
 // A device that did not answer a list read in time is not asked again for
 // a while, however many viewers ask; other failures are not remembered.
 func TestSubagentListRemembersADeviceThatDidNotAnswer(t *testing.T) {
+	t.Parallel()
 	cache := newSubagentListCache()
 	var reads atomic.Int32
 	timeout := &deviceNoAnswerError{device: "linux-dev", wait: subagentListTimeout, cause: context.DeadlineExceeded}
@@ -319,6 +322,7 @@ func TestSubagentListRemembersADeviceThatDidNotAnswer(t *testing.T) {
 // A device request that ran out of time says which device and how long,
 // as a 504, never "context deadline exceeded".
 func TestDeviceTimeoutsAreReadable504s(t *testing.T) {
+	t.Parallel()
 	err := fmt.Errorf("list: %w", &deviceNoAnswerError{device: "linux-dev", wait: 8 * time.Second, cause: context.DeadlineExceeded})
 	recorder := httptest.NewRecorder()
 	writeResult(recorder, nil, err)
@@ -338,6 +342,7 @@ func TestDeviceTimeoutsAreReadable504s(t *testing.T) {
 // When the device's late steer shows in the transcript (evt_<message id>),
 // the message is settled sent and the queue moves on without it.
 func TestUnansweredSteerLeavesTheMessageMaybeSent(t *testing.T) {
+	t.Parallel()
 	previous := sessions.ControlTimeout
 	sessions.ControlTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { sessions.ControlTimeout = previous })
@@ -393,6 +398,7 @@ func TestUnansweredSteerLeavesTheMessageMaybeSent(t *testing.T) {
 // out once: the transcript names it, so the turn-end drain does not send it
 // again as an input of its own.
 func TestRetriedMaybeSentMessageIsNotSentTwice(t *testing.T) {
+	t.Parallel()
 	previous := sessions.ControlTimeout
 	sessions.ControlTimeout = 200 * time.Millisecond
 	t.Cleanup(func() { sessions.ControlTimeout = previous })
@@ -431,6 +437,7 @@ func TestRetriedMaybeSentMessageIsNotSentTwice(t *testing.T) {
 // transcript, once per input, with how far behind the device is; it stays
 // queued. Without the device connected, nothing is said.
 func TestUnstartedSessionSaysWhatItWaitsFor(t *testing.T) {
+	t.Parallel()
 	previous := sessions.UnstartedNoticeAfter
 	sessions.UnstartedNoticeAfter = 0
 	t.Cleanup(func() { sessions.UnstartedNoticeAfter = previous })
@@ -493,6 +500,7 @@ func TestUnstartedSessionSaysWhatItWaitsFor(t *testing.T) {
 // A heartbeat without an outbox report, or with one that cannot be read, is
 // still acknowledged.
 func TestHeartbeatsWithoutAnOutboxReport(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	registerQueueDevice(t, backing, "claude")
 	server := NewServer(backing)
@@ -509,6 +517,7 @@ func TestHeartbeatsWithoutAnOutboxReport(t *testing.T) {
 // queue of the server's requests to it; a device that floods its answers
 // beyond any reason is disconnected (it then sends again what it misses).
 func TestRepliesToTheDeviceAreNeverDropped(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	connection := trackedConnection(t, hub)
 	for len(connection.send) < cap(connection.send) {
@@ -542,6 +551,7 @@ func TestRepliesToTheDeviceAreNeverDropped(t *testing.T) {
 // another device's) is acknowledged, so the device stops sending it; one
 // the server could not read is still refused.
 func TestSessionMessagesRefusedForGoodAreAcknowledged(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	session := startedQueueSession(t, backing)
 	if _, err := backing.CompleteAgentSession(context.Background(), session.ID, "done", ""); err != nil {
@@ -565,6 +575,7 @@ func TestSessionMessagesRefusedForGoodAreAcknowledged(t *testing.T) {
 // A steer whose answer is late but whose transcript event already arrived
 // was steered: the message is sent, and the person told so.
 func TestSteerRecordedBeforeItsAnswerIsSent(t *testing.T) {
+	t.Parallel()
 	previous := sessions.ControlTimeout
 	sessions.ControlTimeout = 600 * time.Millisecond
 	t.Cleanup(func() { sessions.ControlTimeout = previous })
@@ -604,6 +615,7 @@ func TestSteerRecordedBeforeItsAnswerIsSent(t *testing.T) {
 // Only a steer handed to the device can have reached it: a request that
 // ended before that leaves nothing maybe sent.
 func TestOnlyASteerHandedToTheDeviceIsMaybeSent(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	connection := trackedConnection(t, hub)
 	canceled, cancel := context.WithCancel(context.Background())
@@ -623,6 +635,7 @@ func TestOnlyASteerHandedToTheDeviceIsMaybeSent(t *testing.T) {
 // A session queued while its device was away waits from when the device
 // connects again, not from when it was queued.
 func TestUnstartedSessionNoticeCountsFromTheConnection(t *testing.T) {
+	t.Parallel()
 	previous := sessions.UnstartedNoticeAfter
 	sessions.UnstartedNoticeAfter = 400 * time.Millisecond
 	t.Cleanup(func() { sessions.UnstartedNoticeAfter = previous })
@@ -671,6 +684,7 @@ func TestUnstartedSessionNoticeCountsFromTheConnection(t *testing.T) {
 // DEV-072: a message held for a device's updated session runner says so at
 // once, not later as a device that does not start it.
 func TestMessageHeldForAnUpdatedRunnerSaysWhy(t *testing.T) {
+	t.Parallel()
 	previous := sessions.RunnerSwitchNoticeAfter
 	sessions.RunnerSwitchNoticeAfter = 0
 	t.Cleanup(func() { sessions.RunnerSwitchNoticeAfter = previous })

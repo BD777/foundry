@@ -23,6 +23,7 @@ func (s *dispatchProbeStore) StartVerification(_ context.Context, issueID, _ str
 }
 
 func TestSiblingVerificationsQueueBeforeWorkerDispatch(t *testing.T) {
+	t.Parallel()
 	probe := &dispatchProbeStore{Store: newTestStore(t), started: make(chan string, 3), release: make(chan struct{})}
 	defer close(probe.release)
 	server := NewServer(probe)
@@ -58,6 +59,7 @@ func TestSiblingVerificationsQueueBeforeWorkerDispatch(t *testing.T) {
 }
 
 func TestPendingReviewDefersCandidateObservation(t *testing.T) {
+	t.Parallel()
 	if !reviewHasPendingJudgment(store.ReviewSnapshot{BlockingReasons: []store.ReviewBlocker{{Code: "verification_pending"}}}) {
 		t.Fatal("pending review should not contend with collector")
 	}

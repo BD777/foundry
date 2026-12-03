@@ -15,6 +15,7 @@ import (
 // and the device REST routes; the planted credential and tokens never reach
 // the file, and the report finds the field no Go type declares.
 func TestWireRecordingSamplesDeviceTrafficWithoutSecrets(t *testing.T) {
+	t.Parallel()
 	const credential = "fdyd_Pl4nt3dCr3d3nt14lV4lu3XyZ0987"
 	const pairingToken = "pair_Pl4nt3dP41r1ngT0k3nAbC123"
 	dir := t.TempDir()

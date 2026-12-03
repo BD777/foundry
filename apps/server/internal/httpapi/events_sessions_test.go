@@ -86,6 +86,7 @@ func typesForTest[O any](observers []O) []string {
 // Feishu's card, the chat's queue, its inbox and pending items, and a
 // device's report that it ended by naming.
 func TestSessionObserversReactInOrderAfterViewers(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newTestStore(t))
 	events := sessionEventsForTest(server)
 	for _, observed := range []struct {
@@ -123,6 +124,7 @@ func TestSessionObserversReactInOrderAfterViewers(t *testing.T) {
 // started it: failed as not taken, told to its viewers and to what reacts
 // to ended sessions (Feishu's card, the chat's queue, naming).
 func TestUndeliveredSessionsEndTheSameWayOnEveryPath(t *testing.T) {
+	t.Parallel()
 	db, _ := lineageFixture(t)
 	server := NewServer(db)
 	// Connected, but nothing reads what the server sends it.
@@ -206,6 +208,7 @@ func (r *toldAroundTheAckForTest) ClaimReady()                                  
 // follows the end without holding the device up (naming). A report sent
 // again settles nothing new and is followed the same way after its ack.
 func TestReportedEndIsToldAroundTheAck(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registration := store.DaemonRegistration{Capabilities: []string{},
@@ -273,6 +276,7 @@ func (s *threadGateStore) ListAgentSessionThread(ctx context.Context, workspaceI
 // device: it runs on its own once the device was answered, so neither the
 // answer's acknowledgement nor the device's next message waits for it.
 func TestNamingAnAnswerDoesNotHoldTheDeviceUp(t *testing.T) {
+	t.Parallel()
 	backing := &threadGateStore{Store: newEmptyTestStore(t), entered: make(chan struct{}, 1), release: make(chan struct{})}
 	session := startedQueueSession(t, backing.Store)
 	server := NewServer(backing)

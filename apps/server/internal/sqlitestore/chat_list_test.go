@@ -22,6 +22,7 @@ const legacyListChatsSQL = `SELECT json_remove(payload_json, '$.handoffContext',
 	ORDER BY activity_at DESC, id ASC`
 
 func TestListChatsMatchesTheLegacyQuery(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	turns := []store.ChatRecapMessage{{Role: "user", Text: "hi"}}
@@ -114,6 +115,7 @@ func chatUpdatedAt(t *testing.T, db *Store, id string) string {
 // and the stored chats end as they did when every one was compared inside
 // the transaction.
 func TestRegistrationWritesOnlyChangedChats(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	turns := []store.ChatRecapMessage{{Role: "user", Text: "hi"}}
@@ -169,6 +171,7 @@ func TestRegistrationWritesOnlyChangedChats(t *testing.T) {
 // something wrote it in between, and still goes through the deletion and
 // ownership checks.
 func TestComparedChatIsCheckedAgainInTheTransaction(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	turns := []store.ChatRecapMessage{{Role: "user", Text: "hi"}}
@@ -225,6 +228,7 @@ func TestComparedChatIsCheckedAgainInTheTransaction(t *testing.T) {
 // The comparison reads on the read pool, so it runs while the writer is
 // held instead of holding it.
 func TestChatComparisonDoesNotNeedTheWriter(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	chat := store.ChatThread{ID: "big", WorkspaceID: "ws_big", Provider: "codex", NativeSessionID: "nat_big", Title: "Big",
@@ -261,6 +265,7 @@ func TestChatComparisonDoesNotNeedTheWriter(t *testing.T) {
 // A device report says what it changed in what clients read, and a report
 // that changed nothing says so: the server announces only real changes.
 func TestDaemonReportsSayWhatTheyChanged(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registration := store.DaemonRegistration{

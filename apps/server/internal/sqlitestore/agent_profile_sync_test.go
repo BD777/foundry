@@ -11,6 +11,7 @@ import (
 // A daemon report is the machine's complete profile set, so a profile the user
 // removed locally must not survive as a row nobody can delete from the UI.
 func TestRegisterDaemonDropsProfilesTheDeviceNoLongerReports(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openTestStore(t, filepath.Join(t.TempDir(), "foundry.db"))
 	workspaceID := "ws_profile_sync"
@@ -45,6 +46,7 @@ func TestRegisterDaemonDropsProfilesTheDeviceNoLongerReports(t *testing.T) {
 // Another device's profiles are not touched by a report that never mentions
 // them, because each daemon only speaks for its own machine.
 func TestRegisterDaemonLeavesOtherDevicesAlone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openTestStore(t, filepath.Join(t.TempDir(), "foundry.db"))
 

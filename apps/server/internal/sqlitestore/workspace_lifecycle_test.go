@@ -12,6 +12,7 @@ import (
 // report keeps them, list and detail agree, and restoring clears the
 // archive without touching anything else.
 func TestWorkspaceLifecycleSurvivesDeviceReports(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	workspace := store.WorkspaceProjection{ID: "ws_lifecycle", DeviceID: "dev_lifecycle", Name: "folder", LocalPath: "/home/me/Foundry/folder"}

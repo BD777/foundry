@@ -47,6 +47,7 @@ func windowEventIDs(events []store.AgentSessionEvent) []string {
 // ?eventsBefore= yields the rest of the transcript exactly once. Without
 // the parameters both reads return every event, as before.
 func TestWindowedTranscriptReads(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
@@ -147,6 +148,7 @@ func TestWindowedTranscriptReads(t *testing.T) {
 }
 
 func TestRequestedEventWindowCapsTheLimit(t *testing.T) {
+	t.Parallel()
 	window, windowed, err := requestedEventWindow(httptest.NewRequest(http.MethodGet, "/x?eventsLimit=999999", nil))
 	if err != nil || !windowed || window.limit != maxEventsWindow {
 		t.Fatalf("window = %+v, %v, %v; want the limit capped at %d", window, windowed, err, maxEventsWindow)
@@ -165,6 +167,7 @@ func TestRequestedEventWindowCapsTheLimit(t *testing.T) {
 // second turn, even once that turn is running. The id is a lowercase UUID
 // and cannot reach another session.
 func TestDirectSendsAreIdempotentByInputID(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	agent := map[string]any{

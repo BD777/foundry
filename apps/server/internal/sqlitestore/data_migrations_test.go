@@ -7,6 +7,7 @@ import (
 )
 
 func TestRunDataMigrationAppliesEachVersionOnce(t *testing.T) {
+	t.Parallel()
 	s := newTestStore(t)
 	ctx := context.Background()
 	runs := 0
@@ -25,6 +26,7 @@ func TestRunDataMigrationAppliesEachVersionOnce(t *testing.T) {
 }
 
 func TestRunDataMigrationRecordsNothingWhenApplyFails(t *testing.T) {
+	t.Parallel()
 	s := newTestStore(t)
 	ctx := context.Background()
 	if err := s.runDataMigration(ctx, "failing", 1, func(*Store) error { return errors.New("boom") }); err == nil {

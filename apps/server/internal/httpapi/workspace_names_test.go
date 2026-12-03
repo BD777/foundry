@@ -10,6 +10,7 @@ import (
 )
 
 func TestRenameWorkspaceValidationAndCORS(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	registerPromotionDaemon(t, backing, store.AgentProfileProjection{ID: "codex_local", Runtime: "codex", ConnectionType: "local_login"})
 	server := NewServer(backing)

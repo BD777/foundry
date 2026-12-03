@@ -24,6 +24,7 @@ func eventIDs(events []store.AgentSessionEvent) []string {
 // the full transcript in its order, including events created at the same
 // instant (which the index orders by rowid).
 func TestAgentSessionEventWindowPagesTheWholeTranscriptInOrder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_window", "agent_window")
@@ -91,6 +92,7 @@ func TestAgentSessionEventWindowPagesTheWholeTranscriptInOrder(t *testing.T) {
 // The window reads the session's events through its index, newest first,
 // without sorting the session's whole history.
 func TestAgentSessionEventWindowUsesTheSessionIndex(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	for _, paged := range []bool{false, true} {
 		args := []any{"sess", 1}
@@ -119,6 +121,7 @@ func TestAgentSessionEventWindowUsesTheSessionIndex(t *testing.T) {
 }
 
 func TestAgentSessionThreadRecordsCarryNoEvents(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_records", "agent_records")
@@ -142,6 +145,7 @@ func TestAgentSessionThreadRecordsCarryNoEvents(t *testing.T) {
 // Every position in a trimmed fractional second can be a page boundary.
 // Sorting only a LIMIT page loses the chronologically adjacent rows outside it.
 func TestAgentSessionEventWindowOrdersFractionalBoundaries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_fraction_window", "agent_fraction_window")

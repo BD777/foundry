@@ -13,6 +13,7 @@ import (
 )
 
 func TestAssistantOperationDispatchAndLostReceipt(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -66,6 +67,7 @@ func TestAssistantOperationDispatchAndLostReceipt(t *testing.T) {
 }
 
 func TestAssistantOperationAdoptsExistingOwnerWithoutDuplicateTasks(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -114,6 +116,7 @@ func TestAssistantOperationAdoptsExistingOwnerWithoutDuplicateTasks(t *testing.T
 // Continuing a session keeps that session's own account and model (§f-4):
 // only a new helper runs on the work-it-hands-off choice.
 func TestAssistantContinuedSessionKeepsItsOwnModel(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent, e := f.db.GetPersonalAgent(ctx, f.aliceID)
@@ -161,6 +164,7 @@ func TestAssistantContinuedSessionKeepsItsOwnModel(t *testing.T) {
 // and again when it starts; a read-only step starts beside that session,
 // and a session running a read-only step is no writer.
 func TestAssistantOperationWaitsForTheWriterAndSaysSo(t *testing.T) {
+	t.Parallel()
 	previous, after := assistant.CoalesceNotices, assistant.OperationQueuedNoticeAfter
 	assistant.CoalesceNotices = 0
 	t.Cleanup(func() { assistant.CoalesceNotices, assistant.OperationQueuedNoticeAfter = previous, after })

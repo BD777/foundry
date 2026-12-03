@@ -14,6 +14,7 @@ import (
 )
 
 func TestAppStoreConnectMCPCreateCheckAndBind(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	const appID = "123456789"

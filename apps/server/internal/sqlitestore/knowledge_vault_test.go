@@ -8,6 +8,7 @@ import (
 )
 
 func TestKnowledgeVaultSingleRootAndExplicitMove(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	input := store.KnowledgeVault{ID: "vault", UserID: "alice", Kind: "memory", WorkspaceID: "ws", DeviceID: "dev-memory", RootPath: "knowledge"}
 	created, err := db.CreateKnowledgeVault(ctx, input)
@@ -48,6 +49,7 @@ func TestKnowledgeVaultSingleRootAndExplicitMove(t *testing.T) {
 }
 
 func TestKnowledgeFailedInitialChoiceCanMoveWithoutAnOldWriter(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	v, err := db.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "root-initial", UserID: "u", Kind: "memory", WorkspaceID: "wrong-workspace", DeviceID: "d", RootPath: "nonempty"})
 	if err != nil {

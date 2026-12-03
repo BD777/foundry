@@ -26,6 +26,7 @@ func homeRegistration(deviceID, deviceLabel string) store.DaemonRegistration {
 // start) keeps its own news; the workspace and everything under it stay
 // gone until the person adds the folder again.
 func TestDeletedWorkspaceStaysDeletedOnItsDevice(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, homeRegistration("dev_home", "linux-dev")); err != nil {
@@ -92,6 +93,7 @@ func TestDeletedWorkspaceStaysDeletedOnItsDevice(t *testing.T) {
 
 // A database from before deletions were remembered gains the table on start.
 func TestOlderDatabaseRemembersWorkspaceDeletions(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/foundry.db"
 	ctx := context.Background()
 	older := openTestStore(t, path)

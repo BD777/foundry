@@ -16,6 +16,7 @@ import (
 // A home answer is unseen until the person looks at the home conversation
 // (DEV-278); helper turns, message channels and empty answers never mark it.
 func TestHomeAnswerUnreadFollowsThePersonLastView(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -94,6 +95,7 @@ func TestHomeAnswerUnreadFollowsThePersonLastView(t *testing.T) {
 // The marker has its own pair of routes, person-only, on the current
 // assistant and on any of theirs.
 func TestHomeUnreadRoutesMarkSeen(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	answer := f.conversation

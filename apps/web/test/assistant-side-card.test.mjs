@@ -1,48 +1,36 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window({ url: "https://foundry.example/assistant" });
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "localStorage",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLButtonElement",
-  "HTMLInputElement",
-  "HTMLDivElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "FocusEvent",
-  "PopStateEvent",
-  "NodeFilter",
-  "DOMRect",
-]) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-}
-Object.assign(globalThis, {
-  getComputedStyle: window.getComputedStyle.bind(window),
-  requestAnimationFrame: window.requestAnimationFrame.bind(window),
-  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-  IS_REACT_ACT_ENVIRONMENT: true,
+import { setupDom } from "./harness/dom.mjs";
+const { window, createRoot } = await setupDom({
+  url: "https://foundry.example/assistant",
+  extraKeys: [
+    "window",
+    "document",
+    "navigator",
+    "localStorage",
+    "Node",
+    "Element",
+    "HTMLElement",
+    "HTMLButtonElement",
+    "HTMLInputElement",
+    "HTMLDivElement",
+    "MutationObserver",
+    "ResizeObserver",
+    "CustomEvent",
+    "Event",
+    "MouseEvent",
+    "PointerEvent",
+    "KeyboardEvent",
+    "FocusEvent",
+    "PopStateEvent",
+    "NodeFilter",
+    "DOMRect",
+  ],
 });
 
-const { createRoot } = await import("react-dom/client");
 const { i18n } = await import("../src/i18n/index.ts");
 await i18n.changeLanguage("en");
 const { NeedsYouSection } =

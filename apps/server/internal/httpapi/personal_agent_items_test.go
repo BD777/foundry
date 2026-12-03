@@ -108,6 +108,7 @@ func expectItemIDs(t *testing.T, body map[string]any, want ...string) {
 }
 
 func TestPersonalAgentItemsPageFiltersAndShape(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -198,6 +199,7 @@ func TestPersonalAgentItemsPageFiltersAndShape(t *testing.T) {
 }
 
 func TestPersonalAgentItemReportRouteAndRange(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	open := addItem(t, f, agent, "Plan the offsite", store.PersonalAgentItemOwnerPerson)
@@ -233,6 +235,7 @@ func TestPersonalAgentItemReportRouteAndRange(t *testing.T) {
 }
 
 func TestPersonalAgentItemDetailShowsHelpersAndTimeline(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	item := addItem(t, f, agent, "Ship the report", store.PersonalAgentItemOwnerAssistant)
@@ -274,6 +277,7 @@ func TestPersonalAgentItemDetailShowsHelpersAndTimeline(t *testing.T) {
 // the session archive, and restoring brings back only the sessions that
 // archive took (a session archived before the item stays archived).
 func TestPersonalAgentItemArchiveCascadesToItsHelpers(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -347,6 +351,7 @@ func itemSessionArchived(t *testing.T, f assistantFixture, id string) bool {
 // the person archived by hand while the item was archived stays archived, and
 // so does one the archive took, then the person restored and archived again.
 func TestPersonalAgentItemRestoreGivesBackOnlyWhatTheArchiveTook(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	item := addItem(t, f, agent, "Send the notes", store.PersonalAgentItemOwnerAssistant)
@@ -402,6 +407,7 @@ func TestPersonalAgentItemRestoreGivesBackOnlyWhatTheArchiveTook(t *testing.T) {
 // Each archive takes the item's helper sessions again, and each restore gives
 // back exactly those, so a later archive and restore work the same way.
 func TestPersonalAgentItemArchiveCyclesEachTakeAndGiveBack(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	item := addItem(t, f, agent, "Review the draft", store.PersonalAgentItemOwnerPerson)
@@ -425,6 +431,7 @@ func TestPersonalAgentItemArchiveCyclesEachTakeAndGiveBack(t *testing.T) {
 // A request that changes fields and archives is all or nothing: an archive the
 // item cannot take refuses the whole request, and a closed item takes both.
 func TestPersonalAgentItemEditWithArchiveIsAllOrNothing(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	item := addItem(t, f, agent, "Book the venue", store.PersonalAgentItemOwnerPerson)
@@ -461,6 +468,7 @@ func TestPersonalAgentItemEditWithArchiveIsAllOrNothing(t *testing.T) {
 // The /list routes answer the same handlers: the page's shape, the
 // closedSince query, and no store references.
 func TestPersonalAgentListAliasAnswersTheItemsShape(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	item := addItem(t, f, agent, "Reply on WeChat", store.PersonalAgentItemOwnerPerson)
@@ -490,6 +498,7 @@ func TestPersonalAgentListAliasAnswersTheItemsShape(t *testing.T) {
 // an unknown route is 400, a project the person is not in is 404, and a
 // closed item refuses the choice with 409.
 func TestPersonalAgentItemPlanChoiceMergesAndRefuses(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -558,6 +567,7 @@ func TestPersonalAgentItemPlanChoiceMergesAndRefuses(t *testing.T) {
 // come back, as an archived=false restore gives them back, and the timeline
 // records the restore of the item and of each session once.
 func TestPersonalAgentItemReopenRestoresItsHelpers(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

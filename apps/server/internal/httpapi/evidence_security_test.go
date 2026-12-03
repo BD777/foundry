@@ -13,6 +13,7 @@ import (
 )
 
 func TestContractUsesExistingControlAccessAndServerAssignedActor(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	issue, err := db.CreateIssue(context.Background(), store.CreateIssueInput{WorkspaceID: "ws_security", SourceInput: "hi"})
 	if err != nil {
@@ -55,6 +56,7 @@ func TestContractUsesExistingControlAccessAndServerAssignedActor(t *testing.T) {
 }
 
 func TestContractDryRunReportsProblemsWithoutWriting(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	issue, err := db.CreateIssue(context.Background(), store.CreateIssueInput{WorkspaceID: "ws_dry_run", SourceInput: "hi"})
 	if err != nil {
@@ -94,6 +96,7 @@ func TestContractDryRunReportsProblemsWithoutWriting(t *testing.T) {
 // An export asks its source for a carrier the source produces: the change
 // list is data, never a text_log.
 func TestExportCarrierMustBeOneItsSourceProduces(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	issue, err := db.CreateIssue(context.Background(), store.CreateIssueInput{WorkspaceID: "ws_export_carrier", SourceInput: "Create hello.txt"})
 	if err != nil {
@@ -116,6 +119,7 @@ func TestExportCarrierMustBeOneItsSourceProduces(t *testing.T) {
 }
 
 func TestEmptyMaterialDownloadStillRequiresAvailableWorker(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	issue, err := db.CreateIssue(ctx, store.CreateIssueInput{WorkspaceID: "ws_empty", SourceInput: "Review empty output"})
@@ -143,6 +147,7 @@ func TestEmptyMaterialDownloadStillRequiresAvailableWorker(t *testing.T) {
 }
 
 func TestStatusConversationNeedsNoExtraCredentialAndNeverDispatches(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	issue, err := db.CreateIssue(ctx, store.CreateIssueInput{WorkspaceID: "ws_status", SourceInput: "hi"})

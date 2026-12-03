@@ -11,6 +11,7 @@ import (
 // meaning, stored as "". A write normalizes it; the one-time migration moves
 // the rows written before, changing nothing else about them.
 func TestPersonalAgentItemHomeInTheAssistantsWorkspaceIsTheInbox(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	agent, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{UserID: "user_a", WorkspaceID: "ws_assistant", HomeDeviceID: "dev_home"})
 	if err != nil {

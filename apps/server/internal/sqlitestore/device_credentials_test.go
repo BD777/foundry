@@ -20,6 +20,7 @@ func pairForTest(t *testing.T, db *Store, userID, token, fingerprint, requested,
 }
 
 func TestPairDeviceRejectsExpiredTokensAndDisabledOwners(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	owner, _ := db.CreateFirstOwner(ctx, store.NewUser{Username: "owner", PasswordHash: "h"})
@@ -50,6 +51,7 @@ func TestPairDeviceRejectsExpiredTokensAndDisabledOwners(t *testing.T) {
 }
 
 func TestPairDeviceAfterRemovalIssuesANewDevice(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	owner, _ := db.CreateFirstOwner(ctx, store.NewUser{Username: "owner", PasswordHash: "h"})

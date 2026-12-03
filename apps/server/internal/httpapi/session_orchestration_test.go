@@ -44,6 +44,7 @@ func lineageFixture(t *testing.T) (*sqlitestore.Store, store.AgentSession) {
 // CHAT-01 scenario: an ungrouped parent gets a freshly created group holding
 // parent first, child second; further children join the same group.
 func TestLineageAutoGroupsUngroupedParent(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 
@@ -91,6 +92,7 @@ func TestLineageAutoGroupsUngroupedParent(t *testing.T) {
 
 // CHAT-01 scenario: a grouped parent keeps children inside its existing group.
 func TestLineageInheritsExistingGroup(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	layout, err := db.GetChatLayout(ctx, "ws_lineage")
@@ -128,6 +130,7 @@ func TestLineageInheritsExistingGroup(t *testing.T) {
 }
 
 func TestLineageForeignParent(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
@@ -184,6 +187,7 @@ func TestLineageForeignParent(t *testing.T) {
 }
 
 func TestSessionTokenMintResolveRevoke(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 
@@ -242,6 +246,7 @@ func TestSessionTokenMintResolveRevoke(t *testing.T) {
 // token is workspace-scoped, lineage-bound for control verbs, and rejected when
 // invalid.
 func TestSessionTokenHTTPPolicy(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	testServer := serveForTest(t, server)
@@ -366,6 +371,7 @@ func TestSessionTokenHTTPPolicy(t *testing.T) {
 
 // CHAT-01 orphan rule: cancelling a parent never cancels its child.
 func TestCancelParentDoesNotCascade(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	child, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -390,6 +396,7 @@ func TestCancelParentDoesNotCascade(t *testing.T) {
 // P1 guardrails: fan-out and spawn-depth are enforced in the create
 // transaction.
 func TestLineageGuardrails(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	for i := 0; i < 20; i++ {
@@ -467,6 +474,7 @@ func TestLineageGuardrails(t *testing.T) {
 
 // blocked is an active status: steer/cancel stay valid, resume clears it.
 func TestBlockedResumeLifecycle(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	if _, err := db.StartAgentSession(ctx, parent.ID); err != nil {
@@ -492,6 +500,7 @@ func TestBlockedResumeLifecycle(t *testing.T) {
 // its person started; lineage grants nothing and other workspaces stay
 // closed.
 func TestAgentsControlTheirPersonsSessions(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	stranger, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -521,6 +530,7 @@ func TestAgentsControlTheirPersonsSessions(t *testing.T) {
 // Remote MCP over HTTP: initialize/tools/list and a session-token
 // list_sessions call that respects workspace scoping.
 func TestRemoteMCP(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	token, err := db.MintAgentSessionToken(context.Background(), parent.ID)
 	if err != nil {
@@ -613,6 +623,7 @@ func TestRemoteMCP(t *testing.T) {
 
 // A human control token can adopt supervision; a session token cannot.
 func TestAdoptAuthorization(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	child, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -641,6 +652,7 @@ func TestAdoptAuthorization(t *testing.T) {
 // Fork: resuming a native transcript starts a fresh Foundry thread while the
 // forked session stays untouched.
 func TestSessionFork(t *testing.T) {
+	t.Parallel()
 	db, _ := lineageFixture(t)
 	ctx := context.Background()
 	original, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -681,6 +693,7 @@ func TestSessionFork(t *testing.T) {
 
 // A verification session is a utility session at the protocol level.
 func TestVerificationSource(t *testing.T) {
+	t.Parallel()
 	db, _ := lineageFixture(t)
 	child, err := db.CreateAgentSession(context.Background(), store.CreateAgentSessionInput{
 		WorkspaceID: "ws_lineage", AgentID: "agent_lineage", Provider: "claude",
@@ -697,6 +710,7 @@ func TestVerificationSource(t *testing.T) {
 // AI group naming answers in the chat title format; a bad answer leaves the
 // deterministic name untouched, and raw JSON never becomes a group name.
 func TestGroupNameFromResponse(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		`{"title":"前端优化"}`:                   "前端优化",
 		"```json\n{\"title\":\"支付重构\"}\n```": "支付重构",
@@ -712,6 +726,7 @@ func TestGroupNameFromResponse(t *testing.T) {
 }
 
 func TestRenameLayoutGroup(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	child, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -738,6 +753,7 @@ func TestRenameLayoutGroup(t *testing.T) {
 }
 
 func TestAgentSessionsInheritTheirParentsCreator(t *testing.T) {
+	t.Parallel()
 	db, _ := lineageFixture(t)
 	ctx := context.Background()
 	parent, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -764,6 +780,7 @@ func TestAgentSessionsInheritTheirParentsCreator(t *testing.T) {
 }
 
 func TestHTTPIssueRecordsItsCreator(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newTestStore(t))
 	created := postJSONForTest(t, server, "/api/issues", `{"sourceInput":"attributed issue","runtime":"mock"}`, http.StatusCreated)
 	if created["createdByUserId"] != testOwner.ID {
@@ -774,6 +791,7 @@ func TestHTTPIssueRecordsItsCreator(t *testing.T) {
 // Orchestration results: a child created without a runtime choice runs like
 // its parent, and waiting on a settled child returns what it answered.
 func TestMCPChildDefaultsAndWaitResult(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	token, err := db.MintAgentSessionToken(ctx, parent.ID)
@@ -830,6 +848,7 @@ func TestMCPChildDefaultsAndWaitResult(t *testing.T) {
 }
 
 func TestMCPArgumentsTolerateStringScalars(t *testing.T) {
+	t.Parallel()
 	args := map[string]json.RawMessage{
 		"yes": json.RawMessage(`true`), "yesText": json.RawMessage(`"true"`),
 		"noText": json.RawMessage(`"no"`), "ms": json.RawMessage(`1500`),
@@ -844,6 +863,7 @@ func TestMCPArgumentsTolerateStringScalars(t *testing.T) {
 }
 
 func TestSessionDeviceResolvesARuntimeFromItsProfile(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
@@ -877,6 +897,7 @@ func TestSessionDeviceResolvesARuntimeFromItsProfile(t *testing.T) {
 }
 
 func TestLifecycleMessagesAboutAnEarlierInputAreStale(t *testing.T) {
+	t.Parallel()
 	session := store.AgentSession{ID: "sess_a", DispatchID: "dispatch_2", Input: store.SessionInput{ID: "in_2"}}
 	if !staleSessionInput(session, "in_1", "") {
 		t.Fatal("a completion for an earlier input must not settle the current one")

@@ -13,6 +13,7 @@ import (
 )
 
 func TestArchiveNativeReconcilesOnConnect(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newEmptyTestStore(t)
 	registerQueueDevice(t, db, "claude")
@@ -70,6 +71,7 @@ func TestArchiveNativeReconcilesOnConnect(t *testing.T) {
 }
 
 func TestAntigravityChatRetainsNativeHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newEmptyTestStore(t)
 	registration := store.DaemonRegistration{

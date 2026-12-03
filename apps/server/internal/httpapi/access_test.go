@@ -7,6 +7,7 @@ import (
 )
 
 func TestEventSubscriptionsOnlyReceiveVisibleWorkspaces(t *testing.T) {
+	t.Parallel()
 	scope := accessScope{roles: map[string]string{"ws_mine": store.WorkspaceRoleViewer}}
 	subscription := streamReach{scope: &scope}
 	if !subscription.Receives("ws_mine") {
@@ -31,6 +32,7 @@ func TestEventSubscriptionsOnlyReceiveVisibleWorkspaces(t *testing.T) {
 }
 
 func TestRoleOrder(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		have, need string
 		ok         bool
@@ -52,6 +54,7 @@ func TestRoleOrder(t *testing.T) {
 // Evidence updates reach the viewers of the Issue's workspace; they used to be
 // published without a workspace and were dropped for every signed-in viewer.
 func TestEvidenceUpdatesReachTheIssueWorkspace(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newTestStore(t))
 	scope := accessScope{roles: map[string]string{"ws_mine": store.WorkspaceRoleViewer}}
 	viewer := subscribeReachForTest(server.stream, streamReach{scope: &scope})
@@ -65,6 +68,7 @@ func TestEvidenceUpdatesReachTheIssueWorkspace(t *testing.T) {
 // A device registered without a workspace has no workspace's viewers to
 // reach: its status goes to those who see every workspace, not to everyone.
 func TestDeviceStatusWithoutAWorkspaceReachesOnlyThoseWhoSeeEveryWorkspace(t *testing.T) {
+	t.Parallel()
 	events := newNotifiersForTest(nil)
 	admin := subscribeReachForTest(events.stream, streamReach{scope: &accessScope{all: true}})
 	member := subscribeReachForTest(events.stream, streamReach{scope: &accessScope{roles: map[string]string{"ws_a": store.WorkspaceRoleOwner}}})

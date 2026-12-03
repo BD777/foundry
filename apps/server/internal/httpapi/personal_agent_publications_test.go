@@ -11,6 +11,7 @@ import (
 )
 
 func TestKnowledgePublicationBindsSourceAudienceAndAccount(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	v, err := f.server.store.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "memory", UserID: f.aliceID, Kind: "memory", WorkspaceID: "ws_pa", DeviceID: "dev_alice", RootPath: "knowledge"})

@@ -19,6 +19,7 @@ import (
 // no worker claims still goes stale, and so does the silent one once its
 // device stops claiming it.
 func TestHeartbeatClaimKeepsSilentSessionAliveAcrossReconnect(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	registration := store.DaemonRegistration{
@@ -113,6 +114,7 @@ func TestHeartbeatClaimKeepsSilentSessionAliveAcrossReconnect(t *testing.T) {
 // holds; one from an older worker that names none still confirms the claims
 // the connection already holds.
 func TestHeartbeatConfirmsAndReplacesSessionClaims(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	hub.claims = newSessionClaims(time.Time{})
 	connection := &daemonConnection{
@@ -147,6 +149,7 @@ func TestHeartbeatConfirmsAndReplacesSessionClaims(t *testing.T) {
 // A server that just started has heard no claims yet: it gives every
 // device until staleAfter after its start to claim its sessions again.
 func TestRestartedServerWaitsForDevicesToClaimAgain(t *testing.T) {
+	t.Parallel()
 	started := time.Now().Add(-time.Minute)
 	claims := newSessionClaims(started)
 	if at := claims.confirmedAt("device", "session"); !at.Equal(started) {

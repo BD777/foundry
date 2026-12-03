@@ -15,6 +15,7 @@ import (
 // previous WAL snapshot. That made newly committed sessions and leases look
 // missing, even though the writer and fresh connections could read them.
 func TestCanceledReadsDoNotHideCommittedSessionsOrLeases(t *testing.T) {
+	t.Parallel()
 	oldProcs := runtime.GOMAXPROCS(4)
 	defer runtime.GOMAXPROCS(oldProcs)
 	db := newTestStore(t)

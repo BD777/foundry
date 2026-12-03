@@ -76,6 +76,7 @@ func reportsFrom(t *testing.T, server *Server, recipientID, senderID string) []s
 // the item instead of being dropped; the session that claims the item next
 // gets it, and the helper's later reports go straight to that holder.
 func TestItemHelperReportWaitsForTheNextHolder(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -142,6 +143,7 @@ func TestItemHelperReportWaitsForTheNextHolder(t *testing.T) {
 // (here a workspace session that claimed it), not to the conversation that
 // handed it off; the holder's plain answer to its question is the answer.
 func TestItemHelperReportsToTheLiveHolder(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -181,6 +183,7 @@ func TestItemHelperReportsToTheLiveHolder(t *testing.T) {
 // started alerts no one, and a child's alerts of one code that wait in its
 // parent's inbox are one alert.
 func TestQuotaFailuresDoNotStormAlerts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	quota := "API Error: Request rejected (429) · upstream account quota usage limit has been reached"
 
@@ -253,6 +256,7 @@ func TestQuotaFailuresDoNotStormAlerts(t *testing.T) {
 // item file, queued while its session waits for its device, with
 // helper_started when it joins and helper_ended when its session ends. It still is no task of the assistant.
 func TestWorkspaceHelperShowsOnItsItem(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

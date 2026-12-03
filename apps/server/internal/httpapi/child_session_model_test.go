@@ -79,6 +79,7 @@ func storedSession(t *testing.T, f accountsFixture, id string) store.AgentSessio
 }
 
 func TestChildSessionNamesNoModelRunsOnTheWorkspaceExecutionDefault(t *testing.T) {
+	t.Parallel()
 	f := newAccountsFixture(t)
 	_, token := f.chatParent(t, "claude", "claude_local", "parent-opus")
 	setWorkspaceExecutionDefault(t, f.db, f.aliceID, "ws_budget", store.StoredExecutionModelDefault{
@@ -97,6 +98,7 @@ func TestChildSessionNamesNoModelRunsOnTheWorkspaceExecutionDefault(t *testing.T
 }
 
 func TestChildSessionNamesNoModelTakesTheExecutionDefaultWorkerGroup(t *testing.T) {
+	t.Parallel()
 	f := newAccountsFixture(t)
 	ctx := context.Background()
 	group, err := f.db.SaveWorkerGroup(ctx, store.StoredWorkerGroup{
@@ -122,6 +124,7 @@ func TestChildSessionNamesNoModelTakesTheExecutionDefaultWorkerGroup(t *testing.
 }
 
 func TestChildSessionFallsBackWhenTheExecutionDefaultCannotRunOnTheComputer(t *testing.T) {
+	t.Parallel()
 	f := newAccountsFixture(t)
 	_, token := f.chatParent(t, "claude", "claude_local", "parent-opus")
 	// The service is not assigned to the workspace's device.
@@ -140,6 +143,7 @@ func TestChildSessionFallsBackWhenTheExecutionDefaultCannotRunOnTheComputer(t *t
 }
 
 func TestChildSessionKeepsAModelItsOrchestratorNamed(t *testing.T) {
+	t.Parallel()
 	f := newAccountsFixture(t)
 	_, token := f.chatParent(t, "claude", "claude_local", "parent-opus")
 	setWorkspaceExecutionDefault(t, f.db, f.aliceID, "ws_budget", store.StoredExecutionModelDefault{
@@ -168,6 +172,7 @@ func TestChildSessionKeepsAModelItsOrchestratorNamed(t *testing.T) {
 }
 
 func TestChildSessionForkKeepsItsSourceAgent(t *testing.T) {
+	t.Parallel()
 	f := newAccountsFixture(t)
 	parent, token := f.chatParent(t, "claude", "claude_local", "parent-opus")
 	setWorkspaceExecutionDefault(t, f.db, f.aliceID, "ws_budget", store.StoredExecutionModelDefault{

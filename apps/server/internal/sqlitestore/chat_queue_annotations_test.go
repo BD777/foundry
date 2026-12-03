@@ -8,6 +8,7 @@ import (
 )
 
 func TestChatQueueKeepsAnnotationsThroughEnqueueEditAndRead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	annotations := []store.SessionInputAnnotation{{ID: "ann_1", SelectedText: "passage", Comment: "note", SourceEventID: "evt_answer", TurnNumber: 4, MessageAt: "2026-11-17T01:00:00Z"}}
@@ -31,6 +32,7 @@ func TestChatQueueKeepsAnnotationsThroughEnqueueEditAndRead(t *testing.T) {
 }
 
 func TestChatQueueAnnotationsColumnMigrationIsIdempotent(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	for range 2 {
 		if err := db.addChatQueueAnnotationsColumn(context.Background()); err != nil {

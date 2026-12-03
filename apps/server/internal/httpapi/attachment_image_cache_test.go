@@ -17,6 +17,7 @@ import (
 )
 
 func TestAttachmentImagesCacheAndAuthorizeEveryRequest(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()
@@ -80,6 +81,7 @@ func TestAttachmentImagesCacheAndAuthorizeEveryRequest(t *testing.T) {
 }
 
 func TestAttachmentImageCacheCoalescesCancellationAndNeverCachesErrors(t *testing.T) {
+	t.Parallel()
 	var c attachmentImageCache
 	calls := 0
 	started, release := make(chan struct{}), make(chan struct{})
@@ -131,6 +133,7 @@ func TestAttachmentImageCacheCoalescesCancellationAndNeverCachesErrors(t *testin
 }
 
 func TestFileChunkPipelineOverlapsAndPreservesOrder(t *testing.T) {
+	t.Parallel()
 	var active, peak atomic.Int32
 	end := int64(8)
 	var order []int64
@@ -169,6 +172,7 @@ func TestFileChunkPipelineOverlapsAndPreservesOrder(t *testing.T) {
 // A workspace registered through a linked home (/home/u -> /data/u) while the
 // agent names the real path: the device, which resolves links, decides.
 func TestAttachmentImageThroughLinkedWorkspacePath(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()

@@ -85,6 +85,7 @@ func postSession(t *testing.T, server *Server, body string) *httptest.ResponseRe
 // trusted server-owned agent id (the projected id is absent from the agents
 // table, which once answered 404).
 func TestCreateSessionResolvesProjectedServerAgent(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	body := `{"agentId":` + jsonString(fixture.agentID) +
 		`,"workspaceId":` + jsonString(fixture.workspace.ID) +
@@ -102,6 +103,7 @@ func TestCreateSessionResolvesProjectedServerAgent(t *testing.T) {
 // Over HTTP a profile id alone reaches the server profile's projection too,
 // and a provider that contradicts it is a bad request, not a server error.
 func TestCreateSessionByProfileIDOverHTTP(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	body := `{"workspaceId":` + jsonString(fixture.workspace.ID) +
 		`,"profileId":` + jsonString(fixture.profile.ID) + `,"prompt":"synthetic","source":"chat"}`
@@ -120,6 +122,7 @@ func TestCreateSessionByProfileIDOverHTTP(t *testing.T) {
 // resolved in the same transaction and the queued session is persisted carrying
 // the server profile identity.
 func TestStoreCreatesSessionForProjectedServerAgent(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	session, err := fixture.backing.CreateAgentSession(context.Background(), store.CreateAgentSessionInput{
 		AgentID:     fixture.agentID,
@@ -164,6 +167,7 @@ func baseSessionInput(fixture projectedSessionFixture) store.CreateAgentSessionI
 }
 
 func TestProjectedServerAgentRejectsForgedAndUnbound(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 
 	// Random / malformed id.
@@ -239,6 +243,7 @@ func TestProjectedServerAgentRejectsForgedAndUnbound(t *testing.T) {
 // before the insert commits must reject the session rather than create work
 // for a profile the device can no longer run.
 func TestProjectedServerAgentRejectedWhenBindingRevokedInTx(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	ctx := context.Background()
 	// The store serialises each create in its own transaction; revoking before
@@ -255,6 +260,7 @@ func TestProjectedServerAgentRejectedWhenBindingRevokedInTx(t *testing.T) {
 // A removed device tombstone keeps the creation gate even for a valid
 // projection (assertDeviceNotRemoved runs in the same write transaction).
 func TestProjectedServerAgentRejectedForRemovedDevice(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	ctx := context.Background()
 	if _, err := fixture.backing.RemoveDevice(ctx, store.RemoveDeviceInput{ID: fixture.deviceID}); err != nil {
@@ -269,6 +275,7 @@ func TestProjectedServerAgentRejectedForRemovedDevice(t *testing.T) {
 // Daemon-reported agents keep their existing path: a persisted agent row still
 // resolves from the agents table unchanged.
 func TestPersistedDaemonAgentPathUnchanged(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	ctx := context.Background()
 	const deviceID = "dev_daemon_path"
@@ -304,6 +311,7 @@ func TestPersistedDaemonAgentPathUnchanged(t *testing.T) {
 // That candidate is ambiguous and must be rejected — never silently routed to
 // whichever binding sorts first.
 func TestProjectedServerAgentIDCollisionRejects(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	ctx := context.Background()
 	// Two profiles whose ids normalise to the same suffix on this device/ws.
@@ -340,6 +348,7 @@ func TestProjectedServerAgentIDCollisionRejects(t *testing.T) {
 // session (201) and dispatches a run_session envelope carrying the authoritative
 // profile definition to the owning device.
 func TestProjectedServerAgentSessionCreatesAndDispatches(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	testServer := serveForTest(t, server)
@@ -436,6 +445,7 @@ func TestProjectedServerAgentSessionCreatesAndDispatches(t *testing.T) {
 
 // A removed device rejects session creation for a valid projection with 410.
 func TestProjectedServerAgentSession410WhenDeviceRemoved(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	ctx := context.Background()

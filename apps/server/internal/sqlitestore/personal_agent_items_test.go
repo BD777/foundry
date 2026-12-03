@@ -24,6 +24,7 @@ func setItemTimes(t *testing.T, db *Store, id, createdAt, updatedAt, closedAt st
 // the items that had a task to the assistant and links each task to its
 // item; a later start backfills nothing again.
 func TestPersonalAgentItemsMigrationBackfillsOnce(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	helped, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Check the deploy"})
 	if err != nil {
@@ -86,6 +87,7 @@ func TestPersonalAgentItemsMigrationBackfillsOnce(t *testing.T) {
 // Each change lands on the item's timeline with who made it, and helpers
 // join and end on it.
 func TestPersonalAgentItemEventsRecordWhoChangedWhat(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Reply to QA"})
 	if err != nil {
@@ -162,6 +164,7 @@ func TestPersonalAgentItemEventsRecordWhoChangedWhat(t *testing.T) {
 
 // A summary holds at most 1500 characters, counted as characters.
 func TestPersonalAgentItemSummaryLimit(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Write it up", Summary: strings.Repeat("字", store.PersonalAgentItemSummaryMaxLength)})
 	if err != nil {
@@ -179,6 +182,7 @@ func TestPersonalAgentItemSummaryLimit(t *testing.T) {
 // Archive waits until the item is closed and its helpers are no longer
 // running, then archives and restores with a timeline event each.
 func TestPersonalAgentItemArchiveRules(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Check the build"})
 	if err != nil {
@@ -238,6 +242,7 @@ func TestPersonalAgentItemArchiveRules(t *testing.T) {
 // The items page filters by view, owner and range, searches, pages and
 // attaches the helpers of the items on the page.
 func TestPersonalAgentItemPageFiltersAndPages(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	const day = "2026-11-16T"
 	deploy, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Check llm-gateway", Summary: "Asked the deploy session; waiting for the log", Owner: store.PersonalAgentItemOwnerAssistant})
@@ -336,6 +341,7 @@ func TestPersonalAgentItemPageFiltersAndPages(t *testing.T) {
 
 // The report counts a fixed range from items and their times alone.
 func TestPersonalAgentItemReportCountsRange(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	add := func(text, status string) store.PersonalAgentListItem {
 		item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: text, Status: status})
@@ -385,6 +391,7 @@ func TestPersonalAgentItemReportCountsRange(t *testing.T) {
 // The time rule archives the items closed at least 7 days ago with no helper
 // running, as Foundry, and names the sessions of their ended helpers.
 func TestPersonalAgentItemSweepArchivesFinishedItems(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	base := time.Now().UTC()
 	closedAt := func(days int) string { return base.Add(-time.Duration(days) * 24 * time.Hour).Format(time.RFC3339Nano) }
@@ -448,6 +455,7 @@ func TestPersonalAgentItemSweepArchivesFinishedItems(t *testing.T) {
 // A save and an archive in one call are all or nothing: an archive the item
 // cannot take, and a save the store refuses, leave the item as it was.
 func TestPersonalAgentItemSaveAndArchiveAreAllOrNothing(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Check the build"})
 	if err != nil {
@@ -493,6 +501,7 @@ func TestPersonalAgentItemSaveAndArchiveAreAllOrNothing(t *testing.T) {
 
 // Deleting an item takes its timeline with it and unlinks its helpers.
 func TestPersonalAgentItemDeleteTakesItsTimeline(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Temporary"})
 	if err != nil {

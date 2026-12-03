@@ -8,6 +8,7 @@ import (
 )
 
 func TestChatTitleGenerationIsolationAndManualPrecedence(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_titles", "agent_titles")
@@ -75,6 +76,7 @@ func TestChatTitleGenerationIsolationAndManualPrecedence(t *testing.T) {
 }
 
 func TestNativeChatRenameSurvivesSyncAndScopeChecks(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_titles", "agent_titles")

@@ -12,6 +12,7 @@ import (
 // chats; only its own workspace's native chats are named, with the fields it
 // compares and the number of transcript messages stored.
 func TestDaemonChatDigestsNameStoredNativeChats(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	sync := `{"workspaceId":"ws_alice","chats":[
 		{"id":"native_claude_full","workspaceId":"ws_alice","provider":"claude","nativeSessionId":"full","title":"Full","preview":"done",

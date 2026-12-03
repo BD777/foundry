@@ -19,6 +19,7 @@ func secretPaths(t *testing.T) (dbPath string, keyPath string) {
 }
 
 func TestOpenWithSecretKeyPathCreatesKeyAndCanary(t *testing.T) {
+	t.Parallel()
 	dbPath, keyPath := secretPaths(t)
 	s, err := OpenWithOptions(dbPath, Options{SecretKeyPath: keyPath})
 	if err != nil {
@@ -48,6 +49,7 @@ func TestOpenWithSecretKeyPathCreatesKeyAndCanary(t *testing.T) {
 }
 
 func TestSecretPutGetDeleteRoundtrip(t *testing.T) {
+	t.Parallel()
 	dbPath, keyPath := secretPaths(t)
 	s, err := OpenWithOptions(dbPath, Options{SecretKeyPath: keyPath})
 	if err != nil {
@@ -82,6 +84,7 @@ func TestSecretPutGetDeleteRoundtrip(t *testing.T) {
 }
 
 func TestOpenFailsClosedOnKeyMismatch(t *testing.T) {
+	t.Parallel()
 	dbPath, keyPath := secretPaths(t)
 	s, err := OpenWithOptions(dbPath, Options{SecretKeyPath: keyPath})
 	if err != nil {
@@ -116,6 +119,7 @@ func TestOpenFailsClosedOnKeyMismatch(t *testing.T) {
 }
 
 func TestRotateSecretsRewrapsEverythingAtomically(t *testing.T) {
+	t.Parallel()
 	dbPath, keyPath := secretPaths(t)
 	s, err := OpenWithOptions(dbPath, Options{SecretKeyPath: keyPath})
 	if err != nil {
@@ -183,6 +187,7 @@ func TestRotateSecretsRewrapsEverythingAtomically(t *testing.T) {
 }
 
 func TestInterruptedRotationSelfHealsOnOpen(t *testing.T) {
+	t.Parallel()
 	dbPath, keyPath := secretPaths(t)
 	s, err := OpenWithOptions(dbPath, Options{SecretKeyPath: keyPath})
 	if err != nil {
@@ -223,6 +228,7 @@ func TestInterruptedRotationSelfHealsOnOpen(t *testing.T) {
 }
 
 func TestResetSecretStoreDiscardsSecrets(t *testing.T) {
+	t.Parallel()
 	dbPath, keyPath := secretPaths(t)
 	s, err := OpenWithOptions(dbPath, Options{SecretKeyPath: keyPath})
 	if err != nil {
@@ -248,6 +254,7 @@ func TestResetSecretStoreDiscardsSecrets(t *testing.T) {
 }
 
 func TestTamperedRowFailsClosedOnRead(t *testing.T) {
+	t.Parallel()
 	dbPath, keyPath := secretPaths(t)
 	s, err := OpenWithOptions(dbPath, Options{SecretKeyPath: keyPath})
 	if err != nil {
@@ -267,6 +274,7 @@ func TestTamperedRowFailsClosedOnRead(t *testing.T) {
 }
 
 func TestSecretStoreWithoutKeyPathIsDisabled(t *testing.T) {
+	t.Parallel()
 	s, err := Open(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -284,6 +292,7 @@ func TestSecretStoreWithoutKeyPathIsDisabled(t *testing.T) {
 // asking the operator for the key again, so the plaintext has to survive the
 // change of additional data that the new id implies.
 func TestRenameSecretResealsUnderTheNewIdentity(t *testing.T) {
+	t.Parallel()
 	dbPath, keyPath := secretPaths(t)
 	s, err := OpenWithOptions(dbPath, Options{SecretKeyPath: keyPath})
 	if err != nil {
@@ -324,6 +333,7 @@ func TestRenameSecretResealsUnderTheNewIdentity(t *testing.T) {
 }
 
 func TestRenameSecretMissingRecordLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	dbPath, keyPath := secretPaths(t)
 	s, err := OpenWithOptions(dbPath, Options{SecretKeyPath: keyPath})
 	if err != nil {
@@ -342,6 +352,7 @@ func TestRenameSecretMissingRecordLeavesNothingBehind(t *testing.T) {
 }
 
 func TestRenameSecretWithoutKeyIsDisabled(t *testing.T) {
+	t.Parallel()
 	s, err := Open(":memory:")
 	if err != nil {
 		t.Fatal(err)

@@ -32,6 +32,7 @@ func openPendingItem(id string) store.PendingItem {
 // However an item closes, its queued and sent notices end with it; a notice
 // answered already is left as it is.
 func TestClosingAnItemEndsItsUnansweredNotices(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	closing, _, err := db.RecordPendingItem(ctx, openPendingItem("item_close"))
@@ -69,6 +70,7 @@ func TestClosingAnItemEndsItsUnansweredNotices(t *testing.T) {
 // Only the first answer to a sent notice takes it; an undone answer can be
 // taken again, and a reply is found by the message id its sink reported.
 func TestOnlyTheFirstAnswerSettlesASentNotice(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	sentNotice(t, db, "notice_1", "item_1", "om_1")

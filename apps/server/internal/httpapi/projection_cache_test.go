@@ -15,6 +15,7 @@ import (
 )
 
 func TestProjectionCacheCoalescesAndInvalidates(t *testing.T) {
+	t.Parallel()
 	var cache projectionCache
 	var version atomic.Uint64
 	var builds atomic.Int32
@@ -62,6 +63,7 @@ func TestProjectionCacheCoalescesAndInvalidates(t *testing.T) {
 }
 
 func TestProjectionCacheCanceledWaiterDoesNotCancelSharedBuild(t *testing.T) {
+	t.Parallel()
 	var cache projectionCache
 	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	revision := func() uint64 { return 1 }
@@ -84,6 +86,7 @@ func TestProjectionCacheCanceledWaiterDoesNotCancelSharedBuild(t *testing.T) {
 // Requests that arrive while a snapshot is built share it even when it may
 // not be cached; one that arrives after it was built builds again.
 func TestProjectionCacheSharesAnUncacheableBuild(t *testing.T) {
+	t.Parallel()
 	var cache projectionCache
 	revision := func() uint64 { return 1 }
 	var builds atomic.Int32
@@ -122,6 +125,7 @@ func TestProjectionCacheSharesAnUncacheableBuild(t *testing.T) {
 // A shared build that failed (its request may have gone away) is not the
 // answer of the requests that waited for it: they build again.
 func TestProjectionCacheWaitersRebuildAfterAFailedBuild(t *testing.T) {
+	t.Parallel()
 	var cache projectionCache
 	revision := func() uint64 { return 1 }
 	var builds atomic.Int32
@@ -158,6 +162,7 @@ func TestProjectionCacheWaitersRebuildAfterAFailedBuild(t *testing.T) {
 // A workspace with a running session is served from the snapshot cache
 // until an event bumps the revision.
 func TestFoundryDataIsCachedWhileASessionRuns(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
@@ -202,6 +207,7 @@ func TestFoundryDataIsCachedWhileASessionRuns(t *testing.T) {
 }
 
 func TestIfNoneMatchUsesWeakComparison(t *testing.T) {
+	t.Parallel()
 	const etag = `"abc123"`
 	for _, test := range []struct {
 		header []string
@@ -226,6 +232,7 @@ func TestIfNoneMatchUsesWeakComparison(t *testing.T) {
 // Behind nginx, which compresses JSON and weakens the ETag, foundry-data
 // still answers a revalidation with 304.
 func TestFoundryDataRevalidatesAWeakenedETag(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newTestStore(t))
 	first := requestForTest(t, server, http.MethodGet, "/api/foundry-data", "", http.StatusOK)
 	etag := first.Header().Get("ETag")

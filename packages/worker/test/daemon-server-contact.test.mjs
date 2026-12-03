@@ -116,10 +116,15 @@ async function startDaemon(
   );
   const output = { stderr: "" };
   daemon.stderr.on("data", (chunk) => (output.stderr += chunk));
-  t.after(() => {
-    daemon.kill("SIGKILL");
+  t.after(async () => {
+    if (daemon.exitCode === null && daemon.signalCode === null) {
+      const exited = once(daemon, "exit");
+      daemon.kill("SIGKILL");
+      await exited;
+    }
     for (const client of sockets.clients) client.terminate();
     sockets.close();
+    server.closeAllConnections();
     server.close();
     rmSync(root, { recursive: true, force: true });
   });
@@ -201,7 +206,9 @@ test("a Worker that hears nothing from the server ends with a status its service
   });
   const [code] = await Promise.race([
     once(daemon, "exit"),
-    new Promise((settle) => setTimeout(() => settle(["timeout"]), 60_000)),
+    new Promise((settle) =>
+      setTimeout(() => settle(["timeout"]), 60_000).unref(),
+    ),
   ]);
   assert.equal(code, 75, output.stderr);
   assert.match(

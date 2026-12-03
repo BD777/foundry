@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "id": "daemon.hermetic-session-lifecycle",
+  "title": "Hermetic Server + Worker verify multi-turn resume, cancel-and-continue, and mid-turn Worker restart recovery",
+  "description": "Runs the real foundry-server binary and foundry-worker daemon with fake-claude-code.cjs to verify two-turn native resume, active turn cancellation preserving prior native context, and C19 mid-turn Worker SIGKILL recovery.",
+  "kind": "daemon",
+  "area": "daemon",
+  "risk": "critical",
+  "cadence": ["pull-request", "release"],
+  "tags": ["daemon", "recovery", "hermetic", "c19"],
+  "preconditions": ["Server binary and Worker dist are built."],
+  "steps": [
+    {
+      "id": "run-hermetic-lifecycle",
+      "action": "run",
+      "target": "ci-worker-restart multi-turn, cancel-continue and worker-restart cases"
+    }
+  ],
+  "assertions": [
+    {
+      "afterStep": "run-hermetic-lifecycle",
+      "type": "command-exit-zero",
+      "target": "multi-turn resume, cancel-continue, and worker-restart recovery all pass"
+    }
+  ],
+  "automation": {
+    "status": "automated",
+    "runner": "node-test",
+    "command": "node scripts/ci-worker-restart.mjs --server-binary <foundry-server>",
+    "references": [
+      "scripts/ci-worker-restart.mjs",
+      "scripts/lib/hermetic-stack.mjs"
+    ]
+  },
+  "evidence": { "capture": ["logs"], "retainOn": "failure" },
+  "cleanup": []
+}

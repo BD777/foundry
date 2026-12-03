@@ -18,6 +18,7 @@ func isDeviceOrPathColumn(column string) bool {
 // workspace moves to another device or kept, with a reason: a new one
 // cannot be forgotten by the move.
 func TestEveryDeviceOrPathColumnIsClassifiedForMigration(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	rewritten := map[string]bool{}
 	for _, column := range workspaceMigrationRewrites {
@@ -90,6 +91,7 @@ func advanceMigration(t *testing.T, db *Store, record store.WorkspaceMigrationRe
 }
 
 func TestWorkspaceMigrationTransitions(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerMigrationDevices(t, db)
@@ -192,6 +194,7 @@ func TestWorkspaceMigrationTransitions(t *testing.T) {
 // or its folders to the target, in one transaction, and leaves other
 // workspaces alone.
 func TestActivateWorkspaceMigrationRewritesTheWorkspaceRows(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerMigrationDevices(t, db)
@@ -331,6 +334,7 @@ func TestActivateWorkspaceMigrationRewritesTheWorkspaceRows(t *testing.T) {
 // The workspace shows the move under way, else the latest complete one not
 // purged, else its latest move when that failed; never a canceled one.
 func TestWorkspaceMigrationSummarySelection(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerMigrationDevices(t, db)
@@ -389,6 +393,7 @@ func TestWorkspaceMigrationSummarySelection(t *testing.T) {
 }
 
 func TestMigrationRewriterMovesOnlyWhatIsUnderTheFolders(t *testing.T) {
+	t.Parallel()
 	r := migrationRewriter{sourceDevice: "dev_a", targetDevice: "dev_b"}
 	r.addPrefix("/home/me/p", "/Users/me/p")
 	r.addPrefix(`C:\work\p`, "/srv/p")

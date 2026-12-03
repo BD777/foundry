@@ -8,6 +8,7 @@ import (
 )
 
 func TestExternalAccountAuditSurvivesAccountDeletionAfterMigration(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	app, err := db.CreateExternalProviderApp(ctx, store.ExternalProviderApp{

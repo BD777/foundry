@@ -27,6 +27,7 @@ type stateWindowForTest struct {
 // transcript holds. Every window size reads the same panel; a page of older
 // events and an unwindowed read carry none.
 func TestWindowedReadCarriesTheSessionPanel(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{

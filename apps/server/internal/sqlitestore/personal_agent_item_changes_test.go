@@ -14,6 +14,7 @@ import (
 // delete the home it had. Items of the inbox name none and are not told.
 // ListPersonalAgentItemsAtHome lists the live items of a home with helpers.
 func TestPersonalAgentItemChangesNameTheirHomes(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	var mu sync.Mutex
 	var changes []store.PersonalAgentItemChange

@@ -14,6 +14,7 @@ import (
 // admission is the generic scope, narrowed for an assistant session to its
 // permission package.
 func TestAssistantSendMessageStaysInItsScope(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	inScope := f.startSession(t, "ws_alice", "", "existing work")
@@ -45,6 +46,7 @@ func TestAssistantSendMessageStaysInItsScope(t *testing.T) {
 // instructions name the others, what they are in charge of and that
 // conversation.
 func TestAssistantsMessageEachOthersConversation(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	settings := personalagent.DefaultSettings()
@@ -105,6 +107,7 @@ func TestAssistantsMessageEachOthersConversation(t *testing.T) {
 // A helper reports back to the session that started it, whatever workspace
 // that parent runs in; any other session outside its scope stays refused.
 func TestHelperSendMessageReachesItsParent(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	// The package reaches ws_alice and the helper's ws_bob, not the parent's ws_pa.
@@ -131,6 +134,7 @@ func TestHelperSendMessageReachesItsParent(t *testing.T) {
 // A helper that ended with a question resumes with the assistant's
 // send_message; the prompt arrives in the runtime's reply envelope.
 func TestAssistantSendMessageAnswersAWaitingHelper(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	helper := f.helper

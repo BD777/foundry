@@ -1,48 +1,37 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
 import { act, createElement, StrictMode } from "react";
 
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window({ url: "https://foundry.example/" });
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLButtonElement",
-  "HTMLInputElement",
-  "HTMLFormElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "SubmitEvent",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "FocusEvent",
-  "NodeFilter",
-  "DOMRect",
-  "PopStateEvent",
-]) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-}
-Object.assign(globalThis, {
-  getComputedStyle: window.getComputedStyle.bind(window),
-  requestAnimationFrame: window.requestAnimationFrame.bind(window),
-  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-  IS_REACT_ACT_ENVIRONMENT: true,
+import { setupDom } from "./harness/dom.mjs";
+const { window, createRoot } = await setupDom({
+  url: "https://foundry.example/",
+  language: null,
+  extraKeys: [
+    "window",
+    "document",
+    "navigator",
+    "Node",
+    "Element",
+    "HTMLElement",
+    "HTMLButtonElement",
+    "HTMLInputElement",
+    "HTMLFormElement",
+    "MutationObserver",
+    "ResizeObserver",
+    "CustomEvent",
+    "Event",
+    "SubmitEvent",
+    "MouseEvent",
+    "PointerEvent",
+    "KeyboardEvent",
+    "FocusEvent",
+    "NodeFilter",
+    "DOMRect",
+    "PopStateEvent",
+  ],
 });
-const { createRoot } = await import("react-dom/client");
 await import("../src/i18n/index.ts");
 const { ConnectorsFeature, WorkspaceConnectorsFeature } =
   await import("../src/features/external-accounts/index.ts");

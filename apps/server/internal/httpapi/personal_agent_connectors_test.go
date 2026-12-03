@@ -10,6 +10,7 @@ import (
 )
 
 func TestPersonalAgentConnectorsRoundTrip(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	if err := f.db.SetWorkspaceKind(ctx, "ws_alice", store.WorkspaceKindPersonalAgent); err != nil {
@@ -73,6 +74,7 @@ func TestPersonalAgentConnectorsRoundTrip(t *testing.T) {
 }
 
 func TestNewAssistantConnectorsStartOff(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	if err := f.db.SetWorkspaceKind(ctx, "ws_alice", store.WorkspaceKindPersonalAgent); err != nil {
@@ -102,6 +104,7 @@ func TestNewAssistantConnectorsStartOff(t *testing.T) {
 }
 
 func TestPersonalAgentPermissionPackageRoundTrip(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	if err := f.db.SetWorkspaceKind(ctx, "ws_alice", store.WorkspaceKindPersonalAgent); err != nil {

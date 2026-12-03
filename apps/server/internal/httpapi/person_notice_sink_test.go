@@ -72,6 +72,7 @@ func noticeFixture() store.PersonNotice {
 // id and text: quotes, newlines and Chinese survive as JSON, and the email is
 // spelled out before it is sent.
 func TestNoticePlanFillsTheBundledSendAsValidJSON(t *testing.T) {
+	t.Parallel()
 	data := bundledNotifyDescriptor(t)
 	notice := noticeFixture()
 	request, err := planNoticeRequest(data, notice, noticeTestOrigin)
@@ -107,6 +108,7 @@ func TestNoticePlanFillsTheBundledSendAsValidJSON(t *testing.T) {
 // A notice that names no Web address opens the pending items page of the
 // server's origin.
 func TestNoticeLinkFallsBackToThePendingPage(t *testing.T) {
+	t.Parallel()
 	notice := noticeFixture()
 	notice.Link = ""
 	request, err := planNoticeRequest(bundledNotifyDescriptor(t), notice, noticeTestOrigin+"/")
@@ -122,6 +124,7 @@ func TestNoticeLinkFallsBackToThePendingPage(t *testing.T) {
 }
 
 func TestNoticePlanRefusesWhatTheDescriptorCannotSend(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(*store.ExtensionInstanceData){
 		"no notify section": func(d *store.ExtensionInstanceData) { d.Descriptor.ServerHeld.Notify = nil },
 		"newer notify":      func(d *store.ExtensionInstanceData) { d.Descriptor.ServerHeld.Notify.Version = 2 },
@@ -141,6 +144,7 @@ func TestNoticePlanRefusesWhatTheDescriptorCannotSend(t *testing.T) {
 // The answer's message id is read at the descriptor's pointer. The pointer
 // the descriptor used to name (/message/id) does not match the answer.
 func TestNoticeAnswerReadsTheSentMessageId(t *testing.T) {
+	t.Parallel()
 	answer := []byte(`{"messageId":"om_real_1"}`)
 	result, err := noticeAnswer(http.StatusAccepted, answer, "/messageId")
 	if err != nil || result.ProviderMessageID != "om_real_1" {
@@ -156,6 +160,7 @@ func TestNoticeAnswerReadsTheSentMessageId(t *testing.T) {
 }
 
 func TestNoticeAnswerClassifiesFailures(t *testing.T) {
+	t.Parallel()
 	audit := []byte(`{"error":{"code":230028,"msg":"The messages do NOT pass the audit, ext=contain sensitive data: EMAIL_ADDRESS"}}`)
 	cases := []struct {
 		name      string
@@ -204,6 +209,7 @@ func (timeoutError) Temporary() bool { return true }
 var _ net.Error = timeoutError{}
 
 func TestNoticeTransportFailuresAreClassified(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		err       error
 		transient bool
@@ -237,6 +243,7 @@ func httpRequester(server *httptest.Server) noticeRequester {
 // A resend after a 500 carries the same clientId, so the provider can tell it
 // is the same notice; the second answer gives the sent message id.
 func TestNoticeResendCarriesTheSameClientID(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var clientIDs []string
 	var paths []string
@@ -292,6 +299,7 @@ func TestNoticeResendCarriesTheSameClientID(t *testing.T) {
 // is ambiguous, so the dispatcher resends with the same id and the 1-hour rule
 // applies.
 func TestNoticeSendThatTimesOutIsAmbiguous(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -316,6 +324,7 @@ func TestNoticeSendThatTimesOutIsAmbiguous(t *testing.T) {
 }
 
 func TestNoticeSinkIDsResolveOnlyConnectorInstances(t *testing.T) {
+	t.Parallel()
 	server := &Server{}
 	if sink, ok := server.resolveNoticeSink("ext:app_1"); !ok || sink == nil {
 		t.Fatal("ext:<instance> resolves to a sink")

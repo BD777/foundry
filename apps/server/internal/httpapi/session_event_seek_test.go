@@ -20,6 +20,7 @@ import (
 // event before the cursor holds is 404, whether gone or already loaded; the
 // thread read refuses the parameter.
 func TestEventsThroughReadsBackToAMessage(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerCatchUpDaemon(t, db, "dev_seek", "ws_seek", "agent_seek")

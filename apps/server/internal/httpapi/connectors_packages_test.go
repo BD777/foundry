@@ -34,6 +34,7 @@ func packageConnectorExtension() map[string]any {
 }
 
 func TestConnectorPackageSelectsDevicesAndLinksSessionSkillsAndPins(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -156,6 +157,7 @@ func TestConnectorPackageSelectsDevicesAndLinksSessionSkillsAndPins(t *testing.T
 }
 
 func TestConnectorPackageDeviceEligibilityExplainsOfflineAndUnsupportedPlatforms(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	descriptor := store.ConnectorDescriptor{
 		Kind: "openlark", Package: &store.ConnectorPackage{
@@ -184,6 +186,7 @@ func contains(values []string, want string) bool {
 }
 
 func TestRepositoryToolIsReadByAnotherDeviceAndHeldForTheTarget(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	httpServer := httptest.NewServer(f.handler)
 	defer httpServer.Close()
@@ -232,6 +235,7 @@ func TestRepositoryToolIsReadByAnotherDeviceAndHeldForTheTarget(t *testing.T) {
 }
 
 func TestPackageInstancesFollowNetworkAndReadiness(t *testing.T) {
+	t.Parallel()
 	devices := []store.DeviceProjection{{ID: "dev_a", Label: "a"}, {ID: "dev_b", Label: "b"}}
 	listed := []store.ConnectorServerHeldInstance{
 		{ID: "inst_lan", Label: "LAN", Network: "device", Status: "ready", AvailableDevices: []store.ConnectorServerHeldDeviceCheck{

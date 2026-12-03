@@ -13,6 +13,7 @@ import (
 // home_workspace_id moves it there and out of the plan; from then on the plan
 // shows the home but never stores it, and a later start moves nothing again.
 func TestPersonalAgentItemHomeMigratesFromThePlan(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	routed, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Compare formats",
 		Plan: &store.PersonalAgentItemPlan{Mode: "execute", Progress: "ready"}})
@@ -88,6 +89,7 @@ func TestPersonalAgentItemHomeMigratesFromThePlan(t *testing.T) {
 // One session holds an item at a time: a claim replaces the holder and says
 // whom; only the holder releases; a save keeps the holder.
 func TestPersonalAgentItemHolder(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Ship the release", HomeWorkspaceID: "ws_a"})
 	if err != nil {
@@ -129,6 +131,7 @@ func TestPersonalAgentItemHolder(t *testing.T) {
 // The person's ledger reads across their assistants; a workspace keeps the
 // items homed there and those whose helpers run there.
 func TestPersonalAgentItemPageByWorkspace(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	add := func(assistantID, text, home string) store.PersonalAgentListItem {
 		t.Helper()
@@ -191,6 +194,7 @@ func TestPersonalAgentItemPageByWorkspace(t *testing.T) {
 // recorded by Foundry, and tells the observer so the item files follow: both
 // deletions let items go the same way. Items elsewhere are left alone.
 func TestDeletedWorkspaceRehomesItsItems(t *testing.T) {
+	t.Parallel()
 	for name, deleteHome := range map[string]func(context.Context, *Store) error{
 		"workspace deleted": func(ctx context.Context, db *Store) error {
 			_, err := db.DeleteWorkspace(ctx, "ws_home")
@@ -288,6 +292,7 @@ func testDeletedHomeRehomesItsItems(t *testing.T, deleteHome func(context.Contex
 // helper_ended once when its session ends; working again records nothing but
 // still tells the observer.
 func TestLinkedHelpersAreTheItemsHelpers(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	if err := db.RegisterDaemon(ctx, homeRegistration("dev_home", "linux-dev")); err != nil {
 		t.Fatal(err)

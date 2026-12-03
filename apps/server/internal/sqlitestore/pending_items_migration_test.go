@@ -8,6 +8,7 @@ import (
 // Reading answers with a model (DEV-125 P2) is gone: reopening a database
 // that has its settings and items drops both, and a second start is a no-op.
 func TestPendingTriageStorageIsDropped(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := t.TempDir() + "/foundry.db"
 	db, err := Open(path)

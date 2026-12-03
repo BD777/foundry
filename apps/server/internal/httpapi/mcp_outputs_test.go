@@ -128,6 +128,7 @@ func (d *fakeDevice) received(requestType string) []json.RawMessage {
 // background work; a reader with Viewer reach gets what the web shows a
 // Viewer.
 func TestReadContextReadsWhatASessionProduced(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	server := NewServer(db)
@@ -264,6 +265,7 @@ func TestReadContextReadsWhatASessionProduced(t *testing.T) {
 // device. One call's files share a folder under their own names, and are
 // published only once the session they come with is accepted.
 func TestAttachmentsHandFilesToASessionOnAnotherDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	live := httptest.NewServer(f.handler)
@@ -373,6 +375,18 @@ func TestAttachmentsHandFilesToASessionOnAnotherDevice(t *testing.T) {
 	if steps := writeLog()[relativePath]; !slices.Equal(steps, []string{"write", "publish"}) {
 		t.Fatalf("steps for %s = %v, want written unpublished, then published", relativePath, steps)
 	}
+	var run struct {
+		Session store.AgentSession `json:"session"`
+	}
+	for deadline := time.Now().Add(5 * time.Second); run.Session.Input.Prompt != "read the plan"; {
+		for _, raw := range bob.received(wsRunSessionType) {
+			_ = json.Unmarshal(raw, &run)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("bob's device got no run_session for the child")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	publishedAt, dispatchedAt := -1, -1
 	bob.mu.Lock()
 	for index, request := range bob.requests {
@@ -397,18 +411,6 @@ func TestAttachmentsHandFilesToASessionOnAnotherDevice(t *testing.T) {
 	if len(reads) != 4 || reads[0].Path != "/work/alice/docs/plan.md" || reads[1].Offset != attachmentChunkBytes || reads[0].MaxBytes != maxMCPAttachmentBytes ||
 		reads[2].Path != "/work/alice/notes/plan.md" {
 		t.Fatalf("reads on alice's device = %+v", reads)
-	}
-	var run struct {
-		Session store.AgentSession `json:"session"`
-	}
-	for deadline := time.Now().Add(5 * time.Second); run.Session.Input.Prompt != "read the plan"; {
-		for _, raw := range bob.received(wsRunSessionType) {
-			_ = json.Unmarshal(raw, &run)
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("bob's device got no run_session for the child")
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	attachments := run.Session.Input.Attachments
 	if len(attachments) != 2 || attachments[0].Name != "plan.md" || attachments[0].Path != delivered[0].Path ||
@@ -477,6 +479,7 @@ func TestAttachmentsHandFilesToASessionOnAnotherDevice(t *testing.T) {
 // A file or diff is read a window of lines at a time, cut between lines,
 // and the header says which lines it holds and where to read on.
 func TestLineWindowPagesAFile(t *testing.T) {
+	t.Parallel()
 	var lines []string
 	for index := 1; index <= 1000; index++ {
 		lines = append(lines, fmt.Sprintf("line %d", index))

@@ -13,6 +13,7 @@ import (
 )
 
 func TestAssistantStopOfflineWaitsForEvidence(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -35,6 +36,7 @@ func TestAssistantStopOfflineWaitsForEvidence(t *testing.T) {
 	}
 }
 func TestAssistantStopCannotCancelALaterInput(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -68,6 +70,7 @@ func TestAssistantStopCannotCancelALaterInput(t *testing.T) {
 	}
 }
 func TestAssistantUnsentInputCanStopWithoutDevice(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -91,6 +94,7 @@ func TestAssistantUnsentInputCanStopWithoutDevice(t *testing.T) {
 }
 
 func TestAssistantProjectedCancellationNeedsNativeEndReceipt(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -121,6 +125,7 @@ func TestAssistantProjectedCancellationNeedsNativeEndReceipt(t *testing.T) {
 // reason replaces the generic one; a completed session is never relabelled
 // (DEV-267).
 func TestAssistantRunControlReasonWinsOverWorkerCancel(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	session := f.conversation
@@ -149,6 +154,7 @@ func TestAssistantRunControlReasonWinsOverWorkerCancel(t *testing.T) {
 // that has used far past every legacy limit, with a stale observation
 // clock, stays monitoring until someone asks it to stop (DEV-271).
 func TestAssistantLongTurnIsNeverStoppedByFoundry(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -183,6 +189,7 @@ func TestAssistantLongTurnIsNeverStoppedByFoundry(t *testing.T) {
 }
 
 func TestAssistantStopRPCIsBoundedWhenDeviceDoesNotAnswer(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -210,6 +217,7 @@ func TestAssistantStopRPCIsBoundedWhenDeviceDoesNotAnswer(t *testing.T) {
 	}
 }
 func TestAssistantAcceptanceAndPauseBindBeforeDeviceDispatch(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent, _ := f.db.GetPersonalAgent(ctx, f.aliceID)

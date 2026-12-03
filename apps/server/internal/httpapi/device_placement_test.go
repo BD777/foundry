@@ -15,6 +15,7 @@ import (
 // Only a device's owner sets its labels, they are normalized, and the
 // list answers the caller's own devices with what was detected.
 func TestDeviceLabelsAreTheOwnersToSet(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	reportCorpExtension(t, f)
@@ -104,6 +105,7 @@ func (f assistantFixture) create(t *testing.T, needs ...string) (map[string]json
 }
 
 func TestNewProjectsGoWhereWhatTheyNeedIs(t *testing.T) {
+	t.Parallel()
 	f := placementFixture(t)
 
 	answer, text := f.create(t, "network:corp")
@@ -152,6 +154,7 @@ func TestNewProjectsGoWhereWhatTheyNeedIs(t *testing.T) {
 // chose it ("can start new projects here", or their default place), never
 // through a default, and the answer says it is shared.
 func TestPlacementUsesSharedComputersOnlyAsChosen(t *testing.T) {
+	t.Parallel()
 	f := placementFixture(t)
 	ctx, db := context.Background(), f.server.store
 	identity := store.DeviceAccountIdentity{OSAccountFingerprint: "shared-account", HostFingerprint: "host"}
@@ -206,6 +209,7 @@ func TestPlacementUsesSharedComputersOnlyAsChosen(t *testing.T) {
 // The assistant's snapshot lists each computer's labels and detected
 // facts in the words it passes as needs.
 func TestListComputersShowsWhatComputersHave(t *testing.T) {
+	t.Parallel()
 	f := placementFixture(t)
 	agent, err := f.server.store.GetPersonalAgent(context.Background(), f.aliceID)
 	if err != nil {
@@ -223,6 +227,7 @@ func TestListComputersShowsWhatComputersHave(t *testing.T) {
 // Detected resources become facts: a toolchain by id, a GPU by vendor (or
 // none), nothing for a resource that is not ready.
 func TestResourceFacts(t *testing.T) {
+	t.Parallel()
 	ready := store.ResourceReadiness{Ready: true, Level: "installed"}
 	cases := []struct {
 		instance store.ResourceInstance

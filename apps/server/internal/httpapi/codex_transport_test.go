@@ -11,6 +11,7 @@ import (
 // Responses WebSocket on its transcript; the server keeps it for the server
 // profile that session ran, and only for that one.
 func TestCodexTransportLearnedFromTheSessionThatRanIt(t *testing.T) {
+	t.Parallel()
 	db := newSecretTestStore(t)
 	ctx := context.Background()
 	const deviceID, workspaceID = "dev_ws", "ws_ws"
@@ -84,6 +85,7 @@ func TestCodexTransportLearnedFromTheSessionThatRanIt(t *testing.T) {
 }
 
 func TestProfileCodexTransportChoice(t *testing.T) {
+	t.Parallel()
 	input := store.SaveProfileInput{Runtime: "codex", Label: "G", AuthMode: "custom", BaseURL: "https://g/v1"}
 	if message := normalizeProfileInput(&input, true); message != "" || input.CodexTransport != store.CodexTransportAuto {
 		t.Fatalf("empty is auto on a compatible Codex endpoint: %q %q", message, input.CodexTransport)

@@ -9,6 +9,7 @@ import (
 )
 
 func TestWorkerGroupsKeepOwnerCursorAndProviderScopedUsage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := Open(":memory:")
 	if err != nil {
@@ -75,6 +76,7 @@ func TestWorkerGroupsKeepOwnerCursorAndProviderScopedUsage(t *testing.T) {
 }
 
 func TestOpenMigratesModelPoolsToCrossProviderWorkerGroups(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := t.TempDir() + "/legacy.db"
 	db, err := Open(path)

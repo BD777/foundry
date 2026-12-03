@@ -18,6 +18,7 @@ func changedIDs(list store.SessionWorkList) []string {
 }
 
 func TestDeviceWorkChangesNameOnlyWhatChangedAfterTheCursor(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	other := w
@@ -59,6 +60,7 @@ func TestDeviceWorkChangesNameOnlyWhatChangedAfterTheCursor(t *testing.T) {
 }
 
 func TestDeviceWorkChangesPageInChangeOrder(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	for _, id := range []string{"work_e", "work_d", "work_c", "work_b"} {
@@ -88,6 +90,7 @@ func TestDeviceWorkChangesPageInChangeOrder(t *testing.T) {
 }
 
 func TestDeviceWorkChangesReportDeletionsAndForeignCursorsReadAll(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	full, _ := s.DeviceSessionWorkChanges(ctx, "device", "", 100)
@@ -118,6 +121,7 @@ func TestDeviceWorkChangesReportDeletionsAndForeignCursorsReadAll(t *testing.T) 
 // Writes that do not know the change sequence (the generic workspace
 // deletion and prune) are numbered too.
 func TestDeviceWorkChangesIncludeWritesThatDoNotKnowTheSequence(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	full, _ := s.DeviceSessionWorkChanges(ctx, "device", "", 100)
@@ -138,6 +142,7 @@ func TestDeviceWorkChangesIncludeWritesThatDoNotKnowTheSequence(t *testing.T) {
 // A device's re-reported native state is saved; it was decoded over the
 // evidence, looked unchanged, and the device reported it again every sweep.
 func TestReportedNativeStateIsSavedOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := workFixture(t)
 	ctx := context.Background()
 	native := func(stop string) *store.NativeWorkInfo {
@@ -170,6 +175,7 @@ func TestReportedNativeStateIsSavedOnce(t *testing.T) {
 // Only the time of a report changed: nothing is written, so no device
 // reads it as a change; the time is refreshed every ten minutes.
 func TestObservationThatOnlyMovesItsTimeIsNotWritten(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	observe := func(at string) {

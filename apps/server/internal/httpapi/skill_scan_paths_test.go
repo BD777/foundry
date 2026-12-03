@@ -7,6 +7,7 @@ import (
 )
 
 func TestDeviceScanUsesOnlyDeviceRoots(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	paths, err := fixture.server.scanPaths(context.Background(), fixture.deviceID)
 	if err != nil {

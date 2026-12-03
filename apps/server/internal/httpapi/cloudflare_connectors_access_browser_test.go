@@ -30,6 +30,7 @@ import (
 // a session of the bound workspace call Cloudflare through the gateway with
 // its stand-in handle, as the official cf CLI does through the forwarder.
 func TestCloudflareAccessBrowserFixture(t *testing.T) {
+	t.Parallel()
 	directory := os.Getenv("DEV092_BROWSER_FIXTURE")
 	if directory == "" {
 		t.Skip("opt-in browser fixture")

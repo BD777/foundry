@@ -11,6 +11,7 @@ import (
 // Keeping the library version of a same-named skill publishes nothing and
 // leaves the device folder unlinked, so it is offered again after a change.
 func TestKeepLibraryVersionPublishesNothing(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	libraryZip, libraryIndex := versionArchive(t, "alpha", "library", zip.Store)

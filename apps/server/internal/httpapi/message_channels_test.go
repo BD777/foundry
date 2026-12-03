@@ -80,6 +80,7 @@ func newChannelSessionFixture(t *testing.T) channelSessionFixture {
 // within the assistant's package; a write passes without a card only inside
 // the conversation the turn was granted (DEV-265).
 func TestMessageChannelSessionsAreNarrowedToTheChannelScope(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	if err := f.db.SetSessionConnectorGrants(ctx, f.session.ID, "xacc_lark", []store.SessionConnectorGrant{{
@@ -140,6 +141,7 @@ func TestMessageChannelSessionsAreNarrowedToTheChannelScope(t *testing.T) {
 // A channel's session belongs to the assistant itself: what it hands over
 // goes straight to the person, with its note.
 func TestMessageChannelSessionHandsOverToThePerson(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	f.needsYouFixture.token = f.token
 	text, failed := f.needsYou(t, map[string]any{"op": "hand_over", "sessionId": f.session.ID, "note": "张三问能否今天合并 MR；草稿：今天下午合并。"})
@@ -183,6 +185,7 @@ func (f channelSessionFixture) mustDeliveries(t *testing.T) []store.MessageChann
 // The person's own messages to the assistant never wait behind a channel's
 // conversation, and two channel conversations do not wait for each other.
 func TestChannelInboxEntriesDoNotHoldThePersonsMessages(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	capture := func(channel, message string) store.PersonalAgentInboxEntry {
@@ -220,6 +223,7 @@ func TestChannelInboxEntriesDoNotHoldThePersonsMessages(t *testing.T) {
 // The settings try rules with the channel's own matcher: made-up samples,
 // and the source's recent messages the person's channels saw, by name.
 func TestMessageChannelRulesTryAndPeers(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -273,6 +277,7 @@ func TestMessageChannelRulesTryAndPeers(t *testing.T) {
 // is the assistant's own conversation: assistant tools, the package (and
 // the channel's scope), and no assistant files written into that folder.
 func TestChannelSessionInItsWorkspaceIsTheAssistantsConversation(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	f.channel.WorkspaceID = "ws_budget"
@@ -327,6 +332,7 @@ func TestChannelSessionInItsWorkspaceIsTheAssistantsConversation(t *testing.T) {
 // A channel's workspace lives inside the assistant home, channels/<slug>
 // (DEV-251); the person's file tree shows it there.
 func TestAChannelsWorkspaceIsNestedInTheAssistantHome(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	path, err := f.server.channelWorkspacePath(context.Background(), f.agent, f.channel)
 	if err != nil {
@@ -341,6 +347,7 @@ func TestAChannelsWorkspaceIsNestedInTheAssistantHome(t *testing.T) {
 // device dispatch (run control) takes the session; the account and model
 // are the assistant's own.
 func TestChannelTurnIsPinnedInTheChannelWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	home, err := f.server.runs.Pin(ctx, f.agent, "home-turn", "coordinator", f.agent.WorkspaceID)
@@ -375,6 +382,7 @@ func TestChannelTurnIsPinnedInTheChannelWorkspace(t *testing.T) {
 // assistant's home, writable) is not continued: the next turn starts a new
 // read-only session in the channel's workspace.
 func TestChannelSessionFromTheHomeIsReplaced(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	if state, ok := f.server.messageChannelSessionState(ctx, f.session.ID); !ok || !state.Replaced {
@@ -396,6 +404,7 @@ func TestChannelSessionFromTheHomeIsReplaced(t *testing.T) {
 }
 
 func TestParseChannelInbox(t *testing.T) {
+	t.Parallel()
 	for channel, want := range map[string]struct {
 		id      string
 		segment int
@@ -418,6 +427,7 @@ func TestParseChannelInbox(t *testing.T) {
 // window, not from the account's last few hundred audit lines, which a
 // busy account fills with other sessions' reads.
 func TestMessageChannelActionsSurviveABusyAccount(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	if err := f.db.AppendExternalAccountEvent(ctx, store.ExternalAccountEvent{AccountID: "xacc_lark", Kind: "extension_connector_request", SessionID: f.session.ID,
@@ -449,6 +459,7 @@ func TestMessageChannelActionsSurviveABusyAccount(t *testing.T) {
 // (「channel · conversation」): automatic naming after its first answer
 // does not replace it, and the person's rename still does.
 func TestChannelSessionTitleIsKeptFromAutomaticNaming(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	title := "Lark /fd · 张三"

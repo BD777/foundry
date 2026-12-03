@@ -36,6 +36,7 @@ func piecesForTest(t *testing.T, envelope wsEnvelope, size int) []wsReplyChunkPa
 // A worker on a slow uplink sends a large answer in pieces, with its own
 // messages in between; the request gets the whole answer.
 func TestLargeReplyInPiecesAnswersItsRequest(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	server := NewServer(db)
 	httpServer := serveForTest(t, server)
@@ -107,6 +108,7 @@ func TestLargeReplyInPiecesAnswersItsRequest(t *testing.T) {
 // Pieces that cannot make one envelope are refused, and what arrived of it
 // is let go.
 func TestEnvelopePiecesRefuseWhatCannotAssemble(t *testing.T) {
+	t.Parallel()
 	whole := wsEnvelope{ID: "rpc_1", Type: wsFileReadType, Payload: json.RawMessage(`{"content":"` + strings.Repeat("x", 100) + `"}`)}
 	cases := map[string]func(t *testing.T) []wsReplyChunkPayload{
 		"a later piece first": func(t *testing.T) []wsReplyChunkPayload {
@@ -166,6 +168,7 @@ func TestEnvelopePiecesRefuseWhatCannotAssemble(t *testing.T) {
 
 // A request whose answer arrives broken fails at once, not at its timeout.
 func TestBrokenPiecesFailTheirRequestAtOnce(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	connection := newDaemonConnection(fixture.server.hub, nil)
 	defer close(connection.done)
@@ -187,6 +190,7 @@ func TestBrokenPiecesFailTheirRequestAtOnce(t *testing.T) {
 // Each piece is credited on its own (an ack naming its replyChunkSeq),
 // before and apart from the acknowledgement of anything else.
 func TestBulkChunkPiecesAreCredited(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newEmptyTestStore(t))
 	live := serveForTest(t, server)
 	conn := dialDaemonForTest(t, live)

@@ -8,6 +8,7 @@ import (
 )
 
 func TestMCPInstructionsStateTheContractWithinClientLimits(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newTestStore(t))
 	got := server.mcpInstructions(context.Background(), Actor{})
 	for _, want := range []string{"Foundry runs Claude Code and Codex", "foundry skill", "Connected accounts", "Connectors"} {
@@ -24,6 +25,7 @@ func TestMCPInstructionsStateTheContractWithinClientLimits(t *testing.T) {
 }
 
 func TestSharedSystemAccountInstructionNamesEveryone(t *testing.T) {
+	t.Parallel()
 	if got := sharedSystemAccountInstruction([]string{"Alice"}); !strings.Contains(got, "shared with Alice") {
 		t.Fatalf("one: %s", got)
 	}

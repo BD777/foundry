@@ -9,6 +9,7 @@ import (
 )
 
 func TestListModelsCarriesEachModelsEfforts(t *testing.T) {
+	t.Parallel()
 	profile := store.AgentProfileProjection{ID: "codex_official", Runtime: "codex"}
 	models := []store.AgentModelOption{{
 		ID:                     "gpt-6-astra",

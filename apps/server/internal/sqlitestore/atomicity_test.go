@@ -52,6 +52,7 @@ func registrationInput(t *testing.T, workspaceID string, marker string) store.Da
 }
 
 func TestRegisterDaemonRollsBackFailedReplacement(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	const workspaceID = "ws_rollback"
@@ -97,6 +98,7 @@ func TestRegisterDaemonRollsBackFailedReplacement(t *testing.T) {
 }
 
 func TestClaimIssueExecutionDoesNotHandOneIssueToTwoDevices(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	const workspaceID = "ws_claim"
@@ -164,6 +166,7 @@ func TestClaimIssueExecutionDoesNotHandOneIssueToTwoDevices(t *testing.T) {
 }
 
 func TestCreateIssueAfterDeleteDoesNotOverwriteExistingIssue(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	const workspaceID = "ws_sequence"

@@ -27,6 +27,7 @@ func lifecycleAssistant(t *testing.T, db *Store) store.PersonalAgent {
 }
 
 func TestDeviceLifecycleReferencesAndRepair(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	original := lifecycleAssistant(t, db)
 	vault, err := db.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "vault_old", UserID: original.UserID, Kind: "memory", DeviceID: "dev_old", WorkspaceID: "ws_old", RootPath: "knowledge"})
@@ -83,6 +84,7 @@ func TestDeviceLifecycleReferencesAndRepair(t *testing.T) {
 }
 
 func TestDeviceLifecycleLateWritesAndSameNameOffline(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	agent := lifecycleAssistant(t, db)
 	for _, id := range []string{"dev_old", "dev_active"} {
@@ -150,6 +152,7 @@ func TestDeviceLifecycleLateWritesAndSameNameOffline(t *testing.T) {
 }
 
 func TestDeviceLifecycleRemovalRacesGrantAndLease(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"settings", "lease"} {
 		t.Run(kind, func(t *testing.T) {
 			db, ctx := newTestStore(t), context.Background()
@@ -194,6 +197,7 @@ func TestDeviceLifecycleRemovalRacesGrantAndLease(t *testing.T) {
 // Running scheduled work does not keep an offline device, and nothing
 // resumes it once the device is removed.
 func TestDeviceLifecycleRemovedServiceCannotResume(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	lifecycleAssistant(t, db)
 	item, err := db.SaveSessionWork(ctx, store.SessionWork{ID: "service", SessionID: "session", ThreadID: "thread", DeviceID: "dev_old", Source: "foundry", Kind: "process", Management: "managed", DesiredState: "enabled", Observation: store.WorkObservation{Status: "running"}, AllowedActions: []string{"stop", "resume"}})
@@ -208,6 +212,7 @@ func TestDeviceLifecycleRemovedServiceCannotResume(t *testing.T) {
 
 // Leases on a removed device's resources, live or ended, go with it.
 func TestDeviceLifecycleLeasesGoWithDevice(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	lifecycleAssistant(t, db)
 	leases := []store.ResourceLease{
@@ -227,6 +232,7 @@ func TestDeviceLifecycleLeasesGoWithDevice(t *testing.T) {
 }
 
 func TestDeviceLifecycleConnectorBindingCleanup(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	agent := lifecycleAssistant(t, db)
 	bindings := []store.DeviceConnectorBindingInput{{DeviceID: "dev_old", Kind: "corpcli"}, {DeviceID: "dev_active", Kind: "corpcli"}}

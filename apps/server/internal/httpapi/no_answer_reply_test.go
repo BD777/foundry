@@ -9,6 +9,7 @@ import (
 // The no-answer reply names each question by the item and index the Worker
 // matches, marks it noAnswer and carries the reason; it has no answer.
 func TestAgentQuestionNoAnswerTextNamesEachQuestionAndTheReason(t *testing.T) {
+	t.Parallel()
 	text, err := agentQuestionNoAnswerText("not needed any more", []questionRef{
 		{itemID: "turn_1/call_9", question: "Which file?"},
 		{itemID: "turn_1/call_10", question: "Which branch?"},

@@ -20,6 +20,7 @@ func verificationFixtureState(t *testing.T) (db *Store, issueID string, revision
 // A queued or running verification does not keep an offline device: it
 // goes with the device, its issue and the rest of their evidence.
 func TestOfflineDeviceWithVerificationsIsRemovable(t *testing.T) {
+	t.Parallel()
 	db, issueID, revision, candidateID := verificationFixtureState(t)
 	ctx := context.Background()
 	owner := store.ActorRef{Kind: "local_owner", ID: "owner", DisplayName: "Owner"}
@@ -49,6 +50,7 @@ func TestOfflineDeviceWithVerificationsIsRemovable(t *testing.T) {
 // tombstone commits — otherwise the new row would deadlock every later
 // removal attempt through the very busy counter it feeds.
 func TestRequestVerificationGatedAfterRemoval(t *testing.T) {
+	t.Parallel()
 	db, issueID, revision, candidateID := verificationFixtureState(t)
 	ctx := context.Background()
 	issue, err := db.GetIssue(ctx, issueID)
@@ -72,6 +74,7 @@ func TestRequestVerificationGatedAfterRemoval(t *testing.T) {
 // A confirmed issue waiting for its device does not keep it: once the
 // device is removed nothing claims the issue, and the purge deletes it.
 func TestRemovedDeviceQueuedIssueIsNeverClaimed(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerDeviceRemovalDaemon(t, db, "dev_queued", "ws_queued")
@@ -92,6 +95,7 @@ func TestRemovedDeviceQueuedIssueIsNeverClaimed(t *testing.T) {
 // blocked/verifying issue requeues it to pending; that internal path must
 // refuse to create dispatchable work for a removed device.
 func TestConfirmContractGatedAfterRemoval(t *testing.T) {
+	t.Parallel()
 	db, issueID, _, _ := verificationFixtureState(t)
 	ctx := context.Background()
 	issue, err := db.GetIssue(ctx, issueID)

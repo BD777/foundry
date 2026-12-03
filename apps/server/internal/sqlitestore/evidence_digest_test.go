@@ -14,6 +14,7 @@ import (
 // The worker digests with JSON.stringify; packages/worker/test/evidence-digest.test.mjs checks
 // its digestObject against the same canonical texts.
 func TestEvidenceCanonicalDigestMatchesJavaScript(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../../packages/protocol/test/evidence-digest-fixtures.json")
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +46,7 @@ func TestEvidenceCanonicalDigestMatchesJavaScript(t *testing.T) {
 //     JSON up to key order (same digest); input that omits a variant's required collection is
 //     no longer filled in, so the schema rejects it.
 func TestEvidenceModelEncodingUnchanged(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../../packages/protocol/test/evidence-union-fixtures.json")
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +106,7 @@ func TestEvidenceModelEncodingUnchanged(t *testing.T) {
 // checked in: FOUNDRY_EVIDENCE_ROWS names a JSONL file of {"kind", "payload"} objects read
 // from a database copy (see docs/refactor/phase6-openapi-design.md, S0).
 func TestStoredEvidenceRoundTrip(t *testing.T) {
+	t.Parallel()
 	path := os.Getenv("FOUNDRY_EVIDENCE_ROWS")
 	if path == "" {
 		t.Skip("FOUNDRY_EVIDENCE_ROWS is not set")

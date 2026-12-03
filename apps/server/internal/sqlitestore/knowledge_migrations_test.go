@@ -56,6 +56,7 @@ func moveToVerification(t *testing.T, db *Store, ctx context.Context, root store
 	return move
 }
 func TestKnowledgeMigrationAtomicSwitchAndRacingForget(t *testing.T) {
+	t.Parallel()
 	db, ctx, root, doc := migrationFixture(t)
 	move := moveToVerification(t, db, ctx, root, doc)
 	if _, err := db.CaptureKnowledgeMutation(ctx, store.KnowledgeMutation{ID: "write-during-move", UserID: root.UserID, VaultID: root.ID, EntryID: "new", Epoch: 1, Action: "write", RequestHash: "new"}); err == nil {
@@ -114,6 +115,7 @@ func TestKnowledgeMigrationAtomicSwitchAndRacingForget(t *testing.T) {
 	}
 }
 func TestKnowledgeMigrationRejectsChangedManifestAndCanCancelBeforeSwitch(t *testing.T) {
+	t.Parallel()
 	db, ctx, root, doc := migrationFixture(t)
 	move := moveToVerification(t, db, ctx, root, doc)
 	move.Manifest[0].SourceRef = "untrusted-change"

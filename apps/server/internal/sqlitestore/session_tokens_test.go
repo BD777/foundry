@@ -11,6 +11,7 @@ import (
 // background work and timers use it days after the last turn, and after a
 // failed or canceled one. Archiving revokes it; so does its hard expiry.
 func TestSessionTokenFollowsTheSessionNotItsTurns(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	execAll(t, db,
@@ -51,6 +52,7 @@ func TestSessionTokenFollowsTheSessionNotItsTurns(t *testing.T) {
 // worker relies on it working for up to 20 h after it was minted, whatever
 // the session did in between, before and after the next dispatch.
 func TestEarlierSessionTokenServesReusedProcess(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	execAll(t, db,
@@ -83,6 +85,7 @@ func TestEarlierSessionTokenServesReusedProcess(t *testing.T) {
 // A lease's command token resolves to its session with the lease named; the
 // session's own tokens name none. The column joins a table made without it.
 func TestLeaseCommandTokenNamesItsLease(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	execAll(t, db,

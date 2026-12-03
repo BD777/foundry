@@ -44,6 +44,7 @@ func noisePNG(t *testing.T, width, height int) []byte {
 }
 
 func TestDerivedImagesFitTheirBudgetKeepTheirShapeAndFlattenTransparency(t *testing.T) {
+	t.Parallel()
 	data := noisePNG(t, 1200, 900)
 	preview, err := deriveAttachmentImage(context.Background(), data, "preview")
 	if err != nil {
@@ -82,6 +83,7 @@ func TestDerivedImagesFitTheirBudgetKeepTheirShapeAndFlattenTransparency(t *test
 // original. The viewer still gets a small preview, and opening the full
 // image afterwards is served from what the server already read.
 func TestPreviewOfAnOriginalIsDerivedAndTheOriginalReadOnce(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()
@@ -133,6 +135,7 @@ func withOrientation(t *testing.T, data []byte, orientation uint16) []byte {
 }
 
 func TestDerivedImagesAreTurnedUprightAsTheirExifSays(t *testing.T) {
+	t.Parallel()
 	// Landscape as stored, left half red: orientation 6 means the camera was
 	// turned right, so upright the image is portrait with red on top.
 	source := image.NewRGBA(image.Rect(0, 0, 400, 200))
@@ -175,6 +178,7 @@ func TestDerivedImagesAreTurnedUprightAsTheirExifSays(t *testing.T) {
 }
 
 func TestADerivationWaitsForTheOneBeforeItOnlyWhileItsViewerWaits(t *testing.T) {
+	t.Parallel()
 	var stored bytes.Buffer
 	if err := jpeg.Encode(&stored, image.NewRGBA(image.Rect(0, 0, 64, 64)), nil); err != nil {
 		t.Fatal(err)

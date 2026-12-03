@@ -82,6 +82,7 @@ func s2HandoverNotices(t *testing.T, f digestFixture, sessionID string) []store.
 // The holder of an item whose conversation a break moved on from (DEV-336)
 // takes the item's signals in the part that goes on, not in the part it left.
 func TestItemSignalsFollowTheHolderIntoTheBreakNextPart(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -111,6 +112,7 @@ func TestItemSignalsFollowTheHolderIntoTheBreakNextPart(t *testing.T) {
 // With no holder, an item's signal falls back to the home conversation: the
 // item's own conversation, even the latest one, is never the fallback (DEV-340).
 func TestItemSignalWithoutHolderSkipsItemConversations(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -131,6 +133,7 @@ func TestItemSignalWithoutHolderSkipsItemConversations(t *testing.T) {
 // Claiming an item hands the item over to a live holder with a notice of
 // fact; a holder that is archived hears nothing (DEV-340).
 func TestItemHandoverNoticeReachesOnlyALiveOldHolder(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		archive    bool
@@ -169,6 +172,7 @@ func TestItemHandoverNoticeReachesOnlyALiveOldHolder(t *testing.T) {
 // An item's conversation that a break moved on from is not handed the item
 // over: its next part takes the item, and the part it left hears nothing.
 func TestItemConversationBreakDoesNotNoticeItsOwnPreviousPart(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

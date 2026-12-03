@@ -16,6 +16,7 @@ import (
 // Files a Feishu message brings are stored on the workspace's device as a
 // person's upload is, named and typed the same way, within its limit.
 func TestFeishuFilesGoThroughTheWorkspaceDevice(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newEmptyTestStore(t))
 	testServer := serveForTest(t, server)
 	const attachments = "/nonexistent-on-server/remote-ws/.foundry/attachments"
@@ -69,6 +70,7 @@ func TestFeishuFilesGoThroughTheWorkspaceDevice(t *testing.T) {
 }
 
 func TestAnUnnamedImageGetsItsUsualExtension(t *testing.T) {
+	t.Parallel()
 	for mimeType, want := range map[string]string{"image/jpeg": "image.jpg", "image/png": "image.png", "text/plain": "image"} {
 		if got := ensureAttachmentExtension("image", mimeType); got != want {
 			t.Errorf("%s: %q, want %q", mimeType, got, want)

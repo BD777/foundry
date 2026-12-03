@@ -46,6 +46,7 @@ func mcpContentCall(t *testing.T, handler http.Handler, token, tool string, argu
 // operation in the audit and takes the screen back; the session is then
 // refused and told why. Another person's session never sees the screen.
 func TestSessionLeasesAndOperatesAScreen(t *testing.T) {
+	t.Parallel()
 	f := newReachFixture(t)
 	ctx := context.Background()
 	live := httptest.NewServer(f.handler)
@@ -175,6 +176,7 @@ func TestSessionLeasesAndOperatesAScreen(t *testing.T) {
 // A stopped daemon is not a dead end for an agent: acquire asks the worker
 // to start CuaDriver, waits for its fresh snapshot, and leases it.
 func TestAcquireStartsStoppedCuaDriverBeforeLease(t *testing.T) {
+	t.Parallel()
 	f := newReachFixture(t)
 	ctx := context.Background()
 	live := httptest.NewServer(f.handler)
@@ -262,6 +264,7 @@ func TestAcquireStartsStoppedCuaDriverBeforeLease(t *testing.T) {
 // tells it (session_turn), and the leases follow it: acquired in it, a
 // screen is active; once it ended, parked.
 func TestAgentTurnKeepsLeaseActive(t *testing.T) {
+	t.Parallel()
 	f := newReachFixture(t)
 	ctx := context.Background()
 	live := httptest.NewServer(f.handler)

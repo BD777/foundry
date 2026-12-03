@@ -11,6 +11,7 @@ import (
 // Every background job ends with the server: stop returns only once each
 // one has returned, so none still works on the store after it closes.
 func TestStopBackgroundWaitsForEveryJob(t *testing.T) {
+	t.Parallel()
 	server := NewServerWithOptions(newTestStore(t), ServerOptions{Integrations: integrations.New(false)})
 	if len(server.backgroundJobs()) < len(server.integrationStarters())+10 {
 		t.Fatalf("background jobs = %d", len(server.backgroundJobs()))
@@ -31,6 +32,7 @@ func TestStopBackgroundWaitsForEveryJob(t *testing.T) {
 // everyAfter runs its work on a kick before the interval is up, and not
 // before either.
 func TestEveryAfterRunsOnKick(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	kick := make(chan struct{})
 	ran := make(chan struct{}, 1)

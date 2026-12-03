@@ -41,6 +41,7 @@ func (f assistantFixture) currentPackage(t *testing.T) store.PermissionPackage {
 }
 
 func TestPermissionPackageSaveValidatesEveryReference(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := mustAgent(t, f)
 	registerDeviceForTest(t, f.server, registrationBody("dev_bob", "ws_bob_private"))
@@ -97,6 +98,7 @@ func TestPermissionPackageSaveValidatesEveryReference(t *testing.T) {
 }
 
 func TestNonDefaultAssistantPromptLinksItsOwnSettings(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	work, err := f.server.store.CreatePersonalAgent(ctx, store.PersonalAgent{
@@ -117,6 +119,7 @@ func TestNonDefaultAssistantPromptLinksItsOwnSettings(t *testing.T) {
 // A workspace the package leaves out is neither dispatched to nor read;
 // a project the assistant creates joins its package.
 func TestAssistantPackageGatesDispatchReadsAndCreatedWorkspaces(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := mustAgent(t, f)
@@ -190,6 +193,7 @@ func (f assistantFixture) reportAliceResources(t *testing.T) (compute, browser, 
 // included, on a device where its package allows a workspace; off that
 // device it leases nothing. The person's own chat is unchanged.
 func TestDefaultAssistantHelperLeasesIdentityResourcesOnItsDevices(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := mustAgent(t, f)
@@ -227,6 +231,7 @@ func TestDefaultAssistantHelperLeasesIdentityResourcesOnItsDevices(t *testing.T)
 // A new assistant's helper leases an identity resource only once its
 // package lists it; compute follows the device.
 func TestNewAssistantHelperLeasesOnlyListedIdentityResources(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx, db := context.Background(), f.server.store
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
@@ -276,6 +281,7 @@ func TestNewAssistantHelperLeasesOnlyListedIdentityResources(t *testing.T) {
 // assistant's package does not turn off; the person's own chat is
 // unchanged.
 func TestAssistantHelperFeishuEventsFollowThePackage(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	account := f.connect(f.alice, f.createApp(f.alice, ""))
 	source := feishueventstest.NewFakeSource("cli_fake", "secret_fake")

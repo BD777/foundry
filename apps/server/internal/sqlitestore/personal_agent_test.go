@@ -12,6 +12,7 @@ import (
 )
 
 func TestPersonalAgentIsOnePerPersonAndWorkspace(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	first, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{UserID: "user_a", WorkspaceID: "ws_pa", HomeDeviceID: "dev_a"})
 	if err != nil || !first.IsDefault || first.ID == "" {
@@ -36,6 +37,7 @@ func TestPersonalAgentIsOnePerPersonAndWorkspace(t *testing.T) {
 }
 
 func TestPersonalAgentPermissionPackageDefaultsAndConnectorLevels(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	created, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{UserID: "user_a", WorkspaceID: "ws_pa", HomeDeviceID: "dev_a"})
 	if err != nil || created.PermissionPackageID == "" {
@@ -105,6 +107,7 @@ func reopenWithLegacyPersonalAgent(t *testing.T, statements ...string) *Store {
 }
 
 func TestPermissionPackageMigrationCarriesLegacyConnectorOptOut(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := reopenWithLegacyPersonalAgent(t, `INSERT INTO personal_agents (user_id, workspace_id, home_device_id, state, settings_json,
 		permission_package_id, created_at, updated_at, connector_opt_out)
@@ -123,6 +126,7 @@ func TestPermissionPackageMigrationCarriesLegacyConnectorOptOut(t *testing.T) {
 // Forgetting erases the item and everything it replaced; another person's
 // items are out of reach.
 func TestPersonalAgentMemoryForgetsTheWholeChain(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	first, err := db.AddPersonalAgentMemory(ctx, store.PersonalAgentMemoryItem{UserID: "user_a", Content: "likes tea", Origin: store.PersonalAgentMemoryStated, Status: store.PersonalAgentMemoryActive})
 	if err != nil || first.VerifiedAt == "" {
@@ -160,6 +164,7 @@ func TestPersonalAgentMemoryForgetsTheWholeChain(t *testing.T) {
 // A proposal is answered once, and expires; another assistant's are out of
 // reach.
 func TestPersonalAgentProposalsAreAnsweredOnce(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	past := formatTime(time.Now().Add(-time.Minute))
 	future := formatTime(time.Now().Add(time.Hour))
@@ -185,6 +190,7 @@ func TestPersonalAgentProposalsAreAnsweredOnce(t *testing.T) {
 }
 
 func TestPersonalAgentAuditFindsCreatedProjectsAndBoundAccounts(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	record := func(tool, workspaceID, outcome, args string) {
 		if _, err := db.RecordPersonalAgentAction(ctx, store.PersonalAgentActionRecord{UserID: "user_a", AssistantID: "asst_a", Tool: tool, WorkspaceID: workspaceID, Outcome: outcome}, json.RawMessage(args)); err != nil {
@@ -212,6 +218,7 @@ func TestPersonalAgentAuditFindsCreatedProjectsAndBoundAccounts(t *testing.T) {
 // without any, the default assistant keeps every identity resource (scope
 // all) and a later assistant lists none. Skills are dropped.
 func TestPermissionPackageMigratesDirectLeasesToIdentityResources(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	leasing, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{UserID: "user_a", WorkspaceID: "ws_pa", HomeDeviceID: "dev_a"})
 	if err != nil {
@@ -278,6 +285,7 @@ func TestPermissionPackageMigratesDirectLeasesToIdentityResources(t *testing.T) 
 // AssistantForSession runs on every gateway request: its lookup of a
 // dispatched step's session uses an index, not a scan of the payloads.
 func TestAssistantForSessionUsesIndexes(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	rows, err := db.conn().QueryContext(ctx, `EXPLAIN QUERY PLAN SELECT assistant_id FROM pa_tasks WHERE session_id = ? AND assistant_id <> ''
 		UNION ALL SELECT assistant_id FROM pa_operations WHERE json_extract(payload_json, '$.sessionId') = ? AND assistant_id <> ''

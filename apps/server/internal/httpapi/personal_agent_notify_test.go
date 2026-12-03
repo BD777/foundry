@@ -15,6 +15,7 @@ import (
 )
 
 func TestNormalizePersonalAgentNotifyDefaultsToEveryAnswerKind(t *testing.T) {
+	t.Parallel()
 	settings, err := normalizePersonalAgentNotify(store.PersonalAgentNotifySettings{
 		Sinks: []store.PersonalAgentNotifySink{{ConnectorInstanceID: " builtin:feishu ", Kinds: nil}},
 	})
@@ -31,6 +32,7 @@ func TestNormalizePersonalAgentNotifyDefaultsToEveryAnswerKind(t *testing.T) {
 }
 
 func TestNormalizePersonalAgentNotifyRejectsUnknownKindsAndTwoSinks(t *testing.T) {
+	t.Parallel()
 	if _, err := normalizePersonalAgentNotify(store.PersonalAgentNotifySettings{
 		Sinks: []store.PersonalAgentNotifySink{{ConnectorInstanceID: "builtin:feishu", Kinds: []string{"question", "turn_failed"}}},
 	}); err == nil {
@@ -85,6 +87,7 @@ func writeNotifyJSON(t *testing.T, w http.ResponseWriter, value any) {
 }
 
 func TestSelfChatDiscoveryPagesUntilTheSignedInAccountsSelfChat(t *testing.T) {
+	t.Parallel()
 	var listed []string
 	upstream := notifyStub(t, func(w http.ResponseWriter, r *http.Request) {
 		listed = append(listed, r.URL.RequestURI())
@@ -125,6 +128,7 @@ func TestSelfChatDiscoveryPagesUntilTheSignedInAccountsSelfChat(t *testing.T) {
 }
 
 func TestSelfChatDiscoveryReportsAMissWithoutAChat(t *testing.T) {
+	t.Parallel()
 	upstream := notifyStub(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/agent/v1/conversations" {
 			writeNotifyJSON(t, w, map[string]any{"hasMore": false, "items": []map[string]any{{"feedId": "oc_peer", "chatMode": "direct", "peerUserId": "ou_other"}}})
@@ -139,6 +143,7 @@ func TestSelfChatDiscoveryReportsAMissWithoutAChat(t *testing.T) {
 }
 
 func TestTypedChatMustBeTheSelfChat(t *testing.T) {
+	t.Parallel()
 	upstream := notifyStub(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/agent/v1/conversations/oc_peer":
@@ -158,6 +163,7 @@ func TestTypedChatMustBeTheSelfChat(t *testing.T) {
 }
 
 func TestNoticeDiscoveryOnlyReadsRoutesTheDirectoryLists(t *testing.T) {
+	t.Parallel()
 	hit := false
 	upstream := notifyStub(t, func(w http.ResponseWriter, r *http.Request) { hit = true })
 	upstream.data.Routes = upstream.data.Routes[:1]
@@ -177,6 +183,7 @@ func assertNotifyReason(t *testing.T, call func() error, reason string) {
 }
 
 func TestTestNoticeReportsTheSentMessage(t *testing.T) {
+	t.Parallel()
 	var sent []byte
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

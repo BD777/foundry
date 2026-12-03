@@ -14,6 +14,7 @@ import (
 // Sessions always get their agent's Foundry built-in skills; a workspace
 // skill of the same name gives way.
 func TestSessionsGetTheirAgentsBuiltinSkills(t *testing.T) {
+	t.Parallel()
 	workspace := []store.SessionSkillRef{
 		{SkillID: "skill-qa", Name: "qa", Revision: 1},
 		{SkillID: "skill-own-creator", Name: "Skill-Creator", Revision: 3},
@@ -37,6 +38,7 @@ func TestSessionsGetTheirAgentsBuiltinSkills(t *testing.T) {
 }
 
 func TestBuiltinSkillPackageIsServedFromTheServer(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newEmptyTestStore(t))
 	skill := builtinskills.ForRuntime("claude")[0]
 	request := httptest.NewRequest(http.MethodGet, "/api/skills/catalog/"+skill.ID+"/revisions/1/package", nil)

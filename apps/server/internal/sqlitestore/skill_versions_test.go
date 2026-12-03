@@ -28,6 +28,7 @@ func versionArchive(t *testing.T, name, body string, method uint16) ([]byte, ski
 	return b.Bytes(), idx
 }
 func TestSkillVersionLifecycle(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	zip1, idx1 := versionArchive(t, "alpha", "first", zip.Store)
@@ -123,6 +124,7 @@ func TestSkillVersionLifecycle(t *testing.T) {
 	}
 }
 func TestWorkspaceDuplicateSkillNamesRejectedBeforeReplacingBindings(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	data, _ := versionArchive(t, "same", "body", zip.Store)

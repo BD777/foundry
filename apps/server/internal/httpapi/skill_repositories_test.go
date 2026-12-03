@@ -105,6 +105,7 @@ func skillContent(t *testing.T, db store.Store, skillID string) (string, int) {
 // it, a skill gone from the repository stays in the library flagged, and a
 // rollback holds the repository until it is resumed.
 func TestSkillRepositoryLifecycle(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -274,6 +275,7 @@ func TestSkillRepositoryLifecycle(t *testing.T) {
 // has skills but no version: its first check takes the version it follows,
 // giving changed skills a revision and unchanged ones none.
 func TestPickedSkillsFromBeforeFollowVersions(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}

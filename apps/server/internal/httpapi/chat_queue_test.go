@@ -209,6 +209,7 @@ func registerQueueDevice(t *testing.T, backing store.Store, provider string) {
 // the person last gave them, and go out one per turn, each exactly once,
 // with no browser involved.
 func TestChatQueueSendsEachMessageOnceAfterTheTurn(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -314,6 +315,7 @@ func jsonNumber(value int64) string {
 // went first) is refused rather than steered, so it can be queued; steering
 // a queued message requires native control support on the device.
 func TestChatQueueSteerAndRequireIdle(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"claude", "codex"} {
 		t.Run(provider, func(t *testing.T) {
 			backing := newEmptyTestStore(t)
@@ -364,6 +366,7 @@ func TestChatQueueSteerAndRequireIdle(t *testing.T) {
 // running turn at once, once even when its request is repeated, and waits
 // in the queue when it cannot.
 func TestChatQueueEnqueueWithSteer(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "codex")
@@ -401,6 +404,7 @@ func TestChatQueueEnqueueWithSteer(t *testing.T) {
 // After a restart, a message the server was handing over is settled from the
 // session's own record: sent if the session has it, queued again if not.
 func TestChatQueueRecoversDispatchesAfterARestart(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -442,6 +446,7 @@ func TestChatQueueRecoversDispatchesAfterARestart(t *testing.T) {
 }
 
 func TestChatQueueRoutesDeclareTheirRules(t *testing.T) {
+	t.Parallel()
 	server, _ := newAccountsTestServer(t)
 	want := map[string]string{
 		"GET /api/chats/{id}/queue":                 "workspace:" + store.WorkspaceRoleViewer,
@@ -468,6 +473,7 @@ func TestChatQueueRoutesDeclareTheirRules(t *testing.T) {
 // Reading a chat's queue is a viewer's; changing it takes control of the
 // chat: the person who started it, or a maintainer.
 func TestChatQueueFollowsChatControl(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	if err := f.server.store.RegisterDaemon(ctx, store.DaemonRegistration{

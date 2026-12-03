@@ -18,6 +18,7 @@ import (
 // write by another session of the same account (the E2E sender's shape) must
 // stay deliverable.
 func TestMessageChannelOwnWritesFollowTheAssistantsSessions(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	channelSession, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{

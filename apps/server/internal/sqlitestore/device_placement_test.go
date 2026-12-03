@@ -10,6 +10,7 @@ import (
 )
 
 func TestDeviceLabelsAndPresence(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	labels := []store.DeviceLabel{{Key: "network", Value: "corp"}, {Key: "gpu"}}

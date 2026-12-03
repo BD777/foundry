@@ -79,6 +79,7 @@ func (w *workspaceFolders) answers() map[string]fakeAnswer {
 // The assistant lives in its own workspace: an item homed there is its inbox,
 // which has no file.
 func TestItemFilesFollowTheirHome(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	registerDeviceForTest(t, f.server, registrationBody("dev_alice", "ws_alice2"))
@@ -200,6 +201,7 @@ func TestItemFilesFollowTheirHome(t *testing.T) {
 // item has or had as its home: one no item ever lived in is not listed, while
 // one an item left still loses its stale files.
 func TestItemFilesAskOnlyWorkspacesItemsLivedIn(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	registerDeviceForTest(t, f.server, registrationBody("dev_alice", "ws_alice2"))

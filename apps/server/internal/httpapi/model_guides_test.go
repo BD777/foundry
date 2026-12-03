@@ -11,6 +11,7 @@ import (
 )
 
 func TestModelGuidesHTTPAndMCP(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	profile, err := f.db.SaveProfile(ctx, store.SaveProfileInput{
@@ -132,6 +133,7 @@ func TestModelGuidesHTTPAndMCP(t *testing.T) {
 }
 
 func TestModelGuidesToolHiddenFromIssueSessionsAndOldNoteToolsGone(t *testing.T) {
+	t.Parallel()
 	for _, role := range []string{store.AgentSessionRoleIssueExecution, store.AgentSessionRoleIssueClarification} {
 		if err := mcpToolAllowed(role, false, "model_guides"); err == nil {
 			t.Fatalf("%s may use model_guides", role)

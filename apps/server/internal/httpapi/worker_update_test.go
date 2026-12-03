@@ -11,6 +11,7 @@ import (
 )
 
 func TestUpdateWorkerAsksAConnectedWorker(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	path := "/api/devices/" + fixture.deviceID + "/worker/update"
 	requestForTest(t, fixture.server, http.MethodPost, path, `{}`, http.StatusConflict)
@@ -44,6 +45,7 @@ func TestUpdateWorkerAsksAConnectedWorker(t *testing.T) {
 }
 
 func TestWorkerUpdateEndsWhenTheDeviceReportsItsVersion(t *testing.T) {
+	t.Parallel()
 	var updates workerUpdates
 	now := time.Now().UTC()
 	updates.start("dev", store.DeviceWorkerUpdate{StartedAt: now.Format(time.RFC3339), Version: "0.5.8", FromVersion: "0.5.7"})
@@ -117,6 +119,7 @@ func waitForWorkerUpdate(t *testing.T, server *Server, deviceID string, done fun
 }
 
 func TestWorkerUpdateProbeShowsTheStepAndFailsAtOnce(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	connection := connectProbingWorker(t, fixture)
 	defer close(connection.done)
@@ -144,6 +147,7 @@ func TestWorkerUpdateProbeShowsTheStepAndFailsAtOnce(t *testing.T) {
 }
 
 func TestWorkerUpdateThatEndsWithoutAWordFails(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	connection := connectProbingWorker(t, fixture)
 	defer close(connection.done)
@@ -159,6 +163,7 @@ func TestWorkerUpdateThatEndsWithoutAWordFails(t *testing.T) {
 }
 
 func TestWorkerUpdateFailsWhenTheWorkerDoesNotComeBack(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	connection := connectProbingWorker(t, fixture)
 	defer close(connection.done)
@@ -181,6 +186,7 @@ func TestWorkerUpdateFailsWhenTheWorkerDoesNotComeBack(t *testing.T) {
 }
 
 func TestWorkerReportsAFailedUpdateUnasked(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	connection := connectProbingWorker(t, fixture)
 	defer close(connection.done)

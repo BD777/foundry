@@ -24,6 +24,7 @@ func workFixture(t *testing.T) (*Store, store.SessionWork) {
 	return s, w
 }
 func TestWorkStopBarrierSurvivesLateSnapshotAndNewItems(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	op, err := s.ControlSessionWork(ctx, "thread", "session", store.WorkControlInput{Action: "stop_all", IdempotencyKey: "stop"})
@@ -49,6 +50,7 @@ func TestWorkStopBarrierSurvivesLateSnapshotAndNewItems(t *testing.T) {
 	}
 }
 func TestWorkControlIdempotencyRevisionAndObservation(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	input := store.WorkControlInput{ID: w.ID, Action: "pause", ExpectedRevision: w.Revision, IdempotencyKey: "pause"}
@@ -78,6 +80,7 @@ func TestWorkControlIdempotencyRevisionAndObservation(t *testing.T) {
 	}
 }
 func TestWorkRunClaimOnceAndManualRunPreservesPause(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	op, err := s.ControlSessionWork(ctx, "thread", "session", store.WorkControlInput{ID: w.ID, Action: "pause", ExpectedRevision: 1, IdempotencyKey: "pause"})
@@ -116,6 +119,7 @@ func TestWorkRunClaimOnceAndManualRunPreservesPause(t *testing.T) {
 }
 
 func TestWorkDirectScopeDoesNotControlChildWork(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestStore(t)
 	registerAgentSessionTestDaemon(t, s, "ws_work", "agent_work")
@@ -160,6 +164,7 @@ func TestWorkDirectScopeDoesNotControlChildWork(t *testing.T) {
 }
 
 func TestWorkObservationUsesInstantsNotLexicalFractions(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	if err := s.ObserveSessionWork(ctx, w.ID, store.WorkObservation{Status: "running", At: "2026-10-17T01:00:00.1Z", ConfirmedRevision: 1}); err != nil {
@@ -175,6 +180,7 @@ func TestWorkObservationUsesInstantsNotLexicalFractions(t *testing.T) {
 }
 
 func TestTerminalWorkObservationCannotBecomeUnknown(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	endedAt := "2026-10-17T01:00:00Z"
@@ -199,6 +205,7 @@ func TestTerminalWorkObservationCannotBecomeUnknown(t *testing.T) {
 }
 
 func TestUnknownNativeHistoryIsRepairedFromTheSameTranscriptEnd(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	endedAt := "2026-10-17T01:00:00Z"
@@ -227,6 +234,7 @@ func TestUnknownNativeHistoryIsRepairedFromTheSameTranscriptEnd(t *testing.T) {
 }
 
 func TestWorkNewObservationErrorDoesNotLookVerified(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	op, err := s.ControlSessionWork(ctx, "thread", "session", store.WorkControlInput{ID: w.ID, Action: "pause", ExpectedRevision: 1, IdempotencyKey: "pause"})
@@ -243,6 +251,7 @@ func TestWorkNewObservationErrorDoesNotLookVerified(t *testing.T) {
 }
 
 func TestWorkEmptyStopWaitsForDeviceSweepAndIncludesLateSources(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestStore(t)
 	registerAgentSessionTestDaemon(t, s, "ws_sweep", "agent_sweep")
@@ -293,6 +302,7 @@ func TestWorkEmptyStopWaitsForDeviceSweepAndIncludesLateSources(t *testing.T) {
 }
 
 func TestWorkPauseIncludesAnOlderScheduleDiscoveredAfterTheRequest(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	w.Management = "managed"
@@ -314,6 +324,7 @@ func TestWorkPauseIncludesAnOlderScheduleDiscoveredAfterTheRequest(t *testing.T)
 }
 
 func TestWorkNativeTerminalHistoryIsNotAnUnconfirmedControl(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestStore(t)
 	history := store.SessionWork{ID: "history", SessionID: "s", ThreadID: "t", Source: "claude", SourceID: "native-task", Kind: "process", Management: "managed", DesiredState: "enabled", AllowedActions: []string{"stop"}, Observation: store.WorkObservation{Status: "completed", At: "2026-10-13T02:00:00Z", EndedAt: "2026-10-13T02:00:00Z"}}
@@ -343,6 +354,7 @@ func TestWorkNativeTerminalHistoryIsNotAnUnconfirmedControl(t *testing.T) {
 }
 
 func TestWorkHistoryCannotConfirmUnknownSourcesOrNewExecutions(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"schedule", "missing-end", "device-observed", "new-generation", "error"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
@@ -381,6 +393,7 @@ func TestWorkHistoryCannotConfirmUnknownSourcesOrNewExecutions(t *testing.T) {
 }
 
 func TestWorkBulkControlsLeaveFinishedHistoryAndStoppedSchedulesAlone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, active := workFixture(t)
 	history := store.SessionWork{ID: "history", SessionID: "session", ThreadID: "thread", Source: "claude", SourceID: "done", Kind: "agent", Management: "managed", DesiredState: "enabled", AllowedActions: []string{"stop"}, Observation: store.WorkObservation{Status: "completed", At: "2026-10-13T02:00:00Z", EndedAt: "2026-10-13T02:00:00Z"}}
@@ -416,6 +429,7 @@ func TestWorkBulkControlsLeaveFinishedHistoryAndStoppedSchedulesAlone(t *testing
 }
 
 func TestWorkRuntimeProcessRefusesStopAndVerifiedExitIsFinal(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestStore(t)
 	item := store.SessionWork{ID: "runtime", SessionID: "s", ThreadID: "t", Source: "process", SourceID: "9:boot:1", Kind: "process", Management: "managed", DesiredState: "enabled", AllowedActions: []string{"stop", "remove"}, Observation: store.WorkObservation{Status: "running", At: "2026-10-17T01:00:00Z", ConfirmedRevision: 1, ProcessRole: "runtime"}}
@@ -450,6 +464,7 @@ func TestWorkRuntimeProcessRefusesStopAndVerifiedExitIsFinal(t *testing.T) {
 }
 
 func TestWorkReadRepairsRetainedNativeHistoryWithoutLatestSnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestStore(t)
 	for _, status := range []string{"completed", "stopped", "failed", "running"} {
@@ -476,6 +491,7 @@ func TestWorkReadRepairsRetainedNativeHistoryWithoutLatestSnapshot(t *testing.T)
 }
 
 func TestWorkReadEndsUnseenTasksOfAnEarlierNativeSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newTestStore(t)
 	if _, err := s.conn().ExecContext(ctx, `INSERT INTO agent_sessions (id, workspace_id, agent_id, device_id, provider, status, payload_json, created_at, updated_at)
@@ -518,6 +534,7 @@ func TestWorkReadEndsUnseenTasksOfAnEarlierNativeSession(t *testing.T) {
 }
 
 func TestWorkRunIdentityAndTerminalOutcomeSurvivePartialAndLateUpdates(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	run, claimed, err := s.ClaimWorkRun(ctx, w.ID, 1, "2026-10-17T01:00:00.000Z")
@@ -554,6 +571,7 @@ func TestWorkRunIdentityAndTerminalOutcomeSurvivePartialAndLateUpdates(t *testin
 }
 
 func TestWorkRecurringDefinitionSurvivesItsRunAndBulkStopStillTargetsIt(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	w.Spec.Recurring = true
@@ -571,6 +589,7 @@ func TestWorkRecurringDefinitionSurvivesItsRunAndBulkStopStillTargetsIt(t *testi
 }
 
 func TestWorkAcknowledgementAloneCannotConfirmRunningProcessStopped(t *testing.T) {
+	t.Parallel()
 	item := store.SessionWork{ID: "p", Kind: "process", Source: "foundry", Revision: 2, Observation: store.WorkObservation{Status: "running", ConfirmedRevision: 2}}
 	for _, action := range []string{"stop", "remove", "pause"} {
 		op := store.WorkOperation{Action: action, Items: []store.WorkOperationItem{{ID: item.ID, Revision: 2}}}
@@ -581,6 +600,7 @@ func TestWorkAcknowledgementAloneCannotConfirmRunningProcessStopped(t *testing.T
 }
 
 func TestWorkSharedServiceReferencesNeverDuplicateOrImplicitlyStopExecution(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, w := workFixture(t)
 	w.Kind = "process"
@@ -640,6 +660,7 @@ func TestWorkSharedServiceReferencesNeverDuplicateOrImplicitlyStopExecution(t *t
 }
 
 func TestNativeScheduleCannotBeClaimedByFoundryExecutor(t *testing.T) {
+	t.Parallel()
 	s, w := workFixture(t)
 	ctx := context.Background()
 	w.ID = "native-schedule"
@@ -657,6 +678,7 @@ func TestNativeScheduleCannotBeClaimedByFoundryExecutor(t *testing.T) {
 }
 
 func TestNewerNativeTerminalEventRepairsAcknowledgedRunningInventory(t *testing.T) {
+	t.Parallel()
 	s := newTestStore(t)
 	ctx := context.Background()
 	w := store.SessionWork{ID: "native-event", SessionID: "s", ThreadID: "s", Source: "codex", SourceID: "native-child", Kind: "agent", Native: &store.NativeWorkInfo{Runtime: "codex", Version: "0.163.0"}, DesiredState: "enabled", Observation: store.WorkObservation{Status: "running", At: "2026-10-19T00:00:00Z", ConfirmedRevision: 1}}
@@ -674,6 +696,7 @@ func TestNewerNativeTerminalEventRepairsAcknowledgedRunningInventory(t *testing.
 // A scheduled turn that stops or removes its own schedule is not canceled by
 // it; anyone else's stop of the same run is.
 func TestWorkControlFromTheRunningTurnLetsItFinish(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	running := func(t *testing.T) (*Store, store.SessionWork) {
 		s, w := workFixture(t)
@@ -706,6 +729,7 @@ func TestWorkControlFromTheRunningTurnLetsItFinish(t *testing.T) {
 // (a fired wake-up, a deleted cron) fires no more: the device's report says
 // so, and the stored definition follows it.
 func TestNativeTimerTheAgentDroppedIsNoLongerRecurring(t *testing.T) {
+	t.Parallel()
 	s := newTestStore(t)
 	ctx := context.Background()
 	native := &store.NativeWorkInfo{Runtime: "claude", Version: "2.1.326", SessionID: "native-1", TaskID: "9011d0f9"}

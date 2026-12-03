@@ -57,6 +57,7 @@ func edgeAccessMCPCall(t *testing.T, handler http.Handler, token string, args ma
 }
 
 func TestEdgeAccessMCPManagesCredentialsWithoutSecrets(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	session, err := f.server.store.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -136,6 +137,7 @@ func TestEdgeAccessMCPManagesCredentialsWithoutSecrets(t *testing.T) {
 }
 
 func TestEdgeAccessMCPProvisionUsesAutomaticSetup(t *testing.T) {
+	t.Parallel()
 	zeroTrust, _ := externalaccounts.CloudflareAccessLevel(externalaccounts.CloudflareAccessZeroTrust)
 	fullScopes := append([]string{"offline_access", "user:read", "account:read"}, zeroTrust.Scopes...)
 	f := newEdgeProvisionFixture(t, fullScopes)

@@ -49,6 +49,7 @@ func newNeedsYouFixture(t *testing.T) needsYouFixture {
 // package allows, and personal account items it may use. Personal items
 // with neither workspace nor account stay with the default assistant.
 func TestNeedsYouVisibilityFollowsAssistantScope(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	defaultAgent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -166,6 +167,7 @@ func TestNeedsYouVisibilityFollowsAssistantScope(t *testing.T) {
 // neither, though the raw query still has it. That raw item is what used to
 // make the card show 1 while "All" showed 0.
 func TestNeedsYouAndThePersonListHideItemsOfGoneSessions(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -204,6 +206,7 @@ func TestNeedsYouAndThePersonListHideItemsOfGoneSessions(t *testing.T) {
 }
 
 func TestNeedsYouAssistantFirstWhenAssistantIsStopped(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -219,6 +222,7 @@ func TestNeedsYouAssistantFirstWhenAssistantIsStopped(t *testing.T) {
 }
 
 func TestNeedsYouLeavesItemsWithTheAssistant(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -313,6 +317,7 @@ func (f needsYouFixture) needsYou(t *testing.T, args map[string]any) (string, bo
 // the person's own chat's items. The person's count leaves the assistant's
 // items out.
 func TestNeedsYouOneListWithTwoHandlers(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	f.ask(t, f.helper, "h1", "Which export format?")
@@ -386,6 +391,7 @@ func TestNeedsYouOneListWithTwoHandlers(t *testing.T) {
 // While the assistant's computer is offline its items queue for it; the
 // person's list does not take them over (§h).
 func TestNeedsYouOfflineItemsStayWithTheAssistant(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	f.ask(t, f.helper, "h1", "Which export format?")
 	if _, open := f.open(t); open[f.helper.ID].Handler != store.PendingHandlerAssistant {
@@ -428,6 +434,7 @@ func TestNeedsYouOfflineItemsStayWithTheAssistant(t *testing.T) {
 // person nor adds an item of its own; a question created while it is
 // stopped still queues for the assistant.
 func TestNeedsYouStoppedAssistantKeepsItsItems(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -460,6 +467,7 @@ func TestNeedsYouStoppedAssistantKeepsItsItems(t *testing.T) {
 // one dismissable row in Needs you, the same note kept once, and no reply
 // to anything.
 func TestNeedsYouTellPutsOneDismissableNote(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	const note = "The image did not make it into the thread."
 
@@ -510,6 +518,7 @@ func TestNeedsYouTellPutsOneDismissableNote(t *testing.T) {
 
 // tell only takes a conversation of this assistant, and only a note.
 func TestNeedsYouTellRefusesOtherSessionsAndAnEmptyNote(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	if text, failed := f.needsYou(t, map[string]any{"op": "tell", "note": ""}); !failed || !strings.Contains(text, "note") {
 		t.Fatalf("empty note = %s (failed %v)", text, failed)
@@ -528,6 +537,7 @@ func TestNeedsYouTellRefusesOtherSessionsAndAnEmptyNote(t *testing.T) {
 // instead of waiting for an answer that never comes; the person's own chat
 // gets nothing (their next message there is the answer).
 func TestPersonClosingAHelperQuestionTellsTheHelper(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	f.ask(t, f.helper, "h1", "Delete the old exports?")

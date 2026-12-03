@@ -15,6 +15,7 @@ import (
 // edited and deleted by its id whichever assistant's list holds it. The
 // assistant routes stay scoped to their assistant.
 func TestItemsPageReadsThePersonsLedger(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	home := mustAgent(t, f)
@@ -63,6 +64,7 @@ func jsonInt(value int64) string {
 // The items page's workspace filter: a workspace keeps what is homed in or
 // touches it, inbox what has no home workspace; both at once answer 400.
 func TestItemsPageFiltersByWorkspaceOrInbox(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := mustAgent(t, f)

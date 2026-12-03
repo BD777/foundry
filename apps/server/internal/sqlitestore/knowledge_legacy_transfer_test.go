@@ -9,6 +9,7 @@ import (
 )
 
 func TestKnowledgeLegacyTransferFreezesThenErasesOnlyAfterFileReceipt(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	v, e := db.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "root", UserID: "u", Kind: "memory", WorkspaceID: "w", DeviceID: "d", RootPath: "knowledge"})
 	if e != nil {
@@ -64,6 +65,7 @@ func TestKnowledgeLegacyTransferFreezesThenErasesOnlyAfterFileReceipt(t *testing
 	}
 }
 func TestKnowledgeForgetDuringLegacyTransferFencesLateWrite(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	v, _ := db.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "root", UserID: "u", Kind: "memory", WorkspaceID: "w", DeviceID: "d", RootPath: "knowledge"})
 	v.State = "active"

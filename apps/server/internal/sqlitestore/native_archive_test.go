@@ -13,6 +13,7 @@ import (
 )
 
 func TestArchiveNativeGenerationsIgnoreStaleResult(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, v := archiveFixture(t)
 	input := store.ArchiveChatsInput{WorkspaceID: v.WorkspaceID, ChatIDs: []string{v.ID}}
@@ -55,6 +56,7 @@ func TestArchiveNativeGenerationsIgnoreStaleResult(t *testing.T) {
 }
 
 func TestArchiveObservationDeletedFolderOwnerDoesNotAbortDeviceSync(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, owner := archiveFixture(t)
 	layout, err := db.GetChatLayout(ctx, owner.WorkspaceID)
@@ -104,6 +106,7 @@ func TestArchiveObservationDeletedFolderOwnerDoesNotAbortDeviceSync(t *testing.T
 }
 
 func TestArchiveObservationCorruptMetadataLogsAndContinuesSync(t *testing.T) {
+	t.Parallel()
 	for _, owned := range []bool{false, true} {
 		t.Run(fmt.Sprint("owned=", owned), func(t *testing.T) {
 			ctx := context.Background()

@@ -18,6 +18,7 @@ import (
 // them in steer_session, normalized like a dispatched input's. A message of
 // files alone steers too; one with neither is refused.
 func TestSteerCarriesAttachmentsToTheDaemon(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	if err := backing.RegisterDaemon(ctx, store.DaemonRegistration{

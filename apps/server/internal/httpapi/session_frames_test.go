@@ -17,6 +17,7 @@ import (
 )
 
 func TestSessionFramesAreForTheSessionViewersOnly(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()
@@ -140,6 +141,7 @@ func TestSessionFramesAreForTheSessionViewersOnly(t *testing.T) {
 }
 
 func TestSessionTokensCannotReadFrames(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"/api/agent-sessions/sess_1/frames", "/api/agent-sessions/sess_1/frames/frm_1/image"} {
 		if agentReaches(t, http.MethodGet, path) {
 			t.Fatalf("a session token reaches %s", path)
@@ -148,6 +150,7 @@ func TestSessionTokensCannotReadFrames(t *testing.T) {
 }
 
 func TestSessionFramePathStaysInTheSessionsFrames(t *testing.T) {
+	t.Parallel()
 	workspace := store.WorkspaceProjection{LocalPath: "/w"}
 	for path, want := range map[string]bool{
 		"/w/.foundry/attachments/frames/sess_1/a.png":           true,

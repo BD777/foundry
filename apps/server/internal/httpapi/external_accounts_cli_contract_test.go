@@ -40,6 +40,7 @@ import (
 // bundle rollout's check records it per version (docs/skills.md, Bundle 版本).
 
 func TestFeishuCLIContractThroughTheGateway(t *testing.T) {
+	t.Parallel()
 	workerDist := requireWorkerBuild(t, filepath.Join("connectors", "feishu-gateway-forwarder.js"))
 	cli := os.Getenv("FOUNDRY_FEISHU_CLI")
 	if cli == "" {

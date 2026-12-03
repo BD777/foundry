@@ -40,6 +40,7 @@ func endedAtIs(value string, want time.Time) bool {
 // read after more than 20 others ended and after its device could no longer
 // see it, it has ended as the agent reported, at its end, with its exit code.
 func TestBackgroundCommandEndOutlivesTheInventory(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name      string
 		confirmed bool   // the device saw it running before it lost sight of it
@@ -147,6 +148,7 @@ func TestBackgroundCommandEndOutlivesTheInventory(t *testing.T) {
 // says failed and arrives a moment after the inventory recorded the stop,
 // leaves the stop alone.
 func TestRecordedBackgroundCommandEndIsFinal(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_bg_final", "agent_bg_final")

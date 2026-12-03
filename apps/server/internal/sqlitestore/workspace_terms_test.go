@@ -12,6 +12,7 @@ import (
 // prefix only in the workspaces asked for, totalled per workspace and
 // deleted with their source.
 func TestWorkspaceTermsAreKeptPerSource(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	save := func(workspaceID, sourceID, at string, terms map[string]int) {
@@ -64,6 +65,7 @@ func TestWorkspaceTermsAreKeptPerSource(t *testing.T) {
 // What a chat's and a session's terms are counted from: the person's and
 // the agent's words, not tool calls or reasoning.
 func TestChatTermTextsLeaveToolOutputOut(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_terms")

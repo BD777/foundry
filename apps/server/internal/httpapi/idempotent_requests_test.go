@@ -18,6 +18,7 @@ import (
 // the same key and body returns the original result without a second
 // session or input; the same key with another body is refused.
 func TestSessionSendsReplayByIdempotencyKey(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	if err := backing.RegisterDaemon(ctx, store.DaemonRegistration{

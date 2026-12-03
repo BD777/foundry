@@ -10,6 +10,7 @@ import (
 )
 
 func TestDaemonRPCRequestIDsAreUniqueUnderConcurrency(t *testing.T) {
+	t.Parallel()
 	rpc := newDaemonRPC()
 
 	const goroutines, perGoroutine = 16, 64
@@ -43,6 +44,7 @@ func TestDaemonRPCRequestIDsAreUniqueUnderConcurrency(t *testing.T) {
 }
 
 func TestDaemonOutboundBackpressureDoesNotCloseTheConnection(t *testing.T) {
+	t.Parallel()
 	connection := &daemonConnection{
 		done: make(chan struct{}),
 		rpc:  newDaemonRPC(),
@@ -62,6 +64,7 @@ func TestDaemonOutboundBackpressureDoesNotCloseTheConnection(t *testing.T) {
 }
 
 func TestActiveSessionClaimBelongsToExactConnectionAndSession(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	first := &daemonConnection{
 		activeSessions: map[string]bool{"session": true},
@@ -88,6 +91,7 @@ func TestActiveSessionClaimBelongsToExactConnectionAndSession(t *testing.T) {
 }
 
 func TestDaemonRPCResolveDeliversToRegisteredWaiter(t *testing.T) {
+	t.Parallel()
 	rpc := newDaemonRPC()
 	first := rpc.register("id-1")
 	second := rpc.register("id-2")
@@ -114,6 +118,7 @@ func TestDaemonRPCResolveDeliversToRegisteredWaiter(t *testing.T) {
 }
 
 func TestDaemonRPCTimeoutCleanupAndLateResponseAreHarmless(t *testing.T) {
+	t.Parallel()
 	rpc := newDaemonRPC()
 	rpc.register("id-1")
 
@@ -136,6 +141,7 @@ func TestDaemonRPCTimeoutCleanupAndLateResponseAreHarmless(t *testing.T) {
 }
 
 func TestDaemonRPCFailAllReleasesWaitersOnceAndLatchesClosed(t *testing.T) {
+	t.Parallel()
 	rpc := newDaemonRPC()
 	waiters := map[string]chan daemonRPCResult{
 		"id-1": rpc.register("id-1"),
@@ -178,6 +184,7 @@ func TestDaemonRPCFailAllReleasesWaitersOnceAndLatchesClosed(t *testing.T) {
 }
 
 func TestDeliverDaemonResponseRejectsMalformedCorrelatedPayload(t *testing.T) {
+	t.Parallel()
 	rpc := newDaemonRPC()
 	waiter := rpc.register("id-1")
 	connection := &daemonConnection{rpc: rpc}
@@ -201,6 +208,7 @@ func TestDeliverDaemonResponseRejectsMalformedCorrelatedPayload(t *testing.T) {
 }
 
 func TestDaemonRequestFailedQueueLeavesNoRegistryEntry(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	connection := trackedConnection(t, hub)
 	connection.close()
@@ -223,6 +231,7 @@ func TestDaemonRequestFailedQueueLeavesNoRegistryEntry(t *testing.T) {
 }
 
 func TestDaemonRequestHonorsContextAndDropsRegistration(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	connection := trackedConnection(t, hub)
 

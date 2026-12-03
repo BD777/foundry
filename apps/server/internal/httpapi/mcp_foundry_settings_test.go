@@ -133,6 +133,7 @@ func (f assistantFixture) workerGroupLabel(t *testing.T, id string) string {
 // (their helpers included): it is listed and callable there, and refused for
 // the assistant, Issue sessions and verifiers.
 func TestFoundrySettingsIsListedOnlyForThePersonsOwnSessions(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	chat := f.startSession(t, "ws_alice", "", "a chat in a project")
 	helper := f.startSession(t, "ws_alice", f.conversation.ID, "a helper")
@@ -159,6 +160,7 @@ func TestFoundrySettingsIsListedOnlyForThePersonsOwnSessions(t *testing.T) {
 
 // get answers every area, and the devices it answers are the person's own.
 func TestFoundrySettingsGetAnswersEachArea(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	groupID := f.seedWorkerGroup(t)
@@ -196,6 +198,7 @@ func TestFoundrySettingsGetAnswersEachArea(t *testing.T) {
 // before and after, and undo puts the first name back. A second undo, after
 // the field no longer holds what the change set, is refused.
 func TestFoundrySettingsRenamesADeviceAuditsItAndUndoesIt(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	before := f.deviceLabel(t, "dev_alice")
@@ -229,6 +232,7 @@ func TestFoundrySettingsRenamesADeviceAuditsItAndUndoesIt(t *testing.T) {
 // Labels and worker group labels are immediate fields too: each update is
 // undoable and the undo restores the value the change replaced.
 func TestFoundrySettingsLabelsAndWorkerGroupLabelAreImmediate(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	groupID := f.seedWorkerGroup(t)
@@ -268,6 +272,7 @@ func TestFoundrySettingsLabelsAndWorkerGroupLabelAreImmediate(t *testing.T) {
 // the person's to change: the call is refused, nothing changes, nothing is
 // audited. Deleting a worker group is refused by the person-only table.
 func TestFoundrySettingsRefusesThePersonsOwnFields(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	groupID := f.seedWorkerGroup(t)
@@ -297,6 +302,7 @@ func TestFoundrySettingsRefusesThePersonsOwnFields(t *testing.T) {
 // sessions already use: update answers with that call and changes nothing.
 // Running the answered call saves the members, so the pointer is right.
 func TestFoundrySettingsPointsMembersAtWorkerGroups(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	groupID := f.seedWorkerGroup(t)
@@ -328,6 +334,7 @@ func TestFoundrySettingsPointsMembersAtWorkerGroups(t *testing.T) {
 // One field per call, a named area and id, and a known field: anything else
 // is refused before a change is made.
 func TestFoundrySettingsNeedsOneFieldPerCall(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	before := f.deviceLabel(t, "dev_alice")
@@ -349,6 +356,7 @@ func TestFoundrySettingsNeedsOneFieldPerCall(t *testing.T) {
 
 // An undo of a change is refused once any later change has set the field.
 func TestFoundrySettingsUndoRefusesAfterALaterChange(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	first, text, failed := f.foundryCall(t, token, map[string]any{"op": "update", "area": "devices", "id": "dev_alice",
@@ -386,6 +394,7 @@ func stringify(t *testing.T, value map[string]any) string {
 // even when the person owns the workspace. Area feishu takes no update, and an
 // issued code has no undo.
 func TestFoundrySettingsPairCodeIsRefusedToMembersAndHelpers(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	helper := f.startSession(t, "ws_alice", f.conversation.ID, "a helper")
@@ -420,6 +429,7 @@ func TestFoundrySettingsPairCodeIsRefusedToMembersAndHelpers(t *testing.T) {
 // who maintains the workspace gets the code, though the agent's own scope is
 // capped at Member everywhere else.
 func TestFoundrySettingsPairCodeIsIssuedForAWorkspaceOwnerThroughTheirChat(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	ctx := context.Background()
@@ -448,6 +458,7 @@ func TestFoundrySettingsPairCodeIsIssuedForAWorkspaceOwnerThroughTheirChat(t *te
 
 // An issued pairing code is audited and cannot be undone by an agent.
 func TestFoundrySettingsUndoRefusesAnIssuedPairingCode(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	ctx := context.Background()

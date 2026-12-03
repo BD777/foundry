@@ -44,6 +44,7 @@ func connectDeviceFilesWorkerForTest(t *testing.T, f isolationFixture, live *htt
 }
 
 func TestDeviceFilesOpenOnlyForTheDevicesOwner(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()

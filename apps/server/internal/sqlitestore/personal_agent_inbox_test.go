@@ -19,6 +19,7 @@ func inboxFixture(user, channel, message string) store.PersonalAgentInboxEntry {
 }
 
 func TestInboxConcurrentCaptureAndRestartKeepOneReceipt(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "inbox.db")
 	db, err := Open(path)
 	if err != nil {
@@ -64,6 +65,7 @@ func TestInboxConcurrentCaptureAndRestartKeepOneReceipt(t *testing.T) {
 }
 
 func TestInboxLeaseCASAndImmutableSource(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	initial, err := db.CapturePersonalAgentInbox(ctx, inboxFixture("person-a", "web", "message-1"))
 	if err != nil {
@@ -106,6 +108,7 @@ func TestInboxLeaseCASAndImmutableSource(t *testing.T) {
 }
 
 func TestInboxExplicitRetryKeepsRootAndDoesNotRaceUnknownDispatch(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	input := inboxFixture("person-a", "web", "first")
 	input.Timezone = "Asia/Shanghai"
@@ -138,6 +141,7 @@ func TestInboxExplicitRetryKeepsRootAndDoesNotRaceUnknownDispatch(t *testing.T) 
 }
 
 func TestInboxKeepsWebAttachmentsAcrossRetry(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	files := []store.ChatAttachment{
 		{ID: "att_1", Name: "photo.png", Path: "inbox/photo.png", MIMEType: "image/png", Size: 12, Kind: "image"},
@@ -178,6 +182,7 @@ func TestInboxKeepsWebAttachmentsAcrossRetry(t *testing.T) {
 }
 
 func TestInboxDismissCancelsAHeldMessageAndRecordsWho(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	entry, err := db.CapturePersonalAgentInbox(ctx, inboxFixture("person-a", "web", "dismiss-me"))
 	if err != nil {
@@ -216,6 +221,7 @@ func TestInboxDismissCancelsAHeldMessageAndRecordsWho(t *testing.T) {
 }
 
 func TestInboxResolvedFailureCanRetryWithoutReplayingASuccess(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	entry, err := db.CapturePersonalAgentInbox(ctx, inboxFixture("person-a", "web", "failed-original"))
 	if err != nil {
@@ -255,6 +261,7 @@ func TestInboxResolvedFailureCanRetryWithoutReplayingASuccess(t *testing.T) {
 }
 
 func TestInboxKeepsAnswerAnnotationsAcrossReplayAndRetry(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	annotations := []store.SessionInputAnnotation{{ID: "ann_1", SelectedText: "passage", Comment: "why", SourceEventID: "evt_answer", MessageAt: "2026-11-17T01:00:00Z"}}
 	input := inboxFixture("person-a", "web", "with-annotations")
@@ -291,6 +298,7 @@ func TestInboxKeepsAnswerAnnotationsAcrossReplayAndRetry(t *testing.T) {
 // anything else, is delivered, or is a message channel's. A turn's end
 // makes the busy waits due at once.
 func TestInboxAwaitsTurnAndReleasesBusyWaits(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	assistantID := "asst_person-a"
 	awaits := func() bool {
@@ -361,6 +369,7 @@ func TestInboxAwaitsTurnAndReleasesBusyWaits(t *testing.T) {
 }
 
 func TestItemInboxMigrationKeepsLegacyHomeRowsAndRetryKeepsItsItem(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "inbox.db")
 	db, err := Open(path)

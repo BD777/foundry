@@ -29,6 +29,7 @@ func trackedConnection(t *testing.T, hub *DaemonHub) *daemonConnection {
 }
 
 func TestServerShutdownIsIdempotent(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newTestStore(t))
 
 	for attempt := range 3 {
@@ -39,6 +40,7 @@ func TestServerShutdownIsIdempotent(t *testing.T) {
 }
 
 func TestServerShutdownReleasesSSEHandlerAndRejectsNewOnes(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newTestStore(t))
 
 	request := httptest.NewRequest(http.MethodGet, "/api/events", nil)
@@ -75,6 +77,7 @@ func TestServerShutdownReleasesSSEHandlerAndRejectsNewOnes(t *testing.T) {
 }
 
 func TestDaemonHubShutdownRejectsNewUpgrades(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	if err := hub.Shutdown(context.Background()); err != nil {
 		t.Fatalf("Shutdown() error = %v, want nil", err)
@@ -97,6 +100,7 @@ func TestDaemonHubShutdownRejectsNewUpgrades(t *testing.T) {
 }
 
 func TestDaemonHubShutdownClosesActiveConnections(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	first := trackedConnection(t, hub)
 	second := trackedConnection(t, hub)
@@ -126,6 +130,7 @@ func TestDaemonHubShutdownClosesActiveConnections(t *testing.T) {
 }
 
 func TestDaemonHubShutdownFailsPendingCallers(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	connection := trackedConnection(t, hub)
 
@@ -164,6 +169,7 @@ func TestDaemonHubShutdownFailsPendingCallers(t *testing.T) {
 }
 
 func TestDaemonHubShutdownHonorsContext(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	// Tracked without the readLoop stand-in, so it never reports completion.
 	stuck := newDaemonConnection(hub, nil)

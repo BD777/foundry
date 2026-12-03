@@ -28,6 +28,7 @@ func (f channelSessionFixture) asAlice(t *testing.T, method, path, body string) 
 // filter by conversation and session, a session's turns carry their origin,
 // and a person cannot write into the channel's session (DEV-234).
 func TestMessageChannelReadEndpoints(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	second, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{

@@ -74,6 +74,7 @@ func closedItemsOf(t *testing.T, f needsYouFixture) map[string]store.PendingItem
 // assistant's, and is relayed to it once when it resumes: a question already
 // answered is left out, and a relay before does not repeat.
 func TestHelperQuestionOnStoppedAssistantIsRelayedOnceOnResume(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -122,6 +123,7 @@ func TestHelperQuestionOnStoppedAssistantIsRelayedOnceOnResume(t *testing.T) {
 // assistant: the helper's question is never held by its turn, so it stays
 // open until answered. The person's own chat keeps holding its turn.
 func TestQuestionWithoutDeliveryGoesToItsResponsibleParty(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	questionEventOf(t, f, f.helper, "qh", "Which path?", "")
 	if got := helperInboxQuestions(t, f); len(got) != 1 {
@@ -151,6 +153,7 @@ func TestQuestionWithoutDeliveryGoesToItsResponsibleParty(t *testing.T) {
 // sends one), or the reason it gets none (the no-answer reply). Bare, it is refused
 // while the helper waits; an item nobody waits on closes bare.
 func TestNeedsYouResolveAnswersOrGivesTheReasonToAWaitingHelper(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	f.ask(t, f.helper, "q1", "Which format?")
 	if text, failed := f.needsYou(t, map[string]any{"op": "resolve", "sessionId": f.helper.ID}); !failed || !strings.Contains(text, "waits for an answer") {
@@ -193,6 +196,7 @@ func TestNeedsYouResolveAnswersOrGivesTheReasonToAWaitingHelper(t *testing.T) {
 // An item nobody waits on, closed bare, ends as assistant_closed: it was not
 // answered, and nothing goes to the helper.
 func TestNeedsYouBareResolveIsClosedNotAnswered(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	stuck, _, err := f.db.RecordPendingItem(ctx, store.PendingItem{
@@ -229,6 +233,7 @@ func helperInbox(t *testing.T, f needsYouFixture) []store.SessionInboxItem {
 // not: the assistant decides it. Only the assistant's own failures go to the
 // person.
 func TestMessageChannelItemStaysWithItsAssistantWhileStopped(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -249,6 +254,7 @@ func TestMessageChannelItemStaysWithItsAssistantWhileStopped(t *testing.T) {
 // Only a question the person holds in their own chat holds its turn: the
 // item says so, and a helper's does not.
 func TestPendingItemsHeldByTurnOnlyInThePersonsChat(t *testing.T) {
+	t.Parallel()
 	event := store.AgentSessionEvent{ID: "evt_q", SessionID: "sess", Message: &store.TranscriptMessage{ID: "m", Kind: "assistant", Text: "Which?", Questions: []store.AgentQuestion{{Title: "Which?"}}}}
 	for _, check := range []struct {
 		name      string
@@ -284,6 +290,7 @@ func itemsInStates(t *testing.T, f needsYouFixture, states ...string) map[string
 // the answer itself, not the reply envelope, and is cut to PendingAnswerLimit
 // characters.
 func TestAnsweredItemKeepsItsAnswerAndWhoGaveIt(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 
@@ -314,6 +321,7 @@ func TestAnsweredItemKeepsItsAnswerAndWhoGaveIt(t *testing.T) {
 // answerTextOf is the answer a message carries: the answers of a reply envelope,
 // or the message itself.
 func TestAnswerTextOfUnwrapsTheReplyEnvelope(t *testing.T) {
+	t.Parallel()
 	for _, check := range []struct{ name, message, want string }{
 		{"plain text", "  just this  ", "just this"},
 		{"one envelope answer", agentQuestionReplyText("item_a", "Which?", "csv"), "csv"},

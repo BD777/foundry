@@ -89,6 +89,7 @@ func assertWorkspaceGone(t *testing.T, db store.Store, label string) {
 // registration its service sends for ~/Foundry. Every way a device reports
 // the folder now keeps it deleted.
 func TestDeletedWorkspaceStaysDeletedWhenItsDeviceReportsIt(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	owner := setupOwner(t, server, handler)
 	_, home := pairOverHTTP(t, handler, owner, "machine-home", "dev_home")
@@ -152,6 +153,7 @@ func TestDeletedWorkspaceStaysDeletedWhenItsDeviceReportsIt(t *testing.T) {
 // workspace while the device does not answer the forget, then losing the
 // connection (here: the server stopping), must not write it back.
 func TestEndingAConnectionDoesNotRecreateAWorkspaceDeletedDuringIt(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	server := NewServer(db)
 	httpServer := serveForTest(t, server)
@@ -178,6 +180,7 @@ func TestEndingAConnectionDoesNotRecreateAWorkspaceDeletedDuringIt(t *testing.T)
 // one that comes after the request gave up — registers the workspace, and
 // deleting it again holds again.
 func TestAddingAFolderAgainBringsBackItsDeletedWorkspace(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	server := NewServer(db)
 	httpServer := serveForTest(t, server)

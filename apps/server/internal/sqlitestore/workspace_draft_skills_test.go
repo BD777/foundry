@@ -7,6 +7,7 @@ import (
 )
 
 func TestWorkspaceDraftSnapshotsRetainOldVersionsAndRespectExecutionRoot(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_drafts", "agent_drafts")

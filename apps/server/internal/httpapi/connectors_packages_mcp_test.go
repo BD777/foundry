@@ -16,6 +16,7 @@ import (
 )
 
 func TestConnectorPackagesMCPAddDevicesAndAudit(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -126,6 +127,7 @@ func TestConnectorPackagesMCPAddDevicesAndAudit(t *testing.T) {
 }
 
 func TestConnectorPackagesMCPAddDevicesPreservesSelection(t *testing.T) {
+	t.Parallel()
 	readArgs := func(raw string) map[string]json.RawMessage {
 		var args map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(raw), &args); err != nil {
@@ -150,6 +152,7 @@ func TestConnectorPackagesMCPAddDevicesPreservesSelection(t *testing.T) {
 }
 
 func TestConnectorPackagesMCPRefusesNonOwnerAndIssueSessions(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	bobSession, err := f.server.store.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -190,6 +193,7 @@ func TestConnectorPackagesMCPRefusesNonOwnerAndIssueSessions(t *testing.T) {
 }
 
 func TestConnectorPackagesAssistantPermissionRequiresWrite(t *testing.T) {
+	t.Parallel()
 	accountID := externalaccounts.DeviceAccountID("dev_alice", "openlark")
 	access := permission.Access{
 		Applicable: true,

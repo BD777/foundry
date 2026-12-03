@@ -7,6 +7,7 @@ import (
 )
 
 func TestSkillLibraryRelation(t *testing.T) {
+	t.Parallel()
 	item := &librarySkillHistory{id: "lib", latest: 4, matches: map[string]int{"old": 2, "third": 3, "latest": 4}, digests: map[int]string{1: "old", 2: "old", 3: "third", 4: "latest"}}
 	h := librarySkillHistories{byID: map[string]*librarySkillHistory{"lib": item}, byName: map[string][]*librarySkillHistory{"alpha": {item}}}
 	for _, tc := range []struct {
@@ -32,6 +33,7 @@ func TestSkillLibraryRelation(t *testing.T) {
 }
 
 func TestDeviceAndDraftReadCurrentLibraryRelation(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := t.Context()
 	registerAgentSessionTestDaemon(t, db, "ws_drafts", "agent_drafts")

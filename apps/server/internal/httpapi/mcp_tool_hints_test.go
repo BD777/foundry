@@ -37,6 +37,7 @@ type mcpToolMeta struct {
 }
 
 func TestEveryFoundryToolHasACategorySearchHint(t *testing.T) {
+	t.Parallel()
 	alwaysLoaded := []string{}
 	for _, tool := range remoteMCPTools {
 		var definition struct {
@@ -69,6 +70,7 @@ func TestEveryFoundryToolHasACategorySearchHint(t *testing.T) {
 }
 
 func TestToolsListSendsSearchHintsAndAlwaysLoadUnchanged(t *testing.T) {
+	t.Parallel()
 	db, chat := lineageFixture(t)
 	token, err := db.MintAgentSessionToken(context.Background(), chat.ID)
 	if err != nil {

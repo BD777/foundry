@@ -10,6 +10,7 @@ import (
 // DEV-281: an absolute path outside the caller's workspace is read from its
 // own temp folder, and a refusal says where the file is.
 func TestPathWithinWorkspaceFolder(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]bool{
 		"/home/u/ws/pie.png":        true,
 		"/home/u/ws":                true,
@@ -27,6 +28,7 @@ func TestPathWithinWorkspaceFolder(t *testing.T) {
 }
 
 func TestTempFolderRefusalsStateWhereTheFileIs(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"other_session_temp": "is in another session's private temp folder; attachments are files in your workspace or your own temp folder; the session that made it can attach it with send_message",
 		"outside_temp":       "is outside your workspace folder and your own temp folder",

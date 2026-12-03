@@ -13,6 +13,7 @@ import (
 // lists none (CronDelete) keeps none. Its device's timers are listed with
 // their prompts, without expired, deleted or moved-on ones.
 func TestSessionSchedulesAreKeptAndListedForTheirDevice(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_t", "agent_t")

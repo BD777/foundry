@@ -25,6 +25,7 @@ const plansMessage = "几个事情啊，一个是我昨晚联系了很多猎头�
 // time to come; its own task may be linked without a quote. The list
 // reaches each turn's context and read_list, and the audit keeps no text.
 func TestAssistantKeepsThePersonsList(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	conversation := f.startSession(t, "ws_pa", "", plansMessage)
@@ -125,6 +126,7 @@ func TestAssistantKeepsThePersonsList(t *testing.T) {
 // "when" drops the time and reminder that no longer match it. A session
 // token cannot.
 func TestThePersonEditsTheirList(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -170,6 +172,7 @@ func TestThePersonEditsTheirList(t *testing.T) {
 // The daily digest, when on, goes out once in its window with the list and
 // the work in progress, and not without anything to say.
 func TestRemindersAndTheDailyDigestReachTheLatestConversation(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent, _ := f.db.GetPersonalAgent(ctx, f.aliceID)
@@ -258,6 +261,7 @@ func TestRemindersAndTheDailyDigestReachTheLatestConversation(t *testing.T) {
 
 // Nothing on record: no digest.
 func TestNoDigestWithoutNews(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	if facts, err := f.server.assistant.DigestFacts(ctx, store.PersonalAgent{UserID: f.aliceID}, time.Now()); err != nil || facts != "" {
@@ -270,6 +274,7 @@ func TestNoDigestWithoutNews(t *testing.T) {
 // archive took, every change is on the timeline, and a summary over 1500
 // characters is refused.
 func TestAssistantKeepsItemOwnerSummaryAndArchive(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -355,6 +360,7 @@ func TestAssistantKeepsItemOwnerSummaryAndArchive(t *testing.T) {
 // read_list answers one page at a time: its filters, archived items only with
 // includeArchived, and each item concise, without events or its plan.
 func TestReadListPagesFiltersAndStaysConcise(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -431,6 +437,7 @@ func TestReadListPagesFiltersAndStaysConcise(t *testing.T) {
 // create_session itemId ties the helper to an open item of the assistant's own
 // and refuses an unknown, a closed or an archived one.
 func TestCreateSessionItemIdTiesTheHelperToAnOpenItem(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -491,6 +498,7 @@ func TestCreateSessionItemIdTiesTheHelperToAnOpenItem(t *testing.T) {
 // An item records where it started: the channel conversation of the turn that
 // named it, and the message that triggered the turn with its sender.
 func TestItemOriginRecordsTheChannelMessageThatStartedTheTurn(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	const channelPrompt = "[Message channel: openlark]\nmessage 1:\n  sender is the person: yes\n  text: 把周报发给我\n"

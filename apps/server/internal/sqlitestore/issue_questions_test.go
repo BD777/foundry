@@ -12,6 +12,7 @@ import (
 // An execution asks; its turn ends blocked on the question; the person's
 // answer resumes the Issue in its candidate, once.
 func TestExecutionQuestionBlocksTheIssueUntilAnswered(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{

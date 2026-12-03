@@ -39,6 +39,7 @@ func sameStrings(left, right []string) bool {
 }
 
 func TestChatQueueEditsDeletesAndReordersWithRevisions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	enqueueForTest(t, db, "ws_q", "chat_q", "one")
@@ -89,6 +90,7 @@ func TestChatQueueEditsDeletesAndReordersWithRevisions(t *testing.T) {
 }
 
 func TestChatQueueRefusesChangesOnceAMessageGoesOut(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	queue := enqueueForTest(t, db, "ws_q", "chat_q", "one")
@@ -142,6 +144,7 @@ func TestChatQueueRefusesChangesOnceAMessageGoesOut(t *testing.T) {
 }
 
 func TestChatQueueClaimIsExclusive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	queue := enqueueForTest(t, db, "ws_q", "chat_q", "one")
@@ -172,6 +175,7 @@ func TestChatQueueClaimIsExclusive(t *testing.T) {
 }
 
 func TestChatQueueRecoveryNeverSendsTwice(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_q", "agent_q")
@@ -221,6 +225,7 @@ func TestChatQueueRecoveryNeverSendsTwice(t *testing.T) {
 }
 
 func TestChatQueueFollowsAnAdoptedNativeChat(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_adopt")

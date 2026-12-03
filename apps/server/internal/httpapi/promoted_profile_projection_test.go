@@ -9,6 +9,7 @@ import (
 // Promotion must not make a profile look like it left the machine: the device
 // keeps its row, tagged with the server profile it became.
 func TestPromotedProfileKeepsItsDeviceRow(t *testing.T) {
+	t.Parallel()
 	rows := []store.AgentProfileProjection{{
 		ID:             "claude_local",
 		DeviceID:       "dev_1",
@@ -46,6 +47,7 @@ func TestPromotedProfileKeepsItsDeviceRow(t *testing.T) {
 // A profile discovered after promotion carries a different id, so the endpoint
 // is what identifies it.
 func TestPromotionTagMatchesOnEndpoint(t *testing.T) {
+	t.Parallel()
 	rows := []store.AgentProfileProjection{
 		{
 			ID:       "claude_env_endpoint",
@@ -79,6 +81,7 @@ func TestPromotionTagMatchesOnEndpoint(t *testing.T) {
 // Another device running the same server profile must not tag this device's
 // rows.
 func TestPromotionTagIsScopedToTheDevice(t *testing.T) {
+	t.Parallel()
 	rows := []store.AgentProfileProjection{{
 		ID:       "claude_local",
 		DeviceID: "dev_1",

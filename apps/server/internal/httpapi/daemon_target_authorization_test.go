@@ -23,6 +23,7 @@ func (s *targetAuthorizationStore) GetAgentSessionSummary(_ context.Context, id 
 }
 
 func TestDaemonTargetAuthorizationPreservesReadFailure(t *testing.T) {
+	t.Parallel()
 	busy := errors.New("database is locked")
 	malformed := &json.SyntaxError{Offset: 7}
 	for _, tc := range []struct {
@@ -70,6 +71,7 @@ func TestDaemonTargetAuthorizationPreservesReadFailure(t *testing.T) {
 }
 
 func TestDaemonTargetAuthorizationUsesNestedEventSession(t *testing.T) {
+	t.Parallel()
 	backing := &targetAuthorizationStore{session: store.AgentSession{DeviceID: "dev_a"}}
 	c := &daemonConnection{hub: &DaemonHub{store: backing}, actor: Actor{Kind: ActorDaemon, DeviceID: "dev_a"}}
 	err := c.authorizeTarget(context.Background(), wsEnvelope{Type: wsSessionEventType, Payload: json.RawMessage(`{"sessionId":"wrong","event":{"sessionId":"sess_a"}}`)})

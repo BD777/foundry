@@ -14,6 +14,7 @@ import (
 // Feishu, whose messages never name one, takes the workspace's first
 // connected agent, else its first.
 func TestSessionDevicePickingFallsBackOnlyForIntegrations(t *testing.T) {
+	t.Parallel()
 	db, _ := lineageFixture(t)
 	server := NewServer(db)
 	ctx := context.Background()

@@ -38,6 +38,7 @@ func newDigestStore(t *testing.T) (*Store, string) {
 // the deterministic part, and its due time unless what it summarizes
 // changed.
 func TestWorkspaceDigestSummaryLoop(t *testing.T) {
+	t.Parallel()
 	db, userID := newDigestStore(t)
 	ctx := context.Background()
 	if err := db.SaveWorkspaceDigest(ctx, digestRecord(userID, "ws_home", "rev1", "2026-10-15T00:00:00Z")); err != nil {
@@ -97,6 +98,7 @@ func TestWorkspaceDigestSummaryLoop(t *testing.T) {
 // Losing access deletes the person's digest: removed from the workspace,
 // or the workspace deleted.
 func TestWorkspaceDigestGoesWithItsMembership(t *testing.T) {
+	t.Parallel()
 	db, userID := newDigestStore(t)
 	ctx := context.Background()
 	if err := db.SaveWorkspaceDigest(ctx, digestRecord(userID, "ws_home", "rev1", "")); err != nil {
@@ -127,6 +129,7 @@ func TestWorkspaceDigestGoesWithItsMembership(t *testing.T) {
 }
 
 func TestDeleteWorkspaceDigestsKeepsOnlyThoseNamed(t *testing.T) {
+	t.Parallel()
 	db, userID := newDigestStore(t)
 	ctx := context.Background()
 	if err := db.SaveWorkspaceDigest(ctx, digestRecord(userID, "ws_home", "rev1", "")); err != nil {

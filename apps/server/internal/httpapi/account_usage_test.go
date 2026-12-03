@@ -9,6 +9,7 @@ import (
 )
 
 func TestAccountUsageRejectsUnselectedAndChangedProfiles(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, connection, base, generation, body string
 		status                                   int
@@ -37,6 +38,7 @@ func TestAccountUsageRejectsUnselectedAndChangedProfiles(t *testing.T) {
 }
 
 func TestAccountUsageBindsWorkerResponseAndPreservesUnknownPercentage(t *testing.T) {
+	t.Parallel()
 	for _, generation := range []string{"g", "old", ""} {
 		t.Run("response-"+generation, func(t *testing.T) {
 			backing := newEmptyTestStore(t)
@@ -77,6 +79,7 @@ func TestAccountUsageBindsWorkerResponseAndPreservesUnknownPercentage(t *testing
 }
 
 func TestAccountUsageIsDeviceOwnerOnly(t *testing.T) {
+	t.Parallel()
 	// The existing owner rule runs before native/device reads, including for workspace members.
 	server, handler := newAccountsTestServer(t)
 	owner := setupOwner(t, server, handler)

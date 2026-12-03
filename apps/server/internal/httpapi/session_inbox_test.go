@@ -156,6 +156,7 @@ func (f *inboxFixture) nextSteer() wsSteerSessionPayload {
 // takes it, delivered when its event arrives and consumed when its worker
 // reports the model read it; that report is not transcript.
 func TestInboxHoldsAMessageTheTurnCannotTakeYet(t *testing.T) {
+	t.Parallel()
 	fixture := newInboxFixture(t, true)
 	ctx := context.Background()
 	refuse := true
@@ -235,6 +236,7 @@ func TestInboxHoldsAMessageTheTurnCannotTakeYet(t *testing.T) {
 // A turn_end message waits for the turn, and goes in at the next boundary
 // once it has waited past the flush limit.
 func TestInboxTurnEndWaitsThenFlushes(t *testing.T) {
+	t.Parallel()
 	fixture := newInboxFixture(t, true)
 	ctx := context.Background()
 	_, receipt, err := fixture.server.sessionService.SendInboxMessage(ctx, fixture.session, "", "sess_sender", store.DeliveryTurnEnd, "status: tests pass", nil, nil)
@@ -265,6 +267,7 @@ func TestInboxTurnEndWaitsThenFlushes(t *testing.T) {
 // repeats are the earlier message; interrupts past the allowance wait for
 // a boundary.
 func TestInboxStartsTheNextTurnAndAdmitsOnce(t *testing.T) {
+	t.Parallel()
 	fixture := newInboxFixture(t, false)
 	ctx := context.Background()
 	_, first, err := fixture.server.sessionService.SendInboxMessage(ctx, fixture.session, "", "sess_a", store.DeliveryInterrupt, "blocker one", nil, nil)
@@ -328,6 +331,7 @@ func TestInboxStartsTheNextTurnAndAdmitsOnce(t *testing.T) {
 // boundary (DEV-063's answers to an Agent's question): the steer carries
 // the delivery; a body without one steers as before; another is refused.
 func TestChatQueueSteerTakesABoundaryDelivery(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "codex")

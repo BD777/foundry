@@ -72,6 +72,7 @@ func attachUpdateWorkerForTest(t *testing.T, f *externalAccountsFixture, deviceI
 }
 
 func TestUpdateWorkerMCPStartsAndReportsOwnedDevice(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	configureWorkerReleaseForTest(t, f, "0.6.0")
 	setStoredWorkerVersion(t, f, "dev_alice", "0.5.7")
@@ -116,6 +117,7 @@ func TestUpdateWorkerMCPStartsAndReportsOwnedDevice(t *testing.T) {
 }
 
 func TestUpdateWorkerMCPRefusesOfflineOwnedDevice(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	configureWorkerReleaseForTest(t, f, "0.6.0")
 	setStoredWorkerVersion(t, f, "dev_alice", "0.5.7")
@@ -130,6 +132,7 @@ func TestUpdateWorkerMCPRefusesOfflineOwnedDevice(t *testing.T) {
 }
 
 func TestUpdateWorkerMCPRefusesWorkspaceMembersAndMissingDevices(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	configureWorkerReleaseForTest(t, f, "0.6.0")
 	setStoredWorkerVersion(t, f, "dev_alice", "0.5.7")
@@ -159,6 +162,7 @@ func TestUpdateWorkerMCPRefusesWorkspaceMembersAndMissingDevices(t *testing.T) {
 }
 
 func TestUpdateWorkerMCPStatusReportsRunningStalledAndFailed(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	configureWorkerReleaseForTest(t, f, "0.6.0")
 	setStoredWorkerVersion(t, f, "dev_alice", "0.5.7")
@@ -210,6 +214,7 @@ func TestUpdateWorkerMCPStatusReportsRunningStalledAndFailed(t *testing.T) {
 }
 
 func TestUpdateWorkerMCPStatusKeepsTheLastSuccessfulUpdate(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	configureWorkerReleaseForTest(t, f, "0.6.0")
 	setStoredWorkerVersion(t, f, "dev_alice", "0.6.0")
@@ -236,6 +241,7 @@ func TestUpdateWorkerMCPStatusKeepsTheLastSuccessfulUpdate(t *testing.T) {
 }
 
 func TestUpdateWorkerMCPStatusExplainsRestartAsReconnecting(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	configureWorkerReleaseForTest(t, f, "0.6.0")
 	setStoredWorkerVersion(t, f, "dev_alice", "0.5.7")

@@ -50,6 +50,7 @@ func clarify(t *testing.T, db *Store, issueID, message, reason, key string, repl
 }
 
 func TestClarificationPreservesHumanConfirmationBoundary(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerForOwnershipTest(t, db, "dev_clarify", "ws_clarify")
@@ -143,6 +144,7 @@ func TestClarificationPreservesHumanConfirmationBoundary(t *testing.T) {
 // A reply settling after a confirmation would send the confirmed Issue back
 // to its draft, so a confirmation waits for the reply.
 func TestConfirmWaitsForTheClarificationReply(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	owner := store.ActorRef{Kind: "local_owner", ID: "owner", DisplayName: "Owner"}
@@ -193,6 +195,7 @@ func TestConfirmWaitsForTheClarificationReply(t *testing.T) {
 }
 
 func TestFailedClarificationKeepsTheMessageForARetry(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	owner := store.ActorRef{Kind: "local_owner", ID: "owner", DisplayName: "Owner"}
@@ -243,6 +246,7 @@ func TestFailedClarificationKeepsTheMessageForARetry(t *testing.T) {
 }
 
 func TestConfirmingRevisedStandardSendsVerifyingIssueBackToImplementation(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	owner := store.ActorRef{Kind: "local_owner", ID: "owner", DisplayName: "Owner"}
@@ -307,6 +311,7 @@ func TestConfirmingRevisedStandardSendsVerifyingIssueBackToImplementation(t *tes
 }
 
 func TestConfirmationRejectsDeterministicCriterionWithoutChecker(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	owner := store.ActorRef{Kind: "local_owner", ID: "owner", DisplayName: "Owner"}
@@ -343,6 +348,7 @@ func TestConfirmationRejectsDeterministicCriterionWithoutChecker(t *testing.T) {
 // The server decides whether a proposal could be confirmed: one that could
 // not is left out, and the reply still reaches the person.
 func TestClarificationLeavesOutAProposalThatCannotBeConfirmed(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerForOwnershipTest(t, db, "dev_unconfirmable", "ws_unconfirmable")
@@ -378,6 +384,7 @@ func TestClarificationLeavesOutAProposalThatCannotBeConfirmed(t *testing.T) {
 // A proposal asking an evidence source for a carrier it never produces is not
 // saved, and the Agent learns why with the next message so it can correct it.
 func TestClarificationLearnsWhyItsProposalWasNotSaved(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerForOwnershipTest(t, db, "dev_unsatisfiable", "ws_unsatisfiable")
@@ -422,6 +429,7 @@ func TestClarificationLearnsWhyItsProposalWasNotSaved(t *testing.T) {
 }
 
 func TestIssueTitleFromGoal(t *testing.T) {
+	t.Parallel()
 	for goal, want := range map[string]string{
 		"Make greet(name) handle blank names. Normal names stay the same.": "Make greet(name) handle blank names",
 		"修复空名字的问候。其余不变":                                                    "修复空名字的问候",

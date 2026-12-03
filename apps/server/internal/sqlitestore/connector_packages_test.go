@@ -9,6 +9,7 @@ import (
 )
 
 func TestConnectorPackageEnablementRoundTripsDevices(t *testing.T) {
+	t.Parallel()
 	s := newTestStore(t)
 	ctx := context.Background()
 	want := store.ConnectorPackageEnablement{
@@ -36,6 +37,7 @@ func TestConnectorPackageEnablementRoundTripsDevices(t *testing.T) {
 }
 
 func TestConnectorPackageEnablementKeepsSelectionAndDeviceStates(t *testing.T) {
+	t.Parallel()
 	s := newTestStore(t)
 	ctx := context.Background()
 	want := store.ConnectorPackageEnablement{

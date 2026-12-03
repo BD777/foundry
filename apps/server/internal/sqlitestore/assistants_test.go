@@ -15,6 +15,7 @@ import (
 // migrating again (including over a personal_agents table an older binary
 // recreated) changes nothing.
 func TestLegacyPersonalAgentBecomesTheDefaultAssistant(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := t.TempDir() + "/foundry.db"
 	legacy := openTestStore(t, path)
@@ -106,6 +107,7 @@ func TestLegacyPersonalAgentBecomesTheDefaultAssistant(t *testing.T) {
 // until they add one; deleting it removes its records and package, and the
 // default assistant cannot be deleted.
 func TestSecondAssistantStartsWithNoWorkspacesAndCanBeDeleted(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	first, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{UserID: "person", WorkspaceID: "ws_home", HomeDeviceID: "dev_home"})
 	if err != nil || !first.IsDefault {
@@ -178,6 +180,7 @@ func TestSecondAssistantStartsWithNoWorkspacesAndCanBeDeleted(t *testing.T) {
 // Packages stored before connectorDefault existed migrate to write, while an
 // explicit off default on a later assistant survives every rerun.
 func TestConnectorDefaultMigrationIsIdempotent(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	first, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{UserID: "person", WorkspaceID: "ws_first", HomeDeviceID: "dev_home"})
 	if err != nil {
@@ -211,6 +214,7 @@ func TestConnectorDefaultMigrationIsIdempotent(t *testing.T) {
 // person and app. The old key is rebuilt once, preserving its rows, and
 // another assistant cannot reserve the same app.
 func TestDirectChatIntroductionsArePerAssistantAndMigrateIdempotently(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	first, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{
 		UserID: "person", Name: "Personal", WorkspaceID: "ws_first", HomeDeviceID: "dev_home",

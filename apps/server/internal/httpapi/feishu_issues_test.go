@@ -59,6 +59,7 @@ func feishuIssueFixture(t *testing.T, worker func(action string) string) isolati
 // A Feishu thread drives an Issue through the same operations and rules as
 // the web, as the group's bound account.
 func TestFeishuThreadDrivesAnIssueAsTheBoundAccount(t *testing.T) {
+	t.Parallel()
 	f := feishuIssueFixture(t, nil)
 	desk := issueDesk{f.server}
 	ctx := context.Background()
@@ -110,6 +111,7 @@ func TestFeishuThreadDrivesAnIssueAsTheBoundAccount(t *testing.T) {
 // The message keys the Issue it starts: a redelivered message starts it
 // once, the same goal asked again starts a new Issue.
 func TestFeishuSameGoalTwiceStartsTwoIssues(t *testing.T) {
+	t.Parallel()
 	f := feishuIssueFixture(t, nil)
 	desk := issueDesk{f.server}
 	ctx := context.Background()
@@ -135,6 +137,7 @@ func TestFeishuSameGoalTwiceStartsTwoIssues(t *testing.T) {
 // Feedback from a thread asks the device first, as the web's does: it
 // stops the candidate's previews and refuses a candidate that may not change.
 func TestFeishuFeedbackRunsTheRetryCheck(t *testing.T) {
+	t.Parallel()
 	asked := make(chan string, 4)
 	f := feishuIssueFixture(t, func(action string) string {
 		asked <- action
@@ -165,6 +168,7 @@ func TestFeishuFeedbackRunsTheRetryCheck(t *testing.T) {
 // A group's /issue in a workspace without Git sets Git up the way the web
 // does once the person agrees, and says why when the device cannot.
 func TestFeishuIssueSetsUpGitLikeTheWeb(t *testing.T) {
+	t.Parallel()
 	var (
 		mu      sync.Mutex
 		actions []string

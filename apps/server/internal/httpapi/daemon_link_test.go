@@ -13,6 +13,7 @@ import (
 // A device that offers permessage-deflate gets it, and the server takes its
 // compressed messages.
 func TestDaemonSocketCompressesWhenTheDeviceOffersIt(t *testing.T) {
+	t.Parallel()
 	_, url := deadlineTestServer(t, 5*time.Second)
 	dialer := &websocket.Dialer{EnableCompression: true}
 	conn, response, err := dialer.Dial(url, nil)
@@ -73,6 +74,7 @@ func readAnswerForTest(t *testing.T, conn *websocket.Conn, id string) wsEnvelope
 // answered registration_needed and not taken; once the device sent it
 // whole, a later connection may leave it out and the server fills it in.
 func TestRegistrationLeavesOutSectionsTheServerKeeps(t *testing.T) {
+	t.Parallel()
 	server, url := deadlineTestServer(t, 5*time.Second)
 	const deviceID = "dev_sections"
 
@@ -119,6 +121,7 @@ func TestRegistrationLeavesOutSectionsTheServerKeeps(t *testing.T) {
 }
 
 func TestRegistrationSectionsAreKeptPerDeviceAndBounded(t *testing.T) {
+	t.Parallel()
 	var kept registrationSections
 	whole := store.DaemonRegistration{
 		Sections:       map[string]string{"device": "a", "workspace": "b"},
@@ -160,6 +163,7 @@ func TestRegistrationSectionsAreKeptPerDeviceAndBounded(t *testing.T) {
 // A device whose skills did not change answers a scan with its digest; the
 // server stores the answer it kept as if it had come again.
 func TestSkillScanAnswerUnchangedUsesTheKeptAnswer(t *testing.T) {
+	t.Parallel()
 	var kept keptSkillScans
 	whole := wsSkillsScannedPayload{
 		Skills: []store.DeviceSkill{{Root: "~/.claude/skills", DirName: "one", Name: "one"}},
@@ -185,6 +189,7 @@ func TestSkillScanAnswerUnchangedUsesTheKeptAnswer(t *testing.T) {
 
 // The reconnect line says what the worker sent after the connection opened.
 func TestConnectionReportLineSaysWhatWasSent(t *testing.T) {
+	t.Parallel()
 	line := describeConnectionReport(store.WorkerConnectionReport{
 		DurationMs: 80_000, ClosedBy: "server", Compressed: true,
 		SentAfterOpen: &store.WorkerSentAfterOpen{WindowMs: 180_000, Types: []store.WorkerSentCount{

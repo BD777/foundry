@@ -10,6 +10,7 @@ import (
 )
 
 func TestSessionInputsContinueTheSameSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_input", "agent_input")
@@ -40,6 +41,7 @@ func TestSessionInputsContinueTheSameSession(t *testing.T) {
 }
 
 func TestSessionInputSwitchingRuntimeStartsANewNativeSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_switch", "agent_codex")
@@ -109,6 +111,7 @@ func TestSessionInputSwitchingRuntimeStartsANewNativeSession(t *testing.T) {
 // repeated, and an answer only reported on completion is recorded, since the
 // next input clears Response.
 func TestEveryInputKeepsItsAnswerInTheTranscript(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_answer", "agent_answer")

@@ -25,6 +25,7 @@ func saveTestProfile(t *testing.T, db *Store, label string) store.ProfileDefinit
 }
 
 func TestSaveProfileMintsIdAndPersistsSettings(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 
@@ -82,6 +83,7 @@ func TestSaveProfileMintsIdAndPersistsSettings(t *testing.T) {
 }
 
 func TestSaveProfileUpdatesExistingRow(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	created := saveTestProfile(t, db, "Relay")
@@ -118,6 +120,7 @@ func TestSaveProfileUpdatesExistingRow(t *testing.T) {
 // Promotion hands SaveProfile the id it wants to keep, so a supplied id must
 // insert when free and overwrite when taken — without rewriting created_at.
 func TestSaveProfileUpsertsBySuppliedId(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 
@@ -184,6 +187,7 @@ func profileTimestamps(t *testing.T, db *Store, id string) (createdAt time.Time,
 }
 
 func TestGetProfileUnknownIdIsNotFound(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 
 	if _, err := db.GetProfile(context.Background(), "prof_ghost"); !errors.Is(err, store.ErrProfileNotFound) {
@@ -192,6 +196,7 @@ func TestGetProfileUnknownIdIsNotFound(t *testing.T) {
 }
 
 func TestListProfilesOrdersByLabelThenId(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 
@@ -211,6 +216,7 @@ func TestListProfilesOrdersByLabelThenId(t *testing.T) {
 }
 
 func TestSetDeviceProfilesReplacesTheEnabledSet(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	first := saveTestProfile(t, db, "First")
@@ -264,6 +270,7 @@ func TestSetDeviceProfilesReplacesTheEnabledSet(t *testing.T) {
 }
 
 func TestSetDeviceProfilesSkipsUnknownProfileIds(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	known := saveTestProfile(t, db, "Known")
@@ -284,6 +291,7 @@ func TestSetDeviceProfilesSkipsUnknownProfileIds(t *testing.T) {
 }
 
 func TestSetDeviceProfilesRequiresADevice(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 
 	if err := db.SetDeviceProfiles(context.Background(), store.SetDeviceProfilesInput{ProfileIDs: []string{"prof_1"}}); err == nil {
@@ -292,6 +300,7 @@ func TestSetDeviceProfilesRequiresADevice(t *testing.T) {
 }
 
 func TestListDeviceProfilesWithoutDeviceReturnsEveryBinding(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	profile := saveTestProfile(t, db, "Shared")
@@ -315,6 +324,7 @@ func TestListDeviceProfilesWithoutDeviceReturnsEveryBinding(t *testing.T) {
 }
 
 func TestDeleteProfileRemovesItsDeviceBindings(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	doomed := saveTestProfile(t, db, "Doomed")
@@ -343,6 +353,7 @@ func TestDeleteProfileRemovesItsDeviceBindings(t *testing.T) {
 }
 
 func TestDeleteProfileUnknownIdIsNotFound(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 
 	if err := db.DeleteProfile(context.Background(), "prof_ghost"); !errors.Is(err, store.ErrProfileNotFound) {
@@ -353,6 +364,7 @@ func TestDeleteProfileUnknownIdIsNotFound(t *testing.T) {
 // Reopening an existing database must converge on the same schema a fresh one
 // gets, so the tables cannot depend on being created exactly once.
 func TestProfileTablesSurviveReopen(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/foundry.db"
 	ctx := context.Background()
 
@@ -391,6 +403,7 @@ func TestProfileTablesSurviveReopen(t *testing.T) {
 }
 
 func TestProfileContextWindowsRoundTrip(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	saved, err := db.SaveProfile(ctx, store.SaveProfileInput{

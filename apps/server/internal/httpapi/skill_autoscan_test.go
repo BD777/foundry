@@ -11,6 +11,7 @@ import (
 
 // A worker's skills are scanned as soon as it connects.
 func TestConnectedWorkerSkillsAreScanned(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newEmptyTestStore(t))
 	httpServer := serveForTest(t, server)
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/daemon/ws", nil)

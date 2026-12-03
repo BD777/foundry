@@ -20,6 +20,7 @@ func saveLayout(t *testing.T, db *Store, workspace string, layout store.ChatLayo
 }
 
 func TestChatLayoutPersistsAcrossReopenAndProjectionSync(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "foundry.db")
 	db := openTestStore(t, path)
 	registerAgentSessionTestDaemon(t, db, "ws_layout", "agent_layout")
@@ -66,6 +67,7 @@ func TestChatLayoutPersistsAcrossReopenAndProjectionSync(t *testing.T) {
 }
 
 func TestChatLayoutConflictAndValidationAreAtomic(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_layout", "agent_layout")
@@ -105,6 +107,7 @@ func TestChatLayoutConflictAndValidationAreAtomic(t *testing.T) {
 }
 
 func TestExistingDatabaseAddsChatLayoutWithoutLosingWorkspace(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "old.db")
 	db := openTestStore(t, path)
 	registerAgentSessionTestDaemon(t, db, "ws_upgrade", "agent_upgrade")

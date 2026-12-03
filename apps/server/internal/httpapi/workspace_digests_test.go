@@ -330,6 +330,7 @@ func (f digestFixture) digest(t *testing.T) store.WorkspaceDigestRecord {
 // A digest change updates the assistant's project summary files: Foundry
 // writes them into its home, and removes the one of an archived project.
 func TestAssistantProjectFilesFollowTheDigest(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent, err := f.server.store.GetPersonalAgent(ctx, f.aliceID)
@@ -366,6 +367,7 @@ func TestAssistantProjectFilesFollowTheDigest(t *testing.T) {
 // files as the assistant's home (routing reads them from a channel too),
 // and a digest change refreshes the index there as well.
 func TestAssistantProjectFilesReachAChannelWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent, err := f.server.store.GetPersonalAgent(ctx, f.aliceID)
@@ -422,6 +424,7 @@ func TestAssistantProjectFilesReachAChannelWorkspace(t *testing.T) {
 // read-only session without Foundry tools in the assistant's workspace;
 // its answer is the summary unless it is not the JSON asked for.
 func TestWorkspaceDigestSummarySessions(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	digest, err := f.server.workspaceDigests().Digest(ctx, f.aliceID, "ws_budget")
@@ -493,6 +496,7 @@ func waitForDigest(t *testing.T, f digestFixture, done func(store.WorkspaceDiges
 // new summary; a session's end and an Issue's change mark it dirty, due
 // after the debounce; losing access deletes it.
 func TestWorkspaceDigestTriggers(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	f.digest(t)
@@ -554,6 +558,7 @@ func TestWorkspaceDigestTriggers(t *testing.T) {
 // the computer's network only there, and a login usable from any computer is
 // not the computer's own.
 func TestComputerConnectorRefsSayHowEachLoginReaches(t *testing.T) {
+	t.Parallel()
 	accounts := []store.DeviceAccount{
 		{AccountID: "device:dev_byte:openlark", Label: "OpenLark", Command: "olk", Holding: store.DeviceAccountHeldOnDevice, Status: "ready"},
 		{AccountID: "ext_openlark", Label: "OpenLark", Command: "olk", Holding: store.DeviceAccountHeldByServer, ThroughDevice: true, Status: "ready"},
@@ -577,6 +582,7 @@ func TestComputerConnectorRefsSayHowEachLoginReaches(t *testing.T) {
 // Synthetic: a computer the person paired is listed under .foundry/computers/
 // in the write that also prunes a computer file that no longer has a device.
 func TestAssistantComputerFilesFollowTheOwnedComputers(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	pairDigestDevice(t, f, "dev_home")

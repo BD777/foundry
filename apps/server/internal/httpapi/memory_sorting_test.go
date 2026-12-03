@@ -63,6 +63,7 @@ func sortOf(t *testing.T, f memoryLayersFixture, v store.KnowledgeVault, entry s
 // about the person stays. Each move is logged; sorting again changes
 // nothing.
 func TestMemorySortMovesDomainFactsOutOfThePersonsLayer(t *testing.T) {
+	t.Parallel()
 	f := newMemoryLayersFixture(t)
 	ctx, db := context.Background(), f.server.store
 	qa := f.fact(t, f.person, "伟超是 QA，在维护一个提测 Workflow。")
@@ -120,6 +121,7 @@ func TestMemorySortMovesDomainFactsOutOfThePersonsLayer(t *testing.T) {
 // Suggestions are confirmed or dismissed; a move is undone back to its
 // layer, after which it is not sorted again.
 func TestMemorySortSharesSuggestsAndUndoes(t *testing.T) {
+	t.Parallel()
 	f := newMemoryLayersFixture(t)
 	ctx, db := context.Background(), f.server.store
 	dark := f.fact(t, f.layerB, "Prefers dark mode")
@@ -227,6 +229,7 @@ func TestMemorySortSharesSuggestsAndUndoes(t *testing.T) {
 // global review and belongs to the default assistant, which keeps it even
 // while its conversation is stopped; the assistant's own layer waits for it.
 func TestMemorySortFirstRunIsOnceAndSurvivesAStoppedDefault(t *testing.T) {
+	t.Parallel()
 	f := newMemoryLayersFixture(t)
 	ctx, db := context.Background(), f.server.store
 	f.fact(t, f.person, "Person fact")

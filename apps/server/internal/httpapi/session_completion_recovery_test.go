@@ -27,6 +27,7 @@ func (s *completionSnapshotRaceStore) GetAgentSessionRecord(ctx context.Context,
 }
 
 func TestCompletionReplayCannotSettleInputStartedAfterItsSnapshot(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"", "old input failed"} {
 		t.Run("failure="+failure, func(t *testing.T) {
 			db := newEmptyTestStore(t)
@@ -68,6 +69,7 @@ func TestCompletionReplayCannotSettleInputStartedAfterItsSnapshot(t *testing.T) 
 // known to the server only through its report: it ends canceled, and a
 // cancel is not a failure to retry.
 func TestDeviceCanceledTurnReportEndsTheSessionCanceled(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	session := startedQueueSession(t, db)

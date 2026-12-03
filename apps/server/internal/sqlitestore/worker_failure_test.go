@@ -7,6 +7,7 @@ import (
 )
 
 func TestWorkerFailureMetadataSurvivesSessionHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_failure", "agent_failure")

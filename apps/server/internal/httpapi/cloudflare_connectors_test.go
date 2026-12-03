@@ -22,6 +22,7 @@ import (
 )
 
 func TestCloudflareHTTPBrowserCallbackOwnerAndBinding(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -127,6 +128,7 @@ func TestCloudflareHTTPBrowserCallbackOwnerAndBinding(t *testing.T) {
 // The fixture uses only synthetic identities and an isolated database/provider.
 // Its optional TLS listener exercises a real browser's cross-site navigation.
 func TestCloudflareSameSiteCallback(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

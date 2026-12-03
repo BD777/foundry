@@ -65,22 +65,20 @@ jobs:
       - name: Check formatting
         run: pnpm format
 
-      # The HTTP evidence test builds its fixture server inside a 90s scenario
-      # budget. Compile cold Go dependencies separately so that budget measures
-      # the end-to-end behavior, including after go.sum invalidates the cache.
-      - name: Build Server test prerequisite
+      # Build the Server binary once for the deterministic hermetic lifecycle suite.
+      - name: Build Server test binary
         working-directory: apps/server
-        run: go build -o "$RUNNER_TEMP/foundry-evidence-server" ./cmd/foundry-server
+        run: go build -o "$RUNNER_TEMP/foundry-server" ./cmd/foundry-server
 
-      - name: Test the protocol and Worker packages and audit the contracts
+      - name: Test the protocol, Worker and script packages and audit the contracts
         run: pnpm verify:packages
 
-      # C19 in CI: the real Server and Worker daemon, with the Claude model
-      # replaced by a stand-in CLI (see the script's header).
-      - name: Recover a Worker killed mid-input
+      # Deterministic full-stack session lifecycle (multi-turn, cancel-continue,
+      # and C19 Worker restart recovery) with real Server + Worker + fake Claude CLI.
+      - name: Run hermetic session lifecycle and Worker restart suite
         run: |
           pnpm --filter '@bd777/foundry-worker...' build
-          node scripts/ci-worker-restart.mjs --server-binary "$RUNNER_TEMP/foundry-evidence-server"
+          node scripts/ci-worker-restart.mjs --server-binary "$RUNNER_TEMP/foundry-server"
 
   go:
     runs-on: ubuntu-latest
@@ -93,9 +91,50 @@ jobs:
       - name: Vet and test the Server
         run: pnpm verify:go
 
+  go-race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go-cache: go-race
+      - name: Run Go race detector on storage layer
+        working-directory: apps/server
+        run: go test -race -timeout 10m ./internal/sqlitestore
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go-cache: e2e
+      - name: Build Server, Worker, and Web bundle
+        run: |
+          pnpm --filter '@bd777/foundry-worker...' build
+          pnpm --filter @foundry/web build
+          cd apps/server && go build -o "$RUNNER_TEMP/foundry-server" ./cmd/foundry-server
+      - name: Install Playwright Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+        run: |
+          mkdir -p "$RUNNER_TEMP/foundry-playwright"
+          npm install --prefix "$RUNNER_TEMP/foundry-playwright" --no-save --no-package-lock playwright@1.58.2
+          node "$RUNNER_TEMP/foundry-playwright/node_modules/playwright/cli.js" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/foundry-playwright/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Run deterministic browser E2E golden suite
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+        run: |
+          node scripts/e2e/web-e2e.mjs \
+            --server-binary "$RUNNER_TEMP/foundry-server" \
+            --web-dist apps/web/dist
+
   verify:
     if: always()
-    needs: [web, packages, go]
+    needs: [web, packages, go, go-race, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -103,7 +142,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "web, packages, go: $RESULTS"
+          echo "web, packages, go, go-race, e2e: $RESULTS"
           for result in $RESULTS; do
             [ "$result" = success ] || exit 1
           done

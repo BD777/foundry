@@ -37,6 +37,7 @@ func siteRequest(f *tunnelFixture, method, path, body, cookie string, headers ma
 	return w
 }
 func TestServiceTunnelSameSiteControlCookieAndProvenance(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	path := "/api/workspaces/ws_tunnel/service-tunnels"
 	good := f.s.accountCookieName() + "=" + f.session
@@ -66,6 +67,7 @@ func TestServiceTunnelSameSiteControlCookieAndProvenance(t *testing.T) {
 	}
 }
 func TestServiceTunnelSameSiteAllControlGETRoutesRejectSiblingCookie(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	count := 0
 	pattern := regexp.MustCompile(`\{[^}]+\}`)
@@ -85,6 +87,7 @@ func TestServiceTunnelSameSiteAllControlGETRoutesRejectSiblingCookie(t *testing.
 	}
 }
 func TestServiceTunnelSameSiteHostsAndApplicationExchange(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	for _, host := range []string{"unknown.foundry.example", "evil." + f.s.tunnelHostname(f.tunnel), "www.foundry.example", "api.foundry.example", "dev-0123456789abcdef0123456789abcdef.foundry.example", "foundry.example.evil.test", "foundry.example:444", "127.0.0.1"} {
 		r := httptest.NewRequest("GET", "https://"+host+"/api/auth/state", nil)
@@ -105,6 +108,7 @@ func TestServiceTunnelSameSiteHostsAndApplicationExchange(t *testing.T) {
 	}
 }
 func TestServiceTunnelHostIdentityStableOnRenameAndRetry(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	ctx := context.Background()
 	u, _ := f.s.store.GetUser(ctx, f.userID)
@@ -145,6 +149,7 @@ func TestServiceTunnelHostIdentityStableOnRenameAndRetry(t *testing.T) {
 	}
 }
 func TestServiceTunnelSameSiteLogoutRevokesGrant(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	cookie := f.grant(t)
 	w := siteRequest(f, "POST", "/api/auth/logout", "", f.s.accountCookieName()+"="+f.session, map[string]string{"Origin": f.s.options.AllowedOrigin})
@@ -161,6 +166,7 @@ func TestServiceTunnelSameSiteLogoutRevokesGrant(t *testing.T) {
 }
 
 func TestServiceTunnelRetargetKeepsOriginAndRevokesPreviousGrant(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	cookie := f.grant(t)
 	ctx := context.Background()
@@ -178,6 +184,7 @@ func TestServiceTunnelRetargetKeepsOriginAndRevokesPreviousGrant(t *testing.T) {
 }
 
 func TestServiceTunnelSharedApplicationCookiesStayWithFoundryLogin(t *testing.T) {
+	t.Parallel()
 	f := newTunnelFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/set" {
 			http.SetCookie(w, &http.Cookie{Name: "session", Value: "upstream-owner", Path: "/"})
@@ -247,6 +254,7 @@ func TestServiceTunnelSharedApplicationCookiesStayWithFoundryLogin(t *testing.T)
 // send the person's SameSite=Lax control cookie on same-site requests, so
 // every account-cookie request must name the exact control origin.
 func TestServiceTunnelSameSiteServiceOriginCannotUseControlAPI(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	service := "https://" + f.s.tunnelHostname(f.tunnel)
 	good := f.s.accountCookieName() + "=" + f.session
@@ -276,6 +284,7 @@ func TestServiceTunnelSameSiteServiceOriginCannotUseControlAPI(t *testing.T) {
 }
 
 func TestServiceTunnelListenersReportLivenessDetectionAndRemoval(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	good := f.s.accountCookieName() + "=" + f.session
 	read := func() store.ServiceTunnelList {
@@ -323,6 +332,7 @@ func TestServiceTunnelListenersReportLivenessDetectionAndRemoval(t *testing.T) {
 }
 
 func TestServiceTunnelSameSiteDomainDefaultsToControlSite(t *testing.T) {
+	t.Parallel()
 	s := &Server{options: ServerOptions{AllowedOrigin: "https://dev.foundry.example", PreviewSameSite: true}}
 	if got := s.previewDomain(); got != "foundry.example" {
 		t.Fatalf("previewDomain() = %q, want the control site", got)
@@ -334,6 +344,7 @@ func TestServiceTunnelSameSiteDomainDefaultsToControlSite(t *testing.T) {
 }
 
 func TestServiceTunnelURLsWaitForAVerifiedPublicRoute(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	ctx := context.Background()
 	via := func(handler http.Handler) *http.Client {
@@ -378,6 +389,7 @@ func TestServiceTunnelURLsWaitForAVerifiedPublicRoute(t *testing.T) {
 // A device whose control link went silent cannot answer an open request; the
 // person gets a reason at once instead of a bare timeout.
 func TestServiceTunnelStalledDeviceFailsFastWithAReason(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	cookie := f.grant(t)
 	f.control.lastData.Store(time.Now().Add(-2 * tunnelStalledAfter).UnixNano())
@@ -403,6 +415,7 @@ func TestServiceTunnelStalledDeviceFailsFastWithAReason(t *testing.T) {
 // Browsers fetch <link rel="manifest"> without credentials. A generated
 // manifest answers it; the device is never asked and nothing else opens up.
 func TestServiceTunnelCredentiallessManifestIsSyntheticOthersStayPrivate(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	host := f.s.tunnelHostname(f.tunnel)
 	ask := func(path string, headers map[string]string) *httptest.ResponseRecorder {

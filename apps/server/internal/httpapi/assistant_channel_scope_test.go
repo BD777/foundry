@@ -11,6 +11,7 @@ import (
 // DEV-281: an assistant's home reads the workspaces of its own message
 // channels whatever its package narrows, and nothing else the package leaves out.
 func TestAssistantHomeReadsItsOwnChannelWorkspaces(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := mustAgent(t, f)

@@ -12,6 +12,7 @@ import (
 // Opt-in diagnosis against a private SQLite backup, never the running database.
 // Logs durations only; no conversation contents enter the benchmark output.
 func TestLocalProjectionTimings(t *testing.T) {
+	t.Parallel()
 	path := os.Getenv("FOUNDRY_PERF_DB_COPY")
 	if path == "" {
 		t.Skip("set FOUNDRY_PERF_DB_COPY to an isolated SQLite backup")

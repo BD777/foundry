@@ -21,6 +21,7 @@ func newWorkerPackagesServer(t *testing.T, dir string) http.Handler {
 }
 
 func TestWorkerReleaseWithoutPackagesPointsToNPM(t *testing.T) {
+	t.Parallel()
 	handler := newWorkerPackagesServer(t, "")
 	recorder := doAuthCall(t, handler, authCall{method: http.MethodGet, path: "/api/worker/release"})
 	expectStatus(t, recorder, http.StatusOK, "release")
@@ -35,6 +36,7 @@ func TestWorkerReleaseWithoutPackagesPointsToNPM(t *testing.T) {
 }
 
 func TestWorkerReleaseServesListedPackagesWithoutSignIn(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		"release.json": `{"version":"0.5.7-dev.2.gabc1234","packages":[{"name":"@bd777/foundry-protocol","file":"protocol.tgz"},{"name":"@bd777/foundry-worker","file":"worker.tgz"}]}`,

@@ -11,6 +11,7 @@ import (
 // A Codex async question is held under its message id, "<turn input>/<call
 // id>". The reply that answers it names the call id the runtime matches.
 func TestCodexAsyncQuestionItemNamesTheRuntimeCallID(t *testing.T) {
+	t.Parallel()
 	event := store.AgentSessionEvent{
 		ID:        "evt_async",
 		SessionID: "sess_helper",

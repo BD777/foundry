@@ -23,6 +23,7 @@ func saveLearningProfile(t *testing.T, f *externalAccountsFixture) store.Profile
 }
 
 func TestExecutionDefaultsHTTPAndMCP(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	profile := saveLearningProfile(t, f)
 
@@ -61,6 +62,7 @@ func TestExecutionDefaultsHTTPAndMCP(t *testing.T) {
 }
 
 func TestExecutionDefaultsAlternativesHTTPAndMCP(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	profile := saveLearningProfile(t, f)
 	group, err := f.db.SaveWorkerGroup(context.Background(), store.StoredWorkerGroup{
@@ -127,6 +129,7 @@ func TestExecutionDefaultsAlternativesHTTPAndMCP(t *testing.T) {
 }
 
 func TestExecutionDefaultsRejectInvalidAlternative(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	profile := saveLearningProfile(t, f)
 
@@ -137,6 +140,7 @@ func TestExecutionDefaultsRejectInvalidAlternative(t *testing.T) {
 }
 
 func TestExecutionDefaultsRejectLegacyModelPoolField(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	profile := saveLearningProfile(t, f)
 

@@ -12,6 +12,7 @@ import (
 )
 
 func TestCheckoutSkillRecordsAcknowledgedLibraryRevision(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	source := store.PromoteSkillInput{DeviceID: "dev_alice", Root: "/library", DirName: "demo"}
@@ -97,6 +98,7 @@ func TestCheckoutSkillRecordsAcknowledgedLibraryRevision(t *testing.T) {
 }
 
 func TestDraftScanRecoversLostCheckoutAcknowledgement(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	const ws = "ws_alice"

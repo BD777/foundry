@@ -11,6 +11,7 @@ import (
 // A workspace can hold a skill at one revision while the library moves on;
 // saving the selection keeps the pin, and unpinning follows the latest again.
 func TestWorkspaceSkillPinHoldsARevision(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	source := store.PromoteSkillInput{DeviceID: "dev", Root: "/r", DirName: "alpha"}

@@ -47,6 +47,7 @@ func evidenceLifecycleFixture(t *testing.T) (*Store, store.Issue, store.IssueCon
 }
 
 func TestEvidenceLifecycleRetainsPreliminaryFailureAndRequiresExactHumanReview(t *testing.T) {
+	t.Parallel()
 	db, issue, contract, candidate, _, evidence := evidenceLifecycleFixture(t)
 	ctx := context.Background()
 	must := func(err error) {
@@ -155,6 +156,7 @@ func TestEvidenceLifecycleRetainsPreliminaryFailureAndRequiresExactHumanReview(t
 }
 
 func TestEvidenceDispatchCancelsQueuedAmendmentAndInvalidatesNewExecution(t *testing.T) {
+	t.Parallel()
 	db, issue, contract, candidate, _, _ := evidenceLifecycleFixture(t)
 	ctx := context.Background()
 	owner := store.ActorRef{Kind: "local_owner", ID: "owner", DisplayName: "Owner"}

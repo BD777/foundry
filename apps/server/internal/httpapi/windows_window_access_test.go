@@ -13,6 +13,7 @@ import (
 )
 
 func TestWindowsWindowAccessIsOwnerOnly(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	path := "/api/devices/dev_alice/resources/windows-window-access"
 	for _, action := range []string{"list", "revoke"} {
@@ -30,6 +31,7 @@ func TestWindowsWindowAccessIsOwnerOnly(t *testing.T) {
 }
 
 func TestWindowsWindowAccessForLeaseRequiresLocalConsent(t *testing.T) {
+	t.Parallel()
 	f := newReachFixture(t)
 	ctx := context.Background()
 	session, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{

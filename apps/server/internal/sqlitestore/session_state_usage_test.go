@@ -26,6 +26,7 @@ func turnEvent(id string, inputTokens int64) store.AgentSessionEvent {
 // Before a window the panel gets the newest report of the context's size,
 // the newest request usage, every turn's usage and every compaction.
 func TestAgentSessionStateEventsCarryUsage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_usage", "agent_usage")
@@ -81,6 +82,7 @@ func stateKeyForTest(t *testing.T, db *Store, eventID string) string {
 // Events keyed before inputs, process starts and request reports had keys
 // of their own are keyed again, once.
 func TestRekeySessionStatesKeysOlderEventsOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_usage", "agent_usage")

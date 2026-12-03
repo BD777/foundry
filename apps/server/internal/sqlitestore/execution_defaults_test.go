@@ -9,6 +9,7 @@ import (
 )
 
 func TestExecutionDefaultsFallBackByScope(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := Open(":memory:")
 	if err != nil {

@@ -33,6 +33,7 @@ const compactionFixture = "../../../web/test/fixtures/session-event-compaction.j
 // told is unchanged; snapshots something still shows in place stay, as do
 // the events the panel reads.
 func TestSessionEventCompactionKeepsTranscript(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{

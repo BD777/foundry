@@ -14,6 +14,7 @@ import (
 // to a workspace's own skill of the same name, and never reach someone else's
 // workspace.
 func TestDefaultSkillsFollowTheWorkspaceOwner(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	add := func(name, dir string) store.PromotedSkill {
@@ -135,6 +136,7 @@ func TestDefaultSkillsFollowTheWorkspaceOwner(t *testing.T) {
 // it does not inherit the person's default skills, while a project workspace
 // of the same person still does, and a skill the assistant selects itself works.
 func TestAssistantWorkspaceDoesNotInheritTheDefaults(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	add := func(name string) store.PromotedSkill {

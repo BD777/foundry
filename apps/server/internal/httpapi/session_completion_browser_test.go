@@ -15,6 +15,7 @@ import (
 // Opt-in isolated real-browser fixture. No native runtime, provider request,
 // production account or production database is involved.
 func TestCompletionReplayBrowserFixture(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("DEV024_BROWSER_DIR")
 	if dir == "" {
 		t.Skip("interactive browser fixture")

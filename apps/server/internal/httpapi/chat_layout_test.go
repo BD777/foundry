@@ -11,6 +11,7 @@ import (
 )
 
 func TestChatLayoutHTTP(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	if err := db.RegisterDaemon(context.Background(), store.DaemonRegistration{Device: store.DeviceProjection{ID: "dev_layout"}, Workspace: store.WorkspaceProjection{ID: "ws_layout", Name: "Layout", LocalPath: t.TempDir()}}); err != nil {
 		t.Fatal(err)

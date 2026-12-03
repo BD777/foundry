@@ -27,6 +27,7 @@ func inputEventSender(t *testing.T, db *Store, sessionID, inputID string) string
 }
 
 func TestMessagesAnotherSessionSentNameIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_sender", "agent_sender")
@@ -72,6 +73,7 @@ func TestMessagesAnotherSessionSentNameIt(t *testing.T) {
 }
 
 func TestSteeredMessageSendersAreKeptPerInput(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	if got, err := db.SessionInputSender(ctx, "sess_target", "input_1"); err != nil || got != "" {

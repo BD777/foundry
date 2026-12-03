@@ -142,6 +142,7 @@ func (f *externalAccountsFixture) connect(session string, app store.ExternalProv
 }
 
 func TestExternalAccountsConnectFlowAndOwnership(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	created := doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, "/api/external-apps",
 		`{"provider":"feishu","label":"Org app","clientId":"cli_fake","clientSecret":"secret_fake","baseUrl":"`+f.fake.BaseURL()+`"}`))
@@ -199,6 +200,7 @@ func TestExternalAccountsConnectFlowAndOwnership(t *testing.T) {
 }
 
 func TestExternalAccountWorkspaceBindingsAndVisibility(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	app := f.createApp(f.alice, "")
 	account := f.connect(f.alice, app)
@@ -232,6 +234,7 @@ func TestExternalAccountWorkspaceBindingsAndVisibility(t *testing.T) {
 }
 
 func TestExternalAccountDispatchCarriesGatewayHandlesOnly(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	app := f.createApp(f.alice, "")
 	account := f.connect(f.alice, app)
@@ -306,6 +309,7 @@ func TestExternalAccountDispatchCarriesGatewayHandlesOnly(t *testing.T) {
 }
 
 func TestExternalAccountInstanceAppNeedsAdmin(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	f.call(f.bob, http.MethodPost, "/api/external-apps",
 		`{"provider":"feishu","clientId":"cli_fake","clientSecret":"secret_fake","visibility":"instance","baseUrl":"`+f.fake.BaseURL()+`"}`,
@@ -327,6 +331,7 @@ func TestExternalAccountInstanceAppNeedsAdmin(t *testing.T) {
 }
 
 func TestExternalAccountsWithoutSecretStore(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	alice := setupOwner(t, server, handler)
 	var view store.ExternalAccountsView
@@ -342,6 +347,7 @@ func TestExternalAccountsWithoutSecretStore(t *testing.T) {
 }
 
 func TestExternalAccountSetupCreatesAppAndConnects(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	f.call(f.alice, http.MethodPost, "/api/external-accounts/setup", `{"provider":"slack"}`, http.StatusBadRequest, "setup an unknown provider", nil)
 

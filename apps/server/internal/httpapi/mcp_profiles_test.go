@@ -14,6 +14,7 @@ import (
 // shows the services set up in Foundry and assigned to the device, with their
 // endpoint and never the key, and list_models finds them by id.
 func TestListProfilesShowsAssignedModelServices(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store

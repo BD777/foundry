@@ -20,6 +20,7 @@ func openAccountsTestStore(t *testing.T) *Store {
 }
 
 func TestCreateFirstOwnerOnlyWhileEmpty(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	owner, err := db.CreateFirstOwner(ctx, store.NewUser{Username: "Alice", PasswordHash: "h", Role: store.RoleMember})
@@ -42,6 +43,7 @@ func TestCreateFirstOwnerOnlyWhileEmpty(t *testing.T) {
 }
 
 func TestUserSessionLifecycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	user, err := db.CreateFirstOwner(ctx, store.NewUser{Username: "alice", PasswordHash: "h"})
@@ -70,6 +72,7 @@ func TestUserSessionLifecycle(t *testing.T) {
 }
 
 func TestPasswordChangeAndDisableRevokeSessions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	owner, _ := db.CreateFirstOwner(ctx, store.NewUser{Username: "owner", PasswordHash: "h"})
@@ -98,6 +101,7 @@ func TestPasswordChangeAndDisableRevokeSessions(t *testing.T) {
 }
 
 func TestLastActiveOwnerIsProtected(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	owner, _ := db.CreateFirstOwner(ctx, store.NewUser{Username: "owner", PasswordHash: "h"})
@@ -120,6 +124,7 @@ func TestLastActiveOwnerIsProtected(t *testing.T) {
 }
 
 func TestInviteRedeemsOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	owner, _ := db.CreateFirstOwner(ctx, store.NewUser{Username: "owner", PasswordHash: "h"})

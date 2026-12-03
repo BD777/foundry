@@ -13,6 +13,7 @@ import (
 )
 
 func TestMCPResultBudgetLogsTheOriginalSize(t *testing.T) {
+	t.Parallel()
 	var logged bytes.Buffer
 	previous := log.Writer()
 	log.SetOutput(&logged)
@@ -26,6 +27,7 @@ func TestMCPResultBudgetLogsTheOriginalSize(t *testing.T) {
 }
 
 func TestMCPResultBudgetCoversEveryTool(t *testing.T) {
+	t.Parallel()
 	large := strings.Repeat("0123456789abcdef", 3_000)
 	for _, tool := range remoteMCPTools {
 		t.Run(tool.name, func(t *testing.T) {
@@ -50,6 +52,7 @@ func TestMCPResultBudgetCoversEveryTool(t *testing.T) {
 }
 
 func TestLargeMCPToolResultsStayWithinBudgets(t *testing.T) {
+	t.Parallel()
 	workArgs := map[string]json.RawMessage{"limit": json.RawMessage(`100`)}
 	workText, err := pageSessionWorkForMCP(store.SessionWorkList{Items: sessionWorkFixtures(120)}, workArgs)
 	if err != nil {
@@ -93,6 +96,7 @@ func TestLargeMCPToolResultsStayWithinBudgets(t *testing.T) {
 }
 
 func TestListSessionWorkPaginationCoversEveryItemOnce(t *testing.T) {
+	t.Parallel()
 	items := sessionWorkFixtures(75)
 	args := map[string]json.RawMessage{"limit": json.RawMessage(`13`)}
 	seen := map[string]bool{}
@@ -196,6 +200,7 @@ func sessionWorkFixtures(count int) []store.SessionWork {
 }
 
 func TestListModelsPagesOnlyChatModels(t *testing.T) {
+	t.Parallel()
 	models := []store.AgentModelOption{}
 	for index := 0; index < 100; index++ {
 		models = append(models, store.AgentModelOption{
@@ -272,6 +277,7 @@ func TestListModelsPagesOnlyChatModels(t *testing.T) {
 }
 
 func TestChatModelKeepsEveryChatModelAndDropsOtherModalities(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		model store.AgentModelOption
 		want  bool
@@ -297,6 +303,7 @@ func TestChatModelKeepsEveryChatModelAndDropsOtherModalities(t *testing.T) {
 // A connector's Claude profile (Limen) declares CLI aliases next to full ids;
 // list_models answers every one of them, in the declared order.
 func TestListModelsAnswersEveryModelAConnectorProfileDeclares(t *testing.T) {
+	t.Parallel()
 	profile := store.AgentProfileProjection{
 		ID: "limen_default", Runtime: "claude",
 		Connector: &store.ProfileConnector{Kind: "limen", Label: "Limen"},

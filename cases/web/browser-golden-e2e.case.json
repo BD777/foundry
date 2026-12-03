@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "id": "web.browser-golden-e2e",
+  "title": "Real Chromium verifies sign-in, multi-route layout and multi-turn chat against a hermetic stack",
+  "description": "Boots a real foundry-server serving built Web assets and a real foundry-worker with the stand-in Claude CLI, then drives headless Chromium to verify authentication boundaries, desktop-light and mobile-dark zero-overflow rendering across primary routes, and a two-turn chat resuming native context.",
+  "kind": "browser-interaction",
+  "area": "web",
+  "risk": "critical",
+  "cadence": ["pull-request", "release"],
+  "tags": ["e2e", "playwright", "hermetic", "web"],
+  "preconditions": [
+    "Server binary, Worker dist, Web dist, and Playwright Chromium are available."
+  ],
+  "steps": [
+    {
+      "id": "run-web-e2e",
+      "action": "run",
+      "target": "hermetic browser E2E suite"
+    }
+  ],
+  "assertions": [
+    {
+      "afterStep": "run-web-e2e",
+      "type": "command-exit-zero",
+      "target": "auth boundary, desktop/mobile layout contract, and two-turn chat resume pass with zero page errors"
+    }
+  ],
+  "automation": {
+    "status": "automated",
+    "runner": "browser",
+    "command": "node scripts/e2e/web-e2e.mjs --server-binary <foundry-server> --web-dist apps/web/dist",
+    "references": ["scripts/e2e/web-e2e.mjs", "scripts/lib/hermetic-stack.mjs"]
+  },
+  "evidence": { "capture": ["logs"], "retainOn": "failure" },
+  "cleanup": []
+}

@@ -8,6 +8,7 @@ import (
 )
 
 func TestDeviceConnectorStatesAndBindings(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	state := store.DeviceConnectorState{DeviceID: "dev_a", Kind: "corpcli", Status: store.DeviceConnectorReady, Installed: true,
@@ -82,6 +83,7 @@ func TestDeviceConnectorStatesAndBindings(t *testing.T) {
 // A database made before session checks and configuration gets both columns
 // when the server starts.
 func TestDeviceConnectorStatesGainTheSessionCheckColumns(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if _, err := db.conn().ExecContext(ctx, `ALTER TABLE device_connector_states DROP COLUMN session_check`); err != nil {
@@ -105,6 +107,7 @@ func TestDeviceConnectorStatesGainTheSessionCheckColumns(t *testing.T) {
 }
 
 func TestDeviceConnectorVisibilityChecksAreCachedAndInvalidated(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	check := store.ConnectorVisibilityCheck{

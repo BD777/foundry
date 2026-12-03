@@ -160,6 +160,7 @@ var allFileCapabilities = []string{store.DaemonCapabilityWorkspaceFileWrite, sto
 // block beside it; a save over a stale version is refused, a save over the
 // one seen keeps the block on top and both versions in the history.
 func TestAssistantInstructionsAreThePersonsBelowTheManagedBlock(t *testing.T) {
+	t.Parallel()
 	old := prompt.ManagedBlockStart + "\nYou are A.\n" + prompt.ManagedBlockEnd
 	f, folder := assistantFilesFixture(t, allFileCapabilities, map[string]string{"AGENTS.md": old + "\n\nMine.\n"})
 
@@ -208,6 +209,7 @@ func TestAssistantInstructionsAreThePersonsBelowTheManagedBlock(t *testing.T) {
 // it, not only when they next save from the page; opening it again (the
 // content unchanged) adds nothing.
 func TestOpeningAFileChangedElsewhereRecordsThatVersion(t *testing.T) {
+	t.Parallel()
 	f, folder := assistantFilesFixture(t, allFileCapabilities, map[string]string{"notes/a.md": "one\n", ".foundry/project-index.md": "# Projects\n"})
 	first := readAssistantFile(t, f, "notes/a.md")
 	if len(first.Revisions) != 1 || first.Revisions[0].Source != "seed" || !first.Revisions[0].Current {
@@ -232,6 +234,7 @@ func TestOpeningAFileChangedElsewhereRecordsThatVersion(t *testing.T) {
 // The home AGENTS.md keeps the instructions (below Foundry's block) as the
 // version a change elsewhere produced.
 func TestOpeningChangedInstructionsRecordsTheInstructions(t *testing.T) {
+	t.Parallel()
 	f, folder := assistantFilesFixture(t, allFileCapabilities, map[string]string{"AGENTS.md": prompt.InitialAgentsFile()})
 	if first := readAssistantFile(t, f, "AGENTS.md"); len(first.Revisions) != 1 || first.Revisions[0].Source != "seed" {
 		t.Fatalf("the first read: %+v", first.Revisions)
@@ -258,6 +261,7 @@ func TestOpeningChangedInstructionsRecordsTheInstructions(t *testing.T) {
 // person's file; the channel's AGENTS.md and the home's CLAUDE.md are theirs
 // (DEV-251).
 func TestOnlyAChannelsClaudeFileIsGenerated(t *testing.T) {
+	t.Parallel()
 	if !generatedAssistantPath(store.AssistantWorkspaceKindChannel, prompt.ChannelClaudePath) {
 		t.Fatal("a channel's CLAUDE.md is Foundry's")
 	}
@@ -272,6 +276,7 @@ func TestOnlyAChannelsClaudeFileIsGenerated(t *testing.T) {
 // Foundry's generated files are read-only; ordinary files are created,
 // renamed and deleted, a deleted file's content staying among its versions.
 func TestAssistantWorkspaceFilesCreateRenameDelete(t *testing.T) {
+	t.Parallel()
 	f, folder := assistantFilesFixture(t, allFileCapabilities, map[string]string{
 		"AGENTS.md": prompt.InitialAgentsFile(), ".foundry/project-index.md": "# Projects\n",
 	})
@@ -308,6 +313,7 @@ func TestAssistantWorkspaceFilesCreateRenameDelete(t *testing.T) {
 // A Worker that writes AGENTS.md whole keeps the instructions read-only;
 // a newer default is offered and taken only when the person says so.
 func TestAssistantInstructionsOnAnOlderWorkerAndNewerDefaults(t *testing.T) {
+	t.Parallel()
 	f, folder := assistantFilesFixture(t, []string{store.DaemonCapabilityWorkspaceFileWrite}, map[string]string{"AGENTS.md": prompt.InitialAgentsFile()})
 	if file := readAssistantFile(t, f, "AGENTS.md"); file.ReadOnly != store.AssistantFileReadOnlyWholeFile {
 		t.Fatalf("on an older Worker: %+v", file)
@@ -335,6 +341,7 @@ func TestAssistantInstructionsOnAnOlderWorkerAndNewerDefaults(t *testing.T) {
 // Foundry's project summaries are files in the assistant's home, and the
 // Web's workspace file tree (「工作区文件」) lists them.
 func TestAssistantProjectSummariesAppearInTheWorkspaceFileTree(t *testing.T) {
+	t.Parallel()
 	f, folder := assistantFilesFixture(t, allFileCapabilities, map[string]string{})
 	ctx := context.Background()
 	if err := f.server.store.SetWorkspaceKind(ctx, "ws_alice", store.WorkspaceKindPersonalAgent); err != nil {
@@ -372,6 +379,7 @@ func TestAssistantProjectSummariesAppearInTheWorkspaceFileTree(t *testing.T) {
 // Foundry's .foundry folder is generated, a skill Foundry linked in from its
 // snapshots is read-only; neither is saved, renamed or deleted (DEV-231).
 func TestAssistantFilesThroughLinksKeepTheirTargetsRules(t *testing.T) {
+	t.Parallel()
 	leftover := ".agents/skills/channel-old/SKILL.md"
 	skill := ".agents/skills/review/SKILL.md"
 	f, folder := assistantFilesFixture(t, allFileCapabilities, map[string]string{leftover: "# old", skill: "# review"})

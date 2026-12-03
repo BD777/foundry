@@ -10,6 +10,7 @@ import (
 )
 
 func TestDeviceAccountRequestsRejectUnknownOfflineAndInvalidTargets(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	registerPromotionDaemon(t, backing, store.AgentProfileProjection{ID: "codex_local", Runtime: "codex"})
 	server := NewServer(backing)
@@ -25,6 +26,7 @@ func TestDeviceAccountRequestsRejectUnknownOfflineAndInvalidTargets(t *testing.T
 }
 
 func TestNativeCliInstallRunsOnTheDeviceAndReturnsItsResult(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	registerPromotionDaemon(t, backing, store.AgentProfileProjection{ID: "codex_local", Runtime: "codex"})
 	server := NewServer(backing)
@@ -55,6 +57,7 @@ func TestNativeCliInstallRunsOnTheDeviceAndReturnsItsResult(t *testing.T) {
 }
 
 func TestNativeAccountInspectionIsDeviceScopedAndDoesNotChangeProfiles(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	registerPromotionDaemon(t, backing, store.AgentProfileProjection{ID: "codex_local", Runtime: "codex"})
 	server := NewServer(backing)
@@ -82,6 +85,7 @@ func TestNativeAccountInspectionIsDeviceScopedAndDoesNotChangeProfiles(t *testin
 }
 
 func TestWorkspaceSnapshotIncludesOtherDevicesWithoutTheirWorkspaceData(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	for _, id := range []string{"one", "two"} {
 		err := backing.RegisterDaemon(context.Background(), store.DaemonRegistration{

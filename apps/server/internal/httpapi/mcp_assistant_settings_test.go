@@ -46,6 +46,7 @@ func (f assistantFixture) settingsOf(t *testing.T) store.PersonalAgentSettings {
 // a chat elsewhere do not list it or call it, and the gate says so for Issue
 // sessions too.
 func TestAssistantSettingsIsListedOnlyForTheAssistant(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	if !slices.Contains(f.listedTools(t, f.token), "assistant_settings") {
 		t.Fatalf("the assistant does not list assistant_settings")
@@ -73,6 +74,7 @@ func TestAssistantSettingsIsListedOnlyForTheAssistant(t *testing.T) {
 // get answers the sections in a small answer, with the revision and the
 // classes of the fields it may change.
 func TestAssistantSettingsGetAnswersSmallSections(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	reply := f.settingsCall(t, map[string]any{"op": "get"})
 	if reply.failed || len(reply.text) > 1536 {
@@ -113,6 +115,7 @@ func anyStrings(values []any) []string {
 // An immediate update applies at once, is audited with its before and after
 // values, and undo reverts it to exactly those values.
 func TestAssistantSettingsImmediateUpdateIsAuditedAndUndone(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	reply := f.settingsCall(t, map[string]any{"op": "update", "patch": map[string]any{"dailyDigest": true, "dailyDigestTime": "08:30"}})
 	if reply.failed {
@@ -164,6 +167,7 @@ func TestAssistantSettingsImmediateUpdateIsAuditedAndUndone(t *testing.T) {
 // Undo is refused once any later save moved the revision on, so it cannot
 // overwrite a change the person or the assistant made after this one.
 func TestAssistantSettingsUndoIsRefusedAfterLaterChanges(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	first := f.settingsCall(t, map[string]any{"op": "update", "patch": map[string]any{"homePage": false}}).decode(t)
 	actionID := first["actionId"].(string)
@@ -181,6 +185,7 @@ func TestAssistantSettingsUndoIsRefusedAfterLaterChanges(t *testing.T) {
 // A proposal-class update changes nothing: it creates one pending proposal,
 // and accepting that proposal applies the patch.
 func TestAssistantSettingsProposalClassCreatesAProposalAndChangesNothing(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	reply := f.settingsCall(t, map[string]any{"op": "update", "patch": map[string]any{"assistantModel": "model-x"}})
 	if reply.failed {
@@ -213,6 +218,7 @@ func TestAssistantSettingsProposalClassCreatesAProposalAndChangesNothing(t *test
 // One update is one class, only settings the assistant may change, and a
 // patch names something: anything else is refused and changes nothing.
 func TestAssistantSettingsRefusesMixedUnknownAndEmptyPatches(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	cases := map[string]struct {
 		patch map[string]any
@@ -235,6 +241,7 @@ func TestAssistantSettingsRefusesMixedUnknownAndEmptyPatches(t *testing.T) {
 
 // A stale expectedRevision is a conflict: nothing is saved.
 func TestAssistantSettingsRevisionConflictChangesNothing(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	reply := f.settingsCall(t, map[string]any{"op": "update", "expectedRevision": 7, "patch": map[string]any{"dailyDigest": true}})
 	if !reply.failed || !strings.Contains(reply.text, "revision 0 now, you read 7") {
@@ -251,6 +258,7 @@ func TestAssistantSettingsRevisionConflictChangesNothing(t *testing.T) {
 
 // Stopping the assistant refuses its updates the way every write is refused.
 func TestAssistantSettingsRefusesWhileStopped(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -268,6 +276,7 @@ func TestAssistantSettingsRefusesWhileStopped(t *testing.T) {
 // Test notices are limited per assistant; the refusal says so, and the
 // count restarts once the window has passed.
 func TestAssistantSettingsNotifyTestIsRateLimited(t *testing.T) {
+	t.Parallel()
 	var limiter noticeTestLimiter
 	now := time.Now()
 	for range noticeTestMax {
@@ -297,6 +306,7 @@ func TestAssistantSettingsNotifyTestIsRateLimited(t *testing.T) {
 // The MCP answer names the operations it does not know, and the notice
 // operations need a connector instance.
 func TestAssistantSettingsRejectsUnknownOperations(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	if reply := f.settingsCall(t, map[string]any{"op": "reset"}); !reply.failed || !strings.Contains(reply.text, "get, update, notify_instances, notify_find_chat, notify_test or new_context") {
 		t.Fatalf("unknown op answered %q", reply.text)
@@ -309,6 +319,7 @@ func TestAssistantSettingsRejectsUnknownOperations(t *testing.T) {
 // notify_instances answers where notices can go: the Foundry bot alone, with
 // the reason it cannot carry them yet, even beside an extension instance.
 func TestAssistantSettingsListsNotifyInstancesWithReasons(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	if _, err := f.server.store.CreateExternalProviderApp(ctx, store.ExternalProviderApp{
@@ -339,6 +350,7 @@ func TestAssistantSettingsListsNotifyInstancesWithReasons(t *testing.T) {
 // context, with the assistant's note; an oversized note is refused
 // (DEV-336).
 func TestAssistantSettingsNewContextAsksForABreak(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	if reply := f.settingsCall(t, map[string]any{"op": "new_context", "note": strings.Repeat("长", 4001)}); !reply.failed || !strings.Contains(reply.text, "at most 4000") {

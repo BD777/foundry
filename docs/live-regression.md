@@ -2,9 +2,18 @@
 
 [文档索引](README.md) · [会话模型](session-model.md) · [Session 编排](session-orchestration-design.md)
 
-单元测试和 `pnpm verify` 验证代码本身；这里的用例用**真实 Agent、真实 Worker、真实网络**验证
-端到端行为。改动会话模型、编排、派发、Worker 执行或 Web 聊天记录时，合并前按下表回归，并把
-结果写进 PR（不写进本文件）。
+单元测试和 `pnpm verify`（含确定性假模型全栈 `scripts/ci-worker-restart.mjs` 与真浏览器黄金套件 `scripts/e2e/web-e2e.mjs`）承担 **T1 每次 PR 必跑门禁**（零模型成本，已覆盖多轮续聊、取消后继续、Worker 重启恢复 C19、鉴权边界、主路由亮暗/窄屏无溢出与基础聊天端到端）。
+
+本文件聚焦 **T2 实机真模型核心回归**——只用**真实 Agent（Claude / Codex / Antigravity）、真实 Worker、真实网络**验证无法由假 CLI 替代的能力，建议发版前或按周精简执行，每次约 5–10 分钟：
+
+### T2 精简核心集（优先必跑，替代手工全跑 C1–C25）
+
+1. **三运行时真模型冒烟**（C1/C6/C13）：Claude、Codex、Antigravity 各跑一轮真实对话 + 跨 runtime 切换上下文导入。
+2. **运行中 Steer 与编排**（C2/C4/C14）：真实运行中追加 steer、父会话通过真实 MCP 派发/取消/继续子会话。
+3. **跨设备与资源池**（C16/C18/C22/C23/C24）：附件跨机分块回读、资源发现（浏览器/屏幕控制）、按资源跨设备派发与租约回收。
+4. **真实模型崩溃恢复**（C10/C20）：`scripts/live-recovery-regression.mjs`（Server 宕机落盘完成标记与孤儿输入恢复）。
+
+改动会话模型、编排、派发、Worker 执行或 Web 聊天记录时，常规改动优先在 T1 假模型全栈或 `scripts/e2e/web-e2e.mjs` 补 1 条确定性用例；仅当涉及真实第三方 CLI/模型协议、OS 集成或外部连接器时，再补跑对应 T2 用例，并把结果写进 PR / devlog（不写进本文件）。
 
 ## 1. 环境
 

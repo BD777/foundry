@@ -14,6 +14,7 @@ import (
 // takes the newest release with every skill folder, and a skill picked
 // before stays the same library entry.
 func TestPickedRepositoryBecomesABundle(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}

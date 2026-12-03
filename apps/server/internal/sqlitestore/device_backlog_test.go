@@ -13,6 +13,7 @@ import (
 // unchanged, it changes nothing: not its time, not the session's activity.
 // The same id with new content (a growing response) is stored as before.
 func TestRecordAgentSessionEventIgnoresAnEventSentAgain(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_dup", "agent_dup")
@@ -72,6 +73,7 @@ func TestRecordAgentSessionEventIgnoresAnEventSentAgain(t *testing.T) {
 // The server's notices on a waiting session are written once and leave the
 // session as it was; queued sessions are read through their own index.
 func TestQueuedSessionsAndNotices(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_wait", "agent_wait")
@@ -148,6 +150,7 @@ func TestQueuedSessionsAndNotices(t *testing.T) {
 // maybe sent; a retry or a new claim clears the mark. Once the transcript
 // shows the message (a late steer), it is settled sent.
 func TestChatQueueMaybeSentMessages(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	queue := enqueueForTest(t, db, "ws_q", "chat_q", "steer me")
@@ -195,6 +198,7 @@ func TestChatQueueMaybeSentMessages(t *testing.T) {
 // event: a late steer named after a message the person then sent as an
 // input of its own is dropped.
 func TestDeviceEventNeverReplacesAPersonsInput(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_input", "agent_input")

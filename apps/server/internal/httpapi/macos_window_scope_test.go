@@ -9,6 +9,7 @@ import (
 )
 
 func TestWindowSelectionRequiresCuaDriverBackend(t *testing.T) {
+	t.Parallel()
 	spec, _ := resources.Spec("computer_use")
 	base := store.ResourceInstance{
 		Type: "computer_use", Platform: "macos",

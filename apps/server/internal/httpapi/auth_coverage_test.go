@@ -21,6 +21,7 @@ func concretePath(pattern string) string {
 // Every API route is registered from routeTable with a rule; server.go adds
 // only OPTIONS, /healthz and the static web app.
 func TestEveryAPIRouteDeclaresAnAccessRule(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("server.go")
 	if err != nil {
 		t.Fatal(err)
@@ -46,6 +47,7 @@ func TestEveryAPIRouteDeclaresAnAccessRule(t *testing.T) {
 }
 
 func TestEveryNonPublicAPIRouteRequiresCredentials(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	for _, route := range server.routeTable() {
 		if route.rule.kind == "public" {
@@ -60,6 +62,7 @@ func TestEveryNonPublicAPIRouteRequiresCredentials(t *testing.T) {
 }
 
 func TestEdgeAccessProvisionIsPersonOnly(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	var found bool
 	for _, route := range f.server.routeTable() {
@@ -142,6 +145,7 @@ func (f isolationFixture) as(session string, method, path, body string) authCall
 }
 
 func TestAccountsCannotReachEachOthersResources(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	call := func(method, path, body string) int {
 		return doAuthCall(t, f.handler, f.as(f.bob, method, path, body)).Code
@@ -212,6 +216,7 @@ func TestAccountsCannotReachEachOthersResources(t *testing.T) {
 // The route checks the caller owns the device in the path; the handler must
 // write that device's roots, never one the body names.
 func TestSkillRootsWriteOnlyThePathDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	roots := func(deviceID string) []string {
 		items, err := f.server.store.ListDeviceSkillRoots(context.Background(), deviceID)
@@ -246,6 +251,7 @@ func TestSkillRootsWriteOnlyThePathDevice(t *testing.T) {
 }
 
 func TestWorkspaceRolesGateActions(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ownership := f.server.store.(store.OwnershipStore)
 	grant := func(role string) {

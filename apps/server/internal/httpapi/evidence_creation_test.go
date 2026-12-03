@@ -9,6 +9,7 @@ import (
 )
 
 func TestIssueCreationIsIdempotentAndNeverAutoConfirms(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	server := NewServer(db)
 	send := func(key, body string) *httptest.ResponseRecorder {

@@ -180,7 +180,7 @@ while IFS= read -r file; do web_tests+=("$file"); done < <(
 if [ ${#web_tests[@]} -gt 0 ]; then
   rel_tests=("${web_tests[@]#apps/web/}")
   add "web tests" "${#web_tests[@]} files" \
-    "cd apps/web && node --import ./test/register-bundler-resolve.mjs --test-timeout=120000 --test $(q "${rel_tests[@]}")" heavy
+    "cd apps/web && node scripts/run-web-tests.mjs $(q "${rel_tests[@]}")" heavy
 fi
 
 # Worker: tests import ../dist, so a src change means build (which also typechecks).
@@ -280,13 +280,7 @@ if [ ${#go_full[@]} -gt 0 ]; then
 fi
 
 if [ $web_src_changed -eq 1 ]; then
-  # Expand `pnpm audit:ui` into its node scripts: one process each, no pnpm startup.
-  ui_audits="$(cd apps/web && node -e '
-    const s = require("./package.json").scripts;
-    console.log(s["audit:ui"].split("&&").map((p) => s[p.trim().replace(/^pnpm /, "")]).join("\n"));')"
-  ui_cmd="cd apps/web && rc=0"
-  while IFS= read -r audit; do ui_cmd+="; $audit || rc=1"; done <<<"$ui_audits"
-  add "audit:ui" "$(wc -l <<<"$ui_audits") audits" "$ui_cmd; exit \$rc"
+  add "audit:ui" "apps/web UI audits" "cd apps/web && node scripts/run-audits.mjs"
 fi
 
 if has '^packages/protocol/src/' || has '^apps/server/internal/(store|httpapi)/'; then
@@ -313,6 +307,10 @@ for f in "${changed[@]}"; do # deleted modules
 done
 if [ $boundary -eq 1 ]; then
   add "audit:modules" scripts "node scripts/audit-module-boundaries.mjs"
+fi
+
+if has '^scripts/.*\.(mjs|sh)$'; then
+  add "script tests" scripts "node scripts/run-script-tests.mjs"
 fi
 
 # ---- run --------------------------------------------------------------------

@@ -13,6 +13,7 @@ import (
 // An image whose device stops answering ends within the read deadlines: 504
 // before any partial bytes can be cached or served.
 func TestLocalImageReadsHaveDeadlines(t *testing.T) {
+	t.Parallel()
 	chunkTimeout, totalTimeout := localImageChunkTimeout, localImageTimeout
 	defer func() { localImageChunkTimeout, localImageTimeout = chunkTimeout, totalTimeout }()
 	server := NewServer(newEmptyTestStore(t))
@@ -84,6 +85,7 @@ func TestLocalImageReadsHaveDeadlines(t *testing.T) {
 
 // A missing image must not stay cached when an agent creates it later.
 func TestLocalImageMissingIsNotCached(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newEmptyTestStore(t))
 	response := httptest.NewRecorder()
 	server.Routes().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/local-files/image?path=/no/workspace/.foundry/attachments/missing.png", nil))

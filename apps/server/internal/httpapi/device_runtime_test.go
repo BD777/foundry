@@ -10,6 +10,7 @@ import (
 )
 
 func TestHeartbeatStoresLatestRuntimeStateAsReported(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
@@ -81,6 +82,7 @@ func TestHeartbeatStoresLatestRuntimeStateAsReported(t *testing.T) {
 // byte count) still replaces the connection's session claims: an ended
 // session must not stay claimed, and so never go stale, for good.
 func TestHeartbeatClaimsSurviveAnUnreadableRuntimeState(t *testing.T) {
+	t.Parallel()
 	hub := NewDaemonHub(newTestStore(t), newNotifiersForTest(nil).daemon(), "")
 	hub.claims = newSessionClaims(time.Time{})
 	connection := &daemonConnection{
@@ -104,6 +106,7 @@ func TestHeartbeatClaimsSurviveAnUnreadableRuntimeState(t *testing.T) {
 }
 
 func TestNormalizeAgentRuntimeSettingsInputAcceptsOldAndNewShapes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		input  store.AgentRuntimeSettings
@@ -151,6 +154,7 @@ func TestNormalizeAgentRuntimeSettingsInputAcceptsOldAndNewShapes(t *testing.T) 
 }
 
 func TestNormalizeAgentRuntimeSettingsRejectsInvalidForcedLimit(t *testing.T) {
+	t.Parallel()
 	for _, input := range []store.AgentRuntimeSettings{
 		{ActiveRuntimeTTLMs: 60_000, MaxConcurrentTasks: 17},
 		{ActiveRuntimeTTLMs: 60_000, Mode: "forced"},
