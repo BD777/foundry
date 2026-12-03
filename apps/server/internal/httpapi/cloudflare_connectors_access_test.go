@@ -19,6 +19,7 @@ import (
 // a record with the stand-in it already holds, and each shows in the
 // account's activity.
 func TestCloudflareAccessLevelAndActivityHTTP(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	zone, record := strings.Repeat("a", 32), strings.Repeat("c", 32)
 	methods := []string{}

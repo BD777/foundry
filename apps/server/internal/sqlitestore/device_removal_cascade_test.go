@@ -172,6 +172,7 @@ func registerDeviceWithAgent(t *testing.T, db *Store, deviceID, workspaceID, age
 }
 
 func TestDeviceRemovalPreviewMatchesPurgeAndDoesNotWrite(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerDeviceWithAgent(t, db, "dev_preview", "ws_preview", "agent_preview")
@@ -254,6 +255,7 @@ func TestDeviceRemovalPreviewMatchesPurgeAndDoesNotWrite(t *testing.T) {
 // sessions, issues or runs, in any table; rows elsewhere that pointed at
 // them let go; the other device keeps everything it owns.
 func TestRemovedDeviceLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerDeviceWithAgent(t, db, "dev_gone", "ws_gone", "agent_gone")

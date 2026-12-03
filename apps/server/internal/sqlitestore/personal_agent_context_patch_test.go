@@ -8,6 +8,7 @@ import (
 )
 
 func TestContextPatchFenceSurvivesDisconnectAndOnlyReceiptReleasesIt(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	v := store.PersonalAgentContextPatch{ID: "patch", UserID: "u", AssistantID: "asst_u", WorkspaceID: "w", Status: "applying", Revision: 1}
 	raw, _ := json.Marshal(v)

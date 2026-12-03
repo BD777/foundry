@@ -26,6 +26,7 @@ import (
 // callback that matches nothing gets the explained page instead of the
 // provenance JSON, and the provenance rule is otherwise unchanged.
 func TestCloudflareCallbackAcrossRestartAndStaleStates(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	var exchanges atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +151,7 @@ func TestCloudflareCallbackAcrossRestartAndStaleStates(t *testing.T) {
 // server (a fresh service over the same database, nothing in memory), and
 // the browser follows the return link. Synthetic identities only.
 func TestCloudflareCallbackRestartBrowserFixture(t *testing.T) {
+	t.Parallel()
 	directory := os.Getenv("DEV091_CALLBACK_FIXTURE")
 	if directory == "" {
 		t.Skip("DEV091_CALLBACK_FIXTURE is not set")

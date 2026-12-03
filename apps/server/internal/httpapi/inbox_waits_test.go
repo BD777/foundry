@@ -75,6 +75,7 @@ func withoutReportGather(t *testing.T) {
 // boundary message still starts a turn at once, and a note that waited
 // 10 minutes goes on its own.
 func TestInboxChildTurnEndWaitsForTheChildsTurn(t *testing.T) {
+	t.Parallel()
 	withoutReportGather(t)
 	ctx := context.Background()
 	t.Run("with the report", func(t *testing.T) {
@@ -168,6 +169,7 @@ func TestInboxChildTurnEndWaitsForTheChildsTurn(t *testing.T) {
 // Instructions down to an idle child (or from any session that did not
 // create the recipient's sender relation) are not held for the sender's turn.
 func TestInboxTurnEndToAnIdleChildStartsAtOnce(t *testing.T) {
+	t.Parallel()
 	fixture := familyInboxFixture(t)
 	ctx := context.Background()
 	child := fixture.runningChild("Fix QA")
@@ -196,6 +198,7 @@ func TestInboxTurnEndToAnIdleChildStartsAtOnce(t *testing.T) {
 // while it stays failed, new messages wait for the retry instead of
 // starting one failing turn each, and then go together.
 func TestInboxFailedTurnHoldsItsMessagesAgain(t *testing.T) {
+	t.Parallel()
 	previous := sessions.FailedTurnRetryBase
 	t.Cleanup(func() { sessions.FailedTurnRetryBase = previous })
 	sessions.FailedTurnRetryBase = time.Hour
@@ -255,6 +258,7 @@ func TestInboxFailedTurnHoldsItsMessagesAgain(t *testing.T) {
 // A message steered into a turn that then fails before its model answered
 // is held again too.
 func TestInboxFailedTurnHoldsWhatWasSteeredIntoIt(t *testing.T) {
+	t.Parallel()
 	fixture := idleInboxFixture(t)
 	ctx := context.Background()
 	service := fixture.server.sessionService
@@ -287,6 +291,7 @@ func TestInboxFailedTurnHoldsWhatWasSteeredIntoIt(t *testing.T) {
 // A turn whose model answered before it failed did read its input: its
 // messages stay read.
 func TestInboxFailedTurnAfterTheModelSpokeKeepsItsMessagesRead(t *testing.T) {
+	t.Parallel()
 	fixture := idleInboxFixture(t)
 	ctx := context.Background()
 	service := fixture.server.sessionService

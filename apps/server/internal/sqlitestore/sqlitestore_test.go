@@ -10,6 +10,7 @@ import (
 )
 
 func TestAgentSessionPayloadDoesNotPersistEventsInline(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_payload", "agent_payload")
@@ -52,6 +53,7 @@ func TestAgentSessionPayloadDoesNotPersistEventsInline(t *testing.T) {
 }
 
 func TestAgentSessionEventReplacementMovesToLatestPosition(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_event_order", "agent_event_order")
@@ -113,6 +115,7 @@ func TestAgentSessionEventReplacementMovesToLatestPosition(t *testing.T) {
 }
 
 func TestListAgentSessionThreadReturnsTheSessionWithEveryInput(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_thread", "agent_thread")
@@ -181,6 +184,7 @@ func TestListAgentSessionThreadReturnsTheSessionWithEveryInput(t *testing.T) {
 }
 
 func TestListChatsOmitsHandoffContext(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if _, err := db.SyncChatsChanges(ctx, store.SyncChatsInput{
@@ -225,6 +229,7 @@ func TestListChatsOmitsHandoffContext(t *testing.T) {
 }
 
 func TestSummaryChatSyncKeepsOnlyUnchangedStructuredHistory(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	chat := store.ChatThread{ID: "rolling-upgrade", HandoffContext: "User: question", AnswerRevision: "v1", Transcript: []store.TranscriptMessage{{ID: "r", Kind: "reasoning", Text: "Summary"}}}
@@ -296,7 +301,14 @@ func rawAgentSessionPayloadValue(t *testing.T, db *Store, sessionID string, key 
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	return newTestStoreAtPath(t, t.TempDir()+"/foundry.db")
+	db, err := OpenTestTemplate(t.TempDir()+"/foundry.db", Options{})
+	if err != nil {
+		t.Fatalf("open sqlite test store: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = db.Close()
+	})
+	return db
 }
 
 func newTestStoreAtPath(t *testing.T, path string) *Store {

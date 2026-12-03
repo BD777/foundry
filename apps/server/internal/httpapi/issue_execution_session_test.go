@@ -18,6 +18,7 @@ import (
 // and stopped through the session's own endpoints, whatever its runtime;
 // once it ended, what is said about it goes to its Issue.
 func TestIssueExecutionIsSteeredAndStoppedAsASession(t *testing.T) {
+	t.Parallel()
 	for _, runtime := range []string{"claude", "codex"} {
 		t.Run(runtime, func(t *testing.T) {
 			db := newTestStore(t)
@@ -121,6 +122,7 @@ func TestIssueExecutionIsSteeredAndStoppedAsASession(t *testing.T) {
 // The Issue conversation reads its executions in one request, each with its
 // newest events, as a chat reads its sessions.
 func TestIssueExecutionsAreReadInOneRequest(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	server := NewServer(db)

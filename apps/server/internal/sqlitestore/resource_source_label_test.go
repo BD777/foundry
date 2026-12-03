@@ -11,6 +11,7 @@ import (
 // The Resources page names a device as Foundry does, not by the hostname
 // its worker reported with the inventory.
 func TestResourceSourcesUseTheDevicesFoundryName(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openTestStore(t, filepath.Join(t.TempDir(), "foundry.db"))
 	registration := registrationInput(t, "ws_label", "label")

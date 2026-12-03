@@ -15,6 +15,7 @@ import (
 // A file request the device cannot serve names the device and the reason,
 // never "context deadline exceeded".
 func TestDeviceRequestErrorsNameTheDevice(t *testing.T) {
+	t.Parallel()
 	workspace := store.WorkspaceProjection{ID: "ws", DeviceLabel: "linux-dev"}
 	for _, tc := range []struct {
 		err    error

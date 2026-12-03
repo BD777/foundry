@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 
@@ -18,6 +19,8 @@ import (
 // device gets (skipping other messages) with transcript and before.
 func answerNativeHistoryForTest(t *testing.T, conn *websocket.Conn, transcript []store.TranscriptMessage, before int64) wsReadNativeHistoryPayload {
 	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(15 * time.Second))
+	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
 	for {
 		var envelope struct {
 			ID      string          `json:"id"`
@@ -53,6 +56,7 @@ func eventTexts(events []store.AgentSessionEvent) []string {
 // session that continued one imports the earlier pages into its events as
 // a reader scrolls back, until the chat's start.
 func TestNativeChatHistoryPagesBackThroughItsDevice(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerMacWorkspaces(t, db)

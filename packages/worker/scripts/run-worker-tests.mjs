@@ -23,7 +23,7 @@
 // Without a working backend (sandbox-exec on macOS, bwrap on Linux) or an
 // applicable explicit CI waiver, this fails closed (exit 2).
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   constants,
@@ -58,10 +58,13 @@ const workerRoot = resolve(here, "..");
 const distEntry = join(workerRoot, "dist", "platform", "state-root.js");
 
 const args = process.argv.slice(2);
-const probeOnly = args.includes("--probe");
-const passthrough = args.includes("--")
-  ? args.slice(args.indexOf("--") + 1)
-  : [];
+const separatorIndex = args.indexOf("--");
+const launcherArgs = separatorIndex >= 0 ? args.slice(0, separatorIndex) : args;
+const probeOnly = launcherArgs.includes("--probe");
+const legacyOnly = launcherArgs.includes("--legacy");
+const includeAll = launcherArgs.includes("--all");
+const passthrough = separatorIndex >= 0 ? args.slice(separatorIndex + 1) : [];
+const LEGACY_PATTERN = /^(?:issue|evidence)(?:[-.].*)?\.test\.mjs$/;
 
 function fail(message) {
   console.error(`\n[worker-test-launcher] ${message}`);
@@ -289,6 +292,25 @@ function sandboxedCommand(scratchRoot, argv, extraDenies = []) {
     mode: 0o600,
   });
   return [SANDBOX_EXEC, "-f", profilePath, ...argv];
+}
+
+function spawnAsync(command, rest, options) {
+  return new Promise((done) => {
+    const child = spawn(command, rest, options);
+    child.on("close", (code) =>
+      done({ status: typeof code === "number" ? code : 1 }),
+    );
+    child.on("error", () => done({ status: 1 }));
+  });
+}
+
+function runSandboxedAsync(scratchRoot, argv, env) {
+  if (sandboxWaived) {
+    const [command, ...rest] = argv;
+    return spawnAsync(command, rest, { stdio: "inherit", env });
+  }
+  const [command, ...rest] = sandboxedCommand(scratchRoot, argv);
+  return spawnAsync(command, rest, { stdio: "inherit", env });
 }
 
 function runSandboxed(scratchRoot, argv, env) {
@@ -600,6 +622,7 @@ const MAC_SERVICE_TESTS = new Set([
   "agent-processes.test.mjs",
   "execution-host.test.mjs",
   "watchdog.test.mjs",
+  "codex-app-server.test.mjs",
 ]);
 
 async function runTests() {
@@ -617,11 +640,19 @@ async function runTests() {
   const scratchTmp = join(scratch, "tmp");
   const scratchState = join(scratch, "state");
 
+  const explicitFiles = passthrough.filter((a) => !a.startsWith("-"));
+  const forwardedFlags = passthrough.filter((a) => a.startsWith("-"));
   const allFiles =
-    passthrough.length > 0
-      ? passthrough.slice()
+    explicitFiles.length > 0
+      ? explicitFiles.slice()
       : readdirSync(join(workerRoot, "test"))
-          .filter((f) => f.endsWith(".test.mjs"))
+          .filter((f) => {
+            if (!f.endsWith(".test.mjs")) return false;
+            const isLegacy = LEGACY_PATTERN.test(f);
+            if (legacyOnly) return isLegacy;
+            if (includeAll) return true;
+            return !isLegacy;
+          })
           .sort();
   const nativeFiles = [];
   const protectedFiles = [];
@@ -652,32 +683,51 @@ async function runTests() {
   );
 
   // Mode B: outer OS write-allowlist seatbelt enforces real-state rejection.
-  function runProtected(files) {
-    if (!files.length) return { status: 0 };
-    const args = ["--test", ...perFileStateRoot, ...files.map(resolveFile)];
-    return runSandboxed(
+  function runProtectedAsync(files) {
+    if (!files.length) return Promise.resolve({ status: 0 });
+    const args = [
+      "--test-timeout=120000",
+      "--test",
+      ...forwardedFlags,
+      ...perFileStateRoot,
+      ...files.map(resolveFile),
+    ];
+    return runSandboxedAsync(
       scratch,
       [process.execPath, ...args],
       childEnvironment(scratchTmp, scratchState),
     );
   }
 
-  let status = 0;
-  // Mode A files get one node call without the outer seatbelt...
+  const tasks = [];
+  // Mode A (inner sandbox / macOS service) and Mode B (outer write allowlist)
+  // use separate scratch subdirs so they can run concurrently.
   if (nativeFiles.length) {
-    const r = spawnSync(
-      process.execPath,
-      ["--test", ...perFileStateRoot, ...nativeFiles.map(resolveFile)],
-      { stdio: "inherit", env: childEnvironment(scratchTmp, scratchState) },
+    const nativeTmp = join(scratch, "tmp-native");
+    const nativeState = join(scratch, "state-native");
+    mkdirSync(nativeTmp, { recursive: true, mode: 0o700 });
+    mkdirSync(nativeState, { recursive: true, mode: 0o700 });
+    tasks.push(
+      spawnAsync(
+        process.execPath,
+        [
+          "--test-timeout=120000",
+          "--test",
+          ...forwardedFlags,
+          ...perFileStateRoot,
+          ...nativeFiles.map(resolveFile),
+        ],
+        { stdio: "inherit", env: childEnvironment(nativeTmp, nativeState) },
+      ),
     );
-    const s = typeof r.status === "number" ? r.status : 1;
-    if (s !== 0) status = s;
   }
-  // ...then Mode B files under the outer OS write allowlist.
   if (protectedFiles.length) {
-    const r = runProtected(protectedFiles);
-    const s = typeof r.status === "number" ? r.status : 1;
-    if (s !== 0 && status === 0) status = s;
+    tasks.push(runProtectedAsync(protectedFiles));
+  }
+  const results = await Promise.all(tasks);
+  let status = 0;
+  for (const r of results) {
+    if (r.status !== 0) status = r.status;
   }
 
   // Scratch is throwaway per run; leave it on failure for inspection.

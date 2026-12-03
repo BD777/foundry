@@ -13,6 +13,7 @@ import (
 // A revision records the programs it runs, and a device's report replaces
 // its previous one.
 func TestSkillRequirementsAndDeviceTools(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	var buf bytes.Buffer

@@ -7,6 +7,7 @@ import (
 )
 
 func TestFormatTimeWritesNineFractionDigitsAsUTC(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		at   time.Time
@@ -34,6 +35,7 @@ func TestFormatTimeWritesNineFractionDigitsAsUTC(t *testing.T) {
 // Legacy rows hold trimmed fractions. Text sorts ".59147Z" after ".591471Z"
 // though it is earlier, so the edge picks must compare the second's rows by time.
 func TestTimeEdgeRowIDPicksByParsedTimeWithinASecond(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	if _, err := db.conn().ExecContext(ctx, `CREATE TABLE edge_probe (grp TEXT NOT NULL, at TEXT NOT NULL)`); err != nil {
@@ -76,6 +78,7 @@ func TestTimeEdgeRowIDPicksByParsedTimeWithinASecond(t *testing.T) {
 }
 
 func TestTimeEdgeRowIDRejectsMalformedTimes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	if _, err := db.conn().ExecContext(ctx, `CREATE TABLE edge_probe (grp TEXT NOT NULL, at TEXT NOT NULL)`); err != nil {

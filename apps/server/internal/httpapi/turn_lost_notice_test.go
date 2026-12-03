@@ -209,6 +209,7 @@ func waitUntil(t *testing.T, what string, patience time.Duration, done func() bo
 // The computer still runs the turn when it comes back: nothing asks about it,
 // nothing is told.
 func TestOrphanedTurnTheComputerStillRunsIsNotTold(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	conversation := runningConversation(t, f)
 	live := serveForTest(t, f.server)
@@ -226,6 +227,7 @@ func TestOrphanedTurnTheComputerStillRunsIsNotTold(t *testing.T) {
 // The turn finished while the computer was away and recorded its result: the
 // answer carries the result, and nothing is told.
 func TestOrphanedTurnFinishedWhileAwayIsNotTold(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	conversation := runningConversation(t, f)
 	live := serveForTest(t, f.server)
@@ -244,6 +246,7 @@ func TestOrphanedTurnFinishedWhileAwayIsNotTold(t *testing.T) {
 // interrupted, the assistant is told once, and an answer sent again does not
 // tell it again.
 func TestOrphanedTurnLostIsToldOnce(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	conversation := runningConversation(t, f)
 	live := serveForTest(t, f.server)
@@ -264,6 +267,7 @@ func TestOrphanedTurnLostIsToldOnce(t *testing.T) {
 // Stopped, the assistant is not told: the back notice is not sent to a
 // stopped assistant either.
 func TestOrphanedTurnLostWhileStoppedIsNotTold(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	conversation := runningConversation(t, f)
@@ -283,6 +287,7 @@ func TestOrphanedTurnLostWhileStoppedIsNotTold(t *testing.T) {
 // A later input that started in the conversation before the notice goes out
 // makes the notice no longer news: nothing is told.
 func TestLostTurnIsNotToldWhenThePersonSentSomethingNew(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	conversation := runningConversation(t, f)
@@ -305,6 +310,7 @@ func TestLostTurnIsNotToldWhenThePersonSentSomethingNew(t *testing.T) {
 // A turn in a session that is not the assistant's own conversation is not
 // told, even on the computer the assistant works on.
 func TestLostTurnOfANonAssistantSessionIsNotTold(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	project := f.startSession(t, "ws_alice", "", "a project chat")

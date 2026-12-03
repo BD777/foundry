@@ -13,6 +13,7 @@ import (
 // so its assistant runs carry no computer files; a worker that declares it
 // gets them, with the rest of the run's files unchanged (DEV-338).
 func TestAssistantComputerFilesGoOnlyToWorkersThatTakeThem(t *testing.T) {
+	t.Parallel()
 	computer := workspacedigest.ComputerFilesDir + "/cottoncpp.md"
 	files := []personalagent.WorkspaceFile{
 		{Path: "AGENTS.md", Content: prompt.ManagedBlockStart + "\nYou are Mo.\n" + prompt.ManagedBlockEnd, ManagedBlock: true, Seed: "seed", Whole: "whole"},

@@ -13,6 +13,7 @@ import (
 // sorts after .751401Z). A read must still return the events in time
 // order.
 func TestSessionEventsReadInTimeOrderDespiteTrimmedZeros(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	const session = "sess_trimmed"

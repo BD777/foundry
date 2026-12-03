@@ -13,6 +13,7 @@ import (
 // The apps that existed when the gateway arrived had their secret sent to
 // devices: they are listed once, at that migration, and never again.
 func TestFeishuGatewayListsAppsToRotateOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := t.TempDir() + "/foundry.db"
 	db := openTestStore(t, path)
@@ -47,6 +48,7 @@ func TestFeishuGatewayListsAppsToRotateOnce(t *testing.T) {
 }
 
 func TestFeishuGatewayGrantsAndAudit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	grant := store.FeishuGatewayGrant{SessionID: "sess_gone", AccountID: "xacc_1", AppID: "xapp_1", DeviceID: "dev_1", WorkspaceID: "ws_1", UserID: "u", AppHash: "a1", UserHash: "u1", TenantHash: "t1"}
@@ -90,6 +92,7 @@ func TestFeishuGatewayGrantsAndAudit(t *testing.T) {
 // those of sessions archived or deleted, and grants a newer one of the same
 // session and account superseded long enough ago.
 func TestPruneFeishuGatewayGrantsKeepsEverySessionNotArchived(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	now := time.Now().UTC()

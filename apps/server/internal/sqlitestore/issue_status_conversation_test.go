@@ -9,6 +9,7 @@ import (
 )
 
 func TestStatusQuestionPersistsWithoutExecutionOrContractChange(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	issue, err := db.CreateIssue(ctx, store.CreateIssueInput{WorkspaceID: "status_chat", SourceInput: "hi", Runtime: "claude"})
@@ -34,6 +35,7 @@ func TestStatusQuestionPersistsWithoutExecutionOrContractChange(t *testing.T) {
 }
 
 func TestStatusAnswerFollowsTheQuestionLanguage(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	issue, err := db.CreateIssue(ctx, store.CreateIssueInput{WorkspaceID: "status_lang", SourceInput: "你好", Runtime: "claude"})

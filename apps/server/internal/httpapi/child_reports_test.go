@@ -77,6 +77,7 @@ func (f *childReportFixture) reports() []store.SessionInboxItem {
 // A child's ended turn reaches its parent once, as a turn_end message that
 // carries its title, status and answer; its next turn reports again.
 func TestChildReportReachesItsParentOncePerInput(t *testing.T) {
+	t.Parallel()
 	f := newChildReportFixture(t)
 	ctx := context.Background()
 	child := f.finish("The build passes on main.")
@@ -117,6 +118,7 @@ func TestChildReportReachesItsParentOncePerInput(t *testing.T) {
 
 // A long answer is cut to its first 1500 characters, saying so.
 func TestChildReportCutsALongAnswer(t *testing.T) {
+	t.Parallel()
 	f := newChildReportFixture(t)
 	f.finish(strings.Repeat("é", 4000))
 	reports := f.reports()
@@ -131,6 +133,7 @@ func TestChildReportCutsALongAnswer(t *testing.T) {
 // A child created with reportBack: false, or whose parent is stopped or
 // archived, reports nothing.
 func TestChildReportSkipsOptOutAndEndedParents(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("opt-out", func(t *testing.T) {
 		f := newChildReportFixture(t)
@@ -192,6 +195,7 @@ func TestChildReportSkipsOptOutAndEndedParents(t *testing.T) {
 // before its turn ended, already handed off: no report. One sent earlier
 // in the turn leaves the report.
 func TestChildReportDedupesTheChildsOwnHandoff(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	send := func(f *childReportFixture, text string, at time.Time) {
 		t.Helper()
@@ -238,6 +242,7 @@ func TestChildReportDedupesTheChildsOwnHandoff(t *testing.T) {
 // A parent that read the child's answer itself (get_session)
 // has the report settled as read; it is not delivered again.
 func TestChildReportReadByItsParentIsNotDelivered(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	parentActor := func(f *childReportFixture) Actor {
 		return Actor{Kind: ActorAgent, Identity: store.SessionTokenIdentity{SessionID: f.parent.ID, WorkspaceID: "ws_lineage", DeviceID: "dev_lineage"}}
@@ -278,6 +283,7 @@ func TestChildReportReadByItsParentIsNotDelivered(t *testing.T) {
 // send_message's receipt counts what the sender sent the recipient in the
 // last hour; Foundry's reports are not the sender's.
 func TestSendReceiptCountsRecentMessagesToTheRecipient(t *testing.T) {
+	t.Parallel()
 	f := newChildReportFixture(t)
 	ctx := context.Background()
 	f.finish("report one")
@@ -305,6 +311,7 @@ func TestSendReceiptCountsRecentMessagesToTheRecipient(t *testing.T) {
 // Children that end close together start one turn of their idle parent;
 // that turn sends the children nothing, so nothing goes back and forth.
 func TestChildReportsOfSiblingsStartOneParentTurn(t *testing.T) {
+	t.Parallel()
 	f := newChildReportFixture(t)
 	ctx := context.Background()
 	gather := sessions.ChildReportGather
@@ -373,6 +380,7 @@ func TestChildReportsOfSiblingsStartOneParentTurn(t *testing.T) {
 // A turn that ends while the parent's newer message to the child waits is
 // not reported alone: the next turn's report carries what it said.
 func TestChildReportOutdatedByTheParentsWaitingMessage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	message := func(f *childReportFixture, sender, inputID string) store.SessionInboxItem {
 		t.Helper()
@@ -453,6 +461,7 @@ func TestChildReportOutdatedByTheParentsWaitingMessage(t *testing.T) {
 // A turn the child's own schedule started is not reported, unless the
 // parent's message reached it; the child's other turns still are.
 func TestChildReportSkipsATurnItsTimerStarted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fire := func(f *childReportFixture) {
 		t.Helper()
@@ -508,6 +517,7 @@ func TestChildReportSkipsATurnItsTimerStarted(t *testing.T) {
 // itself, or the parent reads only the next answer. The decision is taken
 // from the ended turn even when Foundry already started the next one.
 func TestChildReportOutdatedReportsAreNeverLost(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const rootCause = "Root cause: the file is owned by 1001."
 	// outdate ends the child's turn while the parent's message waits.
@@ -627,6 +637,7 @@ func TestChildReportOutdatedReportsAreNeverLost(t *testing.T) {
 // ran, the background commands it started with their exit codes, and how
 // to read a long answer whole.
 func TestChildReportStatesWhatTheTurnDid(t *testing.T) {
+	t.Parallel()
 	f := newChildReportFixture(t)
 	ctx := context.Background()
 	child, err := f.db.StartAgentSession(ctx, f.child.ID)
@@ -694,6 +705,7 @@ func TestChildReportStatesWhatTheTurnDid(t *testing.T) {
 // over reports to the later part, saying an earlier part created it; the
 // earlier part is not woken again (DEV-336).
 func TestChildReportGoesToThePartThatTookTheConversationOver(t *testing.T) {
+	t.Parallel()
 	f := newChildReportFixture(t)
 	ctx := context.Background()
 	next, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{

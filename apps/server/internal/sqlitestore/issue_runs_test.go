@@ -11,6 +11,7 @@ import (
 // An execution starts and settles once; a completion that is not the
 // current execution's leaves the Issue as it is.
 func TestIssueExecutionReplayAndRetry(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, registrationInput(t, "ws_runs", "runs")); err != nil {
@@ -59,6 +60,7 @@ func TestIssueExecutionReplayAndRetry(t *testing.T) {
 }
 
 func TestIssueFeedbackIsPersistentAndBoundToCurrentRun(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, registrationInput(t, "ws_feedback", "feedback")); err != nil {
@@ -90,6 +92,7 @@ func TestIssueFeedbackIsPersistentAndBoundToCurrentRun(t *testing.T) {
 }
 
 func TestCanceledIssueCanContinue(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, registrationInput(t, "ws_steer", "steer")); err != nil {

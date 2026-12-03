@@ -102,6 +102,7 @@ func replyFrom(notice store.PersonNotice, text string) store.MessageEnvelope {
 }
 
 func TestPersonNoticeKindFollowsWhatTheItemAsks(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		item store.PendingItem
@@ -139,6 +140,7 @@ func TestPersonNoticeKindFollowsWhatTheItemAsks(t *testing.T) {
 // An item opening notices the person only through a sink whose kinds take it,
 // and only once.
 func TestAnOpenItemIsNoticedOnlyForTheKindsItsSinkTakes(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "approval")
 	ctx := context.Background()
 
@@ -176,6 +178,7 @@ func TestAnOpenItemIsNoticedOnlyForTheKindsItsSinkTakes(t *testing.T) {
 // An option reply answers a question through its envelope in the asking chat;
 // the item then closes through the chat's own events.
 func TestOptionReplyAnswersAQuestionInItsChat(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question")
 	ctx := context.Background()
 	notice := f.noticeSent(t, f.questionItem(agent, "q_reply", false, "Left", "Right"))
@@ -207,6 +210,7 @@ func TestOptionReplyAnswersAQuestionInItsChat(t *testing.T) {
 
 // A free-text reply answers a question as it is written.
 func TestFreeTextReplyAnswersAQuestion(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question")
 	ctx := context.Background()
 	notice := f.noticeSent(t, f.questionItem(agent, "q_free", false, "Left", "Right"))
@@ -221,6 +225,7 @@ func TestFreeTextReplyAnswersAQuestion(t *testing.T) {
 // On an approval, free text is more information: the notice stays sent so the
 // person can still decide by an option, and the decision is then the option.
 func TestFreeTextOnAnApprovalDoesNotDecideIt(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "approval")
 	ctx := context.Background()
 	notice := f.noticeSent(t, f.questionItem(agent, "a_free", true, "Approve", "Deny"))
@@ -262,6 +267,7 @@ func TestFreeTextOnAnApprovalDoesNotDecideIt(t *testing.T) {
 
 // The assistant's own question is answered through the item, as the web does.
 func TestOptionReplyAnswersTheAssistantsQuestion(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "ask")
 	ctx := context.Background()
 	notice := f.noticeSent(t, store.PendingItem{
@@ -283,6 +289,7 @@ func TestOptionReplyAnswersTheAssistantsQuestion(t *testing.T) {
 
 // Only the person's own reply, in the notice's chat, answers the notice.
 func TestOnlyThePersonsReplyInTheNoticeChatAnswers(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question")
 	notice := f.noticeSent(t, f.questionItem(agent, "q_identity", false, "Left", "Right"))
 	// A reply in a chat matches the notice that chat carried.
@@ -315,6 +322,7 @@ func TestOnlyThePersonsReplyInTheNoticeChatAnswers(t *testing.T) {
 // A reply that does not settle is not consumed: free text a notice does not
 // take stays with the assistant's inbox.
 func TestUnsettledRepliesAreNotConsumed(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question")
 	ctx := context.Background()
 	optionsOnly := f.noticeSent(t, f.questionItem(agent, "q_options", false, "Left", "Right"))
@@ -327,6 +335,7 @@ func TestUnsettledRepliesAreNotConsumed(t *testing.T) {
 // A reply to an item answered elsewhere is no answer. Closing the item ends
 // its notice, and the item keeps its first answer.
 func TestReplyToAnItemAnsweredElsewhereIsNotAnAnswer(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question")
 	ctx := context.Background()
 	notice := f.noticeSent(t, f.questionItem(agent, "q_elsewhere", false, "Left", "Right"))
@@ -349,6 +358,7 @@ func TestReplyToAnItemAnsweredElsewhereIsNotAnAnswer(t *testing.T) {
 // A reply that cannot reach its question gives the notice back, so a later
 // reply can still settle it; the reply itself is not consumed.
 func TestUnsettledAnswerReopensTheNotice(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question")
 	ctx := context.Background()
 	item := f.questionItem(agent, "q_nomessage", false, "Left", "Right")
@@ -462,6 +472,7 @@ func captureLog(run func()) string {
 // A notice goes through the item's own assistant's sinks when it has some,
 // and names that assistant.
 func TestNoticeUsesTheItemsAssistantsOwnSinks(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	f.server.options.AllowedOrigin = noticeItemsOrigin
 	f.setSinks(t, f.agent.ID, []store.PersonalAgentNotifySink{{ConnectorInstanceID: feishu.NoticeSinkID, Kinds: []string{"question"}}})
@@ -475,6 +486,7 @@ func TestNoticeUsesTheItemsAssistantsOwnSinks(t *testing.T) {
 // With no sinks of its own, an item's notice goes through the person's default
 // assistant's sinks, and that assistant is the one the notice speaks through.
 func TestNoticeFallsBackToTheDefaultAssistantsSinks(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	f.server.options.AllowedOrigin = noticeItemsOrigin
 	f.setSinks(t, f.agent.ID, []store.PersonalAgentNotifySink{{ConnectorInstanceID: feishu.NoticeSinkID, Kinds: []string{"question"}}})
@@ -490,6 +502,7 @@ func TestNoticeFallsBackToTheDefaultAssistantsSinks(t *testing.T) {
 // sink anywhere, a sink that does not take the kind, a connector sink (a
 // plain-text message is no notice), and the bot with no direct chat.
 func TestNoticeSkippedForAReasonIsLoggedWithoutContent(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	f.server.options.AllowedOrigin = noticeItemsOrigin
 	ctx := context.Background()
@@ -535,6 +548,7 @@ func TestNoticeSkippedForAReasonIsLoggedWithoutContent(t *testing.T) {
 // through the default assistant's sink, and the person's reply answers it in
 // that chat.
 func TestAQuestionInThePersonsChatIsNoticedThroughTheDefaultAssistant(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	f.server.options.AllowedOrigin = noticeItemsOrigin
 	agent := f.notifyKinds(t, "question")
@@ -549,6 +563,7 @@ func TestAQuestionInThePersonsChatIsNoticedThroughTheDefaultAssistant(t *testing
 // through the assistant, so a reply in the notice's chat is not consumed. The
 // helper is the channel's and the home conversation's alike.
 func TestHandOverWithoutCardIsNoticedAndTakesNoReply(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	f.server.options.AllowedOrigin = noticeItemsOrigin
 	ctx := context.Background()
@@ -586,6 +601,7 @@ func TestHandOverWithoutCardIsNoticedAndTakesNoReply(t *testing.T) {
 // Questions, asks and hand-overs from the home conversation and from a channel
 // conversation each get a notice of their kind, and a reply can answer them.
 func TestAskingItemsOfHomeAndChannelChatsAreNoticed(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	f.server.options.AllowedOrigin = noticeItemsOrigin
 	ctx := context.Background()

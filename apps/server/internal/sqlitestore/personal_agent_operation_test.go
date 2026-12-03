@@ -8,6 +8,7 @@ import (
 )
 
 func TestPersonalAgentOperationFences(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "p", AssistantID: "asst_p", Text: "Prepare a comparison", HomeWorkspaceID: "ws", Plan: &store.PersonalAgentItemPlan{Mode: "record"}})
 	if err != nil {
@@ -86,6 +87,7 @@ func TestPersonalAgentOperationFences(t *testing.T) {
 	}
 }
 func TestPersonalAgentOperationRechecksIntentAndDependencies(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	dependency, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "p", AssistantID: "asst_p", Text: "Approve inputs"})
 	if err != nil {
@@ -117,6 +119,7 @@ func TestPersonalAgentOperationRechecksIntentAndDependencies(t *testing.T) {
 }
 
 func TestPendingDispatchCancellationDoesNotClaimAnAcceptedInputStopped(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "p", AssistantID: "asst_p", Text: "Synthetic comparison", HomeWorkspaceID: "ws", Plan: &store.PersonalAgentItemPlan{Mode: "execute"}})
 	if err != nil {

@@ -35,6 +35,7 @@ var inspectionTimer = store.AgentScheduledTask{
 }
 
 func TestSessionWorkIncidentControlAndMCP(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -110,6 +111,7 @@ func TestSessionWorkIncidentControlAndMCP(t *testing.T) {
 }
 
 func TestSessionWorkSchedulerReadinessDoesNotConfuseRegistrationWithActivation(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 17, 6, 0, 0, 0, time.UTC)
 	for _, tc := range []struct{ heartbeat, want string }{
 		{"", "not_observed"},
@@ -134,6 +136,7 @@ func TestSessionWorkSchedulerReadinessDoesNotConfuseRegistrationWithActivation(t
 }
 
 func TestSessionWorkDispatchIsIdempotentAndStoppedGenerationCannotFire(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -219,6 +222,7 @@ func TestSessionWorkDispatchIsIdempotentAndStoppedGenerationCannotFire(t *testin
 }
 
 func TestSessionWorkExplicitNewSessionRunAfterStopIsNotImportedAsStoppedChild(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -271,6 +275,7 @@ func TestSessionWorkExplicitNewSessionRunAfterStopIsNotImportedAsStoppedChild(t 
 }
 
 func TestSessionWorkBarrierRefusesLateChildDispatch(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -289,6 +294,7 @@ func TestSessionWorkBarrierRefusesLateChildDispatch(t *testing.T) {
 }
 
 func TestSessionWorkDeviceRecoversAnEmptyStoppedConversation(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -324,6 +330,7 @@ func TestSessionWorkDeviceRecoversAnEmptyStoppedConversation(t *testing.T) {
 }
 
 func TestSessionWorkBulkStopDoesNotCancelTheConversation(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -345,6 +352,7 @@ func TestSessionWorkBulkStopDoesNotCancelTheConversation(t *testing.T) {
 }
 
 func TestSessionWorkCreationCannotSmuggleManualRunThroughBarrierOrReuseKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	backing := newEmptyTestStore(t)
 	registerQueueDevice(t, backing, "claude")
@@ -373,6 +381,7 @@ func TestSessionWorkCreationCannotSmuggleManualRunThroughBarrierOrReuseKey(t *te
 }
 
 func TestSessionWorkClaimRecoveryUsesRecordedInputInsteadOfSessionTimestamp(t *testing.T) {
+	t.Parallel()
 	for _, accepted := range []bool{false, true} {
 		t.Run(fmt.Sprint(accepted), func(t *testing.T) {
 			ctx := context.Background()
@@ -420,6 +429,7 @@ func TestSessionWorkClaimRecoveryUsesRecordedInputInsteadOfSessionTimestamp(t *t
 }
 
 func TestSessionWorkResidentSupervisorActuallyWakesAnIdleSession(t *testing.T) {
+	t.Parallel()
 	module := filepath.Join(requireWorkerBuild(t, filepath.Join("session-work", "supervisor.js")), "session-work", "supervisor.js")
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("Node is unavailable")
@@ -486,6 +496,7 @@ func TestSessionWorkResidentSupervisorActuallyWakesAnIdleSession(t *testing.T) {
 }
 
 func TestSessionWorkRejectedFutureAckCannotPersistAsConfirmation(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -510,6 +521,7 @@ func TestSessionWorkRejectedFutureAckCannotPersistAsConfirmation(t *testing.T) {
 }
 
 func TestSessionWorkShowsDirectChildrenAndLeavesTheirWorkAlone(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "codex")
@@ -586,6 +598,7 @@ func TestSessionWorkShowsDirectChildrenAndLeavesTheirWorkAlone(t *testing.T) {
 }
 
 func TestSessionWorkSharedServiceAssociationAuthorizationAndScope(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "codex")
@@ -645,6 +658,7 @@ func TestSessionWorkSharedServiceAssociationAuthorizationAndScope(t *testing.T) 
 }
 
 func TestWorkspaceServicesRemainManageableWithoutLinkedOrActiveSessions(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "codex")
@@ -708,6 +722,7 @@ func TestWorkspaceServicesRemainManageableWithoutLinkedOrActiveSessions(t *testi
 }
 
 func TestSessionWorkNativeRunMetadataRoundTrip(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -752,6 +767,7 @@ func TestSessionWorkNativeRunMetadataRoundTrip(t *testing.T) {
 // DEV-085: a device that names its cursor reads only what changed after it;
 // polling a running child or a recorded run changes nothing.
 func TestSessionWorkDeviceReadsOnlyChangesAfterItsCursor(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "codex")
@@ -848,6 +864,7 @@ func TestSessionWorkDeviceReadsOnlyChangesAfterItsCursor(t *testing.T) {
 // its device; settling the recorded run again must not flip it back to
 // "completed" on every device poll.
 func TestSettledRunLeavesTheDevicesLaterObservation(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -905,6 +922,7 @@ func TestSettledRunLeavesTheDevicesLaterObservation(t *testing.T) {
 // it: no one reads the work list, more than 20 other tasks end after it, and
 // its work has already ended at that moment with its exit code.
 func TestBackgroundCommandEndIsRecordedAsItArrives(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")

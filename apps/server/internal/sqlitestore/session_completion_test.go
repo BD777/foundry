@@ -7,6 +7,7 @@ import (
 )
 
 func TestInputCompletionReplayIsIdempotentAndFenced(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_completion", "agent_completion")

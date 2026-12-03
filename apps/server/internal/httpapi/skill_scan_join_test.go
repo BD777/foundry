@@ -14,6 +14,7 @@ import (
 // A second scan of a device while one is running waits for it instead of
 // making the device scan again.
 func TestConcurrentSkillScansOfOneDeviceShareOneScan(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	hub := fixture.server.hub
 	connection := newDaemonConnection(hub, nil)

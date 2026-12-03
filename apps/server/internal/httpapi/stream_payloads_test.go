@@ -171,6 +171,7 @@ func sessionWithTranscriptForTest() store.AgentSession {
 // A session published on the stream never carries its transcript: a long
 // chat's events ran to megabytes per lifecycle change.
 func TestPublishedSessionsCarryNoEvents(t *testing.T) {
+	t.Parallel()
 	events := newNotifiersForTest(nil)
 	viewer := subscribeForTest(events.stream)
 	observer := &sessionObserverForTest{}
@@ -207,6 +208,7 @@ func TestPublishedSessionsCarryNoEvents(t *testing.T) {
 // Transcript events do not invalidate the foundry-data snapshot; every other
 // published change does.
 func TestTranscriptEventsKeepTheSnapshotRevision(t *testing.T) {
+	t.Parallel()
 	events := newNotifiersForTest(nil)
 	ctx := context.Background()
 	events.sessions.Recorded(ctx, "ws_1", store.AgentSessionEvent{ID: "evt_1", Label: "Response stream"})
@@ -242,6 +244,7 @@ func (r *streamReaderForTest) next(t *testing.T) (string, map[string]any) {
 // resync: a fresh stream starts with stream_ready, and one that resumes
 // from an id it cannot continue is told to resync, with the reason.
 func TestStreamControlMessagesAreBrowserEvents(t *testing.T) {
+	t.Parallel()
 	events := newNotifiersForTest(nil)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		events.stream.Serve(w, r, streamReach{scope: &accessScope{all: true}})
@@ -298,6 +301,7 @@ func openStreamForTest(t *testing.T, ctx context.Context, url string, lastEventI
 }
 
 func TestSubagentListCacheSharesOneDeviceRead(t *testing.T) {
+	t.Parallel()
 	cache := newSubagentListCache()
 	var calls atomic.Int32
 	release := make(chan struct{})
@@ -341,6 +345,7 @@ func TestSubagentListCacheSharesOneDeviceRead(t *testing.T) {
 }
 
 func TestSubagentListCacheKeepsNoErrorsAndOutlivesAGoneReader(t *testing.T) {
+	t.Parallel()
 	cache := newSubagentListCache()
 	failing := func(context.Context) (subagentList, error) { return nil, errors.New("device busy") }
 	if _, err := cache.load(context.Background(), "sess_1", subagentListFull, false, failing); err == nil {
@@ -368,6 +373,7 @@ func TestSubagentListCacheKeepsNoErrorsAndOutlivesAGoneReader(t *testing.T) {
 // Over HTTP: create, follow-up and cancel replies and every streamed session
 // leave the transcript out; ?events=none reads a session without it.
 func TestSessionRepliesCarryNoTranscript(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	server := NewServer(db)
 	viewer := subscribeForTest(server.stream)

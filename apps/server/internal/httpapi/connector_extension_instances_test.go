@@ -14,6 +14,7 @@ import (
 )
 
 func TestExtensionDeviceSelectionRejectsAnotherPersonsDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	request := httptest.NewRequest(http.MethodPost, "/api/connectors/extensions/acme-api/instances/probe", nil)
 	recorder := httptest.NewRecorder()
@@ -36,6 +37,7 @@ func TestExtensionDeviceSelectionRejectsAnotherPersonsDevice(t *testing.T) {
 }
 
 func TestExtensionInstallRequestUsesPublishedSourceOrBundledCopy(t *testing.T) {
+	t.Parallel()
 	source := &store.ConnectorExtensionRepository{
 		Git: "https://github.com/acme/tools.git", Path: "foundry-extension", Ref: "main",
 	}
@@ -64,6 +66,7 @@ func TestExtensionInstallRequestUsesPublishedSourceOrBundledCopy(t *testing.T) {
 }
 
 func TestExtensionProbeDeviceOfflineBeforeInstall(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	offlineID, _ := pairOverHTTP(t, f.handler, f.alice, "machine-alice-offline", "dev_alice_offline")
 	request := httptest.NewRequest(http.MethodPost, "/api/connectors/extensions/acme-api/instances/probe", nil)
@@ -83,6 +86,7 @@ func TestExtensionProbeDeviceOfflineBeforeInstall(t *testing.T) {
 }
 
 func TestDeleteServerHeldExtensionInstanceIsOwnerOnlyAndKeepsAudit(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	httpServer := httptest.NewServer(f.handler)
 	defer httpServer.Close()

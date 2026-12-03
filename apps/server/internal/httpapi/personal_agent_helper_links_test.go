@@ -12,6 +12,7 @@ import (
 // lists the helper as a session reference and keeps it when the plan changes;
 // moving the helper moves the reference with it.
 func TestHelperLinksFollowTheItemAndSurvivePlanUpdates(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

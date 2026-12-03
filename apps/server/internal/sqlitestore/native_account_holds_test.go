@@ -8,6 +8,7 @@ import (
 )
 
 func TestNativeAccountHoldSurvivesReportsAndExplicitResume(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "foundry.db")
 	db := openTestStore(t, path)
@@ -95,6 +96,7 @@ func TestNativeAccountHoldSurvivesReportsAndExplicitResume(t *testing.T) {
 }
 
 func TestNativeAccountSignalUsesTheDispatchedIdentity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openTestStore(t, filepath.Join(t.TempDir(), "foundry.db"))
 	reg := registrationInput(t, "ws_identity", "identity")

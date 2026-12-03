@@ -72,6 +72,7 @@ func setupServer(t *testing.T) *Server {
 }
 
 func TestExternalConnectionOffersComeFromTheOwnersOtherDevices(t *testing.T) {
+	t.Parallel()
 	server := setupServer(t)
 	response := requestForTest(t, server, http.MethodGet, "/api/devices/dev_2/external-connection-setups", "", http.StatusOK)
 	var list struct {
@@ -98,6 +99,7 @@ func TestExternalConnectionOffersComeFromTheOwnersOtherDevices(t *testing.T) {
 }
 
 func TestExternalConnectionOffersShowTheNewestCommandAndListOthers(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	registerSetupDevice(t, backing, "dev_1", "laptop", setupSource("install --old", "2026-10-28T08:00:00Z"))
 	registerSetupDevice(t, backing, "dev_3", "desktop", setupSource("install --new", "2026-10-29T08:00:00Z"))
@@ -116,6 +118,7 @@ func TestExternalConnectionOffersShowTheNewestCommandAndListOthers(t *testing.T)
 }
 
 func TestExternalConnectionSetupDetailReadsTheDeviceLive(t *testing.T) {
+	t.Parallel()
 	server := setupServer(t)
 	// Offline: what the device last reported, and why it cannot run there.
 	response := requestForTest(t, server, http.MethodGet, "/api/devices/dev_2/external-connection-setups/company", "", http.StatusOK)
@@ -149,6 +152,7 @@ func TestExternalConnectionSetupDetailReadsTheDeviceLive(t *testing.T) {
 }
 
 func TestExternalConnectionSetupStagesFollowRegistrationAndCheck(t *testing.T) {
+	t.Parallel()
 	failed := "failed"
 	for _, tc := range []struct {
 		name     string
@@ -176,6 +180,7 @@ func TestExternalConnectionSetupStagesFollowRegistrationAndCheck(t *testing.T) {
 }
 
 func TestExternalConnectionSetupRunsOnlyTheShownCommand(t *testing.T) {
+	t.Parallel()
 	server := setupServer(t)
 	run := "/api/devices/dev_2/external-connection-setups/company/run"
 	digest := externalSetupDigest(setupCommand)
@@ -201,6 +206,7 @@ func TestExternalConnectionSetupRunsOnlyTheShownCommand(t *testing.T) {
 }
 
 func TestExternalConnectionSetupRefusalsKeepTheirMeaning(t *testing.T) {
+	t.Parallel()
 	server := setupServer(t)
 	attachSetupWorker(t, server, "dev_2", []string{}, func(wsEnvelope) string {
 		return `{"error":"Remote commands are off on this device","errorCode":"remote_commands_off"}`
@@ -215,6 +221,7 @@ func TestExternalConnectionSetupRefusalsKeepTheirMeaning(t *testing.T) {
 
 // Only the device's owner sees offers, progress and output, or runs setup.
 func TestExternalConnectionSetupIsTheDeviceOwners(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	for _, call := range []struct{ method, path string }{
 		{http.MethodGet, "/api/devices/dev_alice/external-connection-setups"},
@@ -231,6 +238,7 @@ func TestExternalConnectionSetupIsTheDeviceOwners(t *testing.T) {
 // The worker's answers are routed to the waiting request; without these
 // entries a real worker's answer was dropped as an unknown message.
 func TestExternalConnectionAnswersAreKnownMessages(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{
 		wsExternalConnectionCheckedType, wsExternalConnectionRemovedType,
 		wsExternalConnectionSetupReadType, wsExternalConnectionSetupStartedType, wsExternalConnectionSetupCancelledType,
@@ -242,6 +250,7 @@ func TestExternalConnectionAnswersAreKnownMessages(t *testing.T) {
 }
 
 func TestExternalConnectionOffersIncludeConnectorGivenConnections(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	given := store.AgentProfileProjection{
 		ID: "gateway_default", Runtime: "claude", ConnectionType: "external", Label: "Gateway · default", Status: "healthy",

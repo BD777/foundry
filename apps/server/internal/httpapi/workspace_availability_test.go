@@ -70,6 +70,7 @@ func workspaceAvailability(t *testing.T, db store.Store, id string) *store.Works
 // of service, without deleting them; sessions there fail with a plain reason,
 // and serving the folder again brings it back.
 func TestHelloMarksWorkspacesTheWorkerNoLongerServes(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	registerMacWorkspaces(t, db)
 	queued, err := db.CreateAgentSession(context.Background(), store.CreateAgentSessionInput{
@@ -136,6 +137,7 @@ func TestHelloMarksWorkspacesTheWorkerNoLongerServes(t *testing.T) {
 
 // A later hello that lists the workspace again makes it available again.
 func TestHelloListingAWorkspaceAgainMakesItAvailable(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	registerMacWorkspaces(t, db)
 	if _, err := db.SetDeviceServedWorkspaces(context.Background(), "dev_mac", []string{"ws_mac_a"}, nil); err != nil {
@@ -156,6 +158,7 @@ func TestHelloListingAWorkspaceAgainMakesItAvailable(t *testing.T) {
 // A hello without the list leaves the device's workspaces
 // as they are.
 func TestHelloWithoutServedListLeavesWorkspacesAvailable(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	registerMacWorkspaces(t, db)
 	httpServer := serveForTest(t, NewServer(db))
@@ -172,6 +175,7 @@ func TestHelloWithoutServedListLeavesWorkspacesAvailable(t *testing.T) {
 // Agents see the state in list_workspaces, and create_session / send_message
 // stop with the plain reason instead of reaching the device.
 func TestMCPToolsRefuseUnservedWorkspace(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	child, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -243,6 +247,7 @@ func TestMCPToolsRefuseUnservedWorkspace(t *testing.T) {
 // A device with no workspace reports provider check results as a device
 // registration; the server keeps them for the device.
 func TestDeviceReportWithoutWorkspaceUpdatesItsProviders(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	httpServer := serveForTest(t, NewServer(db))
 	conn := dialDaemonForTest(t, httpServer)

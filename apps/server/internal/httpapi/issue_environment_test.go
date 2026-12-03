@@ -14,6 +14,7 @@ import (
 )
 
 func TestAcceptNeedsTheReviewedSnapshot(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	reg := store.DaemonRegistration{Device: store.DeviceProjection{ID: "dev_accept"}, Workspace: store.WorkspaceProjection{ID: "ws_accept", LocalPath: "/tmp/accept"}}
@@ -60,6 +61,7 @@ func TestAcceptNeedsTheReviewedSnapshot(t *testing.T) {
 }
 
 func TestIssueDispatchCapacitySpansRegisteredWorkspaces(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	server := NewServer(db)
@@ -109,6 +111,7 @@ func TestIssueDispatchCapacitySpansRegisteredWorkspaces(t *testing.T) {
 }
 
 func TestAbandonEndpointRetainsIssueAndRejectsAcceptance(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	reg := store.DaemonRegistration{Device: store.DeviceProjection{ID: "dev_abandon"}, Workspace: store.WorkspaceProjection{ID: "ws_abandon"}}
@@ -140,6 +143,7 @@ func TestAbandonEndpointRetainsIssueAndRejectsAcceptance(t *testing.T) {
 
 // What a worker declared at registration is kept on its device.
 func TestWorkerCapabilitiesAreKeptOnItsDevice(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	live := serveForTest(t, NewServer(db))

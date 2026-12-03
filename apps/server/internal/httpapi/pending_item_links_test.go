@@ -13,6 +13,7 @@ import (
 // what Foundry recorded: a helper's item, or the one item its session holds.
 // The items list and an item's detail show what waits on the person there.
 func TestNeedsYouEntriesNameTheirItem(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := mustAgent(t, f)

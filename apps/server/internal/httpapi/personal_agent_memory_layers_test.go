@@ -91,6 +91,7 @@ func (f memoryLayersFixture) fact(t *testing.T, v store.KnowledgeVault, title st
 // assistant's: in its turn's context, read_memory, listSources, remember
 // and memory publications. A new assistant's layer is made in its home.
 func TestMemoryLayersRecallPersonAndOwnLayerOnly(t *testing.T) {
+	t.Parallel()
 	f := newMemoryLayersFixture(t)
 	ctx := context.Background()
 	if f.layerA.WorkspaceID != "ws_pa" || f.layerA.RootPath != knowledge.AssistantMemoryRoot || f.layerA.Scope != store.MemoryScopeAssistant || f.layerA.AssistantID != f.a.ID {
@@ -162,6 +163,7 @@ func TestMemoryLayersRecallPersonAndOwnLayerOnly(t *testing.T) {
 // remember writes a new fact into the assistant's own layer unless the
 // assistant asks for the person's.
 func TestRememberWritesAssistantLayerByDefaultAndPersonOnRequest(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -208,6 +210,7 @@ func TestRememberWritesAssistantLayerByDefaultAndPersonOnRequest(t *testing.T) {
 // Confirmed legacy facts are copied once into the person's layer and stay,
 // read-only, in pa_memory; the turn then reads the copy from the layer.
 func TestLegacyMemoryCopiesOnceAndTurnReadsTheLayer(t *testing.T) {
+	t.Parallel()
 	f := newMemoryLayersFixture(t)
 	ctx, db := context.Background(), f.server.store
 	legacy, err := db.AddPersonalAgentMemory(ctx, store.PersonalAgentMemoryItem{UserID: f.aliceID, AssistantID: f.a.ID, Content: "Prefers window seats", Origin: store.PersonalAgentMemoryStated, Status: store.PersonalAgentMemoryActive})
@@ -303,6 +306,7 @@ func (d fakeKnowledgeDevices) KnowledgeCommand(ctx context.Context, _ store.Work
 // Moving an entry writes its current body into the other layer and forgets
 // the source, once; a stale revision is refused.
 func TestMoveMemoryEntryBetweenLayers(t *testing.T) {
+	t.Parallel()
 	f := newMemoryLayersFixture(t)
 	ctx, db := context.Background(), f.server.store
 	tea := f.fact(t, f.layerA, "Prefers green tea")
@@ -355,6 +359,7 @@ func TestMoveMemoryEntryBetweenLayers(t *testing.T) {
 // Memory upkeep reviews each layer by itself, as the assistant whose layer
 // it is; a review reads only its own vault's index.
 func TestMemoryReviewReadsOneVault(t *testing.T) {
+	t.Parallel()
 	f := newMemoryLayersFixture(t)
 	ctx := context.Background()
 	personFact := f.fact(t, f.person, "Person fact")

@@ -36,6 +36,7 @@ func argsOf(operation personOnlyOperation) map[string]json.RawMessage {
 // Each boundary entry refuses an agent in any role, with the boundary named,
 // and leaves the person's own calls alone.
 func TestPersonOnlyBoundariesRefuseAgentsAndNotThePerson(t *testing.T) {
+	t.Parallel()
 	agent := Actor{Kind: ActorAgent, Identity: store.SessionTokenIdentity{SessionID: "sess_agent"}}
 	person := Actor{Kind: ActorAccount}
 	covered := []string{}
@@ -66,6 +67,7 @@ func TestPersonOnlyBoundariesRefuseAgentsAndNotThePerson(t *testing.T) {
 // Calls that are not the person-only operation pass the gate: the same tool
 // with another op or action, a secret cleared to false, and the reads.
 func TestPersonOnlyGateLeavesOtherCallsAlone(t *testing.T) {
+	t.Parallel()
 	agent := Actor{Kind: ActorAgent, Identity: store.SessionTokenIdentity{SessionID: "sess_agent"}}
 	for _, call := range []struct {
 		tool string
@@ -101,6 +103,7 @@ func TestPersonOnlyGateLeavesOtherCallsAlone(t *testing.T) {
 // The operations an agent can already reach through MCP are refused over the
 // real tool path, before their handlers run.
 func TestPersonOnlyOperationsAreRefusedOverMCP(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	for _, call := range []struct {
 		tool     string

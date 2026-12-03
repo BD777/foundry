@@ -66,6 +66,7 @@ func openFailureItems(t *testing.T, f *pendingFixture) []store.PendingItem {
 }
 
 func TestPendingTurnFailureWaitsForRetryDecision(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	enablePendingRetries(f)
 	const failure = "API Error: 429 rate_limit_error"
@@ -83,6 +84,7 @@ func TestPendingTurnFailureWaitsForRetryDecision(t *testing.T) {
 }
 
 func TestTurnFailureClassification(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name, code, text, want string
@@ -104,6 +106,7 @@ func TestTurnFailureClassification(t *testing.T) {
 }
 
 func TestTurnFailureFallbackExpiry(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name string
@@ -140,6 +143,7 @@ func TestTurnFailureFallbackExpiry(t *testing.T) {
 }
 
 func TestTurnFailureResetParsing(t *testing.T) {
+	t.Parallel()
 	after := time.Date(2026, 11, 5, 15, 28, 0, 0, time.UTC)
 	cases := []struct {
 		name, text string
@@ -172,6 +176,7 @@ func TestTurnFailureResetParsing(t *testing.T) {
 }
 
 func TestProviderMismatchResolvesAfterProviderChange(t *testing.T) {
+	t.Parallel()
 	item := store.PendingItem{
 		FailureCategory:  store.PendingFailureProviderMismatch,
 		FailureProvider:  "codex",
@@ -187,6 +192,7 @@ func TestProviderMismatchResolvesAfterProviderChange(t *testing.T) {
 }
 
 func TestPendingTurnFailureAppearsAfterRetriesAreExhausted(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	enablePendingRetries(f)
 	ctx := context.Background()
@@ -221,6 +227,7 @@ func TestPendingTurnFailureAppearsAfterRetriesAreExhausted(t *testing.T) {
 }
 
 func TestPendingTurnFailuresMergeByRootCause(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	second, err := pendingDB(f).CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -244,6 +251,7 @@ func TestPendingTurnFailuresMergeByRootCause(t *testing.T) {
 }
 
 func TestPendingTurnFailureClosesAfterSuccessInTheGroup(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	running, err := pendingDB(f).StartAgentSession(ctx, f.session.ID)
@@ -283,6 +291,7 @@ func TestPendingTurnFailureClosesAfterSuccessInTheGroup(t *testing.T) {
 }
 
 func TestPendingTurnFailureClosesWhenResetPassed(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	text := "API Error: 429 upstream account quota usage limit has been reached; resets 2020-01-01T00:00:00Z"
 	failPendingTurn(f, "evt_reset_passed", text, "model_quota_exhausted")
@@ -303,6 +312,7 @@ func TestPendingTurnFailureClosesWhenResetPassed(t *testing.T) {
 }
 
 func TestPendingTurnFailuresKeepOtherPerSession(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	first, err := pendingDB(f).StartAgentSession(ctx, f.session.ID)
@@ -341,6 +351,7 @@ func TestPendingTurnFailuresKeepOtherPerSession(t *testing.T) {
 }
 
 func TestPendingTurnFailureMigrationIsIdempotent(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	second, err := pendingDB(f).CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -390,6 +401,7 @@ func TestPendingTurnFailureMigrationIsIdempotent(t *testing.T) {
 }
 
 func TestPendingTurnFailureMigrationClosesResolvedProviderMismatch(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	session := f.session
@@ -425,6 +437,7 @@ func hasFailureSession(values []string, want string) bool {
 // A session has one open failure: its newer failure supersedes the older
 // one, and the sweep brings rows recorded before that rule to one per session.
 func TestPendingTurnFailureOneOpenPerSession(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	failPendingTurn(f, "evt_once", "The requested model is unsupported", "other")
@@ -461,6 +474,7 @@ func TestPendingTurnFailureOneOpenPerSession(t *testing.T) {
 
 // A failure waits for no one once its session is archived or deleted.
 func TestPendingTurnFailureClosesWhenSessionArchivedOrDeleted(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	failPendingTurn(f, "evt_archived", "The requested model is unsupported", "other")
@@ -497,6 +511,7 @@ func TestPendingTurnFailureClosesWhenSessionArchivedOrDeleted(t *testing.T) {
 }
 
 func TestAntigravityQuotaCreatesOneNotifiableFailure(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	f.session.Provider = "antigravity"
 	f.session.ProfileID = "selected"

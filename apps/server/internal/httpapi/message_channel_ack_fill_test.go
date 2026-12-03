@@ -9,6 +9,7 @@ import (
 // The open-lark acknowledgement requests fill to the same path and body they
 // sent before the shared template fill (DEV-294), read from the bundled manifest.
 func TestAckTemplatesFillOpenLarkRequestsAsBefore(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("../../../../extensions/open-lark/foundry-extension.json")
 	if err != nil {
 		t.Fatal(err)

@@ -35,6 +35,7 @@ func workspaceOwners(t *testing.T, db *Store, workspaceID string) []string {
 }
 
 func TestFirstAdminClaimsResourcesRegisteredBeforeAccounts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	registerForOwnershipTest(t, db, "dev_legacy", "ws_legacy")
@@ -63,6 +64,7 @@ func TestFirstAdminClaimsResourcesRegisteredBeforeAccounts(t *testing.T) {
 }
 
 func TestDeviceOwnerOwnsWorkspacesOnTheDevice(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	admin, _ := db.CreateFirstOwner(ctx, store.NewUser{Username: "admin", PasswordHash: "h"})

@@ -11,6 +11,7 @@ import (
 // Notices go only as the Foundry bot's cards: the instances a notice setting
 // may name are the bot alone, even beside the person's extension instances.
 func TestNoticeInstancesAreTheFoundryBotOnly(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	if _, err := f.db.CreateExternalProviderApp(ctx, store.ExternalProviderApp{
@@ -31,6 +32,7 @@ func TestNoticeInstancesAreTheFoundryBotOnly(t *testing.T) {
 // Saving a notice setting refuses anything but the Foundry bot: a connector's
 // plain-text message is not a notice.
 func TestNoticeSettingRefusesAConnectorSink(t *testing.T) {
+	t.Parallel()
 	if _, err := normalizePersonalAgentNotify(store.PersonalAgentNotifySettings{
 		Sinks: []store.PersonalAgentNotifySink{{ConnectorInstanceID: "xapp_notice_server", Kinds: []string{"question"}}},
 	}); err == nil || err.Error() != notifyOnlyBotMessage {

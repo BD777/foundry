@@ -53,6 +53,7 @@ const relayProfileBody = `{
 // boolean. The raw bytes are asserted because a struct-level check would miss
 // a key leaking through an unexpected field.
 func TestCreateProfileSealsCredentialWithoutEchoingIt(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 
@@ -91,6 +92,7 @@ func TestCreateProfileSealsCredentialWithoutEchoingIt(t *testing.T) {
 // An update without an apiKey keeps the stored credential: re-typing a key to
 // rename a profile would be a trap.
 func TestUpdateProfileKeepsStoredCredential(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newSecretTestStore(t))
 	created := decodeProfileForTest(t, requestForTest(t, server, http.MethodPost, "/api/profiles", relayProfileBody, http.StatusCreated))
 
@@ -116,6 +118,7 @@ func TestUpdateProfileKeepsStoredCredential(t *testing.T) {
 }
 
 func TestProfileWriteValidation(t *testing.T) {
+	t.Parallel()
 	t.Run("official profiles derive local login", func(t *testing.T) {
 		server := NewServer(newSecretTestStore(t))
 		profile := decodeProfileForTest(t, requestForTest(t, server, http.MethodPost, "/api/profiles", `{
@@ -198,6 +201,7 @@ func TestProfileWriteValidation(t *testing.T) {
 }
 
 func TestDeleteProfileRemovesRowBindingAndSecret(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	ctx := context.Background()
@@ -228,6 +232,7 @@ func TestDeleteProfileRemovesRowBindingAndSecret(t *testing.T) {
 }
 
 func TestClearProfileCredentialKeepsTheProfile(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	created := decodeProfileForTest(t, requestForTest(t, server, http.MethodPost, "/api/profiles", relayProfileBody, http.StatusCreated))
@@ -304,6 +309,7 @@ func answerProviderKeyReads(t *testing.T, server *Server, keySource string, cred
 // Promotion of a credential the server already holds must cost the user
 // nothing: the record is renamed under its own key, never re-entered.
 func TestPromoteProfileAdoptsSealedCredential(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	ctx := context.Background()
@@ -384,6 +390,7 @@ func TestPromoteProfileAdoptsSealedCredential(t *testing.T) {
 // The key is copied only with the person's confirmation: without it the
 // device is never asked, and the profile is promoted without one.
 func TestPromoteWithoutConfirmationCopiesNoKey(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	registerPromotionDaemon(t, backing, gatewayProvider("https://relay.internal/v1"))
@@ -408,6 +415,7 @@ func TestPromoteWithoutConfirmationCopiesNoKey(t *testing.T) {
 // With confirmation the device reads the key the provider names, for that
 // provider only, and the server seals it without echoing it.
 func TestPromoteWithConfirmationSealsTheNamedKey(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	registerPromotionDaemon(t, backing, gatewayProvider("https://relay.internal/v1"))
@@ -430,6 +438,7 @@ func TestPromoteWithConfirmationSealsTheNamedKey(t *testing.T) {
 // A provider that names no key, or whose key is empty on the device, has
 // nothing to copy: a confirmed copy fails and leaves nothing behind.
 func TestPromoteKeyThatCannotBeReadLeavesNothing(t *testing.T) {
+	t.Parallel()
 	for name, reply := range map[string][2]string{
 		"names no key": {"", ""},
 		"empty value":  {"$GATEWAY_KEY", ""},
@@ -456,6 +465,7 @@ func TestPromoteKeyThatCannotBeReadLeavesNothing(t *testing.T) {
 // follow the device, what was set on the server stays, and the key stays
 // when the person does not copy it again.
 func TestPromoteAgainUpdatesTheProfile(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	ctx := context.Background()
@@ -495,6 +505,7 @@ func TestPromoteAgainUpdatesTheProfile(t *testing.T) {
 // A provider at the device's own loopback address reaches nothing from other
 // devices, so its profile stays bound to the device it came from.
 func TestLoopbackPromotionStaysOnItsDevice(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	ctx := context.Background()
@@ -544,6 +555,7 @@ func gatewayProvider(baseURL string) store.AgentProfileProjection {
 }
 
 func TestPromoteRejectsDeviceLocalProfile(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	registerPromotionDaemon(t, backing, store.AgentProfileProjection{
@@ -570,6 +582,7 @@ func TestPromoteRejectsDeviceLocalProfile(t *testing.T) {
 }
 
 func TestSetDeviceProfilesReturnsBindings(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	created := decodeProfileForTest(t, requestForTest(t, server, http.MethodPost, "/api/profiles", relayProfileBody, http.StatusCreated))
@@ -613,6 +626,7 @@ func findAgentProfile(profiles []store.AgentProfileProjection, id string) (store
 // server profile is only usable once it appears there with a status the
 // composer accepts.
 func TestFoundryDataProjectsServerProfiles(t *testing.T) {
+	t.Parallel()
 	newServerWithBinding := func(t *testing.T, deviceStatus string, sealCredential bool) (*Server, *sqlitestore.Store, string) {
 		t.Helper()
 		backing := newSecretTestStore(t)
@@ -811,6 +825,7 @@ func TestFoundryDataProjectsServerProfiles(t *testing.T) {
 // A session that runs a server profile must carry the definition, otherwise
 // the daemon falls back to its own file and silently drops baseUrl.
 func TestServerProfileForSessionResolvesEnabledBindingsOnly(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	ctx := context.Background()
@@ -857,6 +872,7 @@ func TestServerProfileForSessionResolvesEnabledBindingsOnly(t *testing.T) {
 // endpoint, enabled on this device, and the device copy has no control-plane
 // credential while the server copy does. This is the 401-on-resume repair.
 func TestServerProfileForSessionEndpointTwin(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	ctx := context.Background()
@@ -918,6 +934,7 @@ func TestServerProfileForSessionEndpointTwin(t *testing.T) {
 // Endpoint fallback must never fire for local logins, disabled bindings,
 // server-owned ids, or ambiguous credential matches.
 func TestServerProfileForSessionEndpointTwinGuards(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	ctx := context.Background()
@@ -978,6 +995,7 @@ func TestServerProfileForSessionEndpointTwinGuards(t *testing.T) {
 }
 
 func TestProfileContextWindowsPerModel(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newSecretTestStore(t))
 	created := decodeProfileForTest(t, requestForTest(t, server, http.MethodPost, "/api/profiles", `{
 		"runtime":"claude",
@@ -1035,6 +1053,7 @@ func TestProfileContextWindowsPerModel(t *testing.T) {
 }
 
 func TestProfileModelPricesPerModel(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newSecretTestStore(t))
 	created := decodeProfileForTest(t, requestForTest(t, server, http.MethodPost, "/api/profiles", `{
 		"runtime":"claude",
@@ -1089,6 +1108,7 @@ func TestProfileModelPricesPerModel(t *testing.T) {
 }
 
 func TestPromoteRejectsExternalConnection(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	registerPromotionDaemon(t, backing, store.AgentProfileProjection{

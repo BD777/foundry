@@ -15,6 +15,7 @@ import (
 // from in names, never ids: a chat whose title quotes session ids, the
 // assistant's helper, a personal account item.
 func TestNeedsYouCardRowsSayWhatAndWhereWithoutIDs(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -79,6 +80,7 @@ func TestNeedsYouCardRowsSayWhatAndWhereWithoutIDs(t *testing.T) {
 // A saved message whose attempt failed reads why in one plain line: its
 // error is classified as a failed turn's is, with the provider's reset.
 func TestInboxViewClassifiesTheFailedAttempt(t *testing.T) {
+	t.Parallel()
 	view := inboxViewOf(store.PersonalAgentInboxEntry{
 		UpdatedAt:   "2026-11-13T03:28:00Z",
 		ResultError: "API Error: Request rejected (429) · upstream account quota usage limit has been reached; an account becomes available again at 04:02 UTC (in 12h34m)",

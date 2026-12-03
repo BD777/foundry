@@ -41,6 +41,7 @@ func (f assistantFixture) itemEvents(t *testing.T, assistantID, itemID string) [
 // and releases only the ones homed there. A claim replaces the holder and records whom; a new home is recorded
 // with its before and after.
 func TestWorkspaceSessionKeepsItsWorkspaceItems(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -215,6 +216,7 @@ func TestWorkspaceSessionKeepsItsWorkspaceItems(t *testing.T) {
 // person started reads them, but its brief is not the person's words; the
 // assistant's helpers do not keep items at all.
 func TestItemToolsReachOnlyThePersonsWorkspaceSessions(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	orchestrator := f.startSession(t, "ws_alice", "", "track the release checklist")
 	child := f.startSession(t, "ws_alice", orchestrator.ID, "track the release checklist")
@@ -235,6 +237,7 @@ func TestItemToolsReachOnlyThePersonsWorkspaceSessions(t *testing.T) {
 // create_workspace fromItemId moves the item's home to the new project and
 // records it.
 func TestCreateWorkspaceFromAnItemRehomesIt(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	conversation := f.startSession(t, "ws_pa", "", "plan the family trip to Japan")

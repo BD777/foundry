@@ -10,6 +10,7 @@ import (
 )
 
 func TestWorkspaceDisplayNameSurvivesDaemonSnapshotAndDeletion(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	workspace := store.WorkspaceProjection{ID: "ws_display_name", DeviceID: "dev_display_name", Name: "folder", LocalPath: "/unchanged/folder"}

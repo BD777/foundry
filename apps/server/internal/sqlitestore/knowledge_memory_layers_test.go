@@ -12,6 +12,7 @@ import (
 // layer, once; then each person has one person layer and one layer per
 // assistant.
 func TestMemoryVaultBecomesThePersonLayerAndLayersStayUnique(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	if _, err := db.conn().ExecContext(ctx, `INSERT INTO knowledge_vaults(id,user_id,assistant_id,scope,kind,workspace_id,device_id,root_path,revision,state,payload_json) VALUES('old','u','asst_default','','memory','w','d','knowledge',1,'active','{"id":"old","kind":"memory","workspaceId":"w","deviceId":"d","rootPath":"knowledge","epoch":1,"revision":1,"state":"active"}')`); err != nil {
 		t.Fatal(err)
@@ -53,6 +54,7 @@ func TestMemoryVaultBecomesThePersonLayerAndLayersStayUnique(t *testing.T) {
 // Copying a legacy fact is idempotent and keeps its row, read-only, after
 // the receipt; an inferred fact is never copied.
 func TestLegacyMemoryCopyIsIdempotentAndKeepsTheLegacyRow(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	v, err := db.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "person", UserID: "u", Kind: "memory", WorkspaceID: "w", DeviceID: "d", RootPath: "knowledge"})
 	if err != nil {

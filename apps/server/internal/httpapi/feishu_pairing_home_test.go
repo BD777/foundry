@@ -59,6 +59,7 @@ func (f assistantFixture) setAliceAssistantFeishu(t *testing.T, takesDirectChat 
 // pair_code runs the bot on it and issues the code, so the person's direct
 // message reaches the assistant.
 func TestPairCodeBindsTheAssistantHomeBotOnTheOnlyFeishuApp(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	ctx := context.Background()
@@ -83,6 +84,7 @@ func TestPairCodeBindsTheAssistantHomeBotOnTheOnlyFeishuApp(t *testing.T) {
 // With several Feishu apps and none named by the assistant, no app is guessed:
 // the code is refused and the bot is not started.
 func TestPairCodeRefusesTheAssistantHomeWithSeveralFeishuAppsAndNoneNamed(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	ctx := context.Background()
@@ -102,6 +104,7 @@ func TestPairCodeRefusesTheAssistantHomeWithSeveralFeishuAppsAndNoneNamed(t *tes
 
 // The assistant's feishuAppId decides which of the person's apps runs the bot.
 func TestPairCodeUsesTheFeishuAppTheAssistantNames(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	ctx := context.Background()
@@ -122,6 +125,7 @@ func TestPairCodeUsesTheFeishuAppTheAssistantNames(t *testing.T) {
 
 // An assistant that takes no Feishu direct messages gets no bot from pairing.
 func TestPairCodeRefusesTheAssistantHomeWhenItTakesNoDirectChats(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	ctx := context.Background()
@@ -142,6 +146,7 @@ func TestPairCodeRefusesTheAssistantHomeWhenItTakesNoDirectChats(t *testing.T) {
 // A workspace that is not the assistant's home is not bound by pairing: it
 // keeps the answer to pick its bot first.
 func TestPairCodeLeavesAWorkspaceWithoutABotAlone(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	f.feishuAppForPairing(t, "cli_home")
@@ -179,6 +184,7 @@ func (f assistantFixture) pairDirectChat(t *testing.T, workspaceID, appID, chatI
 // chat is already paired on one of them: that app runs the bot, so the code is
 // issued without naming it.
 func TestPairCodeUsesTheAppOfTheAssistantsPairedDirectChat(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	ctx := context.Background()
@@ -204,6 +210,7 @@ func TestPairCodeUsesTheAppOfTheAssistantsPairedDirectChat(t *testing.T) {
 // Direct chats paired on two apps leave no app to choose: the code is refused
 // until the assistant names one.
 func TestPairCodeRefusesWhenTheAssistantsDirectChatsRunOnTwoApps(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	ctx := context.Background()

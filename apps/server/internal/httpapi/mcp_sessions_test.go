@@ -51,6 +51,7 @@ func catalogToolNames(except ...string) []string {
 
 // Every tool in the catalog has a handler, and every handler a catalog entry.
 func TestEveryCatalogToolHasAHandler(t *testing.T) {
+	t.Parallel()
 	handled := []string{}
 	for name := range mcpToolHandlers {
 		handled = append(handled, name)
@@ -66,6 +67,7 @@ func TestEveryCatalogToolHasAHandler(t *testing.T) {
 // A session sees exactly the tools its role may call, and a tool outside its
 // list is refused when called anyway.
 func TestToolsListFollowsTheSessionsRole(t *testing.T) {
+	t.Parallel()
 	db, chat := lineageFixture(t)
 	ctx := context.Background()
 	handler := NewServerWithOptions(db, ServerOptions{}).Routes()
@@ -156,6 +158,7 @@ func TestToolsListFollowsTheSessionsRole(t *testing.T) {
 // list_sessions reads one cheap page at a time, filtered in SQL before the
 // limit, and list_group_sessions lists a group in the same form.
 func TestListSessionsPagesSlimSummaries(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	handler := NewServer(db).Routes()
@@ -280,6 +283,7 @@ func TestListSessionsPagesSlimSummaries(t *testing.T) {
 // The tools that act on a session answer an unreachable one exactly like a
 // missing one, and a readable one they may not control with the reason.
 func TestSessionToolsDoNotDiscloseUnreachableSessions(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store
@@ -349,6 +353,7 @@ func TestSessionToolsDoNotDiscloseUnreachableSessions(t *testing.T) {
 // send_message takes the prompt for a session waiting for its device, and
 // create no longer passes an undocumented native session id through.
 func TestSendMessageAndCreateSessionArguments(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	token, err := db.MintAgentSessionToken(ctx, parent.ID)
@@ -393,6 +398,7 @@ func TestSendMessageAndCreateSessionArguments(t *testing.T) {
 
 // parentSessionId lists the sessions one session started, in its workspace.
 func TestListSessionsByParent(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	handler := NewServer(db).Routes()

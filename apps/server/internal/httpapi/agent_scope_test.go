@@ -16,6 +16,7 @@ import (
 // who started it, in every workspace that person belongs to, never above
 // Member, and loses a workspace the moment its person does.
 func TestAgentReachesItsPersonsWorkspaces(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store
@@ -102,6 +103,7 @@ func TestAgentReachesItsPersonsWorkspaces(t *testing.T) {
 }
 
 func TestAssistantPermissionPackageFiltersWorkspaceReach(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store
@@ -153,6 +155,7 @@ func TestAssistantPermissionPackageFiltersWorkspaceReach(t *testing.T) {
 // agents' included), even where its person is a Member beside others. It
 // still reads everyone's sessions there.
 func TestAgentControlsOnlyItsPersonsSessions(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store
@@ -222,6 +225,7 @@ func TestAgentControlsOnlyItsPersonsSessions(t *testing.T) {
 // The Resource Pool directory follows the agent's reach: its person's
 // devices, plus devices hosting a workspace shared with that person.
 func TestListResourcesFollowsReach(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store
@@ -340,6 +344,7 @@ func TestListResourcesFollowsReach(t *testing.T) {
 
 // Only a device's owner may make it ask its person for access.
 func TestRefreshDeviceResourcesIsOwnerOnly(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	path := "/api/devices/dev_alice/resources/refresh"
 	body := `{"requestAccess":"computer_use:macos"}`
@@ -361,6 +366,7 @@ func TestRefreshDeviceResourcesIsOwnerOnly(t *testing.T) {
 // reaches only that Issue. It starts sessions only inside the Issue, controls
 // only the Issue's sessions, and does not reach its person's other workspaces.
 func TestAgentInAnIssueStaysInThatIssue(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store

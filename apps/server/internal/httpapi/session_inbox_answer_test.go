@@ -18,6 +18,7 @@ import (
 // starts a turn of its own, and the other message starts the next one, each
 // with its own input and source.
 func TestAnswerIsItsOwnTurnNotMergedWithOtherHeldMessages(t *testing.T) {
+	t.Parallel()
 	fixture := newInboxFixture(t, false)
 	ctx := context.Background()
 	answerID := uuid.NewString()

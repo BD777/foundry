@@ -19,6 +19,7 @@ import (
 // folder (never the caller), the audit keeps the command and its outcome,
 // and turning the permission off ends the lease.
 func TestSessionRunsCommandsOnAnotherDevicesCompute(t *testing.T) {
+	t.Parallel()
 	f := newReachFixture(t)
 	ctx := context.Background()
 	live := httptest.NewServer(f.handler)
@@ -140,6 +141,7 @@ func TestSessionRunsCommandsOnAnotherDevicesCompute(t *testing.T) {
 // command token operates, reads and releases that lease and nothing else,
 // and stops working once the lease ends.
 func TestLeaseCommandTokenActsOnItsLeaseOnly(t *testing.T) {
+	t.Parallel()
 	f := newReachFixture(t)
 	ctx := context.Background()
 	live := httptest.NewServer(f.handler)

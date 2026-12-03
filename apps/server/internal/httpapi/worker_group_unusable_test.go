@@ -14,6 +14,7 @@ const arrearsFailure = "402 The account associated with the API Key is in arrear
 // A billing-arrears failure opens the primary account's breaker at once and
 // moves the session to the tier 2 member on another account.
 func TestArrearsFailureOpensBreakerAndFailsOver(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	if !failRetryAttemptAs(t, f, 1, arrearsFailure, "") {
 		t.Fatal("the arrears turn did not fail over")
@@ -38,6 +39,7 @@ func TestArrearsFailureOpensBreakerAndFailsOver(t *testing.T) {
 // With no same-runtime member that has headroom, the arrears failure fails
 // the session as it did before.
 func TestArrearsFailureWithoutFallbackFailsAsBefore(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	openAccountBreaker(t, f, "profile_fallback")
 	if failRetryAttemptAs(t, f, 1, arrearsFailure, "") {
@@ -51,6 +53,7 @@ func TestArrearsFailureWithoutFallbackFailsAsBefore(t *testing.T) {
 
 // Admission skips the unusable account, and the domain view says why.
 func TestAdmissionSkipsAnUnusableAccountAndShowsTheReason(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	if !failRetryAttemptAs(t, f, 1, arrearsFailure, "") {
 		t.Fatal("the arrears turn did not fail over")
@@ -86,6 +89,7 @@ func TestAdmissionSkipsAnUnusableAccountAndShowsTheReason(t *testing.T) {
 // After the cooldown the account admits one probe; a successful probe closes
 // the breaker and clears the reason.
 func TestAccountUnusableRecoversByProbeAfterCooldown(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	if !failRetryAttemptAs(t, f, 1, arrearsFailure, "") {
 		t.Fatal("the arrears turn did not fail over")
@@ -106,6 +110,7 @@ func TestAccountUnusableRecoversByProbeAfterCooldown(t *testing.T) {
 
 // A session outside any worker group keeps its failure: no retry, no failover.
 func TestNonGroupArrearsFailureIsUnchanged(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	ctx := context.Background()
 	solo, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -134,6 +139,7 @@ func TestNonGroupArrearsFailureIsUnchanged(t *testing.T) {
 // A settled session on the fallback member stays there while the primary's
 // account is unusable: the return to the primary waits for a probe to succeed.
 func TestSettledSessionNeverReturnsToAnUnusablePrimary(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	ctx := context.Background()
 	onFallback, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -164,6 +170,7 @@ func TestSettledSessionNeverReturnsToAnUnusablePrimary(t *testing.T) {
 // account stays limited until its cooldown ends, then admits one probe.
 // Observations older than the restore window and out of cooldown are not replayed.
 func TestRestartRebuildsAccountUnusableBreaker(t *testing.T) {
+	t.Parallel()
 	f := failoverFixture(t)
 	if !failRetryAttemptAs(t, f, 1, arrearsFailure, "") {
 		t.Fatal("the arrears turn did not fail over")

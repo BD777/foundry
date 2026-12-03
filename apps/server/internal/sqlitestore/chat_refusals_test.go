@@ -12,6 +12,7 @@ import (
 // owns, or one the person deleted. Every other chat is kept, an empty one
 // included (it may get turns later).
 func TestChatSyncNamesTheChatsNeverKept(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{

@@ -31,6 +31,7 @@ import (
 // accepts only the account's real token, and cf's HOME is a scratch folder
 // behind a dead proxy. Skipped when cf, node or the built worker is missing.
 func TestCloudflareCLIContractThroughTheGateway(t *testing.T) {
+	t.Parallel()
 	workerDist := requireWorkerBuild(t, filepath.Join("connectors", "cloudflare.js"))
 	cli := os.Getenv("FOUNDRY_CF_CLI")
 	if cli == "" {

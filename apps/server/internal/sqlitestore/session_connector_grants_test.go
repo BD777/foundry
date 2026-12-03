@@ -10,6 +10,7 @@ import (
 
 // A session's grants replace per account, never across accounts (DEV-265).
 func TestSessionConnectorGrantsReplacePerAccount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := Open(filepath.Join(t.TempDir(), "foundry.db"))
 	if err != nil {

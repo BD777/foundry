@@ -42,6 +42,7 @@ func sharingUsers(t *testing.T, db *Store) (store.User, store.User) {
 }
 
 func TestPairingUnderAnotherPersonsSystemAccountWaitsForConsent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	alice, bob := sharingUsers(t, db)
@@ -108,6 +109,7 @@ func TestPairingUnderAnotherPersonsSystemAccountWaitsForConsent(t *testing.T) {
 }
 
 func TestPairingConsentFromTheTerminalAndCancelFromTheWeb(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	alice, bob := sharingUsers(t, db)
@@ -138,6 +140,7 @@ func TestPairingConsentFromTheTerminalAndCancelFromTheWeb(t *testing.T) {
 }
 
 func TestSeparateSystemAccountsAreSeparateDevicesWithoutAsking(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	alice, bob := sharingUsers(t, db)
@@ -164,6 +167,7 @@ func TestSeparateSystemAccountsAreSeparateDevicesWithoutAsking(t *testing.T) {
 }
 
 func TestDevicesReportingTheirAccountLaterKeepTheirIDs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openAccountsTestStore(t)
 	alice, bob := sharingUsers(t, db)

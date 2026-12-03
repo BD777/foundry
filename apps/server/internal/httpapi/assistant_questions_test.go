@@ -44,6 +44,7 @@ func conversationInbox(t *testing.T, f needsYouFixture) []store.SessionInboxItem
 }
 
 func TestAssistantAskRecordsOneItemForThePerson(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	const question = "Save the receipt to the Q3 folder, or to Travel?"
 	options := []string{"Q3 folder", "Travel"}
@@ -91,6 +92,7 @@ func TestAssistantAskRecordsOneItemForThePerson(t *testing.T) {
 // its source: the conversation's title is only its first message. A helper's
 // and an ordinary chat's entries name no conversation assistant.
 func TestPendingEntriesOfAnAssistantConversationNameTheAssistant(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	if _, failed := f.needsYou(t, map[string]any{"op": "ask", "question": "Cancel tomorrow's meeting?"}); failed {
@@ -126,6 +128,7 @@ func TestPendingEntriesOfAnAssistantConversationNameTheAssistant(t *testing.T) {
 }
 
 func TestHelperCannotAskThePerson(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	token, err := f.db.MintAgentSessionToken(context.Background(), f.helper.ID)
 	if err != nil {
@@ -146,6 +149,7 @@ func TestHelperCannotAskThePerson(t *testing.T) {
 // Foundry message that names the question; the item records the answer and
 // who gave it. The request key makes a repeated answer replay the first.
 func TestAnswerToAnAssistantQuestionReachesItsConversationAndIsRecorded(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	const question = "Save the receipt to the Q3 folder, or to Travel?"
@@ -215,6 +219,7 @@ func TestAnswerToAnAssistantQuestionReachesItsConversationAndIsRecorded(t *testi
 // Only an assistant's question is answered through the item. Any other item
 // is answered in its own conversation, and a bad request is refused.
 func TestAnswerRefusesOtherItemsAndBadRequests(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	f.ask(t, f.chat, "q-chat", "Which branch should the fix go to?")
 	list, _ := f.open(t)
@@ -244,6 +249,7 @@ func TestAnswerRefusesOtherItemsAndBadRequests(t *testing.T) {
 }
 
 func TestAssistantWithdrawsItsQuestionWithResolve(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	if _, failed := f.needsYou(t, map[string]any{"op": "ask", "question": "Which computer?"}); failed {
@@ -287,6 +293,7 @@ func TestAssistantWithdrawsItsQuestionWithResolve(t *testing.T) {
 // assistant withdraws it with needs_you resolve. A chat the person holds
 // themselves keeps its rule: the next message answers.
 func TestAssistantConversationQuestionWaitsForItsOwnAnswer(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	reactions := pendingReactions{f.server}

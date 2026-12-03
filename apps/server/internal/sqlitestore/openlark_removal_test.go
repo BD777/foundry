@@ -8,6 +8,7 @@ import (
 )
 
 func TestRetiredOpenLarkTableDropsOnlyWhenEmpty(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := OpenWithOptions(filepath.Join(t.TempDir(), "db"), Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {

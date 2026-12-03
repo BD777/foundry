@@ -9,6 +9,7 @@ import (
 )
 
 func TestCodexTransportIsLearnedPerProfileAndBaseURL(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	input := store.SaveProfileInput{
@@ -89,6 +90,7 @@ func TestCodexTransportIsLearnedPerProfileAndBaseURL(t *testing.T) {
 }
 
 func TestCodexTransportOnlyOnCompatibleCodexProfiles(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	profile, err := db.SaveProfile(context.Background(), store.SaveProfileInput{
 		Runtime:        "claude",

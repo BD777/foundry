@@ -13,6 +13,7 @@ import (
 // also the session's lastActivityAt: a live client and a fresh read agree,
 // so the live one never takes its transcript for stale.
 func TestStreamedSessionEventCarriesTheStoredTime(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	server := NewServer(db)
 	viewer := subscribeForTest(server.stream)

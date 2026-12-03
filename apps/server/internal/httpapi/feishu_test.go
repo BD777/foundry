@@ -15,6 +15,7 @@ import (
 // connect through; pairing codes, chats and removal go through the routes;
 // Connectors shows what uses each app, and an app bots run on stays.
 func TestWorkspaceFeishuBotRunsOnAConnectorsApp(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	trap, reached := egressTrap(t)

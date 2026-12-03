@@ -50,6 +50,7 @@ func retryChildWithGroup(t *testing.T, pool bool) (*childReportFixture, store.Ag
 }
 
 func TestAutomaticRetryRequiresDispatchRetryCapability(t *testing.T) {
+	t.Parallel()
 	f, _ := retryChildWithGroup(t, true)
 	connection := f.server.hub.connectionFor("dev_lineage")
 	if connection == nil {
@@ -74,6 +75,7 @@ func TestAutomaticRetryRequiresDispatchRetryCapability(t *testing.T) {
 }
 
 func TestRetryPromptReusesTheInputOnlyBeforeModelProgress(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f, child := retryChildWithGroup(t, false)
 	current, err := f.db.GetAgentSessionRecord(ctx, child.ID)
@@ -153,6 +155,7 @@ func failRetryAttemptAs(t *testing.T, f *childReportFixture, attempt int, text, 
 }
 
 func TestQuotaExhaustionDoesNotRetryAndAlertsOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const quotaError = "API Error: Request rejected (429) · upstream account quota usage limit has been reached; an account becomes available again at 07:42 UTC"
 	for _, test := range []struct {
@@ -198,6 +201,7 @@ func TestQuotaExhaustionDoesNotRetryAndAlertsOnce(t *testing.T) {
 }
 
 func TestPoolSessionRateLimitRetriesTheSameModelAndNeverSwitches(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f, child := retryChildWithGroup(t, true)
 	originalInput, originalParent := child.Input.ID, child.ParentSessionID
@@ -276,6 +280,7 @@ func TestPoolSessionRateLimitRetriesTheSameModelAndNeverSwitches(t *testing.T) {
 }
 
 func TestWorkerGroupAllocationIsFixedAtCreation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f, child := retryChildWithGroup(t, true)
 	if child.Model != "model-a" || child.WorkerGroupID == "" {
@@ -295,6 +300,7 @@ func TestWorkerGroupAllocationIsFixedAtCreation(t *testing.T) {
 }
 
 func TestAntigravityNeverSchedulesModelRetry(t *testing.T) {
+	t.Parallel()
 	f, _ := retryChildWithGroup(t, false)
 	f.child.Provider = "antigravity"
 	if failRetryAttempt(t, f, 1) {

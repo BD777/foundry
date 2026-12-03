@@ -10,6 +10,7 @@ import (
 )
 
 func TestKnowledgeMemoryLocationRechecksPrivacy(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	v := store.KnowledgeVault{ID: "vault", UserID: f.aliceID, Kind: "memory", WorkspaceID: "ws_alice", DeviceID: "dev_alice", RootPath: "knowledge"}
@@ -32,6 +33,7 @@ func TestKnowledgeMemoryLocationRechecksPrivacy(t *testing.T) {
 	}
 }
 func TestKnowledgeOfflineLocationRemainsWaiting(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	v, err := f.server.store.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "vault", UserID: f.aliceID, Kind: "memory", WorkspaceID: "ws_alice", DeviceID: "dev_alice", RootPath: "knowledge"})
@@ -46,6 +48,7 @@ func TestKnowledgeOfflineLocationRemainsWaiting(t *testing.T) {
 }
 
 func TestKnowledgeStaleWriteReturnsConflictWithoutQueuing(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	_, err := f.server.store.CreateKnowledgeVault(context.Background(), store.KnowledgeVault{ID: "vault-conflict", UserID: f.aliceID, Kind: "memory", WorkspaceID: "ws_alice", DeviceID: "dev_alice", RootPath: "knowledge"})
 	if err != nil {
@@ -62,6 +65,7 @@ func TestKnowledgeStaleWriteReturnsConflictWithoutQueuing(t *testing.T) {
 }
 
 func TestKnowledgeFileRefusalsRetainRecoverableHTTPStatus(t *testing.T) {
+	t.Parallel()
 	for code, want := range map[string]int{"external_edit": 409, "revision_conflict": 409, "unsafe_path": 400, "not_found": 404, "unexpected_io": 500} {
 		t.Run(code, func(t *testing.T) {
 			rec := httptest.NewRecorder()

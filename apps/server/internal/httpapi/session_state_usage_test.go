@@ -16,6 +16,7 @@ import (
 // context's size, every turn's usage (a fire's included) and each
 // compaction.
 func TestWindowedReadCarriesOlderUsage(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{

@@ -59,6 +59,7 @@ func childAlerts(t *testing.T, f *childReportFixture) []store.SessionAlert {
 }
 
 func TestSessionAlertFailureIsImmediateAndSupersededReportsDoNotSettleIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newChildReportFixture(t)
 	waiting, err := f.db.AdmitSessionInboxItem(ctx, store.SessionInboxItem{
@@ -102,6 +103,7 @@ func TestSessionAlertFailureIsImmediateAndSupersededReportsDoNotSettleIt(t *test
 }
 
 func TestHumanStartedFailureSendsNoAlert(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, human := lineageFixture(t)
 	server := NewServer(db)
@@ -123,6 +125,7 @@ func TestHumanStartedFailureSendsNoAlert(t *testing.T) {
 }
 
 func TestStartupFailureIsAlertedImmediately(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newChildReportFixture(t)
 	failed := startAndFailAlertChild(t, f, "Cannot read Codex's bundled model definitions", "")
@@ -134,6 +137,7 @@ func TestStartupFailureIsAlertedImmediately(t *testing.T) {
 }
 
 func TestQuotaTextWithoutWorkerMetadataAlertsAsQuotaExhaustion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newChildReportFixture(t)
 	const detail = "API Error: Request rejected (429) · upstream account quota usage limit has been reached"
@@ -147,6 +151,7 @@ func TestQuotaTextWithoutWorkerMetadataAlertsAsQuotaExhaustion(t *testing.T) {
 }
 
 func TestCanceledSessionAlertsUnlessItsOwnInitiatorCanceledIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("person cancellation", func(t *testing.T) {
 		f := newChildReportFixture(t)
@@ -190,6 +195,7 @@ func TestCanceledSessionAlertsUnlessItsOwnInitiatorCanceledIt(t *testing.T) {
 }
 
 func TestWaitingSlotAlertsOnceAfterThresholdWithOccurrences(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newChildReportFixture(t)
 	reaction := sessionAlertReactions{f.server}
@@ -221,6 +227,7 @@ func TestWaitingSlotAlertsOnceAfterThresholdWithOccurrences(t *testing.T) {
 }
 
 func TestRecoveredWaitDoesNotAlertOrRepeat(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newChildReportFixture(t)
 	reaction := sessionAlertReactions{f.server}
@@ -245,6 +252,7 @@ func TestRecoveredWaitDoesNotAlertOrRepeat(t *testing.T) {
 }
 
 func TestBlockedSessionAlertsOnceAfterThreshold(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newChildReportFixture(t)
 	if _, err := f.db.StartAgentSession(ctx, f.child.ID); err != nil {
@@ -270,6 +278,7 @@ func TestBlockedSessionAlertsOnceAfterThreshold(t *testing.T) {
 }
 
 func TestOfflineDeviceAlertsOnceAfterThreshold(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newChildReportFixture(t)
 	before := time.Now().UTC()
@@ -286,6 +295,7 @@ func TestOfflineDeviceAlertsOnceAfterThreshold(t *testing.T) {
 }
 
 func TestSessionAlertStartsAnIdleInitiatorsTurn(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newChildReportFixture(t)
 	if _, err := f.db.CompleteAgentSession(ctx, f.parent.ID, "ready for child results", "native-parent"); err != nil {

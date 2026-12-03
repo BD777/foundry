@@ -16,6 +16,7 @@ import (
 // Opt-in interactive fixture uses an isolated DB and the real HTTP/UI stack.
 // It never starts a worker, touches live data, or runs any model or service.
 func TestSessionWorkBrowserFixture(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("DEV022_BROWSER_DIR")
 	if dir == "" {
 		t.Skip("interactive browser fixture")

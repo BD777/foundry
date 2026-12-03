@@ -23,6 +23,7 @@ func (a *recordingAuditor) AuditWorkspaceLifecycle(_ context.Context, record Wor
 // Archiving keeps everything and refuses new sessions; restoring makes the
 // workspace usable again.
 func TestArchivedWorkspaceRefusesNewSessionsUntilRestored(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	registerMacWorkspaces(t, db)
 	earlier, err := db.CreateAgentSession(context.Background(), store.CreateAgentSessionInput{
@@ -65,6 +66,7 @@ func TestArchivedWorkspaceRefusesNewSessionsUntilRestored(t *testing.T) {
 
 // The assistant's workspace cannot be removed, archived or shared.
 func TestPersonalAgentWorkspaceCannotBeRemovedArchivedOrShared(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	registerMacWorkspaces(t, db)
 	if err := db.SetWorkspaceKind(context.Background(), "ws_mac_a", store.WorkspaceKindPersonalAgent); err != nil {
@@ -90,6 +92,7 @@ func TestPersonalAgentWorkspaceCannotBeRemovedArchivedOrShared(t *testing.T) {
 // workspace; the result carries the name, kind and purpose asked for, and
 // the write is audited.
 func TestCreateWorkspaceMakesANewFolderUnderTheManagedRoot(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	server := NewServer(db)
 	httpServer := serveForTest(t, server)
@@ -158,6 +161,7 @@ func TestCreateWorkspaceMakesANewFolderUnderTheManagedRoot(t *testing.T) {
 
 // Creating a folder needs the device connected.
 func TestCreateWorkspaceNeedsAConnectedDevice(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newEmptyTestStore(t))
 	_, err := server.CreateWorkspace(context.Background(), WorkspaceActor{UserID: "usr_me"}, WorkspaceCreateRequest{
 		DeviceID: "dev_offline", Name: "Notes", Create: &WorkspaceCreateSource{Kind: WorkspaceCreateEmpty},
@@ -169,6 +173,7 @@ func TestCreateWorkspaceNeedsAConnectedDevice(t *testing.T) {
 
 // Adding and removing skills and connectors keeps the others.
 func TestChangedSetKeepsOthersInOrder(t *testing.T) {
+	t.Parallel()
 	got := changedSet([]string{"a", "b", "c"}, []string{"d", "b", " "}, []string{"a"})
 	if strings.Join(got, ",") != "b,c,d" {
 		t.Fatalf("changedSet = %v", got)
@@ -176,6 +181,7 @@ func TestChangedSetKeepsOthersInOrder(t *testing.T) {
 }
 
 func TestManagedWorkspacePath(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		roots      []string
 		path, name string

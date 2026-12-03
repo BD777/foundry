@@ -11,6 +11,7 @@ import (
 )
 
 func TestKnowledgeMutationRevokeBeforeCleanupAndScrubOutbox(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	v, err := db.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "vault", UserID: "p", Kind: "memory", WorkspaceID: "ws", DeviceID: "memory-device", RootPath: "knowledge"})
 	if err != nil {
@@ -78,6 +79,7 @@ func TestKnowledgeMutationRevokeBeforeCleanupAndScrubOutbox(t *testing.T) {
 	}
 }
 func TestKnowledgeAppliedBodyIsOnlyInSource(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	_, err := db.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "vault", UserID: "p", Kind: "domain", WorkspaceID: "ws", DeviceID: "device", RootPath: "knowledge"})
 	if err != nil {
@@ -103,6 +105,7 @@ func TestKnowledgeAppliedBodyIsOnlyInSource(t *testing.T) {
 }
 
 func TestKnowledgeIndexRepairPreservesRevocationAndRejectsPendingWrites(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	v, _ := db.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "vault-repair", UserID: "u", Kind: "memory", WorkspaceID: "w", DeviceID: "d", RootPath: "knowledge"})
 	v.State = "active"

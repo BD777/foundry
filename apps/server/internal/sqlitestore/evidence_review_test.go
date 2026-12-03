@@ -21,6 +21,7 @@ func reviewFixture() (reviewData, store.AcceptanceCriterion) {
 	return data, c
 }
 func TestReviewLatestFailureDoesNotFallBackToPass(t *testing.T) {
+	t.Parallel()
 	d, c := reviewFixture()
 	entry, blockers := d.criterionReview(c)
 	if entry.EffectiveVerdict != "pass" || len(blockers) != 0 {
@@ -38,6 +39,7 @@ func TestReviewLatestFailureDoesNotFallBackToPass(t *testing.T) {
 	}
 }
 func TestReviewHumanAssessmentIsBoundToExactAgentJudgment(t *testing.T) {
+	t.Parallel()
 	d, c := reviewFixture()
 	d.verifications[0].Result.Verdict = "fail"
 	d.assessments = []store.HumanAssessment{{ID: "a", VerificationID: "v", VerificationInputID: "input", ContractRevision: 1, Verdict: "pass"}}
@@ -61,6 +63,7 @@ func TestReviewHumanAssessmentIsBoundToExactAgentJudgment(t *testing.T) {
 	}
 }
 func TestReviewBlocksMissingOfflineUnboundAndDuplicateMaterials(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []string{"missing", "offline", "unknown", "reference", "duplicate", "expired"} {
 		t.Run(scenario, func(t *testing.T) {
 			d, c := reviewFixture()

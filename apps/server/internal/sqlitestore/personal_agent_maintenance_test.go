@@ -8,6 +8,7 @@ import (
 )
 
 func TestMaintenanceCoalescesUnsentButPreservesAcceptedReceipt(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	add := func(id, key string) store.PersonalAgentMaintenance {
 		t.Helper()
@@ -60,6 +61,7 @@ func TestMaintenanceCoalescesUnsentButPreservesAcceptedReceipt(t *testing.T) {
 }
 
 func TestProjectUpkeepSurvivesItsExecutorAndIsReadByWorkspace(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	first, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{UserID: "person", WorkspaceID: "ws_home", HomeDeviceID: "dev_home"})
 	if err != nil {
@@ -121,6 +123,7 @@ func TestProjectUpkeepSurvivesItsExecutorAndIsReadByWorkspace(t *testing.T) {
 }
 
 func TestMaintenanceRetryRequiresNativeEndAndCanRefreshUnsentSettings(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	job, err := db.EnqueuePersonalAgentMaintenance(ctx, store.PersonalAgentMaintenance{ID: "review", UserID: "person", AssistantID: "asst_person", Role: "governance", WorkspaceID: "workspace", EventKey: "context-version"})
 	if err != nil {

@@ -23,6 +23,7 @@ import (
 // Opt-in local browser fixture: a temporary database, synthetic accounts and
 // application. No external integration, native agent or business job runs.
 func TestServiceTunnelBrowserFixture(t *testing.T) {
+	t.Parallel()
 	directory := os.Getenv("DEV034_BROWSER_FIXTURE")
 	if directory == "" {
 		t.Skip("opt-in browser fixture")

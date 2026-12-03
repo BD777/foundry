@@ -10,6 +10,7 @@ import (
 )
 
 func TestDeviceDeliversADueClaudeTimerOnceMarkedAsCatchUp(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -56,6 +57,7 @@ func TestDeviceDeliversADueClaudeTimerOnceMarkedAsCatchUp(t *testing.T) {
 }
 
 func TestSessionGoalControlsFollowTheRuntime(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -85,6 +87,7 @@ func TestSessionGoalControlsFollowTheRuntime(t *testing.T) {
 }
 
 func TestCodexGoalControlsGoToItsDevice(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "codex")

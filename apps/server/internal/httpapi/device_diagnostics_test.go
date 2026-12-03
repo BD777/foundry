@@ -17,6 +17,7 @@ import (
 // A worker's account of its previous connection is logged, and joins the
 // server's own reason as the device's last disconnect.
 func TestWorkerConnectionReportsAreLoggedAndKept(t *testing.T) {
+	t.Parallel()
 	payload := json.RawMessage(`{
 		"device": {"id": "dev_1", "label": "linux-dev"},
 		"workspace": {"id": "ws_1"},
@@ -51,6 +52,7 @@ func TestWorkerConnectionReportsAreLoggedAndKept(t *testing.T) {
 }
 
 func TestDeviceDiagnosticsAskACapableConnectedWorker(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	path := "/api/devices/" + fixture.deviceID + "/diagnostics"
 	requestForTest(t, fixture.server, http.MethodPost, path, `{}`, http.StatusConflict)

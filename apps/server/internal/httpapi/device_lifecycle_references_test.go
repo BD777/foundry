@@ -13,6 +13,7 @@ import (
 )
 
 func TestDeviceLifecycleHTTPAuthorityAndSettings(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	settings := personalagent.DefaultSettings()
@@ -71,6 +72,7 @@ func TestDeviceLifecycleHTTPAuthorityAndSettings(t *testing.T) {
 }
 
 func TestDeviceLifecycleMCPAndExplicitDefault(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	pairOverHTTP(t, f.handler, f.alice, "retired-machine", "dev_retired")

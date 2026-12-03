@@ -52,6 +52,7 @@ func waitingPlan(what string) map[string]any {
 // request is not asked again; a new question is a new request, and a plan that
 // no longer waits withdraws it, after which the item closes.
 func TestAnItemWaitingOnThePersonIsARequestAnsweredToItsHolder(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -162,6 +163,7 @@ func TestAnItemWaitingOnThePersonIsARequestAnsweredToItsHolder(t *testing.T) {
 // With no session following the item, the person's answer waits on the item
 // for the next session that claims it.
 func TestAnItemWaitAnswerWaitsForTheNextHolder(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

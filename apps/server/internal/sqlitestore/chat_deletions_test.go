@@ -11,6 +11,7 @@ import (
 )
 
 func TestDeleteGroupSoftDeletesAllTurnsAndNativeHistoryAcrossSyncAndRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "delete.db")
 	db := openTestStore(t, path)
@@ -101,6 +102,7 @@ func TestDeleteGroupSoftDeletesAllTurnsAndNativeHistoryAcrossSyncAndRestart(t *t
 }
 
 func TestDeleteGroupConflictsAndBusySessionsRollBackEveryChange(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_delete", "agent_delete")

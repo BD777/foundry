@@ -24,6 +24,7 @@ func record(channel store.MessageChannelRecord, id, at, sessionKey, sessionID, i
 // by conversation and session with a cursor, and a session's origin names
 // its conversation, segment and latest sender (DEV-234).
 func TestMessageChannelReadPagesAndOrigins(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	channel := store.MessageChannelRecord{UserID: "user_1", MessageChannel: store.MessageChannel{
@@ -91,6 +92,7 @@ func TestMessageChannelReadPagesAndOrigins(t *testing.T) {
 // retention. Dropped-only conversations, a bare new-session command, and
 // conversations whose messages expired are not conversations there.
 func TestMessageChannelConversationCountKeepsDeliveredWithinRetention(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	channel := store.MessageChannelRecord{UserID: "user_1", MessageChannel: store.MessageChannel{
@@ -122,6 +124,7 @@ func TestMessageChannelConversationCountKeepsDeliveredWithinRetention(t *testing
 }
 
 func TestDeletedMessageChannelKeepsNoPollState(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	channel := store.MessageChannelRecord{UserID: "user_1", MessageChannel: store.MessageChannel{

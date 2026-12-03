@@ -28,6 +28,7 @@ func level(source, profile, runtime, model, effort string) agentDefaultLevel {
 // effort chosen for an account a more specific level replaced is dropped,
 // and one for another runtime never applies.
 func TestResolveAgentLevels(t *testing.T) {
+	t.Parallel()
 	accounts := []workspaceAccount{
 		defaultsAccount("claude_local", "claude", true),
 		defaultsAccount("codex_local", "codex", true),
@@ -88,6 +89,7 @@ func TestResolveAgentLevels(t *testing.T) {
 // where it applies; one that cannot run falls through, says so in the
 // transcript, and never stops the session.
 func TestWorkspaceDefaultAgent(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	agent := func(profile, runtime, status string) store.AgentProjection {
@@ -208,6 +210,7 @@ func TestWorkspaceDefaultAgent(t *testing.T) {
 }
 
 func TestAntigravityRequiresExplicitSelection(t *testing.T) {
+	t.Parallel()
 	login := defaultsAccount("personal_google", "antigravity", true)
 	login.LastWorkedAt = "2026-11-23T12:00:00Z"
 	accounts := []workspaceAccount{login}
@@ -223,6 +226,7 @@ func TestAntigravityRequiresExplicitSelection(t *testing.T) {
 	}
 }
 func TestAntigravityProfileBoundary(t *testing.T) {
+	t.Parallel()
 	p := store.CreateAgentProfileInput{Runtime: "antigravity", Label: "Personal", ConnectionType: "local_login"}
 	if message := checkDeviceProfileInput(&p); message != "" {
 		t.Fatal(message)
@@ -242,6 +246,7 @@ func TestAntigravityProfileBoundary(t *testing.T) {
 }
 
 func TestAntigravityRejectsAutomatedInputs(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, db, "antigravity")

@@ -35,6 +35,7 @@ func newWebDistServer(t *testing.T, options ServerOptions) *Server {
 }
 
 func TestWebStaticServesIndexAtRoot(t *testing.T) {
+	t.Parallel()
 	server := newWebDistServer(t, ServerOptions{})
 
 	response := httptest.NewRecorder()
@@ -49,6 +50,7 @@ func TestWebStaticServesIndexAtRoot(t *testing.T) {
 }
 
 func TestWebStaticSPAFallback(t *testing.T) {
+	t.Parallel()
 	server := newWebDistServer(t, ServerOptions{})
 
 	// Static assets must be reachable even when the server requires auth.
@@ -88,6 +90,7 @@ func TestWebStaticSPAFallback(t *testing.T) {
 }
 
 func TestWebStaticUnknownAPIReturnsJSON(t *testing.T) {
+	t.Parallel()
 	server := withTestOwner(newWebDistServer(t, ServerOptions{}))
 
 	response := httptest.NewRecorder()
@@ -108,6 +111,7 @@ func TestWebStaticUnknownAPIReturnsJSON(t *testing.T) {
 // A page that reloads must get the build deployed now: only hashed assets
 // may be served from a cache without asking.
 func TestWebStaticCacheControl(t *testing.T) {
+	t.Parallel()
 	server := newWebDistServer(t, ServerOptions{})
 	if err := os.WriteFile(filepath.Join(server.options.WebDistDir, "version.json"), []byte(`{"build":"b1"}`), 0o600); err != nil {
 		t.Fatalf("write version.json: %v", err)

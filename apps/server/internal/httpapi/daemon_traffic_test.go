@@ -3,6 +3,7 @@ package httpapi
 import "testing"
 
 func TestDaemonTrafficCountsOnlySizesAndBoundedMinutes(t *testing.T) {
+	t.Parallel()
 	var traffic daemonTraffic
 	traffic.add("wire", "reply_chunk", 4200)
 	traffic.add("logical", "session_event", 4000)

@@ -1,49 +1,35 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window({ url: "https://foundry.example/" });
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLButtonElement",
-  "HTMLInputElement",
-  "HTMLFormElement",
-  "MutationObserver",
-  "CustomEvent",
-  "Event",
-  "SubmitEvent",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "NodeFilter",
-  "DOMRect",
-]) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-}
-Object.assign(globalThis, {
-  getComputedStyle: window.getComputedStyle.bind(window),
-  requestAnimationFrame: window.requestAnimationFrame.bind(window),
-  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-  IS_REACT_ACT_ENVIRONMENT: true,
+import { setupDom } from "./harness/dom.mjs";
+const { window, createRoot } = await setupDom({
+  url: "https://foundry.example/",
+  extraKeys: [
+    "window",
+    "document",
+    "navigator",
+    "Node",
+    "Element",
+    "HTMLElement",
+    "HTMLButtonElement",
+    "HTMLInputElement",
+    "HTMLFormElement",
+    "MutationObserver",
+    "CustomEvent",
+    "Event",
+    "SubmitEvent",
+    "MouseEvent",
+    "PointerEvent",
+    "KeyboardEvent",
+    "NodeFilter",
+    "DOMRect",
+  ],
 });
-const { createRoot } = await import("react-dom/client");
 
 const { WorkspaceServiceTunnels } =
   await import("../src/components/workspace/workspace-service-tunnels.tsx");
-const { i18n } = await import("../src/i18n/index.ts");
-await i18n.changeLanguage("en");
 const answer = (value, status = 200) =>
   new Response(JSON.stringify(value), {
     status,

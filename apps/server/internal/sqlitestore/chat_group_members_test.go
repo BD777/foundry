@@ -8,6 +8,7 @@ import (
 )
 
 func TestChatGroupMembersCountAndPageUnarchivedChats(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, first := archiveFixture(t)
 	second, e := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: first.WorkspaceID, AgentID: first.AgentID, Provider: "codex", Prompt: "newer", Source: "chat"})

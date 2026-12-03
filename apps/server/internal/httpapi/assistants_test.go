@@ -24,6 +24,7 @@ func defaultAssistantOf(t *testing.T, server *Server, ownerID string) store.Pers
 // one reaches no workspace until the person adds them, is no one else's to
 // read or delete, and only it can be deleted.
 func TestAssistantsListCreateAndDelete(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	call := func(session, method, path, body string, want int, into any) {
 		t.Helper()

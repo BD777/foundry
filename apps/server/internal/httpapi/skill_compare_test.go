@@ -38,6 +38,7 @@ func comparisonArchive(t *testing.T, files map[string]string) ([]byte, skillarch
 	return out.Bytes(), idx
 }
 func TestSkillComparisonUsesCachedManifestAndReadsOnlySelectedFile(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	server := NewServer(db)

@@ -492,9 +492,15 @@ test("a daemon reports missing folders, refuses work in them, relinks one and se
   );
   let stderr = "";
   daemon.stderr.on("data", (chunk) => (stderr += chunk));
-  t.after(() => {
-    daemon.kill("SIGKILL");
+  t.after(async () => {
+    if (daemon.exitCode === null && daemon.signalCode === null) {
+      const exited = once(daemon, "exit");
+      daemon.kill("SIGKILL");
+      await exited;
+    }
+    for (const client of sockets.clients) client.terminate();
     sockets.close();
+    server.closeAllConnections();
     server.close();
   });
   const waitFor = async (predicate, what, timeoutMs = 15_000) => {

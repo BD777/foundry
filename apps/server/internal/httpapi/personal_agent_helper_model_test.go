@@ -46,6 +46,7 @@ func registerHelperAccounts(t *testing.T, f assistantFixture) store.WorkspacePro
 // chose, not the assistant's; when that cannot run on the computer it
 // waits, or runs on the computer's default only when the person allowed it.
 func TestHelperModelIsTheAssistantsSecondChoice(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	registerHelperAccounts(t, f)
@@ -102,6 +103,7 @@ func TestHelperModelIsTheAssistantsSecondChoice(t *testing.T) {
 }
 
 func TestExecutorUsesAssistantWorkspaceGlobalThenLegacy(t *testing.T) {
+	t.Parallel()
 	t.Run("assistant override", func(t *testing.T) {
 		f := newAssistantFixture(t)
 		ctx := context.Background()
@@ -190,6 +192,7 @@ func TestExecutorUsesAssistantWorkspaceGlobalThenLegacy(t *testing.T) {
 }
 
 func TestExecutorWorkerGroupAndAlternatives(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	registerHelperAccounts(t, f)
@@ -230,6 +233,7 @@ func TestExecutorWorkerGroupAndAlternatives(t *testing.T) {
 }
 
 func TestDispatchItemRejectsExecutionChoiceOutsideTheList(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := mustAgent(t, f)
@@ -260,6 +264,7 @@ func TestDispatchItemRejectsExecutionChoiceOutsideTheList(t *testing.T) {
 }
 
 func TestAssistantGetExecutionDefaultReturnsItsOwnOverride(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := mustAgent(t, f)
@@ -287,6 +292,7 @@ func TestAssistantGetExecutionDefaultReturnsItsOwnOverride(t *testing.T) {
 // session naming none runs on the account last used there, else the first
 // usable one, whatever the person picked for their assistant.
 func TestChatAccountIgnoresTheAssistantsChoice(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	workspace := registerHelperAccounts(t, f)

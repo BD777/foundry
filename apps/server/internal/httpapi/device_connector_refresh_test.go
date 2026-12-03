@@ -12,6 +12,7 @@ import (
 // does not wait for the owner to check: at once for a new Worker version,
 // and otherwise not more than once per deviceConnectorRefreshEvery.
 func TestDeviceConnectorsAreReadAgainWhenTheDeviceConnects(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	httpServer := httptest.NewServer(f.handler)
 	defer httpServer.Close()
@@ -61,6 +62,7 @@ func TestDeviceConnectorsAreReadAgainWhenTheDeviceConnects(t *testing.T) {
 }
 
 func TestDeviceConnectorRefreshIsDueOnANewVersionOrAfterTheInterval(t *testing.T) {
+	t.Parallel()
 	var refreshes deviceConnectorRefreshes
 	now := time.Now()
 	if !refreshes.due("dev_a", "1", now) {

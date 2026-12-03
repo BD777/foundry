@@ -25,6 +25,7 @@ func archiveFixture(t *testing.T) (*Store, store.AgentSession) {
 	return db, v
 }
 func TestArchiveRoundTripBatchQueueAndWork(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, v := archiveFixture(t)
 	queue, e := db.EnqueueChatMessage(ctx, v.WorkspaceID, v.ID, "user", store.EnqueueChatMessageInput{Text: "next"})
@@ -97,6 +98,7 @@ func TestArchiveRoundTripBatchQueueAndWork(t *testing.T) {
 	}
 }
 func TestArchiveFolderAtomicBlockersAndMembershipFence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, v := archiveFixture(t)
 	busy, e := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: v.WorkspaceID, AgentID: v.AgentID, Provider: "codex", Prompt: "busy"})
@@ -148,6 +150,7 @@ func TestArchiveFolderAtomicBlockersAndMembershipFence(t *testing.T) {
 	}
 }
 func TestArchiveFolderActsOnUnarchivedMembersOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, kept := archiveFixture(t)
 	gone, e := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: kept.WorkspaceID, AgentID: kept.AgentID, Provider: "codex", Prompt: "already archived", Source: "chat"})
@@ -200,6 +203,7 @@ func TestArchiveFolderActsOnUnarchivedMembersOnly(t *testing.T) {
 }
 
 func TestArchiveIssueAndPersonalAgentRefused(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, v := archiveFixture(t)
 	for _, role := range []string{"issue_execution", store.AgentSessionRolePersonalAgent} {
@@ -217,6 +221,7 @@ func TestArchiveIssueAndPersonalAgentRefused(t *testing.T) {
 	}
 }
 func TestArchiveNativeAliasesAndExternalMirror(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, v := archiveFixture(t)
 	chat := store.ChatThread{ID: "native_unowned", WorkspaceID: v.WorkspaceID, Provider: "codex", NativeSessionID: "unowned", Title: "native"}
@@ -266,6 +271,7 @@ func TestArchiveNativeAliasesAndExternalMirror(t *testing.T) {
 }
 
 func TestArchiveLeavesObservedHostSchedulesAlone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, v := archiveFixture(t)
 	item, err := db.SaveSessionWork(ctx, store.SessionWork{ID: "observed_host_cron", SessionID: v.ID, ThreadID: v.ID, WorkspaceID: v.WorkspaceID, DeviceID: v.DeviceID, Kind: "schedule", Source: "crontab", Title: "unrelated system maintenance", Management: "observed", DesiredState: "enabled", AllowedActions: []string{"adopt"}, Observation: store.WorkObservation{Status: "unknown"}})
@@ -283,6 +289,7 @@ func TestArchiveLeavesObservedHostSchedulesAlone(t *testing.T) {
 }
 
 func TestArchiveIgnoresInactiveSessionNativeWorkWithoutTouchingIt(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{"completed", "failed", "canceled"} {
 		t.Run(status, func(t *testing.T) {
 			ctx := context.Background()
@@ -327,6 +334,7 @@ func TestArchiveIgnoresInactiveSessionNativeWorkWithoutTouchingIt(t *testing.T) 
 }
 
 func TestArchiveParentLeavesIndependentFoundryChildRunning(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, owner := archiveFixture(t)
 	child, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: owner.WorkspaceID, AgentID: owner.AgentID, Provider: "codex", Prompt: "child", ParentSessionID: owner.ID})
@@ -346,6 +354,7 @@ func TestArchiveParentLeavesIndependentFoundryChildRunning(t *testing.T) {
 }
 
 func TestArchiveDryRunDoesNotPersistNativeWorkReadRepair(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, owner := archiveFixture(t)
 	w, err := db.SaveSessionWork(ctx, store.SessionWork{ID: "legacy_ended", SessionID: owner.ID, ThreadID: owner.ID, WorkspaceID: owner.WorkspaceID, DeviceID: owner.DeviceID, Kind: "process", Source: "codex", SourceID: "terminal", Management: "observed", DesiredState: "enabled", Observation: store.WorkObservation{Status: "completed", EndedAt: "2026-10-15T00:00:00Z"}})
@@ -376,6 +385,7 @@ func TestArchiveDryRunDoesNotPersistNativeWorkReadRepair(t *testing.T) {
 }
 
 func TestArchiveWorkBlockerOffersAnExecutableStop(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, owner := archiveFixture(t)
 	work, err := db.SaveSessionWork(ctx, store.SessionWork{ID: "independent_service", SessionID: owner.ID, ThreadID: owner.ID, WorkspaceID: owner.WorkspaceID, DeviceID: owner.DeviceID, Kind: "process", Source: "foundry", Management: "managed", DesiredState: "enabled", Title: "Independent service", AllowedActions: []string{"stop"}, Observation: store.WorkObservation{Status: "running", ConfirmedRevision: 1}})

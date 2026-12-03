@@ -56,6 +56,7 @@ func listedChatIDs(t *testing.T, db *Store, workspaceID string) []string {
 }
 
 func TestEveryNativeSessionASessionRanStaysClaimed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_claim")
@@ -103,6 +104,7 @@ func TestEveryNativeSessionASessionRanStaysClaimed(t *testing.T) {
 }
 
 func TestEachRuntimeResumesItsOwnNativeSessionAcrossSwitches(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_runtimes")
@@ -146,6 +148,7 @@ func TestEachRuntimeResumesItsOwnNativeSessionAcrossSwitches(t *testing.T) {
 }
 
 func TestEverySessionTypeClaimsItsNativeSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_types")
@@ -167,6 +170,7 @@ func TestEverySessionTypeClaimsItsNativeSession(t *testing.T) {
 }
 
 func TestNativeChatsOrderByActivityAndAnUnchangedSyncNeverRewritesThem(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_order")
@@ -204,6 +208,7 @@ func TestNativeChatsOrderByActivityAndAnUnchangedSyncNeverRewritesThem(t *testin
 }
 
 func TestSessionsOrderByConversationActivity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_activity")
@@ -239,6 +244,7 @@ func TestSessionsOrderByConversationActivity(t *testing.T) {
 }
 
 func TestForkGivesTheChildItsOwnNativeSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_fork")
@@ -306,6 +312,7 @@ func TestForkGivesTheChildItsOwnNativeSession(t *testing.T) {
 }
 
 func TestContinuingANativeChatAdoptsIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_adopt")
@@ -388,6 +395,7 @@ func TestContinuingANativeChatAdoptsIt(t *testing.T) {
 }
 
 func TestMigrationLinksStoredTranscriptsToTheirSessions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_migrate")
@@ -452,6 +460,7 @@ func TestMigrationLinksStoredTranscriptsToTheirSessions(t *testing.T) {
 }
 
 func TestConversationContextRendersAnsweredTurns(t *testing.T) {
+	t.Parallel()
 	events := []store.AgentSessionEvent{
 		{Label: "Native transcript", Message: &store.TranscriptMessage{Kind: "user", Text: "history"}},
 		{Label: "Native transcript", Message: &store.TranscriptMessage{Kind: "assistant", Text: "old answer"}},
@@ -478,6 +487,7 @@ func TestConversationContextRendersAnsweredTurns(t *testing.T) {
 }
 
 func TestNativeFilesWithoutTurnsAreNotChats(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_stub")
@@ -512,6 +522,7 @@ func TestNativeFilesWithoutTurnsAreNotChats(t *testing.T) {
 // its agent (and so its device), not a native session one of its sessions
 // owns.
 func TestSessionsStayInTheWorkspaceTheyNamed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_a", "agent_a")

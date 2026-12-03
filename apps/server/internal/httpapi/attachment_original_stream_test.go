@@ -13,6 +13,7 @@ import (
 )
 
 func TestOriginalImageStreamsBeforeTheRestAndCachesCompleteBytes(t *testing.T) {
+	t.Parallel()
 	s := NewServer(newEmptyTestStore(t))
 	live := serveForTest(t, s)
 	conn := dialDaemonForTest(t, live)

@@ -34,6 +34,7 @@ func registerDeviceForRemovalTest(t *testing.T, db *sqlitestore.Store, deviceID,
 }
 
 func TestDeviceRemovalPreviewHTTPAuthority(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	response := doAuthCall(t, f.handler, f.as(f.alice, http.MethodGet, "/api/devices/dev_alice/removal-preview", ""))
 	expectStatus(t, response, http.StatusOK, "the device owner reads its removal preview")
@@ -63,6 +64,7 @@ func TestDeviceRemovalPreviewHTTPAuthority(t *testing.T) {
 // An offline device is removed whatever it left running, with everything it
 // owned; a worker that registers as it afterwards is told it was removed.
 func TestDeleteOfflineDeviceRemovesItAndRegister410(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	server := NewServer(db)
@@ -116,6 +118,7 @@ func TestDeleteOfflineDeviceRemovesItAndRegister410(t *testing.T) {
 // the device and its identity are gone, is told so the way it parks on:
 // 4001/device_removed on its socket.
 func TestReturningWorkerOfRemovedDeviceIsToldItWasRemoved(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	server := NewServerWithOptions(db, ServerOptions{})
 	credential := pairTestDevice(t, server, "dev_returning", "machine-returning")
@@ -156,6 +159,7 @@ func TestReturningWorkerOfRemovedDeviceIsToldItWasRemoved(t *testing.T) {
 // A connected device with a turn running is removed only once the person
 // confirms the turn stops with it; then its worker is dropped for good.
 func TestDeleteConnectedDeviceWithRunningTurnAsksFirst(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	server := NewServer(db)
@@ -239,6 +243,7 @@ func TestDeleteConnectedDeviceWithRunningTurnAsksFirst(t *testing.T) {
 }
 
 func TestDeleteDeviceDropsConnectedDaemon(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	server := NewServer(db)
 	testServer := serveForTest(t, server)
@@ -312,6 +317,7 @@ func TestDeleteDeviceDropsConnectedDaemon(t *testing.T) {
 // assert the hub invariant that actually matters: once removal has committed,
 // the removed device never holds a usable live connection.
 func TestRemovalRegistrationMapRace(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	server := NewServer(db)
 	testServer := serveForTest(t, server)
@@ -392,6 +398,7 @@ func TestRemovalRegistrationMapRace(t *testing.T) {
 // residual connection, POST /verify on a removed device returns 410 and never
 // creates a queued verification.
 func TestVerifyRefusedAfterRemoval(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	ctx := context.Background()
 	server := NewServer(db)

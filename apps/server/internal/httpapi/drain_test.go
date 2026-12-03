@@ -13,6 +13,7 @@ import (
 // A restart must empty the server within about a second while an event
 // stream is open, and its caller must be answered, not cut off (DEV-100).
 func TestShutdownDrainsAnOpenStream(t *testing.T) {
+	t.Parallel()
 	db, _ := lineageFixture(t)
 	ctx := context.Background()
 	api := NewServer(db)
@@ -56,6 +57,7 @@ func TestShutdownDrainsAnOpenStream(t *testing.T) {
 }
 
 func TestOpenRequestsNameWhatIsStillRunning(t *testing.T) {
+	t.Parallel()
 	api := &Server{}
 	release := make(chan struct{})
 	entered := make(chan struct{})

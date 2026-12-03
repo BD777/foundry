@@ -28,6 +28,7 @@ func guideEdit(summary string, apply func(*store.ModelGuide) error) store.ModelG
 }
 
 func TestModelGuideUpsertKeepsRevisionSnapshots(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openGuideStore(t)
 
@@ -74,6 +75,7 @@ func TestModelGuideUpsertKeepsRevisionSnapshots(t *testing.T) {
 }
 
 func TestModelGuideValidationAndAliasConflicts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openGuideStore(t)
 	named := func(name string) func(*store.ModelGuide) error {
@@ -120,6 +122,7 @@ func TestModelGuideValidationAndAliasConflicts(t *testing.T) {
 }
 
 func TestModelGuideResolveByAliasAndSuggestedID(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openGuideStore(t)
 	for id, aliases := range map[string][]store.ModelGuideAlias{
@@ -162,6 +165,7 @@ func TestModelGuideResolveByAliasAndSuggestedID(t *testing.T) {
 }
 
 func TestModelObservationsAppendOnlyAndPaged(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openGuideStore(t)
 	if _, err := db.AppendModelObservation(ctx, "user_a", store.ModelObservation{GuideID: "missing", Body: "x"}); !errors.Is(err, store.ErrModelGuideNotFound) {
@@ -190,6 +194,7 @@ func TestModelObservationsAppendOnlyAndPaged(t *testing.T) {
 }
 
 func TestModelUsageSumsWorkerRequestsOfAliases(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openGuideStore(t)
 	now := time.Now().UTC()

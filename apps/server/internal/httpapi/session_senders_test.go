@@ -13,6 +13,7 @@ import (
 // A link to a session names its chat as the list shows it, for whoever may
 // view it; to anyone else the session does not exist.
 func TestSessionLinkNamesTheChatOnlyForItsViewers(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store
@@ -61,6 +62,7 @@ func TestSessionLinkNamesTheChatOnlyForItsViewers(t *testing.T) {
 // A message one session sends another names the sender on its transcript
 // event; the person's own messages name nobody.
 func TestSendMessageNamesTheSendingSession(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	child, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -101,6 +103,7 @@ func TestSendMessageNamesTheSendingSession(t *testing.T) {
 // A message steered into a running turn is written by its device; the
 // server names its sender on the event when it arrives.
 func TestSteeredMessageNamesTheSendingSession(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	server := NewServer(db)

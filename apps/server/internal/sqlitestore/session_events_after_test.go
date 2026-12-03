@@ -19,6 +19,7 @@ import (
 // part: when more than its limit followed it is told to read the newest
 // window instead.
 func TestAgentSessionEventsAfterCatchesUpFromAWindow(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_after", "agent_after")
@@ -136,6 +137,7 @@ func TestAgentSessionEventsAfterCatchesUpFromAWindow(t *testing.T) {
 // and one at "…05.12Z" after "…05.123Z". Catching up from either misses
 // none of the events after it in time.
 func TestAgentSessionEventsAfterOrdersBySecondsNotText(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_after_text", "agent_after_text")
@@ -185,6 +187,7 @@ func TestAgentSessionEventsAfterOrdersBySecondsNotText(t *testing.T) {
 // The catch-up reads the session's events through its index, oldest
 // first, without sorting the session's history.
 func TestAgentSessionEventsAfterUsesTheSessionIndex(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	for _, query := range []struct {
 		sql  string

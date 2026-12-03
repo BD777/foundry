@@ -7,6 +7,7 @@ import (
 )
 
 func TestMCPGenericToolDescriptionsStateContractsWithoutWorkflowPolicy(t *testing.T) {
+	t.Parallel()
 	targets := map[string]bool{
 		"list_resources":        true,
 		"model_guides":          true,

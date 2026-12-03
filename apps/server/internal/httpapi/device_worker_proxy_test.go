@@ -10,6 +10,7 @@ import (
 // The device page's proxy warning (DEV-217): its owner stops using the
 // Worker's proxy or sets another one, through the Worker, which validates it.
 func TestSetDeviceWorkerProxyGoesThroughTheWorker(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	path := "/api/devices/" + fixture.deviceID + "/worker/proxy"
 	connection := newDaemonConnection(fixture.server.hub, nil)

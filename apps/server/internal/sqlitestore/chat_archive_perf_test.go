@@ -16,6 +16,7 @@ import (
 // read. Scanning session_work parsed every payload as JSON: ~90 ms per call
 // on a 5,600-item database (DEV-060). Each branch must stay an index lookup.
 func TestSessionWorkThreadQueryUsesIndexes(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	plan := []string{}
 	if err := scanRows(context.Background(), db.reader(), `EXPLAIN QUERY PLAN `+sessionWorkThreadSQL, func(rows *sql.Rows) error {
@@ -42,6 +43,7 @@ func TestSessionWorkThreadQueryUsesIndexes(t *testing.T) {
 // The archive confirmation is a dry run. It reads one snapshot of the read
 // pool, so a long write elsewhere neither delays it nor is delayed by it.
 func TestArchiveDryRunDoesNotWaitForTheWriter(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, v := archiveFixture(t)
 	held, err := db.db.BeginTx(ctx, nil)
@@ -63,6 +65,7 @@ func TestArchiveDryRunDoesNotWaitForTheWriter(t *testing.T) {
 // Lists read archive markers in one batch; each row must carry what a
 // single-item read reports.
 func TestArchiveListsMatchSingleArchiveInfo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, v := archiveFixture(t)
 	if path := os.Getenv("DEV060_DB"); path != "" {

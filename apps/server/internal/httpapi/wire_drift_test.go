@@ -295,6 +295,7 @@ func declaredMessageTypes(t *testing.T) map[string]string {
 // direction it travels, every handled one an "in" entry, and every recorded
 // REST route its entry: a new type or route cannot slip past the report.
 func TestWireDeclsCoverTheDeviceProtocol(t *testing.T) {
+	t.Parallel()
 	declared := declaredMessageTypes(t)
 	if len(declared) < 130 {
 		t.Fatalf("read only %d message types", len(declared))
@@ -409,6 +410,7 @@ func checkWireRecord(record wirerecord.Record, decls map[string]wireDecl) (strin
 // with FOUNDRY_WIRE_DRIFT_INPUT (a recording) and FOUNDRY_WIRE_DRIFT_OUTPUT
 // (where its JSON goes); skipped otherwise.
 func TestWireDriftReport(t *testing.T) {
+	t.Parallel()
 	input, output := os.Getenv("FOUNDRY_WIRE_DRIFT_INPUT"), os.Getenv("FOUNDRY_WIRE_DRIFT_OUTPUT")
 	if input == "" || output == "" {
 		t.Skip("FOUNDRY_WIRE_DRIFT_INPUT and FOUNDRY_WIRE_DRIFT_OUTPUT name a recording and the report")

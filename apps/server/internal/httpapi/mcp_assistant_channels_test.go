@@ -90,6 +90,7 @@ func channelNameInStore(t *testing.T, f assistantFixture, id string) string {
 // assistant_channels is the assistant's tool: a helper and a chat elsewhere
 // do not list it or call it, and the Issue roles are refused.
 func TestAssistantChannelsIsListedOnlyForTheAssistant(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	if !slices.Contains(f.listedTools(t, f.token), "assistant_channels") {
 		t.Fatalf("the assistant does not list assistant_channels")
@@ -114,6 +115,7 @@ func TestAssistantChannelsIsListedOnlyForTheAssistant(t *testing.T) {
 // Reads answer without changing anything: list, peers (which need a source)
 // and test (which tries rules on samples only).
 func TestAssistantChannelsReadsAnswer(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	seedAssistantChannel(t, f, "mch_read", "Reading", true)
 	list := f.channelsCall(t, map[string]any{"op": "list"})
@@ -147,6 +149,7 @@ func TestAssistantChannelsReadsAnswer(t *testing.T) {
 // Pausing a channel applies at once and is audited with the value it replaced.
 // Undo would enable it again, which widens reach: it waits for the person.
 func TestAssistantChannelsPauseIsImmediateAndUndoWaitsForThePerson(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -201,6 +204,7 @@ func TestAssistantChannelsPauseIsImmediateAndUndoWaitsForThePerson(t *testing.T)
 
 // A rename is immediate; undo reverts it only while the name is still the one it set.
 func TestAssistantChannelsUndoIsRefusedAfterTheFieldChanged(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	seedAssistantChannel(t, f, "mch_rename", "Old", true)
 	f.useStoredChannelSaves(t)
@@ -229,6 +233,7 @@ func TestAssistantChannelsUndoIsRefusedAfterTheFieldChanged(t *testing.T) {
 // Widening a channel and creating one wait for the person: nothing is saved
 // until the card is accepted.
 func TestAssistantChannelsWideningAndCreatingWaitForThePerson(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -263,6 +268,7 @@ func TestAssistantChannelsWideningAndCreatingWaitForThePerson(t *testing.T) {
 // A patch mixing an immediate and a proposal field, an unknown field or no
 // field changes nothing and says why.
 func TestAssistantChannelsRefusesMixedUnknownAndEmptyPatches(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	seedAssistantChannel(t, f, "mch_mixed", "Mixed", true)
 	saves := f.useStoredChannelSaves(t)
@@ -282,6 +288,7 @@ func TestAssistantChannelsRefusesMixedUnknownAndEmptyPatches(t *testing.T) {
 
 // grant-source stays the person's: the gate refuses it before the tool runs.
 func TestAssistantChannelsRefusesGrantSource(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	reply := f.channelsCall(t, map[string]any{"op": "grant-source", "accountId": "xacc_any"})
 	if !reply.failed || !strings.Contains(reply.text, "granting a source") {
@@ -291,6 +298,7 @@ func TestAssistantChannelsRefusesGrantSource(t *testing.T) {
 
 // A stopped assistant changes no channel.
 func TestAssistantChannelsRefusesWhileStopped(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

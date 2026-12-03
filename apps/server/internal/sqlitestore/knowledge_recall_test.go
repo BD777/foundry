@@ -9,6 +9,7 @@ import (
 )
 
 func TestKnowledgeRootRecallIsExplicitAndReplacesOnlyRootAccount(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	root, err := db.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "memory", UserID: "u", Kind: "memory", WorkspaceID: "memory-ws", DeviceID: "memory-device", RootPath: "knowledge"})
 	if err != nil {
@@ -38,6 +39,7 @@ func TestKnowledgeRootRecallIsExplicitAndReplacesOnlyRootAccount(t *testing.T) {
 }
 
 func TestKnowledgeCurrentGrantIsNotHiddenByRevokedHistory(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	err := db.withTx(ctx, func(tx *Store) error {
 		for i := 0; i < 1001; i++ {

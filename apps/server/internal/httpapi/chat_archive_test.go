@@ -11,6 +11,7 @@ import (
 )
 
 func TestArchiveHTTPAndMCPExplicitRestore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	backing := newEmptyTestStore(t)
 	registerQueueDevice(t, backing, "claude")
@@ -99,6 +100,7 @@ func TestArchiveHTTPAndMCPExplicitRestore(t *testing.T) {
 	}
 }
 func TestArchiveAuthorizationAndAtomicPreflight(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	if err := f.server.store.RegisterDaemon(ctx, store.DaemonRegistration{Device: store.DeviceProjection{ID: "dev_alice", Label: "Alice", Status: "connected"}, Workspace: store.WorkspaceProjection{ID: "ws_alice", Name: "Archive", LocalPath: t.TempDir()}, Agents: []store.AgentProjection{{ID: "agent_archive_http", WorkspaceID: "ws_alice", DeviceID: "dev_alice", Provider: "claude", Status: "healthy", AuthMode: "local_config"}}}); err != nil {
@@ -130,6 +132,7 @@ func TestArchiveAuthorizationAndAtomicPreflight(t *testing.T) {
 }
 
 func TestArchivePersonalAgentBulkRequiresConfirmation(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	ids := []string{}
@@ -172,6 +175,7 @@ func TestArchivePersonalAgentBulkRequiresConfirmation(t *testing.T) {
 // paired, never those of a device another account paired, even in a
 // workspace shared with its person as Member.
 func TestArchiveNativeChatByAgentFollowsDeviceOwner(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store

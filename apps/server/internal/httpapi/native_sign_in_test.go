@@ -63,6 +63,7 @@ func (d *fakeSignInDevice) serve() {
 }
 
 func TestNativeSignInThroughTheDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	httpServer := httptest.NewServer(f.handler)
 	defer httpServer.Close()

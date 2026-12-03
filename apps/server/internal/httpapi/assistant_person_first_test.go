@@ -15,6 +15,7 @@ import (
 // message's next scheduled try. The helper's message follows in the turn
 // after.
 func TestAssistantPersonMessageGoesBeforeHeldHelperMessages(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

@@ -22,6 +22,7 @@ func authorizeAs(f *tunnelFixture, session string) *httptest.ResponseRecorder {
 }
 
 func TestServiceTunnelPerAccountQuotas(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	for i := 0; i < userTicketLimit; i++ {
 		expectStatus(t, authorizeAs(f, f.session), 200, "ticket within quota")
@@ -68,6 +69,7 @@ func TestServiceTunnelPerAccountQuotas(t *testing.T) {
 }
 
 func TestServiceTunnelLogoutDropsGrants(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	f.grant(t)
 	siteRequest(f, "POST", "/api/auth/logout", "", f.s.accountCookieName()+"="+f.session, map[string]string{"Origin": f.s.options.AllowedOrigin})
@@ -81,6 +83,7 @@ func TestServiceTunnelLogoutDropsGrants(t *testing.T) {
 }
 
 func TestServiceTunnelHostResponsesAreNeverCached(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	for _, host := range []string{"nothing-0123456789abcdef0123456789abcdef.foundry.example", "probe-0123456789abcdef0123456789abcdef.foundry.example", f.s.tunnelHostname(f.tunnel)} {
 		for _, path := range []string{"/logo.png", previewRouteCheckPath} {
@@ -94,6 +97,7 @@ func TestServiceTunnelHostResponsesAreNeverCached(t *testing.T) {
 }
 
 func TestServiceTunnelStripsIdentityHeaders(t *testing.T) {
+	t.Parallel()
 	h := http.Header{}
 	for _, name := range []string{"Remote-User", "X-Remote-User", "X-Forwarded-User", "X-Auth-Request-Email", "X-Webauth-User", "X-Original-Url", "X-Rewrite-Url", "Cf-Connecting-Ip", "True-Client-Ip", "X-Real-Ip", "X-Client-Ip", "Authorization"} {
 		h.Set(name, "admin")
@@ -106,6 +110,7 @@ func TestServiceTunnelStripsIdentityHeaders(t *testing.T) {
 }
 
 func TestServiceTunnelRefusesControlPorts(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	ctx := context.Background()
 	u, _ := f.s.store.GetUser(ctx, f.userID)
@@ -127,6 +132,7 @@ func TestServiceTunnelRefusesControlPorts(t *testing.T) {
 }
 
 func TestServiceTunnelGrantIsStrictAndSignInHasNoHostLink(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	if cookie := f.grant(t); cookie.SameSite != http.SameSiteStrictMode {
 		t.Fatal("grant cookie is not SameSite=Strict", cookie.SameSite)
@@ -144,6 +150,7 @@ func TestServiceTunnelGrantIsStrictAndSignInHasNoHostLink(t *testing.T) {
 }
 
 func TestServiceTunnelSharedServiceAsksBeforeOpening(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	ctx := context.Background()
 	other, err := f.s.store.CreateUser(ctx, store.NewUser{Username: "teammate", PasswordHash: "unused", Role: store.RoleAdmin})
@@ -175,6 +182,7 @@ func TestServiceTunnelSharedServiceAsksBeforeOpening(t *testing.T) {
 }
 
 func TestServiceTunnelProtocolIsDetected(t *testing.T) {
+	t.Parallel()
 	f := sameSiteFixture(t)
 	ctx := context.Background()
 	u, _ := f.s.store.GetUser(ctx, f.userID)

@@ -42,6 +42,7 @@ func connectAliceDeviceForTest(t *testing.T, f isolationFixture, live *httptest.
 }
 
 func TestFollowedBackgroundOutputIsReadOnwardAndToldWhenItGrows(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()
@@ -97,6 +98,7 @@ func TestFollowedBackgroundOutputIsReadOnwardAndToldWhenItGrows(t *testing.T) {
 }
 
 func TestIssueEnvironmentStatusAsksForChangesAndTellsThemToItsWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()

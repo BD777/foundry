@@ -20,6 +20,7 @@ func queuedNotice(id, itemID string) store.PersonNotice {
 }
 
 func TestNoticeMigrationIsIdempotent(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	for range 2 {
@@ -38,6 +39,7 @@ func TestNoticeMigrationIsIdempotent(t *testing.T) {
 }
 
 func TestNoticeOneLiveNoticePerItem(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	first, created, err := db.CreatePersonNotice(ctx, queuedNotice("notice_1", "item_1"))
@@ -57,6 +59,7 @@ func TestNoticeOneLiveNoticePerItem(t *testing.T) {
 }
 
 func TestNoticeRoundTripsItsOptionsAndTimes(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if _, _, err := db.CreatePersonNotice(ctx, queuedNotice("notice_1", "item_1")); err != nil {
@@ -78,6 +81,7 @@ func TestNoticeRoundTripsItsOptionsAndTimes(t *testing.T) {
 // Deleting a workspace deletes the notices of its pending items, and only
 // those: the item's own owner decides, as for every workspace-owned row.
 func TestNoticeDeletionRemovesRowsWithItsWorkspace(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, homeRegistration("dev_home", "linux-dev")); err != nil {

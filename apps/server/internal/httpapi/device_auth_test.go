@@ -51,6 +51,7 @@ func deviceCall(method, path, body, credential string) authCall {
 }
 
 func TestDevicePairingIssuesPerDeviceCredentials(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	live := serveForTest(t, server)
 	owner := setupOwner(t, server, handler)
@@ -90,6 +91,7 @@ func TestDevicePairingIssuesPerDeviceCredentials(t *testing.T) {
 }
 
 func TestDeviceCredentialBindsDeviceAndWorkspace(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	live := serveForTest(t, server)
 	owner := setupOwner(t, server, handler)
@@ -126,6 +128,7 @@ func TestDeviceCredentialBindsDeviceAndWorkspace(t *testing.T) {
 }
 
 func TestDeviceCredentialActsWithItsOwnersRole(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	owner := setupOwner(t, server, handler)
 	member := inviteAndJoin(t, handler, owner, store.RoleMember, "member")
@@ -156,6 +159,7 @@ func TestDeviceCredentialActsWithItsOwnersRole(t *testing.T) {
 }
 
 func TestDaemonWebSocketHelloMustNameCredentialDevice(t *testing.T) {
+	t.Parallel()
 	server := NewServerWithOptions(newTestStore(t), ServerOptions{})
 	credential := pairTestDevice(t, server, "dev_ws_laptop", "machine-ws-laptop")
 	testServer := serveForTest(t, server)

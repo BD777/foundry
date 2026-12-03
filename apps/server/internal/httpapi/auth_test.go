@@ -116,6 +116,7 @@ func inviteAndJoin(t *testing.T, handler http.Handler, ownerSession, role, usern
 }
 
 func TestAccountsModeRequiresLogin(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 
 	expectStatus(t, doAuthCall(t, handler, authCall{method: http.MethodGet, path: "/api/workspaces"}), http.StatusUnauthorized, "anonymous API call")
@@ -143,6 +144,7 @@ func TestAccountsModeRequiresLogin(t *testing.T) {
 }
 
 func TestAccountsSetupLoginAndLogout(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 
 	wrong := doAuthCall(t, handler, authCall{method: http.MethodPost, path: "/api/auth/setup", origin: accountsTestOrigin,
@@ -192,6 +194,7 @@ func TestAccountsSetupLoginAndLogout(t *testing.T) {
 }
 
 func TestAccountsLoginIsRateLimited(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	setupOwner(t, server, handler)
 	server.loginLimiter.lockDuration = time.Hour
@@ -213,6 +216,7 @@ func TestAccountsLoginIsRateLimited(t *testing.T) {
 }
 
 func TestClientIPTrustsRealIPOnlyFromLoopback(t *testing.T) {
+	t.Parallel()
 	request := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
 	request.Header.Set("X-Real-IP", "198.51.100.7")
 	if got := clientIP(request); got != "192.0.2.1" {
@@ -225,6 +229,7 @@ func TestClientIPTrustsRealIPOnlyFromLoopback(t *testing.T) {
 }
 
 func TestAccountsRejectCrossSiteWrites(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	session := setupOwner(t, server, handler)
 
@@ -240,6 +245,7 @@ func TestAccountsRejectCrossSiteWrites(t *testing.T) {
 }
 
 func TestAccountsPasswordChangeRotatesSessions(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	first := setupOwner(t, server, handler)
 	login := doAuthCall(t, handler, authCall{method: http.MethodPost, path: "/api/auth/login", origin: accountsTestOrigin,
@@ -260,6 +266,7 @@ func TestAccountsPasswordChangeRotatesSessions(t *testing.T) {
 }
 
 func TestLoopbackHasNoAnonymousAccess(t *testing.T) {
+	t.Parallel()
 	server := NewServerWithOptions(newEmptyTestStore(t), DefaultServerOptions())
 	handler := server.Routes()
 	expectStatus(t, doAuthCall(t, handler, authCall{method: http.MethodGet, path: "/api/workspaces"}),
@@ -270,6 +277,7 @@ func TestLoopbackHasNoAnonymousAccess(t *testing.T) {
 }
 
 func TestHumanActorAttributesAccount(t *testing.T) {
+	t.Parallel()
 	request := httptest.NewRequest(http.MethodPost, "/api/issues/x/contracts", nil)
 	if got := humanActor(request); got.Kind != "local_owner" {
 		t.Fatalf("without an account = %+v, want local_owner", got)
@@ -285,6 +293,7 @@ func TestHumanActorAttributesAccount(t *testing.T) {
 // A person's interface language is part of their account, so it follows them
 // to every browser; empty follows the browser.
 func TestAccountKeepsTheChosenInterfaceLanguage(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	session := setupOwner(t, server, handler)
 	call := func(body string) *httptest.ResponseRecorder {

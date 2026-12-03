@@ -1,43 +1,33 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test, { afterEach } from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { toastGone, toastShown } from "./toast-wait.mjs";
 
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window({ url: "http://127.0.0.1/devices" });
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLInputElement",
-  "HTMLFormElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "NodeFilter",
-  "DOMRect",
-  "PopStateEvent",
-]) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-}
-Object.assign(globalThis, {
-  getComputedStyle: window.getComputedStyle.bind(window),
-  requestAnimationFrame: window.requestAnimationFrame.bind(window),
-  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-  IS_REACT_ACT_ENVIRONMENT: true,
+import { setupDom } from "./harness/dom.mjs";
+const { window } = await setupDom({
+  url: "http://127.0.0.1/devices",
+  language: null,
+  extraKeys: [
+    "window",
+    "document",
+    "navigator",
+    "Node",
+    "Element",
+    "HTMLElement",
+    "HTMLInputElement",
+    "HTMLFormElement",
+    "MutationObserver",
+    "ResizeObserver",
+    "CustomEvent",
+    "Event",
+    "MouseEvent",
+    "PointerEvent",
+    "KeyboardEvent",
+    "NodeFilter",
+    "DOMRect",
+    "PopStateEvent",
+  ],
 });
 // A device's Resources section follows the inventory on the event stream.
 globalThis.EventSource = class {

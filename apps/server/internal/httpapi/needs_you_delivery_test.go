@@ -15,6 +15,7 @@ import (
 // and how an answer reaches it; it tells the assistant nothing about when to
 // involve the person (that is the needs_you tool's contract).
 func TestRelayedHelperQuestionCarriesFactsOnly(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	questionEventOf(t, f, f.helper, "facts", "Which branch?", questionDeliveryAsync)
 	relayed := helperInboxQuestions(t, f)
@@ -35,6 +36,7 @@ func TestRelayedHelperQuestionCarriesFactsOnly(t *testing.T) {
 // A note the assistant told the person asks for nothing: it is listed, but no
 // count of Needs you counts it, and it is not an item's "waiting on you".
 func TestNeedsYouCountsRequestsNotNotes(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	userID := f.session.CreatedByUserID
@@ -62,6 +64,7 @@ func TestNeedsYouCountsRequestsNotNotes(t *testing.T) {
 // the notice it has, or why it has none. Failures, which never get a notice,
 // say nothing.
 func TestNeedsYouListShowsEachRequestsNotice(t *testing.T) {
+	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question", "approval")
 	ctx := context.Background()
 	unsent, _, err := f.server.store.RecordPendingItem(ctx, f.questionItem(agent, "q_unsent", false, "Left", "Right"))
@@ -102,6 +105,7 @@ func TestNeedsYouListShowsEachRequestsNotice(t *testing.T) {
 // can: saving the notice setting queues one notice per open request that has
 // none, and saving again sends nothing twice.
 func TestOpenRequestsGetTheirNoticeOnceTheSettingIsSaved(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	f.server.options.AllowedOrigin = noticeItemsOrigin
 	ctx := context.Background()

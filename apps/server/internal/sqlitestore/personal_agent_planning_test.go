@@ -10,6 +10,7 @@ import (
 )
 
 func TestItemCaptureReturnsUpdatedItemAndRefusesChangedOriginal(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	input := store.PersonalAgentListItem{UserID: "person", AssistantID: "asst_person", Text: "Compare export formats", CaptureKey: "input-1:part-1", CaptureHash: "original", SourceInputID: "input-1"}
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, input)
@@ -46,6 +47,7 @@ func TestItemCaptureReturnsUpdatedItemAndRefusesChangedOriginal(t *testing.T) {
 }
 
 func TestConcurrentItemEdgesCannotCreateCycle(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	a, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "person", AssistantID: "asst_person", Text: "Research"})
 	if err != nil {

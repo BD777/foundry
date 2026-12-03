@@ -12,12 +12,14 @@ import (
 )
 
 func TestNativeAccountResumeIsPersonOnly(t *testing.T) {
+	t.Parallel()
 	if agentReaches(t, http.MethodPost, "/api/agent-profiles/resume-account") {
 		t.Fatal("an agent must not override the account block")
 	}
 }
 
 func TestNativeAccountResumeEndpointAndDispatchGate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newEmptyTestStore(t)
 	err := db.RegisterDaemon(ctx, store.DaemonRegistration{Device: store.DeviceProjection{ID: "dev_hold", Label: "Hold", Status: "connected"}, Workspace: store.WorkspaceProjection{ID: "ws_hold", Name: "Hold", LocalPath: t.TempDir(), Baseline: "main"}, AgentProfiles: []store.AgentProfileProjection{{ID: "claude_local", DeviceID: "dev_hold", Runtime: "claude", ConnectionType: "local_login", AccountLabel: "test@example.com", Status: "healthy"}}})

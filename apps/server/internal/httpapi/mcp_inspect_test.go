@@ -14,6 +14,7 @@ import (
 )
 
 func TestInspectedIDAcceptsIdsAndLinks(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string]string{
 		"sess_1791473310893954782": "sess_1791473310893954782",
 		"  `sess_42`. ":            "sess_42",
@@ -116,6 +117,7 @@ func seedLongFailedSession(t *testing.T, db store.Store, workspaceID, agentID st
 }
 
 func TestGetSessionIsACompactSummary(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	token, err := db.MintAgentSessionToken(ctx, parent.ID)
@@ -176,6 +178,7 @@ func TestGetSessionIsACompactSummary(t *testing.T) {
 }
 
 func TestReadEventsOverMCP(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	token, err := db.MintAgentSessionToken(ctx, parent.ID)
@@ -221,6 +224,7 @@ func TestReadEventsOverMCP(t *testing.T) {
 }
 
 func TestReadEventsCursorsAndFilters(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 10, 9, 20, 0, 0, 0, time.UTC)
 	events := []inspectEvent{}
 	for index := 0; index < 10; index++ {
@@ -273,6 +277,7 @@ func TestReadEventsCursorsAndFilters(t *testing.T) {
 // An agent reads a session by link in another workspace of its person, and
 // only while that person reaches it.
 func TestInspectionFollowsReach(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store
@@ -351,6 +356,7 @@ func TestInspectionFollowsReach(t *testing.T) {
 // forward from offset when asked, each message cut at maxChars, the page
 // within maxBytes, and it says where the rest is.
 func TestConversationPagesWhatWasSaid(t *testing.T) {
+	t.Parallel()
 	var messages []conversationMessage
 	for index := 0; index < 45; index++ {
 		messages = append(messages, conversationMessage{Role: "user", Text: fmt.Sprintf("message %d", index)})
@@ -384,6 +390,7 @@ func TestConversationPagesWhatWasSaid(t *testing.T) {
 // A streamed commentary is one message: where its first snapshot stood,
 // with its last snapshot's text and time.
 func TestConversationMergesStreamedSnapshots(t *testing.T) {
+	t.Parallel()
 	commentary := func(at, text string) store.AgentSessionEvent {
 		return store.AgentSessionEvent{At: at, Label: store.ProcessLabelCommentary, Detail: text,
 			Message: &store.TranscriptMessage{ID: "turn/msg_1", Kind: "commentary", Text: text}}

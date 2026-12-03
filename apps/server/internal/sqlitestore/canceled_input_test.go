@@ -11,6 +11,7 @@ import (
 // DEV-072: a message stopped before its turn started never reached the
 // agent; the next turn must still tell it what the person sent.
 func TestNextInputCarriesAMessageCanceledBeforeItStarted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_cancel")

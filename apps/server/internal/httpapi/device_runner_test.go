@@ -10,6 +10,7 @@ import (
 )
 
 func TestDeviceRunnerIsProjectedForItsConnectionOnly(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	connection := newDaemonConnection(fixture.server.hub, nil)
 	fixture.server.hub.connections[fixture.deviceID] = connection
@@ -30,6 +31,7 @@ func TestDeviceRunnerIsProjectedForItsConnectionOnly(t *testing.T) {
 }
 
 func TestSwitchRunnerNowSendsTheReviewedTurnsAndReportsAChangedList(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	path := "/api/devices/" + fixture.deviceID + "/worker/runner/switch"
 	connection := newDaemonConnection(fixture.server.hub, nil)

@@ -12,6 +12,7 @@ import (
 )
 
 func TestAttachmentPreviewPushIsDeviceScopedAndCached(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	png, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6hgAAAAAASUVORK5CYII=")
 	payload := map[string]any{"workspaceId": "ws_alice", "path": "/tmp/w/.foundry/attachments/push.png", "realPath": "/canonical/w/.foundry/attachments/push.png", "revision": "1:2:70:1234", "variant": "preview", "mimeType": "image/png", "dataBase64": base64.StdEncoding.EncodeToString(png)}
@@ -55,6 +56,7 @@ func TestAttachmentPreviewPushIsDeviceScopedAndCached(t *testing.T) {
 
 // A Windows device's attachment paths follow its own rules, not the server's.
 func TestAttachmentPreviewOnAWindowsDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	register := strings.Replace(registrationBody("dev_alice", "ws_alice"), `"/tmp/w"`, `"C:\\Users\\alice\\w"`, 1)
 	registerDeviceForTest(t, f.server, register)

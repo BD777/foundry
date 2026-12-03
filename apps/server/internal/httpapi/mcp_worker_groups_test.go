@@ -13,6 +13,7 @@ import (
 // time, efforts are checked per runtime, and another person's group is
 // not found.
 func TestWorkerGroupsToolSwitchesMembersLikeThePage(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	codex := saveLearningProfile(t, f)

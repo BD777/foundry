@@ -12,6 +12,7 @@ import (
 )
 
 func TestSkillPreparationSelectsOnlyDeviceWorkspaceRevisions(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	archive, _ := comparisonArchive(t, map[string]string{"SKILL.md": "---\nname: selected\n---\nfirst"})
@@ -63,6 +64,7 @@ func TestSkillPreparationSelectsOnlyDeviceWorkspaceRevisions(t *testing.T) {
 }
 
 func TestSkillPreparationConnectionAndSelectionChange(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newEmptyTestStore(t))
 	httpServer := serveForTest(t, server)
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/daemon/ws", nil)
@@ -123,6 +125,7 @@ func TestSkillPreparationConnectionAndSelectionChange(t *testing.T) {
 }
 
 func TestSkillPreparationChangeFilter(t *testing.T) {
+	t.Parallel()
 	for _, fields := range [][]string{workspaceSkillFields, skillLibraryFields, {fieldWorkspaceSkillBindings}, {fieldDefaultBundleIDs}} {
 		if !skillPreparationChanged(fields) {
 			t.Fatalf("missed change: %v", fields)

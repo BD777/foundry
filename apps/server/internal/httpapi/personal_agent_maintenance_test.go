@@ -34,6 +34,7 @@ func (d *digestDaemon) nextUpkeepNotice() wsRunSessionPayload {
 }
 
 func TestMaintenanceEventCaptureIsIdempotent(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -57,6 +58,7 @@ func TestMaintenanceEventCaptureIsIdempotent(t *testing.T) {
 }
 
 func TestGovernancePromptIncludesLongInstructionBudget(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	release := "## Release\n" + strings.Repeat("Publish from the release branch after the full browser matrix.\n", 12)
@@ -96,6 +98,7 @@ func TestGovernancePromptIncludesLongInstructionBudget(t *testing.T) {
 // A large project's packet stops at the read bound and says what it omitted;
 // it never makes one review read every docs/ file over the device channel.
 func TestGovernancePacketIsBounded(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	files := []store.WorkspaceFileEntry{
@@ -129,6 +132,7 @@ func TestGovernancePacketIsBounded(t *testing.T) {
 }
 
 func TestMaintenanceNativeReceiptAndSandboxBoundary(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -225,6 +229,7 @@ func enableVerificationSessions(f digestFixture) {
 // Governance runs in the assistant's home workspace, not in the project it
 // reviews; the project's files arrive over the device channel (DEV-238).
 func TestGovernanceRunsInTheAssistantHomeAndReadsTheTargetOverTheChannel(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	enableVerificationSessions(f)
@@ -271,6 +276,7 @@ func TestGovernanceRunsInTheAssistantHomeAndReadsTheTargetOverTheChannel(t *test
 // Digests are the person's upkeep: a stopped default assistant's conversation
 // does not freeze them on its online home (DEV-238).
 func TestDigestSummariesRunOnAStoppedDefaultAssistantsHome(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -308,6 +314,7 @@ func TestDigestSummariesRunOnAStoppedDefaultAssistantsHome(t *testing.T) {
 // A project whose machine is away defers only its own review; reviews that
 // read an online project keep running (DEV-238).
 func TestAnOfflineTargetDefersOnlyItsOwnReview(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	enableVerificationSessions(f)
@@ -370,6 +377,7 @@ func TestAnOfflineTargetDefersOnlyItsOwnReview(t *testing.T) {
 // A target archived or removed while a review waited is settled, never left
 // waiting for a person who cannot act on it (DEV-238).
 func TestArchivedTargetsAndWaitingReviewsAreSuperseded(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	enableVerificationSessions(f)
@@ -409,6 +417,7 @@ func TestArchivedTargetsAndWaitingReviewsAreSuperseded(t *testing.T) {
 // A review that must wait for a running one is postponed before a session
 // exists: a concurrency/budget refusal is not a failed native run.
 func TestBusyMaintenanceDoesNotCreateASession(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	enableVerificationSessions(f)
@@ -478,6 +487,7 @@ func TestBusyMaintenanceDoesNotCreateASession(t *testing.T) {
 
 // A failed review is retried a bounded number of times with backoff.
 func TestFailedReviewsRetryWithBackoff(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	enableVerificationSessions(f)
@@ -518,6 +528,7 @@ func TestFailedReviewsRetryWithBackoff(t *testing.T) {
 // Upkeep facts live in the assistant's own folder and never become a turn
 // of its conversation, even as the state changes (DEV-252).
 func TestUpkeepFactsAreWrittenNotSent(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -574,6 +585,7 @@ func TestUpkeepFactsAreWrittenNotSent(t *testing.T) {
 // Only the assistant the upkeep belongs to gets it, with its own settings
 // link: a second assistant's review never appears in the default's file.
 func TestUpkeepFactsGoOnlyToTheOwningAssistant(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	owner := defaultAssistantOf(t, f.server, f.aliceID)
@@ -623,6 +635,7 @@ func TestUpkeepFactsGoOnlyToTheOwningAssistant(t *testing.T) {
 }
 
 func TestGovernanceActivityDoesNotScheduleAnotherReview(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	record := f.digest(t)

@@ -20,6 +20,7 @@ import (
 // reaches; a session working in an Issue sees only that one, and they
 // change nothing.
 func TestIssueToolsReadIssuesWithinReach(t *testing.T) {
+	t.Parallel()
 	skipWhileIssuesHidden(t)
 	db, chat := lineageFixture(t)
 	ctx := context.Background()
@@ -115,6 +116,7 @@ func TestIssueToolsReadIssuesWithinReach(t *testing.T) {
 // A verifier sees and calls only the tools that change nothing, and one is
 // refused on a device whose worker cannot sandbox its commands.
 func TestVerifierToolsAndDevice(t *testing.T) {
+	t.Parallel()
 	db, chat := lineageFixture(t)
 	ctx := context.Background()
 	server := NewServer(db)

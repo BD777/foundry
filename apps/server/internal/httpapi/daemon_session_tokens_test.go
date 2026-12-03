@@ -12,6 +12,7 @@ import (
 // Claude fires a timer itself while its process lives: the device asks for
 // a token for the turn, the session settled or not.
 func TestDaemonMintsATokenForItsSessionsTimerTurn(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")

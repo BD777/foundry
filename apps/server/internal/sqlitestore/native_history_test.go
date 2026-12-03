@@ -10,6 +10,7 @@ import (
 )
 
 func TestAContinuedNativeChatImportsItsEarlierHistoryOldestFirst(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_history")
@@ -85,6 +86,7 @@ func TestAContinuedNativeChatImportsItsEarlierHistoryOldestFirst(t *testing.T) {
 // sorts after the later one's (".591471Z"), so the oldest cursor must be
 // chosen by time, the order the event window reads in.
 func TestNativeHistoryOldestCursorOrdersByTimeNotTrimmedText(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_cursor")

@@ -104,6 +104,7 @@ func readCloseForTest(t *testing.T, conn *websocket.Conn) *websocket.CloseError 
 // A device sending one large message over a slow uplink keeps its connection
 // for as long as the message keeps arriving, even past the read deadline.
 func TestDaemonReadDeadlineFollowsProgressOfALargeMessage(t *testing.T) {
+	t.Parallel()
 	const readTimeout = 500 * time.Millisecond
 	_, url := deadlineTestServer(t, readTimeout)
 	var uplink *slowUplinkConn
@@ -140,6 +141,7 @@ func TestDaemonReadDeadlineFollowsProgressOfALargeMessage(t *testing.T) {
 // A device that stops sending, between messages or in the middle of one, is
 // dropped after the read deadline and told so.
 func TestDaemonSilentDeviceIsDroppedWithTimeoutReason(t *testing.T) {
+	t.Parallel()
 	const readTimeout = 300 * time.Millisecond
 	for _, tc := range []struct {
 		name  string
@@ -179,6 +181,7 @@ func TestDaemonSilentDeviceIsDroppedWithTimeoutReason(t *testing.T) {
 // drop (DEV-217: such a close left no trace on the server). A replaced
 // connection's normal close answers the server's own and records nothing.
 func TestDaemonDeviceNormalCloseRecordsCodeAndReason(t *testing.T) {
+	t.Parallel()
 	server, url := deadlineTestServer(t, daemonReadTimeout)
 	conn := connectDeviceForTest(t, websocket.DefaultDialer, url, "dev_closes")
 	if err := conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "Worker proxy configuration changed"), time.Now().Add(time.Second)); err != nil {
@@ -214,6 +217,7 @@ func TestDaemonDeviceNormalCloseRecordsCodeAndReason(t *testing.T) {
 // A connection replaced by a newer one from the same device is told so, not
 // that the server is shutting down.
 func TestDaemonReplacedConnectionIsToldWhy(t *testing.T) {
+	t.Parallel()
 	_, url := deadlineTestServer(t, daemonReadTimeout)
 	older := connectDeviceForTest(t, websocket.DefaultDialer, url, "dev_twice")
 	connectDeviceForTest(t, websocket.DefaultDialer, url, "dev_twice")
@@ -226,6 +230,7 @@ func TestDaemonReplacedConnectionIsToldWhy(t *testing.T) {
 
 // Only a real shutdown tells devices the server is shutting down.
 func TestDaemonShutdownTellsDevicesTheServerIsShuttingDown(t *testing.T) {
+	t.Parallel()
 	server, url := deadlineTestServer(t, daemonReadTimeout)
 	conn := connectDeviceForTest(t, websocket.DefaultDialer, url, "dev_shutdown")
 
@@ -243,6 +248,7 @@ func TestDaemonShutdownTellsDevicesTheServerIsShuttingDown(t *testing.T) {
 // Every close text fits a close frame, and only removal mentions
 // device_removed, which makes the worker stop reconnecting for good.
 func TestDaemonCloseCausesFitACloseFrame(t *testing.T) {
+	t.Parallel()
 	for _, cause := range []daemonCloseCause{
 		closeServerShutdown, closeReplaced, closeDevicePairedAgain, closeRegistrationUnchecked,
 		closeByDevice, closeConnectionLost, closeMessageTooBig, closeBinaryMessage,
@@ -261,6 +267,7 @@ func TestDaemonCloseCausesFitACloseFrame(t *testing.T) {
 }
 
 func TestConnectionReportLineCountsBytes(t *testing.T) {
+	t.Parallel()
 	line := describeConnectionReport(store.WorkerConnectionReport{
 		DurationMs: 80_000, ClosedBy: "server", BytesSent: 634_880, BytesReceived: 2_048,
 	})

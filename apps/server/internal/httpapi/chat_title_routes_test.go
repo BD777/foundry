@@ -13,6 +13,7 @@ import (
 // The chat list names Foundry sessions (sess_…) as well as native chats, and
 // renames either; the access check must find a session's workspace.
 func TestChatTitleRoutesAcceptASessionID(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	session, err := fixture.backing.CreateAgentSession(context.Background(), store.CreateAgentSessionInput{
 		AgentID:     fixture.agentID,
@@ -40,6 +41,7 @@ func TestChatTitleRoutesAcceptASessionID(t *testing.T) {
 // A chat that ran on a server connection (a projected agent, never in the
 // device's agent list) can still be named while its device is connected.
 func TestRecapNamesAChatThatRanOnAServerConnection(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	session, err := fixture.backing.CreateAgentSession(context.Background(), store.CreateAgentSessionInput{
 		AgentID:     fixture.agentID,

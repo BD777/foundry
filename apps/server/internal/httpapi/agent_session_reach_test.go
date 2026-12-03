@@ -64,6 +64,7 @@ func (f reachFixture) bearer(t *testing.T, token, body string) (int, string) {
 // tools have: no native session named by id, and a native chat it adopts
 // only from the workspace it starts the session in, where it is Member.
 func TestSessionTokenCreatesWithinItsReach(t *testing.T) {
+	t.Parallel()
 	f := newReachFixture(t)
 	ctx := context.Background()
 	bobSession, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -134,6 +135,7 @@ func TestSessionTokenCreatesWithinItsReach(t *testing.T) {
 
 // People keep adopting a native chat from the chat page.
 func TestPersonStillAdoptsANativeChat(t *testing.T) {
+	t.Parallel()
 	f := newReachFixture(t)
 	response := doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, "/api/agent-sessions",
 		`{"workspaceId":"ws_alice","agentId":"agent_alice","provider":"claude","prompt":"continue","chatId":"native_claude_ws_alice","source":"chat"}`))
@@ -151,6 +153,7 @@ func TestPersonStillAdoptsANativeChat(t *testing.T) {
 // A session starts in the workspace whose Member check it passed, whatever
 // agent the request names.
 func TestCreateStaysInTheCheckedWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newReachFixture(t)
 	response := doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, "/api/agent-sessions",
 		`{"workspaceId":"ws_alice","agentId":"agent_bob","provider":"claude","prompt":"run on bob's device","source":"chat"}`))

@@ -111,6 +111,7 @@ func (f profileResolutionFixture) newChild(t *testing.T) store.AgentSession {
 // re-registration; naming it by profileId alone must still start a session
 // on it, with or without the runtime it runs.
 func TestCreateSessionByProfileIDReachesServerProfile(t *testing.T) {
+	t.Parallel()
 	f := setupProfileResolutionFixture(t)
 	for _, arguments := range []map[string]any{
 		{"workspaceId": profileResolutionWorkspace, "profileId": f.server.ID, "prompt": "go"},
@@ -129,6 +130,7 @@ func TestCreateSessionByProfileIDReachesServerProfile(t *testing.T) {
 // runtime: a daemon profile wins over the runtime's first agent, and a
 // provider that contradicts the profile is refused, saying so.
 func TestCreateSessionProfileIDWinsOverProvider(t *testing.T) {
+	t.Parallel()
 	f := setupProfileResolutionFixture(t)
 	arguments := map[string]any{"workspaceId": profileResolutionWorkspace, "profileId": f.gateway, "provider": "codex", "prompt": "go"}
 	if text, isError := f.call("create_session", arguments); isError {
@@ -146,6 +148,7 @@ func TestCreateSessionProfileIDWinsOverProvider(t *testing.T) {
 // The sess_1791532977920187026 report: send_message with provider and
 // profileId ran Codex Local, the runtime's first agent, instead of the profile.
 func TestSendMessageProfileIDWinsOverProvider(t *testing.T) {
+	t.Parallel()
 	f := setupProfileResolutionFixture(t)
 	ctx := context.Background()
 	child, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{

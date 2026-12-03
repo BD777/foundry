@@ -128,6 +128,7 @@ func (d *fakeDevice) received(requestType string) []json.RawMessage {
 // background work; a reader with Viewer reach gets what the web shows a
 // Viewer.
 func TestReadContextReadsWhatASessionProduced(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	server := NewServer(db)
@@ -264,6 +265,7 @@ func TestReadContextReadsWhatASessionProduced(t *testing.T) {
 // device. One call's files share a folder under their own names, and are
 // published only once the session they come with is accepted.
 func TestAttachmentsHandFilesToASessionOnAnotherDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	live := httptest.NewServer(f.handler)
@@ -477,6 +479,7 @@ func TestAttachmentsHandFilesToASessionOnAnotherDevice(t *testing.T) {
 // A file or diff is read a window of lines at a time, cut between lines,
 // and the header says which lines it holds and where to read on.
 func TestLineWindowPagesAFile(t *testing.T) {
+	t.Parallel()
 	var lines []string
 	for index := 1; index <= 1000; index++ {
 		lines = append(lines, fmt.Sprintf("line %d", index))

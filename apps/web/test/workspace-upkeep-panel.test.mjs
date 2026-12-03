@@ -1,44 +1,33 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test, { afterEach } from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window({ url: "https://foundry.example/project" });
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "localStorage",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLButtonElement",
-  "HTMLInputElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "FocusEvent",
-  "PopStateEvent",
-  "NodeFilter",
-  "DOMRect",
-]) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-}
-Object.assign(globalThis, {
-  getComputedStyle: window.getComputedStyle.bind(window),
-  requestAnimationFrame: window.requestAnimationFrame.bind(window),
-  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-  IS_REACT_ACT_ENVIRONMENT: true,
+import { setupDom } from "./harness/dom.mjs";
+const { window } = await setupDom({
+  url: "https://foundry.example/project",
+  extraKeys: [
+    "window",
+    "document",
+    "navigator",
+    "localStorage",
+    "Node",
+    "Element",
+    "HTMLElement",
+    "HTMLButtonElement",
+    "HTMLInputElement",
+    "MutationObserver",
+    "ResizeObserver",
+    "CustomEvent",
+    "Event",
+    "MouseEvent",
+    "PointerEvent",
+    "KeyboardEvent",
+    "FocusEvent",
+    "PopStateEvent",
+    "NodeFilter",
+    "DOMRect",
+  ],
 });
 
 /** The diff worker, run in-process: happy-dom has no Worker. */
@@ -200,8 +189,6 @@ const previewReply = {
 
 const { createRoot: createReactRoot } = await import("react-dom/client");
 const { ToastProvider } = await import("../src/components/ui/toast.tsx");
-const { i18n } = await import("../src/i18n/index.ts");
-await i18n.changeLanguage("en");
 const { WorkspaceUpkeep } =
   await import("../src/features/workspaces/workspace-upkeep.tsx");
 const workspace = {

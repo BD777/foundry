@@ -292,6 +292,7 @@ func waitFor(t *testing.T, what string, done func() bool) {
 // with the server never reading the URL itself. While the device is
 // offline its checks wait, and they run when it is back.
 func TestSkillRepositoryReadThroughDevice(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -437,6 +438,7 @@ func TestSkillRepositoryReadThroughDevice(t *testing.T) {
 // the device: its versions and tarball come from there, and its command
 // installs from the same registry, with the sign-in it needs shown.
 func TestNPMBundleReadThroughDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	f.server.skillRepos = serverMustNotRead{t: t}
 	httpServer := httptest.NewServer(f.handler)

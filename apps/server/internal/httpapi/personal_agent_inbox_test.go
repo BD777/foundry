@@ -9,6 +9,7 @@ import (
 )
 
 func TestAssistantInboxCapturesWithoutDeviceAndDoesNotDispatch(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t) // registered device, no live daemon connection
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -40,6 +41,7 @@ func TestAssistantInboxCapturesWithoutDeviceAndDoesNotDispatch(t *testing.T) {
 // A web message's files reach its turn, as a chat's do, including a message
 // that is only its files.
 func TestAssistantInboxDeliversWebAttachmentsWithTheTurn(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -65,6 +67,7 @@ func TestAssistantInboxDeliversWebAttachmentsWithTheTurn(t *testing.T) {
 }
 
 func TestAssistantInboxReconcilesLostReceiptAndContinuesConversation(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

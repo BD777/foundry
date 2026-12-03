@@ -34,6 +34,7 @@ func deviceWaitNotices(t *testing.T, backing store.Store, sessionID string) []st
 // queued between two new chats starts between them, though its session is
 // the oldest.
 func TestWorkForAnOfflineDeviceWaitsAndStartsInOrder(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -101,6 +102,7 @@ func TestWorkForAnOfflineDeviceWaitsAndStartsInOrder(t *testing.T) {
 // Work that waits longer than sessions.OfflineWaitLimit fails with the reason;
 // until then, and once its device is back, it waits.
 func TestWorkWaitingTooLongForItsDeviceFails(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -130,6 +132,7 @@ func TestWorkWaitingTooLongForItsDeviceFails(t *testing.T) {
 // Waiting work is canceled on the server alone, and is not sent when its
 // device comes back.
 func TestCancelWorkWaitingForItsDevice(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -155,6 +158,7 @@ func TestCancelWorkWaitingForItsDevice(t *testing.T) {
 // An offline assistant dispatch persists its item/operation without inventing a
 // queued native session. Repeated tool calls keep the same intent and receipt.
 func TestAssistantHelperForAnOfflineComputerWaits(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

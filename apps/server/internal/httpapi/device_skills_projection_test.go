@@ -14,6 +14,7 @@ import (
 // (hundreds of skills per device). Each device carries a skillsVersion
 // instead, and its list loads from /api/device-skills.
 func TestFoundryDataLeavesDeviceSkillListsOut(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	server := NewServer(db)
 	ctx := context.Background()

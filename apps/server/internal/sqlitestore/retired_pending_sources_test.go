@@ -12,6 +12,7 @@ import (
 // permission the runtime refused and every other source stay open. A retired
 // source is in no visible list even when a row of it is open.
 func TestRetiredPendingSourcesCloseOnce(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	const user = "user_retired"
 	record := func(item store.PendingItem) {

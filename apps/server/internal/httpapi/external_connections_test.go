@@ -42,6 +42,7 @@ func externalConnectionServer(t *testing.T) *Server {
 }
 
 func TestExternalConnectionManagementNeedsAConnectedWorker(t *testing.T) {
+	t.Parallel()
 	server := externalConnectionServer(t)
 	check := "/api/devices/dev_1/external-connections/company/check"
 	requestForTest(t, server, http.MethodPost, "/api/devices/dev_1/external-connections/claude_local/check", "", http.StatusNotFound)
@@ -50,6 +51,7 @@ func TestExternalConnectionManagementNeedsAConnectedWorker(t *testing.T) {
 }
 
 func TestExternalConnectionCheckRunsOnTheDeviceAndReturnsItsResult(t *testing.T) {
+	t.Parallel()
 	server := externalConnectionServer(t)
 	asked := answerExternalConnection(t, server, []string{},
 		`{"result":{"status":"failed","checkedAt":"2026-10-26T08:00:00Z","message":"gateway refused"}}`)
@@ -70,6 +72,7 @@ func TestExternalConnectionCheckRunsOnTheDeviceAndReturnsItsResult(t *testing.T)
 }
 
 func TestExternalConnectionDeviceErrorsKeepTheirMeaning(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		code   string
 		status int
@@ -90,6 +93,7 @@ func TestExternalConnectionDeviceErrorsKeepTheirMeaning(t *testing.T) {
 }
 
 func TestExternalConnectionRemovalAnswersAndOnlyForExternalRows(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	registerPromotionDaemon(t, backing, store.AgentProfileProjection{ID: "gateway", Runtime: "claude", ConnectionType: "anthropic_compatible"})
 	server := NewServer(backing)
@@ -102,6 +106,7 @@ func TestExternalConnectionRemovalAnswersAndOnlyForExternalRows(t *testing.T) {
 
 // Only the device's owner manages its connections.
 func TestExternalConnectionManagementIsTheDeviceOwners(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	for _, call := range []struct{ method, path string }{
 		{http.MethodPost, "/api/devices/dev_alice/external-connections/company/check"},

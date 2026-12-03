@@ -27,6 +27,7 @@ func agentReaches(t *testing.T, method, path string) bool {
 // The routes a session token reaches are exactly these; adding one is a
 // decision, not a side effect.
 func TestAgentRouteSurface(t *testing.T) {
+	t.Parallel()
 	want := []string{
 		"GET /api/agent-profiles", "GET /api/agent-session-threads/{id}", "GET /api/agent-sessions",
 		"GET /api/agent-sessions/{id}", "GET /api/agent-sessions/{id}/conversation", "GET /api/agent-sessions/{id}/subagents",
@@ -54,6 +55,7 @@ func TestAgentRouteSurface(t *testing.T) {
 
 // A session token is refused before the route's own rule runs.
 func TestSessionTokenRefusedOutsideAgentRoutes(t *testing.T) {
+	t.Parallel()
 	db, chat := lineageFixture(t)
 	server := NewServer(db)
 	token, err := db.MintAgentSessionToken(t.Context(), chat.ID)
@@ -74,6 +76,7 @@ func TestSessionTokenRefusedOutsideAgentRoutes(t *testing.T) {
 // A worker starting a session over in a new native session reads that
 // session's conversation with its token; another session's stays closed.
 func TestSessionTokenReadsOnlyItsOwnConversation(t *testing.T) {
+	t.Parallel()
 	db, chat := lineageFixture(t)
 	other, err := db.CreateAgentSession(t.Context(), store.CreateAgentSessionInput{
 		WorkspaceID: "ws_lineage", AgentID: "agent_lineage", Provider: "claude", Prompt: "another task", Source: "chat",

@@ -19,6 +19,7 @@ import (
 // topic; otherwise it continues (DEV-336). The next part's run carries how
 // the earlier one ended, and the home reads every break with its reason.
 func TestAssistantHomeConversationStartsFreshAtItsBreaks(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

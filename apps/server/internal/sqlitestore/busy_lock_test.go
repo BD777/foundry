@@ -51,6 +51,7 @@ func busyTestWork(id string) store.SessionWork {
 // upgrade, so another process holding the write lock failed the request at
 // once with "database is locked (SQLITE_BUSY)" instead of waiting.
 func TestWriteTransactionWaitsForAnotherProcessWriteLock(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/foundry.db"
 	db := newTestStoreAtPath(t, path)
 	ctx := context.Background()
@@ -75,6 +76,7 @@ func TestWriteTransactionWaitsForAnotherProcessWriteLock(t *testing.T) {
 // A save that changes nothing (every GET of a session's work re-imports
 // its timers and tasks) must not need the write lock at all.
 func TestUnchangedWorkSaveDoesNotWaitForTheWriteLock(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/foundry.db"
 	db := newTestStoreAtPath(t, path)
 	ctx := context.Background()
@@ -111,6 +113,7 @@ func TestUnchangedWorkSaveDoesNotWaitForTheWriteLock(t *testing.T) {
 // turn into a write that fails without waiting, and the writer connection
 // keeps its pragmas even when database/sql reopens it.
 func TestWriterBeginsImmediateTransactions(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/foundry.db"
 	db := newTestStoreAtPath(t, path)
 	ctx := context.Background()

@@ -85,6 +85,7 @@ func (f *npmRegistryFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // install from npm (with their setup step), follows the next version, and
 // sends install and setup requests to the device only when asked.
 func TestNPMSkillBundle(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	manifest := `{"name":"agent-browser","bin":{"agent-browser":"./bin/agent-browser.js"}}`
 	skill := func(body string) string {

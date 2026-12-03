@@ -14,6 +14,7 @@ import (
 // put otherwise: a rescan every half hour that finds the same skills must
 // not invalidate every client's workspace data.
 func TestDeviceSkillsVersionMovesWithScansAndCatalog(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	for _, workspaceID := range []string{"ws_a", "ws_b"} {

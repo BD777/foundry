@@ -12,6 +12,7 @@ import (
 // A worker learns which of its native chats this server still shows as
 // running, and only for its own workspace.
 func TestDaemonRunningChatsNamesStuckNativeChats(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	sync := `{"workspaceId":"ws_alice","chats":[
 		{"id":"native_codex_old","workspaceId":"ws_alice","provider":"codex","nativeSessionId":"old","title":"old","status":"running"},
@@ -36,6 +37,7 @@ func TestDaemonRunningChatsNamesStuckNativeChats(t *testing.T) {
 // A chat sync names the chats this server never keeps, so the worker stops
 // sending them: here the native chat of a Foundry session.
 func TestDaemonChatSyncNamesRefusedChats(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	register := `{"device":{"id":"dev_alice","label":"Device","status":"connected","lastSeenLabel":"online"},` +
 		`"workspace":{"id":"ws_alice","name":"W","localPath":"/tmp/w","baseline":"main","contextSummary":"","acceptedCount":0,"resolvedCount":0},` +

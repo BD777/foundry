@@ -15,6 +15,7 @@ import (
 // decoding with the row's columns gives back the event as written,
 // including a detail that differs from the text or is empty beside it.
 func TestSessionEventPayloadLeavesOutWhatTheRowHolds(t *testing.T) {
+	t.Parallel()
 	const createdAt = "2026-11-02T10:00:00.123456789Z"
 	message := func(text string) *store.TranscriptMessage {
 		return &store.TranscriptMessage{ID: "m1", Kind: "tool", Text: text, CallID: "call_1", Status: "completed"}
@@ -80,6 +81,7 @@ func TestSessionEventPayloadLeavesOutWhatTheRowHolds(t *testing.T) {
 // panel's state events) returns them as written, from slim and whole
 // payloads alike, and an event sent again unchanged is still recognised.
 func TestStoredSessionEventsReadBackWhole(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_slim", "agent_slim")

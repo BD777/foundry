@@ -97,9 +97,7 @@ func newAssistantFixture(t *testing.T) assistantFixture {
 	}
 	f.conversation = f.startSession(t, "ws_pa", "", "help me with my week")
 	f.token = f.mint(t, f.conversation.ID)
-	previous := lifecycleFor
-	lifecycleFor = func(*Server) workspaceLifecycle { return f.lifecycle }
-	t.Cleanup(func() { lifecycleFor = previous })
+	f.server.testLifecycle = f.lifecycle
 	return f
 }
 

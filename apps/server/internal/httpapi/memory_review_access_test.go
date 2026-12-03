@@ -16,6 +16,7 @@ const packageRefusal = "the assistant's permissions do not include this workspac
 // in that layer's workspace; every other role there is refused by the
 // package, and so is a memory review in another person's shared layer.
 func TestMemoryReviewRunsInThePersonsLayerOutsideThePackage(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx, db := context.Background(), f.server.store
 	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{

@@ -138,6 +138,7 @@ func attachProfileCheckWorker(t *testing.T, server *Server, capabilities []strin
 // its default model, checks it there, updates it and deletes it: what the
 // Model providers page does, and the key is never answered.
 func TestModelProviderToolsManageAnEndpointLikeThePage(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	alice := f.providerSession(store.CreateAgentSessionInput{CreatedByUserID: f.aliceID})
@@ -227,6 +228,7 @@ func TestModelProviderToolsManageAnEndpointLikeThePage(t *testing.T) {
 }
 
 func TestModelProviderToolsCopyAServerHeldKey(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	alice := f.providerSession(store.CreateAgentSessionInput{CreatedByUserID: f.aliceID})
 
@@ -262,6 +264,7 @@ func TestModelProviderToolsCopyAServerHeldKey(t *testing.T) {
 // member's session reaches neither the provider nor the device, and an
 // Issue's sessions, verifiers and utility sessions get no provider tool.
 func TestModelProviderToolsRefuseOthers(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	var created mcpProvider
 	f.personProviders().ok("save_model_provider", `{"runtime":"codex","label":"Gateway","baseUrl":"https://gw.example","apiKey":"`+providerTestKey+`"}`, &created)
@@ -315,6 +318,7 @@ func TestModelProviderToolsRefuseOthers(t *testing.T) {
 }
 
 func TestModelProviderToolsAreNotGivenToIssueRolesOrVerifiers(t *testing.T) {
+	t.Parallel()
 	for name := range modelProviderMCPTools {
 		for _, role := range []string{store.AgentSessionRoleIssueExecution, store.AgentSessionRoleIssueClarification} {
 			if mcpToolAllowed(role, false, name) == nil {
@@ -332,6 +336,7 @@ func TestModelProviderToolsAreNotGivenToIssueRolesOrVerifiers(t *testing.T) {
 
 // A check needs the provider on the device and a worker that can run it.
 func TestCheckModelProviderNeedsTheDeviceAndAWorkerThatChecks(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	alice := f.providerSession(store.CreateAgentSessionInput{CreatedByUserID: f.aliceID})
 	var created mcpProvider
@@ -402,6 +407,7 @@ func reportSubscription(t *testing.T, f *externalAccountsFixture) {
 // A subscription's device defaults are written on its device the way the
 // page's Defaults… writes them.
 func TestSetModelDefaultsWritesTheDeviceProfile(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	reportSubscription(t, f)
 	alice := f.providerSession(store.CreateAgentSessionInput{CreatedByUserID: f.aliceID})
@@ -428,6 +434,7 @@ func TestSetModelDefaultsWritesTheDeviceProfile(t *testing.T) {
 }
 
 func TestSignInSubscriptionInstallsNativeCLI(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	alice := f.providerSession(store.CreateAgentSessionInput{CreatedByUserID: f.aliceID})
 	bob := f.providerSession(store.CreateAgentSessionInput{CreatedByUserID: f.bobID, AgentID: "agent_bob", WorkspaceID: "ws_bob"})
@@ -454,6 +461,7 @@ func TestSignInSubscriptionInstallsNativeCLI(t *testing.T) {
 // A subscription's sign-in is started on its device and its link handed
 // back; the agent never signs in itself.
 func TestSignInSubscriptionRelaysTheDevicesSignIn(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	alice := f.providerSession(store.CreateAgentSessionInput{CreatedByUserID: f.aliceID})
 	asked := attachWorker[store.NativeSignInReplyPayload](t, f.server, []string{store.DaemonCapabilityNativeSignIn},

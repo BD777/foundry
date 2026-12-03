@@ -11,6 +11,7 @@ import (
 // A new device connects before it has any workspace: it is online, reports
 // its runtimes, and no workspace is invented for it.
 func TestDeviceConnectsWithoutAWorkspace(t *testing.T) {
+	t.Parallel()
 	db := newEmptyTestStore(t)
 	server := NewServer(db)
 	httpServer := serveForTest(t, server)

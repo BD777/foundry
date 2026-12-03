@@ -147,6 +147,7 @@ func (f *edgeProvisionFixture) callsSnapshot() []provisionUpstreamCall {
 }
 
 func TestEdgeAccessProvisionHTTP(t *testing.T) {
+	t.Parallel()
 	zeroTrust, _ := externalaccounts.CloudflareAccessLevel(externalaccounts.CloudflareAccessZeroTrust)
 	fullScopes := append([]string{"offline_access", "user:read", "account:read"}, zeroTrust.Scopes...)
 

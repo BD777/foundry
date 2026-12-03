@@ -14,6 +14,7 @@ import (
 )
 
 func TestUsageStatsHookRecordsDaemonEvents(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "foundry.db")
 	backing, err := sqlitestore.Open(dbPath)
@@ -145,6 +146,7 @@ func TestUsageStatsHookRecordsDaemonEvents(t *testing.T) {
 }
 
 func TestUsageStatsFailureDoesNotBlockEventOrCompletion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "foundry.db")
 	backing, err := sqlitestore.Open(dbPath)
@@ -219,6 +221,7 @@ func TestUsageStatsFailureDoesNotBlockEventOrCompletion(t *testing.T) {
 }
 
 func TestUsageStatsHookRecordsTerminalTurns(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name    string
 		error   string

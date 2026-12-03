@@ -7,6 +7,7 @@ import (
 )
 
 func TestIssueUserFilesOnlyForTheDeviceOwnersIssues(t *testing.T) {
+	t.Parallel()
 	owner := Actor{Kind: ActorDaemon, DeviceID: "dev_1", Account: &store.User{ID: "user_owner"}}
 	cases := []struct {
 		name    string

@@ -8,6 +8,7 @@ import (
 )
 
 func TestAbandonedIssueIsRetainedAndCannotBeClaimedOrContinued(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, registrationInput(t, "ws_abandon", "abandon")); err != nil {

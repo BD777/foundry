@@ -14,6 +14,7 @@ import (
 // and a device's expired sign-in open once per episode, only for their
 // owner, stay as the person left them, and resolve once fixed.
 func TestPendingItemsForAccountsAndExpiredSignIns(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	backing := f.server.store

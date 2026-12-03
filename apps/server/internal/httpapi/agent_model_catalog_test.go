@@ -73,6 +73,7 @@ func waitForReads(t *testing.T, endpoint *fakeCatalogEndpoint, want int32) {
 }
 
 func TestModelCatalogConcurrentReadersShareOneRead(t *testing.T) {
+	t.Parallel()
 	endpoint := &fakeCatalogEndpoint{gate: make(chan struct{})}
 	var cache modelCatalogCache
 	var wg sync.WaitGroup
@@ -99,6 +100,7 @@ func TestModelCatalogConcurrentReadersShareOneRead(t *testing.T) {
 }
 
 func TestModelCatalogFreshStaleRefreshAndForget(t *testing.T) {
+	t.Parallel()
 	clock := &fakeClock{now: time.Unix(1_800_000_000, 0)}
 	endpoint := &fakeCatalogEndpoint{}
 	cache := modelCatalogCache{now: clock.Now}
@@ -175,6 +177,7 @@ func TestModelCatalogFreshStaleRefreshAndForget(t *testing.T) {
 }
 
 func TestModelCatalogFailuresAreNotKept(t *testing.T) {
+	t.Parallel()
 	endpoint := &fakeCatalogEndpoint{}
 	var cache modelCatalogCache
 	endpoint.fail.Store(true)
@@ -198,6 +201,7 @@ func TestModelCatalogFailuresAreNotKept(t *testing.T) {
 }
 
 func TestModelCatalogWaiterLeavingKeepsTheReadForOthers(t *testing.T) {
+	t.Parallel()
 	endpoint := &fakeCatalogEndpoint{gate: make(chan struct{})}
 	var cache modelCatalogCache
 	ctx, cancel := context.WithCancel(context.Background())
@@ -223,6 +227,7 @@ func TestModelCatalogWaiterLeavingKeepsTheReadForOthers(t *testing.T) {
 // profile several times) against a slow fake endpoint, with and without the
 // cache, and reports device reads and wall time.
 func TestModelCatalogMeasuredAgainstDirectReads(t *testing.T) {
+	t.Parallel()
 	const latency = 40 * time.Millisecond
 	slow := func(endpoint *fakeCatalogEndpoint) modelCatalogReader {
 		return func(ctx context.Context, profile store.CreateAgentProfileInput) ([]store.AgentModelOption, error) {
@@ -281,6 +286,7 @@ func TestModelCatalogMeasuredAgainstDirectReads(t *testing.T) {
 }
 
 func TestModelCatalogRuntimeGenerationDoesNotReuseOlderClient(t *testing.T) {
+	t.Parallel()
 	endpoint := &fakeCatalogEndpoint{}
 	var cache modelCatalogCache
 	profile := catalogProfile()

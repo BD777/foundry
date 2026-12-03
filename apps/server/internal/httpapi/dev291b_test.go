@@ -12,6 +12,7 @@ import (
 // A message channel's item is noticed to its assistant once, in the channel's
 // conversation: a repeated poll for the same item does not notice it again.
 func TestChannelItemIsNoticedOnceInTheChannelsConversation(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	f.server.tellAboutMessageChannel(ctx, f.channel, "held-1", "A held message", "held text")
@@ -34,6 +35,7 @@ func TestChannelItemIsNoticedOnceInTheChannelsConversation(t *testing.T) {
 // again of the items it was told of and that are still open, and an item not
 // yet told waits for the sweep.
 func TestChannelItemNoticeOnResumeIsOncePerOpenItem(t *testing.T) {
+	t.Parallel()
 	f := newChannelSessionFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -62,6 +64,7 @@ func TestChannelItemNoticeOnResumeIsOncePerOpenItem(t *testing.T) {
 // An answer aimed at one item lands on that item's question, not on the
 // helper's newest one, and settles only that item.
 func TestAnswerToAnItemWrapsTheItemsOwnQuestion(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	f.ask(t, f.helper, "qa", "Which format?")
 	f.ask(t, f.helper, "qb", "Which size?")

@@ -59,6 +59,7 @@ func connectorMCPCall(t *testing.T, handler http.Handler, token string, args map
 }
 
 func TestConnectorInstancesMCPCreateProbeAndListWithoutSecrets(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	f.server.connectors.ServerHeld.ExtensionDeviceRequest = f.server.extensionDeviceRequest
 	f.server.connectors.ServerHeld.ExtensionDevices = f.server.extensionDevices
@@ -342,6 +343,7 @@ func extensionInstallProbeBody(upstreamURL, targetID string) map[string]any {
 }
 
 func TestConnectorInstanceWebFlowInstallsMissingExtensionBeforeProbe(t *testing.T) {
+	t.Parallel()
 	fixture := newExtensionInstallFixture(t)
 	probeBody := extensionInstallProbeBody(fixture.upstreamURL, fixture.targetID)
 	encoded, err := json.Marshal(probeBody)
@@ -376,6 +378,7 @@ func TestConnectorInstanceWebFlowInstallsMissingExtensionBeforeProbe(t *testing.
 }
 
 func TestDeviceNetworkCreateInstallsMissingExtensionOnTargetDevice(t *testing.T) {
+	t.Parallel()
 	fixture := newExtensionInstallFixture(t)
 	f := fixture.f
 
@@ -409,6 +412,7 @@ func TestDeviceNetworkCreateInstallsMissingExtensionOnTargetDevice(t *testing.T)
 }
 
 func TestConnectorInstancesMCPRefusesNonOwnerAndIssueSessions(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	bobSession, err := f.server.store.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -439,6 +443,7 @@ func TestConnectorInstancesMCPRefusesNonOwnerAndIssueSessions(t *testing.T) {
 }
 
 func TestConnectorInstancesAssistantUsesPermissionPackage(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	db := f.server.store

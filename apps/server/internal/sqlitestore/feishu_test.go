@@ -42,6 +42,7 @@ func pairChat(t *testing.T, s *Store, workspaceID, chatID, code string, kind sto
 // a chat routes to one workspace per Feishu app, and a pairing code is
 // spent once.
 func TestFeishuBotRoutes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, err := Open(":memory:")
 	if err != nil {
@@ -159,6 +160,7 @@ func TestFeishuBotRoutes(t *testing.T) {
 
 // An event id is new once per app inside the window.
 func TestFeishuEventReceipts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, err := Open(":memory:")
 	if err != nil {

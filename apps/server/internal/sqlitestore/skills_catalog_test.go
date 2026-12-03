@@ -9,6 +9,7 @@ import (
 )
 
 func TestSkillRootsDefaultToEmptyRowsAndReplace(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 
@@ -29,6 +30,7 @@ func TestSkillRootsDefaultToEmptyRowsAndReplace(t *testing.T) {
 }
 
 func TestReplaceDeviceSkillsSnapshotAndPromotedBackfill(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if _, err := db.ReplaceDeviceSkills(ctx, store.ReplaceDeviceSkillsInput{
@@ -53,6 +55,7 @@ func TestReplaceDeviceSkillsSnapshotAndPromotedBackfill(t *testing.T) {
 }
 
 func TestPromoteAddsRevisionAndBackfillsOnRescan(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 
@@ -89,6 +92,7 @@ func TestPromoteAddsRevisionAndBackfillsOnRescan(t *testing.T) {
 }
 
 func TestSkillPackageLatestAndRevision(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	input := store.PromoteSkillInput{DeviceID: "dev_1", Root: "/r", DirName: "g"}
@@ -109,6 +113,7 @@ func TestSkillPackageLatestAndRevision(t *testing.T) {
 }
 
 func TestPromoteRejectsOversizedPackages(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	_, _, err := db.AddPromotedSkillRevision(
 		context.Background(),
@@ -121,6 +126,7 @@ func TestPromoteRejectsOversizedPackages(t *testing.T) {
 }
 
 func TestWorkspaceSkillsResolveAndDeleteCascades(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	skill, _, _ := db.AddPromotedSkillRevision(
@@ -156,6 +162,7 @@ func TestWorkspaceSkillsResolveAndDeleteCascades(t *testing.T) {
 }
 
 func TestPromotionBatchRollsBackOnFailure(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	_, err := db.PromoteSkillPackages(ctx, []store.SkillPromotionPackage{

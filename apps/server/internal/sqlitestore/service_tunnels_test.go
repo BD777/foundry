@@ -9,6 +9,7 @@ import (
 )
 
 func TestServiceTunnelStorePersistsRevisionsAndFollowsWorkspaceDeletion(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "foundry.db")
 	ctx := context.Background()
 	db, err := Open(path)
@@ -55,6 +56,7 @@ func TestServiceTunnelStorePersistsRevisionsAndFollowsWorkspaceDeletion(t *testi
 }
 
 func TestServiceTunnelHostCannotBeRelabeled(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, homeRegistration("dev_home", "Device")); err != nil {

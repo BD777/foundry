@@ -333,6 +333,7 @@ func (w *fakeConnectorWorker) count(action string) int {
 }
 
 func TestDeviceHeldConnectorThroughTheDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	now := time.Now().UTC()
 	var clock atomic.Int64
@@ -508,6 +509,7 @@ func TestDeviceHeldConnectorThroughTheDevice(t *testing.T) {
 }
 
 func TestServerHeldExtensionDeviceNetworkProbesThroughTheDaemon(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	var upstreamCalls []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -564,6 +566,7 @@ func TestServerHeldExtensionDeviceNetworkProbesThroughTheDaemon(t *testing.T) {
 }
 
 func TestWorkspaceConnectorsExcludeUnrelatedOwnedDevices(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	pairOverHTTP(t, f.handler, f.alice, "alice-other-machine", "dev_alice_other")
 	registerDeviceForTest(t, f.server, registrationBody("dev_alice_other", "ws_alice_other"))
@@ -585,6 +588,7 @@ func TestWorkspaceConnectorsExcludeUnrelatedOwnedDevices(t *testing.T) {
 }
 
 func TestDeviceAuthorizationImageIsOwnerOperationAndGroupScoped(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	reportCorpExtension(t, f)
 	descriptor, _ := f.server.connectors.Devices.ConnectorOn(context.Background(), "dev_alice", "corpcli")
@@ -628,6 +632,7 @@ func TestDeviceAuthorizationImageIsOwnerOperationAndGroupScoped(t *testing.T) {
 // device as checking, never asks it twice at once, and shows the answer
 // once it lands.
 func TestConnectorsPageDoesNotWaitForAStalledDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	f.server.connectorRefreshes.wait = 200 * time.Millisecond
 	httpServer := httptest.NewServer(f.handler)
@@ -681,6 +686,7 @@ func TestConnectorsPageDoesNotWaitForAStalledDevice(t *testing.T) {
 // to the device's waiting sign-in, and the sign-in completes once the
 // device reads a login. Only the operation's owner may type into it.
 func TestAWSBrowserSignInCarriesChoicesAndTheCode(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	httpServer := httptest.NewServer(f.handler)
 	defer httpServer.Close()
@@ -750,6 +756,7 @@ func TestAWSBrowserSignInCarriesChoicesAndTheCode(t *testing.T) {
 // A running install's progress, as the device reports it, is listed with the
 // device until the install answers.
 func TestInstallProgressIsListedWhileTheInstallRuns(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	httpServer := httptest.NewServer(f.handler)
 	defer httpServer.Close()
@@ -798,6 +805,7 @@ func reportCorpExtension(t *testing.T, f isolationFixture) {
 // A refused extension descriptor is kept with the device and shown to its
 // owner instead of disappearing silently.
 func TestRefusedExtensionDescriptorIsSavedWithItsDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	rawManifest, err := os.ReadFile("../../../../extensions/open-lark/foundry-extension.json")
 	if err != nil {
@@ -848,6 +856,7 @@ func TestRefusedExtensionDescriptorIsSavedWithItsDevice(t *testing.T) {
 // server checks, and is removed there; nobody else can, and the device's
 // reason comes back when git could not fetch it.
 func TestExtensionInstallAndRemoveOnTheOwnersDevice(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	httpServer := httptest.NewServer(f.handler)
 	defer httpServer.Close()

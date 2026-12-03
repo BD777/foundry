@@ -15,6 +15,7 @@ import (
 // without acceptance keeps the criteria the item had; an empty list clears
 // them.
 func TestWorkspaceSessionRecordsDecisionsAndAcceptance(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	session := f.startSession(t, "ws_alice", "", "reply in group chats with an emoji only, no text line")

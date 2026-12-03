@@ -9,6 +9,7 @@ import (
 )
 
 func TestRoutingSummaryDoesNotReadTranscriptEvents(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_summary", "agent_summary")
@@ -39,6 +40,7 @@ func TestRoutingSummaryDoesNotReadTranscriptEvents(t *testing.T) {
 // A parent's list of children leaves out what a child was handed, as every
 // other session list does.
 func TestChildSessionListLeavesOutImportedContext(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_children", "agent_children")
@@ -65,6 +67,7 @@ func TestChildSessionListLeavesOutImportedContext(t *testing.T) {
 // workspace (what a silent device can leave stale), with their last activity,
 // and reads them through the partial index rather than the whole table.
 func TestActiveAgentSessionsListsRunningAndBlockedSessions(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_active_a", "agent_active_a")

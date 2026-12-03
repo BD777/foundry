@@ -15,6 +15,7 @@ import (
 )
 
 func TestBackgroundTaskRoutesNeedMembers(t *testing.T) {
+	t.Parallel()
 	server, _ := newAccountsTestServer(t)
 	want := map[string]bool{
 		"GET /api/agent-sessions/{id}/background-tasks/{taskId}/output": false,
@@ -37,6 +38,7 @@ func TestBackgroundTaskRoutesNeedMembers(t *testing.T) {
 }
 
 func TestBackgroundTaskOutputAndStopFollowRoles(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()
@@ -136,6 +138,7 @@ func TestBackgroundTaskOutputAndStopFollowRoles(t *testing.T) {
 // Snapshots replace earlier ones: an empty one must survive storage, or the
 // last timer or task would never disappear.
 func TestEmptySnapshotsSurviveEncoding(t *testing.T) {
+	t.Parallel()
 	var event store.AgentSessionEvent
 	if err := json.Unmarshal([]byte(`{"id":"e","sessionId":"s","label":"Background tasks updated","detail":"","level":"info","metadata":{"backgroundTaskSnapshot":[],"timerSnapshot":[]}}`), &event); err != nil {
 		t.Fatal(err)

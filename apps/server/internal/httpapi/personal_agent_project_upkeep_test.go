@@ -11,6 +11,7 @@ import (
 // A project's review outlives the assistant that last ran it: its next run
 // resolves the person's current default assistant (DEV-256).
 func TestProjectUpkeepRunsOnTheCurrentDefaultAssistant(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	enableVerificationSessions(f)
@@ -36,6 +37,7 @@ func TestProjectUpkeepRunsOnTheCurrentDefaultAssistant(t *testing.T) {
 // Without a default assistant a project's review waits, and says why, rather
 // than running on nobody's behalf (DEV-256).
 func TestProjectUpkeepWaitsWhenThePersonHasNoDefaultAssistant(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	member, err := f.db.CreateUser(ctx, store.NewUser{Username: "upkeep-owner", PasswordHash: "unused", Role: store.RoleMember})

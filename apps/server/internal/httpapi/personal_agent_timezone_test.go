@@ -12,6 +12,7 @@ import (
 // The web gives an assistant without a time zone its browser's; a zone
 // already there, the person's choice, is never replaced.
 func TestBrowserTimezoneFillsOnlyAnEmptyOne(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	fill := func(body string) store.PersonalAgent {
 		t.Helper()

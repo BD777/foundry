@@ -31,6 +31,7 @@ func newSecretTestStore(t *testing.T) *sqlitestore.Store {
 }
 
 func TestServerCredentialLifecycleSealOverlayDispatch(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	if !secretsConfigured(server.store) {
@@ -68,6 +69,7 @@ func TestServerCredentialLifecycleSealOverlayDispatch(t *testing.T) {
 }
 
 func TestModelListCredentialFindsDeviceAndServerProfiles(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newSecretTestStore(t))
 	ctx := context.Background()
 	if err := server.sealProfileCredential(ctx, "dev_1", "prof_device", "device-key"); err != nil {
@@ -105,6 +107,7 @@ func TestModelListCredentialFindsDeviceAndServerProfiles(t *testing.T) {
 }
 
 func TestAgentProfileCredentialGating(t *testing.T) {
+	t.Parallel()
 	t.Run("apiKey passes validation without a daemon and fails on connection", func(t *testing.T) {
 		server := NewServer(newSecretTestStore(t))
 		postJSONForTest(t, server, "/api/agent-profiles", `{
@@ -148,6 +151,7 @@ func TestAgentProfileCredentialGating(t *testing.T) {
 }
 
 func TestListAgentProfilesOverlaysServerCredential(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	if err := server.sealProfileCredential(context.Background(), "dev_x", "prof_y", "key"); err != nil {
@@ -167,6 +171,7 @@ func TestListAgentProfilesOverlaysServerCredential(t *testing.T) {
 // not from /api/agent-profiles. A sealed credential that is invisible there
 // makes the panel offer to store a key that already exists.
 func TestFoundryDataSnapshotOverlaysServerCredential(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	ctx := context.Background()
@@ -216,6 +221,7 @@ func TestFoundryDataSnapshotOverlaysServerCredential(t *testing.T) {
 // renames a device-scoped record onto that id, and dispatch reads it back
 // without the device ever holding the value.
 func TestServerProfileCredentialLifecycle(t *testing.T) {
+	t.Parallel()
 	backing := newSecretTestStore(t)
 	server := NewServer(backing)
 	ctx := context.Background()
@@ -256,6 +262,7 @@ func TestServerProfileCredentialLifecycle(t *testing.T) {
 // A server profile without a secret store must degrade to "no credential"
 // rather than fail the read path.
 func TestServerProfileCredentialWithoutSecretStore(t *testing.T) {
+	t.Parallel()
 	server := NewServer(newEmptyTestStore(t))
 	ctx := context.Background()
 	if server.profileHasCredential(ctx, "prof_relay") {

@@ -21,6 +21,7 @@ import (
 // retiring skills together), delivers its current skills to workspaces that
 // use it, and can be rolled back, which holds it until resumed.
 func TestSkillBundleLifecycle(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}

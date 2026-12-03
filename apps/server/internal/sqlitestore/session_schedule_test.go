@@ -11,6 +11,7 @@ import (
 // whatever its latest input's status, and a timer's prompt sent as its next
 // input shows as the timer firing.
 func TestTimerSnapshotsKeepTheSessionScheduleAndTimerInputsShowAsFires(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_t", "agent_t")

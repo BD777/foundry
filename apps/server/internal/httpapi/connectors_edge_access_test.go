@@ -12,6 +12,7 @@ import (
 )
 
 func TestEdgeAccessAPIIsPrivateAndNeverReturnsSecrets(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db, err := sqlitestore.OpenWithOptions(dir+"/foundry.db", sqlitestore.Options{SecretKeyPath: dir + "/secret.key"})
 	if err != nil {
@@ -46,6 +47,7 @@ func TestEdgeAccessAPIIsPrivateAndNeverReturnsSecrets(t *testing.T) {
 }
 
 func TestOpenLarkDescriptorNoLongerCarriesCloudflareAccessFields(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	rawManifest, err := os.ReadFile("../../../../extensions/open-lark/foundry-extension.json")
 	if err != nil {

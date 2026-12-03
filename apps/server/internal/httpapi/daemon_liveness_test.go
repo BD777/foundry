@@ -78,6 +78,7 @@ func livenessFixture(t *testing.T) (isolationFixture, *httptest.Server) {
 // timeout: the server pings, hears nothing, and ends the connection, which
 // fails the request at once with the reason.
 func TestRequestOnADeadLinkFailsOnceAPingGoesUnanswered(t *testing.T) {
+	t.Parallel()
 	f, httpServer := livenessFixture(t)
 	device := connectLivenessDevice(t, f, httpServer.URL)
 	defer device.conn.Close()
@@ -105,6 +106,7 @@ func TestRequestOnADeadLinkFailsOnceAPingGoesUnanswered(t *testing.T) {
 // (here the device does not read at all meanwhile). Arriving bytes are proof
 // of life, so the connection stays and the request gets its answer.
 func TestSlowUplinkIsNotMistakenForADeadLink(t *testing.T) {
+	t.Parallel()
 	f, httpServer := livenessFixture(t)
 	device := connectLivenessDevice(t, f, httpServer.URL)
 	defer device.conn.Close()
@@ -156,6 +158,7 @@ func TestSlowUplinkIsNotMistakenForADeadLink(t *testing.T) {
 // the server's direction, the device hears nothing and its own silence watch
 // reconnects; the request here meets its own deadline.
 func TestMissingPongAloneDoesNotEndATalkingDevice(t *testing.T) {
+	t.Parallel()
 	f, httpServer := livenessFixture(t)
 	device := connectLivenessDevice(t, f, httpServer.URL)
 	defer device.conn.Close()

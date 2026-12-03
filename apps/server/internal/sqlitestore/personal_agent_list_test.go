@@ -14,6 +14,7 @@ import (
 // once per time, and a new time makes it due again; another person's
 // (another assistant's) items are out of reach.
 func TestPersonalAgentListKeepsItemsAndRemindersOnce(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	wechat, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Reply on WeChat", When: "after work", At: past, Remind: true})
@@ -87,6 +88,7 @@ func TestPersonalAgentListKeepsItemsAndRemindersOnce(t *testing.T) {
 
 // The daily digest goes out once a day.
 func TestPersonalAgentDigestIsClaimedOncePerDay(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	agent, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{UserID: "user_a", WorkspaceID: "ws_pa", HomeDeviceID: "dev_a"})
 	if err != nil {

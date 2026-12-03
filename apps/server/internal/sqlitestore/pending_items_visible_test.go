@@ -11,6 +11,7 @@ import (
 // Needs-you page read: an item whose session was archived is in neither,
 // while ListPendingItems still has the row.
 func TestVisiblePendingItemsHidesArchivedSessions(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	const ws, sessionID, user = "ws_visible", "sess_archived", "user_visible"
 	now := "2026-11-16T00:00:00Z"

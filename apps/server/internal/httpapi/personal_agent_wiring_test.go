@@ -37,6 +37,7 @@ func (d *digestDaemon) nextChatRun() wsRunSessionPayload {
 // conversation. A helper the assistant starts is an
 // ordinary session.
 func TestAssistantRunsCarryItsInstructionsAndTheTurnsContext(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	// Keep project inputs stable before comparing turns. The background intro
@@ -152,6 +153,7 @@ func TestAssistantRunsCarryItsInstructionsAndTheTurnsContext(t *testing.T) {
 }
 
 func TestAssistantProjectIndexHoldsOnlyItsPersonsProjects(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	bob, err := f.db.CreateUser(ctx, store.NewUser{Username: "bob-index", PasswordHash: "h", Role: store.RoleMember})
@@ -209,6 +211,7 @@ func waitForStatus(t *testing.T, db interface {
 // summary rate, at most digestPrimeConcurrency at a time: the next starts
 // as one ends.
 func TestSetupPrimesEveryProjectAFewAtATime(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	projects := personalagent.DigestMigrationRate + 2
@@ -244,6 +247,7 @@ func TestSetupPrimesEveryProjectAFewAtATime(t *testing.T) {
 // as the generic turn_end report, not a second supervision notice; a quiet
 // one is reported once per silence; nothing reaches a stopped assistant.
 func TestHandedOffWorkReportsBackToTheAssistant(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent, _ := f.db.GetPersonalAgent(ctx, f.aliceID)
@@ -394,6 +398,7 @@ func TestHandedOffWorkReportsBackToTheAssistant(t *testing.T) {
 // that first handed it off is in a project that is no longer the
 // assistant's, and nothing there would read it.
 func TestHelperNewsFollowsTheConversationThatSentItWork(t *testing.T) {
+	t.Parallel()
 	previous := assistant.CoalesceNotices
 	assistant.CoalesceNotices = 0
 	t.Cleanup(func() { assistant.CoalesceNotices = previous })
@@ -496,6 +501,7 @@ func TestHelperNewsFollowsTheConversationThatSentItWork(t *testing.T) {
 // person's proposal is not found; the fixed words are the design's; a
 // migrated chat is introduced once.
 func TestFeishuDeskActsForThePairedPersonOnly(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	desk := personalAgentDesk{f.server}
@@ -543,6 +549,7 @@ func TestFeishuDeskActsForThePairedPersonOnly(t *testing.T) {
 // keeps the old default-assistant behavior. The introduction is per assistant
 // and app, and a second assistant cannot reserve an app already in use.
 func TestFeishuAppsChooseTheirBoundAssistant(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	desk := personalAgentDesk{f.server}
@@ -636,6 +643,7 @@ func TestFeishuAppsChooseTheirBoundAssistant(t *testing.T) {
 // folder as a project of the person's. Only the person moves it, and only
 // to a computer of theirs.
 func TestSetupAndMovingTheAssistantsHome(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	setupCall := f.as(f.bob, http.MethodPost, "/api/personal-agent", `{"deviceId":"dev_bob","timezone":"Europe/London"}`)
@@ -705,6 +713,7 @@ func TestSetupAndMovingTheAssistantsHome(t *testing.T) {
 // their assistant is personal_agent; the classic view does not land in the
 // assistant's workspace.
 func TestAssistantConversationsShowTheirRole(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -745,6 +754,7 @@ func TestAssistantConversationsShowTheirRole(t *testing.T) {
 
 // The folder Foundry writes stays within the design's bound.
 func TestAgentsFileIsShort(t *testing.T) {
+	t.Parallel()
 	if lines := strings.Count(personalagent.AgentsFile(), "\n"); lines > personalagent.AgentsFileMaxLines {
 		t.Fatalf("AGENTS.md has %d lines", lines)
 	}

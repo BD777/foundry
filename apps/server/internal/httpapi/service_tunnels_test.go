@@ -164,6 +164,7 @@ func (f *tunnelFixture) request(t *testing.T, method, path string, body io.Reade
 	return response
 }
 func TestServiceTunnelStreamingHeadersAndDownload(t *testing.T) {
+	t.Parallel()
 	data := bytes.Repeat([]byte("download-content\n"), 512*1024)
 	f := newTunnelFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -220,6 +221,7 @@ func TestServiceTunnelStreamingHeadersAndDownload(t *testing.T) {
 	}
 }
 func TestServiceTunnelAuthorizationAndOriginIsolation(t *testing.T) {
+	t.Parallel()
 	f := newTunnelFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "upstream") }))
 	response := f.request(t, "GET", "/api/auth/state", nil, nil)
 	response.Body.Close()
@@ -270,6 +272,7 @@ func TestServiceTunnelAuthorizationAndOriginIsolation(t *testing.T) {
 	}
 }
 func TestServiceTunnelSSEAndWebSocketRevocation(t *testing.T) {
+	t.Parallel()
 	f := newTunnelFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/events" {
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -337,6 +340,7 @@ func TestServiceTunnelSSEAndWebSocketRevocation(t *testing.T) {
 	t.Fatal("stream resources leaked")
 }
 func TestServiceTunnelConfigurationAndTargets(t *testing.T) {
+	t.Parallel()
 	s := &Server{options: ServerOptions{AllowedOrigin: "https://dev.foundry.co.uk"}}
 	for _, domain := range []string{"preview.foundry.co.uk", "foundry.co.uk", "https://preview.example.net", "*.preview.example.net", "co.uk"} {
 		s.options.PreviewDomain = domain
@@ -361,6 +365,7 @@ func TestServiceTunnelConfigurationAndTargets(t *testing.T) {
 }
 
 func TestServiceTunnelApplicationCookieScope(t *testing.T) {
+	t.Parallel()
 	cookie := scopeAppCookie(&http.Cookie{Name: "app", Value: "session", Path: "/account", Domain: ".example.net"}, "/")
 	if cookie.Domain != "" || cookie.Path != "/" || !cookie.Secure || !strings.HasPrefix(cookie.Name, "__Host-") {
 		t.Fatal("cookie is not browser-isolated")
@@ -377,6 +382,7 @@ func TestServiceTunnelApplicationCookieScope(t *testing.T) {
 }
 
 func TestServiceTunnelCookiesPreservePathsDeletionAndReservedNames(t *testing.T) {
+	t.Parallel()
 	root := scopeAppCookie(&http.Cookie{Name: "session", Value: "root", Path: "/", HttpOnly: true}, "/")
 	account := scopeAppCookie(&http.Cookie{Name: "session", Value: "account", Path: "/account", HttpOnly: true}, "/")
 	if root.Name == account.Name {
@@ -405,6 +411,7 @@ func TestServiceTunnelCookiesPreservePathsDeletionAndReservedNames(t *testing.T)
 	}
 }
 func TestServiceTunnelCredentialRevocationAndMappingChanges(t *testing.T) {
+	t.Parallel()
 	f := newTunnelFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "ready") }))
 	cookie := f.grant(t)
 	if err := f.s.store.RevokeDeviceCredential(context.Background(), f.tunnel.DeviceID); err != nil {
@@ -417,6 +424,7 @@ func TestServiceTunnelCredentialRevocationAndMappingChanges(t *testing.T) {
 	}
 }
 func TestServiceTunnelRegistrationTargetsAndIdempotency(t *testing.T) {
+	t.Parallel()
 	f := newTunnelFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "ready") }))
 	ctx := context.Background()
 	user, _ := f.s.store.GetUser(ctx, f.userID)
@@ -473,6 +481,7 @@ func TestServiceTunnelRegistrationTargetsAndIdempotency(t *testing.T) {
 }
 
 func TestServiceTunnelWriteStallBoundsBackpressureWithoutIdleLifetime(t *testing.T) {
+	t.Parallel()
 	server, client := net.Pipe()
 	defer server.Close()
 	defer client.Close()
@@ -504,6 +513,7 @@ func TestServiceTunnelWriteStallBoundsBackpressureWithoutIdleLifetime(t *testing
 }
 
 func TestServiceTunnelAccountSwitchRevokesPreviousBrowserGrant(t *testing.T) {
+	t.Parallel()
 	f := newTunnelFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "private") }))
 	cookie := f.grant(t)
 	hash, err := accounts.HashPassword("second-local-password")
@@ -541,6 +551,7 @@ func TestServiceTunnelAccountSwitchRevokesPreviousBrowserGrant(t *testing.T) {
 }
 
 func TestServiceTunnelCookiePathsUseEscapedRequestPath(t *testing.T) {
+	t.Parallel()
 	f := newTunnelFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.Header.Get("Cookie")) }))
 	auth := f.grant(t)
 	app := scopeAppCookie(&http.Cookie{Name: "restricted", Value: "synthetic", Path: "/a/b"}, "/", previewAppCookieAudience(previewGrant{TunnelID: f.tunnel.ID, SessionHash: accounts.HashToken(f.session)}))
@@ -565,6 +576,7 @@ func TestServiceTunnelCookiePathsUseEscapedRequestPath(t *testing.T) {
 }
 
 func TestServiceTunnelRejectsBrowserAmbiguousRedirects(t *testing.T) {
+	t.Parallel()
 	target, _ := url.Parse("http://127.0.0.1:18082")
 	for _, location := range []string{"///169.254.169.254/latest/meta-data", "////external.example/path", "/\\external.example/path"} {
 		response := &http.Response{Header: http.Header{"Location": {location}}}

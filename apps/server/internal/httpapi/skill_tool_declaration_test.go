@@ -54,6 +54,7 @@ func (p *pypiFake) set(change func(*pypiFake)) {
 // retried when PyPI does not answer, and installs on a device only when
 // asked, through a worker that installs uv packages.
 func TestBundleDeclaresUvTool(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}

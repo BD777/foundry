@@ -11,6 +11,7 @@ import (
 // An answer envelope settles only the question item it names: another open
 // question of the same chat stays open.
 func TestAnswerEnvelopeSettlesOnlyTheItemItNames(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	questionEventOf(t, f, f.chat, "qc", "Which colour?", "")
@@ -37,6 +38,7 @@ func TestAnswerEnvelopeSettlesOnlyTheItemItNames(t *testing.T) {
 // A plain steer that is no answer envelope answers the session's open
 // questions as before.
 func TestPlainSteerAnswersEverySessionQuestion(t *testing.T) {
+	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
 	questionEventOf(t, f, f.chat, "qc", "Which colour?", "")

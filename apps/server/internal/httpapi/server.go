@@ -256,6 +256,7 @@ type Server struct {
 	// accounts instead.
 	testActor      *Actor
 	testFullAccess bool
+	testLifecycle  workspaceLifecycle
 }
 
 // What the server's handlers tell browsers, by domain: each is the part of

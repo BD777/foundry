@@ -30,6 +30,7 @@ func addConversationItem(t *testing.T, f digestFixture, agent store.PersonalAgen
 // An item's conversation (DEV-340) starts read-only beside the home, claims
 // its item for its session, and waits only for its own session.
 func TestItemConversationRunsBesideHomeClaimsItemAndWaitsForItsOwnSession(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -133,6 +134,7 @@ func TestItemConversationRunsBesideHomeClaimsItemAndWaitsForItsOwnSession(t *tes
 
 // A message for an item must name the person's own, unarchived item.
 func TestItemConversationRefusesAnotherPersonsOrArchivedItem(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -161,6 +163,7 @@ func TestItemConversationRefusesAnotherPersonsOrArchivedItem(t *testing.T) {
 }
 
 func TestItemConversationReadsAreScopedAndUncappedForSessionIDs(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := mustAgent(t, f)
@@ -254,6 +257,7 @@ func TestItemConversationReadsAreScopedAndUncappedForSessionIDs(t *testing.T) {
 }
 
 func TestItemConversationToolsAndDispatchKeepAManualHandoff(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -308,6 +312,7 @@ func TestItemConversationToolsAndDispatchKeepAManualHandoff(t *testing.T) {
 }
 
 func TestItemConversationDoesNotTakeUnrelatedRemindersOrDigest(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -357,6 +362,7 @@ func TestItemConversationDoesNotTakeUnrelatedRemindersOrDigest(t *testing.T) {
 }
 
 func TestItemConversationClassifiedAtSessionPersistenceAndOwnedByNondefaultAssistant(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	defaultAgent := mustAgent(t, f)
@@ -416,6 +422,7 @@ func TestItemConversationClassifiedAtSessionPersistenceAndOwnedByNondefaultAssis
 }
 
 func TestItemConversationOlderWorkerOnlyBlocksItemDispatch(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

@@ -39,6 +39,7 @@ func readWSUntilForTest(t *testing.T, conn *websocket.Conn, expectedType string,
 }
 
 func TestSessionFileReadsFollowTheFileOrigin(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()
@@ -139,6 +140,7 @@ func TestSessionFileReadsFollowTheFileOrigin(t *testing.T) {
 }
 
 func TestSessionFileReadRuleIsDeclared(t *testing.T) {
+	t.Parallel()
 	server, _ := newAccountsTestServer(t)
 	for _, route := range server.routeTable() {
 		if route.pattern == "GET /api/agent-sessions/{id}/files/read" {
@@ -152,6 +154,7 @@ func TestSessionFileReadRuleIsDeclared(t *testing.T) {
 }
 
 func TestSessionFileDiffsFollowTheFileOrigin(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	live := httptest.NewServer(f.handler)
 	defer live.Close()
@@ -253,6 +256,7 @@ func TestSessionFileDiffsFollowTheFileOrigin(t *testing.T) {
 }
 
 func TestSessionFileDiffRuleIsDeclared(t *testing.T) {
+	t.Parallel()
 	server, _ := newAccountsTestServer(t)
 	for _, route := range server.routeTable() {
 		if route.pattern == "GET /api/agent-sessions/{id}/files/diff" {

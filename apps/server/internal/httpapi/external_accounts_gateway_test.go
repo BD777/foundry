@@ -199,6 +199,7 @@ func (f *gatewayFixture) audit(session string, query string) []store.FeishuGatew
 }
 
 func TestFeishuGatewaySwapsHandlesForRealTokens(t *testing.T) {
+	t.Parallel()
 	f := newGatewayFixture(t)
 	user := f.material.Gateway.UserHandle
 
@@ -282,6 +283,7 @@ func TestFeishuGatewaySwapsHandlesForRealTokens(t *testing.T) {
 }
 
 func TestFeishuGatewayStreamsUploadsAndRangedDownloads(t *testing.T) {
+	t.Parallel()
 	f := newGatewayFixture(t)
 	user := f.material.Gateway.UserHandle
 
@@ -342,6 +344,7 @@ func TestFeishuGatewayStreamsUploadsAndRangedDownloads(t *testing.T) {
 }
 
 func TestFeishuGatewayAccessEndsImmediately(t *testing.T) {
+	t.Parallel()
 	f := newGatewayFixture(t)
 	ctx := context.Background()
 	userInfo := func(material store.ExternalAccountMaterial) int {
@@ -410,6 +413,7 @@ func feishuHandleHash(handle string) string {
 // next to a later turn's handles; nothing the device claims is asked. The
 // account stopped, or the session archived, end them at once.
 func TestFeishuGatewayServesASessionWhateverItsTurnsDo(t *testing.T) {
+	t.Parallel()
 	f := newGatewayFixture(t)
 	ctx := context.Background()
 	userInfo := func(material store.ExternalAccountMaterial) int {
@@ -478,6 +482,7 @@ func TestFeishuGatewayServesASessionWhateverItsTurnsDo(t *testing.T) {
 }
 
 func TestFeishuGatewayRefusesBlockedAndLocalOnlyCalls(t *testing.T) {
+	t.Parallel()
 	f := newGatewayFixture(t)
 	user := f.material.Gateway.UserHandle
 	before := len(f.upstream.seen())
@@ -525,6 +530,7 @@ func TestFeishuGatewayRefusesBlockedAndLocalOnlyCalls(t *testing.T) {
 }
 
 func TestFeishuGatewayHonoursIntegrationsSwitchAndRateLimits(t *testing.T) {
+	t.Parallel()
 	f := newGatewayFixture(t)
 	user := f.material.Gateway.UserHandle
 	f.server.feishuGateway.Integrations = integrations.New(false)
@@ -568,6 +574,7 @@ func (s *stubEvents) ServeConnection(w http.ResponseWriter, _ *http.Request, cal
 }
 
 func TestFeishuGatewayDelegatesEventConnections(t *testing.T) {
+	t.Parallel()
 	f := newGatewayFixture(t)
 	endpoint := func(headers map[string]string) (*http.Response, []byte) {
 		body := fmt.Sprintf(`{"AppID":"cli_fake","AppSecret":%q}`, f.material.Gateway.AppHandle)
@@ -631,6 +638,7 @@ func TestFeishuGatewayDelegatesEventConnections(t *testing.T) {
 }
 
 func TestExternalAppSecretReplacement(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	app := f.createApp(f.alice, "")
 	if app.RotateSecret {
@@ -651,6 +659,7 @@ func TestExternalAppSecretReplacement(t *testing.T) {
 // stand-ins, never a real token, between turns too, and refuses once the
 // session is archived.
 func TestFeishuGatewayAnswersUserRefreshWithStandIns(t *testing.T) {
+	t.Parallel()
 	f := newGatewayFixture(t)
 	gateway := f.material.Gateway
 	if !strings.HasPrefix(gateway.RefreshHandle, "fsr_") {

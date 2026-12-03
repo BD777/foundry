@@ -33,6 +33,7 @@ func (d *queueDaemon) toolEvent(sessionID, callID, status string) {
 // person can change or withdraw it, and a turn that ends first starts the
 // next with it.
 func TestChatQueueDeliveryModes(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"claude", "codex"} {
 		t.Run(provider, func(t *testing.T) {
 			backing := newEmptyTestStore(t)
@@ -130,6 +131,7 @@ func TestChatQueueDeliveryModes(t *testing.T) {
 // A runtime that takes no message mid-turn makes a held message wait for
 // the turn's end, and says so.
 func TestChatQueueDeliveryWithoutSteering(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "mock")
@@ -159,6 +161,7 @@ func TestChatQueueDeliveryWithoutSteering(t *testing.T) {
 // delivery like in their own chat, and one held when the turn ends starts
 // the next. A background helper keeps no queue.
 func TestChatQueueCoversSessionsAnotherSessionStarted(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")
@@ -242,6 +245,7 @@ func (d *queueDaemon) questionEvent(sessionID, callID, delivery string) {
 // the question gave up. Codex's questions do not hold the turn: its
 // messages keep waiting for a step.
 func TestChatQueueBoundaryWhileQuestionWaits(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"claude", "codex"} {
 		t.Run(provider, func(t *testing.T) {
 			backing := newEmptyTestStore(t)

@@ -7,6 +7,7 @@ import (
 )
 
 func TestOutstandingChildTurnsUsesParentIndex(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	rows, err := db.conn().QueryContext(context.Background(), `EXPLAIN QUERY PLAN
 		SELECT agent_sessions.parent_session_id

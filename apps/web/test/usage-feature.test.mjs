@@ -1,45 +1,34 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window({ url: "http://127.0.0.1/usage" });
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "SVGElement",
-  "HTMLButtonElement",
-  "HTMLInputElement",
-  "HTMLFormElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "FocusEvent",
-  "NodeFilter",
-  "DOMRect",
-  "PopStateEvent",
-]) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-}
-Object.assign(globalThis, {
-  getComputedStyle: window.getComputedStyle.bind(window),
-  requestAnimationFrame: window.requestAnimationFrame.bind(window),
-  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-  IS_REACT_ACT_ENVIRONMENT: true,
+import { setupDom } from "./harness/dom.mjs";
+const { window, createRoot } = await setupDom({
+  url: "http://127.0.0.1/usage",
+  extraKeys: [
+    "window",
+    "document",
+    "navigator",
+    "Node",
+    "Element",
+    "HTMLElement",
+    "SVGElement",
+    "HTMLButtonElement",
+    "HTMLInputElement",
+    "HTMLFormElement",
+    "MutationObserver",
+    "ResizeObserver",
+    "CustomEvent",
+    "Event",
+    "MouseEvent",
+    "PointerEvent",
+    "KeyboardEvent",
+    "FocusEvent",
+    "NodeFilter",
+    "DOMRect",
+    "PopStateEvent",
+  ],
 });
 window.HTMLElement.prototype.scrollIntoView = () => {};
 window.SVGElement.prototype.getBBox = () => ({
@@ -50,9 +39,6 @@ window.SVGElement.prototype.getBBox = () => ({
 });
 window.SVGElement.prototype.getComputedTextLength = () => 40;
 
-const { i18n } = await import("../src/i18n/index.ts");
-await i18n.changeLanguage("en");
-const { createRoot } = await import("react-dom/client");
 const { UsageFeature } = await import("../src/features/usage/index.ts");
 const { UsageTrend } = await import("../src/features/usage/usage-trend.tsx");
 const { groupedUsageTrend, usageBuckets } =

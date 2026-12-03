@@ -22,6 +22,7 @@ func (e sqliteCodeError) Error() string { return fmt.Sprintf("sqlite error %d", 
 func (e sqliteCodeError) Code() int     { return e.code }
 
 func TestDatabaseBusyAnswersRetryable(t *testing.T) {
+	t.Parallel()
 	for name, write := range map[string]func(http.ResponseWriter){
 		"busy":          func(w http.ResponseWriter) { writeResult(w, nil, fmt.Errorf("save: %w", sqliteCodeError{5})) },
 		"busy snapshot": func(w http.ResponseWriter) { writeResult(w, nil, sqliteCodeError{5 | 2<<8}) },
@@ -55,6 +56,7 @@ func TestDatabaseBusyAnswersRetryable(t *testing.T) {
 // 500 "database is locked". The read now needs no write lock, and a write
 // waits for the lock instead of failing.
 func TestSessionWorkSurvivesAnotherProcessWriteLock(t *testing.T) {
+	t.Parallel()
 	dbPath := t.TempDir() + "/foundry.db"
 	backing, err := sqlitestore.Open(dbPath)
 	if err != nil {

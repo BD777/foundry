@@ -10,6 +10,7 @@ import (
 )
 
 func TestEvidenceContractConfirmationAndAmendment(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	issue, err := db.CreateIssue(ctx, store.CreateIssueInput{WorkspaceID: "ws_evidence", SourceInput: "hi"})

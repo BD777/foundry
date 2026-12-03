@@ -12,6 +12,7 @@ import (
 // its workspace only (an item's conversation) run beside it, and still holds
 // it back for a writer session of the workspace.
 func TestPersonalAgentWriteGateSkipsReadOnlySessions(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws", "agent_ws")
 	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "p", AssistantID: "asst_p", Text: "Prepare a comparison", HomeWorkspaceID: "ws", Plan: &store.PersonalAgentItemPlan{Mode: "execute"}})

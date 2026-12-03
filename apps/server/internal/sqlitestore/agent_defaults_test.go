@@ -12,6 +12,7 @@ import (
 // removed, and a chat's override stops applying once the chat is paired
 // elsewhere.
 func TestAgentDefaults(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, err := Open(":memory:")
 	if err != nil {

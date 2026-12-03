@@ -6,6 +6,7 @@ import (
 )
 
 func TestNativeSteerUnknownIsNotARefusalToRetry(t *testing.T) {
+	t.Parallel()
 	payload := wsSessionSteeredPayload{wsReplyError: wsReplyError{Error: "native acknowledgement lost"}, OutcomeUnknown: true}
 	var unknown *deviceNoAnswerError
 	if !errors.As(payload.refusal(), &unknown) {

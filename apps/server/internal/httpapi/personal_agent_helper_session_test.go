@@ -37,6 +37,7 @@ func (f assistantFixture) createHelper(t *testing.T, arguments map[string]any) (
 // workspace its permission package includes, as its conversation's child,
 // followed as a task and counted against the person's §9 limits.
 func TestAssistantCreatesHelperThroughCreateSession(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	helper, text, failed := f.createHelper(t, map[string]any{
@@ -68,6 +69,7 @@ func TestAssistantCreatesHelperThroughCreateSession(t *testing.T) {
 // Only workspaces the assistant's permission package includes as a Member
 // start a helper; the refusal reads as dispatch_item's.
 func TestAssistantCreateSessionRefusesOutOfScopeWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	f.editPackage(t, func(pkg *store.PermissionPackage) {
 		pkg.Workspaces = store.PermissionListRule{Scope: store.PermissionListScopeListed, Include: []string{"ws_bob"}}
@@ -84,6 +86,7 @@ func TestAssistantCreateSessionRefusesOutOfScopeWorkspace(t *testing.T) {
 // A helper that names no account runs on the assistant's executor role
 // (its configured default), not on the workspace's first account.
 func TestAssistantCreateSessionAppliesExecutorDefault(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	registerHelperAccounts(t, f)
@@ -109,6 +112,7 @@ func TestAssistantCreateSessionAppliesExecutorDefault(t *testing.T) {
 // the assistant's own prompt without a Foundry preamble, and reconciles to
 // review when that turn completes.
 func TestLegacyInFlightOperationDrainsThroughTheGenericPath(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := mustAgent(t, f)
@@ -178,6 +182,7 @@ func TestLegacyInFlightOperationDrainsThroughTheGenericPath(t *testing.T) {
 // A helper's finished turn reaches the assistant conversation as turn_end,
 // the generic child report, not a separate supervision notice only.
 func TestAssistantHelperTurnEndReachesTheConversation(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	if _, err := f.server.store.StartAgentSession(ctx, f.conversation.ID); err != nil {
@@ -214,6 +219,7 @@ func TestAssistantHelperTurnEndReachesTheConversation(t *testing.T) {
 // run control, so it can be stopped; legacy token and time budgets in the
 // settings JSON bound nothing (DEV-271).
 func TestAssistantCreateSessionKeepsLegacyBudgetInert(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := mustAgent(t, f)

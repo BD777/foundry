@@ -15,6 +15,7 @@ import (
 // chat is paired in: the person's own setup. A group the person pairs is not a
 // direct chat, and without one the bot is listed with its reason.
 func TestNoticeBotIsOfferedOnlyWithAPairedDirectChat(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	ctx := context.Background()
 	assistant, err := f.db.CreatePersonalAgent(ctx, store.PersonalAgent{

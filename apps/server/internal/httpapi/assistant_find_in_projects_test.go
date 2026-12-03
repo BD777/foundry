@@ -16,6 +16,7 @@ import (
 // person cannot read is never searched. The project files name each
 // project's distinctive names.
 func TestFindInProjectsLooksNamesUpInReadableProjects(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	chats := f.server.store.(store.DaemonChangeStore)

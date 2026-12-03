@@ -174,6 +174,7 @@ func noticeKindOfEvent(t *testing.T, s *Store, id string) sql.NullString {
 }
 
 func TestRetiredUpkeepNoticesMigrationRunsOnceAndMatchesOnlyAssistantHomeUpkeepInputs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "foundry.db")
 

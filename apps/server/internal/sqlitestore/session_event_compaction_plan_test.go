@@ -78,6 +78,7 @@ func rowByID(turn []*compactionRow, id string) *compactionRow {
 }
 
 func TestPlanRemovesSnapshotsThatShowInPlace(t *testing.T) {
+	t.Parallel()
 	removed, turn := planned(t,
 		step("think_1", "Thinking", "think", "reasoning", "", "running", "Let"),
 		step("think_2", "Thought", "think", "reasoning", "", "completed", "Let me."),
@@ -102,6 +103,7 @@ func TestPlanRemovesSnapshotsThatShowInPlace(t *testing.T) {
 // the prompt counts and keeps the larger output (DEV-142). Numbers from a
 // real AsterGate request.
 func TestPlanFoldsTheSettledPromptOverAnOverstatedStep(t *testing.T) {
+	t.Parallel()
 	removed, turn := planned(t,
 		withUsage(step("think", "Thought", "think", "reasoning", "", "completed", "Plan"), "req_1", 1738959, 0),
 		withUsage(step("tool_1", "Using tool", "tool", "tool", "call_1", "running", "Bash"), "req_1", 1738959, 0),
@@ -120,6 +122,7 @@ func TestPlanFoldsTheSettledPromptOverAnOverstatedStep(t *testing.T) {
 }
 
 func TestPlanKeepsSnapshotsTheWebShowsApart(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		events []store.AgentSessionEvent
@@ -189,6 +192,7 @@ func TestPlanKeepsSnapshotsTheWebShowsApart(t *testing.T) {
 // reads none of a turn's reports but the session's state events, which
 // compaction keeps on its own (compactTurn).
 func TestPlanKeepsContextReportsTheTranscriptTakes(t *testing.T) {
+	t.Parallel()
 	removed, _ := planned(t,
 		contextUsage("ctx_first", 100, 0, false),
 		contextUsage("ctx_window", 200, 1000, false),
@@ -204,6 +208,7 @@ func TestPlanKeepsContextReportsTheTranscriptTakes(t *testing.T) {
 }
 
 func TestPlanFoldsUsageOnlyWhereTheWebWouldPutIt(t *testing.T) {
+	t.Parallel()
 	// A report no step names goes to the latest step when that is a
 	// process step without usage; one that an answer names stays.
 	removed, turn := planned(t,
@@ -226,6 +231,7 @@ func TestPlanFoldsUsageOnlyWhereTheWebWouldPutIt(t *testing.T) {
 // answer begun before it and finished after it pushes to the step's own
 // time: that snapshot stays. Later in the group it goes.
 func TestPlanKeepsTheSnapshotThatStartsItsGroup(t *testing.T) {
+	t.Parallel()
 	answer := func(id, text string) store.AgentSessionEvent {
 		return store.AgentSessionEvent{ID: id, Label: "Response stream", Detail: text,
 			Message: &store.TranscriptMessage{ID: "answer", Kind: "assistant", Text: text}}

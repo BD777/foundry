@@ -69,6 +69,7 @@ func seedProgressSession(t *testing.T, db store.Store, workspaceID, agentID stri
 }
 
 func TestGetSessionCarriesPullableProgress(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	token, err := db.MintAgentSessionToken(ctx, parent.ID)
@@ -112,6 +113,7 @@ func TestGetSessionCarriesPullableProgress(t *testing.T) {
 }
 
 func TestReadProgressPagesToolCalls(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	token, err := db.MintAgentSessionToken(ctx, parent.ID)
@@ -173,6 +175,7 @@ func TestReadProgressPagesToolCalls(t *testing.T) {
 }
 
 func TestListSessionsCarriesCheapProgress(t *testing.T) {
+	t.Parallel()
 	db, parent := lineageFixture(t)
 	ctx := context.Background()
 	token, err := db.MintAgentSessionToken(ctx, parent.ID)

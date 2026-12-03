@@ -47,6 +47,7 @@ func confirmedIssueOnDevice(t *testing.T, db *Store, workspaceID string) store.I
 
 // An Issue's execution is one running turn of its device: its session.
 func TestARunningExecutionIsOneTurn(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerDeviceWithAgent(t, db, "dev_turns", "ws_turns", "agent_turns")
@@ -78,6 +79,7 @@ func removeDeviceForTest(t *testing.T, db *Store, deviceID string) {
 // report on it again. Once tombstoned it registers and takes work no more;
 // once purged it is listed no more.
 func TestRemovedDeviceRefusesRegistrationAndWork(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerDeviceRemovalDaemon(t, db, "dev_removed", "ws_removed")
@@ -141,6 +143,7 @@ func TestRemovedDeviceRefusesRegistrationAndWork(t *testing.T) {
 // A connected device with turns running is removed only once the person
 // confirms the turns stop with it; without running turns it goes at once.
 func TestRemovingConnectedDeviceAsksBeforeStoppingTurns(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_turns", "agent_turns")
@@ -178,6 +181,7 @@ func TestRemovingConnectedDeviceAsksBeforeStoppingTurns(t *testing.T) {
 // scheduled work without a confirmed stop, knowledge writes awaiting their
 // receipt and live resource leases go with it.
 func TestOfflineDeviceWithUnfinishedWorkIsRemovable(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerDeviceRemovalDaemon(t, db, "dev_stuck", "ws_stuck")
@@ -215,6 +219,7 @@ func TestOfflineDeviceWithUnfinishedWorkIsRemovable(t *testing.T) {
 // was queued before: the gate runs before terminal handling in
 // StartAgentSession.
 func TestRemovedDeviceSessionCannotStart(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerAgentSessionTestDaemon(t, db, "ws_start", "agent_start")
@@ -236,6 +241,7 @@ func TestRemovedDeviceSessionCannotStart(t *testing.T) {
 // TestRemovedDeviceIssueCannotRequeue exercises the request-changes path
 // that would otherwise re-dispatch to the device.
 func TestRemovedDeviceIssueCannotRequeue(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerDeviceRemovalDaemon(t, db, "dev_requeue", "ws_requeue")
@@ -265,6 +271,7 @@ func TestRemovedDeviceIssueCannotRequeue(t *testing.T) {
 // of two consistent outcomes, and after the tombstone commits every later
 // dispatch attempt must fail.
 func TestRemovalVersusClaimRace(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	registerDeviceRemovalDaemon(t, db, "dev_race", "ws_race")

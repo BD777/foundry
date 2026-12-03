@@ -71,6 +71,7 @@ func (f assistantFixture) httpIssueCall(t *testing.T, method, path, body string)
 // An Issue's own sessions and the assistant never see the issues tool; the
 // person's chats and the sessions they start do.
 func TestIssuesToolIsOfferedOnlyToThePersonsOwnSessions(t *testing.T) {
+	t.Parallel()
 	skipWhileIssuesHidden(t)
 	f := newAssistantFixture(t)
 	ctx := context.Background()
@@ -117,6 +118,7 @@ func TestIssuesToolIsOfferedOnlyToThePersonsOwnSessions(t *testing.T) {
 // While issuesEnabled is false the Issue tools are not listed, and a call to
 // the issues tool is refused before anything is written.
 func TestIssueToolsAreHiddenWhileIssuesAreDisabled(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	chat := f.startSession(t, "ws_alice", "", "a chat in a project")
 	token := f.mint(t, chat.ID)
@@ -156,6 +158,7 @@ func mcpListedNames(t *testing.T, handler http.Handler, token string) []string {
 // create through MCP makes the same Issue the HTTP route does, under the
 // person's account; the same refusals and replays apply.
 func TestIssueCreateOverMCPMakesTheSameIssueAsTheRoute(t *testing.T) {
+	t.Parallel()
 	skipWhileIssuesHidden(t)
 	f := newAssistantFixture(t)
 	chat := f.startSession(t, "ws_alice", "", "a chat in a project")
@@ -205,6 +208,7 @@ func TestIssueCreateOverMCPMakesTheSameIssueAsTheRoute(t *testing.T) {
 // proposal; a confirmed contract is edited by a new draft, and the Issue keeps
 // its confirmed revision until the person confirms.
 func TestIssueDraftOverMCPSavesTheRoutesContractAsAProposal(t *testing.T) {
+	t.Parallel()
 	skipWhileIssuesHidden(t)
 	f := newAssistantFixture(t)
 	ctx := context.Background()
@@ -270,6 +274,7 @@ func TestIssueDraftOverMCPSavesTheRoutesContractAsAProposal(t *testing.T) {
 // agent may ask the status and give feedback, but not answer the question the
 // Issue waits on.
 func TestIssueCommentOverMCPNeverAnswersTheQuestion(t *testing.T) {
+	t.Parallel()
 	skipWhileIssuesHidden(t)
 	f := newAssistantFixture(t)
 	ctx := context.Background()
@@ -320,6 +325,7 @@ func TestIssueCommentOverMCPNeverAnswersTheQuestion(t *testing.T) {
 // Retrying a clarification through MCP answers what the route does when there
 // is nothing to retry.
 func TestIssueRetryOverMCPMatchesTheRoute(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	chat := f.startSession(t, "ws_alice", "", "a chat in a project")
 	token := f.mint(t, chat.ID)
@@ -337,6 +343,7 @@ func TestIssueRetryOverMCPMatchesTheRoute(t *testing.T) {
 // Confirming, discarding, answering, abandoning and accepting are refused over
 // MCP by name, and an unknown op is refused.
 func TestIssuesToolRefusesThePersonsDecisionsOverMCP(t *testing.T) {
+	t.Parallel()
 	skipWhileIssuesHidden(t)
 	f := newAssistantFixture(t)
 	chat := f.startSession(t, "ws_alice", "", "a chat in a project")
@@ -454,6 +461,7 @@ func chooseEnum(spec map[string]any) string {
 // An agent that follows only the issues tool's answers drafts a contract that
 // validates and saves; the same agent can tell what confirming would still need.
 func TestAgentDraftFromTheSchemaOutlineIsValid(t *testing.T) {
+	t.Parallel()
 	t.Skip("DEV-298h: Issues are turned off on this server, so the issues tool is not offered; re-enable when Issues return")
 	f := newAssistantFixture(t)
 	chat := f.startSession(t, "ws_alice", "", "a chat in a project")
@@ -487,6 +495,7 @@ func TestAgentDraftFromTheSchemaOutlineIsValid(t *testing.T) {
 // A problem names the allowed values of the enum fields it mentions, on the
 // validate answer and in a refused draft alike.
 func TestIssueProblemsNameTheAllowedValues(t *testing.T) {
+	t.Parallel()
 	skipWhileIssuesHidden(t)
 	f := newAssistantFixture(t)
 	chat := f.startSession(t, "ws_alice", "", "a chat in a project")
@@ -513,6 +522,7 @@ func TestIssueProblemsNameTheAllowedValues(t *testing.T) {
 
 // Each part of the outline is answered by name, and an unknown part is refused.
 func TestIssueSchemaAnswersParts(t *testing.T) {
+	t.Parallel()
 	skipWhileIssuesHidden(t)
 	f := newAssistantFixture(t)
 	chat := f.startSession(t, "ws_alice", "", "a chat in a project")

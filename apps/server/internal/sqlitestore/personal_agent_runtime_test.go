@@ -9,6 +9,7 @@ import (
 )
 
 func TestAssistantRunSnapshotCannotChangeAfterIntentIsPinned(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	input := store.PersonalAgentRunSnapshot{ID: "run-1", UserID: "person", AssistantID: "asst_person", Role: "coordinator", WorkspaceID: "ws-own", DeviceID: "device-a", Runtime: "codex", ProfileID: "local", Model: "model-a", ConfigHash: "configuration-a"}
 	saved, err := db.RecordPersonalAgentRunSnapshot(ctx, input)
@@ -35,6 +36,7 @@ func TestAssistantRunSnapshotCannotChangeAfterIntentIsPinned(t *testing.T) {
 }
 
 func TestAssistantNativeEndRequiresExactInputReceipt(t *testing.T) {
+	t.Parallel()
 	for _, exact := range []bool{false, true} {
 		t.Run(map[bool]string{false: "legacy", true: "exact"}[exact], func(t *testing.T) {
 			db, ctx := newTestStore(t), context.Background()

@@ -17,6 +17,7 @@ import (
 // their requests say shared, an exclusive request is refused while they
 // hold it, and the owner's slots setting changes only what it names.
 func TestComputeLeasesShareTheDeviceWhenItsWorkerCan(t *testing.T) {
+	t.Parallel()
 	f := newReachFixture(t)
 	ctx := context.Background()
 	live := httptest.NewServer(f.handler)

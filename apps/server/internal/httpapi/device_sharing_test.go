@@ -54,6 +54,7 @@ func listedDevices(t *testing.T, handler http.Handler, session string) map[strin
 }
 
 func TestPairingUnderAnotherPersonsSystemAccountAsksAndLabelsBothDevices(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	owner := setupOwner(t, server, handler)
 	member := inviteAndJoin(t, handler, owner, store.RoleMember, "member")
@@ -116,6 +117,7 @@ func TestPairingUnderAnotherPersonsSystemAccountAsksAndLabelsBothDevices(t *test
 }
 
 func TestPairingUnderSeparateSystemAccountsAsksNothing(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	owner := setupOwner(t, server, handler)
 	member := inviteAndJoin(t, handler, owner, store.RoleMember, "member")
@@ -126,6 +128,7 @@ func TestPairingUnderSeparateSystemAccountsAsksNothing(t *testing.T) {
 }
 
 func TestSharedAccountMessageNamesEveryone(t *testing.T) {
+	t.Parallel()
 	if got := sharedAccountMessage([]string{"Alice"}); !strings.HasPrefix(got, "This computer account is already used by Alice in Foundry. If you continue, you share it: you'll both work") {
 		t.Fatalf("one: %s", got)
 	}
@@ -135,6 +138,7 @@ func TestSharedAccountMessageNamesEveryone(t *testing.T) {
 }
 
 func TestAssistantHomeIsNeverSuggestedOnASharedSystemAccount(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	owner := setupOwner(t, server, handler)
 	member := inviteAndJoin(t, handler, owner, store.RoleMember, "member")

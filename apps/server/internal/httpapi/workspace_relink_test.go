@@ -48,6 +48,7 @@ func answerRelink(t *testing.T, conn *websocket.Conn, moved store.WorkspaceNativ
 // folder missing, sessions there are refused with what to do, and locating
 // the folder serves the same workspace from it.
 func TestMissingFolderIsReportedAndLocated(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	registerMacWorkspaces(t, db)
 	ctx := context.Background()
@@ -129,6 +130,7 @@ func removeAndForget(t *testing.T, server *Server, conn *websocket.Conn) {
 // Removing a workspace whose folder is gone deletes it at once, with what
 // it owned; the device only forgets it.
 func TestRemovingAMissingFolderWorkspaceDeletesIt(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	registerMacWorkspaces(t, db)
 	ctx := context.Background()
@@ -155,6 +157,7 @@ func TestRemovingAMissingFolderWorkspaceDeletesIt(t *testing.T) {
 // Nothing selected stays nothing selected: a read for "none" never picks the
 // first workspace.
 func TestDataReadForNoWorkspace(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	registerMacWorkspaces(t, db)
 	server := NewServer(db)

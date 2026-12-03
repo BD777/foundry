@@ -6,6 +6,7 @@ import (
 )
 
 func TestDecodeStrictJSONRejectsUnknownAndTrailingValues(t *testing.T) {
+	t.Parallel()
 	target := struct {
 		Message string `json:"message"`
 	}{}
@@ -25,6 +26,7 @@ func TestDecodeStrictJSONRejectsUnknownAndTrailingValues(t *testing.T) {
 }
 
 func TestValidateWebSocketEnvelopeLimitsFields(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		envelope wsEnvelope

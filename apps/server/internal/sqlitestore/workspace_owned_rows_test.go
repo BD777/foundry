@@ -135,6 +135,7 @@ func registerOtherWorkspace(t *testing.T, db *Store) {
 // A table keyed by a workspace, issue, run or session is deleted with its
 // workspace and pruned when orphaned: it is listed in workspaceOwnedRows.
 func TestEveryTableNamingAnOwnerIsOwned(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	owned := map[string]bool{}
 	for _, rows := range workspaceOwnedRows {
@@ -153,6 +154,7 @@ func TestEveryTableNamingAnOwnerIsOwned(t *testing.T) {
 }
 
 func TestSessionWorkFollowsWorkspaceDeletionAndOrphanPruning(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"delete", "reopen"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
@@ -224,6 +226,7 @@ func TestSessionWorkFollowsWorkspaceDeletionAndOrphanPruning(t *testing.T) {
 // workspace's issue iss_106 stayed behind, the next issue was numbered 106
 // again, and creating it failed on the evidence_records unique key.
 func TestDeleteWorkspaceLeavesNothingOfItsIssuesOrSessions(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	if err := db.RegisterDaemon(ctx, homeRegistration("dev_home", "linux-dev")); err != nil {
@@ -324,6 +327,7 @@ func TestDeleteWorkspaceLeavesNothingOfItsIssuesOrSessions(t *testing.T) {
 // Issue numbers are never handed out twice: not after the issue that had
 // one was deleted with its workspace, and not after a restart.
 func TestIssueNumbersAreNeverHandedOutTwice(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/foundry.db"
 	db := openTestStore(t, path)
 	ctx := context.Background()
@@ -368,6 +372,7 @@ func TestIssueNumbersAreNeverHandedOutTwice(t *testing.T) {
 // before they cascaded, logs how many, and hands out no issue number those
 // rows still name. Rows that belong to nothing stay.
 func TestOpenPrunesRowsOfDeletedWorkspacesIssuesAndSessions(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir() + "/foundry.db"
 	db := openTestStore(t, path)
 	ctx := context.Background()
@@ -466,6 +471,7 @@ func TestOpenPrunesRowsOfDeletedWorkspacesIssuesAndSessions(t *testing.T) {
 }
 
 func TestKnowledgeAuthorityAndPendingContextPatchProtectWorkspaceDeletion(t *testing.T) {
+	t.Parallel()
 	db, ctx := newTestStore(t), context.Background()
 	if err := db.RegisterDaemon(ctx, homeRegistration("dev_home", "home")); err != nil {
 		t.Fatal(err)

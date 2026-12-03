@@ -11,6 +11,7 @@ import (
 // A new input never carries the previous input's answer: published with the
 // session, a stale answer reads as the current one.
 func TestNewInputClearsThePreviousAnswer(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_turn", "agent_turn")
@@ -44,6 +45,7 @@ func TestNewInputClearsThePreviousAnswer(t *testing.T) {
 // Starting a queued input clears an answer the row still holds (a row
 // written before inputs cleared it, or by any other path).
 func TestStartingAnInputClearsAStaleAnswer(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_stale", "agent_stale")
@@ -77,6 +79,7 @@ func TestStartingAnInputClearsAStaleAnswer(t *testing.T) {
 // Status changes load and return the session row only, never its
 // transcript: a long chat has thousands of events.
 func TestSessionTransitionsLeaveTheTranscriptOut(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_slim", "agent_slim")

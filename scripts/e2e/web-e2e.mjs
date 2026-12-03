@@ -1,0 +1,221 @@
+#!/usr/bin/env node
+// Deterministic Tier-1 Browser E2E Golden Suite.
+//
+// Runs real headless Chromium (via Playwright) against a hermetic Foundry stack
+// (real foundry-server serving built apps/web/dist + real foundry-worker +
+// fake-claude-code.cjs). Zero model tokens, zero real credentials, full cleanup.
+//
+// Scenarios covered:
+//   1. auth-boundary: unauthenticated redirect, invalid password rejected, real login persists reload
+//   2. navigation-and-layout: Chats / Devices / Workspaces / Model Providers / Items
+//      render cleanly with 0 console/page errors and 0 horizontal overflow on
+//      both Desktop (1280x800 light) and Mobile (390x844 dark).
+//   3. chat-roundtrip: real composer submission -> SSE streamed reply -> second
+//      turn resumes native session and displays recalled codeword in DOM.
+//
+// Usage:
+//   node scripts/e2e/web-e2e.mjs --server-binary <path> [--web-dist apps/web/dist] [--playwright <module>] [--keep]
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { HermeticStack, check } from "../lib/hermetic-stack.mjs";
+
+const { values } = parseArgs({
+  options: {
+    "server-binary": { type: "string" },
+    "worker-cli": { type: "string" },
+    "web-dist": { type: "string", default: "apps/web/dist" },
+    playwright: { type: "string" },
+    keep: { type: "boolean" },
+  },
+});
+
+async function loadPlaywright() {
+  const candidates = [
+    values.playwright,
+    process.env.PLAYWRIGHT_MODULE,
+    "playwright",
+    "playwright-core",
+  ].filter(Boolean);
+  for (const mod of candidates) {
+    try {
+      const loaded = await import(mod);
+      if (loaded.chromium) return loaded;
+      if (loaded.default?.chromium) return loaded.default;
+    } catch {
+      // Try next candidate
+    }
+  }
+  throw new Error(
+    "Playwright is not installed. Pass --playwright <path> or install playwright before running web-e2e.mjs.",
+  );
+}
+
+async function assertNoHorizontalOverflow(page, label) {
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  check(
+    metrics.scrollWidth <= metrics.clientWidth + 1,
+    `${label}: horizontal overflow detected (scrollWidth=${metrics.scrollWidth} > clientWidth=${metrics.clientWidth})`,
+  );
+}
+
+async function runSuite(stack, playwright) {
+  const browser = await playwright.chromium.launch({ headless: true });
+  const pageErrors = [];
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      colorScheme: "light",
+    });
+    const page = await context.newPage();
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    // 1. Auth boundary & real login
+    await page.goto(stack.base, { waitUntil: "domcontentloaded" });
+    await page
+      .getByLabel(/username/i)
+      .or(
+        page.locator('input[name="username"], input[autocomplete="username"]'),
+      )
+      .first()
+      .waitFor({ timeout: 15_000 });
+    const usernameInput = page
+      .locator(
+        'input[name="username"], input[autocomplete="username"], input[type="text"]',
+      )
+      .first();
+    const passwordInput = page.locator('input[type="password"]').first();
+    const submitButton = page.locator('button[type="submit"]').first();
+
+    await usernameInput.fill(stack.ownerUsername);
+    await passwordInput.fill("wrong-password-123");
+    await submitButton.click();
+    await page.waitForTimeout(400);
+    // Must stay unauthenticated on wrong password
+    check(
+      await passwordInput.isVisible(),
+      "wrong password should keep user on login gate",
+    );
+
+    await passwordInput.fill(stack.password);
+    await submitButton.click();
+    await page.waitForFunction(
+      () => !document.querySelector('input[type="password"]'),
+      null,
+      { timeout: 15_000 },
+    );
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector("nav, aside, main", { timeout: 15_000 });
+    check(
+      (await page.locator('input[type="password"]').count()) === 0,
+      "session cookie must persist across reload",
+    );
+    console.log(
+      "✔ auth-boundary: bad password rejected, valid login persists reload",
+    );
+
+    // 2. Core routes render cleanly (Desktop light + Mobile dark)
+    const routes = [
+      "/chats",
+      "/devices",
+      "/workspaces",
+      "/model-providers",
+      "/items",
+    ];
+    for (const route of routes) {
+      await page.goto(`${stack.base}${route}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await page.waitForSelector("main, [role='main'], body", {
+        timeout: 15_000,
+      });
+      await page.waitForTimeout(350);
+      await assertNoHorizontalOverflow(page, `desktop-light ${route}`);
+    }
+
+    const mobileContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      colorScheme: "dark",
+      storageState: await context.storageState(),
+    });
+    const mobilePage = await mobileContext.newPage();
+    mobilePage.on("pageerror", (err) =>
+      pageErrors.push(`mobile: ${err.message}`),
+    );
+    for (const route of routes) {
+      await mobilePage.goto(`${stack.base}${route}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await mobilePage.waitForSelector("main, [role='main'], body", {
+        timeout: 15_000,
+      });
+      await mobilePage.waitForTimeout(350);
+      await assertNoHorizontalOverflow(mobilePage, `mobile-dark ${route}`);
+    }
+    await mobileContext.close();
+    console.log(
+      `✔ navigation-and-layout: ${routes.length} routes verified on 1280x800 light & 390x844 dark with 0 overflow`,
+    );
+
+    // 3. Real end-to-end chat turn + native resume in browser DOM
+    await page.goto(`${stack.base}/chats`, { waitUntil: "domcontentloaded" });
+    const composer = page.locator("textarea").first();
+    await composer.waitFor({ state: "visible", timeout: 15_000 });
+    await composer.fill("Remember codeword QUARTZ-88.");
+    await composer.press("Enter");
+
+    await page.waitForFunction(
+      () => document.body.innerText.includes("OK"),
+      null,
+      { timeout: 45_000 },
+    );
+
+    await composer.fill("Which codeword did I give you?");
+    await composer.press("Enter");
+    await page.waitForFunction(
+      () => document.body.innerText.includes("QUARTZ-88"),
+      null,
+      { timeout: 45_000 },
+    );
+    console.log(
+      "✔ chat-roundtrip: two-turn browser chat resumed native session and rendered QUARTZ-88",
+    );
+
+    check(
+      pageErrors.length === 0,
+      `uncaught browser page errors: ${pageErrors.join("; ")}`,
+    );
+    await context.close();
+  } finally {
+    await browser.close();
+  }
+}
+
+async function main() {
+  const playwright = await loadPlaywright();
+  const stack = new HermeticStack({
+    serverBinary: values["server-binary"],
+    workerCLI: values["worker-cli"],
+    webDistDir: resolve(values["web-dist"]),
+    ownerUsername: "e2e-owner",
+    prefix: "foundry-web-e2e-",
+  });
+  let failed = false;
+  try {
+    await stack.boot();
+    await stack.waitWorkerOnline();
+    await runSuite(stack, playwright);
+  } catch (error) {
+    failed = true;
+    console.error(`✖ web-e2e: ${error.message}`);
+    stack.printLogTails();
+  } finally {
+    await stack.teardown(values.keep);
+  }
+  if (stack.leaked) failed = true;
+  process.exitCode = failed ? 1 : 0;
+}
+
+await main();

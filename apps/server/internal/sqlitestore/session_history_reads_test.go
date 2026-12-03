@@ -93,6 +93,7 @@ func (r *recordingExecutor) rowsRead(t *testing.T) int {
 }
 
 func TestInputAnswerReadsOnlyTheCurrentInputsEvents(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	const session = "sess_answer"
@@ -179,6 +180,7 @@ func TestInputAnswerReadsOnlyTheCurrentInputsEvents(t *testing.T) {
 // Completing records the answer the transcript lacks, and only that, while
 // the session's earlier history stays unread.
 func TestCompletingRecordsAMissingAnswerFromTheCurrentInputOn(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_answer", "agent_answer")
@@ -206,6 +208,7 @@ func TestCompletingRecordsAMissingAnswerFromTheCurrentInputOn(t *testing.T) {
 }
 
 func TestSessionConversationReadsOnlyTheTurnsItKeeps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	const session = "sess_conversation"
@@ -298,6 +301,7 @@ func TestSessionConversationReadsOnlyTheTurnsItKeeps(t *testing.T) {
 }
 
 func TestStartupChecksOnlyChatsWrittenSinceTheirLastCheck(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerTwoRuntimes(t, db, "ws_checked")

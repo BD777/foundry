@@ -9,6 +9,7 @@ import (
 )
 
 func TestKnowledgeRootRecallUsesCurrentAuthorityAndAccount(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	root, err := f.server.store.CreateKnowledgeVault(ctx, store.KnowledgeVault{ID: "memory", UserID: f.aliceID, Kind: "memory", WorkspaceID: "ws_alice", DeviceID: "dev_alice", RootPath: "knowledge"})
@@ -47,6 +48,7 @@ func TestKnowledgeRootRecallUsesCurrentAuthorityAndAccount(t *testing.T) {
 	}
 }
 func TestAssistantSnapshotDoesNotTreatLegacyInferenceAsFact(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	_, err := f.server.store.AddPersonalAgentMemory(ctx, store.PersonalAgentMemoryItem{UserID: f.aliceID, Content: "Unconfirmed guess", Origin: store.PersonalAgentMemoryInferred, Status: store.PersonalAgentMemoryActive})

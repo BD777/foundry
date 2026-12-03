@@ -7,6 +7,7 @@ import (
 )
 
 func TestIssueRuntimeOptionsPersistThroughFeedback(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	ctx := context.Background()
 	for _, runtime := range []string{"claude", "codex"} {

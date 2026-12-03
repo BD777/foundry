@@ -11,6 +11,7 @@ import (
 // (packages/protocol/test/provider-endpoint.test.mjs), so the web preview is
 // what the server saves.
 func TestNormalizeProviderBaseURLMatchesProtocolFixtures(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../../packages/protocol/test/provider-endpoint-fixtures.json")
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +51,7 @@ func TestNormalizeProviderBaseURLMatchesProtocolFixtures(t *testing.T) {
 // A promoted copy is corrected while its device keeps the old form; the two
 // still name one endpoint. A bare Codex host is not assumed to be /v1.
 func TestSameProviderEndpointComparesRepairedForms(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		runtime, a, b string
 		want          bool

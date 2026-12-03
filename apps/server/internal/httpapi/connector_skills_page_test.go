@@ -17,6 +17,7 @@ import (
 // connectorSkills names the connector, and turning one off sticks for the
 // page and for sessions. When the connector is no longer granted they go.
 func TestConnectorSkillsAreOnInTheWorkspaceSkillsPage(t *testing.T) {
+	t.Parallel()
 	f := newIsolationFixture(t)
 	ctx := context.Background()
 	registry := &npmRegistryFake{name: "corpcli", tarballs: map[string][]byte{}}

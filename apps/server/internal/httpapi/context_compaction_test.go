@@ -12,6 +12,7 @@ import (
 // A compaction's counts and the summary the agent continued from survive
 // the device's report and the browser's read (DEV-083).
 func TestContextCompactionKeepsItsSummary(t *testing.T) {
+	t.Parallel()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
 	registerQueueDevice(t, backing, "claude")

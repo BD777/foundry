@@ -18,6 +18,7 @@ import (
 // read with a wait, unsubscribe. Nobody else reads its subscription, and a
 // person who connected no app gets nothing.
 func TestFeishuEventsToolServesConnectedApps(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	f.connect(f.alice, f.createApp(f.alice, ""))
 	source := feishueventstest.NewFakeSource("cli_fake", "secret_fake")

@@ -45,6 +45,7 @@ func taskEvent(id, label, taskID, taskType, detail string) store.AgentSessionEve
 // a subagent's start, a background command's end, and the first load of each
 // workspace; a background command's start and the transcript itself do not.
 func TestAgentSessionStateEventsBeforeAWindow(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerAgentSessionTestDaemon(t, db, "ws_state", "agent_state")
@@ -123,6 +124,7 @@ func TestAgentSessionStateEventsBeforeAWindow(t *testing.T) {
 // The state keys are read from the partial state index alone, with or
 // without a cursor.
 func TestAgentSessionStateKeysUseTheStateIndex(t *testing.T) {
+	t.Parallel()
 	db := newTestStore(t)
 	for _, paged := range []bool{false, true} {
 		args := []any{"sess"}

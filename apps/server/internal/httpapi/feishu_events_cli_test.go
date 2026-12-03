@@ -21,6 +21,7 @@ import (
 // sees, and the event Feishu pushes reaches feishu-cli. Skipped when
 // feishu-cli, node or the built worker is missing.
 func TestFeishuCLIEventConsumeThroughTheServer(t *testing.T) {
+	t.Parallel()
 	workerDist := requireWorkerBuild(t, filepath.Join("connectors", "feishu-gateway-forwarder.js"))
 	cli := os.Getenv("FOUNDRY_FEISHU_CLI")
 	if cli == "" {

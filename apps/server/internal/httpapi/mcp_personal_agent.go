@@ -99,8 +99,14 @@ type workspaceLifecycle interface {
 	RestoreWorkspace(ctx context.Context, actor WorkspaceActor, workspaceID string) (store.WorkspaceProjection, error)
 }
 
-// lifecycleFor is the lifecycle a server applies; tests replace it.
-var lifecycleFor = func(s *Server) workspaceLifecycle { return s }
+// lifecycleFor is the lifecycle a server applies; package tests override it
+// per Server instance via Server.testLifecycle so parallel tests stay isolated.
+var lifecycleFor = func(s *Server) workspaceLifecycle {
+	if s.testLifecycle != nil {
+		return s.testLifecycle
+	}
+	return s
+}
 
 // refuse is personalagent.Refuse: a refusal of kind with status.
 func refuse(kind string, status int, format string, args ...any) error {

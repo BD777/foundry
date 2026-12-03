@@ -73,6 +73,7 @@ func (f helperFixture) caller(t *testing.T, session store.AgentSession) func(str
 // (2026-11-19: read_context on the parent was refused). The rest of that
 // workspace stays out of its reach.
 func TestHelperReadsItsOwnParentChain(t *testing.T) {
+	t.Parallel()
 	f := newHelperFixture(t, "rerun the cases from the day before yesterday")
 	ctx := context.Background()
 	other, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -126,6 +127,7 @@ func TestHelperReadsItsOwnParentChain(t *testing.T) {
 // sender's conversation travel with the message as a checked fact (who,
 // when, where, the words); other words refuse the call.
 func TestPersonQuoteTravelsAsACheckedFact(t *testing.T) {
+	t.Parallel()
 	f := newHelperFixture(t, "approve上面的mr，然后合入")
 	ctx := context.Background()
 	workspaceChat, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{

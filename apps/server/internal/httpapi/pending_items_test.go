@@ -23,6 +23,7 @@ func toolEvent(id, sessionID, command, output string) store.AgentSessionEvent {
 // errors the old output rules matched make no item. Only the runtime's own
 // permission_denied event, a structured fact, does.
 func TestToolOutputMakesNoNeedsYouItem(t *testing.T) {
+	t.Parallel()
 	for _, output := range []string{
 		"sudo: a password is required",
 		"Error: Foundry gateway: this profile lacks the im:message scope",
@@ -105,6 +106,7 @@ func (f *pendingFixture) item(source string) pendingItemView {
 }
 
 func TestPendingItemsFollowWhatSessionsRecord(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	reactions := pendingReactions{f.server}
@@ -202,6 +204,7 @@ func TestPendingItemsFollowWhatSessionsRecord(t *testing.T) {
 }
 
 func TestPendingItemsIgnoreSessionsThePersonDidNotStart(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	child, err := f.server.store.CreateAgentSession(ctx, store.CreateAgentSessionInput{
@@ -218,6 +221,7 @@ func TestPendingItemsIgnoreSessionsThePersonDidNotStart(t *testing.T) {
 }
 
 func TestPendingItemsFollowAnIssueQuestion(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	reactions := pendingReactions{f.server}
 	issue := store.Issue{ID: "iss_1", WorkspaceID: "ws_pending", Title: "Ship the export", Status: "blocked", CreatedByUserID: f.session.CreatedByUserID,
@@ -243,6 +247,7 @@ func TestPendingItemsFollowAnIssueQuestion(t *testing.T) {
 // as the chat's next message. Their next message, a stopped turn, or the
 // chat's archiving closes it.
 func TestPersonChatQuestionsStayOpenUntilThePersonAnswers(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	reactions := pendingReactions{f.server}
@@ -326,6 +331,7 @@ func TestPersonChatQuestionsStayOpenUntilThePersonAnswers(t *testing.T) {
 // person's own words (DEV-243): an echo of the assistant's own write, or
 // another person's message, leaves it open; the person's message resolves it.
 func TestQueuedChannelTurnNeedsThePersonsOwnWords(t *testing.T) {
+	t.Parallel()
 	f := newPendingFixture(t)
 	ctx := context.Background()
 	reactions := pendingReactions{f.server}
@@ -379,6 +385,7 @@ func TestQueuedChannelTurnNeedsThePersonsOwnWords(t *testing.T) {
 // An approval keeps what it asks about on its item, so the list shows the
 // command after the prompt is gone; an ordinary question keeps no detail.
 func TestApprovalKeepsWhatItAsksAbout(t *testing.T) {
+	t.Parallel()
 	event := store.AgentSessionEvent{ID: "evt_approval", SessionID: "sess_approval", Message: &store.TranscriptMessage{
 		ID: "msg_approval",
 		Questions: []store.AgentQuestion{

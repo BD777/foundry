@@ -17,6 +17,7 @@ import (
 // subagentProgressInterval; a subagent starting, finishing or failing
 // empties it at once.
 func TestSubagentProgressIsCoalescedAndLifecycleIsNot(t *testing.T) {
+	t.Parallel()
 	cache := newSubagentListCache()
 	var reads atomic.Int32
 	fetch := func(context.Context) (subagentList, error) {
@@ -72,6 +73,7 @@ func (s *summaryCountingStore) GetAgentSessionSummary(ctx context.Context, id st
 
 // The route's access check reads the session; the handler uses that read.
 func TestSessionReadsLookUpTheSessionOnce(t *testing.T) {
+	t.Parallel()
 	backing := newTestStore(t)
 	ctx := context.Background()
 	if err := backing.RegisterDaemon(ctx, store.DaemonRegistration{
@@ -106,6 +108,7 @@ func TestSessionReadsLookUpTheSessionOnce(t *testing.T) {
 // command's end does not name its type, so its start is remembered; a task
 // the server did not see start may be a subagent.
 func TestSubagentChangesFollowTaskTypes(t *testing.T) {
+	t.Parallel()
 	cache := newSubagentListCache()
 	var reads atomic.Int32
 	fetch := func(context.Context) (subagentList, error) {
@@ -158,6 +161,7 @@ func TestSubagentChangesFollowTaskTypes(t *testing.T) {
 // joined it then: later readers get a read of their own, which the older one
 // does not replace when it finishes last.
 func TestSubagentReadsAfterAnEndDoNotJoinOlderReads(t *testing.T) {
+	t.Parallel()
 	cache := newSubagentListCache()
 	ctx := context.Background()
 	release := make(chan struct{})

@@ -13,6 +13,7 @@ import (
 )
 
 func TestUsageStatsAPIEnforcesOwnershipAndAggregates(t *testing.T) {
+	t.Parallel()
 	server, handler := newAccountsTestServer(t)
 	owner := setupOwner(t, server, handler)
 	member := inviteAndJoin(t, handler, owner, store.RoleMember, "usage-member")

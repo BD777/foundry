@@ -7,6 +7,7 @@ import (
 
 // A waiting tool call never outlasts the agent's MCP client limit.
 func TestMCPWaitIsCappedBelowTheClientLimit(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string]int{
 		`{}`:                     maxMCPWaitMs,
 		`{"timeoutMs":30000}`:    30000,

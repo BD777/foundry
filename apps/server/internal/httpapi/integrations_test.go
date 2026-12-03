@@ -27,6 +27,7 @@ type integrationProbe func(t *testing.T, sw *integrations.Switch) (server *Serve
 // exercises it); run off, it returns and nothing reaches the trap. A starter
 // added to integrationStarters without a probe fails here.
 func TestIntegrationStartersHonourTheSwitch(t *testing.T) {
+	t.Parallel()
 	probes := map[string]integrationProbe{
 		"feishu-event-connections": probeFeishuBots,
 		"connectors-keep-alive":    probeConnectorsKeepAlive,
@@ -221,6 +222,7 @@ func probeMessageChannels(t *testing.T, sw *integrations.Switch) (*Server, func(
 // With integrations off, what a person or a session asks of an integration
 // answers why it cannot, instead of reaching the provider.
 func TestIntegrationsOffAnswersRequests(t *testing.T) {
+	t.Parallel()
 	f := newExternalAccountsFixture(t)
 	app := f.createApp(f.alice, "")
 	account := f.connect(f.alice, app)
