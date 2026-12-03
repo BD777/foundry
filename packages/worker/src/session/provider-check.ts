@@ -46,6 +46,7 @@ import {
   codexProfileConfig,
   codexSessionEnvironment,
 } from "./runner/codex-options.js";
+import { resolveProviderProxyEnv } from "../platform/provider-proxy.js";
 import { sessionEnvironment } from "./session-ambient.js";
 import { acquireClaudeSettings } from "./session-launch-options.js";
 import { errorMessage } from "../platform/utils.js";
@@ -86,7 +87,10 @@ async function runCodexTurn(
   directory: string,
   signal: AbortSignal,
 ): Promise<void> {
-  const env = codexSessionEnvironment(directory, profile);
+  const env = {
+    ...codexSessionEnvironment(directory, profile),
+    ...(await resolveProviderProxyEnv(profileID(profile))),
+  };
   const thread = new CodexAppServerThread(
     resolveCodexCommand(),
     env,
@@ -159,7 +163,10 @@ async function runClaudeTurn(
       options: {
         abortController,
         cwd: directory,
-        env: sessionEnvironment(directory, profile),
+        env: {
+          ...sessionEnvironment(directory, profile),
+          ...(await resolveProviderProxyEnv(profileID(profile))),
+        },
         maxTurns: 1,
         pathToClaudeCodeExecutable: resolveClaudeCommand(),
         connectionAdapter: selectedExternalConnection(profile),

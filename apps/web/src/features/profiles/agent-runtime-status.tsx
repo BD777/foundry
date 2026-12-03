@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { HelpHint } from "../../components/ui/help-hint";
+import { InfoRow } from "../../components/ui/info-row";
+import { Subheading } from "../../components/ui/subheading";
 
 export function AgentRuntimeStatus({
   cli,
@@ -20,60 +22,87 @@ export function AgentRuntimeStatus({
   const { t } = useTranslation("profiles");
   const update = cli.update;
   return (
-    <div className="min-w-0">
-      <div className="my-3 flex items-center gap-1.5 text-xs">
-        <strong>{t("runtimeUpdates.title")}</strong>
-        <HelpHint label={t("runtimeUpdates.policyLabel")}>
-          {t(
-            selfUpdating
-              ? "runtimeUpdates.selfUpdating"
-              : "runtimeUpdates.policy",
-          )}
-        </HelpHint>
-      </div>
-      <dl className="grid grid-cols-[minmax(7rem,1fr)_minmax(0,3fr)] gap-x-4 gap-y-2 [&>dd]:wrap-anywhere">
-        <dt>{t("runtimeUpdates.current")}</dt>
-        <dd>{cli.version ?? "—"}</dd>
-        <dt>{t("runtimeUpdates.path")}</dt>
-        <dd>{cli.path ?? "—"}</dd>
-        {!selfUpdating && (
-          <>
-            <dt>{t("runtimeUpdates.target")}</dt>
-            <dd>{update?.target ?? "—"}</dd>
-          </>
-        )}
-        {update?.sdkTarget ? (
-          <>
-            <dt>{t("runtimeUpdates.sdk")}</dt>
-            <dd>{update.sdkTarget}</dd>
-          </>
+    <section className="grid min-w-0 content-start gap-2.5">
+      <header className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Subheading as="h4" size="group">
+            {t("runtimeUpdates.title")}
+          </Subheading>
+          <HelpHint label={t("runtimeUpdates.policyLabel")}>
+            {t(
+              selfUpdating
+                ? "runtimeUpdates.selfUpdating"
+                : "runtimeUpdates.policy",
+            )}
+          </HelpHint>
+        </div>
+        {!selfUpdating ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            busy={busy}
+            disabled={!online}
+            onClick={onCheck}
+          >
+            {busy ? t("runtimeUpdates.checking") : t("runtimeUpdates.check")}
+          </Button>
         ) : null}
-        {!selfUpdating && (
-          <>
-            <dt>{t("runtimeUpdates.status")}</dt>
-            <dd>{t(`runtimeUpdates.states.${update?.state ?? "unknown"}`)}</dd>
-          </>
-        )}
-      </dl>
+      </header>
+      <div className="grid min-w-0">
+        <InfoRow
+          density="compact"
+          variant="keyValue"
+          label={t("runtimeUpdates.current")}
+        >
+          <code>{cli.version ?? "—"}</code>
+        </InfoRow>
+        <InfoRow
+          density="compact"
+          variant="keyValue"
+          label={t("runtimeUpdates.path")}
+          endClassName="max-w-[65%]"
+        >
+          <code className="truncate" title={cli.path ?? undefined}>
+            {cli.path ?? "—"}
+          </code>
+        </InfoRow>
+        {!selfUpdating ? (
+          <InfoRow
+            density="compact"
+            variant="keyValue"
+            label={t("runtimeUpdates.target")}
+          >
+            <code>{update?.target ?? "—"}</code>
+          </InfoRow>
+        ) : null}
+        {update?.sdkTarget ? (
+          <InfoRow
+            density="compact"
+            variant="keyValue"
+            label={t("runtimeUpdates.sdk")}
+          >
+            <code>{update.sdkTarget}</code>
+          </InfoRow>
+        ) : null}
+        {!selfUpdating ? (
+          <InfoRow
+            density="compact"
+            variant="keyValue"
+            label={t("runtimeUpdates.status")}
+          >
+            <span>
+              {t(`runtimeUpdates.states.${update?.state ?? "unknown"}`)}
+            </span>
+          </InfoRow>
+        ) : null}
+      </div>
       {update?.detail ? (
         <Alert
-          className="my-3"
           size="compact"
           tone={update.state === "failed" ? "error" : "info"}
           title={update.detail}
         />
       ) : null}
-      {!selfUpdating && (
-        <Button
-          size="sm"
-          variant="secondary"
-          busy={busy}
-          disabled={!online}
-          onClick={onCheck}
-        >
-          {busy ? t("runtimeUpdates.checking") : t("runtimeUpdates.check")}
-        </Button>
-      )}
-    </div>
+    </section>
   );
 }

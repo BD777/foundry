@@ -539,7 +539,6 @@ export const profiles: Translation<typeof en> = {
     localLoginDetected: "检测到本地登录 · 未检查在线有效性",
     installNative: "请在这台设备上安装原生 Agent。",
     noLogin: "Worker 的配置中没有登录 · 可检查其他本地配置",
-    accountAndDefaults: "账号与默认设置",
     deviceOffline: "设备离线",
     localLogin: "本地登录",
     cliMissing: "这台设备还没有安装 {{name}}。",
@@ -557,6 +556,24 @@ export const profiles: Translation<typeof en> = {
     installCliDone: "{{name}} 已安装到 {{device}}，登录后即可使用。",
     installCliFailed: "未能在 {{device}} 上安装 {{name}}。",
     installCliLog: "安装输出",
+    installKeyring: "安装 Linux 钥匙串",
+    unlockKeyringHint:
+      "有桌面时可打开系统钥匙串并解锁默认集合。使用 GNOME Keyring 的无桌面设备可用 Worker 的用户通过 SSH 运行 gnome-keyring-daemon --unlock --components=secrets 解锁，然后重新检查。",
+    installKeyringHint:
+      "Foundry 会在 {{device}} 上安装系统钥匙串软件包。Worker 需要有权在无密码提示的情况下运行系统包管理器。",
+    antigravityInstallHint:
+      "Foundry 会在 {{device}} 上安装官方 CLI，并在 Linux 缺少系统钥匙串时安装依赖。",
+    keyring: {
+      missing: "请先安装 Linux 钥匙串，再登录订阅。",
+      locked: "请以 Worker 的 Linux 用户创建或解锁默认钥匙串，然后重新检查。",
+      unavailable:
+        "Worker 无法访问 Linux Secret Service。请检查设备的用户 D-Bus 和钥匙串服务。",
+    },
+    keyringBadge: {
+      missing: "缺少钥匙串",
+      locked: "钥匙串未解锁",
+      unavailable: "钥匙串不可用",
+    },
     cliOutdated:
       "{{device}} 上的 {{name}} {{version}} 低于 Foundry 需要的 {{minimum}}，请在那台设备上更新：{{command}}",
     startFailed: "无法在设备上执行这个操作。",
@@ -639,6 +656,8 @@ export const profiles: Translation<typeof en> = {
     recheckLocal: "重新检查本地登录",
     checkLocal: "检查本地登录",
     checkAccount: "检查账号与用量",
+    checkIdentity: "检查当前登录账号",
+    identityUnavailable: "CLI 未返回登录邮箱。",
     checkingLocal: "正在检查本地登录…",
     checking: "正在检查…",
     sectionLabel: "{{runtime}} 账号验证",
@@ -672,7 +691,6 @@ export const profiles: Translation<typeof en> = {
   },
   subscriptions: {
     antigravity: "Antigravity 订阅",
-    addProfile: "新增订阅档案",
     title: "订阅",
     intro: "在所选设备上通过 Agent 自己的登录流程连接官方订阅。",
     meta: "凭据在各台设备",
@@ -707,5 +725,35 @@ export const profiles: Translation<typeof en> = {
     defaultsLabel: "{{device}} 上 {{name}} 的默认值",
     helpLabel: "关于启动环境",
     help: "Agent 的每个进程都经连接器的助手启动，由它设置端点和凭据。连接器自己的登录、profile 和移除都在它的 Connectors 页。",
+  },
+  providerProxy: {
+    button: "代理",
+    buttonConfigured: "代理",
+    buttonLabel: "配置 {{device}} 上 {{name}} 的出站代理",
+    menuSet: "出站代理…",
+    menuEdit: "出站代理…",
+    configureAction: "配置代理",
+    summaryInline: "代理 {{proxy}}",
+    sectionTitle: "出站代理",
+    sectionNone: "直连（未配置代理）",
+    title: "出站代理 · {{name}}",
+    description:
+      "为 {{device}} 上该模型服务的 Agent 进程单独配置出站代理（支持 http://、https://、socks5://、socks5h://），与 foundry-worker 自身代理完全独立。",
+    address: "代理地址",
+    addressPlaceholder: "http://127.0.0.1:7890 或 socks5h://127.0.0.1:1080",
+    addressHint:
+      "支持 http://、https://、socks5://、socks5h://（可选 user:password@）。凭据仅保存在 {{device}} 本机，不会回显。",
+    addressInvalid:
+      "请使用 http://、https://、socks5:// 或 socks5h://host:port（可选 user:password@，不能带路径或查询参数）。",
+    noProxy: "直连名单（NO_PROXY，可选）",
+    noProxyPlaceholder: ".corp.internal,10.0.0.0/8",
+    noProxyHint:
+      "逗号分隔的直连域名/地址。localhost、127.0.0.1 和 ::1 会始终自动直连。",
+    current: "{{device}} 当前代理：{{proxy}}",
+    save: "保存代理",
+    clear: "清除代理",
+    saved: "已保存 {{device}} 上 {{name}} 的代理。",
+    cleared: "已清除 {{device}} 上 {{name}} 的代理。",
+    saveFailed: "保存代理失败：{{error}}",
   },
 };

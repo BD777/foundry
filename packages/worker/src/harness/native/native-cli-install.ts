@@ -18,6 +18,14 @@ import {
   nativeCliWithUpdate,
 } from "./native-cli.js";
 import { redactSecrets } from "../../platform/secret-redaction.js";
+import {
+  defaultSubscriptionProfileId,
+  resolveProviderProxyEnv,
+} from "../../platform/provider-proxy.js";
+import {
+  antigravityKeyringMessage,
+  installAntigravityKeyring,
+} from "./antigravity-keyring.js";
 
 type Runtime = "claude" | "codex" | "antigravity";
 
@@ -69,14 +77,16 @@ async function runInstall(
 ): Promise<NativeCliInstallResult> {
   if (runtime === "antigravity") {
     const command = nativeCliInstallCommands.antigravity;
-    const cli = nativeCliWithUpdate(runtime);
-    if (cli.installed)
+    const cli = refreshed(runtime);
+    if (cli.installed && cli.keyring !== "missing")
       return {
         runtime,
         ok: true,
         cli,
         command,
-        log: "Antigravity is installed and manages its own updates.",
+        log: cli.keyring
+          ? antigravityKeyringMessage[cli.keyring]
+          : "Antigravity is installed and manages its own updates.",
       };
     const release = await tryMaintainRuntime(runtime);
     if (!release)
@@ -88,7 +98,25 @@ async function runInstall(
         log: "Antigravity is busy. Retry installation when its active operation has finished.",
       };
     try {
-      return await officialInstall(runtime, command);
+      const installed = cli.installed
+        ? { runtime, ok: true, cli, command, log: "" }
+        : await officialInstall(runtime, command);
+      if (!installed.ok || installed.cli?.keyring !== "missing")
+        return installed;
+      const keyring = await installAntigravityKeyring();
+      const after = refreshed(runtime);
+      const reachable =
+        after.keyring === undefined || after.keyring === "locked";
+      const detail =
+        keyring.ok && after.keyring
+          ? antigravityKeyringMessage[reachable ? "locked" : "unavailable"]
+          : "";
+      return {
+        ...installed,
+        ok: keyring.ok && reachable,
+        cli: after,
+        log: [installed.log, keyring.log, detail].filter(Boolean).join("\n"),
+      };
     } finally {
       release();
     }
@@ -254,6 +282,9 @@ async function officialInstall(
   runtime: Runtime,
   command: string,
 ): Promise<NativeCliInstallResult> {
+  const proxyEnv = await resolveProviderProxyEnv(
+    defaultSubscriptionProfileId(runtime),
+  );
   const { ok, log } = await new Promise<{ ok: boolean; log: string }>(
     (done) => {
       let output = "";
@@ -261,7 +292,7 @@ async function officialInstall(
         if (output.length < logLimit) output += chunk.toString("utf8");
       };
       const child = spawn("/bin/sh", ["-c", command], {
-        env: process.env,
+        env: { ...process.env, ...proxyEnv },
         stdio: ["ignore", "pipe", "pipe"],
       });
       const timer = setTimeout(() => {
@@ -272,11 +303,11 @@ async function officialInstall(
       child.stderr.on("data", append);
       child.on("error", (error) => {
         clearTimeout(timer);
-        done({ ok: false, log: `${output}\n${error.message}` });
+        done({ ok: false, log: redactSecrets(`${output}\n${error.message}`) });
       });
       child.on("close", (code) => {
         clearTimeout(timer);
-        done({ ok: code === 0, log: output.slice(-logLimit) });
+        done({ ok: code === 0, log: redactSecrets(output.slice(-logLimit)) });
       });
     },
   );

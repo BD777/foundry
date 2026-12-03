@@ -7,6 +7,7 @@ interface Handlers {
   acceptUpdate?(): boolean;
   update?(params: Params): void | Promise<void>;
   permission?(params: Params): Promise<unknown>;
+  elicitation?(params: Params): Promise<unknown>;
 }
 
 /** ACP v1 over newline-delimited JSON-RPC. Server requests have their own id space. */
@@ -67,21 +68,32 @@ export class AcpClient {
         .then(() => this.handlers.update?.(params))
         .catch((error) => this.fail(error));
     } else if (method && id != null) {
-      if (method !== "session/request_permission") {
-        this.send({
-          id,
-          error: { code: -32601, message: "Method not supported" },
-        });
+      if (method === "session/request_permission") {
+        const cancelled = { outcome: { outcome: "cancelled" } };
+        void this.updates
+          .then(() => this.handlers.permission?.(params) ?? cancelled)
+          .catch(() => cancelled)
+          .then((result) => {
+            if (!this.ended) this.send({ id, result });
+          })
+          .catch((error) => this.fail(error));
         return;
       }
-      const cancelled = { outcome: { outcome: "cancelled" } };
-      void this.updates
-        .then(() => this.handlers.permission?.(params) ?? cancelled)
-        .catch(() => cancelled)
-        .then((result) => {
-          if (!this.ended) this.send({ id, result });
-        })
-        .catch((error) => this.fail(error));
+      if (method === "elicitation/create") {
+        const cancelled = { action: "cancel" };
+        void this.updates
+          .then(() => this.handlers.elicitation?.(params) ?? cancelled)
+          .catch(() => cancelled)
+          .then((result) => {
+            if (!this.ended) this.send({ id, result });
+          })
+          .catch((error) => this.fail(error));
+        return;
+      }
+      this.send({
+        id,
+        error: { code: -32601, message: "Method not supported" },
+      });
     } else if (!method && typeof id === "number") {
       if (message.error)
         this.pending.reject(id, new Error(String(message.error.message)));
@@ -106,10 +118,13 @@ export class AcpClient {
     );
   }
 
-  async initialize() {
+  async initialize(options?: { elicitation?: boolean }) {
+    const clientCapabilities = options?.elicitation
+      ? { elicitation: { form: {} } }
+      : {};
     const result = await this.request("initialize", {
       protocolVersion: 1,
-      clientCapabilities: {},
+      clientCapabilities,
       clientInfo: { name: "Foundry", version: "1" },
     });
     if (result.protocolVersion !== 1)

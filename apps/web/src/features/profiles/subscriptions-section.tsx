@@ -1,7 +1,3 @@
-import { createAgentProfile } from "../../api";
-import { Dialog } from "../../components/ui/dialog";
-import { TextInput } from "../../components/ui/field";
-import { Alert } from "../../components/ui/alert";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -53,48 +49,6 @@ export function SubscriptionsSection({
 }) {
   const { t } = useTranslation("profiles");
   const [signingIn, setSigningIn] = useState<NativeSignInTarget>();
-  const [creating, setCreating] = useState<{
-    device: DeviceProjection;
-    id: string;
-  }>();
-  const [label, setLabel] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  function openCreate(device: DeviceProjection) {
-    setLabel("");
-    setError("");
-    setCreating({ device, id: crypto.randomUUID() });
-  }
-  async function create() {
-    if (!creating || saving || !label.trim()) return;
-    setSaving(true);
-    setError("");
-    const { device, id } = creating;
-    try {
-      const profile = await createAgentProfile({
-        id,
-        deviceId: device.id,
-        runtime: "antigravity",
-        label: label.trim(),
-        connectionType: "local_login",
-        configScope: "device",
-      });
-      await onRefresh();
-      setCreating(undefined);
-      setSigningIn({
-        deviceId: device.id,
-        deviceName: device.label,
-        runtime: "antigravity",
-        profileId: profile.id,
-      });
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : t("page.requestFailed"),
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
   const [collapsed, setCollapsed] = useState<Set<NativeRuntime>>(new Set());
   return (
     <section className="grid min-w-0 gap-4">
@@ -179,28 +133,15 @@ export function SubscriptionsSection({
                             serverProfiles={serverProfiles}
                             onRefresh={onRefresh}
                             onSignIn={() =>
-                              runtime === "antigravity" && !account
-                                ? openCreate(device)
-                                : setSigningIn({
-                                    profileId: account?.id,
-                                    deviceId: device.id,
-                                    deviceName: device.label,
-                                    runtime,
-                                  })
+                              setSigningIn({
+                                profileId: account?.id,
+                                deviceId: device.id,
+                                deviceName: device.label,
+                                runtime,
+                              })
                             }
                           />
                         ))}
-                        {runtime === "antigravity" && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            className="my-2"
-                            disabled={device.status !== "connected"}
-                            onClick={() => openCreate(device)}
-                          >
-                            {t("subscriptions.addProfile")}
-                          </Button>
-                        )}
                       </div>
                     );
                   })}
@@ -230,42 +171,6 @@ export function SubscriptionsSection({
           );
         })
       )}
-      <Dialog
-        title={t("subscriptions.addProfile")}
-        description={creating?.device.label}
-        open={!!creating}
-        busy={saving}
-        layout="compact"
-        onClose={() => {
-          if (!saving) setCreating(undefined);
-        }}
-      >
-        <form
-          className="grid gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void create();
-          }}
-        >
-          <label className="grid gap-2">
-            {t("editor.name")}
-            <TextInput
-              tone="boxed"
-              value={label}
-              onChange={(event) => setLabel(event.currentTarget.value)}
-            />
-          </label>
-          {error ? <Alert tone="error" title={error} /> : null}
-          <Button
-            type="submit"
-            variant="primary"
-            busy={saving}
-            disabled={saving || !label.trim()}
-          >
-            {t("accounts.signIn")}
-          </Button>
-        </form>
-      </Dialog>
       <NativeSignInDialog
         target={signingIn}
         onClose={() => setSigningIn(undefined)}

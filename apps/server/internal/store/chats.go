@@ -33,18 +33,19 @@ const (
 // ChatQueueRunSettings are the composer's choices when a message was queued;
 // the message is sent with them.
 type ChatQueueRunSettings struct {
-	AgentID               string `json:"agentId,omitempty"`
-	Provider              string `json:"provider,omitempty"`
-	ProfileID             string `json:"profileId,omitempty"`
-	Model                 string `json:"model,omitempty"`
-	AntigravityEffort     string `json:"antigravityEffort,omitempty"`
-	ClaudeEffort          string `json:"claudeEffort,omitempty"`
-	ClaudePermissionMode  string `json:"claudePermissionMode,omitempty"`
-	CodexReasoningEffort  string `json:"codexReasoningEffort,omitempty"`
-	CodexSandboxMode      string `json:"codexSandboxMode,omitempty"`
-	CodexApprovalPolicy   string `json:"codexApprovalPolicy,omitempty"`
-	CodexSpeed            string `json:"codexSpeed,omitempty"`
-	ProfileTransitionNote string `json:"profileTransitionNote,omitempty"`
+	AgentID                   string `json:"agentId,omitempty"`
+	Provider                  string `json:"provider,omitempty"`
+	ProfileID                 string `json:"profileId,omitempty"`
+	Model                     string `json:"model,omitempty"`
+	AntigravityEffort         string `json:"antigravityEffort,omitempty"`
+	AntigravityPermissionMode string `json:"antigravityPermissionMode,omitempty"`
+	ClaudeEffort              string `json:"claudeEffort,omitempty"`
+	ClaudePermissionMode      string `json:"claudePermissionMode,omitempty"`
+	CodexReasoningEffort      string `json:"codexReasoningEffort,omitempty"`
+	CodexSandboxMode          string `json:"codexSandboxMode,omitempty"`
+	CodexApprovalPolicy       string `json:"codexApprovalPolicy,omitempty"`
+	CodexSpeed                string `json:"codexSpeed,omitempty"`
+	ProfileTransitionNote     string `json:"profileTransitionNote,omitempty"`
 }
 
 // ChatQueueItem is a message a person queued in a chat. The server sends it

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -133,6 +134,18 @@ func (s *Server) handleEnqueueChatMessage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer idempotent.release()
+	if handled, err := s.answerAntigravityTurn(r.Context(), workspaceID, chatID, input.Text, len(input.Attachments)); handled || err != nil {
+		if err != nil {
+			writeResult(w, nil, err)
+			return
+		}
+		queue, err := s.store.ChatQueue(r.Context(), workspaceID, chatID)
+		if err == nil {
+			idempotent.record(r.Context(), queue)
+		}
+		s.writeChatQueueResult(w, r, workspaceID, chatID, queue, err, http.StatusCreated)
+		return
+	}
 	queue, err := s.store.EnqueueChatMessage(r.Context(), workspaceID, chatID, actorFromContext(r.Context()).AccountID(), input)
 	if err == nil && input.Steer {
 		// Into the running turn at its next step boundary, so it does not cut
@@ -156,6 +169,23 @@ func (s *Server) handleEnqueueChatMessage(w http.ResponseWriter, r *http.Request
 			s.kickChatSteers(ref, chatSteerChanged, false)
 		}
 	}
+}
+
+// An Antigravity permission answer belongs to the waiting ACP request.
+// Unlike a normal chat input it cannot be replayed into the next turn.
+func (s *Server) answerAntigravityTurn(ctx context.Context, workspaceID, chatID, text string, attachments int) (bool, error) {
+	if !strings.HasPrefix(strings.TrimSpace(text), sessions.QuestionReplyOpen) {
+		return false, nil
+	}
+	session, found, _, err := s.store.ChatQueueSession(ctx, workspaceID, chatID)
+	if err != nil || !found || session.Provider != "antigravity" {
+		return false, err
+	}
+	if attachments != 0 {
+		return true, &statusError{http.StatusBadRequest, errors.New("a permission answer cannot include attachments")}
+	}
+	_, err = s.sessionService.Send(ctx, session.ID, store.SendAgentSessionInput{Prompt: text, Delivery: store.DeliveryInterrupt}, nil)
+	return true, err
 }
 
 func (s *Server) handleEditChatQueueItem(w http.ResponseWriter, r *http.Request) {
@@ -303,7 +333,7 @@ func (s *Server) steerChatQueueItem(ctx context.Context, workspaceID, chatID, it
 	if !found || !active {
 		return store.ChatQueue{}, &chatSteerRefusal{http.StatusConflict, "nothing is running in this chat to steer into"}
 	}
-	if session.Provider != "claude" && session.Provider != "codex" {
+	if !runtimes.Caps(session.Provider).SupportsDelivery(delivery) {
 		return store.ChatQueue{}, errRuntimeNotSteerable
 	}
 	item, queue, err := s.store.ClaimChatQueueItem(ctx, workspaceID, chatID, itemID, false)
@@ -540,7 +570,7 @@ func (s *Server) sendChatQueueItem(ctx context.Context, workspaceID, chatID stri
 	if found {
 		return s.sessionService.Send(ctx, session.ID, store.SendAgentSessionInput{
 			AgentID: settings.AgentID, Provider: settings.Provider, ProfileID: settings.ProfileID, Model: settings.Model,
-			AntigravityEffort: settings.AntigravityEffort, ClaudeEffort: settings.ClaudeEffort, ClaudePermissionMode: settings.ClaudePermissionMode,
+			AntigravityEffort: settings.AntigravityEffort, AntigravityPermissionMode: settings.AntigravityPermissionMode, ClaudeEffort: settings.ClaudeEffort, ClaudePermissionMode: settings.ClaudePermissionMode,
 			CodexReasoningEffort: settings.CodexReasoningEffort, CodexSandboxMode: settings.CodexSandboxMode,
 			CodexApprovalPolicy: settings.CodexApprovalPolicy, CodexSpeed: settings.CodexSpeed,
 			Prompt: item.Text, Attachments: item.Attachments, Annotations: item.Annotations, ProfileTransitionNote: note,
@@ -550,7 +580,7 @@ func (s *Server) sendChatQueueItem(ctx context.Context, workspaceID, chatID stri
 	return s.sessionService.Start(ctx, store.CreateAgentSessionInput{
 		CreatedByUserID: item.CreatedBy, WorkspaceID: workspaceID, ChatID: chatID, Source: store.SessionSourceChat,
 		AgentID: settings.AgentID, Provider: settings.Provider, ProfileID: settings.ProfileID, Model: settings.Model,
-		AntigravityEffort: settings.AntigravityEffort, ClaudeEffort: settings.ClaudeEffort, ClaudePermissionMode: settings.ClaudePermissionMode,
+		AntigravityEffort: settings.AntigravityEffort, AntigravityPermissionMode: settings.AntigravityPermissionMode, ClaudeEffort: settings.ClaudeEffort, ClaudePermissionMode: settings.ClaudePermissionMode,
 		CodexReasoningEffort: settings.CodexReasoningEffort, CodexSandboxMode: settings.CodexSandboxMode,
 		CodexApprovalPolicy: settings.CodexApprovalPolicy, CodexSpeed: settings.CodexSpeed,
 		Prompt: item.Text, Attachments: item.Attachments, Annotations: item.Annotations, ProfileTransitionNote: note, InputID: item.ID,

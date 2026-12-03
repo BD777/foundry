@@ -1,14 +1,38 @@
-import type { TranscriptMessage } from "@bd777/foundry-protocol";
+import type {
+  NativeRuntimeId,
+  TranscriptMessage,
+} from "@bd777/foundry-protocol";
+import {
+  antigravityRequestUsage,
+  antigravityTranscriptRecord,
+} from "./transcript-adapters/antigravity.js";
 import { codexTranscriptRecord } from "./transcript-adapters/codex.js";
 import { claudeTranscriptRecord } from "./transcript-adapters/claude.js";
-import { record } from "../../platform/json-values.js";
+import { record, type JSONRecord } from "../../platform/json-values.js";
 import { redactTranscriptMessage } from "../../platform/secret-redaction.js";
-import { claudeNativeUsage, codexNativeUsage } from "../usage/native-usage.js";
+import {
+  antigravityNativeUsage,
+  claudeNativeUsage,
+  codexNativeUsage,
+} from "../usage/native-usage.js";
 import { claudeRequestUsage } from "../usage/turn-usage.js";
 
-const adapters = {
+const adapters: Record<
+  NativeRuntimeId,
+  (envelope: JSONRecord, fallbackId: string) => TranscriptMessage[]
+> = {
   codex: codexTranscriptRecord,
   claude: claudeTranscriptRecord,
+  antigravity: antigravityTranscriptRecord,
+};
+
+const nativeUsageByRuntime: Record<
+  NativeRuntimeId,
+  (entries: unknown[]) => ReturnType<typeof claudeNativeUsage>
+> = {
+  claude: claudeNativeUsage,
+  codex: codexNativeUsage,
+  antigravity: antigravityNativeUsage,
 };
 
 /**
@@ -42,7 +66,9 @@ export function nativeChatTranscript(
       envelope.type === "assistant" &&
       envelope.isSidechain !== true
         ? claudeRequestUsage(envelope)
-        : undefined;
+        : provider === "antigravity"
+          ? antigravityRequestUsage(envelope)
+          : undefined;
     if (provider === "codex") {
       const payload = record(envelope.payload);
       const info = record(payload.info);
@@ -117,11 +143,7 @@ export function nativeChatTranscript(
       messages.push(item);
     }
   }
-  attachTurnUsage(
-    messages,
-    (provider === "claude" ? claudeNativeUsage : codexNativeUsage)(envelopes)
-      .turns,
-  );
+  attachTurnUsage(messages, nativeUsageByRuntime[provider](envelopes).turns);
   return messages.map(redactTranscriptMessage);
 }
 

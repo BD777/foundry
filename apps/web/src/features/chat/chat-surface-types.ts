@@ -180,6 +180,7 @@ export interface ChatSurfaceProps {
     failedRun?: ChatTimerFire;
   };
   antigravityEffort?: string;
+  antigravityPermissionMode?: string;
   claudeEffort: ClaudeEffort | "";
   claudePermissionMode: ClaudePermissionMode;
   codexApprovalPolicy: CodexApprovalPolicy;
@@ -204,6 +205,7 @@ export interface ChatSurfaceProps {
    * cancelled.
    */
   offlineDevice?: { label: string; waitingSessionId?: string };
+  onAntigravityPermissionModeChange?: (value: string) => void;
   onAntigravityEffortChange?: (value: string) => void;
   onClaudeEffortChange: (value: ClaudeEffort | "") => void;
   onClaudePermissionModeChange: (value: ClaudePermissionMode) => void;

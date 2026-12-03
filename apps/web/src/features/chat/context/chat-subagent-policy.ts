@@ -4,6 +4,7 @@ import type {
   AgentSubagentDigest,
 } from "@bd777/foundry-protocol";
 import type { WindowedAgentSession } from "../../../api";
+import { runtimeCapabilities } from "../../../components/agent-runtime/runtime-registry";
 import { isSessionLive } from "../../../lib/session-status";
 
 /**
@@ -30,7 +31,8 @@ export function subagentActivity(
   session: Pick<AgentSession, "provider" | "status">,
 ): SubagentActivity | undefined {
   const panel = (session as WindowedAgentSession).panel;
-  if (session.provider !== "claude" || !panel) return undefined;
+  if (!runtimeCapabilities(session.provider).supportsSubagents || !panel)
+    return undefined;
   let activity = activities.get(panel);
   if (!activity) {
     const subagents = panel.subagents;

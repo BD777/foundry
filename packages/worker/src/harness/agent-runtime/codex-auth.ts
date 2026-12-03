@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CodexAppServer } from "./codex-client.js";
 import { nativeLoginEnvironment } from "../native/native-login-environment.js";
+import {
+  defaultSubscriptionProfileId,
+  resolveProviderProxyEnv,
+} from "../../platform/provider-proxy.js";
 import { registerKnownSecret } from "../../platform/secret-redaction.js";
 import { SingleFlight } from "../../platform/single-flight.js";
 
@@ -29,6 +33,9 @@ function claims(token: string): any {
 const renewals = new SingleFlight<void>();
 async function refresh(source: string, command: string): Promise<void> {
   await renewals.run(source, async () => {
+    const proxyEnv = await resolveProviderProxyEnv(
+      defaultSubscriptionProfileId("codex"),
+    );
     const native = new CodexAppServer(
       command,
       {
@@ -67,6 +74,7 @@ async function refresh(source: string, command: string): Promise<void> {
             .filter((key) => process.env[key] !== undefined)
             .map((key) => [key, process.env[key]]),
         ),
+        ...proxyEnv,
         ...nativeLoginEnvironment("codex"),
         CODEX_HOME: source,
       },

@@ -910,10 +910,10 @@
   {
     "name": "set_model_defaults",
     "_meta": {
-      "anthropic/searchHint": "models & execution: set a subscription's or launch environment's default model and effort"
+      "anthropic/searchHint": "models & execution: set a provider's per-device default model, effort or outbound proxy"
     },
-    "description": "Set the default model and effort of a subscription or a launch environment on one device, as the page's Defaults… does. Omitted fields keep their value; \"\" returns to the runtime's default. An API endpoint's defaults hold on every device: set them with save_model_provider.",
-    "summary": "Sets a subscription's or launch environment's default model and effort on a device.",
+    "description": "Set the default model and effort of a subscription or launch environment on one device, and/or set or clear the outbound proxy (http://, https://, socks5:// or socks5h://) for any model provider on one device. Omitted fields keep their value; \"\" clears the field (or clears the proxy). Proxy credentials are stored only on the device and never answered. An API endpoint's model/effort defaults hold on every device (set with save_model_provider), while its proxy is per device here.",
+    "summary": "Sets a provider's per-device default model, effort or outbound proxy.",
     "limits": [
       "Only the person's devices; the device must be online.",
       "Only the person's own chats and assistant have it; an Issue's sessions, verifiers and utility sessions do not."
@@ -923,7 +923,7 @@
       "properties": {
         "providerId": {
           "type": "string",
-          "description": "The subscription or environment (id from list_model_providers)."
+          "description": "The model provider (id from list_model_providers)."
         },
         "deviceId": {
           "type": "string",
@@ -931,11 +931,19 @@
         },
         "model": {
           "type": "string",
-          "description": "Default model."
+          "description": "Default model (subscriptions and launch environments only)."
         },
         "effort": {
           "type": "string",
-          "description": "Default effort: claude low…max; codex a reasoning effort the default model lists (list_models shows reasoningEfforts)."
+          "description": "Default effort (subscriptions and launch environments only): claude low…max; codex a reasoning effort the default model lists (list_models shows reasoningEfforts); antigravity a thought level."
+        },
+        "proxy": {
+          "type": "string",
+          "description": "Per-device outbound proxy for this provider (http://, https://, socks5:// or socks5h://host:port, optional user:password@). Pass \"\" to clear. Independent of the Worker's own proxy."
+        },
+        "proxyNoProxy": {
+          "type": "string",
+          "description": "Optional comma-separated NO_PROXY hosts for this provider on this device (localhost,127.0.0.1,::1 are always included automatically)."
         }
       },
       "required": ["providerId", "deviceId"]

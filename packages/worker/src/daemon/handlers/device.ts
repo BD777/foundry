@@ -17,6 +17,10 @@ import { executionHostClient } from "../../execution-host/fleet.js";
 import { reply, type DaemonDispatch } from "../dispatch.js";
 import { errorMessage } from "../../platform/utils.js";
 import {
+  clearProviderProxy,
+  setProviderProxy,
+} from "../../platform/provider-proxy.js";
+import {
   clearWorkerProxy,
   describeProxy,
   readWorkerProxy,
@@ -47,6 +51,42 @@ export function applyWorkerProxySetting(payload: unknown): {
   }
   setWorkerProxy(url.trim(), noProxy);
   return { proxy: describeProxy(url.trim()) };
+}
+
+/**
+ * Saves or clears a per-provider outbound proxy on this device
+ * (provider-proxies.json), independent of worker-proxy.json.
+ */
+export function applyProviderProxySetting(payload: unknown): {
+  providerId: string;
+  proxy?: string;
+  noProxy?: string;
+} {
+  const { providerId, url, noProxy, clear } = (payload ?? {}) as {
+    providerId?: unknown;
+    url?: unknown;
+    noProxy?: unknown;
+    clear?: unknown;
+  };
+  if (typeof providerId !== "string" || !providerId.trim())
+    throw new Error("providerId is required.");
+  const id = providerId.trim();
+  if (clear === true && url === undefined) {
+    clearProviderProxy(id);
+    return { providerId: id };
+  }
+  if (typeof url !== "string" || clear !== undefined)
+    throw new Error("Name a proxy address, or ask to clear the proxy.");
+  const saved = setProviderProxy(
+    id,
+    url.trim(),
+    typeof noProxy === "string" ? noProxy : undefined,
+  );
+  return {
+    providerId: id,
+    proxy: saved.proxy,
+    ...(saved.noProxy ? { noProxy: saved.noProxy } : {}),
+  };
 }
 
 /** Round trip of one ping over a control socket, in milliseconds. */
@@ -145,6 +185,13 @@ export function registerDeviceHandlers(dispatch: DaemonDispatch): void {
       reply(ctx, envelope, daemonMessageTypes.workerProxySet, () =>
         applyWorkerProxySetting(envelope.payload),
       ),
+    )
+    .on(daemonMessageTypes.setProviderProxy, (envelope, ctx) =>
+      reply(ctx, envelope, daemonMessageTypes.providerProxySet, () => {
+        const result = applyProviderProxySetting(envelope.payload);
+        void ctx.checkProvidersAndReport();
+        return result;
+      }),
     )
     .on(daemonMessageTypes.runDiagnostics, (envelope, ctx) =>
       reply(ctx, envelope, daemonMessageTypes.diagnosticsReady, async () => ({

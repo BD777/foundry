@@ -32,6 +32,7 @@ import {
   ManagementRowCopy,
 } from "../../components/ui/management-row";
 import { checkProfile } from "../../api";
+import { ProviderProxyControl } from "./provider-proxy-dialog";
 import { quotaResetText } from "../../lib/profile-status";
 import { clockTime } from "../../lib/time-format";
 
@@ -225,9 +226,20 @@ export function ConnectionDevices({
         const installsOnAssign =
           runtimesToInstall(readiness, [profile.runtime]).length > 0;
         const online = device.status === "connected";
-        const check = assigned
-          ? serverProfileCheck(agentProfiles, profile.id, device.id)
+        const serverRow = assigned
+          ? agentProfiles.find(
+              (row) =>
+                row.origin === "server" &&
+                row.id === profile.id &&
+                row.deviceId === device.id,
+            )
           : undefined;
+        const currentProxy =
+          serverRow?.proxy ?? device.providerProxies?.[profile.id]?.proxy;
+        const currentNoProxy =
+          serverRow?.proxyNoProxy ??
+          device.providerProxies?.[profile.id]?.noProxy;
+        const check = assigned ? serverRow?.check : undefined;
         const verifying = checking.includes(device.id);
         const checkError = checkErrors[device.id];
         const nameId = `${idPrefix}-${device.id}-name`;
@@ -237,9 +249,16 @@ export function ConnectionDevices({
             <ManagementRowCopy>
               <strong id={nameId}>{device.label}</strong>
               <small>
-                {device.status === "connected"
-                  ? t("connectionDevices.online")
-                  : t("connectionDevices.offline")}
+                {[
+                  device.status === "connected"
+                    ? t("connectionDevices.online")
+                    : t("connectionDevices.offline"),
+                  assigned && currentProxy
+                    ? t("providerProxy.summaryInline", { proxy: currentProxy })
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </small>
               <RuntimeStateNote
                 assigned={assigned}
@@ -274,6 +293,16 @@ export function ConnectionDevices({
                 device={device}
                 readiness={readiness}
                 row={readiness.runtimes[profile.runtime]}
+              />
+            ) : null}
+            {assigned ? (
+              <ProviderProxyControl
+                device={device}
+                providerId={profile.id}
+                providerName={profile.label}
+                currentProxy={currentProxy}
+                currentNoProxy={currentNoProxy}
+                onRefresh={onRefresh}
               />
             ) : null}
             {/* A check sends a real conversation and uses quota, so the

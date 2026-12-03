@@ -9,6 +9,20 @@ export const agents = {
     max: "Max",
     ultra: "Ultra",
   },
+  antigravityPermission: {
+    bypassPermissions: "Bypass permissions",
+    default: "Default",
+    "accept-edits": "Accept edits",
+    auto: "Auto",
+    plan: "Plan",
+  },
+  antigravityPermissionSummary: {
+    bypassPermissions: "Automatically approve permission requests.",
+    default: "Use Antigravity’s configured approval rules.",
+    "accept-edits": "Approve edits in the workspace.",
+    auto: "Let Antigravity review commands automatically.",
+    plan: "Plan the work before making changes.",
+  },
   claudePermission: {
     acceptEdits: "Accept edits",
     auto: "Auto",
@@ -30,6 +44,13 @@ export const agents = {
     "danger-full-access": "Full access (dangerous)",
   },
   permissionShort: {
+    antigravity: {
+      "accept-edits": "Accept edits",
+      auto: "Auto",
+      bypassPermissions: "Full access",
+      default: "Default",
+      plan: "Plan",
+    },
     claude: {
       acceptEdits: "Accept edits",
       auto: "Auto",

@@ -20,6 +20,7 @@ import {
 import { Spinner } from "../../components/ui/loading";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { DeviceAccountDefaults } from "./device-account-defaults";
+import { ProviderProxyControl } from "./provider-proxy-dialog";
 import { navigateToConnectors } from "../../lib/in-app-navigation";
 import {
   ManagementList,
@@ -190,6 +191,13 @@ export function DeviceExternalConnections({
                           time: checkedAt(row.check.checkedAt),
                         })
                       : undefined,
+                    (row.proxy ?? device.providerProxies?.[row.id]?.proxy)
+                      ? t("providerProxy.summaryInline", {
+                          proxy:
+                            row.proxy ??
+                            device.providerProxies?.[row.id]?.proxy,
+                        })
+                      : undefined,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -200,6 +208,19 @@ export function DeviceExternalConnections({
                 {t(`providers.externalStates.${state}`)}
               </Badge>
               <span className="flex flex-wrap gap-2">
+                <ProviderProxyControl
+                  device={device}
+                  providerId={row.id}
+                  providerName={row.label}
+                  currentProxy={
+                    row.proxy ?? device.providerProxies?.[row.id]?.proxy
+                  }
+                  currentNoProxy={
+                    row.proxyNoProxy ??
+                    device.providerProxies?.[row.id]?.noProxy
+                  }
+                  onRefresh={onRefresh}
+                />
                 {device.owned === false ? null : (
                   <Button
                     size="sm"

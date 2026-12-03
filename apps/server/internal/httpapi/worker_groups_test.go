@@ -105,11 +105,12 @@ func TestExecutionDefaultCanBeAWorkerGroup(t *testing.T) {
 	}
 }
 
-func TestAntigravityNeverAdmittedToWorkerGroup(t *testing.T) {
+func TestAntigravityAdmittedToWorkerGroup(t *testing.T) {
 	t.Parallel()
 	f := newAccountsFixture(t)
 	group := store.StoredWorkerGroup{OwnerUserID: f.aliceID, Label: "Auto assignment", Members: []store.WorkerGroupMember{{ProviderKind: "subscription", ProviderID: "antigravity_local", Runtime: "antigravity", Model: "synthetic"}}}
-	if _, err := f.db.SaveWorkerGroup(context.Background(), group); err == nil {
-		t.Fatal("personal subscription admitted to automated group")
+	saved, err := f.db.SaveWorkerGroup(context.Background(), group)
+	if err != nil || len(saved.Members) != 1 || saved.Members[0].Runtime != "antigravity" {
+		t.Fatalf("antigravity worker group save got %+v, %v", saved, err)
 	}
 }

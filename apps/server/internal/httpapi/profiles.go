@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -59,7 +60,7 @@ func normalizeProfileInput(input *store.SaveProfileInput, addMissingVersion bool
 	if input.Label == "" {
 		return "label is required"
 	}
-	if input.Runtime != "claude" && input.Runtime != "codex" {
+	if !runtimes.Caps(input.Runtime).AllowAPIEndpoint {
 		return "runtime must be claude or codex"
 	}
 	if input.AuthMode == "" {
@@ -738,23 +739,24 @@ func agentProfileInputFrom(profile store.ProfileDefinition, deviceID string) sto
 // caller that only knows a profile id can ask for its catalog.
 func agentProfileInputFromProjection(profile store.AgentProfileProjection) store.CreateAgentProfileInput {
 	return store.CreateAgentProfileInput{
-		ID:                   profile.ID,
-		DeviceID:             profile.DeviceID,
-		Runtime:              profile.Runtime,
-		Label:                profile.Label,
-		AntigravityEffort:    profile.AntigravityEffort,
-		ConfigScope:          profile.ConfigScope,
-		ConnectionType:       profile.ConnectionType,
-		BaseURL:              profile.BaseURL,
-		Model:                profile.Model,
-		Models:               profile.Models,
-		PromptPrefix:         profile.PromptPrefix,
-		ClaudeEffort:         profile.ClaudeEffort,
-		ClaudePermissionMode: profile.ClaudePermissionMode,
-		CodexReasoningEffort: profile.CodexReasoningEffort,
-		CodexSandboxMode:     profile.CodexSandboxMode,
-		CodexApprovalPolicy:  profile.CodexApprovalPolicy,
-		CodexSpeed:           profile.CodexSpeed,
+		ID:                        profile.ID,
+		DeviceID:                  profile.DeviceID,
+		Runtime:                   profile.Runtime,
+		Label:                     profile.Label,
+		AntigravityEffort:         profile.AntigravityEffort,
+		AntigravityPermissionMode: profile.AntigravityPermissionMode,
+		ConfigScope:               profile.ConfigScope,
+		ConnectionType:            profile.ConnectionType,
+		BaseURL:                   profile.BaseURL,
+		Model:                     profile.Model,
+		Models:                    profile.Models,
+		PromptPrefix:              profile.PromptPrefix,
+		ClaudeEffort:              profile.ClaudeEffort,
+		ClaudePermissionMode:      profile.ClaudePermissionMode,
+		CodexReasoningEffort:      profile.CodexReasoningEffort,
+		CodexSandboxMode:          profile.CodexSandboxMode,
+		CodexApprovalPolicy:       profile.CodexApprovalPolicy,
+		CodexSpeed:                profile.CodexSpeed,
 	}
 }
 
@@ -953,6 +955,16 @@ func (s *Server) serverProfileProjections(
 	for _, device := range devices {
 		deviceByID[device.ID] = device
 	}
+	for i := range agentProfiles {
+		if agentProfiles[i].Proxy == "" {
+			if device, ok := deviceByID[agentProfiles[i].DeviceID]; ok && device.ProviderProxies != nil {
+				if configured, ok := device.ProviderProxies[agentProfiles[i].ID]; ok {
+					agentProfiles[i].Proxy = configured.Proxy
+					agentProfiles[i].ProxyNoProxy = configured.NoProxy
+				}
+			}
+		}
+	}
 	profileByID := make(map[string]store.ProfileDefinition, len(profiles))
 	for _, profile := range profiles {
 		profileByID[profile.ID] = profile
@@ -988,6 +1000,12 @@ func (s *Server) serverProfileProjections(
 		device := deviceByID[binding.DeviceID]
 		profile := profileByID[binding.ProfileID]
 		row := serverProfileRow(device, profile, health, s.profileHasCredential(ctx, profile.ID))
+		if device.ProviderProxies != nil {
+			if configured, ok := device.ProviderProxies[profile.ID]; ok {
+				row.Proxy = configured.Proxy
+				row.ProxyNoProxy = configured.NoProxy
+			}
+		}
 		// The explicit check of this profile on this device (profile_checks.go).
 		if check, ok := checks[store.ProfileCheckKey(profile.ID, device.ID)]; ok {
 			row.Check = &check

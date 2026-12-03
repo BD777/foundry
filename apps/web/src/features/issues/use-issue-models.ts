@@ -10,6 +10,7 @@ import type {
   WorkerRuntimeId,
 } from "@bd777/foundry-protocol";
 import { listAgentModels } from "../../api";
+import { isNativeRuntime } from "../../components/agent-runtime/runtime-registry";
 import type { AgentRuntimeControlsProps } from "../../components/agent-runtime/agent-runtime-controls";
 
 type Draft = {
@@ -64,7 +65,9 @@ export function useIssueModels(
     drafts[key]?.effort ??
     (runtime === "claude"
       ? profile?.claudeEffort
-      : profile?.codexReasoningEffort) ??
+      : runtime === "antigravity"
+        ? profile?.antigravityEffort
+        : profile?.codexReasoningEffort) ??
     "high";
   // Only stable request inputs are dependencies; live status updates do not reload models.
   const request =
@@ -134,7 +137,7 @@ export function useIssueModels(
       [key]: { ...values[key], effort: value || undefined },
     }));
   const controls: AgentRuntimeControlsProps = {
-    selectedRuntime: runtime === "codex" ? "codex" : "claude",
+    selectedRuntime: isNativeRuntime(runtime) ? runtime : "claude",
     modelValue: model,
     // Each option keeps what the device reported for its model (efforts, default).
     modelOptions: options.map((option) => ({

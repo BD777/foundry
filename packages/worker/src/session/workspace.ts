@@ -24,9 +24,7 @@ import {
   type AgentProfileLocalConfig,
 } from "../harness/profiles.js";
 import { spawnProcessGroup } from "../platform/process/process-group.js";
-import { runClaudeWorkspaceSession } from "./runner/claude-turn.js";
-import { runAntigravityWorkspaceSession } from "./runner/antigravity-turn.js";
-import { runCodexWorkspaceSession } from "./runner/codex-turn.js";
+import { getSessionRuntimeRunner } from "./runner/runtime-registry.js";
 import { sandboxLaunch, type WritableTreeProfile } from "../sandbox/index.js";
 import {
   ensureFreshClaudeLogin,
@@ -52,6 +50,10 @@ import {
   resolveClaudeCommand,
   resolveCodexCommand,
 } from "../harness/native/native-cli.js";
+import {
+  antigravityExecutable,
+  prepareAntigravitySandbox,
+} from "../harness/native/antigravity.js";
 import { PendingReplies } from "../platform/pending-replies.js";
 
 /** Where and how a sandboxed workspace session runs. */
@@ -90,9 +92,11 @@ export interface WorkspaceSessionRun {
 export async function runWorkspaceSession(
   run: WorkspaceSessionRun,
 ): Promise<AgentSessionRunResult> {
-  if (run.sandbox && run.session.provider === "antigravity")
+  const runner = getSessionRuntimeRunner(run.session.provider);
+  if (run.sandbox && !runner.supportsSandbox)
     throw new Error(
-      "Antigravity subscription sessions require a device Chat workspace.",
+      runner.sandboxUnsupportedReason ??
+        `Runtime ${runner.id} does not support sandboxed execution.`,
     );
   if (run.sandbox) {
     const release = await acquireRuntime(
@@ -116,20 +120,15 @@ export async function runWorkspaceSession(
       }
     }
   }
-  const start = {
-    claude: runClaudeWorkspaceSession,
-    codex: runCodexWorkspaceSession,
-    antigravity: runAntigravityWorkspaceSession,
-  }[run.session.provider];
-  return start(
-    run.cwd,
-    run.session,
-    run.profile,
-    run.emit,
-    run.emitSetup,
-    run.reportNativeSessionId,
-    run.managedSkills,
-  );
+  return runner.runTurn({
+    cwd: run.cwd,
+    session: run.session,
+    profile: run.profile,
+    emit: run.emit,
+    emitSetup: run.emitSetup,
+    reportNativeSessionId: run.reportNativeSessionId,
+    managedSkills: run.managedSkills,
+  });
 }
 
 /** Prepare before entering the sandbox; the host owns this exact native config. */
@@ -245,6 +244,13 @@ async function runSandboxed(
           })
       : async () => undefined,
   });
+  const antigravitySandbox =
+    session.provider === "antigravity"
+      ? await prepareAntigravitySandbox(
+          profileID(run.profile),
+          childEnv.HOME || run.cwd,
+        )
+      : undefined;
   let unregisterSteer = () => {};
   let unregisterCancel = () => {};
   try {
@@ -255,6 +261,11 @@ async function runSandboxed(
         protectedReadRoots: [
           ...sandbox.profile.protectedReadRoots,
           ...(run.managedSkills ? [run.managedSkills.pluginDir] : []),
+          ...(antigravitySandbox?.protectedReadRoots ?? []),
+        ],
+        connectSockets: [
+          ...sandbox.profile.connectSockets,
+          ...(antigravitySandbox?.connectSockets ?? []),
         ],
         executables: [
           ...sandbox.profile.executables,
@@ -275,12 +286,15 @@ async function runSandboxed(
         cwd: run.cwd,
         env: {
           ...childEnv,
+          ...(antigravitySandbox?.env ?? {}),
           // The device's state is unreadable inside; pass the settings along.
           FOUNDRY_EXECUTOR_SETTINGS: JSON.stringify(readAgentRuntimeSettings()),
           ...(harness &&
             (session.provider === "codex"
               ? { FOUNDRY_CODEX_BIN: harness }
-              : { FOUNDRY_CLAUDE_BIN: harness })),
+              : session.provider === "antigravity"
+                ? { FOUNDRY_ANTIGRAVITY_BIN: harness }
+                : { FOUNDRY_CLAUDE_BIN: harness })),
         },
       },
       signal,
@@ -413,7 +427,11 @@ function harnessExecutable(
   let command: string;
   try {
     command =
-      provider === "codex" ? resolveCodexCommand() : resolveClaudeCommand();
+      provider === "codex"
+        ? resolveCodexCommand()
+        : provider === "antigravity"
+          ? antigravityExecutable()
+          : resolveClaudeCommand();
   } catch {
     return undefined; // The session reports the missing CLI itself.
   }

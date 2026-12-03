@@ -14,6 +14,7 @@ export interface ChatRuntimeChoice {
 
 const overrideFields = [
   "antigravityEffort",
+  "antigravityPermissionMode",
   "claudeEffort",
   "claudePermissionMode",
   "codexApprovalPolicy",

@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -129,7 +130,7 @@ func normalizeExecutionModels(models *store.PersonalAgentExecutionModels) error 
 			}
 			return nil
 		}
-		if choice.ProviderID == "" || choice.Model == "" || (choice.Runtime != "claude" && choice.Runtime != "codex") {
+		if choice.ProviderID == "" || choice.Model == "" || !runtimes.Caps(string(choice.Runtime)).AllowAutoDispatch {
 			return errors.New("an execution model needs workerGroupId, or providerId, runtime and model")
 		}
 		return nil

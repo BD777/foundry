@@ -13,14 +13,13 @@ import type {
 } from "@bd777/foundry-protocol";
 import { i18n } from "../../i18n";
 import { useProfileModels } from "../../components/workspace/agent-default-fields";
-import {
-  catalogModel,
-  claudeEffortOptions,
-  codexEffortOptions,
-} from "../../lib/agent-effort";
+import { catalogModel, runtimeEffortOptions } from "../../lib/agent-effort";
 import { navigateAppRoute } from "../../lib/in-app-navigation";
 import { SegmentedControl } from "../../components/ui/segmented-control";
-import { runtimeMeta } from "../../components/agent-runtime/runtime-mark";
+import {
+  runtimeCapabilities,
+  runtimeMeta,
+} from "../../components/agent-runtime/runtime-registry";
 import {
   SelectMenu,
   type SelectMenuOption,
@@ -247,7 +246,7 @@ export function ModelsSection({
       });
   };
   const eligible = agentProfiles.filter(
-    (profile) => profile.runtime !== "antigravity",
+    (profile) => runtimeCapabilities(profile.runtime).supportsAutoDispatch,
   );
   const sources = everySource(eligible, devices);
   return (
@@ -579,12 +578,10 @@ function ChoiceFields({
       label: t("settings.models.missingChoice", { name: value.model }),
     });
   const runtime = catalog?.runtime ?? value.runtime;
-  const efforts =
-    runtime === "codex"
-      ? codexEffortOptions(catalogModel(modelCatalog, value.model ?? ""))
-      : runtime === "claude"
-        ? claudeEffortOptions()
-        : [];
+  const efforts = runtimeEffortOptions(
+    runtime,
+    catalogModel(modelCatalog, value.model ?? ""),
+  );
   return (
     <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
       <SettingsField label={t("settings.models.provider")}>

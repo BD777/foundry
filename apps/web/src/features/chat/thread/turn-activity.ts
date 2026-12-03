@@ -64,7 +64,7 @@ export function turnActivity(
   session: Pick<AgentSession, "id" | "events" | "provider">,
   live: boolean,
 ): TurnActivity {
-  const claude = session.provider !== "codex";
+  const claude = session.provider === "claude";
   const running = new Map<string, RunningTool>();
   const taskOf = new Map<string, string>();
   const steers = new Map<string, SteerProgress>();

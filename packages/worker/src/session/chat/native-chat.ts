@@ -17,6 +17,7 @@ import type { Stats } from "node:fs";
 import { open as openFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { antigravityNativeChatThreadsForWorkspace } from "./antigravity-native-chat.js";
 import { nativeChatTranscript } from "./native-chat-transcript.js";
 import {
   claudeSessionHandoffContext,
@@ -219,12 +220,14 @@ export async function nativeChatSnapshotForWorkspace(
   >([
     ["codex", nativeProfileForRuntime(profiles, "codex")],
     ["claude", nativeProfileForRuntime(profiles, "claude")],
+    ["antigravity", nativeProfileForRuntime(profiles, "antigravity")],
   ]);
-  const [codexChats, claudeChats] = await Promise.all([
+  const [codexChats, claudeChats, antigravityChats] = await Promise.all([
     codexNativeChatThreadsForWorkspace(workspace, stats, summaryOnlyIds),
     claudeNativeChatThreadsForWorkspace(workspace, stats, summaryOnlyIds),
+    antigravityNativeChatThreadsForWorkspace(workspace, summaryOnlyIds),
   ]);
-  const candidates = [...codexChats, ...claudeChats]
+  const candidates = [...codexChats, ...claudeChats, ...antigravityChats]
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
     .filter(
       (candidate, index) =>

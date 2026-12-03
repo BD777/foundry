@@ -10,8 +10,7 @@ import type { AgentSession } from "@bd777/foundry-protocol";
 import { signalProcessGroup } from "../platform/process/process-group.js";
 import type { AgentProfileLocalConfig } from "../harness/profiles.js";
 import { closeAllActiveRuntimes } from "./runner/active-runtimes.js";
-import { runClaudeWorkspaceSession } from "./runner/claude-turn.js";
-import { runCodexWorkspaceSession } from "./runner/codex-turn.js";
+import { getSessionRuntimeRunner } from "./runner/runtime-registry.js";
 import {
   registerSessionAmbientEnv,
   type SessionAmbientEnv,
@@ -69,15 +68,19 @@ lines.once("line", async (line) => {
         }
       })();
     });
-    const run =
-      input.session.provider === "codex"
-        ? runCodexWorkspaceSession
-        : runClaudeWorkspaceSession;
-    const result = await run(
-      input.cwd,
-      input.session,
-      input.profile,
-      async (label, detail, level = "info", metadata, message, eventId) => {
+    const runner = getSessionRuntimeRunner(input.session.provider);
+    const result = await runner.runTurn({
+      cwd: input.cwd,
+      session: input.session,
+      profile: input.profile,
+      emit: async (
+        label,
+        detail,
+        level = "info",
+        metadata,
+        message,
+        eventId,
+      ) => {
         output({
           type: "event",
           label,
@@ -88,10 +91,11 @@ lines.once("line", async (line) => {
           eventId,
         });
       },
-      async () => output({ type: "setup" }),
-      (nativeSessionId) => output({ type: "native", nativeSessionId }),
-      input.managedSkills,
-    );
+      emitSetup: async () => output({ type: "setup" }),
+      reportNativeSessionId: (nativeSessionId) =>
+        output({ type: "native", nativeSessionId }),
+      managedSkills: input.managedSkills,
+    });
     output({ type: "result", ...result });
   } catch (error) {
     output({ type: "error", error: errorText(error) });

@@ -110,7 +110,7 @@ async function request(
     const result = await inspectDeviceAccount(
       deviceId,
       runtime,
-      source,
+      profileId ? undefined : source,
       profileId ? { profileId } : undefined,
     );
     const current = entryFor(key);

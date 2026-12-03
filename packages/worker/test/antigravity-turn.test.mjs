@@ -73,47 +73,133 @@ test(
         workspaceID: "test-workspace",
       }),
     );
+    const skillDir = join(cwd, "fake-plugin");
+    await mkdir(join(skillDir, "skills", "foundry-orchestration"), {
+      recursive: true,
+    });
+    const managedSkills = {
+      pluginDir: skillDir,
+      skills: [
+        {
+          name: "foundry-orchestration",
+          builtin: true,
+          dir: join(skillDir, "skills", "foundry-orchestration"),
+        },
+      ],
+    };
     const chunks = [];
+    const emittedMetadata = [];
     let reported;
     const run = () =>
       runWorkspaceSession({
         cwd,
         profile,
         session,
+        managedSkills,
         emitSetup: async () => {},
         reportNativeSessionId: (id) => {
           reported = id;
         },
-        async emit(_label, _detail, _level, _metadata, message) {
-          if (message?.questions)
+        async emit(_label, _detail, _level, metadata, message) {
+          if (metadata) emittedMetadata.push(metadata);
+          if (message?.questions) {
+            const replyAnswers =
+              message.questions.length === 2
+                ? ["Custom strategy", "Full refactor"]
+                : ["Once"];
             await steerActiveSession(
               session.id,
-              agentQuestionReplyText(message.id, message.questions, ["Once"]),
+              agentQuestionReplyText(
+                message.id,
+                message.questions,
+                replyAnswers,
+              ),
             );
-          else if (message?.kind === "assistant") {
+          } else if (message?.kind === "assistant") {
             chunks.push(message.text);
             if (message.text === "waiting")
               await cancelActiveSession(session.id, "second");
           }
         },
       });
-    await assert.rejects(run(), /native conversation history/);
     delete session.input.importedContext;
-    session.input.inputSource = { kind: "scheduled" };
-    await assert.rejects(run(), /inputs from the person/);
-    delete session.input.inputSource;
+    profile.antigravityPermissionMode = "default";
     const first = await run();
     assert.equal(first.response, "first second");
     assert.equal(reported, "acp-native-1");
     assert.deepEqual(chunks, ["first", "first second"]);
+    assert.equal(first.turnUsage?.inputTokens, 1200);
+    assert.equal(first.turnUsage?.cacheReadTokens, 900);
+    assert.equal(first.turnUsage?.outputTokens, 150);
+    assert.ok(
+      emittedMetadata.some(
+        (m) =>
+          m.turnUsage?.inputTokens === 1200 &&
+          m.turnUsage?.outputTokens === 150,
+      ),
+    );
+    assert.ok(
+      emittedMetadata.some((m) => m.requestUsage?.inputTokens === 1200),
+    );
+    // Test ACP elicitation/create multi-question card with write-in custom answer
+    session.nativeSessionId = first.nativeSessionId;
+    session.input = { id: "form-q", prompt: "ask-form" };
+    const formRes = await run();
+    assert.equal(formRes.response, "form-answered");
+    assert.equal(formRes.turnUsage?.inputTokens, 500);
+    assert.equal(formRes.turnUsage?.outputTokens, 60);
+    const skillsManifest = JSON.parse(
+      (await readFile(join(cwd, "acp-skills-json"), "utf8"))
+        .trim()
+        .split("\n")[0],
+    );
+    assert.deepEqual(skillsManifest, {
+      entries: [{ path: join(skillDir, "skills") }],
+    });
+    await assert.rejects(
+      readFile(
+        join(cwd, ".agents", "skills", "foundry-orchestration", "SKILL.md"),
+      ),
+    );
+    delete profile.antigravityPermissionMode;
+    // Under bypassPermissions (default), any residual session/request_permission
+    // from agy must auto-approve without emitting a question card to the user.
+    session.nativeSessionId = first.nativeSessionId;
+    session.input = { id: "bypass-q", prompt: "bypass-perm" };
+    let promptedDuringBypass = false;
+    const bypassRes = await runWorkspaceSession({
+      cwd,
+      profile,
+      session,
+      managedSkills,
+      emitSetup: async () => {},
+      reportNativeSessionId: () => {},
+      async emit(_label, _detail, _level, _metadata, message) {
+        if (message?.questions) promptedDuringBypass = true;
+      },
+    });
+    assert.equal(bypassRes.response, "bypass-approved");
+    assert.equal(promptedDuringBypass, false);
     session.nativeSessionId = first.nativeSessionId;
     session.input = { id: "second", prompt: "wait" };
     await assert.rejects(run(), /canceled/i);
+    assert.equal(
+      await readFile(join(cwd, "acp-permissions"), "utf8"),
+      "review\nreview\nbypass\nbypass\n",
+    );
     assert.deepEqual(
       (await readFile(join(cwd, "acp-methods"), "utf8")).trim().split("\n"),
       [
         "initialize",
         "session/new",
+        "session/set_config_option",
+        "session/prompt",
+        "initialize",
+        "session/resume",
+        "session/set_config_option",
+        "session/prompt",
+        "initialize",
+        "session/resume",
         "session/set_config_option",
         "session/prompt",
         "initialize",
@@ -179,5 +265,54 @@ test(
     chunks.length = 0;
     assert.equal((await run()).response, "new output");
     assert.deepEqual(chunks, ["new output"]);
+
+    // Interrupt steer: boundary is honestly refused; interrupt cancels the
+    // in-flight prompt and continues on the same warm ACP session.
+    await rm(join(cwd, "scenario"));
+    await rm(join(cwd, "load-only"));
+    session.input = { id: "inp_steer", prompt: "wait-steer" };
+    chunks.length = 0;
+    const steeredEvents = [];
+    const steeredRun = runWorkspaceSession({
+      cwd,
+      profile,
+      session,
+      managedSkills,
+      emitSetup: async () => {},
+      reportNativeSessionId: () => {},
+      async emit(label, detail) {
+        steeredEvents.push([label, detail]);
+        if (detail === "started-slow") {
+          await assert.rejects(
+            steerActiveSession(session.id, "later", [], "st_b", undefined, {
+              delivery: "boundary",
+            }),
+            /at-next-step/i,
+          );
+          await steerActiveSession(
+            session.id,
+            "redirect now",
+            [],
+            "st_i",
+            undefined,
+            { delivery: "interrupt" },
+          );
+        }
+      },
+    });
+    const steeredResult = await steeredRun;
+    assert.equal(steeredResult.response, "steered-reply");
+    assert.ok(
+      steeredEvents.some(
+        ([label, detail]) =>
+          label === "Steered into active turn" && detail === "redirect now",
+      ),
+    );
+    assert.ok(
+      steeredEvents.some(
+        ([label, detail]) =>
+          label === "Steered message read" && detail === "st_i",
+      ),
+    );
   },
 );

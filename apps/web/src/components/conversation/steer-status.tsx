@@ -1,4 +1,7 @@
-import { runtimeMeta } from "../agent-runtime/runtime-mark";
+import {
+  isSteerableRuntime,
+  runtimeMeta,
+} from "../agent-runtime/runtime-registry";
 import { Check, CircleStop, MailCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -44,7 +47,7 @@ export function SteerStatus({
   useEffect(() => {
     if (confirming) keepRef.current?.focus();
   }, [confirming]);
-  if (steer.runtime === "antigravity") return null; // ACP has no in-turn steer.
+  if (!isSteerableRuntime(steer.runtime)) return null;
   const agent = runtimeMeta(steer.runtime).label;
   if (!waiting) {
     const readAt = steer.readAt ? new Date(steer.readAt) : undefined;

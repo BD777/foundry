@@ -396,11 +396,10 @@ test("a worker group is created with members from different providers", async ()
   const view = await renderFeature(
     {
       tab: "groups",
-      // This would sort first if an official ACP account leaked into group defaults.
       agentProfiles: [
         {
           id: "agy-only",
-          label: "AAA",
+          label: "ZZZ Antigravity",
           runtime: "antigravity",
           connectionType: "local_login",
           deviceId: "a",

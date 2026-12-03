@@ -15,6 +15,7 @@ import { codexSessionEnvironment } from "../runner/codex-options.js";
 import { linkCodexSkills } from "../../skills/codex-native-skills.js";
 import type { ManagedSkillRuntime } from "../../skills/skill-materializer.js";
 import { nativeExecutionPaths } from "../../harness/runtime-isolation.js";
+import { resolveProviderProxyEnv } from "../../platform/provider-proxy.js";
 
 export interface ExecutionRequest {
   purpose: "workspace" | "independent_judge";
@@ -147,6 +148,7 @@ export async function prepareExecution(
             request.session,
             request.ownerId,
           );
+    Object.assign(env, await resolveProviderProxyEnv(profileID(profile)));
     // A judgment never loads candidate methods as instructions.
     let managedSkills =
       request.purpose === "workspace" ? request.managedSkills : undefined;

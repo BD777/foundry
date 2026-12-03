@@ -429,3 +429,167 @@ export function claudeSubagentUsage(
 function usageRecord(value: unknown): Record<string, unknown> | undefined {
   return optionalRecord(optionalRecord(value)?.usage);
 }
+
+export interface AntigravityPlannerStep {
+  stepIndex: number;
+  model?: string;
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  createdAt?: string;
+}
+
+/**
+ * Extracts `PLANNER_RESPONSE` token entries from Antigravity's native
+ * `transcript.jsonl` (filtering to steps strictly after `afterStepIndex`).
+ * Antigravity logs uncached `input_tokens` beside `cache_read_tokens`, so
+ * the total prompt input for a request is their sum.
+ */
+export function parseAntigravityPlannerSteps(
+  jsonl: string,
+  afterStepIndex = -1,
+): AntigravityPlannerStep[] {
+  const steps: AntigravityPlannerStep[] = [];
+  for (const raw of jsonl.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    let parsed: Record<string, unknown> | undefined;
+    try {
+      parsed = optionalRecord(JSON.parse(line));
+    } catch {
+      continue;
+    }
+    if (!parsed || parsed.type !== "PLANNER_RESPONSE") continue;
+    const stepIndex =
+      typeof parsed.step_index === "number" &&
+      Number.isFinite(parsed.step_index)
+        ? parsed.step_index
+        : steps.length;
+    if (stepIndex <= afterStepIndex) continue;
+    const uncached = count(parsed.input_tokens);
+    const cacheReadTokens = count(parsed.cache_read_tokens);
+    const cacheWriteTokens = count(parsed.cache_write_tokens);
+    const outputTokens = count(parsed.output_tokens);
+    if (uncached + cacheReadTokens + cacheWriteTokens + outputTokens <= 0)
+      continue;
+    steps.push({
+      stepIndex,
+      model: modelName(parsed.model),
+      inputTokens: uncached + cacheReadTokens + cacheWriteTokens,
+      cacheReadTokens,
+      cacheWriteTokens,
+      outputTokens,
+      createdAt:
+        typeof parsed.created_at === "string" ? parsed.created_at : undefined,
+    });
+  }
+  return steps;
+}
+
+/**
+ * Builds Foundry's unified `TurnTokenUsage` and per-request `ModelRequestUsage`
+ * list for an Antigravity ACP turn from its newly recorded `PLANNER_RESPONSE`
+ * steps (preferred: includes exact per-request counts, cache hits, and served
+ * model) with fallback to ACP `session/prompt`'s `result.usage`.
+ */
+export function antigravityTurnUsage(options: {
+  acpUsage?: unknown;
+  transcriptSteps?: AntigravityPlannerStep[];
+  model?: string;
+  modelMs?: number;
+  ttftMs?: number;
+  timingEstimated?: boolean;
+}): { turnUsage?: TurnTokenUsage; requestUsages: ModelRequestUsage[] } {
+  const steps = options.transcriptSteps ?? [];
+  const modelMs = milliseconds(options.modelMs);
+  const ttftMs = milliseconds(options.ttftMs);
+  const timing = {
+    ...(modelMs !== undefined ? { modelMs } : {}),
+    ...(ttftMs !== undefined ? { ttftMs } : {}),
+    ...(options.timingEstimated &&
+    (modelMs !== undefined || ttftMs !== undefined)
+      ? { timingEstimated: true }
+      : {}),
+  };
+  if (steps.length > 0) {
+    let inputTokens = 0;
+    let cacheReadTokens = 0;
+    let cacheWriteTokens = 0;
+    let outputTokens = 0;
+    let servedModel = modelName(options.model);
+    const requestUsages: ModelRequestUsage[] = [];
+    for (const step of steps) {
+      inputTokens += step.inputTokens;
+      cacheReadTokens += step.cacheReadTokens;
+      cacheWriteTokens += step.cacheWriteTokens;
+      outputTokens += step.outputTokens;
+      if (step.model) servedModel = step.model;
+      requestUsages.push({
+        requestId: `agy_step_${step.stepIndex}`,
+        inputTokens: step.inputTokens,
+        cacheReadTokens: step.cacheReadTokens,
+        cacheWriteTokens: step.cacheWriteTokens,
+        outputTokens: step.outputTokens,
+        ...((step.model ?? servedModel)
+          ? { model: step.model ?? servedModel }
+          : {}),
+      });
+    }
+    return {
+      turnUsage: {
+        inputTokens,
+        cacheReadTokens,
+        cacheWriteTokens,
+        outputTokens,
+        modelRequests: steps.length,
+        ...(servedModel ? { model: servedModel } : {}),
+        ...timing,
+      },
+      requestUsages,
+    };
+  }
+  const usage = optionalRecord(options.acpUsage);
+  if (!usage) return { requestUsages: [] };
+  const rawInput = count(usage.inputTokens ?? usage.input_tokens);
+  const cacheReadTokens = count(
+    usage.cachedReadTokens ?? usage.cacheReadTokens ?? usage.cache_read_tokens,
+  );
+  const cacheWriteTokens = count(
+    usage.cachedWriteTokens ??
+      usage.cacheWriteTokens ??
+      usage.cache_write_tokens,
+  );
+  const outputTokens = count(usage.outputTokens ?? usage.output_tokens);
+  const reasoningTokens = count(usage.thoughtTokens ?? usage.reasoningTokens);
+  // ACP v1 reports total inputTokens, but if a provider emits uncached input
+  // beside cachedReadTokens we ensure total >= cachedRead + cachedWrite.
+  const inputTokens =
+    rawInput < cacheReadTokens + cacheWriteTokens
+      ? rawInput + cacheReadTokens + cacheWriteTokens
+      : rawInput;
+  if (inputTokens + outputTokens <= 0) return { requestUsages: [] };
+  const servedModel = modelName(options.model);
+  return {
+    turnUsage: {
+      inputTokens,
+      cacheReadTokens,
+      cacheWriteTokens,
+      outputTokens,
+      ...(reasoningTokens > 0 ? { reasoningTokens } : {}),
+      modelRequests: 1,
+      ...(servedModel ? { model: servedModel } : {}),
+      ...timing,
+    },
+    requestUsages: [
+      {
+        requestId: "agy_acp_turn",
+        inputTokens,
+        cacheReadTokens,
+        cacheWriteTokens,
+        outputTokens,
+        ...(servedModel ? { model: servedModel } : {}),
+      },
+    ],
+  };
+}

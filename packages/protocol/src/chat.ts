@@ -48,6 +48,7 @@ export interface ChatQueueRunSettings {
   profileId?: string;
   model?: string;
   antigravityEffort?: string;
+  antigravityPermissionMode?: string;
   claudeEffort?: string;
   claudePermissionMode?: string;
   codexReasoningEffort?: string;

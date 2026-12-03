@@ -744,7 +744,7 @@ test("a quiet conversation starts a new session; the home computer picks the run
   );
 });
 
-test("the assistant never uses an Antigravity subscription for automated runs", () => {
+test("the assistant admits an Antigravity subscription as a first-class runtime", () => {
   const profiles = [
     {
       id: "agy-work",
@@ -753,12 +753,18 @@ test("the assistant never uses an Antigravity subscription for automated runs", 
       status: "healthy",
     },
   ];
-  assert.equal(model.assistantRuntime(profiles, "studio", {}), undefined);
-  assert.equal(
+  assert.deepEqual(model.assistantRuntime(profiles, "studio", {}), {
+    provider: "antigravity",
+    profileId: "agy-work",
+  });
+  assert.deepEqual(
     model.assistantRuntime(profiles, "studio", {
       assistantProfileId: "agy-work",
     }),
-    undefined,
+    {
+      provider: "antigravity",
+      profileId: "agy-work",
+    },
   );
 });
 

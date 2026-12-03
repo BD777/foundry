@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/connectors"
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/skillrepo"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -163,19 +164,9 @@ func workspaceDeviceOwnSkills(ctx context.Context, db Backend, workspaceID, devi
 	return deviceOwnSkillNames(ctx, db, deviceID, workspace.LocalPath, provider)
 }
 
-// agentReadsSkillRoot: Claude Code reads .claude/skills; Codex reads
-// .codex/skills and .agents/skills.
+// agentReadsSkillRoot delegates to the runtime registry's native skill roots.
 func agentReadsSkillRoot(provider, root string) bool {
-	claude := strings.HasSuffix(root, "/.claude/skills")
-	codex := strings.HasSuffix(root, "/.codex/skills") || strings.HasSuffix(root, "/.agents/skills")
-	switch provider {
-	case "claude":
-		return claude
-	case "codex":
-		return codex
-	default:
-		return claude || codex
-	}
+	return runtimes.ReadsSkillRoot(provider, root)
 }
 
 func withoutDeviceOwn(refs []store.SessionSkillRef, own map[string]bool) []store.SessionSkillRef {

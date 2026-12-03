@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -137,7 +138,7 @@ func (s *Store) RetryClarification(ctx context.Context, issueID string, actor st
 
 func clarificationAvailable(issue store.Issue) error {
 	if issue.Status == "accepted" || issue.Status == "abandoned" || (issue.Run != nil && issue.Run.Status == "running") ||
-		(issue.Runtime != "claude" && issue.Runtime != "codex") {
+		!runtimes.Caps(issue.Runtime).AllowAutoDispatch {
 		return errClarificationUnavailable
 	}
 	return nil

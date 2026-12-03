@@ -90,7 +90,10 @@ func TestFoundrySkillShowsWhatAgentsGet(t *testing.T) {
 	if detail.Name != "foundry" || detail.Manifest != skill.Manifest || detail.Description != skill.Description {
 		t.Fatalf("detail = %q %q, want the embedded foundry skill", detail.Name, detail.Description)
 	}
-	if len(detail.Revisions) != 2 || detail.Revisions[0] != (store.BuiltinSkillRevision{Runtime: "claude", Revision: skill.Revision}) || detail.Revisions[1].Runtime != "codex" {
+	if len(detail.Revisions) != 3 ||
+		detail.Revisions[0] != (store.BuiltinSkillRevision{Runtime: "claude", Revision: skill.Revision}) ||
+		detail.Revisions[1] != (store.BuiltinSkillRevision{Runtime: "codex", Revision: skill.Revision}) ||
+		detail.Revisions[2] != (store.BuiltinSkillRevision{Runtime: "antigravity", Revision: skill.Revision}) {
 		t.Fatalf("revisions = %+v", detail.Revisions)
 	}
 	if len(detail.Guidance) == 0 || len(detail.Guidance[0].Points) == 0 {

@@ -83,6 +83,7 @@ var inboundHandlers = map[string]inboundHandler{
 	wsExecutionRunnerReadType:          answer[wsExecutionRunnerRead],
 	wsExecutionRunnerSwitchedType:      answer[wsExecutionRunnerSwitched],
 	wsWorkerProxySetType:               answer[wsWorkerProxySet],
+	wsProviderProxySetType:             answer[wsProviderProxySet],
 	wsToolInstalledType:                answer[wsToolInstalled],
 	wsToolCheckedType:                  answer[wsToolChecked],
 	wsConnectorReplyType:               answer[store.ConnectorReplyPayload],

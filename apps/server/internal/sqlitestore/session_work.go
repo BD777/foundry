@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -271,7 +272,7 @@ func workOperationState(op store.WorkOperation, items []store.SessionWork, cover
 }
 
 func (s *Store) SaveSessionWork(ctx context.Context, item store.SessionWork) (store.SessionWork, error) {
-	if item.Kind == "agent" && (item.Source == "claude" || item.Source == "codex") {
+	if item.Kind == "agent" && runtimes.IsKnown(item.Source) {
 		item.Management = "observed"
 		item.AllowedActions = []string{}
 	}
@@ -379,7 +380,7 @@ func mergeSavedWork(raw string, evidence store.SessionWork) (store.SessionWork, 
 		item.Spec.Recurring = false
 		changed = true
 	}
-	if evidence.Native != nil && (evidence.Source == "claude" || evidence.Source == "codex") && evidence.Kind == item.Kind {
+	if evidence.Native != nil && runtimes.IsKnown(evidence.Source) && evidence.Kind == item.Kind {
 		// An already adopted historical schedule keeps its executor.
 		legacySchedule := item.Kind == "schedule" && item.Native == nil && item.Management == "managed"
 		if !legacySchedule && (item.Native == nil || evidence.Native.Version != "unknown") {
@@ -441,7 +442,7 @@ func (s *Store) savedWorkUnchanged(ctx context.Context, item store.SessionWork) 
 // Only repair transcript imports that have never received a device observation;
 // later runs, errors and authoritative observations must not be overwritten.
 func confirmNativeWorkHistory(item *store.SessionWork, evidence store.SessionWork) bool {
-	if (item.Source != "claude" && item.Source != "codex") || item.Kind == "schedule" ||
+	if !runtimes.IsKnown(item.Source) || item.Kind == "schedule" ||
 		item.Generation != 1 || item.Observation.ConfirmedRevision != 0 || item.Observation.Error != "" ||
 		item.Spec.ManualRunAt != "" || item.DesiredState == "paused" ||
 		evidence.Source != item.Source || evidence.Kind != item.Kind || evidence.SourceID != item.SourceID || evidence.Observation.Error != "" {

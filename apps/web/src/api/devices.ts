@@ -108,6 +108,23 @@ export function setDeviceWorkerProxy(
   });
 }
 
+/**
+ * Save or clear a device's outbound proxy for one model provider
+ * (http://, https://, socks5:// or socks5h://), independent of the Worker's
+ * own proxy. Credentials are never returned by the server.
+ */
+export function setDeviceProviderProxy(
+  deviceId: string,
+  providerId: string,
+  change: { clear: true } | { url: string; noProxy?: string },
+): Promise<{ providerId: string; proxy?: string; noProxy?: string }> {
+  return request(
+    "PUT",
+    `${devicePath(deviceId)}/provider-proxies/${encodeURIComponent(providerId)}`,
+    { body: change },
+  );
+}
+
 /** Run the official installer for Claude Code or Codex on a device. */
 export function installDeviceCli(
   deviceId: string,

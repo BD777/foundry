@@ -41,6 +41,7 @@ import {
   checkServerProfile,
 } from "../../session/provider-check.js";
 import { clearNativeLoginHealth } from "../../harness/native/native-login.js";
+import { isNativeRuntimeId } from "../../harness/runtimes/index.js";
 import { refreshOfficialSkills } from "../../harness/official-skills.js";
 import {
   configuredProviderKey,
@@ -142,11 +143,7 @@ export function registerAgentHandlers(dispatch: DaemonDispatch): void {
     })
     .on(daemonMessageTypes.installNativeCli, (envelope, ctx) => {
       const input = envelope.payload as { runtime?: string };
-      if (
-        input?.runtime !== "claude" &&
-        input?.runtime !== "codex" &&
-        input?.runtime !== "antigravity"
-      ) {
+      if (!isNativeRuntimeId(input?.runtime)) {
         trySendWebSocket(
           ctx.socket,
           daemonMessageTypes.nativeCliInstalled,
@@ -168,7 +165,7 @@ export function registerAgentHandlers(dispatch: DaemonDispatch): void {
           });
           // A newly installed program brings its own skills; read them
           // before reporting the device again.
-          if (result.ok && runtime !== "antigravity")
+          if (result.ok)
             await refreshOfficialSkills([runtime]).catch(() => false);
           return { result, registration: ctx.roster.currentRegistration() };
         },

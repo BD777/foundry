@@ -145,6 +145,13 @@ components:
             reported at registration (0.5.7 and later)."
           $ref: "#/components/schemas/DeviceWorker"
           x-go-type-skip-optional-pointer: false
+        providerProxies:
+          description:
+            "`providerProxies` maps model provider ids to their redacted outbound proxy address
+            configured on this device (scheme://host:port, never credentials)."
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/DeviceProviderProxy"
         system:
           description: "`system` describes the machine, reported at registration (0.5.7 and later)."
           $ref: "#/components/schemas/DeviceSystem"
@@ -467,6 +474,19 @@ components:
             which kept failing (DEV-217); absent when it uses the proxy as configured."
           $ref: "#/components/schemas/DeviceProxyFallback"
           x-go-type-skip-optional-pointer: false
+    DeviceProviderProxy:
+      description:
+        DeviceProviderProxy is the redacted outbound proxy configured on a device for one model
+        provider (scheme://host:port only, never credentials).
+      type: object
+      required:
+        - proxy
+      additionalProperties: false
+      properties:
+        proxy:
+          type: string
+        noProxy:
+          type: string
     DeviceProxyFallback:
       description:
         DeviceProxyFallback is how a worker reaches the server while its configured proxy is

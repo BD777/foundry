@@ -5,21 +5,39 @@ import {
   mkdtempSync,
   writeFileSync,
   readFileSync,
+  readlinkSync,
   existsSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  antigravityExecutable,
   antigravityHome,
   antigravityInvocation,
+  antigravityInvocationWithProxy,
   antigravityBinDir,
+  bindAntigravityProfile,
+  ensureMacOSKeychainAccess,
+  prepareAntigravitySandbox,
   requireAntigravityLogin,
 } from "../dist/harness/native/antigravity.js";
+import { getSessionRuntimeRunner } from "../dist/session/runner/runtime-registry.js";
+import {
+  clearProviderProxy,
+  setProviderProxy,
+} from "../dist/platform/provider-proxy.js";
 import { nativeSignIn } from "../dist/harness/native/native-sign-in.js";
 import {
   inspectAntigravity,
   readAntigravityCatalog,
+  readAntigravityOfficialSkills,
 } from "../dist/harness/native/antigravity-inspection.js";
+import {
+  officialSkills,
+  refreshOfficialSkills,
+} from "../dist/harness/official-skills.js";
+import { providerHealthData } from "../dist/harness/provider-health.js";
 import { installNativeCli } from "../dist/harness/native/native-cli-install.js";
 import { nativeCliInstallCommands } from "../dist/harness/native/native-cli.js";
 import { agentUpdateAdapters } from "../dist/harness/agent-runtime/registry.js";
@@ -36,14 +54,158 @@ test("the official installer targets Foundry's tools directory, and agy owns upd
   );
 });
 
+test("macOS profile home symlinks Library/Keychains and security plist from real home", () => {
+  const root = mkdtempSync(join(tmpdir(), "agy-macos-kc-"));
+  try {
+    const realHome = join(root, "real-home");
+    const profileHome = join(root, "profile-home");
+    mkdirSync(join(realHome, "Library", "Keychains"), { recursive: true });
+    mkdirSync(join(realHome, "Library", "Preferences"), { recursive: true });
+    writeFileSync(
+      join(realHome, "Library", "Preferences", "com.apple.security.plist"),
+      "plist",
+    );
+    mkdirSync(profileHome, { recursive: true });
+
+    // No-op on non-darwin.
+    ensureMacOSKeychainAccess(profileHome, realHome, "linux");
+    assert.equal(existsSync(join(profileHome, "Library")), false);
+
+    // Symlinks both paths idempotently on darwin.
+    ensureMacOSKeychainAccess(profileHome, realHome, "darwin");
+    ensureMacOSKeychainAccess(profileHome, realHome, "darwin");
+    assert.equal(
+      readlinkSync(join(profileHome, "Library", "Keychains")),
+      join(realHome, "Library", "Keychains"),
+    );
+    assert.equal(
+      readlinkSync(
+        join(profileHome, "Library", "Preferences", "com.apple.security.plist"),
+      ),
+      join(realHome, "Library", "Preferences", "com.apple.security.plist"),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Antigravity supports sandboxed execution and prepares host keyring/proxy handoff", async () => {
+  assert.equal(getSessionRuntimeRunner("antigravity").supportsSandbox, true);
+
+  const root = mkdtempSync(join(tmpdir(), "agy-sandbox-prep-"));
+  const profileId = "agy_sandbox_test";
+  const oldDbus = process.env.DBUS_SESSION_BUS_ADDRESS;
+  const oldSandboxHome = process.env.FOUNDRY_ANTIGRAVITY_SANDBOX_HOME;
+  const oldBin = process.env.FOUNDRY_ANTIGRAVITY_BIN;
+  const oldHttpsProxy = process.env.HTTPS_PROXY;
+  try {
+    const realHome = join(root, "real-home");
+    const scratchHome = join(root, "scratch");
+    mkdirSync(join(realHome, "Library", "Keychains"), { recursive: true });
+    mkdirSync(join(realHome, "Library", "Preferences"), { recursive: true });
+    writeFileSync(
+      join(realHome, "Library", "Preferences", "com.apple.security.plist"),
+      "plist",
+    );
+    mkdirSync(scratchHome, { recursive: true });
+
+    await assert.rejects(
+      prepareAntigravitySandbox(profileId, scratchHome, realHome, "darwin"),
+      /Sign in/,
+    );
+
+    bindAntigravityProfile(profileId);
+    setProviderProxy(profileId, "http://127.0.0.1:17890");
+
+    const darwin = await prepareAntigravitySandbox(
+      profileId,
+      scratchHome,
+      realHome,
+      "darwin",
+    );
+    const expectedSandboxHome = join(scratchHome, ".antigravity-home");
+    assert.equal(
+      darwin.env.FOUNDRY_ANTIGRAVITY_SANDBOX_HOME,
+      expectedSandboxHome,
+    );
+    assert.equal(darwin.env.HTTPS_PROXY, "http://127.0.0.1:17890/");
+    assert.equal(
+      readlinkSync(join(expectedSandboxHome, "Library", "Keychains")),
+      join(realHome, "Library", "Keychains"),
+    );
+    assert.ok(
+      darwin.protectedReadRoots.some((p) => p.endsWith("/Library/Keychains")),
+    );
+    assert.ok(
+      darwin.protectedReadRoots.some((p) =>
+        p.endsWith("/Library/Preferences/com.apple.security.plist"),
+      ),
+    );
+    assert.deepEqual(darwin.connectSockets, []);
+
+    const fakeBus = join(root, "session-bus");
+    writeFileSync(fakeBus, "");
+    process.env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${fakeBus}`;
+    const linux = await prepareAntigravitySandbox(
+      profileId,
+      scratchHome,
+      realHome,
+      "linux",
+    );
+    assert.deepEqual(linux.connectSockets, [fakeBus]);
+    assert.equal(linux.env.DBUS_SESSION_BUS_ADDRESS, `unix:path=${fakeBus}`);
+
+    // Inside the sandbox child, login binding and proxy env come from the
+    // host-prepared environment without touching ~/.foundry.
+    bindAntigravityProfile(undefined);
+    clearProviderProxy(profileId);
+    process.env.FOUNDRY_ANTIGRAVITY_SANDBOX_HOME = expectedSandboxHome;
+    process.env.FOUNDRY_ANTIGRAVITY_BIN = "/custom/bin/agy";
+    process.env.HTTPS_PROXY = "http://127.0.0.1:17890";
+    assert.equal(antigravityHome(profileId), expectedSandboxHome);
+    assert.equal(antigravityExecutable(), "/custom/bin/agy");
+    assert.doesNotThrow(() => requireAntigravityLogin(profileId));
+    const sandboxed = await antigravityInvocationWithProxy(profileId);
+    assert.equal(sandboxed.command, "/custom/bin/agy");
+    assert.equal(sandboxed.env.HOME, expectedSandboxHome);
+    assert.equal(sandboxed.env.HTTPS_PROXY, "http://127.0.0.1:17890");
+  } finally {
+    bindAntigravityProfile(undefined);
+    clearProviderProxy(profileId);
+    if (oldDbus === undefined) delete process.env.DBUS_SESSION_BUS_ADDRESS;
+    else process.env.DBUS_SESSION_BUS_ADDRESS = oldDbus;
+    if (oldSandboxHome === undefined)
+      delete process.env.FOUNDRY_ANTIGRAVITY_SANDBOX_HOME;
+    else process.env.FOUNDRY_ANTIGRAVITY_SANDBOX_HOME = oldSandboxHome;
+    if (oldBin === undefined) delete process.env.FOUNDRY_ANTIGRAVITY_BIN;
+    else process.env.FOUNDRY_ANTIGRAVITY_BIN = oldBin;
+    if (oldHttpsProxy === undefined) delete process.env.HTTPS_PROXY;
+    else process.env.HTTPS_PROXY = oldHttpsProxy;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("Antigravity uses profile-scoped ACP argv and a personal Google terminal login", async () => {
   const root = mkdtempSync(join(tmpdir(), "agy-login-test-"));
   const trap = join(root, "secret-read");
-  // Assert all Linux service checks are nonsecret Ping requests. A call to
+  const keyringOffline = join(root, "keyring-offline");
+  const keyringLocked = join(root, "keyring-locked");
+  // Allow only Secret Service metadata calls. A call to
   // secret-tool (or macOS security) would leave a trace even if it failed.
   writeFileSync(
     join(root, "dbus-send"),
-    '#!/bin/sh\ncase "$*" in *org.freedesktop.DBus.Peer.Ping) exit 0;; *) exit 1;; esac\n',
+    `#!/bin/sh
+if test -e "${keyringOffline}"; then
+  echo 'org.freedesktop.DBus.Error.ServiceUnknown' >&2
+  exit 1
+fi
+case "$*" in
+  *org.freedesktop.Secret.Service.ReadAlias*) echo 'object path "/org/freedesktop/secrets/collection/login"';;
+  *org.freedesktop.DBus.Properties.Get*string:Locked)
+    if test -e "${keyringLocked}"; then echo 'variant boolean true'; else echo 'variant boolean false'; fi;;
+  *) exit 1;;
+esac
+`,
     { mode: 0o755 },
   );
   for (const tool of ["secret-tool", "security"])
@@ -88,6 +250,22 @@ else if (args.at(-1) === "--login") {
         {category:"thought_level",id:"effort",options:[{value:"high"}]}
       ]} : {};
     console.log(JSON.stringify({jsonrpc:"2.0",id:m.id,result}));
+    if (m.method === "session/new") {
+      console.log(JSON.stringify({
+        jsonrpc:"2.0",
+        method:"session/update",
+        params:{
+          sessionId:"s",
+          update:{
+            sessionUpdate:"available_commands_update",
+            availableCommands:[
+              {name:"plan",description:"Plan before executing"},
+              {name:"agy-customizations",description:"Guide to customizations"}
+            ]
+          }
+        }
+      }));
+    }
   });
 }
 `,
@@ -105,6 +283,21 @@ else if (args.at(-1) === "--login") {
     const install = await installNativeCli("antigravity");
     assert.equal(install.ok, true);
     assert.match(install.log, /manages its own updates/);
+    if (process.platform === "linux") {
+      writeFileSync(keyringOffline, "");
+      const blocked = await step("begin");
+      assert.equal(blocked.status, "failed");
+      assert.match(blocked.error, /Linux (keyring|Secret Service)/);
+      assert.equal(blocked.verificationUrl, undefined);
+      assert.deepEqual(await step("poll"), blocked);
+      rmSync(keyringOffline);
+      writeFileSync(keyringLocked, "");
+      const locked = await step("begin");
+      assert.equal(locked.status, "failed");
+      assert.match(locked.error, /Unlock the default Linux keyring/);
+      assert.equal((await inspectAntigravity(id)).status, "unavailable");
+      rmSync(keyringLocked);
+    }
     const busy = await acquireRuntime("antigravity");
     try {
       await assert.rejects(step("begin"), /active/);
@@ -129,6 +322,22 @@ else if (args.at(-1) === "--login") {
     assert.throws(() => requireAntigravityLogin("agy_profile2"), /Sign in/);
     assert.deepEqual(await readAntigravityCatalog(id), [
       { id: "m1", label: "Main", reasoningEfforts: ["high"] },
+    ]);
+    assert.deepEqual(await readAntigravityOfficialSkills(id), [
+      { name: "plan", description: "Plan before executing" },
+      { name: "agy-customizations", description: "Guide to customizations" },
+    ]);
+    assert.equal(await refreshOfficialSkills(["antigravity"]), true);
+    assert.deepEqual(officialSkills("antigravity"), [
+      { name: "plan", description: "Plan before executing" },
+      { name: "agy-customizations", description: "Guide to customizations" },
+    ]);
+    const agyHealthRow = providerHealthData().find(
+      (row) => row.provider === "antigravity",
+    );
+    assert.deepEqual(agyHealthRow?.officialSkills, [
+      { name: "plan", description: "Plan before executing" },
+      { name: "agy-customizations", description: "Guide to customizations" },
     ]);
     assert.equal((await inspectAntigravity(id)).status, "verified");
     await step("sign_out");

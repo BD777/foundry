@@ -156,6 +156,7 @@ export const daemonPayloadGoNames = {
   WorkspaceMigrationWarning: "WorkspaceMigrationFolderWarning",
   WorkspaceMigrationRetiredPayload: "wsReplyError",
   WorkspaceMigrationAbortedPayload: "wsReplyError",
+  ProviderProxySetPayload: "wsProviderProxySet",
 };
 
 /** Payloads Go marshals from an anonymous struct or map: nothing to compare. */

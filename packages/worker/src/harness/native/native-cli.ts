@@ -14,6 +14,7 @@ import { nativeCliInvocation } from "./native-invocation.js";
 import { errorMessage } from "../../platform/utils.js";
 
 import { antigravityBinDir } from "./antigravity.js";
+import { antigravityKeyring } from "./antigravity-keyring.js";
 type ManagedRuntime = "claude" | "codex";
 type Runtime = ManagedRuntime | "antigravity";
 
@@ -187,6 +188,7 @@ function detectNativeCli(runtime: Runtime): NativeCli {
     };
   const version = parseCliVersion(found.versionOutput);
   const minimumVersion = minimumCliVersion(runtime);
+  const keyring = runtime === "antigravity" ? antigravityKeyring() : undefined;
   return {
     installed: true,
     version,
@@ -201,6 +203,7 @@ function detectNativeCli(runtime: Runtime): NativeCli {
     ),
     installCommand,
     updateCommand: nativeCliUpdateCommand(runtime, found.command),
+    ...(keyring ? { keyring } : {}),
   };
 }
 

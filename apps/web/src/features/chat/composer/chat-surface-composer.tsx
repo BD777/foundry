@@ -31,6 +31,9 @@ export function chatComposer(props: ChatSurfaceProps): ConversationComposer {
       showPermissions: !props.contextCard?.status?.verification,
       selectedRuntime,
       antigravityEffort: props.antigravityEffort,
+      antigravityPermissionMode: props.antigravityPermissionMode,
+      onAntigravityPermissionModeChange:
+        props.onAntigravityPermissionModeChange,
       onAntigravityEffortChange: props.onAntigravityEffortChange,
       claudeEffort: props.claudeEffort,
       claudePermissionMode: props.claudePermissionMode,

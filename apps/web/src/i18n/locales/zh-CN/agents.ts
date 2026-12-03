@@ -11,6 +11,20 @@ export const agents: Translation<typeof en> = {
     max: "最高",
     ultra: "终极",
   },
+  antigravityPermission: {
+    bypassPermissions: "绕过权限",
+    default: "默认",
+    "accept-edits": "接受编辑",
+    auto: "自动",
+    plan: "规划",
+  },
+  antigravityPermissionSummary: {
+    bypassPermissions: "自动批准权限请求。",
+    default: "使用 Antigravity 配置的审批规则。",
+    "accept-edits": "自动批准工作区内的编辑。",
+    auto: "由 Antigravity 自动审查命令。",
+    plan: "先规划，再执行改动。",
+  },
   claudePermission: {
     acceptEdits: "接受编辑",
     auto: "自动",
@@ -31,6 +45,13 @@ export const agents: Translation<typeof en> = {
     "danger-full-access": "完整访问（危险）",
   },
   permissionShort: {
+    antigravity: {
+      "accept-edits": "接受编辑",
+      auto: "自动",
+      bypassPermissions: "完全访问",
+      default: "默认",
+      plan: "规划",
+    },
     claude: {
       acceptEdits: "接受编辑",
       auto: "自动",

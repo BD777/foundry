@@ -8,13 +8,10 @@ import type {
   ProviderHealth,
 } from "@bd777/foundry-protocol";
 import { deviceConnection } from "./device-connection";
+import { nativeRuntimeIds } from "../components/agent-runtime/runtime-registry";
 
 export type AgentRuntime = AgentProfileProjection["runtime"];
-export const agentRuntimes: readonly AgentRuntime[] = [
-  "claude",
-  "codex",
-  "antigravity",
-];
+export const agentRuntimes: readonly AgentRuntime[] = nativeRuntimeIds;
 
 /**
  * Where one agent runtime stands on a device, as its worker reports it plus

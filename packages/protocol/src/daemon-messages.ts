@@ -264,6 +264,12 @@ export const daemonMessageTypes = {
    */
   setWorkerProxy: "set_worker_proxy",
   workerProxySet: "worker_proxy_set",
+  /**
+   * Server asks for its owner: save or clear a per-provider outbound proxy
+   * on the device (provider-proxies.json), independent of worker-proxy.json.
+   */
+  setProviderProxy: "set_provider_proxy",
+  providerProxySet: "provider_proxy_set",
   installTool: "install_tool",
   toolInstalled: "tool_installed",
   /** Server asks: check a tool version on the device (a bundle rollout). */
@@ -796,6 +802,7 @@ export interface DaemonAgentProfileInput {
   apiKey?: string;
   baseUrl?: string;
   antigravityEffort?: string;
+  antigravityPermissionMode?: string;
   claudeEffort?: AgentProfileProjection["claudeEffort"];
   claudePermissionMode?: AgentProfileProjection["claudePermissionMode"];
   codexApprovalPolicy?: AgentProfileProjection["codexApprovalPolicy"];
@@ -1095,4 +1102,20 @@ export interface NativeArchivePayload {
 export interface NativeArchiveResultPayload {
   error?: string;
   items: NativeArchiveTarget[];
+}
+
+/** set_provider_proxy */
+export interface SetProviderProxyPayload {
+  providerId: string;
+  url?: string;
+  noProxy?: string;
+  clear?: boolean;
+}
+
+/** provider_proxy_set */
+export interface ProviderProxySetPayload {
+  providerId: string;
+  proxy?: string;
+  noProxy?: string;
+  error?: string;
 }

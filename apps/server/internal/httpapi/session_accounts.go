@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -177,7 +178,7 @@ func pickAccount(accounts []workspaceAccount, runtime, preferred string) (worksp
 func pickAccountFrom(accounts []workspaceAccount, runtime, preferred string) (workspaceAccount, string, bool) {
 	var usable []workspaceAccount
 	for _, account := range accounts {
-		if runtime == "" && account.Runtime == "antigravity" {
+		if runtime == "" && !runtimes.Caps(account.Runtime).AllowAutoDispatch {
 			continue // This subscription requires an explicit selection.
 		}
 		if account.Usable && (runtime == "" || account.Runtime == runtime) {

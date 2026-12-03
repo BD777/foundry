@@ -29,6 +29,16 @@ const codexApprovals: CodexApprovalPolicy[] = [
 ];
 const codexSpeeds: CodexSpeed[] = ["standard", "fast"];
 
+export function antigravityPermissionOptions() {
+  return (
+    ["bypassPermissions", "default", "accept-edits", "auto", "plan"] as const
+  ).map((value) => ({
+    value,
+    label: i18n.t(`agents:antigravityPermission.${value}`),
+    summary: i18n.t(`agents:antigravityPermissionSummary.${value}`),
+  }));
+}
+
 export function claudePermissionOptions(): Options<
   Exclude<ClaudePermissionMode, "default">
 > {

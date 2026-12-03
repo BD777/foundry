@@ -6,6 +6,10 @@ import { claudeRenewalPending } from "./native-login.js";
 import { nativeLoginEnvironment } from "./native-login-environment.js";
 import { prepareNativeOperation } from "./native-operation.js";
 import { claudeQuotaWindows } from "./native-quota.js";
+import {
+  defaultSubscriptionProfileId,
+  resolveProviderProxyEnv,
+} from "../../platform/provider-proxy.js";
 
 /** SDK 0.3.201 / CLI 2.1.295 control API. No prompt is yielded to the SDK. */
 export async function readClaudeQuota(
@@ -13,9 +17,12 @@ export async function readClaudeQuota(
 ): Promise<NativeAccountInspection> {
   if (claudeRenewalPending())
     return { ...local, quotaReason: "renewal_pending" };
+  const proxyEnv = await resolveProviderProxyEnv(
+    defaultSubscriptionProfileId("claude"),
+  );
   const operation = prepareNativeOperation(
     { runtime: "claude", id: "account-usage", connectionType: "local_login" },
-    { ...process.env, ...nativeLoginEnvironment("claude") },
+    { ...process.env, ...proxyEnv, ...nativeLoginEnvironment("claude") },
     homedir(),
   );
   let release!: () => void;

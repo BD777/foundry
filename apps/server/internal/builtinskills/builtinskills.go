@@ -13,6 +13,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/skillarchive"
 )
 
@@ -42,17 +43,38 @@ type definition struct {
 }
 
 // Bump a revision whenever its folder changes, so workers fetch it again.
-var definitions = []definition{
+// Shared Foundry skills (foundry, foundry-orchestration) are registered for
+// every runtime whose capabilities declare HasFoundryBuiltinSkills.
+var sharedDefinitions = []struct {
+	dir, source string
+	revision    int
+}{
+	{dir: "foundry", source: "Foundry", revision: 50},
+	{dir: "foundry-orchestration", source: "Foundry", revision: 9},
+}
+
+var runtimeSpecificDefinitions = []definition{
 	{dir: "skill-creator", runtime: "claude", source: "Anthropic skills", revision: 1},
-	{dir: "foundry", runtime: "claude", source: "Foundry", revision: 49},
-	{dir: "foundry", runtime: "codex", source: "Foundry", revision: 49},
-	{dir: "foundry-orchestration", runtime: "claude", source: "Foundry", revision: 9},
-	{dir: "foundry-orchestration", runtime: "codex", source: "Foundry", revision: 9},
+}
+
+func allDefinitions() []definition {
+	out := append([]definition(nil), runtimeSpecificDefinitions...)
+	for _, rt := range runtimes.WithCapability(func(c runtimes.Capabilities) bool { return c.HasFoundryBuiltinSkills }) {
+		for _, def := range sharedDefinitions {
+			out = append(out, definition{
+				dir:      def.dir,
+				runtime:  rt.Name(),
+				source:   def.source,
+				revision: def.revision,
+			})
+		}
+	}
+	return out
 }
 
 var skills = mustBuild()
 
-// ForRuntime lists the built-in skills of an agent runtime ("claude", "codex").
+// ForRuntime lists the built-in skills of an agent runtime.
 func ForRuntime(runtime string) []Skill {
 	var out []Skill
 	for _, skill := range skills {
@@ -77,8 +99,9 @@ func Lookup(id string) (Skill, bool) {
 }
 
 func mustBuild() []Skill {
-	out := make([]Skill, 0, len(definitions))
-	for _, def := range definitions {
+	defs := allDefinitions()
+	out := make([]Skill, 0, len(defs))
+	for _, def := range defs {
 		pkg, _, err := skillarchive.PackDir(files, def.dir)
 		if err != nil {
 			panic("builtinskills: " + def.dir + ": " + err.Error())

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -86,8 +87,8 @@ func assistantChoice(settings store.PersonalAgentSettings) store.PersonalAgentRu
 }
 
 func ValidateRunPreference(preference store.PersonalAgentRunPreference) error {
-	if preference.Runtime != "" && !slices.Contains([]string{"claude", "codex"}, preference.Runtime) {
-		return fmt.Errorf("runtime must be claude or codex")
+	if preference.Runtime != "" && !runtimes.Caps(preference.Runtime).AllowAutoDispatch {
+		return fmt.Errorf("runtime %q is not supported", preference.Runtime)
 	}
 	for _, value := range []string{preference.DeviceID, preference.ProfileID, preference.Model, preference.Effort} {
 		if len(value) > 200 || strings.ContainsAny(value, "\r\n\t") {

@@ -99,13 +99,13 @@ export interface SelectMenuProps {
  * Beautiful UI's field, pill and menu looks. Radix's Select is not a
  * dependency of the Web.
  */
-const triggerVariants = cva(
-  "w-full justify-between gap-2 text-left disabled:opacity-55 [&>svg]:flex-none",
+export const selectTriggerVariants = cva(
+  "w-full justify-between gap-2 text-left active:scale-100 disabled:opacity-55 [&>svg]:flex-none",
   {
     variants: {
       tone: {
         field:
-          "h-9 rounded-md border border-line bg-panel px-[11px] py-0 text-xs font-[650] text-ink hover:border-brand hover:bg-panel aria-expanded:border-brand aria-expanded:bg-panel focus-visible:shadow-[0_0_0_2px_var(--fdy-control-focus-soft)]",
+          "h-9 rounded-md border border-line bg-panel px-[11px] py-0 text-xs font-medium text-ink hover:border-brand hover:bg-panel aria-expanded:border-brand aria-expanded:bg-panel focus-visible:shadow-[0_0_0_2px_var(--fdy-control-focus-soft)]",
         boxed:
           "h-8 w-auto max-w-full justify-start rounded-md bg-control px-[11px] py-0 text-xs font-[560] text-ink shadow-field hover:bg-control hover:shadow-field-hover aria-expanded:bg-control aria-expanded:shadow-field-focus focus-visible:shadow-field-focus",
         pill: "h-8 rounded-md bg-transparent px-2 py-0 text-xs font-[560] text-ink hover:bg-control-ghost-hover aria-expanded:bg-control-ghost-hover",
@@ -203,7 +203,10 @@ export function SelectMenu({
               visibleOption ? `${ariaLabel}: ${visibleOption.label}` : ariaLabel
             }
             busy={busy}
-            className={cn(triggerVariants({ compact, tone }), triggerClassName)}
+            className={cn(
+              selectTriggerVariants({ compact, tone }),
+              triggerClassName,
+            )}
             disabled={disabled}
             ref={triggerRef}
             title={visibleOption?.label}

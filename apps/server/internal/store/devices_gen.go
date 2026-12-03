@@ -170,6 +170,9 @@ type DeviceProjection struct {
 	// Worker `worker` is the build the device's worker runs and the command that updates it there, reported at registration (0.5.7 and later).
 	Worker *DeviceWorker `json:"worker,omitempty"`
 
+	// ProviderProxies `providerProxies` maps model provider ids to their redacted outbound proxy address configured on this device (scheme://host:port, never credentials).
+	ProviderProxies map[string]DeviceProviderProxy `json:"providerProxies,omitempty"`
+
 	// System `system` describes the machine, reported at registration (0.5.7 and later).
 	System *DeviceSystem `json:"system,omitempty"`
 
@@ -190,6 +193,12 @@ type DeviceProjection struct {
 
 	// SharesSystemAccountWith `sharesSystemAccountWith` are other people's devices under the same system account of this computer; the server adds it for the device's owner only (device_sharing.go).
 	SharesSystemAccountWith []DeviceAccountShare `json:"sharesSystemAccountWith,omitempty"`
+}
+
+// DeviceProviderProxy DeviceProviderProxy is the redacted outbound proxy configured on a device for one model provider (scheme://host:port only, never credentials).
+type DeviceProviderProxy struct {
+	Proxy   string `json:"proxy"`
+	NoProxy string `json:"noProxy,omitempty"`
 }
 
 // DeviceProxyFallback DeviceProxyFallback is how a worker reaches the server while its configured proxy is unreachable.

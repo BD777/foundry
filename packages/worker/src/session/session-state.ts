@@ -11,6 +11,7 @@ import type { SessionGoalAction } from "./goals.js";
 import type {
   AgentSessionEvent,
   AgentSessionEventMetadata,
+  AgentTurnUsage,
   TranscriptMessage,
 } from "@bd777/foundry-protocol";
 import type { ClaudeTurnLiveness } from "./runner/watchdog.js";
@@ -103,6 +104,7 @@ export interface ClaudeSDKQuery {
 export interface AgentSessionRunResult {
   nativeSessionId?: string;
   response: string;
+  turnUsage?: AgentTurnUsage;
 }
 
 export interface ActiveClaudeTurn {

@@ -1,4 +1,4 @@
-import { linkCodexSkills } from "../../skills/codex-native-skills.js";
+import { getRuntimeSkillAdapter } from "../../skills/runtime-skills.js";
 import type { ManagedSkillRuntime } from "../../skills/skill-materializer.js";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -7,14 +7,19 @@ import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import {
   parseAgentQuestionReply,
+  processLabels,
   sessionEventLabels,
+  sessionInputEventId,
   type AgentSession,
+  type ChatAttachment,
+  type SessionInputAnnotation,
   type TranscriptMessage,
 } from "@bd777/foundry-protocol";
 import { AcpClient } from "../../harness/agent-runtime/acp-client.js";
 import { acquireRuntime } from "../../harness/agent-runtime/maintenance.js";
 import {
-  antigravityInvocation,
+  antigravityHome,
+  antigravityInvocationWithProxy,
   requireAntigravityLogin,
 } from "../../harness/native/antigravity.js";
 import {
@@ -37,7 +42,16 @@ import {
   sessionQuestionsTo,
   claudeQuestionWaitMs,
 } from "./claude-questions.js";
+import {
+  parseElicitationForm,
+  questionCardMessage,
+} from "./elicitation-questions.js";
 import { prepareTurnDirectory } from "./turn-directory.js";
+import {
+  antigravityTurnUsage,
+  parseAntigravityPlannerSteps,
+  turnUsageMetadata,
+} from "../usage/turn-usage.js";
 
 function mcpServers(session: AgentSession) {
   const ambient = sessionAmbientEnvironment(session.id);
@@ -57,17 +71,31 @@ function mcpServers(session: AgentSession) {
   ];
 }
 
-async function promptBlocks(
-  session: AgentSession,
+async function buildPromptBlocks(
+  input: {
+    prompt: string;
+    attachments?: ChatAttachment[];
+    sentBySessionId?: string;
+    annotations?: SessionInputAnnotation[];
+    importedContext?: string;
+  },
   capabilities: Record<string, boolean> = {},
 ) {
-  const input = currentInput(session);
-  const text = userMessageText(
+  const importedContext = input.importedContext?.trim();
+  const baseText = userMessageText(
     input.prompt,
     [],
     input.sentBySessionId,
     input.annotations,
   );
+  const text = importedContext
+    ? [
+        `Context imported from the same Foundry chat before this turn:\n\n${importedContext}`,
+        baseText,
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    : baseText;
   const blocks: Record<string, string>[] = text ? [{ type: "text", text }] : [];
   for (const attachment of input.attachments ?? []) {
     if (attachment.kind === "image") {
@@ -90,6 +118,13 @@ async function promptBlocks(
     }
   }
   return blocks;
+}
+
+async function promptBlocks(
+  session: AgentSession,
+  capabilities: Record<string, boolean> = {},
+) {
+  return buildPromptBlocks(currentInput(session), capabilities);
 }
 
 // agy can finish a prompt successfully at the RPC layer while reporting a
@@ -155,6 +190,28 @@ function terminalFailure(
   };
 }
 
+async function readAntigravityTranscript(
+  profileId: string,
+  nativeId: string,
+): Promise<string> {
+  if (!nativeId) return "";
+  const transcriptPath = join(
+    antigravityHome(profileId),
+    ".gemini",
+    "antigravity-cli",
+    "brain",
+    nativeId,
+    ".system_generated",
+    "logs",
+    "transcript.jsonl",
+  );
+  try {
+    return await readFile(transcriptPath, "utf8");
+  } catch {
+    return "";
+  }
+}
+
 export async function runAntigravityWorkspaceSession(
   cwd: string,
   session: AgentSession,
@@ -165,25 +222,6 @@ export async function runAntigravityWorkspaceSession(
   managedSkills?: ManagedSkillRuntime,
 ) {
   const input = currentInput(session);
-  if (
-    session.source !== "chat" ||
-    session.role ||
-    session.issueId ||
-    session.parentSessionId ||
-    session.workerGroupId ||
-    input.sentBySessionId ||
-    input.timerFire ||
-    input.channelOrigin ||
-    input.executionBudget ||
-    (input.inputSource && input.inputSource.kind !== "person")
-  )
-    throw new Error(
-      "Antigravity accepts inputs from the person in their selected Chat.",
-    );
-  if (input.importedContext)
-    throw new Error(
-      "Antigravity requires its own native conversation history.",
-    );
   if (session.forkNativeSessionId)
     throw new Error("This Antigravity CLI does not advertise session forking.");
   if (profile.command || profile.connectionType !== "local_login")
@@ -192,20 +230,28 @@ export async function runAntigravityWorkspaceSession(
     );
   const dir = await prepareTurnDirectory(cwd, session);
   const inputId = input.id;
+  const turnStartedAt = Date.now();
   const files = SessionTurnFiles.forSession(
     cwd,
     executionSessionsRoot(cwd),
     session,
     emit,
-    Date.now(),
+    turnStartedAt,
   );
   const answers = new PendingReplies<string>();
   const cancel = new AbortController();
   let nativeId = session.nativeSessionId ?? "";
   let prompting = false;
   let cancelDeadline: ReturnType<typeof setTimeout> | undefined;
+  let steerCancelDeadline: ReturnType<typeof setTimeout> | undefined;
   let response = "";
   const tools = new Map<string, TranscriptMessage>();
+  const runningToolIds = new Set<string>();
+  let toolIntervalStart: number | undefined;
+  let toolMs = 0;
+  let promptWaitMs = 0;
+  let promptSentAt = turnStartedAt;
+  let firstTokenAt: number | undefined;
   let streamKind = "";
   let streamText = "";
   let streamId = "";
@@ -213,10 +259,33 @@ export async function runAntigravityWorkspaceSession(
   let client: AcpClient | undefined;
   let stopCancel = () => {};
   let stopSteer = () => {};
+  let disposeSkills: (() => void) | undefined;
+  const flushToolInterval = (now = Date.now()) => {
+    if (toolIntervalStart !== undefined && runningToolIds.size === 0) {
+      toolMs += Math.max(0, now - toolIntervalStart);
+      toolIntervalStart = undefined;
+    }
+  };
   try {
-    requireAntigravityLogin(profileID(profile));
-    if (managedSkills) linkCodexSkills(managedSkills, cwd);
-    const invocation = antigravityInvocation(profileID(profile));
+    const resolvedProfileId = profileID(profile);
+    requireAntigravityLogin(resolvedProfileId);
+    const mountedSkills = getRuntimeSkillAdapter(
+      "antigravity",
+    ).mountWorkspaceSkills(managedSkills, {
+      workspacePath: cwd,
+      profileId: resolvedProfileId,
+      turnDir: dir,
+    });
+    disposeSkills = mountedSkills.dispose;
+    const invocation = await antigravityInvocationWithProxy(resolvedProfileId, {
+      geminiDir: mountedSkills.geminiDir,
+    });
+    const permission =
+      session.antigravityPermissionMode ||
+      profile.antigravityPermissionMode ||
+      "bypassPermissions";
+    const bypass = permission === "bypassPermissions";
+    if (bypass) invocation.args.push("--dangerously-skip-permissions");
     let hadActivity = false;
     let terminalText = "";
     const connect = () =>
@@ -229,6 +298,7 @@ export async function runAntigravityWorkspaceSession(
             kind === "agent_message_chunk" ||
             kind === "agent_thought_chunk"
           ) {
+            if (firstTokenAt === undefined) firstTokenAt = Date.now();
             if (update.content?.type !== "text") {
               hadActivity = true;
               return;
@@ -276,6 +346,14 @@ export async function runAntigravityWorkspaceSession(
               update.status === "completed" || update.status === "failed"
                 ? update.status
                 : "running";
+            const now = Date.now();
+            if (status === "running") {
+              if (runningToolIds.size === 0) toolIntervalStart = now;
+              runningToolIds.add(update.toolCallId);
+            } else {
+              runningToolIds.delete(update.toolCallId);
+              flushToolInterval(now);
+            }
             const previous = tools.get(update.toolCallId);
             const text = update.content
               ?.flatMap((part: { content?: { text?: string } }) =>
@@ -311,13 +389,31 @@ export async function runAntigravityWorkspaceSession(
         },
         async permission({ sessionId, options, toolCall }) {
           const cancelled = { outcome: { outcome: "cancelled" } };
-          if (
-            !prompting ||
-            cancel.signal.aborted ||
-            sessionId !== nativeId ||
-            sessionQuestionsTo(session) !== "person"
-          )
+          if (!prompting || cancel.signal.aborted || sessionId !== nativeId)
             return cancelled;
+          // Under bypassPermissions, we already pass --dangerously-skip-permissions,
+          // but agy may still emit a permission prompt (e.g. outside-workspace
+          // paths or policy checks). Auto-select its allow option instead of
+          // nagging the person who explicitly chose Bypass permissions.
+          if (bypass) {
+            const allowOption =
+              options.find(
+                (item: { kind?: string; name?: string }) =>
+                  item.kind === "allow_once" || item.kind === "allow_always",
+              ) ??
+              options.find((item: { name?: string }) =>
+                /^allow\b/i.test(item.name ?? ""),
+              );
+            if (allowOption) {
+              return {
+                outcome: {
+                  outcome: "selected",
+                  optionId: allowOption.optionId,
+                },
+              };
+            }
+          }
+          if (sessionQuestionsTo(session) !== "person") return cancelled;
           hadActivity = true;
           const id = randomUUID();
           const detail = toolCall.rawInput
@@ -336,15 +432,16 @@ export async function runAntigravityWorkspaceSession(
               },
             ],
           };
+          const waitStartedAt = Date.now();
           const wait = answers
-            .wait<string>(id, {
+            .wait<string[]>(id, {
               signal: cancel.signal,
               timeout: {
                 ms: claudeQuestionWaitMs(),
                 error: () => new Error("Permission request expired."),
               },
             })
-            .catch(() => "");
+            .catch(() => []);
           try {
             await emit(
               sessionEventLabels.responseStream,
@@ -353,7 +450,8 @@ export async function runAntigravityWorkspaceSession(
               undefined,
               message,
             );
-            const answer = await wait;
+            const replyAnswers = await wait;
+            const answer = replyAnswers[0] ?? "";
             const matches = options.filter(
               (item: { name: string }) => item.name === answer,
             );
@@ -366,17 +464,72 @@ export async function runAntigravityWorkspaceSession(
                 }
               : cancelled;
           } finally {
+            promptWaitMs += Math.max(0, Date.now() - waitStartedAt);
             answers.reject(id, new Error("Permission request closed."));
+            await emit(sessionEventLabels.questionSettled, id, "info");
+          }
+        },
+        async elicitation(params) {
+          const cancelled = { action: "cancel" };
+          const sessionId =
+            typeof params.sessionId === "string" ? params.sessionId : nativeId;
+          if (
+            !prompting ||
+            cancel.signal.aborted ||
+            (sessionId && sessionId !== nativeId) ||
+            sessionQuestionsTo(session) !== "person"
+          )
+            return cancelled;
+          const form = parseElicitationForm(params.requestedSchema);
+          if (!form) return { action: "decline" };
+          hadActivity = true;
+          const id =
+            typeof params.elicitationId === "string" && params.elicitationId
+              ? `elicitation_${params.elicitationId}`
+              : `elicitation_${randomUUID()}`;
+          const preamble =
+            typeof params.message === "string" ? params.message : undefined;
+          const message = questionCardMessage(id, form.questions, preamble);
+          const waitStartedAt = Date.now();
+          const wait = answers
+            .wait<string[]>(id, {
+              signal: cancel.signal,
+              timeout: {
+                ms: claudeQuestionWaitMs(),
+                error: () => new Error("Question request expired."),
+              },
+            })
+            .catch(() => undefined);
+          try {
+            await emit(
+              sessionEventLabels.responseStream,
+              message.text,
+              undefined,
+              undefined,
+              message,
+            );
+            const replyAnswers = await wait;
+            if (!replyAnswers) return cancelled;
+            return form.encodeAnswers(replyAnswers);
+          } finally {
+            promptWaitMs += Math.max(0, Date.now() - waitStartedAt);
+            answers.reject(id, new Error("Question request closed."));
             await emit(sessionEventLabels.questionSettled, id, "info");
           }
         },
       });
     let acp = (client = connect());
+    let promptCapabilities: Record<string, boolean> = {};
+    const pendingSteers: Array<{
+      blocks: Record<string, string>[];
+      inputId?: string;
+    }> = [];
     stopCancel = registerActiveSessionCancelTarget(session.id, {
       provider: session.provider,
       inputId,
       cancel() {
         cancel.abort();
+        clearTimeout(steerCancelDeadline);
         if (!prompting) return acp.close();
         acp.notify("session/cancel", { sessionId: nativeId });
         cancelDeadline = setTimeout(() => acp.close(), 1500);
@@ -385,90 +538,265 @@ export async function runAntigravityWorkspaceSession(
     });
     stopSteer = registerActiveSessionSteerTarget(session.id, {
       provider: session.provider,
-      async steer(text, _attachments, _id, sender) {
-        if (!sender)
-          for (const reply of parseAgentQuestionReply(text) ?? [])
-            if (
-              answers.resolve(reply.itemId, reply.noAnswer ? "" : reply.answer)
-            )
-              return;
-        throw new SessionNotSteerableError();
+      async steer(text, attachments, steerInputId, sender, options) {
+        if (!sender && !attachments?.length) {
+          const replies = parseAgentQuestionReply(text) ?? [];
+          // Group replies by itemId so multi-question cards settle in one reply.
+          const grouped = new Map<string, string[]>();
+          for (const reply of replies) {
+            const list = grouped.get(reply.itemId) ?? [];
+            const idx = Math.max(0, reply.index);
+            list[idx] = reply.noAnswer ? "" : reply.answer;
+            grouped.set(reply.itemId, list);
+          }
+          for (const [itemId, replyAnswers] of grouped) {
+            const waiting = answers.take(itemId);
+            if (!waiting) continue;
+            try {
+              await emit(
+                sessionEventLabels.steeredIntoTurn,
+                text,
+                "info",
+                undefined,
+                undefined,
+                steerInputId ? sessionInputEventId(steerInputId) : undefined,
+              );
+            } catch (error) {
+              waiting.reject(
+                new Error("Could not record the question answer."),
+              );
+              throw error;
+            }
+            waiting.resolve(replyAnswers);
+            return;
+          }
+        }
+        // Native agent first: agy ACP v1 has no non-destructive mid-turn steer
+        // RPC, so only "interrupt" (session/cancel + warm follow-up prompt) is
+        // supported; "boundary" is honestly refused.
+        if (options?.delivery === "boundary") {
+          throw new SessionNotSteerableError(
+            "Antigravity does not support at-next-step steering; use interrupt or next turn.",
+          );
+        }
+        if (cancel.signal.aborted || !prompting || !nativeId) {
+          throw new SessionNotSteerableError();
+        }
+        const trimmed = text.trim();
+        if (!trimmed && !attachments?.length && !options?.annotations?.length) {
+          throw new Error("Steer message is required.");
+        }
+        const blocks = await buildPromptBlocks(
+          {
+            prompt: trimmed,
+            attachments,
+            sentBySessionId: sender,
+            annotations: options?.annotations,
+          },
+          promptCapabilities,
+        );
+        await emit(
+          sessionEventLabels.steeredIntoTurn,
+          trimmed,
+          "info",
+          undefined,
+          attachments?.length || options?.annotations?.length
+            ? {
+                id: `steer_${randomUUID()}`,
+                kind: "user",
+                text: trimmed,
+                ...(attachments?.length ? { attachments } : {}),
+                ...(options?.annotations?.length
+                  ? { annotations: options.annotations }
+                  : {}),
+              }
+            : undefined,
+          steerInputId ? sessionInputEventId(steerInputId) : undefined,
+        );
+        pendingSteers.push({ blocks, inputId: steerInputId });
+        if (prompting && !cancel.signal.aborted) {
+          acp.notify("session/cancel", { sessionId: nativeId });
+          clearTimeout(steerCancelDeadline);
+          steerCancelDeadline = setTimeout(() => {
+            if (pendingSteers.length > 0 && !cancel.signal.aborted) {
+              acp.close();
+            }
+          }, 1500);
+          steerCancelDeadline.unref();
+        }
       },
     });
     await emitSetup();
     const retries = { auth: 0, transient: 0 };
     let prompt: Awaited<ReturnType<typeof promptBlocks>> | undefined;
+    let baselineStepIndex = -1;
+    let lastAcpResult: Record<string, unknown> = {};
+    let acpReady = false;
+    let sessionCapabilities: Record<string, unknown> | undefined;
     for (;;) {
-      const { agentCapabilities } = await acp.initialize();
-      const setup = { cwd, mcpServers: mcpServers(session) };
-      const opened = nativeId
-        ? await acp.request(
-            agentCapabilities.sessionCapabilities?.resume
-              ? "session/resume"
-              : "session/load",
-            { ...setup, sessionId: nativeId },
-          )
-        : await acp.request("session/new", setup);
-      nativeId ||= opened.sessionId;
-      if (!nativeId)
-        throw new Error("Antigravity returned no native session id.");
-      if (!prompt) report(nativeId);
-      let options = opened.configOptions ?? [];
-      for (const [category, value] of [
-        ["model", session.model || profile.model],
-        [
-          "thought_level",
-          session.antigravityEffort || profile.antigravityEffort,
-        ],
-      ]) {
-        if (!value) continue;
-        const option = options.find(
-          (o: { category?: string; id: string }) =>
-            (o.category ?? o.id) === category,
+      if (!acpReady) {
+        const { agentCapabilities } = await acp.initialize({
+          elicitation: true,
+        });
+        promptCapabilities = agentCapabilities.promptCapabilities ?? {};
+        sessionCapabilities = agentCapabilities.sessionCapabilities;
+        const setup = { cwd, mcpServers: mcpServers(session) };
+        const opened = nativeId
+          ? await acp.request(
+              sessionCapabilities?.resume ? "session/resume" : "session/load",
+              { ...setup, sessionId: nativeId },
+            )
+          : await acp.request("session/new", setup);
+        nativeId ||= opened.sessionId;
+        if (!nativeId)
+          throw new Error("Antigravity returned no native session id.");
+        if (!prompt) {
+          report(nativeId);
+          const existingTranscript = await readAntigravityTranscript(
+            resolvedProfileId,
+            nativeId,
+          );
+          const priorSteps = parseAntigravityPlannerSteps(existingTranscript);
+          baselineStepIndex = priorSteps.length
+            ? priorSteps[priorSteps.length - 1]!.stepIndex
+            : -1;
+        }
+        let options = opened.configOptions ?? [];
+        const mode = bypass ? "default" : permission;
+        const modeOption = options.find(
+          (option: { category?: string; id: string }) =>
+            (option.category ?? option.id) === "mode",
         );
         if (
-          !option &&
-          category === "model" &&
-          opened.models?.availableModels?.some(
-            (model: { modelId: string }) => model.modelId === value,
-          )
+          modeOption
+            ? modeOption.currentValue !== mode
+            : !bypass && opened.modes?.currentModeId !== mode
         ) {
-          if (opened.models.currentModelId !== value)
-            await acp.request("session/set_model", {
+          if (modeOption) {
+            const changed = await acp.request("session/set_config_option", {
               sessionId: nativeId,
-              modelId: value,
+              configId: modeOption.id,
+              value: mode,
             });
-          continue;
+            options = changed.configOptions ?? options;
+          } else {
+            await acp.request("session/set_mode", {
+              sessionId: nativeId,
+              modeId: mode,
+            });
+          }
         }
-        if (!option)
-          throw new Error(
-            `Antigravity did not advertise a ${category} option.`,
+        for (const [category, value] of [
+          ["model", session.model || profile.model],
+          [
+            "thought_level",
+            session.antigravityEffort || profile.antigravityEffort,
+          ],
+        ]) {
+          if (!value) continue;
+          const option = options.find(
+            (o: { category?: string; id: string }) =>
+              (o.category ?? o.id) === category,
           );
-        if (option.currentValue !== value) {
-          const changed = await acp.request("session/set_config_option", {
-            sessionId: nativeId,
-            configId: option.id,
-            value,
-          });
-          options = changed.configOptions ?? options;
+          if (
+            !option &&
+            category === "model" &&
+            opened.models?.availableModels?.some(
+              (model: { modelId: string }) => model.modelId === value,
+            )
+          ) {
+            if (opened.models.currentModelId !== value)
+              await acp.request("session/set_model", {
+                sessionId: nativeId,
+                modelId: value,
+              });
+            continue;
+          }
+          if (!option)
+            throw new Error(
+              `Antigravity did not advertise a ${category} option.`,
+            );
+          if (option.currentValue !== value) {
+            const changed = await acp.request("session/set_config_option", {
+              sessionId: nativeId,
+              configId: option.id,
+              value,
+            });
+            options = changed.configOptions ?? options;
+          }
         }
+        acpReady = true;
       }
       if (!prompt) await files.snapshotWorkTree();
-      prompt ??= await promptBlocks(
-        session,
-        agentCapabilities.promptCapabilities,
-      );
+      prompt ??= await promptBlocks(session, promptCapabilities);
+      promptSentAt = Date.now();
+      firstTokenAt = undefined;
+      runningToolIds.clear();
+      toolIntervalStart = undefined;
+      toolMs = 0;
+      promptWaitMs = 0;
       prompting = true;
-      const result = await acp.request("session/prompt", {
-        sessionId: nativeId,
-        prompt,
-      });
+      let result: Record<string, unknown> | undefined;
+      try {
+        result = await acp.request("session/prompt", {
+          sessionId: nativeId,
+          prompt,
+        });
+      } catch (error) {
+        prompting = false;
+        clearTimeout(steerCancelDeadline);
+        runningToolIds.clear();
+        flushToolInterval();
+        if (!cancel.signal.aborted && pendingSteers.length > 0) {
+          // Fallback close while cancelling for an interrupt steer: reconnect
+          // warm via session/resume and immediately run the steered prompt.
+          const drained = pendingSteers.splice(0, pendingSteers.length);
+          prompt = drained.flatMap((entry) => entry.blocks);
+          for (const entry of drained) {
+            if (entry.inputId) {
+              await emit(
+                sessionEventLabels.steerConsumed,
+                entry.inputId,
+                "info",
+              );
+            }
+          }
+          acp.close();
+          acp = client = connect();
+          acpReady = false;
+          streamKind = "";
+          response = "";
+          terminalText = "";
+          hadActivity = false;
+          continue;
+        }
+        throw error;
+      }
       prompting = false;
-      if (cancel.signal.aborted || result.stopReason === "cancelled")
+      clearTimeout(steerCancelDeadline);
+      runningToolIds.clear();
+      flushToolInterval();
+      lastAcpResult = result;
+      if (cancel.signal.aborted) throw new AgentSessionCanceledError();
+      if (pendingSteers.length > 0) {
+        const drained = pendingSteers.splice(0, pendingSteers.length);
+        prompt = drained.flatMap((entry) => entry.blocks);
+        for (const entry of drained) {
+          if (entry.inputId) {
+            await emit(sessionEventLabels.steerConsumed, entry.inputId, "info");
+          }
+        }
+        streamKind = "";
+        response = "";
+        terminalText = "";
+        hadActivity = false;
+        continue;
+      }
+      if (result.stopReason === "cancelled")
         throw new AgentSessionCanceledError();
       const failure = terminalFailure(
         terminalText,
-        profile.label || profileID(profile),
+        profile.label || resolvedProfileId,
         session.model || profile.model,
       );
       if (!failure) break;
@@ -477,7 +805,7 @@ export async function runAntigravityWorkspaceSession(
         !retry ||
         !failure.onlyWarning ||
         hadActivity ||
-        !agentCapabilities.sessionCapabilities?.resume ||
+        !sessionCapabilities?.resume ||
         retries[retry] >= (retry === "auth" ? 1 : 2)
       )
         throw new Error(failure.reason);
@@ -485,26 +813,66 @@ export async function runAntigravityWorkspaceSession(
       await delay(3500, undefined, { signal: cancel.signal });
       acp.close();
       acp = client = connect();
+      acpReady = false;
       streamKind = "";
       response = "";
       terminalText = "";
     }
+    const turnEndedAt = Date.now();
+    const afterTranscript = await readAntigravityTranscript(
+      resolvedProfileId,
+      nativeId,
+    );
+    const transcriptSteps = parseAntigravityPlannerSteps(
+      afterTranscript,
+      baselineStepIndex,
+    );
+    const activeTurnMs = Math.max(0, turnEndedAt - promptSentAt);
+    const modelMs = Math.max(0, activeTurnMs - toolMs - promptWaitMs);
+    const ttftMs =
+      firstTokenAt !== undefined
+        ? Math.max(0, firstTokenAt - promptSentAt)
+        : undefined;
+    const { turnUsage, requestUsages } = antigravityTurnUsage({
+      acpUsage: lastAcpResult.usage,
+      transcriptSteps,
+      model: session.model || profile.model,
+      modelMs,
+      ttftMs,
+      timingEstimated: true,
+    });
+    for (const requestUsage of requestUsages) {
+      await emit(
+        processLabels.modelRequestUsage,
+        requestUsage.requestId,
+        undefined,
+        { requestUsage },
+      );
+    }
+    const usageMeta = turnUsageMetadata(turnUsage, turnStartedAt, "completed");
     const path = join(dir, "result.md");
     await writeFile(path, response + "\n");
     const fileReferences = await files.finish(response);
     await emit(sessionEventLabels.antigravityTurnEnd, path, undefined, {
       fileReferences,
+      ...usageMeta,
     });
-    return { nativeSessionId: nativeId, response };
+    return {
+      nativeSessionId: nativeId,
+      response,
+      ...(usageMeta ? { turnUsage: usageMeta.turnUsage } : {}),
+    };
   } catch (error) {
     if (cancel.signal.aborted) throw new AgentSessionCanceledError();
     throw error;
   } finally {
     clearTimeout(cancelDeadline);
+    clearTimeout(steerCancelDeadline);
     stopCancel();
     stopSteer();
     cancel.abort();
     client?.close();
+    disposeSkills?.();
     release();
   }
 }

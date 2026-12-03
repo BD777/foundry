@@ -314,6 +314,41 @@ func jsonNumber(value int64) string {
 // A direct follow-up that finds the turn already running (a queued message
 // went first) is refused rather than steered, so it can be queued; steering
 // a queued message requires native control support on the device.
+func TestAntigravityPermissionReplyStaysInItsTurn(t *testing.T) {
+	backing := newEmptyTestStore(t)
+	ctx := context.Background()
+	registerQueueDevice(t, backing, "antigravity")
+	session, err := backing.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		WorkspaceID: "ws_queue", AgentID: "agent_queue", Provider: "antigravity", Prompt: "running", Source: "chat",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backing.StartAgentSession(ctx, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(backing)
+	live := serveForTest(t, server)
+	client := queueClient{t: t, server: server, url: live.URL}
+	daemon := connectQueueDaemon(t, live.URL, "dev_queue", "ws_queue", "antigravity", []string{session.ID})
+	path := "/api/chats/" + session.ID + "/queue"
+	text := agentQuestionReplyText("permission", "Run test?", "Allow")
+	body, err := json.Marshal(store.EnqueueChatMessageInput{Text: text, Steer: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue := client.queue(http.MethodPost, path, string(body), "", http.StatusCreated)
+	if len(queue.Items) != 0 {
+		t.Fatalf("permission reply went into the queue: %+v", queue.Items)
+	}
+	daemon.mu.Lock()
+	steered := append([]wsSteerSessionPayload(nil), daemon.steered...)
+	daemon.mu.Unlock()
+	if len(steered) != 1 || steered[0].Message != strings.TrimSpace(text) {
+		t.Fatalf("steers = %+v", steered)
+	}
+}
+
 func TestChatQueueSteerAndRequireIdle(t *testing.T) {
 	t.Parallel()
 	for _, provider := range []string{"claude", "codex"} {

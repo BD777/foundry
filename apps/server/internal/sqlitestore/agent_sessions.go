@@ -496,32 +496,33 @@ func (start sessionStart) record(id string, inputID string, now time.Time) store
 		createdBy = start.parent.CreatedByUserID
 	}
 	session := store.AgentSession{
-		CreatedByUserID:      createdBy,
-		ID:                   id,
-		WorkspaceID:          start.agent.WorkspaceID,
-		AgentID:              start.agent.ID,
-		DeviceID:             start.agent.DeviceID,
-		Provider:             start.agent.Provider,
-		ProfileID:            start.agent.ProfileID,
-		ProfileFingerprint:   start.agent.ProfileFingerprint,
-		ProfileLabel:         start.agent.ProfileLabel,
-		Source:               start.source,
-		ParentSessionID:      start.parent.ID,
-		IssueID:              start.issueID,
-		WorkspaceAccess:      input.WorkspaceAccess,
-		Model:                strings.TrimSpace(input.Model),
-		WorkerGroupID:        strings.TrimSpace(input.WorkerGroupID),
-		DispatchID:           inputID,
-		AntigravityEffort:    strings.TrimSpace(input.AntigravityEffort),
-		ClaudeEffort:         strings.TrimSpace(input.ClaudeEffort),
-		ClaudePermissionMode: strings.TrimSpace(input.ClaudePermissionMode),
-		CodexReasoningEffort: strings.TrimSpace(input.CodexReasoningEffort),
-		CodexSandboxMode:     strings.TrimSpace(input.CodexSandboxMode),
-		CodexApprovalPolicy:  strings.TrimSpace(input.CodexApprovalPolicy),
-		CodexSpeed:           strings.TrimSpace(input.CodexSpeed),
-		Status:               "queued",
-		Title:                titleFromInput(titleInput),
-		Prompt:               start.prompt,
+		CreatedByUserID:           createdBy,
+		ID:                        id,
+		WorkspaceID:               start.agent.WorkspaceID,
+		AgentID:                   start.agent.ID,
+		DeviceID:                  start.agent.DeviceID,
+		Provider:                  start.agent.Provider,
+		ProfileID:                 start.agent.ProfileID,
+		ProfileFingerprint:        start.agent.ProfileFingerprint,
+		ProfileLabel:              start.agent.ProfileLabel,
+		Source:                    start.source,
+		ParentSessionID:           start.parent.ID,
+		IssueID:                   start.issueID,
+		WorkspaceAccess:           input.WorkspaceAccess,
+		Model:                     strings.TrimSpace(input.Model),
+		WorkerGroupID:             strings.TrimSpace(input.WorkerGroupID),
+		DispatchID:                inputID,
+		AntigravityEffort:         strings.TrimSpace(input.AntigravityEffort),
+		AntigravityPermissionMode: strings.TrimSpace(input.AntigravityPermissionMode),
+		ClaudeEffort:              strings.TrimSpace(input.ClaudeEffort),
+		ClaudePermissionMode:      strings.TrimSpace(input.ClaudePermissionMode),
+		CodexReasoningEffort:      strings.TrimSpace(input.CodexReasoningEffort),
+		CodexSandboxMode:          strings.TrimSpace(input.CodexSandboxMode),
+		CodexApprovalPolicy:       strings.TrimSpace(input.CodexApprovalPolicy),
+		CodexSpeed:                strings.TrimSpace(input.CodexSpeed),
+		Status:                    "queued",
+		Title:                     titleFromInput(titleInput),
+		Prompt:                    start.prompt,
 		Input: store.SessionInput{
 			ExecutionBudget:       input.ExecutionBudget,
 			ID:                    inputID,
@@ -797,15 +798,12 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 			next := session
 			next.AgentID, next.DeviceID, next.Provider = agent.ID, agent.DeviceID, agent.Provider
 			next.ProfileID, next.ProfileFingerprint, next.ProfileLabel = agent.ProfileID, agent.ProfileFingerprint, agent.ProfileLabel
-			if (session.Provider == "antigravity" || next.Provider == "antigravity") && (session.Provider != next.Provider || session.ProfileID != next.ProfileID || session.DeviceID != next.DeviceID) {
-				return store.ErrSubscriptionHistory
-			}
 			if !compatibleAgentSessionProfile(session, next) {
 				// A model or setting chosen for the previous agent or account
 				// may not exist for the new one; it starts from its defaults.
 				next.Model = ""
 				if next.Provider != session.Provider {
-					next.AntigravityEffort = ""
+					next.AntigravityEffort, next.AntigravityPermissionMode = "", ""
 					next.ClaudeEffort, next.ClaudePermissionMode = "", ""
 					next.CodexReasoningEffort, next.CodexSandboxMode, next.CodexApprovalPolicy, next.CodexSpeed = "", "", "", ""
 				}
@@ -819,8 +817,9 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 			}
 		}
 		for target, value := range map[*string]string{
-			&session.AntigravityEffort: input.AntigravityEffort,
-			&session.ClaudeEffort:      input.ClaudeEffort, &session.ClaudePermissionMode: input.ClaudePermissionMode,
+			&session.AntigravityEffort:         input.AntigravityEffort,
+			&session.AntigravityPermissionMode: input.AntigravityPermissionMode,
+			&session.ClaudeEffort:              input.ClaudeEffort, &session.ClaudePermissionMode: input.ClaudePermissionMode,
 			&session.CodexReasoningEffort: input.CodexReasoningEffort, &session.CodexSandboxMode: input.CodexSandboxMode,
 			&session.CodexApprovalPolicy: input.CodexApprovalPolicy, &session.CodexSpeed: input.CodexSpeed,
 		} {

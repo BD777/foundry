@@ -299,14 +299,14 @@ func TestWorkerGroupAllocationIsFixedAtCreation(t *testing.T) {
 	}
 }
 
-func TestAntigravityNeverSchedulesModelRetry(t *testing.T) {
+func TestAntigravitySchedulesModelRetry(t *testing.T) {
 	t.Parallel()
 	f, _ := retryChildWithGroup(t, false)
 	f.child.Provider = "antigravity"
-	if failRetryAttempt(t, f, 1) {
-		t.Fatal("personal subscription scheduled an automatic model request")
+	if !failRetryAttempt(t, f, 1) {
+		t.Fatal("antigravity should participate in server retry like other runtimes")
 	}
-	if _, found, err := f.db.GetSessionRetry(context.Background(), f.child.ID, f.child.Input.ID); err != nil || found {
+	if _, found, err := f.db.GetSessionRetry(context.Background(), f.child.ID, f.child.Input.ID); err != nil || !found {
 		t.Fatalf("retry exists=%t, err=%v", found, err)
 	}
 }

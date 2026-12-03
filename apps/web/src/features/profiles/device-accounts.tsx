@@ -19,10 +19,15 @@ import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Badge } from "../../components/ui/badge";
 import { HelpHint } from "../../components/ui/help-hint";
+import { MetaLine } from "../../components/ui/meta-line";
 import { RowMenu } from "../../components/ui/row-menu";
+import { Subheading } from "../../components/ui/subheading";
+import { MutedText } from "../../components/ui/text";
+import { cn } from "../../lib/cn";
 import { runtimeMeta } from "../../components/agent-runtime/runtime-mark";
 import { DeviceAccountDefaults } from "./device-account-defaults";
 import { AccountInspection } from "./account-inspection";
+import { ProviderProxyDialog } from "./provider-proxy-dialog";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { deviceReadiness, runtimeInstallKey } from "../../lib/device-readiness";
 import { installRuntime, useRuntimeInstalls } from "../../lib/runtime-installs";
@@ -102,8 +107,14 @@ export function RuntimeAccountRow({
   const [error, setError] = useState("");
   const [resuming, setResuming] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [proxyOpen, setProxyOpen] = useState(false);
+  const [proxyDone, setProxyDone] = useState("");
   const local = account ?? localLoginRow(profiles, device.id, runtime);
   const profileId = runtime === "antigravity" ? local?.id : undefined;
+  const proxyProviderId = local?.id ?? `${runtime}_local`;
+  const proxyInfo = device.providerProxies?.[proxyProviderId];
+  const currentProxy = local?.proxy ?? proxyInfo?.proxy;
+  const currentNoProxy = local?.proxyNoProxy ?? proxyInfo?.noProxy;
   const nativeHealth = health.find((row) => row.provider === runtime);
   const status = local?.status ?? nativeHealth?.status;
   const hold = local?.accountHold;
@@ -113,6 +124,7 @@ export function RuntimeAccountRow({
   const accountName = account ? `${name} · ${account.label}` : name;
   const cli = nativeHealth?.cli;
   const missing = cli?.installed === false;
+  const keyring = cli?.keyring;
   const online = device.status === "connected";
   const failed = ready.state === "install_failed";
   const attempt = installs.get(runtimeInstallKey(device.id, runtime));
@@ -161,11 +173,13 @@ export function RuntimeAccountRow({
         : t("accounts.localLoginDetected")
       : busy || failed || missing
         ? runtimeReadinessText(tDevices, ready, device.label, now)
-        : unavailable
-          ? (local?.statusDetail ??
-            nativeHealth?.statusDetail ??
-            t("accounts.installNative"))
-          : t("accounts.noLogin");
+        : keyring
+          ? t(`accounts.keyring.${keyring}`)
+          : unavailable
+            ? (local?.statusDetail ??
+              nativeHealth?.statusDetail ??
+              t("accounts.installNative"))
+            : t("accounts.noLogin");
   const badge = !online
     ? t("accounts.deviceOffline")
     : hold
@@ -176,16 +190,18 @@ export function RuntimeAccountRow({
           ? t("accounts.localLogin")
           : missing
             ? t("accounts.notInstalled")
-            : unavailable
-              ? t("accounts.unavailable")
-              : t("accounts.workerNoLogin");
+            : keyring
+              ? t(`accounts.keyringBadge.${keyring}`)
+              : unavailable
+                ? t("accounts.unavailable")
+                : t("accounts.workerNoLogin");
 
   return (
     <div className="grid gap-0 border-b border-line last:border-b-0">
       <div className="flex min-w-0 items-center gap-3 py-3 max-[700px]:flex-wrap max-[700px]:gap-2">
         <Button
           variant="ghost"
-          className="-ml-2 h-auto flex-1 justify-start gap-3 rounded-lg border-0 p-2 text-left whitespace-normal active:scale-100 focus-visible:outline-0 focus-visible:shadow-[inset_0_0_0_1px_var(--fdy-control-focus)] max-[700px]:basis-[70%]"
+          className="-ml-2 h-auto min-w-0 flex-1 items-center justify-start gap-2.5 rounded-lg border-0 p-2 text-left whitespace-normal active:scale-100 max-[700px]:basis-[70%]"
           aria-expanded={expanded}
           aria-label={t("accounts.detailsLabel", {
             name: accountName,
@@ -193,18 +209,23 @@ export function RuntimeAccountRow({
           })}
           onClick={() => setExpanded(!expanded)}
         >
-          <span className="grid min-w-0 flex-1 gap-1">
-            <strong className="text-sm">
+          <span aria-hidden="true" className="flex-none text-ink-faint">
+            {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+          </span>
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <strong className="truncate text-sm font-semibold text-ink">
               {account ? `${device.label} · ${account.label}` : device.label}
             </strong>
-            <small className="text-xs leading-[1.5] font-normal text-ink-muted">
+            <MetaLine
+              as="span"
+              className="text-xs leading-normal font-normal text-ink-muted"
+            >
               {summary}
-            </small>
+              {currentProxy
+                ? t("providerProxy.summaryInline", { proxy: currentProxy })
+                : null}
+            </MetaLine>
           </span>
-          <span className="text-2xs font-normal text-ink-muted max-[1000px]:hidden">
-            {t("accounts.accountAndDefaults")}
-          </span>
-          {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
         </Button>
         <Badge tone={signedIn && online ? "online" : "neutral"}>{badge}</Badge>
         {busy ? null : missing ? (
@@ -216,13 +237,38 @@ export function RuntimeAccountRow({
             />
             {online ? (
               <HelpHint label={t("accounts.installCliHelpLabel", { name })}>
-                {t("accounts.installCliHint", { device: device.label })}
+                {t(
+                  runtime === "antigravity"
+                    ? "accounts.antigravityInstallHint"
+                    : "accounts.installCliHint",
+                  { device: device.label },
+                )}
               </HelpHint>
             ) : null}
           </>
         ) : (
           <>
-            {!signedIn && !hold && !unavailable ? (
+            {keyring === "missing" ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!online}
+                  onClick={() => void installCli()}
+                >
+                  {t("accounts.installKeyring")}
+                </Button>
+                <HelpHint label={t("accounts.installKeyring")}>
+                  {t("accounts.installKeyringHint", { device: device.label })}
+                </HelpHint>
+              </>
+            ) : null}
+            {keyring === "locked" ? (
+              <HelpHint label={t("accounts.keyringBadge.locked")}>
+                {t("accounts.unlockKeyringHint")}
+              </HelpHint>
+            ) : null}
+            {!signedIn && !hold && !unavailable && !keyring ? (
               <Button
                 size="sm"
                 variant="primary"
@@ -258,13 +304,27 @@ export function RuntimeAccountRow({
             device: device.label,
           })}
           disabled={!online}
-          items={
-            signedIn
+          items={[
+            ...(device.owned !== false
+              ? [
+                  {
+                    key: "proxy",
+                    label: currentProxy
+                      ? t("providerProxy.menuEdit")
+                      : t("providerProxy.menuSet"),
+                    onSelect: () => {
+                      setProxyDone("");
+                      setProxyOpen(true);
+                    },
+                  },
+                ]
+              : []),
+            ...(signedIn
               ? [
                   {
                     key: "sign-out",
                     label: t("accounts.signOut"),
-                    tone: "danger",
+                    tone: "danger" as const,
                     confirm: {
                       title: t("accounts.signOutTitle", {
                         name: accountName,
@@ -279,8 +339,8 @@ export function RuntimeAccountRow({
                     onSelect: () => void signOut(),
                   },
                 ]
-              : []
-          }
+              : []),
+          ]}
         />
       </div>
       {hold && local ? (
@@ -328,11 +388,27 @@ export function RuntimeAccountRow({
       ) : null}
       {failed ? (
         <Alert
+          className="mb-3"
           tone="error"
           title={t("accounts.installCliFailed", {
             name: accountName,
             device: device.label,
           })}
+          actions={
+            device.owned !== false && !expanded ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!online}
+                onClick={() => {
+                  setProxyDone("");
+                  setProxyOpen(true);
+                }}
+              >
+                {t("providerProxy.configureAction")}
+              </Button>
+            ) : undefined
+          }
           details={
             ready.log?.trim() ? (
               <pre className={accountLogClass}>{ready.log}</pre>
@@ -344,6 +420,7 @@ export function RuntimeAccountRow({
       ) : null}
       {cli?.installed && attempt?.state === "failed" ? (
         <Alert
+          className="mb-3"
           tone="error"
           title={t("accounts.runtimeChangeFailed", { name })}
           details={
@@ -365,26 +442,82 @@ export function RuntimeAccountRow({
         />
       ) : null}
       {error ? <ToastFeedback tone="error" title={error} /> : null}
+      {proxyDone ? <ToastFeedback tone="success" title={proxyDone} /> : null}
+      {device.owned !== false ? (
+        <ProviderProxyDialog
+          open={proxyOpen}
+          device={device}
+          providerId={proxyProviderId}
+          providerName={accountName}
+          currentProxy={currentProxy}
+          currentNoProxy={currentNoProxy}
+          onClose={() => setProxyOpen(false)}
+          onRefresh={onRefresh}
+          onDone={setProxyDone}
+        />
+      ) : null}
       {expanded ? (
-        <div className="grid grid-cols-2 gap-7 pt-2 pb-6 max-[1000px]:grid-cols-1">
-          {cli?.installed ? (
-            <AgentRuntimeStatus
-              selfUpdating={runtime === "antigravity"}
-              cli={cli}
+        <div
+          className={cn(
+            "grid gap-6 border-t border-line-soft pt-4 pb-5",
+            local && "grid-cols-2 max-[960px]:grid-cols-1",
+          )}
+        >
+          <div className="grid min-w-0 content-start gap-5">
+            <AccountInspection
+              key={local?.runtimeGeneration ?? cli?.generation ?? runtime}
+              profileId={profileId}
+              identity={local?.runtimeGeneration ?? cli?.generation}
+              deviceId={device.id}
+              runtime={runtime}
               online={online}
-              busy={busy}
-              onCheck={() => void installCli()}
+              onChecked={onRefresh}
             />
-          ) : null}
-          <AccountInspection
-            key={local?.runtimeGeneration ?? cli?.generation ?? runtime}
-            profileId={profileId}
-            identity={local?.runtimeGeneration ?? cli?.generation}
-            deviceId={device.id}
-            runtime={runtime}
-            online={online}
-            onChecked={onRefresh}
-          />
+            {device.owned !== false ? (
+              <section className="grid min-w-0 content-start gap-2 border-t border-line-soft pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <Subheading as="h4" size="group">
+                    {t("providerProxy.sectionTitle")}
+                  </Subheading>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!online}
+                    onClick={() => {
+                      setProxyDone("");
+                      setProxyOpen(true);
+                    }}
+                  >
+                    {t("providerProxy.configureAction")}
+                  </Button>
+                </div>
+                {currentProxy ? (
+                  <MetaLine
+                    as="p"
+                    className="m-0 text-xs leading-normal text-ink-muted"
+                  >
+                    {t("providerProxy.summaryInline", { proxy: currentProxy })}
+                    {currentNoProxy ? `NO_PROXY: ${currentNoProxy}` : null}
+                  </MetaLine>
+                ) : (
+                  <MutedText className="m-0">
+                    {t("providerProxy.sectionNone")}
+                  </MutedText>
+                )}
+              </section>
+            ) : null}
+            {cli?.installed ? (
+              <div className="border-t border-line-soft pt-4">
+                <AgentRuntimeStatus
+                  selfUpdating={runtime === "antigravity"}
+                  cli={cli}
+                  online={online}
+                  busy={busy}
+                  onCheck={() => void installCli()}
+                />
+              </div>
+            ) : null}
+          </div>
           {local ? (
             <DeviceAccountDefaults
               key={local.id}

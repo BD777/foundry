@@ -196,11 +196,12 @@ type AgentSession struct {
 	GroupNameTarget string `json:"groupNameTarget,omitempty"`
 
 	// CreatedGroupID `createdGroupId` is populated on a session that caused a new orchestration group to be created, so the HTTP layer can trigger async naming.
-	CreatedGroupID       string               `json:"createdGroupId,omitempty"`
-	Model                string               `json:"model,omitempty"`
-	AntigravityEffort    string               `json:"antigravityEffort,omitempty"`
-	ClaudeEffort         ClaudeEffort         `json:"claudeEffort,omitempty"`
-	ClaudePermissionMode ClaudePermissionMode `json:"claudePermissionMode,omitempty"`
+	CreatedGroupID            string               `json:"createdGroupId,omitempty"`
+	Model                     string               `json:"model,omitempty"`
+	AntigravityEffort         string               `json:"antigravityEffort,omitempty"`
+	AntigravityPermissionMode string               `json:"antigravityPermissionMode,omitempty"`
+	ClaudeEffort              ClaudeEffort         `json:"claudeEffort,omitempty"`
+	ClaudePermissionMode      ClaudePermissionMode `json:"claudePermissionMode,omitempty"`
 
 	// CodexReasoningEffort A reasoning effort the Codex model advertises. Codex types it as an open, non-empty string, so the values a model accepts come from its catalog (reasoningEfforts of AgentModelOption), not from this schema.
 	CodexReasoningEffort CodexReasoningEffort `json:"codexReasoningEffort,omitempty"`
