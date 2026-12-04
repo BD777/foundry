@@ -109,8 +109,9 @@ func TestItemSignalsFollowTheHolderIntoTheBreakNextPart(t *testing.T) {
 	}
 }
 
-// With no holder, an item's signal falls back to the home conversation: the
-// item's own conversation, even the latest one, is never the fallback (DEV-340).
+// With no non-home holder, an item's signal never falls back to the home
+// conversation (DEV-357): it queues on the item with NeedsItemConversation set
+// so the item's own conversation takes it, never polluting Home.
 func TestItemSignalWithoutHolderSkipsItemConversations(t *testing.T) {
 	t.Parallel()
 	f := newDigestFixture(t)
@@ -125,21 +126,25 @@ func TestItemSignalWithoutHolderSkipsItemConversations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if target := f.server.assistant.SignalTarget(ctx, child, ""); target.SessionID != home.ID || target.Via != assistant.SignalViaAssistant {
-		t.Fatalf("signal target = %+v, want the home conversation %s", target, home.ID)
+	target := f.server.assistant.SignalTarget(ctx, child, "")
+	if target.SessionID != "" || !target.Queued() || !target.NeedsItemConversation {
+		t.Fatalf("signal target = %+v, want queued with NeedsItemConversation (never home %s)", target, home.ID)
 	}
 }
 
-// Claiming an item hands the item over to a live holder with a notice of
-// fact; a holder that is archived hears nothing (DEV-340).
+// Claiming an item hands the item over to a live non-home holder with a notice
+// of fact; an archived holder or the assistant's home conversation hears
+// nothing (DEV-340, DEV-357).
 func TestItemHandoverNoticeReachesOnlyALiveOldHolder(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name       string
+		inHome     bool
 		archive    bool
 		wantNotice bool
 	}{
-		{name: "a live holder hears it", wantNotice: true},
+		{name: "a live workspace holder hears it", wantNotice: true},
+		{name: "a live home holder hears nothing", inHome: true},
 		{name: "an archived holder hears nothing", archive: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,7 +152,19 @@ func TestItemHandoverNoticeReachesOnlyALiveOldHolder(t *testing.T) {
 			ctx := context.Background()
 			agent := defaultAssistantOf(t, f.server, f.aliceID)
 			item := addConversationItem(t, f, agent, f.aliceID, "回复猎头", store.PersonalAgentItemOwnerPerson)
-			old := s2Session(t, f, agent, "follow the recruiter reply")
+			var old store.AgentSession
+			if tc.inHome {
+				old = s2Session(t, f, agent, "follow the recruiter reply")
+			} else {
+				var err error
+				old, err = f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+					CreatedByUserID: f.aliceID, WorkspaceID: "ws_budget", AgentID: "agent_budget", Provider: "claude",
+					Prompt: "follow the recruiter reply", Source: "chat",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			if _, _, err := f.db.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorPerson, agent.ID, item.ID, old.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -158,7 +175,7 @@ func TestItemHandoverNoticeReachesOnlyALiveOldHolder(t *testing.T) {
 			notices := s2HandoverNotices(t, f, old.ID)
 			if !tc.wantNotice {
 				if len(notices) != 0 {
-					t.Fatalf("archived holder got %d handover notices", len(notices))
+					t.Fatalf("holder got %d handover notices, want 0", len(notices))
 				}
 				return
 			}

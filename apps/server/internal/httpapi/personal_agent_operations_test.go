@@ -8,7 +8,6 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
-	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -174,13 +173,13 @@ func TestAssistantOperationWaitsForTheWriterAndSaysSo(t *testing.T) {
 	if _, err := f.db.SavePersonalAgentSettings(ctx, agent.ID, agent.Settings); err != nil {
 		t.Fatal(err)
 	}
-	conversation, err := f.server.sessionService.CreateAndDispatch(ctx, store.CreateAgentSessionInput{
-		CreatedByUserID: f.aliceID, WorkspaceID: "ws_pa", AgentID: "agent_pa", Provider: "claude", Prompt: "check the release", Source: "chat",
-	}, sessions.StartOptions{})
+	// Item operation notices go to the item's own conversation (never Home, DEV-357).
+	writeItem, err := f.db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{AssistantID: agent.ID, UserID: f.aliceID, Text: "Check write-step", HomeWorkspaceID: "ws_budget", Plan: &store.PersonalAgentItemPlan{Mode: "execute", Progress: "ready"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.daemon.complete(f.daemon.nextChatRun().Session, "On it.")
+	conversation := s2ItemRun(t, f, agent, "m-op-item", "check the release", writeItem.ID)
+	f.daemon.complete(conversation, "On it.")
 	waitForStatus(t, f.db, conversation.ID, "completed")
 	// Runs of other sessions go by; the conversation's next one is a notice.
 	told := func() string {
@@ -208,9 +207,13 @@ func TestAssistantOperationWaitsForTheWriterAndSaysSo(t *testing.T) {
 	}
 	capture := func(id string, readOnly bool) store.PersonalAgentOperation {
 		t.Helper()
-		item, err := f.db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{AssistantID: agent.ID, UserID: f.aliceID, Text: "Check " + id, HomeWorkspaceID: "ws_budget", Plan: &store.PersonalAgentItemPlan{Mode: "execute", Progress: "ready"}})
-		if err != nil {
-			t.Fatal(err)
+		item := writeItem
+		if id != "write-step" {
+			var err error
+			item, err = f.db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{AssistantID: agent.ID, UserID: f.aliceID, Text: "Check " + id, HomeWorkspaceID: "ws_budget", Plan: &store.PersonalAgentItemPlan{Mode: "execute", Progress: "ready"}})
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 		op, err := f.server.store.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{ID: id, AssistantID: agent.ID, UserID: f.aliceID, ItemID: item.ID, IntentRevision: item.IntentRevision, StepKey: id, WorkspaceID: "ws_budget", SourceSessionID: conversation.ID, InputID: flow.InputID(id), Prompt: "do " + id, RequestHash: id, ReadOnly: readOnly})
 		if err != nil {

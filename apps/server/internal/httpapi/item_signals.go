@@ -105,14 +105,18 @@ func (s *Server) queueItemSignal(ctx context.Context, target assistant.SignalTar
 
 // sendWaitingItemSignals puts the signals waiting on target's item in the
 // inbox of the session target names, oldest first, before a newer signal
-// goes there.
+// goes there. When an open item has no live non-home holder yet, it starts
+// the item's own conversation for the first waiting signal (DEV-357).
 func (s *Server) sendWaitingItemSignals(ctx context.Context, target assistant.SignalTarget) {
-	if target.ItemID == "" || target.SessionID == "" {
+	if target.ItemID == "" || (target.SessionID == "" && !target.NeedsItemConversation) {
 		return
 	}
 	signals, err := s.store.WaitingPersonalAgentItemSignals(ctx, target.AssistantID, target.ItemID)
 	if err != nil {
 		log.Printf("item %s: list waiting signals: %v", target.ItemID, err)
+		return
+	}
+	if len(signals) == 0 {
 		return
 	}
 	sent := false
@@ -121,16 +125,17 @@ func (s *Server) sendWaitingItemSignals(ctx context.Context, target assistant.Si
 		handoff = &store.PersonalAgentItemSignalHandoff{
 			PersonalAgentItemRef: store.PersonalAgentItemRef{AssistantID: target.AssistantID, ItemID: target.ItemID},
 			PreviousHolderID:     target.PreviousHolderID,
+			AllowLivePrevious:    target.PreviousHolderState == "home",
 		}
 	}
-	for _, signal := range signals {
+	formatPrompt := func(signal store.PersonalAgentItemSignal, bootstrapped bool) string {
 		prompt := signal.Prompt
 		if signal.Source != nil && signal.Source.NoticeKind == itemIdleNoticeKind {
 			switch {
 			case handoff != nil:
 				prompt += fmt.Sprintf("\nFollowing: this session (the previous follower %s is %s).",
 					target.PreviousHolderID, target.PreviousHolderState)
-			case target.Via == assistant.SignalViaHolder:
+			case target.Via == assistant.SignalViaHolder || target.Via == assistant.SignalViaItemConversation || bootstrapped:
 				prompt += "\nFollowing: this session."
 			default:
 				prompt += "\nFollowing: this item has no reachable holder."
@@ -139,9 +144,28 @@ func (s *Server) sendWaitingItemSignals(ctx context.Context, target assistant.Si
 			prompt += fmt.Sprintf("\n(Foundry kept this on item %s from %s, while no session followed the item.)",
 				signal.ItemID, signal.CreatedAt.UTC().Format(time.RFC3339))
 		}
+		return prompt
+	}
+	startIndex := 0
+	if target.SessionID == "" && target.NeedsItemConversation {
+		first := signals[0]
+		sessionID, started, err := s.assistant.StartItemSignalSession(ctx, target, first, formatPrompt(first, true), handoff)
+		if err != nil {
+			log.Printf("item %s: start item conversation for signal %s: %v", target.ItemID, first.ID, err)
+			return
+		}
+		if !started || sessionID == "" {
+			return
+		}
+		target.SessionID = sessionID
+		target.Via = assistant.SignalViaItemConversation
+		handoff = nil
+		startIndex = 1
+	}
+	for _, signal := range signals[startIndex:] {
 		item := store.SessionInboxItem{
 			SessionID: target.SessionID, InputID: signal.ID, SenderSessionID: signal.SenderSessionID,
-			Prompt:            prompt,
+			Prompt:            formatPrompt(signal, false),
 			RequestedDelivery: signal.Delivery, InputSource: signal.Source,
 		}
 		admission, delivered, err := s.store.DeliverPersonalAgentItemSignal(ctx, item, time.Now().UTC(), handoff)

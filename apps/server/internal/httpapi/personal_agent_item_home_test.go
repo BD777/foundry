@@ -155,14 +155,19 @@ func TestWorkspaceSessionKeepsItsWorkspaceItems(t *testing.T) {
 	if again, text, _ := f.updateItem(t, token, "claim", map[string]any{"id": added.Item.ID}); again.Status != "unchanged" {
 		t.Fatalf("a second claim by the holder: %s", text)
 	}
-	taken, text, failed := f.updateItem(t, assistantToken, "claim", map[string]any{"id": added.Item.ID})
-	if failed || taken.Item.HolderSessionID != conversation.ID || taken.Replaced != orchestrator.ID {
-		t.Fatalf("the assistant's claim did not replace the holder: %s", text)
+	if _, text, failed := f.updateItem(t, assistantToken, "claim", map[string]any{"id": added.Item.ID}); !failed || !strings.Contains(text, "home conversation does not hold items") {
+		t.Fatalf("assistant home claim should be refused: %s", text)
 	}
-	if released, text, _ := f.updateItem(t, token, "release", map[string]any{"id": added.Item.ID}); released.Status != "unchanged" || released.Item.HolderSessionID != conversation.ID {
+	second := f.startSession(t, "ws_alice", "", "take over the login fix")
+	secondToken := f.mint(t, second.ID)
+	taken, text, failed := f.updateItem(t, secondToken, "claim", map[string]any{"id": added.Item.ID})
+	if failed || taken.Item.HolderSessionID != second.ID || taken.Replaced != orchestrator.ID {
+		t.Fatalf("the second workspace session's claim did not replace the holder: %s", text)
+	}
+	if released, text, _ := f.updateItem(t, token, "release", map[string]any{"id": added.Item.ID}); released.Status != "unchanged" || released.Item.HolderSessionID != second.ID {
 		t.Fatalf("a release by a session that no longer holds it: %s", text)
 	}
-	if released, text, _ := f.updateItem(t, assistantToken, "release", map[string]any{"id": added.Item.ID}); released.Status != "applied" || released.Item.HolderSessionID != "" {
+	if released, text, _ := f.updateItem(t, secondToken, "release", map[string]any{"id": added.Item.ID}); released.Status != "applied" || released.Item.HolderSessionID != "" {
 		t.Fatalf("the holder's release: %s", text)
 	}
 	var claims []store.PersonalAgentItemEvent
@@ -172,8 +177,8 @@ func TestWorkspaceSessionKeepsItsWorkspaceItems(t *testing.T) {
 		}
 	}
 	if len(claims) != 3 || claims[0].Actor != store.PersonalAgentActorSession || claims[0].Detail.SessionID != orchestrator.ID ||
-		claims[1].Actor != store.PersonalAgentActorAssistant || claims[1].Detail.SessionID != conversation.ID || claims[1].Detail.From != orchestrator.ID ||
-		claims[2].Kind != store.PersonalAgentItemEventReleased || claims[2].Detail.SessionID != conversation.ID {
+		claims[1].Actor != store.PersonalAgentActorSession || claims[1].Detail.SessionID != second.ID || claims[1].Detail.From != orchestrator.ID ||
+		claims[2].Kind != store.PersonalAgentItemEventReleased || claims[2].Detail.SessionID != second.ID {
 		t.Fatalf("claim events = %+v", claims)
 	}
 

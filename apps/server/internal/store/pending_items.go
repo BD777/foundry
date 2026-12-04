@@ -62,6 +62,14 @@ const (
 	// Foundry only lists it. The person's answer goes where the item's signals
 	// go, and the item's timeline records it.
 	PendingSourceItemWait = "item_wait"
+	// PendingSourceReminder: a scheduled reminder for one of the person's items
+	// that came due (DEV-357). Surfaces in Needs you rather than injecting into
+	// the assistant's home chat stream.
+	PendingSourceReminder = "reminder"
+	// PendingSourceDigest: the assistant's daily digest of open items and work
+	// (DEV-357). Surfaces in Needs you rather than injecting into the assistant's
+	// home chat stream.
+	PendingSourceDigest = "digest"
 )
 
 // ItemWaitingOnPerson is plan.waitingOn for an item that waits on the person.

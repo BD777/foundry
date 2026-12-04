@@ -11,29 +11,35 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
-// Signals by item (DEV-324). Every signal a session sends the side that
-// sent it work (the report of an ended turn, a relayed question, an alert,
-// a supervision fact) goes where SignalTarget says. A session tied to an item
-// (its task's item, or a workspace session's helper link) reports to whoever
-// follows the item, in this order:
+// Signals by item (DEV-324, DEV-357). Every signal a session sends the side
+// that sent it work (the report of an ended turn, a relayed question, an alert,
+// a supervision fact) goes where SignalTarget says.
 //
-//  1. the item's holder, while it is live (not archived, not stopped);
-//  2. the assistant conversation following its task: the one that handed it
-//     off, or took it over since (AdoptTask);
-//  3. the session the signal's own rule names: its creator for a report or
-//     a question, the sender of its turn for an alert;
-//  4. the assistant's latest conversation;
-//  5. else the signal waits on the item (store.PersonalAgentItemSignal)
-//     until a session claims the item or a conversation of the assistant is
-//     reachable again.
+// Control between the assistant's home conversation and items is strictly
+// one-way (DEV-357): the home can create and steer items, while an item's
+// signals never fall back to or wake the assistant's home conversation.
+// A session tied to an item (its task's item, or a workspace session's helper
+// link) reports to whoever follows the item, in this order:
+//
+//  1. the item's holder (its own item conversation or a workspace session),
+//     while live (not archived, not canceled, never the assistant's home);
+//  2. the non-home conversation following its task (if live);
+//  3. the non-home follower session the signal's own rule names (if live);
+//  4. the item's own latest item conversation (if live);
+//  5. else the signal waits on the item (store.PersonalAgentItemSignal) until
+//     an item conversation starts for it (NeedsItemConversation) or a session
+//     claims the item.
 //
 // A session tied to no item keeps the rule of its signal, but for step 2.
 
 // Steps of SignalTarget, in SignalTarget.Via.
 const (
-	SignalViaHolder    = "holder"
-	SignalViaTask      = "task"
-	SignalViaFollower  = "follower"
+	SignalViaHolder           = "holder"
+	SignalViaTask             = "task"
+	SignalViaFollower         = "follower"
+	SignalViaItemConversation = "item_conversation"
+	// SignalViaAssistant is kept for historical references; item signals never
+	// fall back to the assistant's home conversation (DEV-357).
 	SignalViaAssistant = "assistant"
 )
 
@@ -47,10 +53,13 @@ type SignalTarget struct {
 	// AssistantID and ItemID name the item the session works on, if any.
 	AssistantID string
 	ItemID      string
-	// TookOver: SessionID is a later part of the assistant's conversation
-	// than the one the rule named (DEV-336).
+	// TookOver: SessionID is a later part of the conversation than the one
+	// the rule named (DEV-336).
 	TookOver bool
-	// A home fallback can replace an archived or missing holder on delivery.
+	// NeedsItemConversation: the item is open and has no live non-home holder
+	// yet, so the signal pump may start the item's own conversation (DEV-357).
+	NeedsItemConversation bool
+	// A fallback handoff can replace an archived, deleted or legacy-home holder.
 	PreviousHolderID    string
 	PreviousHolderState string
 }
@@ -65,34 +74,42 @@ func (s *Service) SignalTarget(ctx context.Context, session store.AgentSession, 
 	_, task, isTask := s.TaskOf(ctx, session)
 	ref := s.helperItem(ctx, session.ID, task)
 	item, onItem := s.liveItem(ctx, ref)
-	if onItem {
-		// The holder follows its conversation: a part a break led to takes
-		// the signal (DEV-336), in the home's chain as in an item's.
-		if holder := s.CurrentPart(ctx, item.HolderSessionID); s.liveFollower(ctx, holder, session.ID) {
-			return SignalTarget{SessionID: holder, Via: SignalViaHolder, AssistantID: item.AssistantID, ItemID: item.ID,
-				TookOver: holder != item.HolderSessionID}
+	if !onItem {
+		target := SignalTarget{}
+		switch {
+		case isTask && task.ConversationSessionID != "" && s.liveFollower(ctx, task.ConversationSessionID, session.ID):
+			target.SessionID, target.Via = task.ConversationSessionID, SignalViaTask
+		default:
+			target.SessionID, target.Via = follower, SignalViaFollower
 		}
+		if current := s.CurrentPart(ctx, target.SessionID); current != target.SessionID && current != session.ID {
+			target.SessionID, target.TookOver = current, true
+		}
+		return target
 	}
-	target := SignalTarget{}
-	if onItem {
-		target.AssistantID, target.ItemID = item.AssistantID, item.ID
+	if holder := s.CurrentPart(ctx, item.HolderSessionID); s.liveItemFollower(ctx, item.AssistantID, holder, session.ID) {
+		return SignalTarget{SessionID: holder, Via: SignalViaHolder, AssistantID: item.AssistantID, ItemID: item.ID,
+			TookOver: holder != item.HolderSessionID}
 	}
+	target := SignalTarget{AssistantID: item.AssistantID, ItemID: item.ID}
 	switch {
-	case isTask && task.ConversationSessionID != "" && s.liveFollower(ctx, task.ConversationSessionID, session.ID):
+	case isTask && task.ConversationSessionID != "" && s.liveItemFollower(ctx, item.AssistantID, task.ConversationSessionID, session.ID):
 		target.SessionID, target.Via = task.ConversationSessionID, SignalViaTask
-	case !onItem:
-		target.SessionID, target.Via = follower, SignalViaFollower
-	case s.liveFollower(ctx, follower, session.ID):
+	case s.liveItemFollower(ctx, item.AssistantID, follower, session.ID):
 		target.SessionID, target.Via = follower, SignalViaFollower
 	default:
-		if conversation := s.itemConversation(ctx, item.AssistantID, session.ID); conversation != "" {
-			target.SessionID, target.Via = conversation, SignalViaAssistant
+		if conversation := s.itemOwnConversation(ctx, item.AssistantID, item.ID, session.ID); conversation != "" {
+			target.SessionID, target.Via = conversation, SignalViaItemConversation
 		}
 	}
-	// A part of the assistant's conversation that a later part took over
-	// is not woken again: the signal goes to the part that goes on.
 	if current := s.CurrentPart(ctx, target.SessionID); current != target.SessionID && current != session.ID {
-		target.SessionID, target.TookOver = current, true
+		if s.liveItemFollower(ctx, item.AssistantID, current, session.ID) {
+			target.SessionID, target.TookOver = current, true
+		}
+	}
+	s.describeReplacedHolder(ctx, item, &target)
+	if target.SessionID == "" && item.Status == store.PersonalAgentItemOpen && item.ArchivedAt == "" {
+		target.NeedsItemConversation = true
 	}
 	return target
 }
@@ -115,30 +132,46 @@ func (s *Service) helperItem(ctx context.Context, sessionID string, task store.P
 	return ref
 }
 
-// ItemSignalTarget is where an item's waiting signals go: its live holder,
-// else the assistant's latest conversation; "" while neither is reachable.
+// ItemSignalTarget is where an item's waiting signals go: its live non-home
+// holder, else the item's own live conversation; "" while neither exists
+// (with NeedsItemConversation set when the item is open so the signal pump can
+// start the item's own conversation without ever waking the assistant's home).
 func (s *Service) ItemSignalTarget(ctx context.Context, ref store.PersonalAgentItemRef) SignalTarget {
 	target := SignalTarget{AssistantID: ref.AssistantID, ItemID: ref.ItemID}
 	item, err := s.store.GetPersonalAgentItem(ctx, ref.AssistantID, ref.ItemID)
 	if err != nil {
 		return target
 	}
-	if holder := s.CurrentPart(ctx, item.HolderSessionID); s.liveFollower(ctx, holder, "") {
+	if holder := s.CurrentPart(ctx, item.HolderSessionID); s.liveItemFollower(ctx, item.AssistantID, holder, "") {
 		target.SessionID, target.Via = holder, SignalViaHolder
 		target.TookOver = holder != item.HolderSessionID
-	} else if conversation := s.itemConversation(ctx, item.AssistantID, ""); conversation != "" {
-		target.SessionID, target.Via = conversation, SignalViaAssistant
-		if item.HolderSessionID != "" && item.Status == store.PersonalAgentItemOpen && item.ArchivedAt == "" {
-			previous, err := s.store.GetAgentSessionSummary(ctx, item.HolderSessionID)
-			switch {
-			case errors.Is(err, store.ErrNotFound):
-				target.PreviousHolderID, target.PreviousHolderState = item.HolderSessionID, "deleted"
-			case err == nil && previous.ArchivedAt != "":
-				target.PreviousHolderID, target.PreviousHolderState = item.HolderSessionID, "archived"
-			}
-		}
+		return target
+	}
+	if conversation := s.itemOwnConversation(ctx, item.AssistantID, item.ID, ""); conversation != "" {
+		target.SessionID, target.Via = conversation, SignalViaItemConversation
+	}
+	s.describeReplacedHolder(ctx, item, &target)
+	if target.SessionID == "" && item.Status == store.PersonalAgentItemOpen && item.ArchivedAt == "" {
+		target.NeedsItemConversation = true
 	}
 	return target
+}
+
+func (s *Service) describeReplacedHolder(ctx context.Context, item store.PersonalAgentListItem, target *SignalTarget) {
+	if item.HolderSessionID == "" || item.Status != store.PersonalAgentItemOpen || item.ArchivedAt != "" {
+		return
+	}
+	previous, err := s.store.GetAgentSessionSummary(ctx, item.HolderSessionID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		target.PreviousHolderID, target.PreviousHolderState = item.HolderSessionID, "deleted"
+	case err == nil && previous.ArchivedAt != "":
+		target.PreviousHolderID, target.PreviousHolderState = item.HolderSessionID, "archived"
+	case err == nil:
+		if agent, e := s.store.GetAssistant(ctx, item.AssistantID); e == nil && s.isHomeConversation(ctx, agent, previous) {
+			target.PreviousHolderID, target.PreviousHolderState = item.HolderSessionID, "home"
+		}
+	}
 }
 
 // liveItem is the item ref names, unless it was deleted.
@@ -171,16 +204,41 @@ func (s *Service) liveFollower(ctx context.Context, sessionID, self string) bool
 		(session.Role == "" || session.Role == store.AgentSessionRolePersonalAgent)
 }
 
-// itemConversation is the assistant's fallback for a signal no holder takes:
-// the current part of its latest home conversation, when that is live. An
-// item's conversation is never the fallback (DEV-340).
-func (s *Service) itemConversation(ctx context.Context, assistantID, self string) string {
-	agent, err := s.store.GetAssistant(ctx, assistantID)
+// liveItemFollower is liveFollower for an item signal: the assistant's home
+// conversation is never a valid item follower (DEV-357).
+func (s *Service) liveItemFollower(ctx context.Context, assistantID, sessionID, self string) bool {
+	if sessionID == "" || sessionID == self {
+		return false
+	}
+	session, err := s.store.GetAgentSessionSummary(ctx, sessionID)
 	if err != nil {
+		return false
+	}
+	if session.ArchivedAt != "" || session.Status == "canceled" ||
+		(session.Role != "" && session.Role != store.AgentSessionRolePersonalAgent) {
+		return false
+	}
+	if assistantID != "" {
+		if agent, err := s.store.GetAssistant(ctx, assistantID); err == nil && s.isHomeConversation(ctx, agent, session) {
+			return false
+		}
+	}
+	return true
+}
+
+// itemOwnConversation is the current live part of the item's own conversation
+// (DEV-340, DEV-357), never the assistant's home conversation.
+func (s *Service) itemOwnConversation(ctx context.Context, assistantID, itemID, self string) string {
+	if assistantID == "" || itemID == "" {
 		return ""
 	}
-	if conversation := s.latestConversation(ctx, agent); s.liveFollower(ctx, conversation, self) {
-		return conversation
+	sessionID, err := s.store.PersonalAgentItemInboxSession(ctx, assistantID, HomeInboxChannel, itemID)
+	if err != nil || sessionID == "" {
+		return ""
+	}
+	current := s.CurrentPart(ctx, sessionID)
+	if s.liveItemFollower(ctx, assistantID, current, self) {
+		return current
 	}
 	return ""
 }

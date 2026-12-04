@@ -2502,7 +2502,7 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: add or update the person's items, plans, done things"
     },
-    "description": "Manage the person's items. add captures an item (intentKey deduplicates). update edits item.id at revision. quote from this chat is required for add/decide or changing text/when/at/remind. done needs plan.evidence; dropped/reopen need reason. plan waiting+waitingOn=person surfaces waitingFor in Needs you. archive/restore/claim/release take item.id. decide records decision (optional supersedes). home sets workspace (\"\"=inbox).",
+    "description": "Manage the person's items. add captures an item (intentKey deduplicates). update edits item.id at revision. steer sends an instruction from the assistant's main chat into an open item's own conversation without holding it in main chat. quote from this chat is required for add/decide or changing text/when/at/remind (optional on steer). done needs plan.evidence; dropped/reopen need reason. plan waiting+waitingOn=person surfaces waitingFor in Needs you. archive/restore/claim/release take item.id. decide records decision (optional supersedes). home sets workspace (\"\"=inbox).",
     "summary": "Captures the person’s items and records their progress, status, ownership and reminders.",
     "limits": [
       "One item per call; text at most 200 characters, when at most 60, summary at most 1500.",
@@ -2522,7 +2522,8 @@
             "restore",
             "claim",
             "release",
-            "decide"
+            "decide",
+            "steer"
           ]
         },
         "item": {
@@ -2581,6 +2582,10 @@
             "supersedes": {
               "type": "string",
               "description": "decide: replaced decision id."
+            },
+            "instruction": {
+              "type": "string",
+              "description": "steer: instruction sent down to the item's own conversation (<=4000 chars)."
             },
             "revision": {
               "type": "integer",

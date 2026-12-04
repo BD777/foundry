@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -35,14 +36,52 @@ const (
 	// inboxReasonTurnFailed: the session's last turn failed before its
 	// model answered; the message waits to start (or join) the next one.
 	inboxReasonTurnFailed = "turn_failed"
+	// inboxReasonTurnFailedExhausted: automatic failed-turn retries stopped
+	// after hitting the retry cap or a non-retryable account/context failure.
+	inboxReasonTurnFailedExhausted = "turn_failed_exhausted"
 	// inboxReasonPersonFirst: the person's own message for the idle
 	// session waits to be delivered; this one follows it.
 	inboxReasonPersonFirst = "person_first"
 	failedTurnRetryMax     = 30 * time.Minute
+	// failedTurnRetryMaxAttempts bounds automatic failed-turn retries so a
+	// broken session does not wake forever every 30 minutes (DEV-357).
+	failedTurnRetryMaxAttempts = 5
 	// turnAnswerWindow is how many of a session's newest events are read
 	// to tell whether its last turn's model answered.
 	turnAnswerWindow = 200
 )
+
+// isPermanentTurnFailure reports whether a turn error is an account, quota,
+// auth or context-limit failure that automatic retries on the same session
+// cannot fix.
+func isPermanentTurnFailure(errText string) bool {
+	if strings.TrimSpace(errText) == "" {
+		return false
+	}
+	lower := strings.ToLower(errText)
+	for _, needle := range []string{
+		"weekly limit",
+		"usage limit",
+		"quota exhausted",
+		"insufficient_quota",
+		"quota exceeded",
+		"credit balance",
+		"out of credits",
+		"prompt is too long",
+		"context length exceeded",
+		"maximum context length",
+		"invalid api key",
+		"authentication failed",
+		"unauthorized",
+		"billing",
+		"account disabled",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
 
 // FailedTurnRetryBase is how long messages wait after the first failed
 // turn; each failed turn that carried them doubles it, up to 30 minutes.
@@ -58,6 +97,24 @@ func failedTurnRetryDelay(attempts int) time.Duration {
 // idle session's pending messages) that may start its next turn now; the
 // held ones that wait say why.
 func (s *Service) withoutWaitingInboxItems(ctx context.Context, session store.AgentSession, items []store.SessionInboxItem, due []int, now time.Time) []int {
+	if session.Status == "failed" {
+		permanent := isPermanentTurnFailure(session.Error)
+		kept := due[:0]
+		for _, index := range due {
+			item := items[index]
+			if item.Reason == inboxReasonTurnFailed && (permanent || item.Attempts >= failedTurnRetryMaxAttempts) {
+				items[index] = s.ChangeInboxItem(ctx, item, store.SessionInboxChange{
+					From: []string{store.InboxHeld}, State: store.InboxFailed, Reason: inboxReasonTurnFailedExhausted,
+				})
+				continue
+			}
+			kept = append(kept, index)
+		}
+		due = kept
+		if len(due) == 0 {
+			return nil
+		}
+	}
 	if s.failedTurnWaits(ctx, session, items, due, now) {
 		for _, index := range due {
 			items[index] = s.holdInboxItemFor(ctx, items[index], inboxReasonTurnFailed)
@@ -169,10 +226,18 @@ func (s *Service) reopenFailedTurnInbox(ctx context.Context, session store.Agent
 	if err != nil {
 		return
 	}
+	permanent := isPermanentTurnFailure(session.Error)
 	for _, item := range items {
 		carried := item.DeliveredAs == "turn" && item.DeliveredInputID == session.Input.ID
 		steered := item.DeliveredAs == "steer" && item.DeliveredAt != nil && !item.DeliveredAt.Before(started)
 		if carried || steered {
+			if permanent || item.Attempts+1 >= failedTurnRetryMaxAttempts {
+				s.ChangeInboxItem(ctx, item, store.SessionInboxChange{
+					From: []string{store.InboxDelivered, store.InboxConsumed}, State: store.InboxFailed,
+					Reason: inboxReasonTurnFailedExhausted, CountAttempt: true,
+				})
+				continue
+			}
 			s.ChangeInboxItem(ctx, item, store.SessionInboxChange{
 				From: []string{store.InboxDelivered, store.InboxConsumed}, State: store.InboxHeld,
 				Reason: inboxReasonTurnFailed, Reopen: true, CountAttempt: true,

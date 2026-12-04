@@ -216,6 +216,8 @@ export function isAssistantSession(session: AgentSession): boolean {
 /**
  * The conversation's latest sessions, oldest first; `excluded` holds
  * sessions that are not the person's (a message channel's).
+ * Orders by immutable creation time (`createdAt`) so a later background event
+ * on an older session never reorders it below newer sessions (DEV-357).
  */
 export function recentAssistantSessions(
   sessions: AgentSession[],
@@ -226,11 +228,18 @@ export function recentAssistantSessions(
     .filter(
       (session) => isAssistantSession(session) && !excluded?.has(session.id),
     )
-    .sort(
-      (a, b) =>
-        Date.parse(a.startedAt ?? a.lastActivityAt ?? "") -
-        Date.parse(b.startedAt ?? b.lastActivityAt ?? ""),
-    )
+    .sort((a, b) => {
+      const aTime = Date.parse(
+        a.createdAt ?? a.startedAt ?? a.lastActivityAt ?? "",
+      );
+      const bTime = Date.parse(
+        b.createdAt ?? b.startedAt ?? b.lastActivityAt ?? "",
+      );
+      const diff =
+        (Number.isFinite(aTime) ? aTime : 0) -
+        (Number.isFinite(bTime) ? bTime : 0);
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    })
     .slice(-limit);
 }
 

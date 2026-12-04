@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/prompt"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -78,7 +77,7 @@ func TestAssistantKeepsThePersonsList(t *testing.T) {
 	}
 	later := time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)
 	reminded, note, failed := update("update", map[string]any{"id": wechat.ID, "at": later, "remind": true, "quote": "下班再搞"})
-	if failed || reminded.At != later || !reminded.Remind || !strings.Contains(note, "Foundry will remind you") {
+	if failed || reminded.At != later || !reminded.Remind || !strings.Contains(note, "Foundry will post the reminder in Needs you") {
 		t.Fatalf("a reminder: %+v %s", reminded, note)
 	}
 
@@ -198,37 +197,37 @@ func TestRemindersAndTheDailyDigestReachTheLatestConversation(t *testing.T) {
 		case <-time.After(300 * time.Millisecond):
 		}
 	}
-	told := func() string {
-		t.Helper()
-		run := f.daemon.nextChatRun()
-		if run.Session.ID != conversation.ID {
-			t.Fatalf("a run of %s, want the conversation", run.Session.ID)
-		}
-		stored, _ := f.db.GetAgentSession(ctx, conversation.ID)
-		if !personalagent.IsNotice(stored.Input.Prompt) {
-			t.Fatalf("the notice reads as the person's words: %q", stored.Input.Prompt)
-		}
-		f.daemon.complete(run.Session, "Done.")
-		waitForStatus(t, f.db, conversation.ID, "completed")
-		return stored.Input.Prompt
-	}
 	due := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 	item, err := f.db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{AssistantID: agent.ID, UserID: f.aliceID, Text: "Reply on WeChat", When: "after work", At: due, Remind: true})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Reminders and daily digests surface in Needs you instead of injecting
+	// into the assistant's home conversation (DEV-357).
 	if err := f.server.assistant.SendReminders(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if text := told(); !strings.Contains(text, `"Reply on WeChat"`) || !strings.Contains(text, "after work") || !strings.Contains(text, item.ID) {
-		t.Fatalf("reminder = %q", text)
+	quiet()
+	pending, err := f.db.ListVisiblePendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reminders []store.PendingItem
+	for _, p := range pending {
+		if p.Source == store.PendingSourceReminder {
+			reminders = append(reminders, p)
+		}
+	}
+	if len(reminders) != 1 || reminders[0].WaitItemID != item.ID ||
+		!strings.Contains(reminders[0].Excerpt, `"Reply on WeChat"`) || !strings.Contains(reminders[0].Excerpt, "after work") {
+		t.Fatalf("reminder pending items = %+v", reminders)
 	}
 	if err := f.server.assistant.SendReminders(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	quiet()
 
-	// The digest: on, in its window; once a day.
+	// The digest: on, in its window; once a day, also in Needs you.
 	agent, _ = f.db.GetPersonalAgent(ctx, f.aliceID)
 	agent.Settings.DailyDigest, agent.Settings.DailyDigestTime = true, time.Now().UTC().Add(-time.Minute).Format("15:04")
 	if _, err := f.db.SavePersonalAgentSettings(ctx, agent.ID, agent.Settings); err != nil {
@@ -237,8 +236,19 @@ func TestRemindersAndTheDailyDigestReachTheLatestConversation(t *testing.T) {
 	if err := f.server.assistant.SendDigests(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if text := told(); !strings.Contains(text, "daily digest") || !strings.Contains(text, "Reply on WeChat (after work)") {
-		t.Fatalf("digest = %q", text)
+	quiet()
+	pending, err = f.db.ListVisiblePendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var digests []store.PendingItem
+	for _, p := range pending {
+		if p.Source == store.PendingSourceDigest {
+			digests = append(digests, p)
+		}
+	}
+	if len(digests) != 1 || !strings.Contains(digests[0].Title, "Daily digest") || !strings.Contains(digests[0].Excerpt, "Reply on WeChat (after work)") {
+		t.Fatalf("digest pending items = %+v", digests)
 	}
 	if err := f.server.assistant.SendDigests(ctx, time.Now()); err != nil {
 		t.Fatal(err)

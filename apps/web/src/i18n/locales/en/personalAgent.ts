@@ -452,6 +452,10 @@ export const personalAgent = {
     },
   },
   home: {
+    status: {
+      ready: "Ready",
+      working: "Working",
+    },
     summary: {
       open: "Open the assistant overview",
       needsYou: "Needs you {{count}}",

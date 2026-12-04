@@ -1,7 +1,8 @@
 import { CornerDownRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "../../lib/cn";
-import { chatHref } from "../../lib/in-app-navigation";
+import { chatHref, itemHref } from "../../lib/in-app-navigation";
+import { AppLink } from "../ui/app-link";
 import { Button } from "../ui/button";
 import type { TurnHandoffKind, TurnHandoffView } from "./turn-handoffs";
 
@@ -16,6 +17,8 @@ function failureLabel(kind: TurnHandoffKind, t: Translate): string {
       return t("handoff.messagedFailed");
     case "dispatch_item":
       return t("handoff.dispatchedFailed");
+    case "steer_item":
+      return t("handoff.steeredFailed");
   }
 }
 
@@ -96,6 +99,27 @@ function HandoffRow({ handoff }: { handoff: TurnHandoffView }) {
             {handoff.failure}
           </>
         ) : null}
+      </span>
+    );
+  }
+  if (handoff.kind === "steer_item") {
+    const label = handoff.itemTitle ?? handoff.title ?? t("handoff.item");
+    const status = statusLabel(handoff.status, t);
+    return (
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+        <span>{t("handoff.steered")}</span>
+        {handoff.itemId ? (
+          <AppLink
+            className="font-medium text-ink underline-offset-2 hover:text-brand hover:underline"
+            href={itemHref(handoff.itemId)}
+            title={t("handoff.openItem", { title: label })}
+          >
+            {label}
+          </AppLink>
+        ) : (
+          <span className="font-medium text-ink">{label}</span>
+        )}
+        {status ? <span className="text-ink-faint">· {status}</span> : null}
       </span>
     );
   }

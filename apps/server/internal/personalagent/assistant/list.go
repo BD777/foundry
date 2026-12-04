@@ -59,6 +59,9 @@ type listItemArgs struct {
 	// the earlier decision of the item it replaces.
 	Decision   string `json:"decision,omitempty"`
 	Supersedes string `json:"supersedes,omitempty"`
+	// Instruction is op steer's: a downward instruction from the assistant's
+	// home conversation into the item's own conversation (DEV-357).
+	Instruction string `json:"instruction,omitempty"`
 }
 
 const listNoteUngrounded = "not added: the quote is not in anything the person wrote in this conversation (a document, web page, file, helper's output or Foundry's own notice is not their words). The list holds only what the person told you; quote their exact words."
@@ -98,9 +101,12 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		if source, err := s.store.PersonalAgentInboxByInput(ctx, agent.ID, scope.Turn.ID); err == nil && scope.Workspace == "" {
 			item.SourceInboxID = source.RootID
 		}
-	case "update", "archive", "restore", "claim", "release", "decide":
+	case "update", "archive", "restore", "claim", "release", "decide", "steer":
 		if spec.Op != "decide" && (spec.Item.Decision != "" || spec.Item.Supersedes != "") {
 			return write, invalid("item.decision and item.supersedes belong to op decide")
+		}
+		if spec.Op != "steer" && spec.Item.Instruction != "" {
+			return write, invalid("item.instruction belongs to op steer")
 		}
 		if spec.Op != "update" && listItemChangesFields(spec.Item) {
 			return write, invalid("%s takes only item.id and revision; change the fields with update", spec.Op)
@@ -114,13 +120,15 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 			return write, &personalagent.Refusal{Status: http.StatusConflict, Err: store.ErrPersonalAgentRevision}
 		}
 	default:
-		return write, invalid("op must be add, update, archive, restore, claim, release or decide")
+		return write, invalid("op must be add, update, archive, restore, claim, release, decide or steer")
 	}
 	switch spec.Op {
 	case "claim", "release":
 		return s.planItemClaim(scope, spec.Op, item, recordAs, write)
 	case "decide":
 		return s.planItemDecision(ctx, scope, item, spec.Item, recordAs, write)
+	case "steer":
+		return s.planItemSteer(ctx, scope, agent, item, spec.Item, write)
 	}
 	if err := s.resolveItemHome(scope, spec, &item); err != nil {
 		return write, err
@@ -441,6 +449,10 @@ func (s *Service) resolveItemHome(scope Scope, spec listSpec, item *store.Person
 func (s *Service) planItemClaim(scope Scope, op string, item store.PersonalAgentListItem, recordAs string, write Write) (Write, error) {
 	write.WorkspaceID = item.HomeWorkspaceID
 	if op == "claim" {
+		if scope.Workspace == "" && scope.ItemID == "" {
+			return write, refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden,
+				"the assistant's home conversation does not hold items; use update_list op steer to send instructions to the item's own conversation")
+		}
 		switch {
 		case item.ArchivedAt != "":
 			return write, refuse(store.PersonalAgentRefusalInvalid, http.StatusConflict, "item %q is archived: restore it (op restore) before claiming it", item.ID)
@@ -513,6 +525,79 @@ func (s *Service) planItemDecision(ctx context.Context, scope Scope, item store.
 	return write, nil
 }
 
+const maxItemSteerInstructionRunes = 4000
+
+// planItemSteer sends a downward instruction from the assistant's home
+// conversation into the item's own conversation without making the home
+// conversation the item's holder (DEV-357).
+func (s *Service) planItemSteer(ctx context.Context, scope Scope, agent store.PersonalAgent, item store.PersonalAgentListItem, args listItemArgs, write Write) (Write, error) {
+	write.WorkspaceID = item.HomeWorkspaceID
+	if scope.Workspace != "" || scope.ItemID != "" {
+		return write, refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden, "op steer is only for the assistant's main conversation")
+	}
+	switch {
+	case item.ArchivedAt != "":
+		return write, refuse(store.PersonalAgentRefusalInvalid, http.StatusConflict, "item %q is archived: restore it (op restore) before steering it", item.ID)
+	case item.Status != store.PersonalAgentItemOpen:
+		return write, refuse(store.PersonalAgentRefusalInvalid, http.StatusConflict, "item %q is %s: reopen it (status open) before steering it", item.ID, item.Status)
+	}
+	instruction := strings.TrimSpace(args.Instruction)
+	if instruction == "" || utf8.RuneCountInString(instruction) > maxItemSteerInstructionRunes {
+		return write, invalid("item.instruction is required and must be at most %d characters", maxItemSteerInstructionRunes)
+	}
+	quote := strings.TrimSpace(args.Quote)
+	if quote != "" {
+		if utf8.RuneCountInString(quote) > store.PersonalAgentItemDecisionMaxLength {
+			return write, invalid("item.quote must be at most %d characters", store.PersonalAgentItemDecisionMaxLength)
+		}
+		said, err := s.personSaid(ctx, scope.SessionID, scope.Turn)
+		if err != nil {
+			return write, err
+		}
+		if !personalagent.QuoteGrounded(quote, said) {
+			return write, invalid("%s", listNoteUngroundedDecision)
+		}
+		instruction = fmt.Sprintf("%s\n\nPerson's words (from the assistant's main conversation): %q", instruction, quote)
+	}
+	write.Apply = func(ctx context.Context) (any, error) {
+		messageID := "steer:" + flow.Key("item_steer", scope.SessionID, scope.Turn.ID, item.ID, instruction)
+		entry, err := s.CaptureInbox(ctx, agent, HomeInboxChannel, store.PersonalAgentInboxCapture{
+			MessageID: messageID,
+			Text:      instruction,
+			ItemID:    item.ID,
+		})
+		if err != nil {
+			return nil, err
+		}
+		// Deliver right away when possible so the item's conversation starts
+		// or continues immediately; if offline/paused/busy it stays queued on
+		// the item's inbox for DrainInbox.
+		if entry.Status == "pending" || entry.Status == "waiting" {
+			s.deliverInbox(ctx, entry)
+			if refreshed, err := s.store.GetPersonalAgentInbox(ctx, agent.ID, entry.ID); err == nil {
+				entry = refreshed
+			}
+		}
+		result := map[string]any{
+			"status":   "applied",
+			"item":     item,
+			"itemId":   item.ID,
+			"itemLink": "/items/" + item.ID,
+			"inboxId":  entry.ID,
+			"delivery": entry.Status,
+			"note":     "Instruction sent to the item's own conversation; follow-up and helper reports stay in that item.",
+		}
+		if entry.SessionID != "" {
+			result["conversationSessionId"] = entry.SessionID
+		}
+		if entry.WaitingReason != "" {
+			result["waitingReason"] = entry.WaitingReason
+		}
+		return result, nil
+	}
+	return write, nil
+}
+
 // listStateNote says an archive or restore that changes nothing.
 func listStateNote(archived bool) string {
 	if archived {
@@ -555,7 +640,7 @@ func reminderNote(item store.PersonalAgentListItem, location *time.Location) str
 	if err != nil || !item.Remind || item.Status != store.PersonalAgentItemOpen || item.RemindedAt != "" {
 		return ""
 	}
-	return fmt.Sprintf("Foundry will remind you of it at %s (%s); then remind the person in a sentence.",
+	return fmt.Sprintf("Foundry will post the reminder in Needs you at %s (%s).",
 		at.In(location).Format("2006-01-02 15:04"), location.String())
 }
 
@@ -1089,17 +1174,16 @@ func (s *Service) latestConversation(ctx context.Context, agent store.PersonalAg
 // listNoticeTexts are the reminder's and the digest's notices, [Chinese,
 // English]: the conversation shows them too.
 var listNoticeTexts = map[string][2]string{
-	"reminder": {"到点提醒（本人清单上的事，%s）：“%s”（本人说的时间：%s；条目 %s）。",
-		"Reminder due (an item on the person's list, %s): %q (when they said: %s; item %s)."},
-	"digest": {"每日小结时间到了（%s）。Foundry 记下的事实：\n%s",
-		"Time for the daily digest (%s). What Foundry has on record:\n%s"},
-	"open":       {"清单上还没做的：", "Open on the person's list:"},
-	"closed":     {"过去一天做完的：", "Done in the last day:"},
-	"dropped":    {"（不做了）", " (dropped)"},
-	"tasks":      {"你交出去、还在跟进的事：", "Work you handed off and follow up:"},
-	"tasksEnded": {"你交出去、过去一天结束的事：", "Work you handed off that ended in the last day:"},
-	"noWhen":     {"没说", "not said"},
-	"when":       {"（%s）", " (%s)"},
+	"reminder":    {"到点提醒（%s）：“%s”（原定时间：%s）", "Reminder due (%s): %q (when: %s)"},
+	"digestTitle": {"每日小结 · %s", "Daily digest · %s"},
+	"digest":      {"每日小结时间到了（%s）。Foundry 记下的事实：\n%s", "Time for the daily digest (%s). What Foundry has on record:\n%s"},
+	"open":        {"清单上还没做的：", "Open on the person's list:"},
+	"closed":      {"过去一天做完的：", "Done in the last day:"},
+	"dropped":     {"（不做了）", " (dropped)"},
+	"tasks":       {"你交出去、还在跟进的事：", "Work you handed off and follow up:"},
+	"tasksEnded":  {"你交出去、过去一天结束的事：", "Work you handed off that ended in the last day:"},
+	"noWhen":      {"没说", "not said"},
+	"when":        {"（%s）", " (%s)"},
 }
 
 func (s *Service) sayList(ctx context.Context, agent store.PersonalAgent, key string, args ...any) string {
@@ -1160,8 +1244,9 @@ func (s *Service) archiveFinishedItems(ctx context.Context, now time.Time) error
 	return errors.Join(failures...)
 }
 
-// SendReminders tells the assistant of each item whose reminder
-// is due, once, unless the assistant is stopped (it is then not sent).
+// SendReminders records each due reminder in Needs you for the person, once,
+// unless the assistant is stopped (it is then not sent). Reminders surface in
+// Needs you instead of interrupting the assistant's home conversation (DEV-357).
 func (s *Service) SendReminders(ctx context.Context, now time.Time) error {
 	due, err := s.store.DuePersonalAgentReminders(ctx, now.UTC().Format(time.RFC3339))
 	if err != nil {
@@ -1172,29 +1257,30 @@ func (s *Service) SendReminders(ctx context.Context, now time.Time) error {
 		if err != nil || agent.State != store.PersonalAgentActive {
 			continue
 		}
-		conversation := s.CurrentPart(ctx, item.HolderSessionID)
-		if !s.liveFollower(ctx, conversation, "") {
-			conversation = s.latestConversation(ctx, agent)
-		}
-		if conversation == "" && item.SourceSessionID != "" {
-			source := s.CurrentPart(ctx, item.SourceSessionID)
-			if session, err := s.store.GetAgentSessionSummary(ctx, source); err == nil && session.CreatedByUserID == agent.UserID {
-				if itemID, err := s.conversationItemID(ctx, agent, session); err == nil && (itemID == "" || itemID == item.ID) {
-					conversation = source
-				}
-			}
-		}
-		if conversation == "" {
-			continue
-		}
 		if claimed, err := s.store.ClaimPersonalAgentReminder(ctx, item.AssistantID, item.ID, item.At); err != nil || !claimed {
 			continue
 		}
 		location := s.PersonLocation(ctx, agent)
 		at, _ := time.Parse(time.RFC3339, item.At)
 		text := s.sayList(ctx, agent, "reminder", at.In(location).Format("15:04"), item.Text,
-			cmp.Or(item.When, s.sayList(ctx, agent, "noWhen")), item.ID)
-		s.tell(ctx, conversation, store.NoticeKindReminder, text)
+			cmp.Or(item.When, s.sayList(ctx, agent, "noWhen")))
+		if _, _, err := s.store.RecordPendingItem(ctx, store.PendingItem{
+			UserID:       agent.UserID,
+			AssistantID:  agent.ID,
+			WorkspaceID:  agent.WorkspaceID,
+			Source:       store.PendingSourceReminder,
+			Key:          "reminder:" + item.ID + ":" + item.At,
+			Title:        item.Text,
+			Excerpt:      text,
+			Context:      item.Text,
+			Note:         text,
+			WaitItemID:   item.ID,
+			Handler:      store.PendingHandlerPerson,
+			HandedReason: store.PendingHandedByAssistant,
+			HandedAt:     formatPATime(now),
+		}); err != nil {
+			log.Printf("personal agent %s: record reminder %s in needs you: %v", agent.ID, item.ID, err)
+		}
 	}
 	return nil
 }
@@ -1204,9 +1290,9 @@ func (s *Service) SendReminders(ctx context.Context, now time.Time) error {
 // the first one goes out the next day.
 const digestWindow = 2 * time.Hour
 
-// SendDigests sends each active assistant whose person turned the
-// daily digest on, once a day at their time, the facts for it: their list
-// and the work it follows up. With nothing on record, nothing is sent.
+// SendDigests records each active assistant's daily digest in Needs you once
+// a day at the person's chosen time (DEV-357), rather than injecting into the
+// assistant's home conversation. With nothing on record, nothing is recorded.
 func (s *Service) SendDigests(ctx context.Context, now time.Time) error {
 	agents, err := s.store.ListPersonalAgents(ctx)
 	if err != nil {
@@ -1234,11 +1320,22 @@ func (s *Service) SendDigests(ctx context.Context, now time.Time) error {
 		if claimed, err := s.store.ClaimPersonalAgentDigest(ctx, agent.ID, local.Format(time.DateOnly)); err != nil || !claimed || facts == "" {
 			continue
 		}
-		conversation := s.latestConversation(ctx, agent)
-		if conversation == "" {
-			continue
+		title := s.sayList(ctx, agent, "digestTitle", local.Format(time.DateOnly))
+		if _, _, err := s.store.RecordPendingItem(ctx, store.PendingItem{
+			UserID:       agent.UserID,
+			AssistantID:  agent.ID,
+			WorkspaceID:  agent.WorkspaceID,
+			Source:       store.PendingSourceDigest,
+			Key:          "digest:" + agent.ID + ":" + local.Format(time.DateOnly),
+			Title:        title,
+			Excerpt:      facts,
+			Note:         facts,
+			Handler:      store.PendingHandlerPerson,
+			HandedReason: store.PendingHandedByAssistant,
+			HandedAt:     formatPATime(now),
+		}); err != nil {
+			log.Printf("personal agent %s: record daily digest in needs you: %v", agent.ID, err)
 		}
-		s.tell(ctx, conversation, store.NoticeKindDigest, s.sayList(ctx, agent, "digest", local.Format("2006-01-02 15:04"), facts))
 	}
 	return nil
 }

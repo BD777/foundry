@@ -4949,6 +4949,8 @@ interface components {
       /** @description `response` is the answer to the latest input. */
       response?: string;
       error?: string;
+      /** @description `createdAt` is when the session was first created; never changes across turns. */
+      createdAt?: string;
       startedAt?: string;
       lastActivityAt?: string;
       /** @description `activityAt` is its last conversation activity: the latest input, or the answer that completed it. Chat lists order by it. */

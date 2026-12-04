@@ -392,6 +392,10 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 			breakReason = rollover.Restarted
 		}
 	}
+	var steerSource *store.AgentSessionInputSource
+	if itemEntry && strings.HasPrefix(entry.MessageID, "steer:") {
+		steerSource = &store.AgentSessionInputSource{Kind: "session_message"}
+	}
 	if continued {
 		if itemEntry && !s.canRunItemConversation(previous.DeviceID) {
 			save("waiting", "worker_update_needed", "")
@@ -400,13 +404,14 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 		s.recordInboxResult(ctx, *previous)
 		session, err = s.sessions.Send(ctx, previous.ID, store.SendAgentSessionInput{
 			ExecutionBudget: run.ExecutionBudget(snapshot), Prompt: prompt, Attachments: attachments, Annotations: entry.Annotations, InputID: entry.InputID, RequireIdle: true,
-			ChannelOrigin: channelOrigin,
+			ChannelOrigin: channelOrigin, InputSource: steerSource,
 		}, beforeDispatch)
 	} else {
 		input := run.SessionInput(snapshot, prompt, entry.InputID)
 		input.Attachments = attachments
 		input.Annotations = entry.Annotations
 		input.ChannelOrigin = channelOrigin
+		input.InputSource = steerSource
 		if itemEntry {
 			input.WorkspaceAccess = store.SessionWorkspaceAccessRead
 		}
