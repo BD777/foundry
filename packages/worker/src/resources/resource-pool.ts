@@ -25,6 +25,10 @@ import { tmpdir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { discoverBrowsers, type DeviceResource } from "./index.js";
 import { browserProcessNames } from "./detectors/browser.js";
+import {
+  currentPlatformHost,
+  type HostProcessEntry,
+} from "../platform/host/index.js";
 import { foundryStatePath } from "../platform/state-root.js";
 import { writePrivateJSONAtomic } from "../platform/storage.js";
 import { errorMessage } from "../platform/utils.js";
@@ -467,93 +471,6 @@ function leasedPids(scratch: string | undefined): number[] {
   }
 }
 
-interface ProcessEntry {
-  pid: number;
-  ppid: number;
-  executable: string;
-  /** Carries the session in its environment, arguments or open files. */
-  marked: boolean;
-}
-
-function linuxProcesses(marker: string, scratch?: string): ProcessEntry[] {
-  const entries: ProcessEntry[] = [];
-  for (const name of readdirSync("/proc")) {
-    const pid = Number(name);
-    if (!Number.isInteger(pid) || pid === process.pid) continue;
-    try {
-      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-      // The command name may contain spaces; ppid follows its closing paren.
-      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-      const executable = readlinkSync(`/proc/${pid}/exe`).replace(
-        / \(deleted\)$/,
-        "",
-      );
-      let marked = false;
-      try {
-        const environment = readFileSync(`/proc/${pid}/environ`, "utf8").split(
-          "\0",
-        );
-        // TMPDIR inherited by processes that dropped the session's id.
-        marked =
-          environment.includes(marker) ||
-          Boolean(
-            scratch && environment.some((entry) => entry.includes(scratch)),
-          );
-      } catch {
-        marked = false;
-      }
-      if (!marked && scratch) {
-        marked = readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(scratch);
-        if (!marked)
-          for (const fd of readdirSync(`/proc/${pid}/fd`)) {
-            try {
-              if (readlinkSync(`/proc/${pid}/fd/${fd}`).startsWith(scratch)) {
-                marked = true;
-                break;
-              }
-            } catch {
-              // Closed meanwhile.
-            }
-          }
-      }
-      entries.push({ pid, ppid, executable, marked });
-    } catch {
-      // Gone, or not ours.
-    }
-  }
-  return entries;
-}
-
-function macProcesses(marker: string, scratch?: string): ProcessEntry[] {
-  const list = (args: string[]) =>
-    spawnSync("/bin/ps", args, { encoding: "utf8", timeout: 5000 }).stdout ??
-    "";
-  const entries = new Map<number, ProcessEntry>();
-  for (const line of list(["-A", "-o", "pid=,ppid=,comm="]).split("\n")) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    if (!match || Number(match[1]) === process.pid) continue;
-    entries.set(Number(match[1]), {
-      pid: Number(match[1]),
-      ppid: Number(match[2]),
-      executable: match[3]!.trim(),
-      marked: false,
-    });
-  }
-  // With -E, ps appends each process's environment to its arguments.
-  for (const line of list(["-A", "-E", "-ww", "-o", "pid=,command="]).split(
-    "\n",
-  )) {
-    const match = /^\s*(\d+)\s+(.*)$/.exec(line);
-    const entry = match && entries.get(Number(match[1]));
-    if (!entry) continue;
-    const words = match[2]!;
-    entry.marked =
-      words.split(" ").includes(marker) ||
-      Boolean(scratch && words.includes(scratch));
-  }
-  return [...entries.values()];
-}
-
 function isBrowser(executable: string): boolean {
   const name = basename(executable);
   return browserProcessNames.some((prefix) => name.startsWith(prefix));
@@ -561,9 +478,9 @@ function isBrowser(executable: string): boolean {
 
 interface SessionProcesses {
   /** The session's browsers, each with its topmost browser process. */
-  browsers: Map<number, ProcessEntry>;
+  browsers: Map<number, HostProcessEntry>;
   /** Its other processes: the agent, background work, servers it left. */
-  others: ProcessEntry[];
+  others: HostProcessEntry[];
 }
 
 /**
@@ -579,15 +496,10 @@ function sessionProcesses(
   scratch: string | undefined,
 ): SessionProcesses {
   const marker = `FOUNDRY_SESSION_ID=${sessionId}`;
-  const entries =
-    process.platform === "linux"
-      ? linuxProcesses(marker, scratch)
-      : process.platform === "darwin"
-        ? macProcesses(marker, scratch)
-        : [];
+  const entries = currentPlatformHost.listMarkedProcesses(marker, scratch);
   const byPid = new Map(entries.map((entry) => [entry.pid, entry]));
-  const browsers = new Map<number, ProcessEntry>();
-  const others: ProcessEntry[] = [];
+  const browsers = new Map<number, HostProcessEntry>();
+  const others: HostProcessEntry[] = [];
   // Leased browsers first: exact, whatever the browser did since.
   for (const pid of leasedPids(scratch)) {
     const entry = byPid.get(pid);
@@ -611,7 +523,7 @@ function sessionProcesses(
   return { browsers, others };
 }
 
-function closeProcesses(targets: Iterable<ProcessEntry>): string[] {
+function closeProcesses(targets: Iterable<HostProcessEntry>): string[] {
   const closed: string[] = [];
   for (const target of targets) {
     try {

@@ -22,6 +22,7 @@ import { WebSocketServer } from "ws";
 import { daemonMessageTypes as messages } from "@bd777/foundry-protocol";
 import { ExecutionHostClient } from "../dist/execution-host/client.js";
 import { executionHostPaths } from "../dist/execution-host/paths.js";
+import { currentPlatformHost } from "../dist/platform/host/index.js";
 import {
   generationRoot,
   knownHostRoots,
@@ -363,12 +364,7 @@ test(
         }
       }
       process.env.FOUNDRY_STATE_ROOT = previousRoot;
-      rmSync(tmp, {
-        recursive: true,
-        force: true,
-        maxRetries: 10,
-        retryDelay: 250,
-      });
+      currentPlatformHost.removeTree(tmp);
       if (cleanupFailures.length)
         throw new AggregateError(
           cleanupFailures,

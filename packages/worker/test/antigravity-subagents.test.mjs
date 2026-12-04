@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import {
   processLabels,
   subagentResponseFingerprint,
@@ -26,6 +27,30 @@ import {
   listAgentSubagents,
   readAgentSubagentTranscript,
 } from "../dist/session/tasks/subagent-transcript.js";
+
+async function installFakeAgy(t) {
+  await mkdir(antigravityBinDir(), { recursive: true });
+  const fakeScript = fileURLToPath(
+    new URL("./fake-antigravity-acp.mjs", import.meta.url),
+  );
+  if (process.platform === "win32") {
+    const shim = join(antigravityBinDir(), "agy.cmd");
+    const prevBin = process.env.FOUNDRY_ANTIGRAVITY_BIN;
+    await writeFile(
+      shim,
+      `@echo off\r\n"${process.execPath}" "${fakeScript}" %*\r\n`,
+    );
+    process.env.FOUNDRY_ANTIGRAVITY_BIN = shim;
+    t.after(() => {
+      if (prevBin === undefined) delete process.env.FOUNDRY_ANTIGRAVITY_BIN;
+      else process.env.FOUNDRY_ANTIGRAVITY_BIN = prevBin;
+    });
+    return;
+  }
+  const bin = join(antigravityBinDir(), "agy");
+  await copyFile(fakeScript, bin);
+  await chmod(bin, 0o700);
+}
 
 test(
   "Antigravity native subagents emit standard subtask events, persist transcripts, and receive Foundry ambient env",
@@ -48,10 +73,7 @@ test(
       await rm(cwd, { recursive: true, force: true });
     });
 
-    const bin = join(antigravityBinDir(), "agy");
-    await mkdir(antigravityBinDir(), { recursive: true });
-    await copyFile(new URL("./fake-antigravity-acp.mjs", import.meta.url), bin);
-    await chmod(bin, 0o700);
+    await installFakeAgy(t);
 
     const profile = {
       id: "test_agy_sub",
@@ -172,10 +194,7 @@ test(
       await rm(cwd, { recursive: true, force: true });
     });
 
-    const bin = join(antigravityBinDir(), "agy");
-    await mkdir(antigravityBinDir(), { recursive: true });
-    await copyFile(new URL("./fake-antigravity-acp.mjs", import.meta.url), bin);
-    await chmod(bin, 0o700);
+    await installFakeAgy(t);
 
     const profile = {
       id: "test_agy_sub_real",

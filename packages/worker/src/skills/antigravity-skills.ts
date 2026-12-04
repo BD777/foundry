@@ -4,12 +4,12 @@ import {
   mkdirSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { antigravityHome } from "../harness/native/antigravity.js";
+import { currentPlatformHost } from "../platform/host/index.js";
 import type { ManagedSkillRuntime } from "./skill-materializer.js";
 
 export interface PreparedAntigravityGeminiDir {
@@ -18,11 +18,7 @@ export interface PreparedAntigravityGeminiDir {
 }
 
 function linkEntry(target: string, link: string, isDir: boolean): void {
-  if (process.platform === "win32") {
-    symlinkSync(target, link, isDir ? "junction" : "file");
-  } else {
-    symlinkSync(target, link, isDir ? "dir" : "file");
-  }
+  currentPlatformHost.createLink(target, link, isDir ? "dir" : "file");
 }
 
 /**

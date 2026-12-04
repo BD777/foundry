@@ -108,10 +108,13 @@ for await (const line of createInterface({ input: process.stdin })) {
       assert.equal(process.env.FOUNDRY_SESSION_TOKEN, undefined);
       assert.equal(process.env.GEMINI_API_KEY, undefined);
       assert.equal(process.env.AGY_ADC_AUTH, undefined);
+      const geminiRoot =
+        geminiFlagIndex >= 0 && process.argv[geminiFlagIndex + 1]
+          ? process.argv[geminiFlagIndex + 1]
+          : join(process.env.HOME || process.env.USERPROFILE || "", ".gemini");
       const subId = "sub-conv-1";
       const subDir = join(
-        process.env.HOME,
-        ".gemini",
+        geminiRoot,
         "antigravity-cli",
         "brain",
         subId,
@@ -206,12 +209,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       // Mirrors real `agy acp`: `tool_call_update` only sends
       // `title: "Run invoke_subagent"` with no `content` / `rawInput`, while
       // the parent `transcript.jsonl` records `PLANNER_RESPONSE` + `GENERIC`.
-      const brainRoot = join(
-        process.env.HOME,
-        ".gemini",
-        "antigravity-cli",
-        "brain",
-      );
+      const geminiRoot =
+        geminiFlagIndex >= 0 && process.argv[geminiFlagIndex + 1]
+          ? process.argv[geminiFlagIndex + 1]
+          : join(process.env.HOME || process.env.USERPROFILE || "", ".gemini");
+      const brainRoot = join(geminiRoot, "antigravity-cli", "brain");
       const parentLogsDir = join(
         brainRoot,
         sessionId,

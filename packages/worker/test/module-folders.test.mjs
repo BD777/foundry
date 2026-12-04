@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import {
   auditWorker,
+  auditWorkerPlatformBoundaries,
   workerFileOwners,
 } from "../../../scripts/audit-module-boundaries.mjs";
 
@@ -81,4 +82,17 @@ test("a folder or entry has one owner", () => {
       ),
     /shared\/ is assigned to a and b/,
   );
+});
+
+test("platform boundary guard catches process.platform outside platform adapters", (t) => {
+  const root = fixture(t, {
+    "platform/host/win32.ts": "export const x = process.platform;\n",
+    "install/service/darwin.ts": "export const y = process.platform;\n",
+    "execution-host/backends/linux.ts": "export const z = process.platform;\n",
+    "session/leaky-feature.ts":
+      "export const bad = process.platform === 'win32';\n",
+  });
+  assert.deepEqual(auditWorkerPlatformBoundaries(root), [
+    "session/leaky-feature",
+  ]);
 });

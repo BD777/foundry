@@ -20,6 +20,7 @@ import {
   requireAntigravityLogin,
 } from "./antigravity.js";
 import { clearNativeCliCache, nativeCli } from "./native-cli.js";
+import { nativeCliInvocation } from "./native-invocation.js";
 import { antigravityKeyringMessage } from "./antigravity-keyring.js";
 import { readAntigravityIdentity } from "./antigravity-identity.js";
 import { antigravityQuotaWindows } from "./native-quota.js";
@@ -317,11 +318,18 @@ async function readAntigravityQuota(
   quotaStatus: NativeAccountInspection["quotaStatus"];
   quotaReason?: NativeAccountInspection["quotaReason"];
 }> {
+  const resolved = nativeCliInvocation(command, ["usage", "--json"], env);
   return await new Promise((resolve) =>
     execFile(
-      command,
-      ["usage", "--json"],
-      { env, cwd, timeout: 15000, maxBuffer: 512 * 1024 },
+      resolved.command,
+      resolved.args,
+      {
+        env: resolved.env,
+        cwd,
+        windowsHide: true,
+        timeout: 15000,
+        maxBuffer: 512 * 1024,
+      },
       (err, stdout, stderr) => {
         if (err) {
           const combined = `${stdout}\n${stderr}`;

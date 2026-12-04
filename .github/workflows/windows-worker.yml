@@ -99,11 +99,15 @@ jobs:
           FOUNDRY_WORKER_TESTS_NO_SANDBOX: "1"
         run: node scripts/run-worker-tests.mjs -- windows-execution-host.test.mjs
 
-      - name: Test native CLI discovery and session transports
+      - name: Test native CLI discovery, Antigravity, PlatformHost, Proxy, Quota, and session transports
         working-directory: packages/worker
         env:
           FOUNDRY_WORKER_TESTS_NO_SANDBOX: "1"
-        run: node scripts/run-worker-tests.mjs -- windows-native-cli.test.mjs runtime-isolation.test.mjs
+        run: >-
+          node scripts/run-worker-tests.mjs --
+          windows-native-cli.test.mjs runtime-isolation.test.mjs
+          platform-host.test.mjs antigravity-subagents.test.mjs
+          provider-proxy.test.mjs native-quota.test.mjs
 
       - name: Install Chromium for Browser Use
         env:

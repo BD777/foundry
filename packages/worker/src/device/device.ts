@@ -2,7 +2,6 @@
  * Device identity and runtime settings.
  */
 
-import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import os, { hostname } from "node:os";
@@ -12,6 +11,7 @@ import type {
   DeviceProjection,
   DeviceSystem,
 } from "@bd777/foundry-protocol";
+import { currentPlatformHost } from "../platform/host/index.js";
 import {
   hardenPrivateFile,
   readJSONFile,
@@ -28,34 +28,12 @@ export const runtimeSettingsPath = foundryStatePath(
 /** The name people know the machine by; `.local` is mDNS noise on macOS. */
 export function defaultDeviceLabel(): string {
   return (
-    hostname().replace(/\.local$/, "") || `${process.platform}-${process.arch}`
+    hostname().replace(/\.local$/, "") ||
+    `${currentPlatformHost.platform}-${process.arch}`
   );
 }
 
 let cachedSystem: DeviceSystem | undefined;
-
-function linuxRelease(): { os: string; osVersion?: string } {
-  try {
-    const fields = Object.fromEntries(
-      readFileSync("/etc/os-release", "utf8")
-        .split("\n")
-        .map((line) => /^([A-Z_]+)=("?)(.*)\2$/.exec(line))
-        .filter((match) => match !== null)
-        .map((match) => [match[1], match[3]]),
-    );
-    return { os: fields.NAME || "Linux", osVersion: fields.VERSION };
-  } catch {
-    return { os: "Linux" };
-  }
-}
-
-function macRelease(): { os: string; osVersion?: string } {
-  const version = spawnSync("sw_vers", ["-productVersion"], {
-    encoding: "utf8",
-    timeout: 5000,
-  }).stdout?.trim();
-  return { os: "macOS", osVersion: version || undefined };
-}
 
 /** What machine this is, for people telling devices apart. */
 export function deviceSystem(): DeviceSystem {
@@ -69,11 +47,7 @@ export function deviceSystem(): DeviceSystem {
   }
   cachedSystem = {
     hostname: hostname(),
-    ...(process.platform === "darwin"
-      ? macRelease()
-      : process.platform === "linux"
-        ? linuxRelease()
-        : { os: process.platform }),
+    ...currentPlatformHost.osDescriptor(),
     kernel: `${os.type()} ${os.release()}`,
     arch: process.arch,
     cpuModel: cpus[0]?.model.trim() || undefined,
