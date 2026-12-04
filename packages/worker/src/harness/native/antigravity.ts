@@ -92,41 +92,55 @@ export function ensureMacOSKeychainAccess(
  * interprets app-data-dir relative to gemini-dir, even for absolute values. */
 export function antigravityInvocation(
   profileId: string,
-  options: { geminiDir?: string } = {},
+  options: { geminiDir?: string; baseEnv?: NodeJS.ProcessEnv } = {},
 ) {
   const home = antigravityHome(profileId);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   if (!process.env.FOUNDRY_ANTIGRAVITY_SANDBOX_HOME?.trim()) {
     ensureMacOSKeychainAccess(home);
   }
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of [
-    "PATH",
-    "LANG",
-    "LC_ALL",
-    "LC_CTYPE",
-    "TERM",
-    "TMPDIR",
-    "USER",
-    "LOGNAME",
-    "DBUS_SESSION_BUS_ADDRESS",
-    "XDG_RUNTIME_DIR",
-    "SSH_AUTH_SOCK",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "all_proxy",
-    "no_proxy",
-    "SSL_CERT_FILE",
-    "SSL_CERT_DIR",
-    "SystemRoot",
-    "TEMP",
-    "TMP",
-  ])
-    if (process.env[key]) env[key] = process.env[key];
+  const env: NodeJS.ProcessEnv = options.baseEnv ? { ...options.baseEnv } : {};
+  if (options.baseEnv) {
+    // Keep subscription auth isolated from ambient Gemini API keys or ADC.
+    delete env.GEMINI_API_KEY;
+    delete env.GOOGLE_API_KEY;
+    delete env.AGY_ADC_AUTH;
+    for (const key of [
+      "DBUS_SESSION_BUS_ADDRESS",
+      "XDG_RUNTIME_DIR",
+      "SSH_AUTH_SOCK",
+    ]) {
+      if (!env[key] && process.env[key]) env[key] = process.env[key];
+    }
+  } else {
+    for (const key of [
+      "PATH",
+      "LANG",
+      "LC_ALL",
+      "LC_CTYPE",
+      "TERM",
+      "TMPDIR",
+      "USER",
+      "LOGNAME",
+      "DBUS_SESSION_BUS_ADDRESS",
+      "XDG_RUNTIME_DIR",
+      "SSH_AUTH_SOCK",
+      "HTTP_PROXY",
+      "HTTPS_PROXY",
+      "ALL_PROXY",
+      "NO_PROXY",
+      "http_proxy",
+      "https_proxy",
+      "all_proxy",
+      "no_proxy",
+      "SSL_CERT_FILE",
+      "SSL_CERT_DIR",
+      "SystemRoot",
+      "TEMP",
+      "TMP",
+    ])
+      if (process.env[key]) env[key] = process.env[key];
+  }
   env.HOME = home;
   return {
     command: antigravityExecutable(),
@@ -144,7 +158,7 @@ export function antigravityInvocation(
 /** Same recipe as antigravityInvocation, plus this profile's configured outbound proxy. */
 export async function antigravityInvocationWithProxy(
   profileId: string,
-  options: { geminiDir?: string } = {},
+  options: { geminiDir?: string; baseEnv?: NodeJS.ProcessEnv } = {},
 ) {
   const invocation = antigravityInvocation(profileId, options);
   // Inside a sandboxed child, ~/.foundry is masked and the host already

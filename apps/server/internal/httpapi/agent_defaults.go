@@ -64,15 +64,7 @@ type agentChoice struct {
 
 // validEffort reports whether effort is one of runtime's.
 func validEffort(runtime, effort string) bool {
-	switch runtime {
-	case "claude":
-		return slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, effort)
-	case "antigravity":
-		return strings.TrimSpace(effort) != "" && len(effort) <= 64
-	case "codex":
-		return store.ValidCodexEffort(effort)
-	}
-	return false
+	return store.ValidRuntimeEffort(runtime, effort)
 }
 
 // agentDefaultLevels are the defaults that apply in the workspace, most
@@ -196,14 +188,7 @@ func (s *Server) chooseAgent(ctx context.Context, workspace store.WorkspaceProje
 func (choice agentChoice) apply(input *store.CreateAgentSessionInput) {
 	input.ProfileID, input.Provider = choice.ProfileID, choice.Runtime
 	input.Model = cmp.Or(input.Model, choice.Model)
-	switch choice.Runtime {
-	case "antigravity":
-		input.AntigravityEffort = cmp.Or(input.AntigravityEffort, choice.Effort)
-	case "claude":
-		input.ClaudeEffort = cmp.Or(input.ClaudeEffort, choice.Effort)
-	case "codex":
-		input.CodexReasoningEffort = cmp.Or(input.CodexReasoningEffort, choice.Effort)
-	}
+	input.FillEffort(choice.Runtime, choice.Effort)
 	// The transcript says which default was passed over.
 	if note := choice.note(); note != "" && input.ProfileTransitionNote == "" {
 		input.ProfileTransitionNote = note

@@ -361,11 +361,7 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 	var session store.AgentSession
 	previousEffort := ""
 	if previous != nil {
-		if snapshot.Runtime == "codex" {
-			previousEffort = previous.CodexReasoningEffort
-		} else {
-			previousEffort = previous.ClaudeEffort
-		}
+		previousEffort = store.RuntimeEffort(snapshot.Runtime, previous.ClaudeEffort, previous.CodexReasoningEffort, previous.AntigravityEffort)
 	}
 	sameRuntime := previous != nil && previous.ProfileID == snapshot.ProfileID &&
 		previous.Provider == snapshot.Runtime && previous.Model == snapshot.Model && previousEffort == snapshot.Effort

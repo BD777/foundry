@@ -103,3 +103,58 @@ export function claudeQuotaWindows(result: unknown): NativeAccountUsage[] {
   }
   return windows;
 }
+
+function antigravityWindowMinutes(window: unknown): number | undefined {
+  if (typeof window !== "string") return undefined;
+  const key = window.trim().toLowerCase();
+  if (key === "weekly" || key === "week") return 10080;
+  if (key === "daily" || key === "day") return 1440;
+  const hours = /^(\d+)h$/.exec(key);
+  if (hours) return positive(Number(hours[1]) * 60);
+  const days = /^(\d+)d$/.exec(key);
+  if (days) return positive(Number(days[1]) * 1440);
+  return undefined;
+}
+
+export function antigravityQuotaWindows(result: unknown): NativeAccountUsage[] {
+  const response = record(result);
+  const data = record(record(response?.command)?.data) ?? response;
+  const groups = Array.isArray(data?.groups) ? data.groups : [];
+  const windows: NativeAccountUsage[] = [];
+  for (const rawGroup of groups) {
+    const group = record(rawGroup);
+    if (!group || !Array.isArray(group.buckets)) continue;
+    const label = text(group.name);
+    const groupRows: NativeAccountUsage[] = [];
+    for (const rawBucket of group.buckets) {
+      const bucket = record(rawBucket);
+      if (!bucket) continue;
+      const id = text(bucket.id);
+      if (!id) continue;
+      const remaining = bucket.remaining_fraction;
+      const usedPercent =
+        typeof remaining === "number" &&
+        Number.isFinite(remaining) &&
+        remaining >= 0 &&
+        remaining <= 1
+          ? Math.round((1 - remaining) * 1000) / 10
+          : undefined;
+      const reset =
+        typeof bucket.reset_time === "string"
+          ? Date.parse(bucket.reset_time) / 1000
+          : undefined;
+      groupRows.push({
+        id,
+        label,
+        usedPercent,
+        windowMinutes: antigravityWindowMinutes(bucket.window),
+        resetsAt: positive(reset),
+      });
+    }
+    groupRows.sort(
+      (a, b) => (a.windowMinutes ?? Infinity) - (b.windowMinutes ?? Infinity),
+    );
+    windows.push(...groupRows);
+  }
+  return windows;
+}

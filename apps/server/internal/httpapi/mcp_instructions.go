@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"net/http"
 	"unicode/utf8"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/textcut"
@@ -14,7 +15,14 @@ const mcpInstructionsMaxChars = 512
 // to use the tools. Only facts no tool or variable carries are added: who
 // else uses the caller's device system account.
 func (s *Server) mcpInstructions(ctx context.Context, actor Actor) string {
-	instructions := "Foundry runs Claude Code and Codex sessions on people's own devices and exposes MCP tools for sessions, workspaces, devices and connected accounts. The foundry skill contains usage guidance. Connected accounts reach their services through Foundry; their own login, logout and profile-switch commands are disabled for these sessions, and missing access is re-authorized in Foundry Connectors."
+	return s.mcpInstructionsForRequest(ctx, nil, actor)
+}
+
+func (s *Server) mcpInstructionsForRequest(ctx context.Context, r *http.Request, actor Actor) string {
+	instructions := "Foundry runs Claude Code, Codex and Antigravity sessions on people's devices and exposes MCP tools for sessions, workspaces, devices and connected accounts. The foundry skill contains usage guidance. Connected accounts reach services through Foundry; login/logout/profile-switch commands are disabled, and missing access is re-authorized in Foundry Connectors."
+	if s.mcpCompactSurface(ctx, r, actor) {
+		instructions += " More tools: foundry_tools(op=search/call)."
+	}
 	if names := s.sharedSystemAccountNames(ctx, actor); len(names) > 0 {
 		instructions = appendSharedSystemAccount(instructions, names)
 	}

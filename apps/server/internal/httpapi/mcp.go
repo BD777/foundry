@@ -260,12 +260,12 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "foundry", "version": "0.1.0"},
-			"instructions":    s.mcpInstructions(r.Context(), actorFromContext(r.Context())),
+			"instructions":    s.mcpInstructionsForRequest(r.Context(), r, actorFromContext(r.Context())),
 		})
 	case "ping":
 		s.writeMCPResult(w, request.ID, map[string]any{})
 	case "tools/list":
-		s.writeMCPResult(w, request.ID, map[string]any{"tools": s.mcpToolsFor(r.Context(), actorFromContext(r.Context()))})
+		s.writeMCPResult(w, request.ID, map[string]any{"tools": s.mcpToolsForRequest(r.Context(), r, actorFromContext(r.Context()))})
 	case "tools/call":
 		var params struct {
 			Name      string                     `json:"name"`
@@ -275,10 +275,20 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 			s.writeMCPError(w, request.ID, -32602, "invalid params")
 			return
 		}
-		content, err := s.executeMCPToolContent(r, params.Name, params.Arguments)
+		actor := actorFromContext(r.Context())
+		budgetName, budgetArgs := params.Name, params.Arguments
+		var (
+			content []any
+			err     error
+		)
+		if params.Name == foundryToolsMetaName {
+			budgetName, budgetArgs, content, err = s.executeFoundryToolsMeta(r, actor, params.Arguments)
+		} else {
+			content, err = s.executeMCPToolContent(r, params.Name, params.Arguments)
+		}
 		// A session holding resources hears what happens to them with
 		// whatever tool it calls next.
-		notices := s.resourceNoticeContent(r.Context(), actorFromContext(r.Context()))
+		notices := s.resourceNoticeContent(r.Context(), actor)
 		if err != nil {
 			status, message := cmp.Or(errorStatus(err), http.StatusConflict), err.Error()
 			var structured interface{ mcpText() string }
@@ -290,14 +300,14 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			// A failed tool call is a result the agent can read and act on.
-			content := s.boundMCPResult(r.Context(), params.Name, params.Arguments, append([]any{map[string]any{"type": "text", "text": message}}, notices...))
+			content := s.boundMCPResult(r.Context(), budgetName, budgetArgs, append([]any{map[string]any{"type": "text", "text": message}}, notices...))
 			s.writeMCPResult(w, request.ID, map[string]any{
 				"content": content,
 				"isError": true,
 			})
 			return
 		}
-		s.writeMCPResult(w, request.ID, map[string]any{"content": s.boundMCPResult(r.Context(), params.Name, params.Arguments, append(content, notices...))})
+		s.writeMCPResult(w, request.ID, map[string]any{"content": s.boundMCPResult(r.Context(), budgetName, budgetArgs, append(content, notices...))})
 	default:
 		s.writeMCPError(w, request.ID, -32601, "method not found: "+request.Method)
 	}

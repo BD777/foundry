@@ -211,14 +211,41 @@ export function prepareConnectorInstanceSecretRequest(
   )
     return undefined;
   const params = request.params as Record<string, unknown>;
-  if (typeof params.name !== "string" || !secretFileTools.has(params.name))
+  let toolName: string;
+  let args: Record<string, unknown>;
+  if (typeof params.name === "string" && secretFileTools.has(params.name)) {
+    toolName = params.name;
+    if (!params.arguments || typeof params.arguments !== "object")
+      throw new ConnectorInstanceSecretError(
+        `${toolName} arguments must be an object`,
+      );
+    args = params.arguments as Record<string, unknown>;
+  } else if (
+    params.name === "foundry_tools" &&
+    params.arguments &&
+    typeof params.arguments === "object" &&
+    !Array.isArray(params.arguments)
+  ) {
+    const metaArgs = params.arguments as Record<string, unknown>;
+    if (
+      metaArgs.op !== "call" ||
+      typeof metaArgs.name !== "string" ||
+      !secretFileTools.has(metaArgs.name)
+    )
+      return undefined;
+    toolName = metaArgs.name;
+    if (
+      !metaArgs.arguments ||
+      typeof metaArgs.arguments !== "object" ||
+      Array.isArray(metaArgs.arguments)
+    )
+      throw new ConnectorInstanceSecretError(
+        `${toolName} arguments must be an object`,
+      );
+    args = metaArgs.arguments as Record<string, unknown>;
+  } else {
     return undefined;
-  const toolName = params.name;
-  if (!params.arguments || typeof params.arguments !== "object")
-    throw new ConnectorInstanceSecretError(
-      `${toolName} arguments must be an object`,
-    );
-  const args = params.arguments as Record<string, unknown>;
+  }
   if (args.secretValues !== undefined)
     throw new ConnectorInstanceSecretError(
       "secretValues is internal; use secretFiles",

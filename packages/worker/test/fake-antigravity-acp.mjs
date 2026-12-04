@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const sessionId = "acp-native-1";
@@ -94,6 +101,263 @@ for await (const line of createInterface({ input: process.stdin })) {
           ],
         },
       });
+    } else if (params.prompt[0].text === "spawn-subagent") {
+      assert.equal(process.env.FOUNDRY_SERVER_URL, "http://localhost");
+      assert.equal(process.env.FOUNDRY_WORKSPACE_ID, "test-workspace");
+      assert.ok(process.env.FOUNDRY_SESSION_ID);
+      assert.equal(process.env.FOUNDRY_SESSION_TOKEN, undefined);
+      assert.equal(process.env.GEMINI_API_KEY, undefined);
+      assert.equal(process.env.AGY_ADC_AUTH, undefined);
+      const subId = "sub-conv-1";
+      const subDir = join(
+        process.env.HOME,
+        ".gemini",
+        "antigravity-cli",
+        "brain",
+        subId,
+        ".system_generated",
+        "logs",
+      );
+      mkdirSync(subDir, { recursive: true });
+      writeFileSync(
+        join(subDir, "transcript.jsonl"),
+        [
+          JSON.stringify({
+            step_index: 0,
+            type: "SYSTEM_MESSAGE",
+            created_at: "2026-12-04T00:00:00Z",
+            content: `<SYSTEM_MESSAGE>\n[Message] sender=${sessionId} content=Check status`,
+          }),
+          JSON.stringify({
+            step_index: 1,
+            type: "PLANNER_RESPONSE",
+            created_at: "2026-12-04T00:00:02Z",
+            model: "gemini-4-neon",
+            thinking: "Inspecting workspace status",
+            input_tokens: 400,
+            cache_read_tokens: 100,
+            output_tokens: 80,
+            tool_calls: [
+              {
+                name: "send_message",
+                args: {
+                  Recipient: JSON.stringify(sessionId),
+                  Message: JSON.stringify("Subagent check passed."),
+                },
+              },
+            ],
+          }),
+          JSON.stringify({
+            step_index: 2,
+            type: "GENERIC",
+            created_at: "2026-12-04T00:00:03Z",
+            content: `Message sent to "${sessionId}".`,
+          }),
+          JSON.stringify({
+            step_index: 3,
+            type: "PLANNER_RESPONSE",
+            created_at: "2026-12-04T00:00:04Z",
+            model: "gemini-4-neon",
+            input_tokens: 200,
+            output_tokens: 40,
+            content: "Completed subagent audit.",
+          }),
+        ].join("\n") + "\n",
+      );
+      send({
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "call_sub_1",
+            title: "invoke_subagent",
+            status: "running",
+            rawInput: {
+              Role: "Code Researcher",
+              TypeName: "research",
+              Prompt: "Check status",
+            },
+          },
+        },
+      });
+      send({
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "tool_call_update",
+            toolCallId: "call_sub_1",
+            title: "invoke_subagent",
+            status: "completed",
+            content: [
+              {
+                content: {
+                  text: `Created the following subagent:\n{\n  "conversationId": "${subId}"\n}`,
+                },
+              },
+            ],
+          },
+        },
+      });
+      update("subagent-done");
+      reply(id, { stopReason: "end_turn" });
+    } else if (params.prompt[0].text === "spawn-subagents-empty-acp") {
+      // Mirrors real `agy acp`: `tool_call_update` only sends
+      // `title: "Run invoke_subagent"` with no `content` / `rawInput`, while
+      // the parent `transcript.jsonl` records `PLANNER_RESPONSE` + `GENERIC`.
+      const brainRoot = join(
+        process.env.HOME,
+        ".gemini",
+        "antigravity-cli",
+        "brain",
+      );
+      const parentLogsDir = join(
+        brainRoot,
+        sessionId,
+        ".system_generated",
+        "logs",
+      );
+      mkdirSync(parentLogsDir, { recursive: true });
+      const subSpecs = [
+        {
+          id: "sub-real-1",
+          role: "Storage CDC Auditor",
+          typeName: "research",
+          prompt: "Audit ByteKV to BMQ CDC path",
+          reply: "ByteKV uses native CDC, not ByteDTS.",
+          tokensIn: 500,
+          tokensOut: 100,
+        },
+        {
+          id: "sub-real-2",
+          role: "Document Fact Checker",
+          typeName: "research",
+          prompt: "Audit stale numbers across master doc",
+          reply: "Found 2 stale capacity numbers.",
+          tokensIn: 300,
+          tokensOut: 60,
+        },
+      ];
+      for (const spec of subSpecs) {
+        const subDir = join(brainRoot, spec.id, ".system_generated", "logs");
+        mkdirSync(subDir, { recursive: true });
+        writeFileSync(
+          join(subDir, "transcript.jsonl"),
+          [
+            JSON.stringify({
+              step_index: 0,
+              type: "SYSTEM_MESSAGE",
+              created_at: "2026-12-04T08:09:45Z",
+              content: `<SYSTEM_MESSAGE>\n[Message] sender=${sessionId} content=${spec.prompt}`,
+            }),
+            JSON.stringify({
+              step_index: 1,
+              type: "PLANNER_RESPONSE",
+              created_at: "2026-12-04T08:10:00Z",
+              model: "gemini-4-neon",
+              thinking: `Auditing for ${spec.role}`,
+              input_tokens: spec.tokensIn,
+              output_tokens: spec.tokensOut,
+              tool_calls: [
+                {
+                  name: "send_message",
+                  args: {
+                    Recipient: JSON.stringify(sessionId),
+                    Message: JSON.stringify(spec.reply),
+                  },
+                },
+              ],
+            }),
+            JSON.stringify({
+              step_index: 2,
+              type: "GENERIC",
+              created_at: "2026-12-04T08:10:05Z",
+              content: `Created At: 2026-12-04T16:10:04+08:00\nCompleted At: 2026-12-04T16:10:05+08:00\nMessage sent to "${sessionId}".`,
+            }),
+          ].join("\n") + "\n",
+        );
+      }
+      const parentEntries = [
+        JSON.stringify({
+          step_index: 10,
+          type: "PLANNER_RESPONSE",
+          created_at: "2026-12-04T08:09:40Z",
+          model: "gemini-4-neon",
+          input_tokens: 1000,
+          output_tokens: 200,
+          tool_calls: [
+            { name: "update_steps", args: { steps: "[]" } },
+            ...subSpecs.map((spec) => ({
+              name: "invoke_subagent",
+              args: {
+                Role: JSON.stringify(spec.role),
+                TypeName: JSON.stringify(spec.typeName),
+                Prompt: JSON.stringify(spec.prompt),
+              },
+            })),
+          ],
+        }),
+        JSON.stringify({
+          step_index: 11,
+          type: "GENERIC",
+          created_at: "2026-12-04T08:09:44Z",
+          content: "Created At: 2026-12-04T16:09:44+08:00\nOK",
+        }),
+        ...subSpecs.map((spec, idx) =>
+          JSON.stringify({
+            step_index: 12 + idx,
+            type: "GENERIC",
+            created_at: `2026-12-04T08:09:4${5 + idx}Z`,
+            content:
+              `Created At: 2026-12-04T16:09:4${5 + idx}+08:00\n` +
+              `Completed At: 2026-12-04T16:09:4${5 + idx}+08:00\n` +
+              `Created the following subagent:\n` +
+              JSON.stringify(
+                {
+                  conversationId: spec.id,
+                  logAbsoluteUri: `file:///tmp/transient/brain/${spec.id}/.system_generated/logs/transcript.jsonl`,
+                  workspaceUris: ["file:///tmp/workspace"],
+                },
+                null,
+                2,
+              ),
+          }),
+        ),
+      ];
+      appendFileSync(
+        join(parentLogsDir, "transcript.jsonl"),
+        parentEntries.join("\n") + "\n",
+      );
+      for (const [idx] of subSpecs.entries()) {
+        const callId = `call_real_sub_${idx + 1}`;
+        send({
+          method: "session/update",
+          params: {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId: callId,
+              title: "Run invoke_subagent",
+              status: "running",
+            },
+          },
+        });
+        send({
+          method: "session/update",
+          params: {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId: callId,
+              title: "Run invoke_subagent",
+              status: "completed",
+            },
+          },
+        });
+      }
+      update("parallel-subagents-done");
+      reply(id, { stopReason: "end_turn" });
     } else if (params.prompt[0].text === "wait-steer") {
       update("started-slow");
     } else if (params.prompt[0].text === "redirect now") {

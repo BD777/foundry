@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   codexQuotaWindows,
   claudeQuotaWindows,
+  antigravityQuotaWindows,
 } from "../dist/harness/native/native-quota.js";
 
 test("Codex multi-bucket limits supersede legacy duplicates and preserve periods/unknown", () => {
@@ -70,6 +71,92 @@ test("Claude reads plan percentages and model windows; no session cost or disabl
   );
   input.rate_limits.extra_usage.is_enabled = true;
   assert.equal(claudeQuotaWindows(input).at(-1).id, "extra_usage");
+});
+
+test("Antigravity parses grouped remaining_fraction windows in 5h -> weekly order and drops epoch-0 reset", () => {
+  const rows = antigravityQuotaWindows({
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              {
+                id: "gemini-weekly",
+                window: "weekly",
+                remaining_fraction: 0.5043,
+                reset_time: "2026-12-10T08:15:41Z",
+              },
+              {
+                id: "gemini-5h",
+                window: "5h",
+                remaining_fraction: 0.325,
+                reset_time: "2026-12-04T05:51:34Z",
+              },
+            ],
+          },
+          {
+            name: "Claude and GPT models",
+            buckets: [
+              {
+                id: "3p-weekly",
+                window: "weekly",
+                remaining_fraction: 1,
+                reset_time: "1970-01-01T00:00:00Z",
+              },
+              {
+                id: "3p-5h",
+                window: "5h",
+                remaining_fraction: 1,
+                reset_time: "1970-01-01T00:00:00Z",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  assert.deepEqual(
+    rows.map((r) => ({
+      id: r.id,
+      label: r.label,
+      usedPercent: r.usedPercent,
+      windowMinutes: r.windowMinutes,
+      hasReset: r.resetsAt !== undefined,
+    })),
+    [
+      {
+        id: "gemini-5h",
+        label: "Gemini Models",
+        usedPercent: 67.5,
+        windowMinutes: 300,
+        hasReset: true,
+      },
+      {
+        id: "gemini-weekly",
+        label: "Gemini Models",
+        usedPercent: 49.6,
+        windowMinutes: 10080,
+        hasReset: true,
+      },
+      {
+        id: "3p-5h",
+        label: "Claude and GPT models",
+        usedPercent: 0,
+        windowMinutes: 300,
+        hasReset: false,
+      },
+      {
+        id: "3p-weekly",
+        label: "Claude and GPT models",
+        usedPercent: 0,
+        windowMinutes: 10080,
+        hasReset: false,
+      },
+    ],
+  );
+  assert.deepEqual(antigravityQuotaWindows({}), []);
 });
 
 test("selected-account cache deduplicates native reads and rejects an account switch in flight", async () => {

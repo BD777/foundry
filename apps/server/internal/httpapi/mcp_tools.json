@@ -76,7 +76,7 @@
     "_meta": {
       "anthropic/searchHint": "devices & resources: list browsers, screen control, simulators, GPUs per device"
     },
-    "description": "List what the devices you reach offer sessions and whether they are online: connection is online, reconnecting or offline; online is true only for a live connection. Instances (browsers, computer use, simulators, phones, GPUs, toolchains, accounts, disk and compute) show type, state, readiness reason and holder; detailed adds the rest. During a 60-second reconnect grace, connection and instance states read reconnecting. computer_use with cua-driver and compute can be leased with acquire_resource and operated with operate_resource; compute can run commands unless its owner disabled that and shows its shared-lease slots.",
+    "description": "List reachable devices and their resources (browsers, computer_use, simulators, phones, GPUs, toolchains, accounts, disk, compute) with connection state (online/reconnecting/offline), readiness and holder. detailed=true adds backends/versions/specs. computer_use (cua-driver) and compute can be leased via acquire_resource and operated via operate_resource.",
     "summary": "Shows what each reachable device offers sessions (browsers, screen control, simulators, GPUs, toolchains and more) with readiness, whether it is online and where a session may start on it.",
     "limits": [
       "Only devices hosting a workspace the agent reaches.",
@@ -121,7 +121,7 @@
     "_meta": {
       "anthropic/searchHint": "connectors & accounts: configure connector instances and server-held secrets"
     },
-    "description": "Manage server-held connector extension instances such as OpenLark, and App Store Connect team keys (kind appstoreconnect: fields issuerId and keyId, secretFiles.privateKey for the .p8; create and check answer the Apps the key sees; bind_workspace takes resourceIds and access): list, probe, create, update, check, revoke, delete, bind_workspace or unbind_workspace. Use kind for the extension. For network=device, probe and create first install the connector's published extension on the selected online device owned by the person, wait for the device to report it, then probe through that device. Secret fields must be supplied as secretFiles: {fieldId:{path,key?}}. path names a file on this session's device, relative to the session workspace, absolute, or starting with ~; key selects a dotenv variable. The Worker reads the value, so never put a secret value in fields or any other argument. list returns concise instance summaries and the field definitions needed to configure one.",
+    "description": "Manage server-held connector instances (e.g. open-lark, appstoreconnect): list, probe, create, update, check, revoke, delete, bind_workspace, unbind_workspace. For appstoreconnect: fields issuerId/keyId, secretFiles.privateKey (.p8); bind_workspace takes resourceIds and access. For network=device, probe/create installs the extension on probeDeviceId first. Supply secrets via secretFiles: {fieldId:{path,key?}} (never raw values in fields). list returns summaries and field definitions.",
     "summary": "Configures server-held connector instances, reading secret values from device files named by secretFiles.",
     "limits": [
       "Only the person who started the session, on a device that person owns; not from Issue, clarification, verifier or utility sessions.",
@@ -149,26 +149,26 @@
         },
         "kind": {
           "type": "string",
-          "description": "The server-held extension connector kind, such as open-lark, or appstoreconnect."
+          "description": "Connector kind (e.g. open-lark, appstoreconnect)."
         },
         "instanceId": {
           "type": "string",
-          "description": "The instance id for update, check, revoke, delete, bind_workspace and unbind_workspace. Delete is allowed only after revocation."
+          "description": "Instance id (delete requires prior revoke)."
         },
         "workspaceId": {
           "type": "string",
-          "description": "The workspace to bind or unbind."
+          "description": "Workspace to bind/unbind."
         },
         "resourceIds": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "appstoreconnect bind_workspace: the App ids (from create or check) the workspace may manage."
+          "description": "appstoreconnect bind_workspace: App ids."
         },
         "access": {
           "type": "string",
-          "description": "appstoreconnect bind_workspace: the access level list names (read when omitted on a new binding)."
+          "description": "appstoreconnect bind_workspace: access level (default read)."
         },
         "label": {
           "type": "string",
@@ -177,18 +177,18 @@
         "network": {
           "type": "string",
           "enum": ["server", "device"],
-          "description": "Where the connector's upstream requests leave Foundry. Defaults to server."
+          "description": "Outbound network (default server)."
         },
         "probeDeviceId": {
           "type": "string",
-          "description": "The person's online device that probes a device-network instance. If the extension is missing there, probe or create installs its published bundled or Git copy first. An offline device is refused."
+          "description": "Online owned device for network=device probe/create."
         },
         "fields": {
           "type": "object",
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Non-secret field values by descriptor field id. Secret fields must not appear here."
+          "description": "Non-secret field values by id."
         },
         "secretFiles": {
           "type": "object",
@@ -198,17 +198,17 @@
               "path": {
                 "type": "string",
                 "minLength": 1,
-                "description": "File on this session's device: workspace-relative, absolute, or starting with ~."
+                "description": "Device file path (workspace-relative, absolute, or ~)."
               },
               "key": {
                 "type": "string",
-                "description": "Optional dotenv variable name. Without it, the trimmed file is the value."
+                "description": "Optional dotenv key; else trimmed file."
               }
             },
             "required": ["path"],
             "additionalProperties": false
           },
-          "description": "Secret field ids mapped to device file references. The session Worker reads and replaces these before forwarding to Foundry."
+          "description": "Secret field ids to device file refs; resolved by Worker."
         }
       },
       "required": ["action", "kind"],
@@ -224,7 +224,7 @@
     "_meta": {
       "anthropic/searchHint": "connectors & accounts: enable or disable connector packages on devices"
     },
-    "description": "Manage a person's connector packages on their devices: list, get, set_devices or disable. list returns each package's repository, tool version, enabled devices, and every device's eligibility and reason. set_devices replaces the selection when deviceIds is supplied; without it, addDevices and removeDevices change the current selection incrementally. Removals apply before additions. Use disable for an empty selection. set_devices returns at once: the selection is recorded and each changed device is pending, while fetching the upstream bundle and installing the tools and extension run in the background (minutes). Call get afterwards to watch each device's state (pending, installing, installed or failed with an error) and applying; set_devices again retries failed devices.",
+    "description": "Manage connector packages on owned devices: list, get, set_devices, disable. list shows repository, version, enabled devices and eligibility. set_devices replaces via deviceIds or adjusts incrementally via removeDevices/addDevices (removals first); installs run asynchronously in the background. Call get to check per-device state (pending/installing/installed/failed).",
     "summary": "Enables or disables connector packages on the devices owned by the person who started the session.",
     "limits": [
       "Only devices owned by the person who started the session; not from Issue, clarification, verifier or utility sessions.",
@@ -280,7 +280,7 @@
     "_meta": {
       "anthropic/searchHint": "connectors & accounts: edge access credentials for upstream addresses"
     },
-    "description": "Manage the person's edge access credentials by address: list, create, replace, delete or provision. Cloudflare Access service-token secrets must be supplied as secretFiles: {clientId:{path,key?}, clientSecret:{path,key?}}; the Worker reads them from this session's device and replaces them before forwarding to Foundry. Never put a secret value in another argument. Provision uses the connected Cloudflare account's Zero Trust authorization and returns credential metadata without secret values.",
+    "description": "Manage edge access credentials by address: list, create, replace, delete or provision. Supply Cloudflare Access tokens via secretFiles: {clientId:{path,key?}, clientSecret:{path,key?}} (resolved by Worker; never pass raw secrets). provision uses the connected Cloudflare Zero Trust account.",
     "summary": "Manages edge access credentials for upstream addresses, reading Cloudflare Access secrets from device files and provisioning service tokens through the connected Cloudflare account.",
     "limits": [
       "Only the person who started the session, on a device that person owns; not from Issue, clarification, verifier or utility sessions.",
@@ -342,11 +342,11 @@
                 "path": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "File on this session's device: workspace-relative, absolute, or starting with ~."
+                  "description": "Device file path (relative, absolute, or ~)."
                 },
                 "key": {
                   "type": "string",
-                  "description": "Optional dotenv variable name. Without it, the trimmed file is the value."
+                  "description": "Optional dotenv key; else trimmed file."
                 }
               },
               "required": ["path"],
@@ -358,11 +358,11 @@
                 "path": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "File on this session's device: workspace-relative, absolute, or starting with ~."
+                  "description": "Device file path (relative, absolute, or ~)."
                 },
                 "key": {
                   "type": "string",
-                  "description": "Optional dotenv variable name. Without it, the trimmed file is the value."
+                  "description": "Optional dotenv key; else trimmed file."
                 }
               },
               "required": ["path"],
@@ -370,7 +370,7 @@
             }
           },
           "additionalProperties": false,
-          "description": "Cloudflare Access service-token files. create needs both clientId and clientSecret; replace may name either to rotate it. The session Worker reads and replaces these before forwarding to Foundry."
+          "description": "CF Access token files (create needs both; replace either). Resolved by Worker."
         },
         "edgeAccessRequired": {
           "type": "object",
@@ -413,7 +413,7 @@
     "_meta": {
       "anthropic/searchHint": "devices & resources: acquire a lease on a device resource, Mac screen, Windows window approval"
     },
-    "description": "Lease a resource on one of your person's devices for operate_resource: macOS or an approved Windows window (computer_use) or a device's compute. Name resourceId, several resourceIds (all or none), or a type and optionally deviceId. mode: computer_use is exclusive; compute is shared by default (several sessions at once, up to the device's slots) or exclusive (no other session on the device). The lease lasts while your turn runs; when it ends it is parked up to 10 minutes (holdFor: up to 2 hours) and handed to a session that asks; a parked shared lease takes no slot. Waits are served in the order they came, so a waiting exclusive request keeps new shared leases off. A waiting session takes it 15 minutes after it began waiting; tool results warn you. Busy: waitMs queues up to that long, else you are told who holds it. Release it when done. On Windows, windowsWindow lists choices or requests local approval before leasing.",
+    "description": "Lease a device resource for operate_resource: macOS or approved Windows window (computer_use, exclusive) or compute (shared by default up to slots, or exclusive). Pass resourceId, resourceIds (all-or-none), or type + optional deviceId. Held during turn, then parked up to 10m (holdFor up to 2h); waiting sessions take over after 15m. Busy: waitMs queues up to 600000ms. Release when done. Windows: windowsWindow lists choices or requests approval.",
     "summary": "Leases a resource on one of the person's devices to this session, waiting in a queue when it is busy.",
     "limits": [
       "Only resources on devices the session's person owns; not from a session working in an Issue.",
@@ -482,7 +482,7 @@
     "_meta": {
       "anthropic/searchHint": "devices & resources: operate a leased resource, screenshot, click, type, keys"
     },
-    "description": "Run one operation, or a short batch in order (stopping at the first failure), on a resource you lease. A Mac's screen: select_window binds a window (pid + window_id) to the lease; the other operations are cua-driver's (screenshot, get_ui_tree, find_elements, list_apps, list_windows, open_app, activate_window, click, double_click, right_click, type_text, key, hotkey, scroll, drag, set_value, screen_size, wait). Prefer element_token from get_ui_tree to pixels; pixels refer to the window's latest screenshot through this lease (frame_id). Input goes in the background by default, best effort; foreground input and activate_window need delivery_mode: foreground, which needs the person's permission. A device's compute: run, put_files, get_file, git_sync, cleanup, as the worker's user in a scratch folder that persists across leases (this session's own unless you name one; a named one is shared with every session that names it; a session's own goes after 3 days unused, a named one after 14), or in a workspace with workspaceId; a run answers exitCode, timedOut, durationMs and the tails of stdout and stderr. Each result says ok or an errorCode (stale_lease, stale_frame, backend_error).",
+    "description": "Run one op or an ordered batch (actions, max 10, stops on first failure) on a leased resource. Screen (Mac/approved Windows): select_window binds {pid, window_id}; other ops follow cua-driver. Prefer element_token over x/y pixels (which reference latest frame_id); input defaults to background (foreground/activate_window need delivery_mode: foreground). Compute: run, put_files, get_file, git_sync, cleanup in a persistent scratch dir (or workspaceId). Returns ok or errorCode.",
     "summary": "Runs ordered operations on leased compute, a Mac screen, or a locally approved Windows window. Windows input is background-only.",
     "limits": [
       "Only with a live lease this session holds; refused once it ended or was taken.",
@@ -530,7 +530,7 @@
         },
         "args": {
           "type": "object",
-          "description": "The operation's arguments, with cua-driver's own names. On Windows, call list_windows and select_window first. Only the locally approved window is visible. Windows input is background-only: single left click (pixel input requires frame_id) or type_text with a current element_token. Windows are addressed by pid and window_id (from list_windows). select_window {pid, window_id}: bind this lease to a live window without activating it (read its UI tree); screenshot {pid?, window_id?, scope?: desktop, max_image_dimension? (at most 1280)}: one window (selected or with pid and window_id); the whole display requires explicit scope:desktop and no selection; get_ui_tree {pid, window_id, query?, max_elements?, max_depth?, include_screenshot?}: the accessibility tree with element_token per element; find_elements {pid, window_id, query}; list_apps {}; list_windows {pid?, on_screen_only?}; open_app {bundle_id | name, urls?}; activate_window {pid?, window_id?, delivery_mode: foreground} (brings it to the front, taking focus); click / double_click / right_click {element_token | x, y, pid?, window_id?, button?, count?, modifier?}; type_text {text, element_token?, pid?, window_id?} (does not press Return); key {key, modifiers?, pid?, window_id?}; hotkey {keys: [\"cmd\", \"c\"], pid?, window_id?}; scroll {direction, amount?, by?, element_token? | x, y, pid?, window_id?}; drag {from_x, from_y, to_x, to_y, pid?, window_id?, frame_id?, delivery_mode?} (background by default; unsupported background drag is refused); set_value {value, element_token, pid?, window_id?}; screen_size {}; wait {ms} (at most 5000). Input tools except set_value accept delivery_mode: background|foreground (default background); frame_id binds selected-window pixel input to the last capture. Omitted pid/window_id use the selected window, otherwise input needs an exact window pair or element_token. x and y are pixels in that window's latest screenshot taken through this lease; the backend maps them to the screen. compute (every operation takes scratch? (a folder name; default: this session's own folder) or workspaceId?; paths are relative to it and cannot leave it): run {argv: [\"pnpm\", \"test\"] | command: \"shell line\", cwd?, env? {NAME: value}, timeoutSec? (default 600, at most 1800), tailBytes? (each stream, default 32768, at most 131072), saveOutput? (a file to write the whole output to)}; put_files {upload (a name you choose), offset (bytes already sent), data (base64 of the next piece), done? (true with the last piece), format? (tar | tar.gz | zip | file; default tar), dest? (folder to unpack into, or for file the file's path)}; get_file {path, offset?, length?}; git_sync {url (https), ref? (branch, tag or commit), dir? (default \"repo\")}: clones or fetches and checks out ref, keeping ignored files such as node_modules; cleanup {path?}: deletes the scratch folder, or a path in it."
+          "description": "Op args. Screen (cua-driver; Windows: list_windows + select_window first, background-only click/type_text): select_window {pid,window_id}; screenshot {pid?,window_id?,scope?:desktop,max_image_dimension?<=1280}; get_ui_tree {pid,window_id,query?,max_elements?,max_depth?,include_screenshot?}; find_elements {pid,window_id,query}; list_apps {}; list_windows {pid?,on_screen_only?}; open_app {bundle_id|name,urls?}; activate_window {pid?,window_id?,delivery_mode:foreground}; click/double_click/right_click {element_token|x,y,pid?,window_id?,button?,count?,modifier?}; type_text {text,element_token?,pid?,window_id?}; key {key,modifiers?,pid?,window_id?}; hotkey {keys,pid?,window_id?}; scroll {direction,amount?,by?,element_token?|x,y,pid?,window_id?}; drag {from_x,from_y,to_x,to_y,pid?,window_id?,frame_id?,delivery_mode?}; set_value {value,element_token,pid?,window_id?}; screen_size {}; wait {ms<=5000}. Input accepts delivery_mode: background|foreground and frame_id. Compute (scratch? or workspaceId?): run {argv|command,cwd?,env?,timeoutSec?<=1800,tailBytes?<=131072,saveOutput?}; put_files {upload,offset,data,done?,format?:tar|tar.gz|zip|file,dest?}; get_file {path,offset?,length?}; git_sync {url,ref?,dir?}; cleanup {path?}."
         },
         "actions": {
           "type": "array",
@@ -539,32 +539,7 @@
             "properties": {
               "op": {
                 "type": "string",
-                "enum": [
-                  "select_window",
-                  "screenshot",
-                  "get_ui_tree",
-                  "find_elements",
-                  "list_apps",
-                  "list_windows",
-                  "open_app",
-                  "activate_window",
-                  "click",
-                  "double_click",
-                  "right_click",
-                  "type_text",
-                  "key",
-                  "hotkey",
-                  "scroll",
-                  "drag",
-                  "set_value",
-                  "screen_size",
-                  "wait",
-                  "run",
-                  "put_files",
-                  "get_file",
-                  "git_sync",
-                  "cleanup"
-                ]
+                "description": "Same op enum as top-level op."
               },
               "args": {
                 "type": "object"
@@ -572,11 +547,11 @@
             },
             "required": ["op"]
           },
-          "description": "Several operations run in order, stopping at the first failure (after op, when both are given)."
+          "description": "Ordered ops after top-level op; stops at first failure."
         },
         "screenshotAfter": {
           "type": "boolean",
-          "description": "Also take a screenshot after the actions (of the window the last action named by pid and window_id, else the selected window; without selection explicitly request scope:desktop)."
+          "description": "Also capture a screenshot after the actions."
         }
       },
       "required": ["leaseId"]
@@ -636,7 +611,7 @@
     "_meta": {
       "anthropic/searchHint": "devices & resources: update a device Worker to the served version"
     },
-    "description": "Update an owned device's Worker to the version this Server serves. action start asks the Worker to download, switch, restart and reconnect itself; turns already running stay on the old execution host until they finish. Only the owner of the device can use this tool; workspace members and people the device is merely shared with cannot. action status is the default and reports the device and Server versions, the existing connection state, the current step, and the most recent completed result with its source and target versions, times and failure details. During a restart, connection can be reconnecting while the update remains in progress. After start, call status to confirm the Worker reconnects on the new version.",
+    "description": "Update an owned device's Worker to the Server's version. action start downloads, restarts and reconnects (active turns stay on the old host until finished). action status (default) reports device/server versions, connection state, current step and last result. Call status after start to confirm reconnection on the new version.",
     "summary": "Starts or checks an owned device's Worker self-update to the version this Server serves.",
     "limits": [
       "Only devices owned by the person the calling session acts for; workspace visibility and admin role do not grant it.",
@@ -792,7 +767,7 @@
     "_meta": {
       "anthropic/searchHint": "models & execution: create or update an API endpoint provider, key, default model"
     },
-    "description": "Create an API endpoint model provider (no providerId) or update one (providerId), as the Model providers page's editor does. runtime claude is an Anthropic-compatible endpoint, codex an OpenAI-compatible one; baseUrl is corrected to the runtime's form. apiKey is sealed on the server and never answered (keySet says whether one is held); clearApiKey removes it. copyApiKeyFromProviderId reuses the sealed key of another API endpoint the person owns without exposing it. model is the default model, models the ones offered. deviceIds is the complete set of the person's devices that run it (omit to leave it; [] removes it from all); a new provider runs nowhere until given devices. Editing the endpoint, model or key clears earlier checks. Answers the provider as list_model_providers shows it. Subscriptions' and environments' defaults are set with set_model_defaults.",
+    "description": "Create (no providerId) or update (providerId) an API endpoint model provider (runtime claude=Anthropic-compatible, codex=OpenAI-compatible). apiKey is sealed on server (clearApiKey clears; copyApiKeyFromProviderId reuses another owned key). model is default, models offered list; deviceIds sets assigned devices (omit to keep; [] removes all). Editing endpoint/model/key clears checks. Subscription defaults use set_model_defaults.",
     "summary": "Creates or updates an API endpoint provider: endpoint, key, default model and the devices it runs on.",
     "limits": [
       "Only API endpoints the person owns, on devices they own.",
@@ -954,7 +929,7 @@
     "_meta": {
       "anthropic/searchHint": "models & execution: model guides, briefing advice, provider aliases, observations"
     },
-    "description": "Read and keep model guides: sections on where a model fits, briefing, slicing, weaknesses, avoid cases, pitfalls and settings, with aliases per provider and evidence-backed observations. A guide has a canonical id and maps provider model ids to it through aliases. Actions: list; resolve finds a guide or returns suggestedId; get returns computed facts (context window, worker group quota, 30-day worker sessions, request time and tok/s), observations and revisions, with revision or offset/limit paging; upsert writes sections, displayName, owner, family or aliases and requires changeSummary; add_alias and remove_alias change one alias; observe appends an observation with sessionIds. Each write keeps a revision. Sections are at most 4000 bytes and 8 Markdown bullets; observations are append-only and at most 12000 bytes each.",
+    "description": "Read and update model guides (fit, briefing, weaknesses, avoid, pitfalls, settings) with provider aliases and observations. Actions: list; resolve (returns guide or suggestedId); get (computed facts, observations, revisions; supports revision/offset/limit); upsert (updates sections, displayName, owner, family, aliases; requires changeSummary); add_alias/remove_alias; observe (appends observation with sessionIds). Sections <=4000B & 8 bullets; observations <=12000B.",
     "summary": "Reads and updates model guides: briefing advice per model, aliases per provider, observations and revisions.",
     "limits": [
       "Only the person's own guides; Issue, clarification and verifier sessions do not have it.",
@@ -1129,7 +1104,7 @@
     "_meta": {
       "anthropic/searchHint": "models & execution: list or save worker groups, models, efforts, quotas"
     },
-    "description": "List the person's worker groups or save one, as the Model providers page's worker group editor does. A worker group spreads new sessions over its members; each member is one model on one provider with its own effort, tier and tokensPerMinute quota (or weight). A session moves from its primary to a fallback member when the primary's account is rate limited, and returns to the primary once that account recovers; a running session keeps its member until its rate-limited retry moves it or a manual switch applies at its next turn. save without id creates a group (label required); with id it replaces that group's members (and label when given), keeping its id. Every member's provider must be the person's, of that runtime, and its effort valid for the runtime. Answers the saved group, or for list { groups }; each group carries domains, one per account its members use: its state (healthy, recovering, probing or limited), cooldownUntil, level, limit, active, signalsInWindow and failoversLastHour.",
+    "description": "List or save worker groups spreading new sessions across provider/model/effort members by tier (1=primary, 2=fallback on rate limit) and tokensPerMinute/weight. save without id creates (label required); with id replaces members (and label if given). Returns saved group or {groups} with per-account domain health, cooldowns and failover counts.",
     "summary": "Lists or saves the person's worker groups: the models, efforts and quotas new sessions are spread over.",
     "limits": [
       "Only the person's own groups and providers.",
@@ -1200,7 +1175,7 @@
     "_meta": {
       "anthropic/searchHint": "connectors & accounts: install a native CLI or start a subscription sign-in and relay its link and code"
     },
-    "description": "Sign a device's Claude Code, Codex or Antigravity in to the person's subscription, as the page's Sign in does: the device's own CLI signs in; you only relay. Use action install_cli with deviceId and runtime to install the native CLI on that device. It returns runtime, ok, version when available, and a short log on failure. For a separate Antigravity login use action create_profile with a label, then pass the returned profileId for each sign-in step. action start answers status, operationId, verificationUrl and, for Codex, userCode: give the person the link (and code) to open in their own browser; never open it yourself. For Claude or Antigravity, codeEntry true means the page shows a code after approval: ask the person for it and send it with action code. action status follows it while status is pending, until complete, denied, failed or expired; cancel stops it. Starting again while one runs answers that one.",
+    "description": "Sign a device's Claude Code, Codex or Antigravity into the person's subscription (device CLI signs in; you relay). install_cli installs the native CLI. create_profile (Antigravity) creates a labeled profileId. start returns operationId, verificationUrl (and userCode for Codex) for the person to open in their browser. If codeEntry=true, relay their code via action code. status polls until complete/denied/failed/expired; cancel stops.",
     "summary": "Installs a native CLI or starts a subscription sign-in on a device and relays its link and code to the person.",
     "limits": [
       "Only the person's devices; the device must be online and its worker able to sign in.",
@@ -1287,7 +1262,7 @@
     "_meta": {
       "anthropic/searchHint": "sessions & work: start a new session, helper, delegate separate conversation"
     },
-    "description": "Start a Foundry session with prompt as its first message. Without workspaceId it runs in your workspace on your device, like you; with workspaceId it runs on that workspace's device under its accounts. workerGroupId picks one available member (most remaining quota, then weighted round-robin) for the session's lifetime and cannot be combined with provider, profileId, agentId or model. A model rate limit retries the same model up to 5 times. An offline device queues the session (waitingForDevice) and it fails after 24 h offline. It runs in the workspace folder, not a copy. Server limits: at most 20 of your sessions queued, running or blocked; 4 nesting levels; at most 10 attachments of 25 MB each. No usable account returns no_usable_account; no usable group member returns no_usable_worker_group_member. With reportBack true (default), each finished turn reaches you as turn_end: title, status, link, files written, tool calls, up to 1500 answer characters; a turn started by its own schedule or wake-up is reported only if your message reached it. reportBack false disables turn reports. The person's assistant starts its helpers the same way: when it names no account, the helper runs on its executor role's configured default, and each finished turn reaches the assistant conversation as turn_end. When the work belongs to an item on the person's list, itemId ties this helper to it. Returns the session id and status.",
+    "description": "Start a Foundry session with prompt as its first message in workspaceId (default: yours) on that workspace's device. workerGroupId picks an available member (cannot combine with provider/profileId/agentId/model). Rate limits retry up to 5x; offline devices queue up to 24h. Limits: 20 active children, 4 nesting levels, 10 attachments (25 MB each). reportBack (default true) sends each turn's result back as turn_end; false disables reports. Assistants without explicit account use their executor default; itemId links a helper to a person list item. Returns session id and status.",
     "summary": "Starts a separate conversation for cross-domain or independently tracked work, including an independent verifier; prefer native subagents for temporary local parts.",
     "limits": [
       "At most 20 sessions it started queued, running or blocked at once.",
@@ -1306,21 +1281,27 @@
         },
         "title": {
           "type": "string",
-          "description": "Short title for the chat list, in the person's language; default: the start of the prompt."
+          "description": "Short title in the person's language."
         },
         "profileId": {
           "type": "string"
         },
         "provider": {
           "type": "string",
-          "enum": ["claude", "codex"]
+          "enum": ["claude", "codex", "antigravity"]
         },
         "model": {
           "type": "string"
         },
         "workerGroupId": {
           "type": "string",
-          "description": "Worker group id (wgroup_…, from get_execution_default or the person). One member of it available on the device is picked once, at creation; the session keeps it and a model rate limit is retried on the same model."
+          "description": "Worker group id (wgroup_…); picks one member at creation."
+        },
+        "antigravityEffort": {
+          "type": "string"
+        },
+        "antigravityPermissionMode": {
+          "type": "string"
         },
         "claudeEffort": {
           "type": "string"
@@ -1343,42 +1324,42 @@
         },
         "importedContext": {
           "type": "string",
-          "description": "Background placed before the prompt."
+          "description": "Background placed before prompt."
         },
         "attachments": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Files to copy to the session: paths in your workspace folder, paths in your own temp folder ($TMPDIR), or att_… ids you were given; at most 10, 25 MB each. They land in one folder under .foundry/attachments of its workspace (deliveredAttachments lists the paths); a session on another device sees only files handed over this way."
+          "description": "Workspace/$TMPDIR paths or att_… ids (max 10, 25 MB each) copied to .foundry/attachments."
         },
         "verification": {
           "type": "boolean",
-          "description": "Start a read-only verifier: the workspace is read-only for it and every command it runs (tests, linters and git work; writes fail), it writes only to its temporary directory and gets only the Foundry tools that read. Needs a current worker."
+          "description": "Run in read-only verification sandbox with read-only Foundry tools."
         },
         "forkSessionId": {
           "type": "string",
-          "description": "Start from a copy of this session's native transcript (the source is untouched), in its workspace; needs Member there."
+          "description": "Fork from a copy of this session's transcript in its workspace."
         },
         "issueId": {
           "type": "string",
-          "description": "Run in that Issue's candidate worktree and sandbox; the Issue must be in this workspace and in progress, blocked or verifying."
+          "description": "Run in this active Issue's worktree and sandbox."
         },
         "itemId": {
           "type": "string",
-          "description": "The item of the person's list this helper works on, open and not archived (update_list, read_list): for the assistant one of its own, for a session the person started in a workspace one homed there. The assistant's helper is listed on the item. A helper on an item sends its turn reports, questions and alerts to the item's holder (update_list claim); while no session following the item is reachable they wait on the item for the next one."
+          "description": "Open person list item this helper works on; reports route to its holder."
         },
         "reportBack": {
           "type": "boolean",
-          "description": "Default true. false: no turn_end reports; read its results with get_session."
+          "description": "Default true; false disables turn_end reports."
         },
         "personQuote": {
           "type": "string",
-          "description": "The person's own words, from one of their messages in your conversation, that this message passes on (an approval or a decision of theirs). Foundry finds them there as update_list checks a quote and adds them to the message as a checked fact: whose words, when they were written and a link to your conversation. Words not found refuse the call. At most 500 characters; mark words left out with …."
+          "description": "Verbatim quote (<=500 chars, … for omissions) from the person's messages in this chat."
         },
         "workspaceId": {
           "type": "string",
-          "description": "Workspace to start it in, one you reach as Member; default: yours."
+          "description": "Target workspace (Member+); default yours."
         }
       },
       "required": ["prompt"]
@@ -1482,7 +1463,7 @@
     "_meta": {
       "anthropic/searchHint": "sessions & work: read session events, transcript, changed files, subagents"
     },
-    "description": "Read a session or native chat you can read, in any workspace you reach. scope: summary (default: status, places, lineage, last input and answer, open work, last error); progress (status, last event, last error, plan step, open question, running background tasks, detector flags, and the last tool calls with name, short detail, ok/fail and duration: the newest 10 by default, paged with offset and limit); events (one line each; filter by levels, labels, query; the newest with tail, or pages of limit with after/before cursors; labels [\"User message\"] lists the person's own messages); thread (the conversation: messages and answers without tool calls; the newest page, or from offset; at most limit messages, each cut at maxChars; transcript is the same for a native chat); changes (the files it wrote or named, with lines added and removed; with path, that file's diff, one turn's with inputId); file (path: the file as it is now on the session's device); background (commands it left running; taskId: the end of one's output); subagents (its native subagents; taskId: one's transcript). file and a diff are read in lines: from offset, at most limit. Every answer stays within maxBytes and says how to read on.",
+    "description": "Read a session or native chat. scope: summary (default); progress (status, plan, open question, flags, recent tool calls); events (filter by levels/labels/query, tail or after/before); thread/transcript (conversation messages, paged by offset/limit/maxChars); changes (changed files; with path/inputId, diff); file (path on device); background (running commands; taskId for output); subagents (native subagents; taskId for transcript). Bounded by maxBytes.",
     "summary": "Reads a session in depth: its events, transcript, native subagents, the files it changed and the commands it left running.",
     "maxBytes": 32000,
     "limits": [
@@ -1496,7 +1477,7 @@
       "properties": {
         "sessionId": {
           "type": "string",
-          "description": "A session id (sess_…), a native chat id (native_claude_…, native_codex_…) or a Foundry chat link."
+          "description": "Session id (sess_…), native chat id, or Foundry chat link."
         },
         "scope": {
           "type": "string",
@@ -1511,7 +1492,7 @@
             "file",
             "background"
           ],
-          "description": "What to read; default summary."
+          "description": "What to read (default summary)."
         },
         "levels": {
           "type": "array",
@@ -1519,62 +1500,62 @@
             "type": "string",
             "enum": ["error", "warning", "info"]
           },
-          "description": "events: only these levels."
+          "description": "events: level filter."
         },
         "labels": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "events: only these labels (exact, case-insensitive)."
+          "description": "events: exact label filter (case-insensitive)."
         },
         "query": {
           "type": "string",
-          "description": "events: only events containing this text."
+          "description": "events: substring filter."
         },
         "tail": {
           "type": "number",
-          "description": "events: the last N matches (at most 500)."
+          "description": "events: last N matches (<=500)."
         },
         "limit": {
           "type": "number",
-          "description": "Page size: progress tool calls (default 10, at most 50); events (default 50, at most 500); thread messages (default 20, at most 200); file or diff lines (default 400, at most 2000)."
+          "description": "Page size (progress<=50, events<=500, thread<=200, file/diff<=2000)."
         },
         "after": {
           "type": "string",
-          "description": "events: only after this cursor (an event id it printed, or a time)."
+          "description": "events: cursor after event id or timestamp."
         },
         "before": {
           "type": "string",
-          "description": "events: only before this cursor."
+          "description": "events: cursor before event id or timestamp."
         },
         "context": {
           "type": "number",
-          "description": "events: also up to N events (at most 5) before each match."
+          "description": "events: up to N (<=5) preceding events per match."
         },
         "taskId": {
           "type": "string",
-          "description": "subagents: the subagent; background: the task."
+          "description": "subagents/background: target id."
         },
         "path": {
           "type": "string",
-          "description": "changes: the file whose diff to read; file: the file to read."
+          "description": "changes/file: target path."
         },
         "inputId": {
           "type": "string",
-          "description": "changes with path: only that turn."
+          "description": "changes with path: filter to one turn."
         },
         "maxBytes": {
           "type": "number",
-          "description": "The answer's size, default 12000 and at most 32000."
+          "description": "Response byte cap (default 12000, max 32000)."
         },
         "offset": {
           "type": "number",
-          "description": "Where a page starts: progress, the tool-call index (from 0); thread, the message index (from 0); file or diff, the line (from 1). Without it progress reads the newest calls and thread the newest page."
+          "description": "Start index (progress/thread from 0; file/diff line from 1)."
         },
         "maxChars": {
           "type": "number",
-          "description": "thread: cut each message to this many characters (default 2000); chars gives the whole length."
+          "description": "thread: per-message char cap (default 2000)."
         }
       },
       "required": ["sessionId"]
@@ -1652,7 +1633,7 @@
     "_meta": {
       "anthropic/searchHint": "issues & knowledge: create an Issue, draft its contract, comment, retry its clarification"
     },
-    "description": "Create and shape Issues for the person. The fields and allowed values of a draft are in op schema. op create: the Issue form (workspaceId, title, sourceInput, runtime claude or codex, profileId, model, claudeEffort, codexReasoningEffort, codexSpeed) and requestId; the Issue starts clarifying its draft. op schema: part (contract, criterion, richContent or evidence; default contract) answers that part's fields, which are required and their allowed values. op validate: content and confirming; lists what saving or confirming would refuse, naming the allowed values of the fields it mentions, writes nothing. op draft: issueId, content (goal, inScope, outOfScope, constraints, criteria), optional baseRevision and changeReason, requestId; the draft waits for the person to confirm that revision and digest. op comment: issueId, text, expectedRevision, expectedContentDigest, changeReason, expectedRunId, requestId; the Issue routes it as the person's message: a status question, a clarification of the draft, or feedback to its execution. op retry: issueId; resends the latest message to a failed clarification. requestId is required for create, draft and comment: a repeat with the same key is recorded once.",
+    "description": "Create and shape Issues. op schema: draft schema for part (default contract). op validate: check content (with confirming). op create: start an Issue (workspaceId, title, sourceInput, runtime, profileId, model, efforts, requestId). op draft: propose contract content for issueId (optional baseRevision, changeReason, requestId). op comment: relay feedback/clarification to issueId (text, expectedRevision/Digest/RunId, requestId). op retry: resend failed clarification. requestId deduplicates create/draft/comment.",
     "summary": "Creates an Issue, drafts its contract, relays a comment or retries its clarification; the person confirms the contract and accepts the result.",
     "limits": [
       "Confirming a contract, discarding a draft, answering the question an Issue waits on, abandoning and accepting stay the person's, in Foundry.",
@@ -1670,84 +1651,84 @@
         "part": {
           "type": "string",
           "enum": ["contract", "criterion", "richContent", "evidence"],
-          "description": "schema only: which part of a draft to outline; default contract."
+          "description": "schema: part to outline (default contract)."
         },
         "issueId": {
           "type": "string",
-          "description": "draft, comment and retry: the Issue's id (iss_…) or short id."
+          "description": "draft/comment/retry: Issue id (iss_…) or short id."
         },
         "workspaceId": {
           "type": "string",
-          "description": "create only: the workspace; defaults to yours."
+          "description": "create: workspace (default yours)."
         },
         "requestId": {
           "type": "string",
-          "description": "create, draft and comment: a key for this change; a repeat with the same key is recorded once."
+          "description": "create/draft/comment: idempotency key."
         },
         "title": {
           "type": "string",
-          "description": "create only."
+          "description": "create."
         },
         "sourceInput": {
           "type": "string",
-          "description": "create only: the person's request, as they wrote it."
+          "description": "create: the person's request."
         },
         "runtime": {
           "type": "string",
           "enum": ["claude", "codex"],
-          "description": "create only: the agent the Issue runs on."
+          "description": "create: runtime."
         },
         "profileId": {
           "type": "string",
-          "description": "create only: the agent profile, as the Issue form sets it."
+          "description": "create: profile id."
         },
         "model": {
           "type": "string",
-          "description": "create only."
+          "description": "create."
         },
         "claudeEffort": {
           "type": "string",
-          "description": "create only."
+          "description": "create."
         },
         "codexReasoningEffort": {
           "type": "string",
-          "description": "create only."
+          "description": "create."
         },
         "codexSpeed": {
           "type": "string",
-          "description": "create only."
+          "description": "create."
         },
         "content": {
           "type": "object",
-          "description": "validate and draft: the contract content: goal, inScope, outOfScope, constraints, criteria (each with id, title, statement, required, proofKind, evaluationMode, rubric, evidenceRequirements)."
+          "description": "validate/draft: contract (goal, inScope, outOfScope, constraints, criteria)."
         },
         "confirming": {
           "type": "boolean",
-          "description": "validate only: check the content as for confirming, which also needs every criterion complete."
+          "description": "validate: check as for confirming."
         },
         "baseRevision": {
           "type": "integer",
-          "description": "draft only: the revision the draft builds on."
+          "description": "draft: base revision."
         },
         "changeReason": {
           "type": "string",
-          "description": "draft and comment: why the contract changes, when a confirmed one does."
+          "description": "draft/comment: reason for contract change."
         },
         "text": {
           "type": "string",
-          "description": "comment only: the message."
+          "description": "comment: message text."
         },
         "expectedRevision": {
           "type": "integer",
-          "description": "comment only: the draft revision the person saw."
+          "description": "comment: expected draft revision."
         },
         "expectedContentDigest": {
           "type": "string",
-          "description": "comment only: the digest of that draft revision."
+          "description": "comment: expected draft digest."
         },
         "expectedRunId": {
           "type": "string",
-          "description": "comment only: the execution the person saw, for feedback."
+          "description": "comment: expected run id."
         }
       },
       "required": ["op"]
@@ -1759,7 +1740,7 @@
       "anthropic/searchHint": "sessions & work: message steer a running session or continue an idle one",
       "anthropic/alwaysLoad": true
     },
-    "description": "Send a message to a session you control: one your person or their agents started, in a workspace you reach as Member; in an Issue, only its sessions, not its execution or clarification. An idle session runs it; profileId, provider or model switches its runtime first. Running delivery: boundary (default) at its next step (Claude between tool rounds, Codex while a tool runs, within 15 minutes); interrupt at once (Claude after running tool calls; at most 2 per sender per 30 minutes); turn_end at turn end or after 10 minutes, and to an idle creator after the sender's turn ends (at most 10 minutes). Queued, finishing or offline sessions hold messages (waitingForDevice); several held messages start one turn. A turn that failed before reaching its model holds the message for retries. The same inputId, or the same text to the same session within 10 minutes, returns the earlier receipt. Only sessions you created report their turns to you. itemId moves one of your helpers to an open item of the person's list; the items' plans follow. Returns its status and the receipt.",
+    "description": "Send a message to a session you control (Member+ workspace; in an Issue, only its non-execution/clarification sessions). Idle sessions run it (profileId/provider/model switches runtime first). Running delivery: boundary (default, next step <=15m), interrupt (immediate, max 2/30m), turn_end (after turn or 10m). Queued/offline sessions hold messages. Same inputId or identical text within 10m returns the earlier receipt. itemId moves your helper to an open person list item. Returns status and receipt.",
     "summary": "Messages a session: steers a running one or continues an idle one, and can switch its runtime first.",
     "limits": [
       "Only sessions the person or their agents started, in workspaces reached as Member; in an Issue, only the Issue's sessions.",
@@ -1772,45 +1753,45 @@
       "properties": {
         "sessionId": {
           "type": "string",
-          "description": "A session id (sess_…), a native chat id (native_claude_…, native_codex_…) or a Foundry chat link."
+          "description": "Session id (sess_…), native chat id, or Foundry chat link."
         },
         "prompt": {
           "type": "string",
-          "description": "The message. To a session you created that waits on its question or approval (a 'Foundry question:' message told you), it is the answer: plain text answers its first question; for an approval, \"Approve\" approves and any other text denies with that reason."
+          "description": "Message text; for a waiting child question/approval, plain text answers it (\"Approve\" approves; other text denies)."
         },
         "delivery": {
           "type": "string",
           "enum": ["interrupt", "boundary", "turn_end"],
-          "description": "boundary (default), interrupt or turn_end, as described above; ignored for a person's message."
+          "description": "boundary (default), interrupt, or turn_end."
         },
         "inputId": {
           "type": "string",
-          "description": "Your own lowercase UUID for the message: sending it again returns the first receipt."
+          "description": "Lowercase UUID for idempotent delivery."
         },
         "attachments": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Files to copy to the session: paths in your workspace folder, paths in your own temp folder ($TMPDIR), or att_… ids you were given; at most 10, 25 MB each. They land in one folder under .foundry/attachments of its workspace (deliveredAttachments lists the paths); a session on another device sees only files handed over this way."
+          "description": "Workspace/$TMPDIR paths or att_… ids (max 10, 25 MB each)."
         },
         "profileId": {
           "type": "string"
         },
         "provider": {
           "type": "string",
-          "enum": ["claude", "codex"]
+          "enum": ["claude", "codex", "antigravity"]
         },
         "model": {
           "type": "string"
         },
         "itemId": {
           "type": "string",
-          "description": "Your helper (one create_session started) moves to this item of the person's list, open and not archived: for the assistant one of its own, for a session the person started in a workspace one homed there. Its reports then reach that item's holder. Without it the helper stays on its item."
+          "description": "Move this helper to an open person list item."
         },
         "personQuote": {
           "type": "string",
-          "description": "The person's own words, from one of their messages in your conversation, that this message passes on (an approval or a decision of theirs). Foundry finds them there as update_list checks a quote and adds them to the message as a checked fact: whose words, when they were written and a link to your conversation. Words not found refuse the call. Not with the answer to an approval the session waits on. At most 500 characters; mark words left out with …."
+          "description": "Verbatim quote (<=500 chars, … for omissions) from the person's messages in this chat (not for approval replies)."
         }
       },
       "required": ["sessionId", "prompt"]
@@ -1991,7 +1972,7 @@
     "_meta": {
       "anthropic/searchHint": "workspaces & skills: which projects mention a host, service, code name, file or skill"
     },
-    "description": "Look a name up across the person's projects (a host, service, code name, file or skill, e.g. sats-tokyo-7 or cliproxyapi): which projects' chats, sessions, file names, skills or connectors mention every term of query, with how often (mentions), in how many of them (sources), when last (lastAt), the stored terms that matched and up to 3 examples (a chat or session id read_context reads, its title and time); and the skills installed on their computers whose names hold the terms, for every project there or for the projects named. Counts and pointers only, never what was said. A mention is talk, not location: a service, host or group discussed in a project may live or be handled in another one.",
+    "description": "Search for a name/term across the person's projects (chats, sessions, filenames, skills, connectors): returns per-project mention counts, source counts, lastAt, matched terms, up to 3 session/chat pointers (for read_context), plus matching installed skills. Returns counts and pointers only, not message text.",
     "summary": "Finds which of the person's projects mention a name, with counts, last time and example chats.",
     "limits": [
       "Only the projects the assistant covers (the person's readable projects within its permission package), not archived ones.",
@@ -2030,7 +2011,7 @@
     "_meta": {
       "anthropic/searchHint": "workspaces & skills: create or register a project, clone, folder"
     },
-    "description": "Create a project with its own files: a short human name, a one-sentence purpose and the skills it needs. source.kind: empty (a new folder), clone (source.url) or existing (source.path, a folder the person has). needs lists what it needs from a computer, as the key:value words list_computers shows; without deviceId Foundry picks a device that has them. Answers the project (id, name, device) and why that place; {\"status\": \"no_place_fits\", \"missing\", \"computers\"} when none fits (nothing is created); or {\"status\": \"needs_confirmation\", \"proposalId\", \"summary\"}: a card is in front of the person and Foundry sends their answer as a notice. A \"not allowed\" error is final for this request.",
+    "description": "Create a workspace project (name, purpose, skills). source.kind: empty, clone (source.url) or existing (source.path). needs lists required device tags (from list_computers); omits deviceId to auto-pick. Returns created project, no_place_fits (with missing/computers), or needs_confirmation (proposalId, summary) when awaiting person approval.",
     "summary": "Creates and registers a new project (empty, cloned or an existing folder), or proposes it to the person.",
     "limits": [
       "Only on the person's own devices that allow new projects, inside their managed folders (default ~/Foundry).",
@@ -2459,7 +2440,7 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: tie an execution step to an authorized saved item"
     },
-    "description": "Tie one authorized execution step to a saved item on the person's list: needs an execute plan with matching workspace and intentRevision. A helper that is not part of an item starts with create_session and continues with send_message. The same stepKey with the exact same request answers the same operation (safe to retry). Answers a durable operation, not completion, and helper: the account, model and effort a new helper runs on, or why it cannot run on that computer yet (unavailable; the step waits and starts by itself). executionChoice is default or an alternative from get_execution_default; values outside the configured default and alternatives are refused. sessionId reuses the item's existing session and keeps its model.",
+    "description": "Start a durable execution step for an item with an execute plan (matching workspace & intentRevision). Same stepKey+request is idempotent. Returns operation and chosen helper account/model/effort (or unavailable/waiting if device cannot run yet). executionChoice is default or an alternative from get_execution_default. sessionId reuses the item's session.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2521,7 +2502,7 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: add or update the person's items, plans, done things"
     },
-    "description": "Keep the person’s items. add captures an item in their own words (status open by default, intentKey prevents duplicate captures). update changes the given fields of item.id with its revision. A quote from this conversation is required to add or change text, when, at or remind. Plan and status updates can use the agent’s judgement. Marking an existing item done requires plan.evidence with result references. Dropping or reopening requires item.reason. An unanswered person request blocks closing. A plan with progress waiting and waitingOn person puts waitingFor in Needs you. The answer reaches the item’s follower, and a plan without waitingOn person withdraws the request. An execute plan is what dispatch_item runs. A plan update without acceptance keeps existing criteria. archive needs a closed item with no live helper. restore brings back helpers the archive took. claim follows the item, replacing its current holder. release stops following it. decide appends the person’s decision using item.decision and their quote. item.supersedes names an earlier decision it replaces. item.home names the responsible workspace (empty for the assistant’s inbox). Workspace sessions keep only items homed there.",
+    "description": "Manage the person's items. add captures an item (intentKey deduplicates). update edits item.id at revision. quote from this chat is required for add/decide or changing text/when/at/remind. done needs plan.evidence; dropped/reopen need reason. plan waiting+waitingOn=person surfaces waitingFor in Needs you. archive/restore/claim/release take item.id. decide records decision (optional supersedes). home sets workspace (\"\"=inbox).",
     "summary": "Captures the person’s items and records their progress, status, ownership and reminders.",
     "limits": [
       "One item per call; text at most 200 characters, when at most 60, summary at most 1500.",
@@ -2542,84 +2523,72 @@
             "claim",
             "release",
             "decide"
-          ],
-          "description": "add or update an item; archive, restore, claim or release it (item.id only); decide records the person's decision on item.id."
+          ]
         },
         "item": {
           "type": "object",
           "properties": {
             "id": {
-              "type": "string",
-              "description": "The item to update."
+              "type": "string"
             },
             "text": {
               "type": "string",
-              "maxLength": 200,
-              "description": "The thing, one short line in the person's language (\"Reply to the recruiters on WeChat\")."
+              "description": "Item text (<=200 chars)."
             },
             "when": {
               "type": "string",
-              "maxLength": 60,
-              "description": "When, in the person's words; empty when they did not say."
+              "description": "Timing (<=60 chars)."
             },
             "at": {
               "type": "string",
-              "description": "when as a time: RFC 3339, or \"2026-10-15 18:30\" in their time zone; empty clears it."
+              "description": "RFC 3339 or YYYY-MM-DD HH:MM; \"\" clears."
             },
             "remind": {
-              "type": "boolean",
-              "description": "Foundry reminds you at at while the item is open; needs at."
+              "type": "boolean"
             },
             "status": {
               "type": "string",
-              "enum": ["open", "done", "dropped"],
-              "description": "open, done with completion evidence, or dropped with a reason."
+              "enum": ["open", "done", "dropped"]
             },
             "reason": {
               "type": "string",
-              "maxLength": 300,
-              "description": "Why the item was dropped or reopened. Recorded on the status change in the timeline."
+              "description": "Drop/reopen reason (<=300 chars)."
             },
             "owner": {
               "type": "string",
-              "enum": ["person", "assistant"],
-              "description": "person (they do it) or assistant (you do it through helpers)."
+              "enum": ["person", "assistant"]
             },
             "summary": {
               "type": "string",
-              "maxLength": 1500,
-              "description": "The item's running context in Markdown, replacing the old one: what was asked, done, the result, what is open. Foundry never writes it."
+              "description": "Markdown context (<=1500 chars)."
             },
             "taskId": {
               "type": "string",
-              "description": "Your task (list_tasks) that helps with this item; the task moves here from its previous item."
+              "description": "Task id (list_tasks)."
             },
             "quote": {
               "type": "string",
-              "description": "The person's own words from this conversation (… for words left out). Required for add, decide, and edits to text, when, at or remind."
+              "description": "Person's verbatim quote (… for omissions)."
             },
             "home": {
               "type": "string",
-              "description": "The workspace (ws_…) responsible for the item; \"\" for the assistant's inbox. Moving it records a rehomed event."
+              "description": "Workspace id or \"\"."
             },
             "decision": {
               "type": "string",
-              "maxLength": 500,
-              "description": "op decide: what the person decided about the item, in one or two sentences (\"not doing X\" is a decision too)."
+              "description": "decide: decision (<=500 chars)."
             },
             "supersedes": {
               "type": "string",
-              "description": "op decide: the id of the item's earlier decision this one replaces (the item file lists decisions with their ids)."
+              "description": "decide: replaced decision id."
             },
             "revision": {
               "type": "integer",
-              "minimum": 1,
-              "description": "Current item revision from read_list; a stale update is refused. Pass it when updating."
+              "description": "Revision from read_list."
             },
             "intentKey": {
               "type": "string",
-              "maxLength": 100,
-              "description": "Stable key for this intent within the current input; reuse it on retries."
+              "description": "Retry key."
             },
             "plan": {
               "type": "object",
@@ -2627,125 +2596,54 @@
               "properties": {
                 "route": {
                   "type": "object",
-                  "required": ["kind", "reason", "needsClarification"],
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "record",
-                        "continue",
-                        "existing",
-                        "create",
-                        "multiple",
-                        "clarify"
-                      ]
-                    },
-                    "reason": {
-                      "type": "string",
-                      "maxLength": 2000
-                    },
-                    "alternatives": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      },
-                      "maxItems": 8
-                    },
-                    "needsClarification": {
-                      "type": "boolean"
-                    }
-                  },
-                  "additionalProperties": false
+                  "description": "{kind, reason, alternatives?, needsClarification}."
                 },
                 "mode": {
                   "type": "string",
-                  "enum": ["record", "execute"],
-                  "description": "record unless the person asked you to execute; this field alone grants no permission."
+                  "enum": ["record", "execute"]
                 },
                 "progress": {
                   "type": "string",
                   "enum": ["inbox", "ready", "waiting", "working", "review"]
                 },
                 "nextAction": {
-                  "type": "string",
-                  "maxLength": 2000
+                  "type": "string"
                 },
                 "waitingFor": {
-                  "type": "string",
-                  "maxLength": 1000
+                  "type": "string"
                 },
                 "waitingOn": {
                   "type": "string",
-                  "enum": ["person"],
-                  "description": "person: the item waits on the person for what waitingFor says (with progress waiting)."
+                  "enum": ["person"]
                 },
                 "workspaceId": {
-                  "type": "string",
-                  "description": "The item's home, as item.home."
+                  "type": "string"
                 },
                 "dependencies": {
                   "type": "array",
                   "items": {
                     "type": "string"
-                  },
-                  "maxItems": 32
+                  }
                 },
                 "acceptance": {
                   "type": "array",
-                  "description": "What counts as done, one checkable criterion each. Omitted, the item keeps its criteria; [] clears them.",
                   "items": {
-                    "type": "string",
-                    "maxLength": 300
-                  },
-                  "maxItems": 12
+                    "type": "string"
+                  }
                 },
                 "workRefs": {
                   "type": "array",
-                  "description": "Issues and services this plan works with. Helpers are not set here: a helper's link to the item is its task (update_list taskId, send_message itemId or create_session itemId), and the plan lists it and keeps it when the plan changes.",
-                  "maxItems": 32,
                   "items": {
-                    "type": "object",
-                    "required": ["kind", "id", "workspaceId", "relation"],
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "enum": ["session", "issue", "service"]
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "workspaceId": {
-                        "type": "string"
-                      },
-                      "relation": {
-                        "type": "string",
-                        "enum": ["observing", "executing", "dependency"]
-                      }
-                    }
-                  }
+                    "type": "object"
+                  },
+                  "description": "[{kind, id, workspaceId, relation}]."
                 },
                 "evidence": {
                   "type": "array",
-                  "maxItems": 32,
                   "items": {
-                    "type": "object",
-                    "required": ["kind", "ref", "summary", "observedAt"],
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "enum": ["session", "issue", "file", "url", "user"]
-                      },
-                      "ref": {
-                        "type": "string"
-                      },
-                      "summary": {
-                        "type": "string"
-                      },
-                      "observedAt": {
-                        "type": "string"
-                      }
-                    }
-                  }
+                    "type": "object"
+                  },
+                  "description": "[{kind, ref, summary, observedAt}]."
                 }
               }
             }
@@ -2760,7 +2658,7 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: read the person's items, status, summary, helpers"
     },
-    "description": "Read the person's items one page at a time, newest updated first. Each item shows its revision (pass it to update_list), text, when, owner, status, summary, quote (when short), times and helpers; events and plans are not returned. status and owner narrow the page. from and to bound updatedAt as RFC 3339 instants, [from, to). closedSince instead gives the open items and those closed since a date or time, as before. Archived items come back only with includeArchived. limit is 1 to 50 (default 20); offset takes nextOffset from the last page. Each item also shows its homeWorkspaceId (absent: the assistant's inbox), touches (other workspaces its helpers run in) and holderSessionId (the session following it); workspaceId keeps the items homed in or touching a workspace the person reaches. The answer also gives now in the person's zone, total and the pending operations.",
+    "description": "Read the person's items paged (newest updated first; limit 1-50, default 20; offset=nextOffset). Each item includes revision, text, when, owner, status, summary, quote, homeWorkspaceId, touches, holderSessionId and helpers (no events/plans). Filter by status, owner, from/to (RFC 3339), closedSince, includeArchived, workspaceId. Also returns now, total and pending operations.",
     "summary": "Reads the person's items a page at a time: their words, times, status, summary, home, holder and helpers.",
     "limits": [
       "Only the list of the assistant's own person.",
@@ -2823,7 +2721,7 @@
       "anthropic/searchHint": "person list & memory: needs-you list, ask, hand over, tell, close items",
       "anthropic/alwaysLoad": true
     },
-    "description": "The person's one list of what waits for them (questions, approvals, failed turns, steps only they can take, stuck helpers), each item handled by you or by them. Your items stay yours until you decide. op list: the open items, yours (handler assistant) and the person's (also from chats they started themselves). op ask: a question only the person can answer, with options (2 to 4, optional) when they are short choices; it does not block, and their answer comes back to this conversation as a message naming the question. op hand_over: give one of your items to the person with note, one sentence in their language saying what is needed; with sessionId and no open item (a helper asked in its answer, without a question card) it adds one, with options (2 to 4, optional) when the answer is a short choice. Their answer in the list reaches the helper. op tell: put a short note in the person's list when there is something they should know but nothing to decide; it needs no answer, never reaches a helper, and the person dismisses it. sessionId names the conversation that has the news (default: this one). op resolve: close one of your items; alone, on a question you asked (op ask, or a question card in one of your own conversations), it withdraws the question; the person's next message does not answer such a question, their answer on its card does. A helper waiting on it needs answer (sent to the helper as send_message sends one) or reason (sent to the helper: it gets no answer, and why); an item nobody waits on closes bare. A helper's connector write (source connector_write) is allowed with answer \"Approve\" and personQuote, the person's own words in this conversation that ask for that write; Foundry checks them, sends the write's approval to the helper and shows the person who allowed it and why; reason declines it; without such words, hand it over. Answering a helper with send_message, or a new dispatch to it, closes its items by itself.",
+    "description": "Manage the person's Needs you list (questions, approvals, stuck helpers). Your items stay yours until you decide. op list: open items. op ask: non-blocking question (optional 2-4 options); answer returns as a message. op hand_over: hand an item (or sessionId) to the person with note (optional options); their answer reaches the helper. op tell: dismissible FYI note for sessionId (default this). op resolve: close your item (withdraws your own question; for waiting helper pass answer or reason; connector_write approval needs answer \"Approve\" + personQuote).",
     "summary": "Lists, asks, hands over, tells and closes the items in the person's \"needs you\" list.",
     "limits": [
       "Only the items of the assistant's own person; hand_over and resolve only items of its own helpers, and resolve the questions it asked.",
@@ -2840,38 +2738,38 @@
         },
         "itemId": {
           "type": "string",
-          "description": "The item (hand_over, resolve; a question you asked, with op ask or on a card in your own conversation: resolve withdraws it); or name its helper with sessionId."
+          "description": "Item id for hand_over/resolve (or use sessionId)."
         },
         "sessionId": {
           "type": "string",
-          "description": "A helper session: its open items you handle (hand_over, resolve). tell: the conversation with the news (default this one)."
+          "description": "Helper session (hand_over/resolve) or news source (tell)."
         },
         "question": {
           "type": "string",
-          "description": "ask: the question, one sentence in the person's language (at most 600 characters)."
+          "description": "ask: one-sentence question (<=600 chars)."
         },
         "options": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "ask, and hand_over when it adds the item: 2 to 4 short answers the person can pick from, each at most 80 characters; end the one you recommend with (推荐). Their pick comes back as their answer."
+          "description": "ask/hand_over: 2-4 choices (<=80 chars each; suffix recommended with (推荐))."
         },
         "note": {
           "type": "string",
-          "description": "hand_over and tell: what the person reads, one or two plain sentences (at most 600 characters)."
+          "description": "hand_over/tell: 1-2 sentences for the person (<=600 chars)."
         },
         "answer": {
           "type": "string",
-          "description": "resolve: the answer to the helper's waiting question or approval (\"Approve\" approves), as send_message takes it."
+          "description": "resolve: reply to waiting helper (\"Approve\" approves)."
         },
         "reason": {
           "type": "string",
-          "description": "resolve: why the helper gets no answer, when it waits on one and you do not answer (at most 600 characters); on a connector write, why it is declined."
+          "description": "resolve: why declined or unanswered (<=600 chars)."
         },
         "personQuote": {
           "type": "string",
-          "description": "resolve with answer \"Approve\" on a connector write: the person's own words, from one of their messages in this conversation, that ask for that write. Words not found refuse the call. At most 500 characters; mark words left out with …."
+          "description": "resolve Approve on connector_write: person's verbatim words (<=500 chars, … for omissions)."
         }
       },
       "required": ["op"]
@@ -3306,7 +3204,7 @@
     "_meta": {
       "anthropic/searchHint": "assistant settings: notice, digest, hours, interface, model settings, test, new context"
     },
-    "description": "The assistant's own notice, digest, hours, interface and model settings. op get: sections (notify, quietHours, digest, interface, models, feishu; default all) with the revision and the fields by class. op update: patch, settings fields by name, optional expectedRevision (refused when the settings moved on). Immediate fields (notify, activeHoursStart, activeHoursEnd, urgentAnytime, dailyDigest, dailyDigestTime, simpleInterface, homePage) apply now and answer actionId. Proposal fields (assistantModel, delegateModel, assistantProfileId, executionModels, runDefault, roleOverrides, feishuDirectChat, feishuAppId) answer needs_confirmation. One update is one class. op update with undo: the actionId of an applied immediate update; refused once settings changed since. op notify_instances: the Foundry bot (connectorInstanceId builtin:feishu; reason feishu_not_paired until the person sends the pairing code once in a Feishu direct chat with the bot; reason feishu_not_reachable when Feishu refuses to message them, empty when it can carry notices now), with connectorInstanceId, label and reason. Notices go only to the bot, as its interactive cards; a connector instance is refused. op notify_find_chat: connectorInstanceId and optional chatId; fills the notice chat with the person's self chat (or checks chatId) and answers the chat or a reason. op notify_test: one test notice to connectorInstanceId. op new_context: the person's next message in this conversation starts a fresh context (a new session); note (optional, at most 4000 characters) is your handoff for it. Use it when a matter is settled and what comes next is unrelated; the conversation also starts fresh by itself after 4 quiet hours or once its context passes 150k tokens. The next part reads .foundry/previous-conversation.md (why it started, your note, this part's last exchanges) and keeps your rules, confirmed facts, the person's list and your tasks.",
+    "description": "Read/update assistant settings (notify, quietHours, digest, interface, models, feishu). op get: returns sections & revision. op update: patch + expectedRevision (immediate fields apply now & return actionId for undo; proposal fields return needs_confirmation). op notify_instances/notify_find_chat/notify_test: builtin:feishu notices. op new_context: start next message in fresh session (optional note <=4000 chars).",
     "summary": "Reads and changes the assistant's notice, digest, hours, interface and model settings; tests its notice connector; starts the conversation's next message in a fresh context.",
     "limits": [
       "Immediate fields apply at once and are audited; undo reverts them while nothing else has changed.",
@@ -3383,7 +3281,7 @@
     "_meta": {
       "anthropic/searchHint": "assistant settings: message channels, feishu chat sources, list, create, update, test rules, peers"
     },
-    "description": "The assistant's message channels: each reads one connector source's messages into the assistant's conversations. op list: the channels with their status, and the sources. op peers: accountId; the conversations and senders the channels saw on that source. op test: filters, optional samples and recent with sourceAccountId; answers each verdict and saves nothing. op create: channel, a channel's input (name, source {accountId}, filters, guide, sessionKey, scope, limits, session, followUps, ack, footer, workspaceId); answers needs_confirmation. op update: channelId and patch (channel fields by name). The name and pausing (enabled false) apply now and answer actionId; any other field answers needs_confirmation. op update with undo: the actionId of an applied update; refused while the changed fields are not what it set.",
+    "description": "Manage the assistant's message channels. op list: channels & sources. op peers: observed conversations/senders for accountId. op test: dry-run filters against samples/recent. op create: propose new channel (returns needs_confirmation). op update: patch channelId (name/enabled=false apply immediately returning actionId; other fields return needs_confirmation; undo reverts applied update).",
     "summary": "Reads and changes the assistant's message channels: which connector source it reads, and how it answers.",
     "limits": [
       "A new channel, or a change that widens what a channel reads or writes, waits for the person's card.",
@@ -3452,7 +3350,7 @@
     "_meta": {
       "anthropic/searchHint": "foundry settings: execution default, workspace agent defaults, worker groups, device names and labels, undo"
     },
-    "description": "The person's Foundry setup that no other tool covers. area execution: the execution default, or for workspaceId that workspace's; workspace_defaults: a workspace's agent defaults (workspaceId); worker_groups: the person's worker groups (id optional); devices: the person's devices with labels (id optional). op get answers the area. op update changes one field per call: patch {field: value} with id. worker_groups label and devices name or labels change at once. worker_groups members answer not_applied with the worker_groups call that saves them. execution and workspace_defaults are refused: no Foundry tool sets them yet, so the person sets them in Settings. op undo reverts an update by actionId while the field still holds the value it set. Updates are audited in the person's assistant's change log. op pair_code (area feishu, workspaceId) issues a Feishu pairing code for that workspace's bot: the person's chat sends /pair CODE to the bot as a direct message before it expires (10 minutes); it is audited and has no undo.",
+    "description": "Read/update Foundry settings by area: execution, workspace_defaults, worker_groups, devices, feishu. op get reads area. op update patches one field by id (worker_groups label and devices name/labels apply now; worker_groups members returns not_applied; execution/workspace_defaults refused). op undo reverts by actionId. op pair_code (area feishu, workspaceId) issues a 10m /pair CODE for the workspace bot.",
     "summary": "Reads and changes the person's Foundry setup no other tool covers: the execution default, workspace agent defaults, worker group labels, device names and labels.",
     "limits": [
       "Immediate fields (worker group label, device name and labels) apply at once and are audited; undo reverts them while nothing else has changed them.",

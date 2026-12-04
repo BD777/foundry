@@ -338,3 +338,48 @@ test("a forwarded secret never appears in transport error logs", async (t) => {
   assert.ok(logs.length > 0);
   assert.equal(logs.join("\n").includes(secret), false);
 });
+
+test("foundry_tools op=call unwraps and resolves secretFiles for connector_instances and edge_access", (t) => {
+  const directory = tempDir(t);
+  const secretValue = "wrapped-secret-value-42";
+  writeFileSync(join(directory, "key.txt"), `${secretValue}\n`, {
+    mode: 0o600,
+  });
+  const session = {
+    id: "sess_wrapped_secret",
+    token: "session-wrapped-token",
+  };
+  t.after(registerAmbient(session, "http://127.0.0.1:9999", directory));
+
+  const payload = Buffer.from(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "foundry_tools",
+        arguments: {
+          op: "call",
+          name: "connector_instances",
+          arguments: {
+            action: "create",
+            kind: "open-lark",
+            secretFiles: { appSecret: { path: "key.txt" } },
+          },
+        },
+      },
+    }),
+  );
+  const prepared = prepareConnectorInstanceSecretRequest(
+    payload,
+    `Bearer ${session.token}`,
+    { home: directory },
+  );
+  assert.ok(prepared);
+  assert.deepEqual(prepared.resolvedSecretFields, ["appSecret"]);
+  const parsed = JSON.parse(prepared.body.toString("utf8"));
+  assert.deepEqual(parsed.params.arguments.arguments.secretValues, {
+    appSecret: secretValue,
+  });
+  assert.equal(parsed.params.arguments.arguments.secretFiles, undefined);
+});

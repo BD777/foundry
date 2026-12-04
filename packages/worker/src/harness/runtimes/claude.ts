@@ -13,10 +13,15 @@ import {
 import { windowsClaudeBash } from "../native/native-invocation.js";
 import {
   claudeRenewalPending,
+  clearNativeLoginHealth,
   nativeLoginHealth,
 } from "../native/native-login.js";
 import { nativeLoginEnvironment } from "../native/native-login-environment.js";
-import { readClaudeCatalog } from "../native/native-inspection.js";
+import {
+  inspectNativeAccount,
+  readClaudeCatalog,
+} from "../native/native-inspection.js";
+import { inspectSelectedAccount } from "../native/native-quota-cache.js";
 import { prepareNativeOperation } from "../native/native-operation.js";
 import type { HarnessRuntimeAdapter, InstalledOfficialSkill } from "./types.js";
 
@@ -202,6 +207,15 @@ export const claudeHarnessRuntime: HarnessRuntimeAdapter = {
   displayName: "Claude Code",
   cli: () => nativeCliWithUpdate("claude"),
   health: claudeHealth,
+  clearCachedHealth: clearNativeLoginHealth,
+  inspectAccount: (options) =>
+    options?.runtimeGeneration
+      ? inspectSelectedAccount(
+          "claude",
+          options.runtimeGeneration,
+          options.refresh,
+        )
+      : inspectNativeAccount("claude", options?.source),
   readOfficialSkills: readClaudeOfficialSkills,
   listNativeModels: () => readClaudeCatalog(),
 };
