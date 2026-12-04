@@ -398,6 +398,10 @@ export const personalAgent: Translation<typeof en> = {
     },
   },
   home: {
+    status: {
+      ready: "就绪",
+      working: "处理中",
+    },
     summary: {
       open: "打开助理概览",
       needsYou: "等你处理 {{count}}",

@@ -109,6 +109,10 @@ func TestItemIdleSignalSweepAndRestart(t *testing.T) {
 	agent := defaultAssistantOf(t, server, f.aliceID)
 	archived := f.startSession(t, "ws_alice", "", "follow the old fixture")
 	item := addItem(t, f, agent, "Old fixture", store.PersonalAgentItemOwnerAssistant)
+	item.HomeWorkspaceID, item.Revision = "ws_alice", 0
+	if _, err := server.store.SavePersonalAgentItem(ctx, store.PersonalAgentActorPerson, item); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := server.store.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorSession, agent.ID, item.ID, archived.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -128,28 +132,32 @@ func TestItemIdleSignalSweepAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	server.sweepIdleItems(ctx, updated.Add(itemIdleAfter-time.Nanosecond))
-	if facts := idleFacts(t, server, f.conversation.ID); len(facts) != 0 {
-		t.Fatalf("sweep sent before 24 hours: %v", facts)
+	if waiting, err := server.store.WaitingPersonalAgentItemSignals(ctx, agent.ID, item.ID); err != nil || len(waiting) != 0 {
+		t.Fatalf("sweep queued before 24 hours: %v (%v)", waiting, err)
 	}
 	server.sweepIdleItems(ctx, updated.Add(itemIdleAfter))
 	server.sweepIdleItems(ctx, updated.Add(48*time.Hour))
-	facts := idleFacts(t, server, f.conversation.ID)
-	if len(facts) != 1 || !strings.Contains(facts[0].Prompt, item.ID) ||
-		!strings.Contains(facts[0].Prompt, "Following: this session (the previous follower "+archived.ID+" is archived).") ||
-		!strings.Contains(facts[0].Prompt, "Unanswered person requests: 0.") {
-		t.Fatalf("only the eligible item should reach the assistant home: %v", facts)
+	// Archived holder never falls back to Assistant Home (DEV-357); without a
+	// connected worker to start an item conversation, the idle fact waits on
+	// the item once and delivers when a non-home holder claims it.
+	if facts := idleFacts(t, server, f.conversation.ID); len(facts) != 0 {
+		t.Fatalf("assistant home received an item idle fact: %v", facts)
 	}
 	if facts := idleFacts(t, server, archived.ID); len(facts) != 0 {
 		t.Fatalf("archived holder got a fact: %v", facts)
 	}
-	current, err := server.store.GetPersonalAgentItem(ctx, agent.ID, item.ID)
-	if err != nil || current.HolderSessionID != f.conversation.ID {
-		t.Fatalf("holder = %q (%v), want the assistant home", current.HolderSessionID, err)
+	waiting, err := server.store.WaitingPersonalAgentItemSignals(ctx, agent.ID, item.ID)
+	if err != nil || len(waiting) != 1 || !strings.Contains(waiting[0].Prompt, item.ID) ||
+		!strings.Contains(waiting[0].Prompt, "Unanswered person requests: 0.") {
+		t.Fatalf("waiting idle facts = %v (%v), want one queued on the item", waiting, err)
 	}
-	claims := eventsOfKind(t, f, agent.ID, item.ID, store.PersonalAgentItemEventClaimed)
-	if len(claims) != 2 || claims[1].Actor != store.PersonalAgentActorFoundry ||
-		claims[1].Detail.From != archived.ID || claims[1].Detail.SessionID != f.conversation.ID {
-		t.Fatalf("Foundry handoff is missing from the timeline: %+v", claims)
+	nextHolder := f.startSession(t, "ws_alice", "", "take over the fixture")
+	if _, answer, failed := f.updateItem(t, f.mint(t, nextHolder.ID), "claim", map[string]any{"id": item.ID}); failed {
+		t.Fatal(answer)
+	}
+	facts := idleFacts(t, server, nextHolder.ID)
+	if len(facts) != 1 || !strings.Contains(facts[0].Prompt, item.ID) || !strings.Contains(facts[0].Prompt, "\nFollowing: this session.") {
+		t.Fatalf("next holder idle facts = %v, want one", facts)
 	}
 	if err := server.Shutdown(ctx); err != nil {
 		t.Fatal(err)
@@ -163,15 +171,19 @@ func TestItemIdleSignalSweepAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted.sweepIdleItems(ctx, updated.Add(72*time.Hour))
-	if facts := idleFacts(t, restarted, f.conversation.ID); len(facts) != 1 {
+	if facts := idleFacts(t, restarted, nextHolder.ID); len(facts) != 1 {
 		t.Fatalf("restart repeated the fact: %v", facts)
+	}
+	item, err = restarted.store.GetPersonalAgentItem(ctx, agent.ID, item.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
 	item.Summary = "The fixture is ready for review"
 	if _, err := restarted.store.SavePersonalAgentItem(ctx, store.PersonalAgentActorPerson, item); err != nil {
 		t.Fatal(err)
 	}
 	restarted.sweepIdleItems(ctx, updated.Add(72*time.Hour))
-	if facts := idleFacts(t, restarted, f.conversation.ID); len(facts) != 2 {
+	if facts := idleFacts(t, restarted, nextHolder.ID); len(facts) != 2 {
 		t.Fatalf("no new fact for a changed item: %v", facts)
 	}
 }

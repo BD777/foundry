@@ -20,8 +20,8 @@ import (
 // agentSessionSlimSQL also leaves out its answer and the context handed to
 // its first input, which lists and session reads never show.
 const (
-	agentSessionSummarySQL = `json_set(json_remove(payload_json, '$.events'), '$.lastActivityAt', updated_at)`
-	agentSessionSlimSQL    = `json_set(json_remove(payload_json, '$.events', '$.response', '$.input.importedContext', '$.input.profileTransitionNote'), '$.lastActivityAt', updated_at)`
+	agentSessionSummarySQL = `json_set(json_remove(payload_json, '$.events'), '$.lastActivityAt', updated_at, '$.createdAt', created_at)`
+	agentSessionSlimSQL    = `json_set(json_remove(payload_json, '$.events', '$.response', '$.input.importedContext', '$.input.profileTransitionNote'), '$.lastActivityAt', updated_at, '$.createdAt', created_at)`
 )
 
 func (s *Store) ListAgentSessions(ctx context.Context, workspaceID string) ([]store.AgentSession, error) {
@@ -537,6 +537,7 @@ func (start sessionStart) record(id string, inputID string, now time.Time) store
 			ChannelOrigin:   input.ChannelOrigin,
 			InputSource:     input.FirstInputSource(),
 		},
+		CreatedAt:    formatTime(now),
 		CreatedLabel: "just now",
 		UpdatedLabel: "queued",
 		Events:       []store.AgentSessionEvent{},

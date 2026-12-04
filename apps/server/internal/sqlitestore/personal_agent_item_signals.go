@@ -326,6 +326,32 @@ func (s *Store) DeliverPersonalAgentItemSignal(ctx context.Context, item store.S
 	return admission, delivered && err == nil, err
 }
 
+func (s *Store) MarkPersonalAgentItemSignalSent(ctx context.Context, signalID, recipientID string, at time.Time, handoff *store.PersonalAgentItemSignalHandoff) (bool, error) {
+	marked := false
+	err := s.withTx(ctx, func(tx *Store) error {
+		result, err := tx.conn().ExecContext(ctx, `UPDATE pa_item_signals SET sent_session_id = ?, sent_at = ? WHERE id = ? AND sent_at = ''`,
+			recipientID, formatTime(at), signalID)
+		if err != nil {
+			return fmt.Errorf("mark item signal sent: %w", err)
+		}
+		changed, err := result.RowsAffected()
+		if err != nil || changed == 0 {
+			return err
+		}
+		if handoff != nil {
+			if err := tx.handoffItemSignal(ctx, *handoff, recipientID); err != nil {
+				return err
+			}
+		}
+		marked = true
+		return nil
+	})
+	if errors.Is(err, errItemSignalRouteChanged) {
+		return false, nil
+	}
+	return marked && err == nil, err
+}
+
 func (s *Store) handoffItemSignal(ctx context.Context, handoff store.PersonalAgentItemSignalHandoff, recipientID string) error {
 	item, err := s.GetPersonalAgentItem(ctx, handoff.AssistantID, handoff.ItemID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -341,7 +367,7 @@ func (s *Store) handoffItemSignal(ctx context.Context, handoff store.PersonalAge
 		return errItemSignalRouteChanged
 	}
 	previous, err := s.GetAgentSessionSummary(ctx, handoff.PreviousHolderID)
-	if err == nil && previous.ArchivedAt == "" {
+	if err == nil && previous.ArchivedAt == "" && !handoff.AllowLivePrevious {
 		return errItemSignalRouteChanged
 	}
 	if err != nil && !errors.Is(err, store.ErrNotFound) {

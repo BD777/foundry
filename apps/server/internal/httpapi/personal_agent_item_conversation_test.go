@@ -340,25 +340,43 @@ func TestItemConversationDoesNotTakeUnrelatedRemindersOrDigest(t *testing.T) {
 	scoped := s2ItemRun(t, f, agent, "item", "Follow up", item.ID)
 	f.daemon.complete(scoped, "Done")
 	waitForStatus(t, f.db, scoped.ID, "completed")
-	addReminder("Another item")
-	checkNotice := func(sessionID, noticeKind string) {
-		t.Helper()
-		run := f.daemon.nextChatRun()
-		if run.Session.ID != sessionID || run.Session.Input.InputSource == nil || run.Session.Input.InputSource.NoticeKind != noticeKind {
-			t.Fatalf("notice in session %s = %+v, want %s in %s", run.Session.ID, run.Session.Input.InputSource, noticeKind, sessionID)
-		}
-		f.daemon.complete(run.Session, "Received")
-		waitForStatus(t, f.db, run.Session.ID, "completed")
-	}
+	other := addReminder("Another item")
 	if err := f.server.assistant.SendReminders(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	checkNotice(scoped.ID, store.NoticeKindReminder)
-	checkNotice(home.ID, store.NoticeKindReminder)
 	if err := f.server.assistant.SendDigests(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	checkNotice(home.ID, store.NoticeKindDigest)
+	// Neither Home nor the item conversation is interrupted; reminders and
+	// digests land in Needs you instead (DEV-357).
+	deadline := time.After(150 * time.Millisecond)
+	for done := false; !done; {
+		select {
+		case run := <-f.daemon.runs:
+			if run.Session.ID == home.ID || run.Session.ID == scoped.ID {
+				t.Fatalf("reminder or digest unexpectedly woke session %s", run.Session.ID)
+			}
+		case <-deadline:
+			done = true
+		}
+	}
+	pending, err := f.db.ListVisiblePendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotItems := map[string]bool{}
+	digests := 0
+	for _, p := range pending {
+		switch p.Source {
+		case store.PendingSourceReminder:
+			gotItems[p.WaitItemID] = true
+		case store.PendingSourceDigest:
+			digests++
+		}
+	}
+	if !gotItems[item.ID] || !gotItems[other.ID] || digests != 1 {
+		t.Fatalf("needs you reminders=%v digests=%d, want items %s & %s and 1 digest", gotItems, digests, item.ID, other.ID)
+	}
 }
 
 func TestItemConversationClassifiedAtSessionPersistenceAndOwnedByNondefaultAssistant(t *testing.T) {

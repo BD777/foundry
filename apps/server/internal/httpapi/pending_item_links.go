@@ -94,7 +94,7 @@ func (s *Server) needsYouByItem(ctx context.Context, userID string) (map[string]
 		return nil, err
 	}
 	for _, item := range pending {
-		if !waitsOnPerson(item) {
+		if !waitsOnPerson(item) || item.Source == store.PendingSourceReminder || item.Source == store.PendingSourceDigest {
 			continue
 		}
 		itemID := item.WaitItemID

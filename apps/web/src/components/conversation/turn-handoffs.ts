@@ -11,12 +11,13 @@
  * collapsed process group.
  */
 export type TurnHandoffKind =
-  "create_session" | "send_message" | "dispatch_item";
+  "create_session" | "send_message" | "dispatch_item" | "steer_item";
 
-const handoffToolKinds = new Set<TurnHandoffKind>([
+const handoffToolNames = new Set([
   "create_session",
   "send_message",
   "dispatch_item",
+  "update_list",
 ]);
 
 /** The fields a turn's tool steps give to a handoff. */
@@ -84,6 +85,8 @@ export interface TurnHandoffView {
   /** The workspace's name, never its id. */
   workspace?: string;
   title?: string;
+  /** The item id when the handoff targets a list item (opens /items/:id). */
+  itemId?: string;
   itemTitle?: string;
   delivery?: "interrupt" | "turn_end";
   status?: string;
@@ -110,12 +113,19 @@ export function toolHandoffs(
   }
   const handoffs: TurnHandoff[] = [];
   for (const [callId, group] of byCall) {
-    const name = group
+    const rawName = group
       .map((step) => foundryToolName(step.text))
-      .find((value): value is TurnHandoffKind => Boolean(value));
-    if (!name) continue;
-    const call = group.find((step) => foundryToolName(step.text) === name)!;
+      .find((value): value is string => Boolean(value));
+    if (!rawName) continue;
+    const call = group.find((step) => foundryToolName(step.text) === rawName)!;
     const input = toolInputFields(call.text);
+    const name: TurnHandoffKind | undefined =
+      rawName === "update_list"
+        ? fieldString(input, "op") === "steer"
+          ? "steer_item"
+          : undefined
+        : (rawName as TurnHandoffKind);
+    if (!name) continue;
     const result: Record<string, unknown> = {};
     let error = "";
     for (const step of group) {
@@ -180,6 +190,22 @@ export function toolHandoffs(
           fieldString(result, "targetSessionId");
         handoff.status = fieldString(result, "status");
         break;
+      case "steer_item": {
+        const inputItem = fieldRecord(input, "item");
+        const resultItem = fieldRecord(result, "item");
+        handoff.itemId =
+          fieldString(result, "itemId") ??
+          (resultItem ? fieldString(resultItem, "id") : undefined) ??
+          (inputItem ? fieldString(inputItem, "id") : undefined);
+        const itemText = resultItem
+          ? fieldString(resultItem, "text")
+          : undefined;
+        if (itemText) handoff.title = itemText;
+        handoff.sessionId = fieldString(result, "conversationSessionId");
+        handoff.status =
+          fieldString(result, "delivery") ?? fieldString(result, "status");
+        break;
+      }
     }
     if (handoff.failure === undefined) {
       const reason = fieldString(result, "error");
@@ -237,7 +263,10 @@ export function viewHandoff(
     ...(workspaceId ? { workspaceId } : {}),
     ...(workspace ? { workspace } : {}),
     ...(title ? { title } : {}),
-    ...(handoff.itemId ? { itemTitle: lookups.item?.(handoff.itemId) } : {}),
+    ...(handoff.itemId ? { itemId: handoff.itemId } : {}),
+    ...(handoff.itemId
+      ? { itemTitle: lookups.item?.(handoff.itemId) ?? title }
+      : {}),
     ...(handoff.delivery ? { delivery: handoff.delivery } : {}),
     ...(status ? { status } : {}),
     ...(handoff.failed ? { failed: true } : {}),
@@ -254,15 +283,13 @@ export function viewHandoffs(
 }
 
 /** "mcp__foundry__create_session" and "foundry.create_session" alike. */
-function foundryToolName(text: string): TurnHandoffKind | undefined {
+function foundryToolName(text: string): string | undefined {
   const firstLine = text.trimStart().split(/\r?\n/, 1)[0]?.trim() ?? "";
   const match = /^(?:mcp__foundry__|foundry\.)([a-z][a-z0-9_]*)$/.exec(
     firstLine,
   );
   const name = match?.[1];
-  return name && handoffToolKinds.has(name as TurnHandoffKind)
-    ? (name as TurnHandoffKind)
-    : undefined;
+  return name && handoffToolNames.has(name) ? name : undefined;
 }
 
 interface FencedBlock {
@@ -354,6 +381,16 @@ function fieldString(
 ): string | undefined {
   const value = fields[key];
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function fieldRecord(
+  fields: Record<string, unknown>,
+  key: string,
+): Record<string, unknown> | undefined {
+  const value = fields[key];
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
 }
 
 /**
@@ -491,7 +528,14 @@ function readTopLevelFields(source: string): Record<string, unknown> {
       index += 4;
       continue;
     }
-    if (start === "{" || start === "[") {
+    if (start === "{") {
+      if (key === "item") {
+        fields[key] = readTopLevelFields(source.slice(index));
+      }
+      skipValue();
+      continue;
+    }
+    if (start === "[") {
       skipValue();
       continue;
     }

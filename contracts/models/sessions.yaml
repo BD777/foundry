@@ -1519,6 +1519,9 @@ components:
               type: string
             error:
               type: string
+            createdAt:
+              description: "`createdAt` is when the session was first created; never changes across turns."
+              type: string
             startedAt:
               type: string
             lastActivityAt:

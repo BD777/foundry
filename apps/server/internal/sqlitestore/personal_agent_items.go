@@ -338,6 +338,12 @@ func (s *Store) claimPersonalAgentItem(ctx context.Context, actor, assistantID, 
 			return err
 		}
 		saved, err = tx.GetPersonalAgentItem(ctx, assistantID, id)
+		if err != nil {
+			return err
+		}
+		// Taking over an item alone does not rearm the idle fact for this update.
+		_, err = tx.conn().ExecContext(ctx, `UPDATE pa_item_signals SET merge_key = ? WHERE assistant_id = ? AND item_id = ? AND merge_key = ?`,
+			idleItemSignalKey+saved.UpdatedAt, item.AssistantID, item.ID, idleItemSignalKey+item.UpdatedAt)
 		return err
 	})
 	return saved, replaced, err

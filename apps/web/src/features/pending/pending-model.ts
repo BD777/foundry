@@ -123,7 +123,10 @@ export function groupPendingItems(
     // belong to, not a chat chosen among them (their attempts may run in
     // several chats; a write waits for the person, not a chat).
     const assistantOwn =
-      item.source === "assistant_inbox" || item.source === "connector_write";
+      item.source === "assistant_inbox" ||
+      item.source === "connector_write" ||
+      item.source === "reminder" ||
+      item.source === "digest";
     // An item waiting on the person belongs to that item, not a chat; so
     // does what the assistant's own conversation asks about an item.
     const waitingItem =
@@ -463,7 +466,12 @@ export function pendingPrimary(item: PendingItem): PendingPrimary {
   // A saved message's actions are retry, not-process and its attempt.
   if (item.source === "assistant_inbox") return "none";
   // A note needs no answer: the person reads it and dismisses it (DEV-278).
-  if (item.source === "notice") return "none";
+  if (
+    item.source === "notice" ||
+    item.source === "reminder" ||
+    item.source === "digest"
+  )
+    return "none";
   if (pendingPersonal(item)) return "open";
   const canReply = pendingCanReply(item);
   if (item.options?.length && canReply) return "options";

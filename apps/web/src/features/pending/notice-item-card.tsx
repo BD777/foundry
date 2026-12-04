@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ArrowRight, Check, Info } from "lucide-react";
+import { ArrowRight, Bell, Check, Info, ScrollText } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
 import { Alert } from "../../components/ui/alert";
@@ -34,6 +34,14 @@ export function NoticeItemCard({
   const [error, setError] = useState("");
   const resolved = pendingResolved(item);
   const note = (item.note || item.excerpt || item.title).trim();
+  const isDigest = item.source === "digest";
+  const isReminder = item.source === "reminder";
+  const sourceKey = isReminder
+    ? "source.reminder"
+    : isDigest
+      ? "source.digest"
+      : "source.notice";
+  const Icon = isReminder ? Bell : isDigest ? ScrollText : Info;
   const origin = pendingOrigin(
     item,
     t("page.untitled"),
@@ -69,15 +77,31 @@ export function NoticeItemCard({
         size="chat"
         tone={resolved ? "muted" : "brass"}
       >
-        <Info size={15} />
+        <Icon size={15} />
       </IconBox>
       <div className="grid min-w-0 gap-1.5">
+        {isDigest && item.title && item.title.trim() !== note ? (
+          <p
+            className={cn(
+              "min-w-0 text-sm leading-[1.45] font-medium wrap-anywhere",
+              resolved ? "text-ink-muted" : "text-ink",
+            )}
+            id={titleId}
+          >
+            {item.title}
+          </p>
+        ) : null}
         <p
           className={cn(
             "min-w-0 text-sm leading-[1.45] wrap-anywhere",
-            resolved ? "text-ink-muted" : "text-ink",
+            isDigest ? "whitespace-pre-line text-ink-muted" : undefined,
+            resolved ? "text-ink-muted" : isDigest ? undefined : "text-ink",
           )}
-          id={titleId}
+          id={
+            isDigest && item.title && item.title.trim() !== note
+              ? undefined
+              : titleId
+          }
         >
           {note}
         </p>
@@ -88,7 +112,7 @@ export function NoticeItemCard({
               {t(`item.origin.${origin.kind}`, { name: origin.name })}
             </span>
           ) : null}
-          <span className="text-ink-muted">{t("source.notice")}</span>
+          <span className="text-ink-muted">{t(sourceKey)}</span>
           <time
             className="tabular-nums"
             dateTime={resolved ? item.resolvedAt : item.createdAt}

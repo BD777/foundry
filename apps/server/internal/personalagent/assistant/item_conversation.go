@@ -14,6 +14,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
+	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -43,14 +46,62 @@ func (s *Service) checkItemOfMessage(ctx context.Context, agent store.PersonalAg
 }
 
 func (s *Service) conversationItemID(ctx context.Context, agent store.PersonalAgent, session store.AgentSession) (string, error) {
-	if session.WorkspaceAccess != store.SessionWorkspaceAccessRead || session.WorkspaceID != agent.WorkspaceID {
+	if session.WorkspaceID != agent.WorkspaceID {
 		return "", nil
 	}
-	id, err := s.store.PersonalAgentConversationItem(ctx, agent.ID, session.ID, session.Input.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		return "", nil
+	if session.WorkspaceAccess == store.SessionWorkspaceAccessRead {
+		id, err := s.store.PersonalAgentConversationItem(ctx, agent.ID, session.ID, session.Input.ID)
+		if err == nil && id != "" {
+			return id, nil
+		}
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return "", err
+		}
 	}
-	return id, err
+	// A conversation break continuation of an item conversation inherits its
+	// item binding even before a new inbox row names the continuation.
+	current := session.ID
+	for range maxBreakChain {
+		if current == "" {
+			break
+		}
+		b, err := s.store.ConversationBreakBefore(ctx, current)
+		if err != nil || b.SessionID == "" || b.SessionID == current {
+			break
+		}
+		current = b.SessionID
+		id, err := s.store.PersonalAgentConversationItem(ctx, agent.ID, current, "")
+		if err == nil && id != "" {
+			return id, nil
+		}
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return "", err
+		}
+	}
+	return "", nil
+}
+
+// isHomeConversation reports whether session is part of the assistant's home
+// conversation rather than an item's conversation, a channel conversation, or
+// a regular project workspace chat (DEV-357).
+func (s *Service) isHomeConversation(ctx context.Context, agent store.PersonalAgent, session store.AgentSession) bool {
+	if agent.WorkspaceID == "" || session.WorkspaceID != agent.WorkspaceID {
+		return false
+	}
+	if session.ChannelOrigin != nil || session.Input.ChannelOrigin != nil {
+		return false
+	}
+	if session.Role != "" && session.Role != store.AgentSessionRolePersonalAgent {
+		return false
+	}
+	if session.ParentSessionID != "" || session.IssueID != "" {
+		return false
+	}
+	if session.Source != "" && session.Source != store.SessionSourceChat {
+		return false
+	}
+	itemID, err := s.conversationItemID(ctx, agent, session)
+	return err == nil && itemID == ""
 }
 
 func (s *Service) canRunItemConversation(deviceID string) bool {
@@ -144,8 +195,10 @@ func (s *Service) claimItem(ctx context.Context, agent store.PersonalAgent, item
 	}
 	// A part the same conversation went on from is no other holder: it
 	// hears nothing (a break, DEV-336, makes sessionID its current part).
+	// The assistant's home conversation also never receives item handover
+	// notices (DEV-357).
 	oldPart := s.CurrentPart(ctx, replaced)
-	if !s.liveFollower(ctx, oldPart, sessionID) {
+	if !s.liveItemFollower(ctx, agent.ID, oldPart, sessionID) {
 		return nil
 	}
 	text := fmt.Sprintf("事项『%s』改由另一段对话跟进。", item.Text)
@@ -161,4 +214,86 @@ func (s *Service) claimItem(ctx context.Context, agent store.PersonalAgent, item
 		log.Printf("item %s: tell previous holder %s it moved: %v", itemID, oldPart, err)
 	}
 	return nil
+}
+
+// StartItemSignalSession bootstraps a fresh read-only conversation for an open
+// item when a waiting signal has no live non-home holder (DEV-357). It uses
+// the assistant's current coordinator model and never touches the assistant's
+// home conversation. Returns ("", false, nil) when the assistant is paused,
+// its home device is offline, its worker lacks read-only item session support,
+// or no coordinator runtime is available; the signal stays queued on the item.
+func (s *Service) StartItemSignalSession(ctx context.Context, target SignalTarget, signal store.PersonalAgentItemSignal, prompt string, handoff *store.PersonalAgentItemSignalHandoff) (string, bool, error) {
+	if !target.NeedsItemConversation || target.AssistantID == "" || target.ItemID == "" {
+		return "", false, nil
+	}
+	agent, err := s.store.GetAssistant(ctx, target.AssistantID)
+	if err != nil || agent.State != store.PersonalAgentActive {
+		return "", false, nil
+	}
+	if !s.devices.Connected(agent.HomeDeviceID) || !s.canRunItemConversation(agent.HomeDeviceID) {
+		return "", false, nil
+	}
+	if err := s.checkItemOfMessage(ctx, agent, target.ItemID); err != nil {
+		return "", false, nil
+	}
+	inboxID := flow.Key("inbox", agent.UserID, agent.ID, HomeInboxChannel, target.ItemID, "signal:"+signal.ID)
+	inputID := flow.InputID(inboxID)
+	// Reconcile if a previous attempt already started this signal's session.
+	if existingID, err := s.store.WorkRunInputSession(ctx, inputID); err == nil && existingID != "" {
+		_, _ = s.store.MarkPersonalAgentItemSignalSent(ctx, signal.ID, existingID, time.Now().UTC(), handoff)
+		return existingID, true, nil
+	}
+	snapshot, err := s.runs.Pin(ctx, agent, inboxID, "coordinator", agent.WorkspaceID)
+	if err == nil {
+		err = s.runs.CheckPinned(ctx, snapshot)
+	}
+	if err != nil {
+		return "", false, nil
+	}
+	entry, err := s.store.CapturePersonalAgentInbox(ctx, store.PersonalAgentInboxEntry{
+		ID:          inboxID,
+		UserID:      agent.UserID,
+		AssistantID: agent.ID,
+		Channel:     HomeInboxChannel,
+		MessageID:   "signal:" + signal.ID,
+		Text:        prompt,
+		InputID:     inputID,
+		ItemID:      target.ItemID,
+		Timezone:    s.PersonLocation(ctx, agent).String(),
+	})
+	if err != nil {
+		return "", false, err
+	}
+	// Claim the inbox row as dispatching so DrainInbox does not race to start
+	// a duplicate turn for this signal.
+	entry.Status, entry.LeaseUntil = "dispatching", time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano)
+	if claimed, err := s.store.SavePersonalAgentInbox(ctx, entry); err == nil {
+		entry = claimed
+	}
+	input := run.SessionInput(snapshot, prompt, inputID)
+	input.WorkspaceAccess = store.SessionWorkspaceAccessRead
+	input.InputSource = signal.Source
+	if err := s.sessions.ResolveDevice(ctx, &input); err != nil {
+		return "", false, nil
+	}
+	now := time.Now().UTC()
+	beforeDispatch := func(ctx context.Context, created store.AgentSession) error {
+		if _, err := s.store.MarkPersonalAgentItemSignalSent(ctx, signal.ID, created.ID, now, handoff); err != nil {
+			return err
+		}
+		if handoff == nil {
+			return s.claimItem(ctx, agent, target.ItemID, created.ID, "")
+		}
+		return nil
+	}
+	created, err := s.sessions.CreateAndDispatch(ctx, input, sessions.StartOptions{Reconcile: true, BeforeDispatch: beforeDispatch})
+	if err != nil || created.ID == "" {
+		return "", false, err
+	}
+	entry.Status, entry.WaitingReason, entry.SessionID, entry.LeaseUntil = "delivered", "", created.ID, ""
+	if _, err := s.store.SavePersonalAgentInbox(ctx, entry); err != nil {
+		log.Printf("item %s: save signal inbox binding %s: %v", target.ItemID, entry.ID, err)
+	}
+	_ = s.store.BindPersonalAgentRunSnapshot(ctx, agent.ID, flow.Key("parun", agent.UserID, inboxID), created.ID)
+	return created.ID, true, nil
 }

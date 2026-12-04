@@ -82,6 +82,8 @@ const kindIcon = {
   notice: { icon: Info, tone: "brass" },
   assistant_question: { icon: MessagesSquare, tone: "brass" },
   item_wait: { icon: ListChecks, tone: "brass" },
+  reminder: { icon: Info, tone: "brass" },
+  digest: { icon: ScrollText, tone: "brass" },
 } as const;
 
 /** Pending item actions and layout shared by the inbox, chat and item views. */
@@ -148,7 +150,11 @@ export function PendingItemCard({
         showOrigin={showOrigin}
       />
     );
-  if (item.source === "notice")
+  if (
+    item.source === "notice" ||
+    item.source === "reminder" ||
+    item.source === "digest"
+  )
     return (
       <NoticeItemCard
         item={item}

@@ -49,7 +49,8 @@ type PersonalAgentItemRef struct {
 // PersonalAgentItemSignalHandoff names the holder a fallback may replace.
 type PersonalAgentItemSignalHandoff struct {
 	PersonalAgentItemRef
-	PreviousHolderID string
+	PreviousHolderID  string
+	AllowLivePrevious bool
 }
 
 // IdlePersonalAgentItem is an open assistant-owned item with no live helper
@@ -101,4 +102,8 @@ type PersonalAgentItemSignalStore interface {
 	// Only one recipient can take the signal.
 	// A fallback handoff replaces the unavailable holder in that transaction.
 	DeliverPersonalAgentItemSignal(ctx context.Context, item SessionInboxItem, at time.Time, handoff *PersonalAgentItemSignalHandoff) (SessionInboxAdmission, bool, error)
+	// MarkPersonalAgentItemSignalSent marks a waiting signal delivered to
+	// recipientID (when recipientID ran the signal directly as its opening
+	// turn) and applies any fallback holder handoff in the same transaction.
+	MarkPersonalAgentItemSignalSent(ctx context.Context, signalID, recipientID string, at time.Time, handoff *PersonalAgentItemSignalHandoff) (bool, error)
 }

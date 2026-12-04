@@ -47,7 +47,11 @@ export type PendingSource =
    * An item whose plan waits on the person (plan.waitingOn person): the
    * person answers it here, and the answer goes to whoever follows the item.
    */
-  | "item_wait";
+  | "item_wait"
+  /** A scheduled reminder for an item that came due (DEV-357). */
+  | "reminder"
+  /** The assistant's daily digest of open items and work (DEV-357). */
+  | "digest";
 
 /**
  * Who handles an open item (docs/assistant-orchestration.md §h): the person

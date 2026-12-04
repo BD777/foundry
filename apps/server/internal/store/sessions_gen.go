@@ -227,8 +227,11 @@ type AgentSession struct {
 	WorkspaceDraftSkills bool              `json:"workspaceDraftSkills,omitempty"`
 
 	// Response `response` is the answer to the latest input.
-	Response       string `json:"response,omitempty"`
-	Error          string `json:"error,omitempty"`
+	Response string `json:"response,omitempty"`
+	Error    string `json:"error,omitempty"`
+
+	// CreatedAt `createdAt` is when the session was first created; never changes across turns.
+	CreatedAt      string `json:"createdAt,omitempty"`
 	StartedAt      string `json:"startedAt,omitempty"`
 	LastActivityAt string `json:"lastActivityAt,omitempty"`
 

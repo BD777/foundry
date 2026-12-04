@@ -296,8 +296,16 @@ function AssistantHomeReady({
               }
             />
           </h1>
-          <Badge tone={stopped ? "warn" : "online"}>
-            {stopped ? t("home.stopped.title") : t("settings.status.running")}
+          <Badge
+            tone={
+              stopped ? "warn" : conversation.working ? "online" : "neutral"
+            }
+          >
+            {stopped
+              ? t("home.stopped.title")
+              : conversation.working
+                ? t("home.status.working")
+                : t("home.status.ready")}
           </Badge>
         </div>
         <p className="max-w-[680px] text-sm leading-[1.55] text-ink-muted max-sidebar:hidden">

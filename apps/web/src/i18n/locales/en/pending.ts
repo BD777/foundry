@@ -46,6 +46,8 @@ export const pending = {
     notice: "A note from your assistant",
     assistant_question: "Your assistant asks",
     item_wait: "An item waits for you",
+    reminder: "Reminder",
+    digest: "Daily digest",
   },
   state: {
     open: "Open",

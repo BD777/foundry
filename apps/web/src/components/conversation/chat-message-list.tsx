@@ -158,6 +158,7 @@ function handoffsEqual(
       handoff.workspaceId === other.workspaceId &&
       handoff.workspace === other.workspace &&
       handoff.title === other.title &&
+      handoff.itemId === other.itemId &&
       handoff.itemTitle === other.itemTitle &&
       handoff.delivery === other.delivery &&
       handoff.status === other.status &&

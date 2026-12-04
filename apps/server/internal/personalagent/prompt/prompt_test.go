@@ -23,6 +23,7 @@ var update = flag.Bool("update", false, "rewrite testdata/*.golden from the outp
 // system.md alone; from that version it covers system.md and every skill.
 // Changing any instruction fails here until it gets a new Version and line.
 var promptVersions = map[string]string{
+	"2026-12-05.1": "4f3fa472ff2f3fb7c3b62cfcbccca5a948402a3e71a585e570ee99b65da039a1", // DEV-357: one-way Assistant -> Item steering via update_list op steer; reminders and daily digests go to Needs you instead of Home
 	"2026-11-29.1": "ec6c1269f911d0904e84a5d16ba7f1ac1ac4c5934529457c47aff1b10dbf29a0", // DEV-338 slice 2: the assistant knows its accounts, browsers and tools may work only on another of the person's computers, and hands the work there before saying no (system.md Asking, assistant-handoff)
 	"2026-11-24.2": "94a8bf93f501aaf7e521ddf16484d5c397360223ba131990e4bde7b4096ba315", // routing judgment: a wrong guess is stated as a cost (a helper in the wrong place, two for two guesses), "which computer" and a project's name are no longer technical questions; dispatching is no longer called cheap
 	"2026-11-24.1": "b9651102a069aed15f0f08408ac2c7be933b20f3dd5445f436f7527186e7a815", // assistant live e2e P2: deleting is stated once, in the rules Foundry rewrites before every run (the old "never: delete anything" contradicted #305); system.md no longer repeats it
