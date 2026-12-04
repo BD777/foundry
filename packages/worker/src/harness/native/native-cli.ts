@@ -6,36 +6,44 @@ import {
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve, win32 } from "node:path";
+import { resolve, win32 } from "node:path";
 import type { NativeCli } from "@bd777/foundry-protocol";
-import { findOnPath } from "../../platform/executable-path.js";
-import { windowsEnv } from "../../platform/windows.js";
+import {
+  currentPlatformHost,
+  getPlatformHost,
+} from "../../platform/host/index.js";
 import { nativeCliInvocation } from "./native-invocation.js";
 import { errorMessage } from "../../platform/utils.js";
 
-import { antigravityBinDir } from "./antigravity.js";
+import {
+  antigravityBinDir,
+  antigravityCommandCandidates,
+} from "./antigravity.js";
 import { antigravityKeyring } from "./antigravity-keyring.js";
 type ManagedRuntime = "claude" | "codex";
 type Runtime = ManagedRuntime | "antigravity";
 
 /**
- * The official standalone installers (macOS and Linux), from each project's
- * README: they install for the current user into ~/.local/bin, so they need
- * neither root nor a writable npm prefix.
+ * The official standalone installers for each runtime on the current OS.
  */
 export const nativeCliInstallCommands: Record<Runtime, string> = {
   get antigravity() {
+    if (currentPlatformHost.capabilities.caseInsensitiveEnv) {
+      return "irm https://antigravity.google/cli/install.ps1 | iex";
+    }
     const dir = antigravityBinDir().replaceAll("'", "'\\''");
     return `curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir '${dir}'`;
   },
-  claude:
-    process.platform === "win32"
+  get claude() {
+    return currentPlatformHost.capabilities.caseInsensitiveEnv
       ? "winget install Anthropic.ClaudeCode"
-      : "curl -fsSL https://claude.ai/install.sh | bash -s stable",
-  codex:
-    process.platform === "win32"
+      : "curl -fsSL https://claude.ai/install.sh | bash -s stable";
+  },
+  get codex() {
+    return currentPlatformHost.capabilities.caseInsensitiveEnv
       ? "npm.cmd install -g @openai/codex"
-      : "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+      : "curl -fsSL https://chatgpt.com/codex/install.sh | sh";
+  },
 };
 
 /**
@@ -48,7 +56,7 @@ export function nativeCliUpdateCommand(
 ): string {
   if (runtime === "antigravity") return "agy update";
   if (runtime === "claude") return "claude update";
-  if (process.platform === "win32")
+  if (currentPlatformHost.capabilities.caseInsensitiveEnv)
     return /\.(cmd|bat)$/i.test(command)
       ? "npm.cmd install -g @openai/codex@latest"
       : "Update Codex using its original Windows installer.";
@@ -67,13 +75,7 @@ export function nativeCliUpdateCommand(
 
 /** A bare command name's location on PATH. */
 function commandPath(command: string): string {
-  if (process.platform === "win32") return findOnPath(command) ?? command;
-  if (command.includes("/")) return command;
-  for (const dir of (process.env.PATH ?? "").split(":")) {
-    const candidate = join(dir, command);
-    if (dir && existsSync(candidate)) return candidate;
-  }
-  return command;
+  return currentPlatformHost.resolveExecutable(command) ?? command;
 }
 
 /**
@@ -176,7 +178,7 @@ function detectNativeCli(runtime: Runtime): NativeCli {
   const installCommand = nativeCliInstallCommands[runtime];
   const found = resolveDeviceCommand(
     runtime === "antigravity"
-      ? [join(antigravityBinDir(), "agy")]
+      ? antigravityCommandCandidates()
       : runtime === "claude"
         ? claudeCommandCandidates()
         : codexCommandCandidates(),
@@ -225,10 +227,12 @@ export function outdatedNote(
 export function claudeCommandCandidates(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
-  platform = process.platform,
+  platform = currentPlatformHost.platform,
 ): string[] {
-  if (env.FOUNDRY_CLAUDE_BIN?.trim()) return [env.FOUNDRY_CLAUDE_BIN.trim()];
-  if (platform === "win32")
+  const host = getPlatformHost(platform);
+  const pinned = host.getEnv(env, "FOUNDRY_CLAUDE_BIN")?.trim();
+  if (pinned) return [pinned];
+  if (host.capabilities.caseInsensitiveEnv)
     return windowsCommandCandidates("claude", env, home);
   return [
     env.FOUNDRY_CLAUDE_BIN,
@@ -256,11 +260,15 @@ export function resolveClaudeCommand(): string {
 export function codexCommandCandidates(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
-  platform = process.platform,
+  platform = currentPlatformHost.platform,
 ): string[] {
-  const pinned = env.FOUNDRY_CODEX_BIN?.trim() || env.CODEX_CLI_PATH?.trim();
+  const host = getPlatformHost(platform);
+  const pinned =
+    host.getEnv(env, "FOUNDRY_CODEX_BIN")?.trim() ||
+    host.getEnv(env, "CODEX_CLI_PATH")?.trim();
   if (pinned) return [pinned];
-  if (platform === "win32") return windowsCommandCandidates("codex", env, home);
+  if (host.capabilities.caseInsensitiveEnv)
+    return windowsCommandCandidates("codex", env, home);
   return [
     env.FOUNDRY_CODEX_BIN,
     env.CODEX_CLI_PATH,
@@ -284,12 +292,12 @@ function windowsCommandCandidates(
   env: NodeJS.ProcessEnv,
   home: string,
 ): string[] {
-  const local = windowsEnv(env, "LOCALAPPDATA");
-  const roaming = windowsEnv(env, "APPDATA");
-  const managed =
-    process.platform === "win32"
-      ? runtimeDescriptor(runtime)?.executable
-      : undefined;
+  const winHost = getPlatformHost("win32");
+  const local = winHost.getEnv(env, "LOCALAPPDATA");
+  const roaming = winHost.getEnv(env, "APPDATA");
+  const managed = currentPlatformHost.capabilities.caseInsensitiveEnv
+    ? runtimeDescriptor(runtime)?.executable
+    : undefined;
   return [
     ...(managed ? [managed] : []),
     runtime,
@@ -333,15 +341,18 @@ const deviceCommands = new Map<
 export function resolveDeviceCommand(
   candidates: string[],
 ): DeviceCommand | undefined {
-  const windows = process.platform === "win32";
-  const path = windows ? windowsEnv(process.env, "PATH") : process.env.PATH;
+  const host = currentPlatformHost;
+  const windows = host.capabilities.caseInsensitiveEnv;
+  const path = host.getEnv(process.env, "PATH");
   const key = JSON.stringify([
     candidates,
     path,
-    windows ? windowsEnv(process.env, "PATHEXT") : undefined,
+    windows ? host.getEnv(process.env, "PATHEXT") : undefined,
   ]);
   if (windows)
-    candidates = candidates.flatMap((candidate) => findOnPath(candidate) ?? []);
+    candidates = candidates.flatMap(
+      (candidate) => host.resolveExecutable(candidate) ?? [],
+    );
   const cached = deviceCommands.get(key);
   if (cached && cached.until > Date.now()) return cached.found;
   if (cached) {

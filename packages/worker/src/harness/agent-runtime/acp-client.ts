@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline";
+import { nativeCliInvocation } from "../native/native-invocation.js";
 import { spawnProcessGroup } from "../../platform/process/process-group.js";
 import { PendingReplies } from "../../platform/pending-replies.js";
 
@@ -24,10 +25,20 @@ export class AcpClient {
     cwd: string,
     private readonly handlers: Handlers = {},
   ) {
-    this.child = spawnProcessGroup(
+    const resolved = nativeCliInvocation(
       invocation.command,
       invocation.args,
-      { cwd, env: invocation.env },
+      invocation.env,
+    );
+    this.child = spawnProcessGroup(
+      resolved.command,
+      resolved.args,
+      {
+        cwd,
+        env: resolved.env,
+        windowsVerbatimArguments: resolved.windowsVerbatimArguments,
+        windowsHide: true,
+      },
       this.abort.signal,
     );
     this.child.stderr.resume();

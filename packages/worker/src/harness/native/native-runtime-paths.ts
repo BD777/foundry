@@ -2,7 +2,7 @@
 import { homedir } from "node:os";
 import { resolve as resolvePath, win32 } from "node:path";
 import { readFileSync } from "node:fs";
-import { windowsEnv } from "../../platform/windows.js";
+import { getPlatformHost } from "../../platform/host/index.js";
 
 export type NativeRuntime = "claude" | "codex";
 
@@ -67,12 +67,7 @@ export function nativeUserHome(
   platform = process.platform,
   fallback = homedir(),
 ): string {
-  return (
-    (platform === "win32"
-      ? windowsEnv(env, "USERPROFILE")
-      : env.HOME
-    )?.trim() || fallback
-  );
+  return getPlatformHost(platform).userHome(env, fallback);
 }
 
 export function nativeSourcePaths(

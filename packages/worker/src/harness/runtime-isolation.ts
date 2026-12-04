@@ -6,14 +6,14 @@ import { parse as parseTOML, stringify as stringifyTOML } from "smol-toml";
 import {
   existsSync,
   mkdirSync,
-  symlinkSync,
   statSync,
   readlinkSync,
   readFileSync,
   realpathSync,
   rmSync,
 } from "node:fs";
-import { resolve, win32 } from "node:path";
+import { resolve } from "node:path";
+import { currentPlatformHost } from "../platform/host/index.js";
 import {
   codexHome,
   claudeConfigDir,
@@ -88,22 +88,13 @@ function readLink(path: string): string | undefined {
 }
 
 function sameLink(current: string | undefined, target: string): boolean {
-  if (process.platform !== "win32" || current === undefined)
-    return current === target;
-  return (
-    win32.toNamespacedPath(current).toLowerCase() ===
-    win32.toNamespacedPath(target).toLowerCase()
-  );
+  return currentPlatformHost.sameLinkTarget(current, target);
 }
 
 function historyLink(link: string, target: string): void {
   mkdirSync(target, { recursive: true, mode: 0o700 });
   try {
-    symlinkSync(
-      target,
-      link,
-      process.platform === "win32" ? "junction" : "dir",
-    );
+    currentPlatformHost.createLink(target, link, "dir");
   } catch (error) {
     if (
       (error as NodeJS.ErrnoException).code !== "EEXIST" ||
@@ -140,15 +131,17 @@ function linkNativeConfiguration(
     if (sameLink(current, target)) continue;
     if (current !== undefined) rmSync(link, { force: true });
     else if (existsSync(link)) rmSync(link, { recursive: true, force: true });
-    if (process.platform !== "win32") symlinkSync(target, link);
-    else if (statSync(target).isDirectory())
-      symlinkSync(target, link, "junction");
-    else
+    if (statSync(target).isDirectory()) {
+      currentPlatformHost.createLink(target, link, "dir");
+    } else if (currentPlatformHost.capabilities.dirLinkKind === "junction") {
       // Creating file symlinks requires extra privileges on Windows.
       writeFileAtomic(link, readFileSync(target), {
         hardenParent: false,
         fsync: false,
       });
+    } else {
+      currentPlatformHost.createLink(target, link, "file");
+    }
   }
 }
 

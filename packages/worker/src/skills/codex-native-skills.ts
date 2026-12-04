@@ -7,11 +7,11 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
-  symlinkSync,
   unlinkSync,
 } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { isFoundryManagedSkillPath } from "./managed-paths.js";
+import { currentPlatformHost } from "../platform/host/index.js";
 import { isInside } from "../platform/paths.js";
 import type { ManagedSkillRuntime } from "./skill-materializer.js";
 
@@ -46,13 +46,23 @@ export function linkCodexSkills(
       )
     )
       continue;
-    if (wanted.get(entry) !== resolve(root, target)) unlinkSync(path);
+    if (
+      !currentPlatformHost.sameLinkTarget(
+        resolve(root, target),
+        wanted.get(entry) ?? "",
+      )
+    )
+      unlinkSync(path);
   }
   const linked: string[] = [];
   for (const [name, dir] of wanted) {
     const path = join(root, name);
-    if (!existsSync(path) && !isLink(path)) symlinkSync(dir, path, "dir");
-    if (isLink(path) && resolve(root, readlinkSync(path)) === dir)
+    if (!existsSync(path) && !isLink(path))
+      currentPlatformHost.createLink(dir, path, "dir");
+    if (
+      isLink(path) &&
+      currentPlatformHost.sameLinkTarget(resolve(root, readlinkSync(path)), dir)
+    )
       linked.push(name);
     else if (fallbackSkillsRoot) {
       // Preserve the editable draft folder. The execution home exposes its
@@ -61,10 +71,13 @@ export function linkCodexSkills(
       const link = join(fallbackSkillsRoot, name);
       if (
         isLink(link) &&
-        resolve(fallbackSkillsRoot, readlinkSync(link)) !== dir
+        !currentPlatformHost.sameLinkTarget(
+          resolve(fallbackSkillsRoot, readlinkSync(link)),
+          dir,
+        )
       )
         unlinkSync(link);
-      if (!isLink(link)) symlinkSync(dir, link, "dir");
+      if (!isLink(link)) currentPlatformHost.createLink(dir, link, "dir");
     }
   }
   ignoreInGit(workspacePath, linked);

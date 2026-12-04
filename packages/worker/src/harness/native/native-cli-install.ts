@@ -17,6 +17,7 @@ import {
   nativeCliInstallCommands,
   nativeCliWithUpdate,
 } from "./native-cli.js";
+import { currentPlatformHost } from "../../platform/host/index.js";
 import { redactSecrets } from "../../platform/secret-redaction.js";
 import {
   defaultSubscriptionProfileId,
@@ -88,6 +89,19 @@ async function runInstall(
           ? antigravityKeyringMessage[cli.keyring]
           : "Antigravity is installed and manages its own updates.",
       };
+    if (
+      !cli.installed &&
+      !process.env.FOUNDRY_NATIVE_CLI_INSTALL_COMMAND?.trim() &&
+      !currentPlatformHost.capabilities.supportsManagedCliInstall
+    ) {
+      return {
+        runtime,
+        ok: false,
+        command,
+        log: `Installing Antigravity from Foundry is supported on macOS and Linux. Run the official Windows installer in PowerShell on this device: ${command}`,
+        cli,
+      };
+    }
     const release = await tryMaintainRuntime(runtime);
     if (!release)
       return {
@@ -155,7 +169,7 @@ async function runInstall(
       log: `${runtimeName(runtime)} is pinned to ${pin} on this device (${runtime === "claude" ? "FOUNDRY_CLAUDE_BIN" : "FOUNDRY_CODEX_BIN or CODEX_CLI_PATH"}), so Foundry runs that copy only. Install or update it there, or remove the setting and try again.`,
       cli,
     };
-  if (process.platform !== "darwin" && process.platform !== "linux") {
+  if (!currentPlatformHost.capabilities.supportsManagedCliInstall) {
     return {
       runtime,
       ok: false,

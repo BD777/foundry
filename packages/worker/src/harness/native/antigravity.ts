@@ -1,16 +1,12 @@
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  readlinkSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { canonical } from "../../platform/paths.js";
+import { join, win32 } from "node:path";
+import {
+  currentPlatformHost,
+  getPlatformHost,
+} from "../../platform/host/index.js";
+import { getPlatformKeyring } from "../../platform/keyring/index.js";
 import { writePrivateJSONAtomic } from "../../platform/storage.js";
 import { resolveProviderProxyEnv } from "../../platform/provider-proxy.js";
 import {
@@ -23,11 +19,45 @@ export function antigravityBinDir(): string {
   return join(foundryToolsRoot(), "antigravity", "bin");
 }
 
-export function antigravityExecutable(): string {
-  return (
-    process.env.FOUNDRY_ANTIGRAVITY_BIN?.trim() ||
-    join(antigravityBinDir(), "agy")
-  );
+/**
+ * Candidate Antigravity CLI locations in priority order. On Windows the
+ * official PowerShell installer places `agy.exe` in `%LOCALAPPDATA%\agy\bin`.
+ */
+export function antigravityCommandCandidates(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  const host = getPlatformHost(platform);
+  const pinned = host.getEnv(env, "FOUNDRY_ANTIGRAVITY_BIN")?.trim();
+  if (pinned) return [pinned];
+  if (host.capabilities.caseInsensitiveEnv) {
+    const localAppData = host.getEnv(env, "LOCALAPPDATA")?.trim();
+    return [
+      win32.join(antigravityBinDir(), "agy.exe"),
+      ...(localAppData
+        ? [win32.join(localAppData, "agy", "bin", "agy.exe")]
+        : []),
+      "agy",
+    ];
+  }
+  return [join(antigravityBinDir(), "agy")];
+}
+
+export function antigravityExecutable(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const host = getPlatformHost(platform);
+  const pinned = host.getEnv(env, "FOUNDRY_ANTIGRAVITY_BIN")?.trim();
+  if (pinned) return pinned;
+  if (host.capabilities.caseInsensitiveEnv) {
+    for (const candidate of antigravityCommandCandidates(env, platform)) {
+      const resolved = host.resolveExecutable(candidate, env);
+      if (resolved) return resolved;
+    }
+    return win32.join(antigravityBinDir(), "agy.exe");
+  }
+  return join(antigravityBinDir(), "agy");
 }
 
 export function antigravityHome(profileId = "antigravity_local"): string {
@@ -38,66 +68,36 @@ export function antigravityHome(profileId = "antigravity_local"): string {
   return foundryStatePath("native-runtime", "antigravity", profileId);
 }
 
-function ensureSymlink(
-  target: string,
-  linkPath: string,
-  type: "dir" | "file",
-): void {
-  if (!existsSync(target)) return;
-  try {
-    const stat = lstatSync(linkPath);
-    if (stat.isSymbolicLink() && readlinkSync(linkPath) === target) return;
-    return;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
-  }
-  try {
-    symlinkSync(target, linkPath, type);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-  }
-}
-
 /**
- * On macOS, Security.framework resolves the user's login keychain and search
- * list relative to $HOME/Library/Keychains and
- * $HOME/Library/Preferences/com.apple.security.plist. Because Foundry runs agy
- * with an isolated per-profile HOME, expose those two paths via symlinks so
- * macOS uses the user's real login keychain without repeatedly prompting that
- * no keychain exists for "antigravity".
+ * Exposes the host OS keyring inside an isolated profile HOME where needed
+ * (macOS login keychain symlinks; no-op on Linux and Windows).
  */
 export function ensureMacOSKeychainAccess(
   profileHome: string,
   realHome: string = homedir(),
   platform: NodeJS.Platform = process.platform,
 ): void {
-  if (platform !== "darwin") return;
-  if (!realHome || realHome === profileHome) return;
-  const libraryDir = join(profileHome, "Library");
-  const prefsDir = join(libraryDir, "Preferences");
-  mkdirSync(prefsDir, { recursive: true, mode: 0o700 });
-  ensureSymlink(
-    join(realHome, "Library", "Keychains"),
-    join(libraryDir, "Keychains"),
-    "dir",
-  );
-  ensureSymlink(
-    join(realHome, "Library", "Preferences", "com.apple.security.plist"),
-    join(prefsDir, "com.apple.security.plist"),
-    "file",
-  );
+  getPlatformKeyring(platform).prepareIsolatedHome(profileHome, realHome);
 }
 
 /** One launch recipe for the terminal login, ACP operations and Chat. agy
  * interprets app-data-dir relative to gemini-dir, even for absolute values. */
 export function antigravityInvocation(
   profileId: string,
-  options: { geminiDir?: string; baseEnv?: NodeJS.ProcessEnv } = {},
+  options: {
+    geminiDir?: string;
+    baseEnv?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+  } = {},
 ) {
+  const host = options.platform
+    ? getPlatformHost(options.platform)
+    : currentPlatformHost;
+  const keyring = getPlatformKeyring(host.platform);
   const home = antigravityHome(profileId);
   mkdirSync(home, { recursive: true, mode: 0o700 });
   if (!process.env.FOUNDRY_ANTIGRAVITY_SANDBOX_HOME?.trim()) {
-    ensureMacOSKeychainAccess(home);
+    keyring.prepareIsolatedHome(home);
   }
   const env: NodeJS.ProcessEnv = options.baseEnv ? { ...options.baseEnv } : {};
   if (options.baseEnv) {
@@ -136,14 +136,27 @@ export function antigravityInvocation(
       "SSL_CERT_FILE",
       "SSL_CERT_DIR",
       "SystemRoot",
+      "USERPROFILE",
+      "LOCALAPPDATA",
+      "APPDATA",
+      "PATHEXT",
+      "ComSpec",
+      "ProgramData",
       "TEMP",
       "TMP",
-    ])
-      if (process.env[key]) env[key] = process.env[key];
+    ]) {
+      const value = host.getEnv(process.env, key);
+      if (value) env[key] = value;
+    }
   }
-  env.HOME = home;
+  // On Windows, keep native USERPROFILE/APPDATA/LOCALAPPDATA intact so agy
+  // uses Windows Credential Manager and user git/ssh natively; --gemini-dir
+  // and --app-data-dir still isolate profile data and Workspace Skill Scope.
+  if (!host.capabilities.caseInsensitiveEnv) {
+    env.HOME = home;
+  }
   return {
-    command: antigravityExecutable(),
+    command: antigravityExecutable({ ...process.env, ...env }, host.platform),
     args: [
       "acp",
       "--gemini-dir",
@@ -172,26 +185,6 @@ export async function antigravityInvocationWithProxy(
   return invocation;
 }
 
-function linuxSessionDbusSocket(): string | undefined {
-  const match = /(?:^|;)unix:path=([^,;]+)/.exec(
-    process.env.DBUS_SESSION_BUS_ADDRESS ?? "",
-  );
-  if (match?.[1] && existsSync(match[1])) return match[1];
-  const uid = process.getuid?.();
-  if (uid !== undefined) {
-    const fallback = `/run/user/${uid}/bus`;
-    if (existsSync(fallback)) return fallback;
-  }
-  return undefined;
-}
-
-/**
- * Host-side preparation before launching an Antigravity session inside a
- * Foundry sandbox (read-only Assistant Item conversations, channels,
- * verifiers). Validates login, resolves per-provider proxy on the host,
- * prepares a writable per-session home inside scratch, and exposes only the
- * OS keyring path/socket needed by agy.
- */
 export async function prepareAntigravitySandbox(
   profileId: string,
   scratchHome: string,
@@ -206,35 +199,19 @@ export async function prepareAntigravitySandbox(
   const proxyEnv = await resolveProviderProxyEnv(profileId);
   const sandboxHome = join(scratchHome, ".antigravity-home");
   mkdirSync(sandboxHome, { recursive: true, mode: 0o700 });
-  ensureMacOSKeychainAccess(sandboxHome, realHome, platform);
-
-  const protectedReadRoots: string[] = [];
-  const connectSockets: string[] = [];
-  const env: Record<string, string> = {
-    ...proxyEnv,
-    FOUNDRY_ANTIGRAVITY_SANDBOX_HOME: sandboxHome,
+  const keyringAccess = getPlatformKeyring(platform).prepareSandboxAccess(
+    sandboxHome,
+    realHome,
+  );
+  return {
+    env: {
+      ...proxyEnv,
+      ...keyringAccess.env,
+      FOUNDRY_ANTIGRAVITY_SANDBOX_HOME: sandboxHome,
+    },
+    protectedReadRoots: keyringAccess.protectedReadRoots,
+    connectSockets: keyringAccess.connectSockets,
   };
-
-  if (platform === "darwin") {
-    for (const candidate of [
-      join(realHome, "Library", "Keychains"),
-      join(realHome, "Library", "Preferences", "com.apple.security.plist"),
-    ]) {
-      if (existsSync(candidate)) protectedReadRoots.push(canonical(candidate));
-    }
-  } else if (platform === "linux") {
-    const dbusSocket = linuxSessionDbusSocket();
-    if (dbusSocket) {
-      connectSockets.push(dbusSocket);
-      env.DBUS_SESSION_BUS_ADDRESS =
-        process.env.DBUS_SESSION_BUS_ADDRESS || `unix:path=${dbusSocket}`;
-    }
-    if (process.env.XDG_RUNTIME_DIR) {
-      env.XDG_RUNTIME_DIR = process.env.XDG_RUNTIME_DIR;
-    }
-  }
-
-  return { env, protectedReadRoots, connectSockets };
 }
 
 // agy may share the OS login across local surfaces. Remember only the profile

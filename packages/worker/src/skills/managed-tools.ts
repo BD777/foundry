@@ -30,6 +30,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, posix, resolve } from "node:path";
 import { promisify } from "node:util";
+import { currentPlatformHost } from "../platform/host/index.js";
 import { foundryToolsRoot } from "../platform/state-root.js";
 import {
   outboundRoute,
@@ -294,8 +295,10 @@ export async function installTool(
   options: InstallOptions = {},
 ): Promise<{ name: string; version: string; sha256: string }> {
   checkToolVersionName(spec.name, spec.version);
-  if (process.platform !== "darwin" && process.platform !== "linux")
-    throw new Error(`installing tools is not supported on ${process.platform}`);
+  if (!currentPlatformHost.capabilities.supportsManagedCliInstall)
+    throw new Error(
+      `installing tools is not supported on ${currentPlatformHost.platform}`,
+    );
   if (spec.source === "npm") return installNpmTool(spec, options);
   if (spec.source === "uv") return installUvTool(spec, options);
   if (spec.source) throw new Error(`unknown tool source ${spec.source}`);

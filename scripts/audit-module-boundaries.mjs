@@ -107,6 +107,40 @@ const harnessModules = new Set(["session", "harness"]);
 const harnessPackages = ["@anthropic-ai/claude-agent-sdk", "@openai/codex-sdk"];
 const sandboxTokens = ["sandbox-exec", "bwrap"];
 
+/**
+ * Worker files explicitly permitted to branch on `process.platform`:
+ * L0 `platform/` and declared per-OS adapter registries/backends.
+ */
+const platformAdapterPatterns = [
+  /^platform\//,
+  /^sandbox\/(?:index|darwin|linux|win32)$/,
+  /^install\/service\/(?:index|darwin|linux|win32)$/,
+  /^install\/windows-service$/,
+  /^execution-host\/backends\/(?:index|darwin|linux|win32)$/,
+  /^execution-host\/paths$/,
+  /^resources\/(?:detector|scanner|cua-driver-windows|install-cua-driver-windows|windows-browser-.*)$/,
+  /^resources\/detectors\/.*-(?:macos|windows|linux)$/,
+];
+
+export function isPlatformAdapterFile(file) {
+  return platformAdapterPatterns.some((pattern) => pattern.test(file));
+}
+
+export function auditWorkerPlatformBoundaries(rootDir = workerSource) {
+  const leaks = [];
+  for (const path of sourceFiles(rootDir, ".ts")) {
+    const file = relative(rootDir, path)
+      .replace(/\.ts$/, "")
+      .replaceAll("\\", "/");
+    if (isPlatformAdapterFile(file)) continue;
+    const source = readFileSync(path, "utf8");
+    if (/\bprocess\.platform\b/.test(source)) {
+      leaks.push(file);
+    }
+  }
+  return leaks.sort();
+}
+
 /** Server Go packages under internal/ and the packages each may import. */
 export const serverPackages = {
   // Collection types the generated contract models use (scripts/generate-contracts.mjs).
@@ -471,8 +505,13 @@ function main() {
     ...auditServerPackages(),
     ...auditSealedServerPackages(),
   ].sort();
+  const platformLeaks = auditWorkerPlatformBoundaries();
   const methods = storeInterfaceMethods();
-  const current = { storeInterfaceMethods: methods, violations };
+  const current = {
+    storeInterfaceMethods: methods,
+    platformLeaks,
+    violations,
+  };
   const baseline = existsSync(baselinePath)
     ? JSON.parse(readFileSync(baselinePath, "utf8"))
     : undefined;
@@ -482,13 +521,27 @@ function main() {
   const removed = [...recorded].filter(
     (violation) => !violations.includes(violation),
   );
+  const recordedPlatformLeaks =
+    baseline?.platformLeaks !== undefined
+      ? new Set(baseline.platformLeaks)
+      : undefined;
+  const addedPlatformLeaks = recordedPlatformLeaks
+    ? platformLeaks.filter((file) => !recordedPlatformLeaks.has(file))
+    : [];
+  const removedPlatformLeaks = recordedPlatformLeaks
+    ? [...recordedPlatformLeaks].filter((file) => !platformLeaks.includes(file))
+    : [];
   const methodLimit = baseline?.storeInterfaceMethods;
   const grew = methodLimit !== undefined && methods > methodLimit;
 
   if (process.env.FOUNDRY_AUDIT_UPDATE === "1") {
-    if (baseline && (added.length || grew)) {
+    if (baseline && (added.length || addedPlatformLeaks.length || grew)) {
       console.error("Refusing to record new module boundary violations:");
       for (const violation of added) console.error(`- ${violation}`);
+      for (const file of addedPlatformLeaks)
+        console.error(
+          `- worker-platform: ${file} references process.platform outside platform adapters`,
+        );
       if (grew)
         console.error(
           `- store.Store grew from ${methodLimit} to ${methods} methods`,
@@ -497,7 +550,7 @@ function main() {
     }
     writeFileSync(baselinePath, `${JSON.stringify(current, null, 2)}\n`);
     console.log(
-      `Module boundary baseline written: ${violations.length} violations, ${methods} store.Store methods.`,
+      `Module boundary baseline written: ${violations.length} violations, ${platformLeaks.length} platform leaks, ${methods} store.Store methods.`,
     );
     return;
   }
@@ -505,12 +558,18 @@ function main() {
   const problems = [];
   if (!baseline) problems.push(`missing ${relative(root, baselinePath)}`);
   for (const violation of added) problems.push(`new: ${violation}`);
+  for (const file of addedPlatformLeaks)
+    problems.push(
+      `new platform leak: ${file} references process.platform outside platform adapters (use platform/host or platform/keyring)`,
+    );
   if (grew)
     problems.push(
       `store.Store grew from ${methodLimit} to ${methods} methods; add a module-scoped interface instead`,
     );
   for (const violation of removed)
     problems.push(`resolved but still in baseline: ${violation}`);
+  for (const file of removedPlatformLeaks)
+    problems.push(`resolved platform leak still in baseline: ${file}`);
   if (methodLimit !== undefined && methods < methodLimit)
     problems.push(
       `store.Store shrank from ${methodLimit} to ${methods} methods; shrink the baseline`,
@@ -525,7 +584,7 @@ function main() {
     process.exit(1);
   }
   console.log(
-    `Module boundary audit passed with ${violations.length} tracked violations and ${methods} store.Store methods.`,
+    `Module boundary audit passed with ${violations.length} tracked violations, ${platformLeaks.length} tracked platform leaks, and ${methods} store.Store methods.`,
   );
 }
 
