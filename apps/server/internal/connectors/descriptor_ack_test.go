@@ -34,6 +34,7 @@ func ackDescriptor() store.ConnectorDescriptor {
 }
 
 func TestDescriptorChecksTheAcknowledgementAndFooter(t *testing.T) {
+	t.Parallel()
 	if err := checkDescriptor(ackDescriptor()); err != nil {
 		t.Fatalf("a valid ack and footer: %v", err)
 	}

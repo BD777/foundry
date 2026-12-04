@@ -3,6 +3,7 @@ package feishu
 import "testing"
 
 func TestLinkFoundryIDs(t *testing.T) {
+	t.Parallel()
 	SetWebOrigin("https://foundry.example/")
 	t.Cleanup(func() { SetWebOrigin("") })
 	ws := "ws_8d046eba-109d-4017-b22f-6311250f90a7"
@@ -28,6 +29,7 @@ func TestLinkFoundryIDs(t *testing.T) {
 }
 
 func TestLinkFoundryIDsWithoutOrigin(t *testing.T) {
+	t.Parallel()
 	SetWebOrigin("")
 	if got := linkFoundryIDs("see sess_12"); got != "see sess_12" {
 		t.Errorf("got %q", got)

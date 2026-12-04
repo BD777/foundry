@@ -20,18 +20,27 @@ const DEFAULT_DOM_KEYS = [
   "navigator",
   "localStorage",
   "sessionStorage",
+  "history",
+  "location",
   "Node",
   "Element",
+  "DocumentFragment",
   "HTMLElement",
+  "HTMLAnchorElement",
   "HTMLButtonElement",
   "HTMLInputElement",
   "HTMLFormElement",
   "HTMLTextAreaElement",
   "HTMLSelectElement",
   "HTMLDivElement",
+  "HTMLImageElement",
+  "HTMLTableElement",
+  "HTMLTableRowElement",
+  "HTMLTableCellElement",
   "SVGElement",
   "MutationObserver",
   "ResizeObserver",
+  "IntersectionObserver",
   "CustomEvent",
   "Event",
   "MouseEvent",
@@ -40,8 +49,14 @@ const DEFAULT_DOM_KEYS = [
   "FocusEvent",
   "InputEvent",
   "PopStateEvent",
+  "ClipboardEvent",
+  "DragEvent",
+  "DataTransfer",
+  "DOMParser",
   "NodeFilter",
   "DOMRect",
+  "Range",
+  "Selection",
 ];
 
 /**
@@ -59,10 +74,12 @@ export async function setupDom({
   const window = new Window({ url });
   const keys = [...new Set([...DEFAULT_DOM_KEYS, ...extraKeys])];
   for (const key of keys) {
+    const value = key === "window" ? window : window[key];
+    if (value === undefined) continue;
     Object.defineProperty(globalThis, key, {
       configurable: true,
       writable: true,
-      value: key === "window" ? window : window[key],
+      value,
     });
   }
   Object.assign(globalThis, {
@@ -115,6 +132,120 @@ export async function setupDom({
   }
 
   return { window, document: window.document, createRoot, act, mount };
+}
+
+/**
+ * Installs a per-test happy-dom `Window` that automatically restores every
+ * touched `globalThis` property and closes `window.happyDOM` when `t` finishes
+ * (or when the returned `cleanup()` is called).
+ */
+export async function installScopedDom(
+  t,
+  {
+    url = "https://foundry.example/",
+    language = "en",
+    extraKeys = [],
+    fetch,
+    stubEventSource = false,
+  } = {},
+) {
+  ensureBundlerResolver();
+  const window = new Window({ url });
+  const keys = [...new Set([...DEFAULT_DOM_KEYS, ...extraKeys])];
+  const descriptors = new Map();
+  const setGlobal = (key, value) => {
+    if (!descriptors.has(key)) {
+      descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    }
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      writable: true,
+      value,
+    });
+  };
+  for (const key of keys) {
+    const value = key === "window" ? window : window[key];
+    if (value === undefined) continue;
+    setGlobal(key, value);
+  }
+  setGlobal("getComputedStyle", window.getComputedStyle.bind(window));
+  setGlobal("requestAnimationFrame", window.requestAnimationFrame.bind(window));
+  setGlobal("cancelAnimationFrame", window.cancelAnimationFrame.bind(window));
+  setGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  if (fetch !== undefined) setGlobal("fetch", fetch);
+  if (stubEventSource) {
+    setGlobal(
+      "EventSource",
+      class NoopEventSource {
+        addEventListener() {}
+        removeEventListener() {}
+        close() {}
+      },
+    );
+  }
+  const { createRoot } = await import("react-dom/client");
+  let i18n;
+  if (language) {
+    ({ i18n } = await import("../../src/i18n/index.ts"));
+    await i18n.changeLanguage(language);
+  }
+  const mounted = [];
+  async function mount(element, { radix = false } = {}) {
+    const container = window.document.createElement("div");
+    window.document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(element);
+    });
+    const handle = {
+      container,
+      root,
+      async rerender(nextElement) {
+        await act(async () => {
+          root.render(nextElement);
+        });
+      },
+      async unmount() {
+        if (radix) await closeRadixDialogs(window);
+        await act(async () => {
+          root.unmount();
+        });
+        if (radix) await flushRadixTimers(window);
+        container.remove();
+      },
+    };
+    mounted.push(handle);
+    return handle;
+  }
+
+  let cleaned = false;
+  async function cleanup() {
+    if (cleaned) return;
+    cleaned = true;
+    while (mounted.length > 0) {
+      const handle = mounted.pop();
+      try {
+        await handle.unmount();
+      } catch {
+        // Ignore if test already unmounted manually.
+      }
+    }
+    for (const [key, desc] of descriptors) {
+      if (desc) Object.defineProperty(globalThis, key, desc);
+      else delete globalThis[key];
+    }
+    await window.happyDOM.close();
+  }
+  if (t?.after) t.after(cleanup);
+  return {
+    window,
+    document: window.document,
+    createRoot,
+    act,
+    i18n,
+    mount,
+    cleanup,
+  };
 }
 
 /**

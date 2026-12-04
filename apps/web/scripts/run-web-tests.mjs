@@ -17,7 +17,7 @@ const testDir = join(webDir, "test");
 
 const LEGACY_PATTERN = /^(?:issue|evidence)(?:[-.].*)?\.test\.mjs$/;
 const ISOLATION_PATTERN =
-  /happy-dom|new Window\(|globalThis\.|process\.env\.|localStorage|EventSource|mock\.timers|setupDom|changeLanguage/;
+  /happy-dom|new Window\(|globalThis\.|process\.env\.|localStorage|EventSource|mock\.timers|setupDom|installScopedDom|changeLanguage/;
 
 const rawArgs = process.argv.slice(2);
 let mode = "active"; // active | legacy | all

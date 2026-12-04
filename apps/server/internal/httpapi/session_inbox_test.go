@@ -156,7 +156,6 @@ func (f *inboxFixture) nextSteer() wsSteerSessionPayload {
 // takes it, delivered when its event arrives and consumed when its worker
 // reports the model read it; that report is not transcript.
 func TestInboxHoldsAMessageTheTurnCannotTakeYet(t *testing.T) {
-	t.Parallel()
 	fixture := newInboxFixture(t, true)
 	ctx := context.Background()
 	refuse := true

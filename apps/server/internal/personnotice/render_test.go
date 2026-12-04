@@ -8,6 +8,7 @@ import (
 )
 
 func TestRenderTextNumbersOptionsAndSaysHowToAnswer(t *testing.T) {
+	t.Parallel()
 	notice := store.PersonNotice{
 		Title:         "选一个方向",
 		Text:          "下一步怎么做？",
@@ -21,6 +22,7 @@ func TestRenderTextNumbersOptionsAndSaysHowToAnswer(t *testing.T) {
 }
 
 func TestRenderTextAnswerLineFollowsWhatTheNoticeAccepts(t *testing.T) {
+	t.Parallel()
 	options := []store.PersonNoticeOption{{ID: "0", Label: "同意"}}
 	cases := map[string]struct {
 		notice store.PersonNotice
@@ -42,6 +44,7 @@ func TestRenderTextAnswerLineFollowsWhatTheNoticeAccepts(t *testing.T) {
 }
 
 func TestRenderTextKeepsQuotesNewlinesAndChineseAsWritten(t *testing.T) {
+	t.Parallel()
 	notice := store.PersonNotice{Title: `他说"好"`, Text: "第一行\n第二行 \\ 结束"}
 	got := RenderText(notice)
 	for _, want := range []string{`他说"好"`, "第一行\n第二行 \\ 结束"} {
@@ -52,6 +55,7 @@ func TestRenderTextKeepsQuotesNewlinesAndChineseAsWritten(t *testing.T) {
 }
 
 func TestRedactSpellsOutEmailAddresses(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"联系 alice@example.com 即可":       "联系 alice [at] example.com 即可",
 		"bob.x+tag@sub.foo.cn 与 c@d.io": "bob.x+tag [at] sub.foo.cn 与 c [at] d.io",
@@ -66,6 +70,7 @@ func TestRedactSpellsOutEmailAddresses(t *testing.T) {
 }
 
 func TestRenderTextRedactsTitleAndText(t *testing.T) {
+	t.Parallel()
 	notice := store.PersonNotice{Title: "发给 a@b.co", Text: "原文 x@y.z"}
 	got := RenderText(notice)
 	if strings.Contains(got, "@") {

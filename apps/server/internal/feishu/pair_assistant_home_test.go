@@ -11,6 +11,7 @@ import (
 // the assistant: the route names the assistant's home, and the workspace it was
 // paired in is the previous one.
 func TestDirectChatPairedElsewhereGoesToTheAssistant(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	chat, err := f.manager.chatRoute(context.Background(), f.app, "oc_dm")
 	if err != nil {
@@ -24,6 +25,7 @@ func TestDirectChatPairedElsewhereGoesToTheAssistant(t *testing.T) {
 // The assistant's home pairs its own bot. The person's /pair, sent as a direct
 // message, binds that chat to the home, and the chat goes to the assistant.
 func TestPairingDirectChatOnTheAssistantHomeRoutesItToTheAssistant(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAssistantFixture(t)
 	runBotOn(t, f.db, "ws_pa", "cli_x")
@@ -50,6 +52,7 @@ func TestPairingDirectChatOnTheAssistantHomeRoutesItToTheAssistant(t *testing.T)
 // The person's /pair in their direct chat is answered with the card of a chat
 // the assistant takes: it says the messages here go to the assistant.
 func TestDirectPairingReplyTellsThePersonTheAssistantAnswersHere(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	runBotOn(t, f.db, "ws_pa", "cli_x")
 	issueCode(t, f.db, "ws_pa", "FND-PADM", f.person.ID)
@@ -64,6 +67,7 @@ func TestDirectPairingReplyTellsThePersonTheAssistantAnswersHere(t *testing.T) {
 // A direct chat the assistant does not take is linked to its workspace, and
 // its card says so instead of naming the assistant.
 func TestDirectPairingReplyNamesTheWorkspaceWhenTheAssistantTakesNoChat(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	f.desk.route.TakesDirectChats = false
 	issueCode(t, f.db, "ws_1", "FND-PAW1", f.person.ID)
@@ -78,6 +82,7 @@ func TestDirectPairingReplyNamesTheWorkspaceWhenTheAssistantTakesNoChat(t *testi
 
 // A group's /pair keeps the group copy.
 func TestGroupPairingReplyKeepsTheGroupCopy(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	issueCode(t, f.db, "ws_1", "FND-GRPW", f.person.ID)
 	group := groupMessage("om_grp_pair", "", "@_user_1 /pair FND-GRPW", true)

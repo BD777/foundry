@@ -17,37 +17,115 @@ concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# The three parts of `pnpm verify` run as parallel jobs; `verify` is the
-# required status check and passes only when all of them pass.
+# Pull requests run only the jobs affected by changed files (fail-safe: shared
+# or unknown files run everything). Pushes to main and workflow_dispatch always
+# run the full matrix. `verify` is the required status check and passes only
+# when every job succeeds or is legitimately skipped.
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      contracts: ${{ steps.filter.outputs.contracts }}
+      web: ${{ steps.filter.outputs.web }}
+      worker: ${{ steps.filter.outputs.worker }}
+      go_core: ${{ steps.filter.outputs.go_core }}
+      go: ${{ steps.filter.outputs.go }}
+      e2e: ${{ steps.filter.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Classify changed paths
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            node scripts/ci-changes.mjs --all
+            exit 0
+          fi
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          if git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null; then
+            mapfile -t FILES < <(git diff --name-only FETCH_HEAD HEAD)
+            if [ "${#FILES[@]}" -gt 0 ]; then
+              node scripts/ci-changes.mjs "${FILES[@]}"
+              exit 0
+            fi
+          fi
+          node scripts/ci-changes.mjs --all
+
+  lint:
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go: "false"
+      - name: Check formatting
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            pnpm format
+            exit 0
+          fi
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          if git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null; then
+            mapfile -t FILES < <(git diff --name-only --diff-filter=ACMR FETCH_HEAD HEAD)
+            PRETTIER_FILES=()
+            for f in "${FILES[@]}"; do
+              case "$f" in
+                .prettierrc* | .prettierignore)
+                  pnpm format
+                  exit 0
+                  ;;
+                *.go) ;;
+                *) [ -f "$f" ] && PRETTIER_FILES+=("$f") ;;
+              esac
+            done
+            if [ "${#PRETTIER_FILES[@]}" -eq 0 ]; then
+              echo "No changed non-Go files to format-check."
+              exit 0
+            fi
+            ./node_modules/.bin/prettier --check --ignore-unknown --log-level warn "${PRETTIER_FILES[@]}"
+            exit 0
+          fi
+          pnpm format
+
+  contracts:
+    needs: changes
+    if: ${{ needs.changes.outputs.contracts == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+          go-cache: contracts
+      - name: Run script tests, contract audits, install footprint, and case validation
+        run: pnpm verify:contracts
+
   web:
+    needs: changes
+    if: ${{ needs.changes.outputs.web == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
-          go-cache: web
+          go: "false"
       - name: Typecheck, build, test and audit the web app
         run: pnpm verify:web
 
-  packages:
+  worker-1:
+    needs: changes
+    if: ${{ needs.changes.outputs.worker == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
-          go-cache: packages
-
-      # Linux worker tests and Issue execution isolate writes with bubblewrap,
-      # which needs unprivileged user namespaces. Ubuntu runners restrict them
-      # through AppArmor by default. The test launcher runs the suite inside
-      # bwrap, and the sandboxes under test start bwrap again inside it. Ubuntu
-      # 26.04 loads the bwrap-userns-restrict profile, which confines every
-      # child of bwrap as unpriv_bwrap without CAP_SYS_ADMIN, so that nested
-      # bwrap cannot create its namespaces. With the restriction switched off
-      # that profile has nothing left to allow; unload it.
+          go: "false"
       - name: Enable bubblewrap
         run: |
           sudo apt-get update
@@ -61,61 +139,128 @@ jobs:
           bwrap --ro-bind / / --dev /dev --proc /proc -- \
             bwrap --ro-bind / / --unshare-user --unshare-pid --unshare-ipc \
             --proc /proc --dev /dev -- true
-
-      - name: Check formatting
-        run: pnpm format
-
-      # Build the Server binary once for the deterministic hermetic lifecycle suite.
-      - name: Build Server test binary
-        working-directory: apps/server
-        run: go build -o "$RUNNER_TEMP/foundry-server" ./cmd/foundry-server
-
-      - name: Test the protocol, Worker and script packages and audit the contracts
-        run: pnpm verify:packages
-
-      # Deterministic full-stack session lifecycle (multi-turn, cancel-continue,
-      # and C19 Worker restart recovery) with real Server + Worker + fake Claude CLI.
-      - name: Run hermetic session lifecycle and Worker restart suite
+      - name: Test protocol and Worker shard 1/2
         run: |
-          pnpm --filter '@bd777/foundry-worker...' build
-          node scripts/ci-worker-restart.mjs --server-binary "$RUNNER_TEMP/foundry-server"
+          pnpm --filter @bd777/foundry-protocol test
+          pnpm --filter @bd777/foundry-worker build
+          cd packages/worker && node scripts/run-worker-tests.mjs --shard 1/2
 
-  go:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          go-cache: go
-      - name: Vet and test the Server
-        run: pnpm verify:go
-
-  go-race:
+  worker-2:
+    needs: changes
+    if: ${{ needs.changes.outputs.worker == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
+          go: "false"
+      - name: Enable bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+          fi
+          bwrap --ro-bind / / --dev /dev --proc /proc -- \
+            bwrap --ro-bind / / --unshare-user --unshare-pid --unshare-ipc \
+            --proc /proc --dev /dev -- true
+      - name: Test Worker shard 2/2
+        run: |
+          pnpm --filter '@bd777/foundry-worker...' build
+          cd packages/worker && node scripts/run-worker-tests.mjs --shard 2/2
+
+  go-core:
+    needs: changes
+    if: ${{ needs.changes.outputs.go_core == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+          go-cache: go-core
+      - name: Vet and test non-httpapi Server packages
+        working-directory: apps/server
+        run: |
+          go vet ./...
+          PKGS=$(go list ./... | grep -v '/internal/httpapi$')
+          go test -timeout 15m $PKGS
+
+  go-httpapi-1:
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+          go-cache: go-httpapi-1
+      - name: Build Worker for Server forwarder tests
+        run: pnpm --filter '@bd777/foundry-worker...' build
+      - name: Test Server httpapi shard 1/2
+        run: node scripts/go-test-shard.mjs --shard 1/2 --pkg ./internal/httpapi
+
+  go-httpapi-2:
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+          go-cache: go-httpapi-2
+      - name: Build Worker for Server forwarder tests
+        run: pnpm --filter '@bd777/foundry-worker...' build
+      - name: Test Server httpapi shard 2/2
+        run: node scripts/go-test-shard.mjs --shard 2/2 --pkg ./internal/httpapi
+
+  go-race:
+    needs: changes
+    if: ${{ needs.changes.outputs.go_core == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
           go-cache: go-race
       - name: Run Go race detector on storage layer
         working-directory: apps/server
         run: go test -race -timeout 10m ./internal/sqlitestore
 
   e2e:
+    needs: changes
+    if: ${{ needs.changes.outputs.e2e == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
+          go: "true"
           go-cache: e2e
       - name: Build Server, Worker, and Web bundle
         run: |
           pnpm --filter '@bd777/foundry-worker...' build
-          pnpm --filter @foundry/web build
+          pnpm --filter @foundry/web build:bundle
           cd apps/server && go build -o "$RUNNER_TEMP/foundry-server" ./cmd/foundry-server
+      - name: Run hermetic session lifecycle and Worker restart suite
+        run: node scripts/ci-worker-restart.mjs --server-binary "$RUNNER_TEMP/foundry-server"
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/playwright-browsers
+          key: playwright-chromium-1.58.2-${{ runner.os }}-ubuntu-24.04
       - name: Install Playwright Chromium
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
@@ -134,15 +279,31 @@ jobs:
 
   verify:
     if: always()
-    needs: [web, packages, go, go-race, e2e]
+    needs:
+      - changes
+      - lint
+      - contracts
+      - web
+      - worker-1
+      - worker-2
+      - go-core
+      - go-httpapi-1
+      - go-httpapi-2
+      - go-race
+      - e2e
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every part of verify passed
+      - name: Every required part of verify passed
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "web, packages, go, go-race, e2e: $RESULTS"
+          echo "changes=$CHANGES_RESULT | all=$RESULTS"
+          [ "$CHANGES_RESULT" = success ] || exit 1
           for result in $RESULTS; do
-            [ "$result" = success ] || exit 1
+            case "$result" in
+              success | skipped) ;;
+              *) exit 1 ;;
+            esac
           done

@@ -1,35 +1,9 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test from "node:test";
-import { Window } from "happy-dom";
 import { act, createElement } from "react";
+import { setupDom } from "./harness/dom.mjs";
 
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window({ url: "https://foundry.example/project" });
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLButtonElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "MouseEvent",
-]) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-}
-Object.assign(globalThis, {
-  getComputedStyle: window.getComputedStyle.bind(window),
-  IS_REACT_ACT_ENVIRONMENT: true,
-});
+const { window } = await setupDom({ url: "https://foundry.example/project" });
 // happy-dom lays nothing out: a line box is 20px, and text longer than two
 // lines reports the height it would need.
 Object.defineProperty(HTMLElement.prototype, "clientHeight", {

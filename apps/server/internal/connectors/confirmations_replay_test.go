@@ -20,8 +20,9 @@ import (
 // (DEV-265): the body goes out once, its created message is recorded, and a
 // proposal that expired sends nothing.
 func TestReplayConfirmedWriteSendsTheRecordedRequest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}

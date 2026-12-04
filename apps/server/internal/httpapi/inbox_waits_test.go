@@ -75,7 +75,6 @@ func withoutReportGather(t *testing.T) {
 // boundary message still starts a turn at once, and a note that waited
 // 10 minutes goes on its own.
 func TestInboxChildTurnEndWaitsForTheChildsTurn(t *testing.T) {
-	t.Parallel()
 	withoutReportGather(t)
 	ctx := context.Background()
 	t.Run("with the report", func(t *testing.T) {
@@ -198,7 +197,6 @@ func TestInboxTurnEndToAnIdleChildStartsAtOnce(t *testing.T) {
 // while it stays failed, new messages wait for the retry instead of
 // starting one failing turn each, and then go together.
 func TestInboxFailedTurnHoldsItsMessagesAgain(t *testing.T) {
-	t.Parallel()
 	previous := sessions.FailedTurnRetryBase
 	t.Cleanup(func() { sessions.FailedTurnRetryBase = previous })
 	sessions.FailedTurnRetryBase = time.Hour

@@ -377,7 +377,6 @@ func TestAnOfflineTargetDefersOnlyItsOwnReview(t *testing.T) {
 // A target archived or removed while a review waited is settled, never left
 // waiting for a person who cannot act on it (DEV-238).
 func TestArchivedTargetsAndWaitingReviewsAreSuperseded(t *testing.T) {
-	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	enableVerificationSessions(f)
@@ -528,7 +527,6 @@ func TestFailedReviewsRetryWithBackoff(t *testing.T) {
 // Upkeep facts live in the assistant's own folder and never become a turn
 // of its conversation, even as the state changes (DEV-252).
 func TestUpkeepFactsAreWrittenNotSent(t *testing.T) {
-	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -585,7 +583,6 @@ func TestUpkeepFactsAreWrittenNotSent(t *testing.T) {
 // Only the assistant the upkeep belongs to gets it, with its own settings
 // link: a second assistant's review never appears in the default's file.
 func TestUpkeepFactsGoOnlyToTheOwningAssistant(t *testing.T) {
-	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	owner := defaultAssistantOf(t, f.server, f.aliceID)

@@ -21,6 +21,7 @@ func (b *fakeBot) sentCards() []struct{ to, card string } {
 // conversation (DEV-278): one card in the paired direct chat, nothing when
 // the person turned that chat off.
 func TestTellPersonPostsOneNoteToThePairedDirectChat(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := store.PersonalAgent{

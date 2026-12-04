@@ -15,6 +15,7 @@ import (
 // extensions/examples/ must pass the same descriptor checks the server applies
 // to a device's report.
 func TestExtensionDescriptorsPassServerChecks(t *testing.T) {
+	t.Parallel()
 	bundled, err := filepath.Glob("../../../../extensions/*/foundry-extension.json")
 	if err != nil || len(bundled) == 0 {
 		t.Fatalf("bundled extension manifests: %v, %v", bundled, err)
@@ -66,6 +67,7 @@ func TestExtensionDescriptorsPassServerChecks(t *testing.T) {
 // tool.skills names Skills inside the tool's npm package: a tool installed
 // any other way, or a folder outside the package, is refused.
 func TestToolSkillsBelongToAnNPMPackage(t *testing.T) {
+	t.Parallel()
 	descriptor := store.ConnectorDescriptor{
 		Kind: "corpcli", Label: "corpcli", Adapter: "extension:corp",
 		Extension: &store.ConnectorExtensionSource{ID: "corp", Name: "Corp", Version: "1.0.0"},

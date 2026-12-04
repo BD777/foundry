@@ -2,29 +2,13 @@
 // copy by cell and offset, so both show the same annotation and selecting in
 // either creates the same one.
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test, { after } from "node:test";
-import { Window } from "happy-dom";
+import { setupDom } from "./harness/dom.mjs";
 
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window({ url: "https://foundry.example/" });
-for (const key of [
-  "document",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLTableElement",
-  "HTMLTableCellElement",
-  "HTMLTableRowElement",
-  "NodeFilter",
-]) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: window[key],
-  });
-}
-
+const { window } = await setupDom({
+  url: "https://foundry.example/",
+  language: null,
+});
 after(() => window.happyDOM.close());
 
 const { tableMirrorSurface } =

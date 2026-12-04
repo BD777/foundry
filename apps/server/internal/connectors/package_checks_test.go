@@ -20,6 +20,7 @@ func packageFixture() store.ConnectorPackage {
 }
 
 func TestConnectorPackageNamesAReaderAndSafeUpstreamPaths(t *testing.T) {
+	t.Parallel()
 	catalog := DefaultCatalog()
 	if err := catalog.checkConnectorPackage(packageFixture(), nil); err != nil {
 		t.Fatal(err)

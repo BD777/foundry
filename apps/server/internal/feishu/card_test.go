@@ -8,6 +8,7 @@ import (
 )
 
 func TestCardBuilders(t *testing.T) {
+	t.Parallel()
 	t.Run("running card", func(t *testing.T) {
 		raw := BuildRunningCard("测试任务", "正在读取文件", "执行中")
 		var card FeishuCard
@@ -72,6 +73,7 @@ func TestCardBuilders(t *testing.T) {
 }
 
 func TestNormalizeFeishuMarkdown(t *testing.T) {
+	t.Parallel()
 	input := "- item:\n| a | b |\n|---|---|\n| 1 | 2 |\n#title\ntext"
 	got := NormalizeFeishuMarkdown(input)
 	if !strings.Contains(got, "\n\n| a | b |") {
@@ -85,6 +87,7 @@ func TestNormalizeFeishuMarkdown(t *testing.T) {
 // Each pairing card says what its chat is linked to: a group's copy names the
 // group and its @ mention, a direct chat's copy says where its messages go.
 func TestPairingSuccessCardCopyMatchesTheChat(t *testing.T) {
+	t.Parallel()
 	group := BuildPairingSuccessCard("Foundry-Main")
 	if !strings.Contains(group, "本飞书群已成功绑定至工作区") || !strings.Contains(group, "@机器人") {
 		t.Errorf("group card = %s, want the group copy", group)

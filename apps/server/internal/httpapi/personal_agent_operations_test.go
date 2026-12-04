@@ -164,7 +164,6 @@ func TestAssistantContinuedSessionKeepsItsOwnModel(t *testing.T) {
 // and again when it starts; a read-only step starts beside that session,
 // and a session running a read-only step is no writer.
 func TestAssistantOperationWaitsForTheWriterAndSaysSo(t *testing.T) {
-	t.Parallel()
 	previous, after := assistant.CoalesceNotices, assistant.OperationQueuedNoticeAfter
 	assistant.CoalesceNotices = 0
 	t.Cleanup(func() { assistant.CoalesceNotices, assistant.OperationQueuedNoticeAfter = previous, after })

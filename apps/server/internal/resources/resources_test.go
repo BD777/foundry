@@ -13,7 +13,7 @@ import (
 
 func newService(t *testing.T) (*resources.Service, *time.Time, *[]string) {
 	t.Helper()
-	db, err := sqlitestore.Open(filepath.Join(t.TempDir(), "foundry.db"))
+	db, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "foundry.db"), sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +50,7 @@ func byKey(t *testing.T, service *resources.Service, filter store.ResourceFilter
 }
 
 func TestInstanceIDsAreStableAndPerSource(t *testing.T) {
+	t.Parallel()
 	id := resources.InstanceID("dev_mac", "browser/google-chrome")
 	if id != resources.InstanceID("dev_mac", "browser/google-chrome") || len(id) != len("res_")+20 {
 		t.Fatalf("id = %q", id)
@@ -63,6 +64,7 @@ func TestInstanceIDsAreStableAndPerSource(t *testing.T) {
 // current, what disappeared is gone (kept until its retention ends), and
 // an instance keeps its id and first discovery across reports.
 func TestSnapshotsReplaceInstancesAndMarkTheMissingGone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	service, now, changes := newService(t)
 	first := store.ResourcesReport{ScannerVersion: 1, Instances: []store.DetectedResource{
@@ -127,6 +129,7 @@ func TestSnapshotsReplaceInstancesAndMarkTheMissingGone(t *testing.T) {
 // A detector that failed keeps what it found before, marked stale, and the
 // failure is the source's; it is not taken as the resource disappearing.
 func TestAFailedDetectorKeepsItsInstancesStale(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	service, _, _ := newService(t)
 	if _, err := service.Report(ctx, mac, store.ResourcesReport{Instances: []store.DetectedResource{
@@ -157,6 +160,7 @@ func TestAFailedDetectorKeepsItsInstancesStale(t *testing.T) {
 // A disconnected device's instances read offline with their last values;
 // so do those of a device the server has no connection to (a restart).
 func TestOfflineSourcesListOffline(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	service, _, changes := newService(t)
 	report := store.ResourcesReport{Instances: []store.DetectedResource{detected("toolchain/git", "toolchain", "toolchain@1", true)}}
@@ -187,6 +191,7 @@ func TestOfflineSourcesListOffline(t *testing.T) {
 
 // Reports are bounded and cleaned; detection never claims "verified".
 func TestReportsAreSanitized(t *testing.T) {
+	t.Parallel()
 	report := resources.Sanitize(store.ResourcesReport{Instances: []store.DetectedResource{
 		{Key: "", Type: "gpu"},
 		{Key: "gpu/0", Type: "gpu", Readiness: store.ResourceReadiness{Ready: true, Level: "verified"}},

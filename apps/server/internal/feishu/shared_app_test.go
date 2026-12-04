@@ -88,6 +88,7 @@ func (d *recordingDispatcher) count() int {
 // connection to it, and each gets exactly its own group's messages: none
 // lost to a connection the other workspace held, none twice.
 func TestTwoWorkspacesShareOneAppConnection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openPairingTestStore(t)
 	addWorkspace(t, db, "ws_2")
@@ -219,6 +220,7 @@ func TestTwoWorkspacesShareOneAppConnection(t *testing.T) {
 // In a direct chat with the bot every message is for it: it starts a
 // topic without a mention. In a group, a message without one is dropped.
 func TestADirectChatNeedsNoMention(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openPairingTestStore(t)
 	member := addUser(t, db, "member", store.WorkspaceRoleMember)

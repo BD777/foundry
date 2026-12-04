@@ -18,8 +18,9 @@ import (
 // data (fields, account, network, device binding) and the route directory
 // its probe validated stay.
 func TestExtensionInstanceFollowsAnUpgradedDescriptor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}

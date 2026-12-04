@@ -17,6 +17,7 @@ import (
 // answering it allows the exact recorded request once: a second answer
 // replays nothing, and an expired proposal sends nothing.
 func TestConnectorWriteProposalIsANeedsYouItemAndReplaysOnce(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -97,6 +98,7 @@ func TestConnectorWriteProposalIsANeedsYouItemAndReplaysOnce(t *testing.T) {
 // A non-message write names its operation and shows what it would send; the
 // card never makes it guess from a raw body (DEV-265).
 func TestGenericConnectorWriteItemNamesTheOperationAndShowsTheBody(t *testing.T) {
+	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -148,6 +150,7 @@ func TestGenericConnectorWriteItemNamesTheOperationAndShowsTheBody(t *testing.T)
 // ask for it; it declines with a reason. The assistant's own conversation's
 // write stays the person's to allow.
 func TestAssistantAllowsAHelpersWriteWithThePersonsWords(t *testing.T) {
+	t.Parallel()
 	f := newHelperFixture(t, "对账方案3.4里面有写怎么extract出明细吗？没写的话补充一下")
 	ctx := context.Background()
 	agent, err := f.server.store.AssistantForSession(ctx, f.conversation.ID)

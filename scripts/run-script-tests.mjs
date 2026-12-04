@@ -9,6 +9,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const nodeTests = [
   "scripts/assistant-trial-readings.test.mjs",
+  "scripts/ci-changes.test.mjs",
+  "scripts/go-test-shard.test.mjs",
   "scripts/pa-eval-connection-relay.test.mjs",
   "scripts/pa-eval-fixture.test.mjs",
   "scripts/pa-eval-journal.test.mjs",

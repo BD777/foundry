@@ -69,8 +69,9 @@ func (c *extensionRecordingConfirmer) Review(_ context.Context, request gateway.
 }
 
 func TestExtensionGatewayInjectsFieldsAndEnforcesRouteDirectory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,8 +256,9 @@ func TestExtensionGatewayInjectsFieldsAndEnforcesRouteDirectory(t *testing.T) {
 }
 
 func TestExtensionAssistantWritesRequireWritePermissionAndConfirmation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,8 +376,9 @@ func serveExtensionGatewayOn(t *testing.T, extensionGateway *ExtensionGateway, d
 }
 
 func TestExtensionSessionEnvironmentContainsNoRealSecret(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,8 +445,9 @@ func TestExtensionSessionEnvironmentContainsNoRealSecret(t *testing.T) {
 }
 
 func TestDeviceNetworkGatewayForwardsThroughTheSessionDeviceWithoutAuditSecrets(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,8 +615,9 @@ func TestDeviceNetworkGatewayForwardsThroughTheSessionDeviceWithoutAuditSecrets(
 // declares those routes records the created id before the response returns,
 // so a message channel can drop the echo of the assistant's own reply.
 func TestExtensionGatewayRecordsOpenLarkCreatedMessages(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -721,8 +726,9 @@ func TestExtensionGatewayRecordsOpenLarkCreatedMessages(t *testing.T) {
 // A write route whose descriptor names the created message id records it
 // before the response returns, so a message channel can drop its own echo.
 func TestExtensionGatewayRecordsTheMessageAWriteCreates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -812,6 +818,7 @@ func TestExtensionGatewayRecordsTheMessageAWriteCreates(t *testing.T) {
 }
 
 func TestExtensionAppendFooter(t *testing.T) {
+	t.Parallel()
 	plain := store.ConnectorServerHeldWriteFooter{
 		Text: "/text", Markdown: true,
 		Format: &store.ConnectorServerHeldWriteFooterFormat{
@@ -898,6 +905,7 @@ func footerDocument(t *testing.T, payload []byte) map[string]any {
 }
 
 func TestExtensionEscapeMarkdown(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ in, want string }{
 		{"现在是北京时间 2026-11-16（周一）11:07。", "现在是北京时间 2026-11-16（周一）11:07。"},
 		{"*bold* _x_ `code` ~gone~", "\\*bold\\* \\_x\\_ \\`code\\` \\~gone\\~"},
@@ -928,8 +936,9 @@ func TestExtensionEscapeMarkdown(t *testing.T) {
 // its declared text field, but only for a session the channel names; another
 // write route or an empty footer is forwarded unchanged.
 func TestExtensionGatewayAppendsTheChannelsFooter(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,57 +1,10 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test from "node:test";
-import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { mock } from "node:test";
+import { setupDom } from "./harness/dom.mjs";
 
-register("./bundler-resolve.mjs", import.meta.url);
-
-const window = new Window();
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLInputElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "NodeFilter",
-  "DOMRect",
-])
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value:
-      key === "window" || key === "document" || key === "navigator"
-        ? window[key]
-        : window[key],
-  });
-Object.defineProperty(globalThis, "getComputedStyle", {
-  configurable: true,
-  value: window.getComputedStyle.bind(window),
-});
-Object.defineProperty(globalThis, "requestAnimationFrame", {
-  configurable: true,
-  value: window.requestAnimationFrame.bind(window),
-});
-Object.defineProperty(globalThis, "cancelAnimationFrame", {
-  configurable: true,
-  value: window.cancelAnimationFrame.bind(window),
-});
-Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
-  configurable: true,
-  value: true,
-});
-
-const { createRoot } = await import("react-dom/client");
+const { window, createRoot } = await setupDom();
 const { projectTranscript, stepUsage } =
   await import("../src/features/chat/thread/transcript-projection.ts");
 const { sessionTranscriptEntries, subagentTranscriptEntries } =

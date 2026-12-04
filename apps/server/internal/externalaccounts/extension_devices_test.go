@@ -49,6 +49,7 @@ func checkByDevice(checks []store.ConnectorServerHeldDeviceCheck) map[string]sto
 }
 
 func TestExtensionLoopbackAddressIsOnlyUsableOnTheProbeDevice(t *testing.T) {
+	t.Parallel()
 	for address, want := range map[string]bool{
 		"http://127.0.0.1:8081":      true,
 		"http://[::1]:8081/openlark": true,
@@ -83,6 +84,7 @@ func TestExtensionLoopbackAddressIsOnlyUsableOnTheProbeDevice(t *testing.T) {
 }
 
 func TestExtensionLANAddressIsProbedFromEveryOnlineDevice(t *testing.T) {
+	t.Parallel()
 	service, descriptor, values, secrets, via := extensionDeviceFixture(t, "http://10.37.93.185:8081/openlark", map[string]error{
 		"dev_nas": &ExtensionProbeError{Class: "unreachable", Message: "dial tcp 10.37.93.185:8081: i/o timeout"},
 	})

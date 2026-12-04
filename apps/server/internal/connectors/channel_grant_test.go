@@ -20,8 +20,9 @@ import (
 // it was granted (DEV-265); every other write waits for the person with a
 // factual refusal body.
 func TestExtensionChannelGrantLimitsWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ import (
 func TestEdgeAccessAPIIsPrivateAndNeverReturnsSecrets(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	db, err := sqlitestore.OpenWithOptions(dir+"/foundry.db", sqlitestore.Options{SecretKeyPath: dir + "/secret.key"})
+	db, err := sqlitestore.OpenTestTemplate(dir+"/foundry.db", sqlitestore.Options{SecretKeyPath: dir + "/secret.key"})
 	if err != nil {
 		t.Fatal(err)
 	}

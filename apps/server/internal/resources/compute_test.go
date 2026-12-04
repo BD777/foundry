@@ -35,6 +35,7 @@ func (f *leaseFixture) allowRemoteCommands(allow bool) {
 }
 
 func TestComputeNeedsTheOwnersPermission(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	compute := f.reportCompute(true)
 
@@ -86,6 +87,7 @@ func TestComputeNeedsTheOwnersPermission(t *testing.T) {
 }
 
 func TestComputeAuditKeepsTheCommandNotSecrets(t *testing.T) {
+	t.Parallel()
 	spec, ok := resources.Spec("compute")
 	if !ok || !spec.RemoteCommands || spec.MaxDeadline <= resources.MaxComputeRun {
 		t.Fatalf("compute spec = %+v", spec)

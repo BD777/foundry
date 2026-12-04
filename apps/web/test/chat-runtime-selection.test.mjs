@@ -1,25 +1,9 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
-import test from "node:test";
-import { Window } from "happy-dom";
+import test, { beforeEach } from "node:test";
 import { act, createElement } from "react";
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window();
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-]) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    value: key === "window" ? window : window[key],
-  });
-}
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const { createRoot } = await import("react-dom/client");
+import { setupDom } from "./harness/dom.mjs";
+const { window, createRoot } = await setupDom({ language: null });
+beforeEach(() => window.localStorage.clear());
 const { useChatRuntime } =
   await import("../src/features/chat/session/use-chat-runtime.ts");
 const agent = (id, deviceId = "a") => ({

@@ -8,6 +8,7 @@ import (
 )
 
 func TestSetDeviceProviderProxyGoesThroughTheWorker(t *testing.T) {
+	t.Parallel()
 	fixture := setupProjectedSessionFixture(t)
 	path := "/api/devices/" + fixture.deviceID + "/provider-proxies/antigravity_local"
 	connection := newDaemonConnection(fixture.server.hub, nil)

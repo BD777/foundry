@@ -1,40 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Window } from "happy-dom";
 import { act, createElement } from "react";
+import { setupDom } from "./harness/dom.mjs";
 
-const window = new Window();
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLIFrameElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "DOMRect",
-])
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-Object.assign(globalThis, {
-  getComputedStyle: window.getComputedStyle.bind(window),
-  requestAnimationFrame: window.requestAnimationFrame.bind(window),
-  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-  IS_REACT_ACT_ENVIRONMENT: true,
-});
-
-const { createRoot } = await import("react-dom/client");
-await import("../src/i18n/index.ts");
+const { window, createRoot } = await setupDom();
 const { TextFileView, splitFrontMatter, frontMatterFields } =
   await import("../src/components/workspace/workspace-file-view.tsx");
 

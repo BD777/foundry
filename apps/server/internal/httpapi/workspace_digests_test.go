@@ -252,7 +252,7 @@ func newDigestFixture(t *testing.T) digestFixture {
 // connectors in its hello.
 func newDigestFixtureReporting(t *testing.T, connectors []any) digestFixture {
 	t.Helper()
-	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	db, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

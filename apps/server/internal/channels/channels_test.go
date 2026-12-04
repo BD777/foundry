@@ -73,6 +73,7 @@ func decoded(t *testing.T, value any) any {
 }
 
 func TestOpenLarkChangeMapsToAGenericEnvelope(t *testing.T) {
+	t.Parallel()
 	spec := openLarkEvents(t)
 	envelope, skip, err := channels.MapItem(spec.Envelope, decoded(t, larkChange("7312", "oc_g", "group", "@邓灿文 /fd 看下这个", true, false)))
 	if err != nil || skip {
@@ -112,6 +113,7 @@ func rule(id string, kinds []string, mentionsMe, fromSelf string, prefixes ...st
 }
 
 func TestRulesKeepDirectAndMentionedMessagesWithThePrefix(t *testing.T) {
+	t.Parallel()
 	rules := channels.Rules{
 		rule("dm", []string{"direct"}, "any", "no", "/fd"),
 		rule("group", []string{"group"}, "yes", "no", "/fd"),
@@ -298,7 +300,7 @@ func (f *fixture) contextTexts() []string {
 
 func newFixture(t *testing.T, limits store.MessageChannelLimits) *fixture {
 	t.Helper()
-	st, err := sqlitestore.Open(filepath.Join(t.TempDir(), "foundry.db"))
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "foundry.db"), sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,6 +416,7 @@ func (f *fixture) records(t *testing.T, statuses ...string) []store.MessageChann
 }
 
 func TestRunnerFiltersRecordsOnceAndResumesFromItsCursor(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	keep := larkChange("m1", "oc_dm", "p2p", "/fd 帮我看下", false, false)
 	drop := larkChange("m2", "oc_g", "group", "大家好", false, false)
@@ -452,6 +455,7 @@ func TestRunnerFiltersRecordsOnceAndResumesFromItsCursor(t *testing.T) {
 // OpenLark reports a message again as "thread" once someone replies to it
 // and as "update" when it is edited; neither may start another turn.
 func TestRunnerHandsOverOnlyNewMessages(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	posted := larkChange("m1", "oc_dm", "p2p", "/fd hi", false, false)
 	threaded := larkChange("m1", "oc_dm", "p2p", "/fd hi", false, false)
@@ -471,6 +475,7 @@ func TestRunnerHandsOverOnlyNewMessages(t *testing.T) {
 }
 
 func TestRunnerTakesTheResetCursorAfterAGapAndTellsThePerson(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	_ = f.st.SaveMessageChannelRuntime(context.Background(), store.MessageChannelRuntime{ChannelID: f.channel.ID, Cursor: "old"})
 	f.feed.answers = []feedAnswer{
@@ -489,6 +494,7 @@ func TestRunnerTakesTheResetCursorAfterAGapAndTellsThePerson(t *testing.T) {
 }
 
 func TestRunnerHoldsMessagesOverTheLimitAndReleasesThem(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 1, PerDay: 100, Concurrency: 3})
 	f.feed.answers = []feedAnswer{changes("c1",
 		larkChange("m1", "oc_a", "p2p", "/fd one", false, false),
@@ -510,6 +516,7 @@ func TestRunnerHoldsMessagesOverTheLimitAndReleasesThem(t *testing.T) {
 }
 
 func TestPausedChannelIsNotPolled(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	f.channel.Enabled = false
 	if err := f.st.SaveMessageChannel(context.Background(), f.channel); err != nil {
@@ -529,6 +536,7 @@ func TestPausedChannelIsNotPolled(t *testing.T) {
 }
 
 func TestDispatchHandsOneTurnPerConversationAndFollowsIt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	f.feed.answers = []feedAnswer{changes("c1",
 		larkChange("m1", "oc_a", "p2p", "/fd one", false, false),
@@ -596,6 +604,7 @@ func TestDispatchHandsOneTurnPerConversationAndFollowsIt(t *testing.T) {
 }
 
 func TestSeedInstructionsCarryTheGuideAndHowToReadTheFacts(t *testing.T) {
+	t.Parallel()
 	channel := store.MessageChannel{ID: "mch_abc123", Name: "飞书 /fd", Guide: "只回答项目相关的问题。",
 		Source: store.MessageChannelSource{Kind: "openlark", AccountID: "xacc_1"}}
 	file := channels.SeedInstructions(channel, "byte-dev OpenLark", "olk im context {message.id} --limit 50")
@@ -632,6 +641,7 @@ func TestSeedInstructionsCarryTheGuideAndHowToReadTheFacts(t *testing.T) {
 }
 
 func TestCapabilitiesComeFromTheEnvelopeMapping(t *testing.T) {
+	t.Parallel()
 	events := openLarkEvents(t)
 	writes := []store.ConnectorServerHeldWrite{{Method: "POST", Path: "/agent/v1/x", CreatedMessageID: "/id",
 		Footer: &store.ConnectorServerHeldWriteFooter{Text: "/text"}}}
@@ -647,6 +657,7 @@ func TestCapabilitiesComeFromTheEnvelopeMapping(t *testing.T) {
 }
 
 func TestExplainNamesTheFirstFailedCondition(t *testing.T) {
+	t.Parallel()
 	rules := []store.MessageChannelRule{rule("dm", []string{"direct"}, "any", "no", "/fd"), rule("group", []string{"group"}, "yes", "no", "/fd")}
 	message := store.MessageEnvelope{ID: "x", Conversation: store.MessageEnvelopeConversation{Kind: "group"}, Text: "/fd hi"}
 	decision, checks := channels.Explain(rules, message)
@@ -660,6 +671,7 @@ func TestExplainNamesTheFirstFailedCondition(t *testing.T) {
 }
 
 func TestSelfChatMapsToTheSelfKind(t *testing.T) {
+	t.Parallel()
 	spec := openLarkEvents(t)
 	self := larkChange("9", "oc_me", "p2p", "/ai hi", false, true)
 	self["item"].(map[string]any)["author"] = map[string]any{"id": "ou_me", "name": "邓灿文"}
@@ -680,6 +692,7 @@ func TestSelfChatMapsToTheSelfKind(t *testing.T) {
 }
 
 func TestStripCommandAloneOrAfterTheTrigger(t *testing.T) {
+	t.Parallel()
 	triggers, commands := []string{"/ai"}, []string{"/new"}
 	cases := []struct {
 		text, rest string
@@ -704,6 +717,7 @@ func TestStripCommandAloneOrAfterTheTrigger(t *testing.T) {
 }
 
 func TestDecideRollover(t *testing.T) {
+	t.Parallel()
 	rule := store.MessageChannelSessionRule{IdleMinutes: 240}
 	at := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	previous := store.MessageChannelDeliveryRecord{}
@@ -744,6 +758,7 @@ func TestDecideRollover(t *testing.T) {
 }
 
 func TestNoticeStatesTheFactsOfAContinuedAndANewSession(t *testing.T) {
+	t.Parallel()
 	channel := store.MessageChannel{ID: "mch_x", Name: "工作", Filters: store.MessageChannelFilters{Rules: []store.MessageChannelRule{rule("dm", []string{"direct"}, "any", "any", "/ai")}}}
 	record := store.MessageChannelDeliveryRecord{}
 	record.Rule = "dm"
@@ -791,6 +806,7 @@ func TestNoticeStatesTheFactsOfAContinuedAndANewSession(t *testing.T) {
 // Two messages of one conversation five hours apart go to two linked
 // sessions; a message within the limit goes on in the same one.
 func TestDispatchStartsANewSessionAfterTheIdleLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	ctx := context.Background()
 	turn := func(id string) (string, string) {
@@ -845,6 +861,7 @@ func TestDispatchStartsANewSessionAfterTheIdleLimit(t *testing.T) {
 // without a trigger word; another sender, a plain note in a self chat and a
 // message outside the thread do not.
 func TestFollowUpsContinueAThreadWithoutATrigger(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	ctx := context.Background()
 	f.channel.Filters.Rules = append(f.channel.Filters.Rules, rule("self", []string{"self"}, "any", "any", "/fd"))
@@ -966,6 +983,7 @@ func TestFollowUpsContinueAThreadWithoutATrigger(t *testing.T) {
 // A follow-up after the idle limit still matches, but starts the next
 // segment; an end command stops the conversation's follow-ups.
 func TestFollowUpAfterIdleAndEndCommand(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	ctx := context.Background()
 	post := func(cursor string, change map[string]any) map[string]string {
@@ -1040,6 +1058,7 @@ func TestFollowUpAfterIdleAndEndCommand(t *testing.T) {
 // gateway write recorded drops it. A person quoting that reply still
 // continues the conversation.
 func TestOwnWriteOfABatchIsDroppedAndAPersonsReplyStillFollows(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	ctx := context.Background()
 	post := func(cursor string, items ...map[string]any) map[string]string {
@@ -1121,6 +1140,7 @@ func TestOwnWriteOfABatchIsDroppedAndAPersonsReplyStillFollows(t *testing.T) {
 // Without the own-write check nothing is delivered: the cursor stays and the
 // same batch is read again when the check works.
 func TestOwnWriteCheckFailureHoldsTheBatch(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	change := larkChange("m1", "oc_a", "p2p", "/fd 开始", false, false)
 	f.feed.answers = []feedAnswer{changes("c1", change)}
@@ -1156,6 +1176,7 @@ func joinedAckIDs(ids []string) string {
 }
 
 func TestAckFollowsTheHandOverAndTheTurn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	f.feed.answers = []feedAnswer{changes("c1",
 		larkChange("m1", "oc_a", "p2p", "/fd one", false, false),
@@ -1217,6 +1238,7 @@ func TestAckFollowsTheHandOverAndTheTurn(t *testing.T) {
 }
 
 func TestAnAckFailureDoesNotBlockTheHandOver(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	f.ackErr = errors.New("the connector would not take the reaction")
 	f.feed.answers = []feedAnswer{changes("c1", larkChange("m1", "oc_a", "p2p", "/fd one", false, false))}
@@ -1231,6 +1253,7 @@ func TestAnAckFailureDoesNotBlockTheHandOver(t *testing.T) {
 // A source's reaction change is not a message, even when its text would
 // match a rule or continue a thread.
 func TestAReactionChangeIsNotAMessage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	reaction := larkChange("m1", "oc_a", "p2p", "/fd hi", false, false)
 	reaction["kind"], reaction["op"] = "reaction", "update"
@@ -1250,6 +1273,7 @@ func TestAReactionChangeIsNotAMessage(t *testing.T) {
 // A channel's folder is its name as a path segment under the assistant
 // home's channels/ (DEV-251).
 func TestChannelFolderSlug(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{
 		"Lark /fd":      "lark-fd",
 		" ByteWork 通道 ": "bytework-通道",
@@ -1269,6 +1293,7 @@ func TestChannelFolderSlug(t *testing.T) {
 // the channel says thread-participants, and is not a trigger either way
 // (DEV-268).
 func TestThreadParticipantRepliesFollowUpBySetting(t *testing.T) {
+	t.Parallel()
 	post := func(f *fixture, cursor string, change map[string]any) map[string]string {
 		f.feed.answers = []feedAnswer{changes(cursor, change)}
 		f.poll(t)
@@ -1356,6 +1381,7 @@ func TestThreadParticipantRepliesFollowUpBySetting(t *testing.T) {
 // The acknowledgement reaction stays on the trigger while the turn's helper
 // runs, and comes off once the turn and its helpers have ended (DEV-268).
 func TestAckStaysWhileAHelperRuns(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	ctx := context.Background()
 	f.feed.answers = []feedAnswer{changes("c1", larkChange("m1", "oc_a", "p2p", "/fd 查一下", false, false))}
@@ -1405,6 +1431,7 @@ func TestAckStaysWhileAHelperRuns(t *testing.T) {
 // they answer or dismiss it (DEV-279). The delivery records when the
 // reaction went on and came off.
 func TestAckStaysWhileThePersonHasTheHandOver(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	ctx := context.Background()
 	f.feed.answers = []feedAnswer{changes("c1", larkChange("m1", "oc_a", "p2p", "/fd 问一下本人", false, false))}
@@ -1461,6 +1488,7 @@ func TestAckStaysWhileThePersonHasTheHandOver(t *testing.T) {
 // first reaction stays for its own hand-over; the second comes off, since the
 // earlier hand-over belongs to another turn (DEV-279).
 func TestAckOfALaterTurnIgnoresAnEarlierHandOver(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	ctx := context.Background()
 	newestTurn := func(except string) string {
@@ -1526,6 +1554,7 @@ func TestAckOfALaterTurnIgnoresAnEarlierHandOver(t *testing.T) {
 // carries its root and earlier replies, read through the source's declared
 // reads (DEV-268).
 func TestHandOverNamesAThreadAndReadsItsRoot(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	f.channel.Filters.Rules = append(f.channel.Filters.Rules, rule("self", []string{"direct"}, "any", "yes", "/fd"))
 	if err := f.st.SaveMessageChannel(context.Background(), f.channel); err != nil {
@@ -1585,6 +1614,7 @@ func TestHandOverNamesAThreadAndReadsItsRoot(t *testing.T) {
 // handed to the running turn as context, never as a trigger; the cap holds
 // and says so (DEV-268).
 func TestOtherParticipantsMessageWhileOpenIsContext(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	ctx := context.Background()
 	f.inbox.mu.Lock()
@@ -1672,6 +1702,7 @@ func TestOtherParticipantsMessageWhileOpenIsContext(t *testing.T) {
 // It is dropped before the assistant inbox, as an own write is, and the
 // person's message in the same batch is still delivered.
 func TestNoticeEchoIsDroppedBeforeTheInbox(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	f.noticeEchoes["m7"] = true
 	echo := larkChange("m7", "oc_self", "p2p", "/fd [合成] 通知", false, true)

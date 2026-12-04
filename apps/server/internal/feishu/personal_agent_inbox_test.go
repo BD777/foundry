@@ -27,6 +27,7 @@ func (d inboxTestDispatcher) SaveInboxAttachments(ctx context.Context, workspace
 }
 
 func TestAssistantInboxKeepsOfflineInputOnceAndRejectsOtherSender(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	f.manager.PersonalAgents = inboxTestDesk{f.desk, f.db}
 	f.desk.route.HomeOffline = true
@@ -55,6 +56,7 @@ func TestAssistantInboxKeepsOfflineInputOnceAndRejectsOtherSender(t *testing.T) 
 }
 
 func TestAssistantInboxDoesNotDropMissingAttachmentsOrMisrouteResult(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	f.manager.PersonalAgents = inboxTestDesk{f.desk, f.db}
 	f.manager.dispatcher = inboxTestDispatcher{f.dispatcher}

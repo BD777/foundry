@@ -247,7 +247,6 @@ func TestSetupPrimesEveryProjectAFewAtATime(t *testing.T) {
 // as the generic turn_end report, not a second supervision notice; a quiet
 // one is reported once per silence; nothing reaches a stopped assistant.
 func TestHandedOffWorkReportsBackToTheAssistant(t *testing.T) {
-	t.Parallel()
 	f := newDigestFixture(t)
 	ctx := context.Background()
 	agent, _ := f.db.GetPersonalAgent(ctx, f.aliceID)
@@ -398,7 +397,6 @@ func TestHandedOffWorkReportsBackToTheAssistant(t *testing.T) {
 // that first handed it off is in a project that is no longer the
 // assistant's, and nothing there would read it.
 func TestHelperNewsFollowsTheConversationThatSentItWork(t *testing.T) {
-	t.Parallel()
 	previous := assistant.CoalesceNotices
 	assistant.CoalesceNotices = 0
 	t.Cleanup(func() { assistant.CoalesceNotices = previous })

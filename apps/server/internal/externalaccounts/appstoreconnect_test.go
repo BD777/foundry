@@ -30,6 +30,7 @@ import (
 )
 
 func TestAppStoreConnectJWTClaimsSignatureAndCache(t *testing.T) {
+	t.Parallel()
 	privateKey, publicKey := appStoreConnectTestKey(t)
 	now := time.Date(2026, 11, 10, 8, 30, 0, 0, time.UTC)
 	var mu sync.Mutex
@@ -103,6 +104,7 @@ func TestAppStoreConnectJWTClaimsSignatureAndCache(t *testing.T) {
 }
 
 func TestAppStoreConnectCheckKeyReturnsAppleReason(t *testing.T) {
+	t.Parallel()
 	privateKey, _ := appStoreConnectTestKey(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -168,10 +170,11 @@ func appStoreConnectTestKey(t *testing.T) (string, *ecdsa.PublicKey) {
 }
 
 func TestAppStoreConnectKeyIsSealedAndRevocable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "foundry.db")
-	st, err := sqlitestore.OpenWithOptions(dbPath, sqlitestore.Options{SecretKeyPath: filepath.Join(dir, "secret.key")})
+	st, err := sqlitestore.OpenTestTemplate(dbPath, sqlitestore.Options{SecretKeyPath: filepath.Join(dir, "secret.key")})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,28 +1,11 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test from "node:test";
-import { Window } from "happy-dom";
 import { act, createElement } from "react";
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window({ url: "https://fixture.example/" });
-for (const name of [
-  "document",
-  "navigator",
-  "HTMLElement",
-  "Element",
-  "Node",
-  "Event",
-  "CustomEvent",
-])
-  Object.defineProperty(globalThis, name, {
-    configurable: true,
-    value: window[name],
-  });
-Object.defineProperty(globalThis, "window", {
-  configurable: true,
-  value: window,
+import { setupDom } from "./harness/dom.mjs";
+const { window } = await setupDom({
+  url: "https://fixture.example/",
+  language: null,
 });
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 Object.defineProperty(globalThis, "BroadcastChannel", {
   configurable: true,
   value: undefined,

@@ -358,7 +358,6 @@ func TestReplyToAnItemAnsweredElsewhereIsNotAnAnswer(t *testing.T) {
 // A reply that cannot reach its question gives the notice back, so a later
 // reply can still settle it; the reply itself is not consumed.
 func TestUnsettledAnswerReopensTheNotice(t *testing.T) {
-	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question")
 	ctx := context.Background()
 	item := f.questionItem(agent, "q_nomessage", false, "Left", "Right")

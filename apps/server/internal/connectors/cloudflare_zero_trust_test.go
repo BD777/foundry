@@ -29,6 +29,7 @@ const (
 )
 
 func TestCloudflareZeroTrustClassifiesPathsRefusesUnownedAccountsAndRedactsSecrets(t *testing.T) {
+	t.Parallel()
 	f := newCloudflareZeroTrustFixture(t, true, false, true)
 	apps, err := callGateway(f.gateway, f.handle, f.session.DeviceID, "alice", "GET", "/accounts/"+cfAccount+"/access/apps", nil, nil)
 	if err != nil {
@@ -78,6 +79,7 @@ func TestCloudflareZeroTrustClassifiesPathsRefusesUnownedAccountsAndRedactsSecre
 // them, dns_edit is refused with the level it needs, and the audit line says
 // which route and why.
 func TestCloudflareTunnelConnectionsReadNeedsZeroTrustAndAuditsTheReason(t *testing.T) {
+	t.Parallel()
 	f := newCloudflareZeroTrustFixture(t, false, false, false)
 	connections := "/accounts/" + cfAccount + "/cfd_tunnel/" + ztTunnel + "/connections"
 	body, err := callGateway(f.gateway, f.handle, f.session.DeviceID, "alice", "GET", connections, nil, nil)
@@ -121,6 +123,7 @@ func TestCloudflareTunnelConnectionsReadNeedsZeroTrustAndAuditsTheReason(t *test
 }
 
 func TestCloudflareAutoProvisionCreatesServiceAuthApplicationAndReportsTunnelIngress(t *testing.T) {
+	t.Parallel()
 	f := newCloudflareZeroTrustFixture(t, false, false, false)
 	result, err := f.auto.Provision(context.Background(), CloudflareAutoProvisionInput{
 		Owner: "alice", Provider: CloudflareEdgeAccessProvider, Team: "foundry-test.cloudflareaccess.com",
@@ -158,6 +161,7 @@ func TestCloudflareAutoProvisionCreatesServiceAuthApplicationAndReportsTunnelIng
 }
 
 func TestCloudflareAutoProvisionUsesExistingApplicationWithoutChangingHumanPolicies(t *testing.T) {
+	t.Parallel()
 	f := newCloudflareZeroTrustFixture(t, true, false, true)
 	result, err := f.auto.Provision(context.Background(), CloudflareAutoProvisionInput{
 		Owner: "alice", Provider: CloudflareEdgeAccessProvider, Team: "foundry-test.cloudflareaccess.com",
@@ -185,6 +189,7 @@ func TestCloudflareAutoProvisionUsesExistingApplicationWithoutChangingHumanPolic
 }
 
 func TestCloudflareAutoProvisionRollsBackCreatedTokenWhenPolicyWriteFails(t *testing.T) {
+	t.Parallel()
 	f := newCloudflareZeroTrustFixture(t, false, true, false)
 	result, err := f.auto.Provision(context.Background(), CloudflareAutoProvisionInput{
 		Owner: "alice", Provider: CloudflareEdgeAccessProvider, Team: "foundry-test.cloudflareaccess.com",
@@ -243,7 +248,7 @@ func (w *recordingEdgeAccessWriter) CreateEdgeAccess(_ context.Context, _ string
 func newCloudflareZeroTrustFixture(t *testing.T, existingApp, failPolicy, configHasIngress bool) *cloudflareZeroTrustFixture {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,6 +448,7 @@ func stringMapValues(values map[string]any) []string {
 }
 
 func TestCloudflareZeroTrustListsOnlyBoundZonesAndRoutesEmail(t *testing.T) {
+	t.Parallel()
 	f := newCloudflareZeroTrustFixture(t, false, false, false)
 	call := func(method, path string, body any) ([]byte, error) {
 		var raw json.RawMessage

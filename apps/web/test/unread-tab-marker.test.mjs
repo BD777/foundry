@@ -1,11 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Window } from "happy-dom";
+import { setupDom } from "./harness/dom.mjs";
 
-const window = new Window();
-globalThis.window = window;
-globalThis.document = window.document;
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const { window } = await setupDom({ language: null });
 const React = await import("react");
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");

@@ -94,6 +94,7 @@ func TestPanelChangesAreToldOnce(t *testing.T) {
 // the session's viewers were told, and get the session without its
 // transcript; Observing lists them in that order.
 func TestObserversReactInOrderAfterViewers(t *testing.T) {
+	t.Parallel()
 	hub := eventstream.New(eventstream.Control{})
 	viewer, open := hub.Subscribe(everyWorkspace{}, "")
 	if !open {

@@ -10,6 +10,7 @@ import (
 // A write declaration's objects and resolvers are checked so a descriptor
 // cannot claim a target that can never be read (DEV-265).
 func TestDescriptorChecksWriteObjectsAndResolvers(t *testing.T) {
+	t.Parallel()
 	valid := ackDescriptor()
 	valid.ServerHeld.Writes = []store.ConnectorServerHeldWrite{{
 		Method: "POST", Path: "/api/conversations/:feedId/messages", CreatedMessageID: "/messageId",

@@ -3,6 +3,7 @@ package connectors
 import "testing"
 
 func TestDescriptorChecksTheReactionCommand(t *testing.T) {
+	t.Parallel()
 	descriptor := ackDescriptor()
 	if err := checkDescriptor(descriptor); err != nil {
 		t.Fatalf("a descriptor without react: %v", err)

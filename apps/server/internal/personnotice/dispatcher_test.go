@@ -37,7 +37,7 @@ type noticeHarness struct {
 
 func newNoticeHarness(t *testing.T, script ...error) *noticeHarness {
 	t.Helper()
-	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	db, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +82,7 @@ func (h *noticeHarness) only(itemID string) store.PersonNotice {
 }
 
 func TestNoticeSendsOnceWithTheNoticeIDAsKey(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t)
 	notice := h.enqueue("item_1")
 	h.pump()
@@ -98,6 +99,7 @@ func TestNoticeSendsOnceWithTheNoticeIDAsKey(t *testing.T) {
 
 // A transient failure is retried with the same ID, after the backoff.
 func TestNoticeRetryUsesTheSameIDAfterBackoff(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t, Transient(errors.New("502 from the provider")), nil)
 	notice := h.enqueue("item_1")
 	h.pump()
@@ -123,6 +125,7 @@ func TestNoticeRetryUsesTheSameIDAfterBackoff(t *testing.T) {
 
 // The backoff is 30 s, 2 min, 10 min; the fourth send is the last.
 func TestNoticeTransientBackoffScheduleAndCap(t *testing.T) {
+	t.Parallel()
 	transient := errors.New("connection reset")
 	h := newNoticeHarness(t, Transient(transient), Transient(transient), Transient(transient), Transient(transient))
 	h.enqueue("item_1")
@@ -146,6 +149,7 @@ func TestNoticeTransientBackoffScheduleAndCap(t *testing.T) {
 }
 
 func TestNoticePermanentFailureIsNotRetried(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t, Permanent(errors.New("content audit rejected the message")))
 	h.enqueue("item_1")
 	h.pump()
@@ -159,6 +163,7 @@ func TestNoticePermanentFailureIsNotRetried(t *testing.T) {
 }
 
 func TestNoticeUnclassifiedFailureIsNotRetried(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t, errors.New("something nobody classified"))
 	h.enqueue("item_1")
 	h.pump()
@@ -170,6 +175,7 @@ func TestNoticeUnclassifiedFailureIsNotRetried(t *testing.T) {
 }
 
 func TestNoticeSupersededBeforeSendIsNeverSent(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t)
 	h.enqueue("item_1")
 	if err := h.dispatcher.Supersede(context.Background(), "item_1"); err != nil {
@@ -182,6 +188,7 @@ func TestNoticeSupersededBeforeSendIsNeverSent(t *testing.T) {
 }
 
 func TestNoticeSupersedeEndsASentNotice(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t)
 	h.enqueue("item_1")
 	h.pump()
@@ -194,6 +201,7 @@ func TestNoticeSupersedeEndsASentNotice(t *testing.T) {
 }
 
 func TestNoticeAmbiguousFailurePastAnHourIsNotResent(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t, Ambiguous(errors.New("timeout after the request left")), nil)
 	h.enqueue("item_1")
 	h.pump()
@@ -213,6 +221,7 @@ func TestNoticeAmbiguousFailurePastAnHourIsNotResent(t *testing.T) {
 // A send that never reported back (the process stopped mid-send) is
 // requeued as ambiguous, and the same ID is used again.
 func TestNoticeLostSendIsRequeuedWithTheSameID(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t)
 	notice := h.enqueue("item_1")
 	if _, claimed, err := h.db.ClaimPersonNotice(context.Background(), notice.ID, h.now); err != nil || !claimed {
@@ -226,6 +235,7 @@ func TestNoticeLostSendIsRequeuedWithTheSameID(t *testing.T) {
 }
 
 func TestNoticeEnqueueSkipsItemsThatAreNoLongerOpen(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t)
 	item := store.PendingItem{ID: "item_1", UserID: "user_1", State: store.PendingReplied}
 	if _, created, err := h.dispatcher.EnqueueNotice(context.Background(), item, Route{SinkID: "sink_a", Kind: "question"}); err != nil || created {
@@ -237,6 +247,7 @@ func TestNoticeEnqueueSkipsItemsThatAreNoLongerOpen(t *testing.T) {
 }
 
 func TestNoticeWithoutRegisteredSinkFails(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t)
 	item := store.PendingItem{ID: "item_1", UserID: "user_1", State: store.PendingOpen}
 	if _, _, err := h.dispatcher.EnqueueNotice(context.Background(), item, Route{SinkID: "sink_missing", Kind: "question"}); err != nil {
@@ -252,6 +263,7 @@ func TestNoticeWithoutRegisteredSinkFails(t *testing.T) {
 // for: it is listed under the notice's sink, within the window, and nowhere
 // else.
 func TestSentNoticeIDsListTheIDTheSinkReported(t *testing.T) {
+	t.Parallel()
 	harness := newNoticeHarness(t)
 	notice := harness.enqueue("item_1")
 	harness.pump()
@@ -271,6 +283,7 @@ func TestSentNoticeIDsListTheIDTheSinkReported(t *testing.T) {
 // A sink resolved on demand delivers a notice that names its id, and an id
 // the resolver does not know fails the notice permanently.
 func TestSinkResolverDeliversNamedSinks(t *testing.T) {
+	t.Parallel()
 	harness := newNoticeHarness(t)
 	resolved := &scriptedSink{}
 	harness.dispatcher.SetSinkResolver(func(id string) (Sink, bool) {

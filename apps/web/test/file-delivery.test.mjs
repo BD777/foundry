@@ -1,43 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Window } from "happy-dom";
 import { act, createElement, useEffect } from "react";
-import { createRoot } from "react-dom/client";
-import { register } from "node:module";
-register("./bundler-resolve.mjs", import.meta.url);
+import { installScopedDom } from "./harness/dom.mjs";
 
 const nativeFetch = globalThis.fetch;
 
 async function dom(fetch, run) {
-  const window = new Window({ url: "http://127.0.0.1/" });
-  const previous = new Map();
-  const globals = {
-    window,
-    document: window.document,
-    navigator: window.navigator,
-    localStorage: window.localStorage,
-    fetch,
-    IS_REACT_ACT_ENVIRONMENT: true,
-  };
-  for (const key of [
-    "Node",
-    "Element",
-    "HTMLElement",
-    "Event",
-    "MouseEvent",
-    "KeyboardEvent",
-  ])
-    globals[key] = window[key];
-  for (const [key, value] of Object.entries(globals)) {
-    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, {
-      value,
-      writable: true,
-      configurable: true,
-    });
-  }
-  const { i18n } = await import("../src/i18n/index.ts");
-  await i18n.changeLanguage("en");
+  const { window, document, createRoot, i18n, cleanup } =
+    await installScopedDom(null, { url: "http://127.0.0.1/", fetch });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -45,10 +15,7 @@ async function dom(fetch, run) {
     await run({ window, container, root, i18n });
   } finally {
     await act(async () => root.unmount());
-    for (const [key, value] of previous)
-      if (value) Object.defineProperty(globalThis, key, value);
-      else delete globalThis[key];
-    await window.happyDOM.close();
+    await cleanup();
   }
 }
 const wait = (ms = 1100) =>

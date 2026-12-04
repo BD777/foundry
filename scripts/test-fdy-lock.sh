@@ -12,7 +12,9 @@ export FOUNDRY_LOCK_LOG="$tmp/lock-log.jsonl"
 export FOUNDRY_LOCK_POLL=0.1
 export ORDER="$tmp/order"
 
-FOUNDRY_SESSION_ID=holder "$lock" heavy -- sh -c 'sleep 1; echo holder >> "$ORDER"' &
+export RELEASE="$tmp/release"
+
+FOUNDRY_SESSION_ID=holder "$lock" heavy -- sh -c 'while [ ! -f "$RELEASE" ]; do sleep 0.05; done; echo holder >> "$ORDER"' &
 holder=$!
 for _ in $(seq 1 100); do
   [ -s "$FOUNDRY_HEAVY_LOCK.holder" ] && break
@@ -33,6 +35,11 @@ done
 FOUNDRY_SESSION_ID=waiter-2 "$lock" heavy -- sh -c 'echo waiter-2 >> "$ORDER"' \
   2>"$tmp/waiter-2.err" &
 wait2=$!
+for _ in $(seq 1 100); do
+  grep -q ' waiter-2$' "$FOUNDRY_HEAVY_LOCK.queue" 2>/dev/null && break
+  sleep 0.05
+done
+touch "$RELEASE"
 
 wait "$holder"
 wait "$wait1"
@@ -60,7 +67,8 @@ printf '{"pid":%s,"sessionId":"stale","command":"gone","startedAt":"2020-01-01T0
 status="$("$lock" status heavy)"
 grep -q 'session=stale .*STALE' <<<"$status"
 rm -f "$FOUNDRY_HEAVY_LOCK.holder"
-flock "$FOUNDRY_HEAVY_LOCK" -c 'sleep 1' &
+export RELEASE2="$tmp/release2"
+flock "$FOUNDRY_HEAVY_LOCK" -c 'while [ ! -f "$RELEASE2" ]; do sleep 0.05; done' &
 external=$!
 for _ in $(seq 1 100); do
   status_out="$("$lock" status heavy)"
@@ -69,5 +77,6 @@ for _ in $(seq 1 100); do
 done
 status_out="$("$lock" status heavy)"
 grep -q 'holder external pid=' <<<"$status_out"
+touch "$RELEASE2"
 wait "$external"
 echo "fdy-lock: PASS (FIFO waiters, holder sidecar, stale detection, shared log)"

@@ -37,7 +37,7 @@ type delegationFixture struct {
 
 func newDelegationFixture(t *testing.T) *delegationFixture {
 	t.Helper()
-	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	db, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatalf("open sqlite store: %v", err)
 	}
@@ -123,6 +123,7 @@ func (f *delegationFixture) counts(ids ...string) map[string]int {
 }
 
 func TestWaitingChildCountsRunningChildStartedByParent(t *testing.T) {
+	t.Parallel()
 	f := newDelegationFixture(t)
 	parent := f.root("parent")
 	child := f.start(f.child(parent, "child"))
@@ -133,6 +134,7 @@ func TestWaitingChildCountsRunningChildStartedByParent(t *testing.T) {
 }
 
 func TestWaitingChildCountsIgnoresPersonStartedTurn(t *testing.T) {
+	t.Parallel()
 	f := newDelegationFixture(t)
 	parent := f.root("parent")
 	child := f.finish(f.child(parent, "child"))
@@ -148,6 +150,7 @@ func TestWaitingChildCountsIgnoresPersonStartedTurn(t *testing.T) {
 }
 
 func TestWaitingChildCountsIgnoresTimerTurn(t *testing.T) {
+	t.Parallel()
 	f := newDelegationFixture(t)
 	parent := f.root("parent")
 	child := f.finish(f.child(parent, "child"))
@@ -165,6 +168,7 @@ func TestWaitingChildCountsIgnoresTimerTurn(t *testing.T) {
 }
 
 func TestWaitingChildCountsMergedInboxDelivery(t *testing.T) {
+	t.Parallel()
 	f := newDelegationFixture(t)
 	ctx := context.Background()
 	parent := f.root("parent")
@@ -197,6 +201,7 @@ func TestWaitingChildCountsMergedInboxDelivery(t *testing.T) {
 }
 
 func TestTurnInitiatorFallsBackToTheDeliveredInboxMessage(t *testing.T) {
+	t.Parallel()
 	f := newDelegationFixture(t)
 	ctx := context.Background()
 	parent := f.root("parent")
@@ -227,6 +232,7 @@ func TestTurnInitiatorFallsBackToTheDeliveredInboxMessage(t *testing.T) {
 }
 
 func TestWaitingChildCountsTransitiveChild(t *testing.T) {
+	t.Parallel()
 	f := newDelegationFixture(t)
 	parent := f.root("parent")
 	child := f.finish(f.child(parent, "ended child"))
@@ -238,6 +244,7 @@ func TestWaitingChildCountsTransitiveChild(t *testing.T) {
 }
 
 func TestWaitingChildCountsStopsPastFourLevels(t *testing.T) {
+	t.Parallel()
 	f := newDelegationFixture(t)
 	within := f.root("within four")
 	over := f.root("over four")
@@ -286,6 +293,7 @@ func TestWaitingChildCountsStopsPastFourLevels(t *testing.T) {
 }
 
 func TestWaitingChildCountsCompletedChild(t *testing.T) {
+	t.Parallel()
 	f := newDelegationFixture(t)
 	parent := f.root("parent")
 	f.finish(f.child(parent, "child"))
@@ -296,6 +304,7 @@ func TestWaitingChildCountsCompletedChild(t *testing.T) {
 }
 
 func TestWaitingChildCountsBatchesParentsByLevel(t *testing.T) {
+	t.Parallel()
 	f := newDelegationFixture(t)
 	first := f.root("first")
 	second := f.root("second")

@@ -54,7 +54,7 @@ const cfRecord = "cccccccccccccccccccccccccccccccc"
 func newCFWriteFixture(t *testing.T, scopes []string) *cfWriteFixture {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +176,7 @@ func (f *cfWriteFixture) upstreamCalls() []cfUpstreamCall {
 }
 
 func TestCloudflareReadLevelRefusesChangesWithTheLevelThatAllowsThem(t *testing.T) {
+	t.Parallel()
 	f := newCFWriteFixture(t, []string{"zone.read", "dns.read", "dns.write"})
 	_, err := f.request("POST", "/zones/"+cfZone+"/dns_records", `{"type":"A","name":"lan","content":"192.0.2.10"}`)
 	var refusal *CloudflareRefusal
@@ -196,6 +197,7 @@ func TestCloudflareReadLevelRefusesChangesWithTheLevelThatAllowsThem(t *testing.
 }
 
 func TestCloudflareDNSEditAllowsRecordChangesInBoundZonesOnly(t *testing.T) {
+	t.Parallel()
 	f := newCFWriteFixture(t, []string{"zone.read", "dns.read", "dns.write"})
 	ctx := context.Background()
 	if err := f.st.SetExternalAccountBindingAccess(ctx, "workspace-a", f.account.ID, "alice", externalaccounts.CloudflareAccessDNSEdit); err != nil {
@@ -273,6 +275,7 @@ func TestCloudflareDNSEditAllowsRecordChangesInBoundZonesOnly(t *testing.T) {
 }
 
 func TestCloudflareDNSEditNeedsTheGrantedScopeAndReportsCloudflareErrors(t *testing.T) {
+	t.Parallel()
 	f := newCFWriteFixture(t, []string{"zone.read", "dns.read"})
 	ctx := context.Background()
 	// Set while the grant held dns.write, then re-authorized without it.
@@ -312,6 +315,7 @@ func TestCloudflareDNSEditNeedsTheGrantedScopeAndReportsCloudflareErrors(t *test
 }
 
 func TestCloudflareBindingKeepsAccessWhenZonesAreSavedAgain(t *testing.T) {
+	t.Parallel()
 	f := newCFWriteFixture(t, []string{"dns.write"})
 	ctx := context.Background()
 	if err := f.st.SetExternalAccountBindingAccess(ctx, "workspace-a", f.account.ID, "bob", externalaccounts.CloudflareAccessDNSEdit); !errors.Is(err, store.ErrExternalAccountNotFound) {
@@ -334,6 +338,7 @@ func TestCloudflareBindingKeepsAccessWhenZonesAreSavedAgain(t *testing.T) {
 }
 
 func TestCloudflareZoneListFiltersByNameInsideTheBoundZonesOnly(t *testing.T) {
+	t.Parallel()
 	f := newCFWriteFixture(t, []string{"zone.read", "dns.read"})
 	if err := f.st.SetWorkspaceExternalAccounts(context.Background(), "workspace-a", "alice", []string{f.account.ID}, map[string][]string{f.account.ID: {cfZone, cfOtherZone}}); err != nil {
 		t.Fatal(err)
@@ -387,6 +392,7 @@ func TestCloudflareZoneListFiltersByNameInsideTheBoundZonesOnly(t *testing.T) {
 }
 
 func TestCloudflareRefusalsAnswerWithReasonLevelAndWhere(t *testing.T) {
+	t.Parallel()
 	f := newCFWriteFixture(t, []string{"zone.read", "dns.read", "dns.write"})
 	_, err := f.request("POST", "/zones/"+cfZone+"/dns_records", `{"type":"A","name":"lan","content":"192.0.2.10"}`)
 	var refusal *CloudflareRefusal
@@ -416,6 +422,7 @@ func (f *cfWriteFixture) get(path string) (json.RawMessage, error) {
 }
 
 func TestCloudflareTellsTheToolItsAccountOnlyWhenAllBoundZonesShareOne(t *testing.T) {
+	t.Parallel()
 	f := newCFWriteFixture(t, []string{"zone.read", "dns.read"})
 	ctx := context.Background()
 	f.bind(t, cfZone, cfOtherZone)
@@ -442,6 +449,7 @@ func TestCloudflareTellsTheToolItsAccountOnlyWhenAllBoundZonesShareOne(t *testin
 }
 
 func TestCloudflareZoneListFiltersByAccountInsideTheBoundZones(t *testing.T) {
+	t.Parallel()
 	f := newCFWriteFixture(t, []string{"zone.read", "dns.read"})
 	f.zoneAccounts[cfOtherZone] = cfOtherAccount
 	f.bind(t, cfZone, cfOtherZone)

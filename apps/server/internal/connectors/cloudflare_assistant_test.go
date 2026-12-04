@@ -18,6 +18,7 @@ import (
 // does not cap it (2026-12-02: a DNS record the person approved was refused
 // as "Read").
 func TestCloudflareAssistantChangesFollowItsPackageAndTheCard(t *testing.T) {
+	t.Parallel()
 	f := newCFWriteFixture(t, []string{"zone.read", "dns.read", "dns.write"})
 	ctx := context.Background()
 	session := store.AgentSession{

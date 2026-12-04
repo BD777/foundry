@@ -72,6 +72,7 @@ func acmeExtensionDescriptor() store.ConnectorDescriptor {
 }
 
 func TestServerHeldExtensionDescriptorAcceptsPureData(t *testing.T) {
+	t.Parallel()
 	descriptor := acmeExtensionDescriptor()
 	if err := checkDescriptor(descriptor); err != nil {
 		t.Fatal(err)
@@ -83,6 +84,7 @@ func TestServerHeldExtensionDescriptorAcceptsPureData(t *testing.T) {
 }
 
 func TestServerHeldExtensionDescriptorRejectsUnsafeTemplatesAndNetwork(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(*store.ConnectorDescriptor){
 		"secret in session env": func(descriptor *store.ConnectorDescriptor) {
 			descriptor.ServerHeld.Session.Env["LEAK"] = "{secret:readToken}"

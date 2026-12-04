@@ -38,6 +38,7 @@ func sentRefreshingNotice(t *testing.T, h *noticeHarness, sink *refreshingSink, 
 // A sent notice whose item is closed elsewhere has its message refreshed to
 // the superseded state, once; a sink that is not a Refresher is not called.
 func TestSupersededNoticeRefreshesItsMessageOnce(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t)
 	sink := &refreshingSink{}
 	item := sentRefreshingNotice(t, h, sink, "item_refresh")
@@ -68,6 +69,7 @@ func TestSupersededNoticeRefreshesItsMessageOnce(t *testing.T) {
 // A refresh that fails is tried again on later pumps for an hour after the
 // change, then dropped: a message that cannot be patched does not hold the pump.
 func TestFailedRefreshIsRetriedThenDropped(t *testing.T) {
+	t.Parallel()
 	h := newNoticeHarness(t)
 	sink := &refreshingSink{refreshErr: errors.New("feishu patch failed")}
 	item := sentRefreshingNotice(t, h, sink, "item_retry")

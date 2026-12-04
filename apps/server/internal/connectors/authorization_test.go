@@ -28,6 +28,7 @@ func settledAuthorization(t *testing.T, d *DeviceHeld, device, scope string) sto
 }
 
 func TestAuthorizationImmediateReceiptIdentityAndRecovery(t *testing.T) {
+	t.Parallel()
 	var clock atomic.Int64
 	clock.Store(time.Now().UnixNano())
 	d := &DeviceHeld{Now: func() time.Time { return time.Unix(0, clock.Load()) }}
@@ -88,6 +89,7 @@ func TestAuthorizationImmediateReceiptIdentityAndRecovery(t *testing.T) {
 }
 
 func TestConcurrentAuthorizationAndLateCompletion(t *testing.T) {
+	t.Parallel()
 	d := &DeviceHeld{Now: time.Now}
 	var calls atomic.Int32
 	release := make(chan struct{})
@@ -136,6 +138,7 @@ func TestConcurrentAuthorizationAndLateCompletion(t *testing.T) {
 }
 
 func TestAuthorizationImageScopeExpiryAndDismissal(t *testing.T) {
+	t.Parallel()
 	var clock atomic.Int64
 	clock.Store(time.Now().UnixNano())
 	d := &DeviceHeld{Now: func() time.Time { return time.Unix(0, clock.Load()) }}

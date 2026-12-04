@@ -198,6 +198,7 @@ func (m *memoryStore) ListWorkspaceDeviceConnectors(_ context.Context, workspace
 }
 
 func TestCatalogDescribesTheBuiltInConnectors(t *testing.T) {
+	t.Parallel()
 	catalog := DefaultCatalog()
 	feishu, ok := catalog.Lookup("feishu")
 	if !ok || feishu.Holding != store.ConnectorServerHeld || feishu.Tool.Command != "feishu-cli" {
@@ -241,6 +242,7 @@ func TestCatalogDescribesTheBuiltInConnectors(t *testing.T) {
 }
 
 func TestExtensionConnectorsAreCheckedAndStayOnTheirDevice(t *testing.T) {
+	t.Parallel()
 	catalog := DefaultCatalog()
 	good := corpcli()
 	builtin := corpcli()
@@ -296,6 +298,7 @@ func TestExtensionConnectorsAreCheckedAndStayOnTheirDevice(t *testing.T) {
 }
 
 func TestConnectorVisibilityRequiresEveryGateOnTheSameDevice(t *testing.T) {
+	t.Parallel()
 	st := newMemoryStore()
 	descriptor := corpcli()
 	descriptor.Access = &store.ConnectorSourceAccess{
@@ -336,6 +339,7 @@ func TestConnectorVisibilityRequiresEveryGateOnTheSameDevice(t *testing.T) {
 // Every server-held connector has its adapter in externalaccounts, with the
 // same tool, and no provider is outside the catalog.
 func TestServerHeldConnectorsMatchTheirProviders(t *testing.T) {
+	t.Parallel()
 	catalog := DefaultCatalog()
 	providers := externalaccounts.NewRegistry(&externalaccounts.Feishu{}, externalaccounts.NewCloudflare(), externalaccounts.NewAppStoreConnect()).Describe()
 	held := map[string]store.ConnectorDescriptor{}
@@ -356,6 +360,7 @@ func TestServerHeldConnectorsMatchTheirProviders(t *testing.T) {
 }
 
 func TestCatalogRejectsWhatAWorkerCouldNotUseSafely(t *testing.T) {
+	t.Parallel()
 	for name, data := range map[string]string{
 		"duplicate":             `[{"kind":"a","label":"A","holding":"server_held","adapter":"a","tool":{"command":"a"}},{"kind":"a","label":"A","holding":"server_held","adapter":"a","tool":{"command":"a"}}]`,
 		"bad kind":              `[{"kind":"A B","label":"A","holding":"server_held","adapter":"a","tool":{"command":"a"}}]`,
@@ -383,6 +388,7 @@ func TestCatalogRejectsWhatAWorkerCouldNotUseSafely(t *testing.T) {
 }
 
 func TestDeviceEligible(t *testing.T) {
+	t.Parallel()
 	binding := store.DeviceConnectorBinding{WorkspaceID: "ws", Kind: "corpcli", DeviceID: "dev", GrantedBy: "owner"}
 	members := binding
 	members.Members = true
@@ -409,6 +415,7 @@ func TestDeviceEligible(t *testing.T) {
 // A device's check of what a session gets (DEV-128) is kept as short plain
 // sentences and booleans, only for a login that reads as signed in.
 func TestRecordKeepsTheSessionCheckOfASignedInLogin(t *testing.T) {
+	t.Parallel()
 	st := newMemoryStore()
 	devices := NewDeviceHeld(st, DefaultCatalog())
 	ctx := context.Background()
@@ -484,6 +491,7 @@ func TestRecordKeepsMetadataAndTheReminder(t *testing.T) {
 // declares none (the worker's adapter isolates with its own); before, such
 // sessions got no isolation at all.
 func TestSessionsOfOtherPeopleAreIsolatedFromEveryDeviceLogin(t *testing.T) {
+	t.Parallel()
 	st := newMemoryStore()
 	devices := NewDeviceHeld(st, DefaultCatalog())
 	ctx := context.Background()
@@ -529,6 +537,7 @@ func TestSessionsOfOtherPeopleAreIsolatedFromEveryDeviceLogin(t *testing.T) {
 }
 
 func TestPersonalAgentDeviceConnectorLevelIsolatesTheLogin(t *testing.T) {
+	t.Parallel()
 	st := newMemoryStore()
 	st.workspaces["ws_pa"] = store.WorkspaceProjection{ID: "ws_pa", Kind: store.WorkspaceKindPersonalAgent}
 	pkg := permission.DefaultPackage("owner", "pp_owner")
@@ -570,6 +579,7 @@ func TestPersonalAgentDeviceConnectorLevelIsolatesTheLogin(t *testing.T) {
 
 // DEV-191 P0: a helper the assistant started inherits the package's off.
 func TestAssistantHelperDeviceConnectorOffIsolatesTheLogin(t *testing.T) {
+	t.Parallel()
 	st := newMemoryStore()
 	pkg := permission.DefaultPackage("owner", "pp_owner")
 	st.packages[pkg.ID] = pkg
@@ -612,6 +622,7 @@ func TestAssistantHelperDeviceConnectorOffIsolatesTheLogin(t *testing.T) {
 }
 
 func TestSessionUsesFollowTheBindings(t *testing.T) {
+	t.Parallel()
 	st := newMemoryStore()
 	devices := NewDeviceHeld(st, DefaultCatalog())
 	ctx := context.Background()
@@ -693,6 +704,7 @@ func TestSessionUsesFollowTheBindings(t *testing.T) {
 }
 
 func TestAWSBindingsUseTheDeviceCredentialChain(t *testing.T) {
+	t.Parallel()
 	st := newMemoryStore()
 	devices := NewDeviceHeld(st, DefaultCatalog())
 	ctx := context.Background()

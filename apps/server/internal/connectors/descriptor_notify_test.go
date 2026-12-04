@@ -57,6 +57,7 @@ func openLarkDescriptor(t *testing.T) store.ConnectorDescriptor {
 }
 
 func TestDescriptorChecksTheNotifySection(t *testing.T) {
+	t.Parallel()
 	if err := checkDescriptor(notifyDescriptor()); err != nil {
 		t.Fatalf("a valid notify section: %v", err)
 	}
@@ -112,6 +113,7 @@ func TestDescriptorChecksTheNotifySection(t *testing.T) {
 }
 
 func TestDescriptorChecksNotifyReplyToNeedsEvents(t *testing.T) {
+	t.Parallel()
 	descriptor := notifyDescriptor()
 	descriptor.ServerHeld.Events = nil
 	err := checkDescriptor(descriptor)
@@ -121,6 +123,7 @@ func TestDescriptorChecksNotifyReplyToNeedsEvents(t *testing.T) {
 }
 
 func TestOpenLarkDescriptorDeclaresNotifyAndPassesChecks(t *testing.T) {
+	t.Parallel()
 	descriptor := openLarkDescriptor(t)
 	if descriptor.ServerHeld == nil || descriptor.ServerHeld.Notify == nil {
 		t.Fatal("open-lark declares no notify section")
@@ -138,6 +141,7 @@ func TestOpenLarkDescriptorDeclaresNotifyAndPassesChecks(t *testing.T) {
 }
 
 func TestOpenLarkNotifyBodyKeepsTheNoticeTextAsJSON(t *testing.T) {
+	t.Parallel()
 	body := openLarkDescriptor(t).ServerHeld.Notify.Send.Body
 	text := "Question: \"ship\" or \"wait\"?\nline two \\ back\\slash\n中文 `code` *bold*"
 	link := "https://foundry.example/items/abc?x=1&y=2"

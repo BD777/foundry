@@ -228,6 +228,7 @@ func repliesContain(replies []struct{ to, card string }, to, text string) bool {
 // that off sends it back, since the stored route never changed. The group
 // keeps going to its workspace throughout.
 func TestDirectChatGoesToTheAssistantReversibly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAssistantFixture(t)
 	f.desk.set(func(a *fakeAssistant) { a.route.Introduce = true })
@@ -262,6 +263,7 @@ func TestDirectChatGoesToTheAssistantReversibly(t *testing.T) {
 // Stop, resume and yes/no are the server's, before the model, and only the
 // paired person's; groups are untouched.
 func TestAssistantWordsAreHandledBeforeTheModel(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 
 	// A group's "停" is a message for the group's workspace, as ever.
@@ -322,6 +324,7 @@ func TestAssistantWordsAreHandledBeforeTheModel(t *testing.T) {
 // A proposal's card goes to the topic of the conversation that made it,
 // with buttons only the paired person can press, in that chat.
 func TestProposalCardButtonsAreThePairedPersons(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAssistantFixture(t)
 	f.send(t, personMessage("om_topic", "", "archive the old blog", "ou_person"))
@@ -369,6 +372,7 @@ func TestProposalCardButtonsAreThePairedPersons(t *testing.T) {
 // A proposal from a conversation outside Feishu goes to the person's direct
 // chat with the assistant; a yes at the chat's top level answers it.
 func TestProposalFromTheWebReachesTheDirectChat(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAssistantFixture(t)
 	proposal := store.PersonalAgentProposal{ID: "pap_web", UserID: f.person.ID, AssistantID: "asst_person", SessionID: "sess_web", Summary: "把你的飞书接到『记账』", Status: store.PersonalAgentProposalPending}
@@ -391,6 +395,7 @@ func TestProposalFromTheWebReachesTheDirectChat(t *testing.T) {
 
 // The assistant answers no group: a group cannot pair with its workspace.
 func TestAGroupCannotPairWithTheAssistant(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAssistantFixture(t)
 	runBotOn(t, f.db, "ws_pa", "cli_x")
@@ -411,6 +416,7 @@ func TestAGroupCannotPairWithTheAssistant(t *testing.T) {
 // alone: it never becomes a second card in the assistant's chat, while the
 // other proposal kinds keep theirs (DEV-267).
 func TestConnectorWriteProposalPostsNoCard(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAssistantFixture(t)
 	f.send(t, personMessage("om_topic", "", "archive the old blog", "ou_person"))
@@ -437,6 +443,7 @@ func TestConnectorWriteProposalPostsNoCard(t *testing.T) {
 // The assistant's workspace lists the direct chats it takes, marked with
 // it; the group stays its workspace's alone.
 func TestAssistantWorkspaceListsTheDirectChatsItTakes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAssistantFixture(t)
 	view, err := f.manager.WorkspaceBot(ctx, "ws_pa")
@@ -465,6 +472,7 @@ func TestAssistantWorkspaceListsTheDirectChatsItTakes(t *testing.T) {
 // With no language chosen, the server answers in the language the person
 // writes in; a chosen language wins over it, also on proposal cards.
 func TestAssistantAnswersInThePersonsLanguage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAssistantFixture(t)
 

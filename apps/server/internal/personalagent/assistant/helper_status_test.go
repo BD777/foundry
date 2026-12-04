@@ -18,7 +18,8 @@ import (
 // again, and only a final status records helper_ended. Each status change
 // tells the item's home; a change that keeps the status tells nothing.
 func TestHelpersFollowTheirSessionOntoTheirItem(t *testing.T) {
-	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	t.Parallel()
+	db, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

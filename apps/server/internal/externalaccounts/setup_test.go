@@ -37,6 +37,7 @@ func requested(scope string) map[string]bool {
 }
 
 func TestSetupCreatesAppThenAuthorizesItWithThePreset(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	login, err := h.service.BeginSetup(h.ctx, "user_owner", store.SetupExternalAccountInput{Provider: "feishu"})
 	if err != nil {
@@ -84,6 +85,7 @@ func TestSetupCreatesAppThenAuthorizesItWithThePreset(t *testing.T) {
 }
 
 func TestSetupFollowsALarkTenant(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fake.RegistrationTenantBrand = "lark"
 	login, err := h.service.BeginSetup(h.ctx, "user_owner", store.SetupExternalAccountInput{Provider: "feishu", Brand: "lark"})
@@ -109,6 +111,7 @@ func TestSetupFollowsALarkTenant(t *testing.T) {
 }
 
 func TestSetupDeclinedCreatesNoApp(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fake.RegistrationDenied = true
 	login, err := h.service.BeginSetup(h.ctx, "user_owner", store.SetupExternalAccountInput{Provider: "feishu"})
@@ -126,6 +129,7 @@ func TestSetupDeclinedCreatesNoApp(t *testing.T) {
 }
 
 func TestSetupNeedsTheSecretStoreAndIntegrations(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	withoutSecrets := externalaccounts.NewService(h.store, nil, externalaccounts.NewRegistry(h.fake.Adapter()))
 	if _, err := withoutSecrets.BeginSetup(h.ctx, "user_owner", store.SetupExternalAccountInput{Provider: "feishu"}); !errors.Is(err, externalaccounts.ErrSecretsNotConfigured) {
@@ -134,6 +138,7 @@ func TestSetupNeedsTheSecretStoreAndIntegrations(t *testing.T) {
 }
 
 func TestLoginWithoutScopesAsksForThePresetAndOptInApprovalScopes(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	login, err := h.service.BeginLogin(h.ctx, "user_owner", h.app, store.ConnectExternalAccountInput{AppID: h.app.ID, IncludeApprovalScopes: true})
 	if err != nil {
@@ -151,6 +156,7 @@ func TestLoginWithoutScopesAsksForThePresetAndOptInApprovalScopes(t *testing.T) 
 }
 
 func TestLoginReportsScopesFeishuDidNotGrant(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fake.GrantScopes = []string{"auth:user.id:read", "docx:document:readonly"}
 	login, err := h.service.BeginLogin(h.ctx, "user_owner", h.app, store.ConnectExternalAccountInput{
@@ -171,6 +177,7 @@ func TestLoginReportsScopesFeishuDidNotGrant(t *testing.T) {
 }
 
 func TestFeishuPresetIsDistinctAndDescribed(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, scope := range externalaccounts.FeishuPresetScopes(true) {
 		if seen[scope] || strings.TrimSpace(scope) != scope || scope == "" {
@@ -186,6 +193,7 @@ func TestFeishuPresetIsDistinctAndDescribed(t *testing.T) {
 }
 
 func TestSetupWithNamedScopesAsksForThoseOnly(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	login, err := h.service.BeginSetup(h.ctx, "user_owner", store.SetupExternalAccountInput{Provider: "feishu", Scopes: []string{"docx:document:readonly"}})
 	if err != nil {

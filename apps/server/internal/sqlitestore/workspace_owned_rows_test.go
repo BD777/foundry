@@ -372,7 +372,6 @@ func TestIssueNumbersAreNeverHandedOutTwice(t *testing.T) {
 // before they cascaded, logs how many, and hands out no issue number those
 // rows still name. Rows that belong to nothing stay.
 func TestOpenPrunesRowsOfDeletedWorkspacesIssuesAndSessions(t *testing.T) {
-	t.Parallel()
 	path := t.TempDir() + "/foundry.db"
 	db := openTestStore(t, path)
 	ctx := context.Background()

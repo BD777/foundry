@@ -1,33 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { register } from "node:module";
 import test from "node:test";
-import { Window } from "happy-dom";
 import { act, createElement } from "react";
+import { setupDom } from "./harness/dom.mjs";
 
-register("./bundler-resolve.mjs", import.meta.url);
-
-const window = new Window();
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "MutationObserver",
-  "Event",
-  "MouseEvent",
-]) {
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-}
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const { createRoot } = await import("react-dom/client");
+const { window, createRoot } = await setupDom({ language: null });
 const { referenceSizeLimit } =
   await import("../src/features/issue-detail/use-issue-contract.ts");
 const { readPreviewMaterial } = await import("../src/api/evidence.ts");

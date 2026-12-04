@@ -46,7 +46,7 @@ func (s *cfGatewayStore) DeviceRemoved(context.Context, string) (bool, error) { 
 
 func TestCloudflareGatewayLiveScopeRevocationAndHandleIsolation(t *testing.T) {
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +176,7 @@ func TestCloudflareGatewayLiveScopeRevocationAndHandleIsolation(t *testing.T) {
 }
 
 func TestCloudflareBoundZoneListQueryContract(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"page=0", "page=-1", "per_page=51", "status=active", "order=name", "page=1&page=2", "page=999999999999999999999"} {
 		query, _ := url.ParseQuery(raw)
 		if err := validateCloudflareRead("/zones", query); err == nil {
