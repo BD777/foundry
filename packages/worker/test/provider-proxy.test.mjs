@@ -34,7 +34,9 @@ test("provider proxies are stored per provider, redacted, and separate from work
   });
   // Worker proxy remains completely untouched.
   assert.equal(readWorkerProxy(), undefined);
-  assert.equal(statSync(providerProxiesPath()).mode & 0o777, 0o600);
+  if (process.platform !== "win32") {
+    assert.equal(statSync(providerProxiesPath()).mode & 0o777, 0o600);
+  }
 
   assert.deepEqual(describeProviderProxy("antigravity_local"), {
     proxy: "http://10.251.248.226:17890",

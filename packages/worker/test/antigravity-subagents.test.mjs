@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  chmod,
-  copyFile,
-  mkdir,
-  mkdtemp,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -15,6 +8,7 @@ import {
   processLabels,
   subagentResponseFingerprint,
 } from "@bd777/foundry-protocol";
+import { currentPlatformHost } from "../dist/platform/host/index.js";
 import {
   antigravityBinDir,
   antigravityHome,
@@ -70,7 +64,7 @@ test(
       else process.env.GEMINI_API_KEY = prevGeminiKey;
       if (prevAdcAuth === undefined) delete process.env.AGY_ADC_AUTH;
       else process.env.AGY_ADC_AUTH = prevAdcAuth;
-      await rm(cwd, { recursive: true, force: true });
+      currentPlatformHost.removeTree(cwd);
     });
 
     await installFakeAgy(t);
@@ -191,7 +185,7 @@ test(
     t.after(async () => {
       if (prevToolsRoot === undefined) delete process.env.FOUNDRY_TOOLS_ROOT;
       else process.env.FOUNDRY_TOOLS_ROOT = prevToolsRoot;
-      await rm(cwd, { recursive: true, force: true });
+      currentPlatformHost.removeTree(cwd);
     });
 
     await installFakeAgy(t);
