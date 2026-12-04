@@ -13,6 +13,7 @@
 ## 2. 方案与改动
 
 ### Server
+
 - **Runtime 能力驱动分流**（[registry.go](../../apps/server/internal/runtimes/registry.go)）：新增 `Capabilities.NativeMCPToolSearch`（`claude: true`，`codex: false`，`antigravity: false`）。遵守 Native Agents First：Claude 继续使用其原生 Tool Search，无原生 Tool Search 的运行时自动使用 Foundry 紧凑渐进式工具面（亦支持 `?surface=compact` / `?surface=full` 显式覆盖）。
 - **紧凑工具面 + `foundry_tools` 元工具**（[mcp_progressive.go](../../apps/server/internal/httpapi/mcp_progressive.go)、[mcp.go](../../apps/server/internal/httpapi/mcp.go)、[mcp_instructions.go](../../apps/server/internal/httpapi/mcp_instructions.go)）：
   - 紧凑 `tools/list` 仅保留 8 个高频核心工具（`list_sessions`、`get_session`、`create_session`、`send_message`、`read_context`、`cancel_session`、`list_workspaces`、`list_resources`）+ 角色主工具（Assistant 加 `read_list`/`update_list`/`needs_you`/`dispatch_item`；Issue execution 加 `ask_person`/`get_issue`）+ 1 个轻量元工具 `foundry_tools`（~1.1 KB）。
@@ -25,6 +26,7 @@
   - 新增永久单测守卫 `mcpToolDescriptionMaxBytes = 650` 与 `mcpToolSchemaMaxBytes = 2800`。
 
 ### Worker
+
 - **`secretFiles` 透明解包**（[connector-instance-secrets.ts](../../packages/worker/src/session/connector-instance-secrets.ts)）：`prepareConnectorInstanceSecretRequest` 同时支持直调与经 `foundry_tools(op="call", name="connector_instances"|"edge_access", arguments={ secretFiles })` 转发的本地凭据文件解析。
 - **Antigravity MCP 接入本地回环 Forwarder**（[antigravity-turn.ts](../../packages/worker/src/session/runner/antigravity-turn.ts)）：`mcpServers()` 将 `FOUNDRY_SERVER_URL` 经 `serverMcpURL(...)` 路由到本地 forwarder，与 Claude/Codex 一致享受 Worker 代理与 `secretFiles` 本地解析。
 

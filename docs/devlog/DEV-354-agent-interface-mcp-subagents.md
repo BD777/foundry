@@ -26,6 +26,7 @@
 ## 2. 修复方案
 
 ### Server
+
 - **统一 Effort 接口**（[runtime_effort.go](../../apps/server/internal/store/runtime_effort.go)、[runtime_effort_test.go](../../apps/server/internal/store/runtime_effort_test.go)）：新增 `RuntimeEffort`、`ValidRuntimeEffort` 及 `AgentSession.Effort()` / `CreateAgentSessionInput.{Effort,SetEffort,FillEffort}` / `AgentProfileProjection.Effort()`；消除 `resolve.go`、`assistant.go`、`inbox.go`、`session_service.go`、`agent_defaults.go` 中所有二分支，并补齐 `session_work.go` 新建定时子会话透传 `AntigravityEffort`/`AntigravityPermissionMode`。
 - **MCP 3KB 防护与 Antigravity 参数**（[mcp_tools.json](../../apps/server/internal/httpapi/mcp_tools.json)、[mcp_sessions.go](../../apps/server/internal/httpapi/mcp_sessions.go)、[mcp_tool_hints_test.go](../../apps/server/internal/httpapi/mcp_tool_hints_test.go)）：
   - 精简 12 个超长工具的描述与参数说明，保留全部参数、枚举、契约、`_meta`、`summary`、`limits`；全量工具序列化后最大为 `operate_resource`（2,650B）、`update_list`（2,472B）、`create_session`（2,431B）。
@@ -33,6 +34,7 @@
   - 为 `create_session` / `send_message` 补齐 `provider: "antigravity"` 及 `antigravityEffort` / `antigravityPermissionMode` 透传。
 
 ### Worker
+
 - **Worker `SessionRuntimeRunner` & `HarnessRuntimeAdapter` 完整收口**：
   - 在 [runtime-registry.ts](../../packages/worker/src/session/runner/runtime-registry.ts) 上统一收归 `supportsSubagents`、`executableEnvKey`、`resolveExecutable()`、`prepareHostLogin?()`、`prepareSandbox?()`、`listSubagents?()`、`listSubagentDigests?()`、`readSubagentTranscript?()` 与 `allSessionRuntimeRunners()`；`workspace.ts` 移除全部 `provider ===` 分支（净减 36 行）。
   - DEV-354b：在 [types.ts](../../packages/worker/src/harness/runtimes/types.ts)（`HarnessRuntimeAdapter`）新增 `inspectAccount(options)` 与 `clearCachedHealth?()`；将 [native-quota-cache.ts](../../packages/worker/src/harness/native/native-quota-cache.ts) 60s single-flight 缓存泛化至全部 `NativeRuntimeId`（含 `profileId`）；[agents.ts](../../packages/worker/src/daemon/handlers/agents.ts) 移除 `input.runtime === "antigravity"` 分支；在 [native-quota.ts](../../packages/worker/src/harness/native/native-quota.ts) 与 [antigravity-inspection.ts](../../packages/worker/src/harness/native/antigravity-inspection.ts) 接入 `agy usage --json` 解析 `Gemini Models` / `Claude and GPT models` 的 5h 与 weekly 余量窗口（`usedPercent`、`windowMinutes`、`resetsAt`，丢弃 `1970-01-01` 占位重置时间，旧版 CLI 无 `usage` 时自动降级 `unsupported/not_exposed`）。
@@ -45,6 +47,7 @@
   - `subagent-transcript.ts` 重构为基于 `allSessionRuntimeRunners()` 的运行时无关分发器；Antigravity 实现复用 `antigravityTranscriptRecord` 与 `antigravityRequestUsage` 读取 `<antigravityHome>/.gemini/antigravity-cli/brain/<conversationId>/.system_generated/logs/transcript.jsonl`。
 
 ### Web
+
 - [runtime-registry.ts](../../apps/web/src/components/agent-runtime/runtime-registry.ts)：将 `antigravity.capabilities.supportsSubagents` 置为 `true`，侧边栏与 `subagentActivity` 自动按统一接口展示 Antigravity 原生子代理及其 transcript。
 
 ## 3. 验证记录（借力 DEV-353 新测试体系）

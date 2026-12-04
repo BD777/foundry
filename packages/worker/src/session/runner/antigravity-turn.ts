@@ -501,7 +501,11 @@ export async function runAntigravityWorkspaceSession(
         (call) => !call.matchedTaskId,
       );
       const hasUnsettled = turnSubagents.size > settledSubagents.size;
-      if (!hasUnmatchedInvokes && !hasUnsettled && parentTranscript === undefined)
+      if (
+        !hasUnmatchedInvokes &&
+        !hasUnsettled &&
+        parentTranscript === undefined
+      )
         return;
       const transcriptText =
         parentTranscript ??

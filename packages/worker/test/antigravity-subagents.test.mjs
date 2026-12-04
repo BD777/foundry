@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -185,7 +192,12 @@ test(
       "brain",
     );
     const priorSubId = "sub-prior-turn-0";
-    const priorSubDir = join(brainRoot, priorSubId, ".system_generated", "logs");
+    const priorSubDir = join(
+      brainRoot,
+      priorSubId,
+      ".system_generated",
+      "logs",
+    );
     const parentLogsDir = join(
       brainRoot,
       parentNativeId,
@@ -349,6 +361,9 @@ test(
     );
     assert.equal(transcript.title, "Storage CDC Auditor");
     assert.equal(transcript.status, "completed");
-    assert.equal(transcript.messages[0].content, "Audit ByteKV to BMQ CDC path");
+    assert.equal(
+      transcript.messages[0].content,
+      "Audit ByteKV to BMQ CDC path",
+    );
   },
 );
