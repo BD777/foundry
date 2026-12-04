@@ -236,6 +236,22 @@ esac
 const args = process.argv.slice(2);
 if (args[0] === "--version") console.log("1.5.15");
 else if (args[0] === "models") console.log("available");
+else if (args[0] === "usage") console.log(JSON.stringify({
+  command: {
+    name: "usage",
+    data: {
+      groups: [
+        {
+          name: "Gemini Models",
+          buckets: [
+            { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.75, reset_time: "2030-01-01T00:00:00Z" },
+            { id: "gemini-5h", window: "5h", remaining_fraction: 0.6, reset_time: "2030-01-01T05:00:00Z" }
+          ]
+        }
+      ]
+    }
+  }
+}));
 else if (args.at(-1) === "--login") {
   console.log("  https://accounts.google.com/o/oauth2/auth?state=fixture");
   process.stdin.once("data", data => process.exit(data.toString().trim() === "fixture-code" ? 0 : 1));
@@ -339,7 +355,16 @@ else if (args.at(-1) === "--login") {
       { name: "plan", description: "Plan before executing" },
       { name: "agy-customizations", description: "Guide to customizations" },
     ]);
-    assert.equal((await inspectAntigravity(id)).status, "verified");
+    const inspected = await inspectAntigravity(id);
+    assert.equal(inspected.status, "verified");
+    assert.equal(inspected.quotaStatus, "supported");
+    assert.deepEqual(
+      inspected.usage.map((u) => [u.id, u.usedPercent, u.windowMinutes]),
+      [
+        ["gemini-5h", 40, 300],
+        ["gemini-weekly", 25, 10080],
+      ],
+    );
     await step("sign_out");
     assert.throws(() => requireAntigravityLogin(id), /Sign in/);
     assert.ok(!readFileSync(log, "utf8").includes("fixture-code"));

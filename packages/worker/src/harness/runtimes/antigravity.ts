@@ -1,6 +1,8 @@
 import { antigravityBoundProfile } from "../native/antigravity.js";
 import {
   antigravityHealth,
+  inspectAntigravity,
+  inspectSelectedAntigravityAccount,
   readAntigravityCatalog,
   readAntigravityOfficialSkills,
 } from "../native/antigravity-inspection.js";
@@ -16,6 +18,15 @@ export const antigravityHarnessRuntime: HarnessRuntimeAdapter = {
     ...antigravityHealth(antigravityBoundProfile()),
     cli: nativeCli("antigravity"),
   }),
+  inspectAccount: (options) =>
+    options?.runtimeGeneration
+      ? inspectSelectedAntigravityAccount(
+          "antigravity",
+          options.runtimeGeneration,
+          options.refresh,
+          options.profileId,
+        )
+      : inspectAntigravity(options?.profileId),
   readOfficialSkills: () => readAntigravityOfficialSkills(),
   listNativeModels: (profile) => readAntigravityCatalog(profileID(profile)),
 };

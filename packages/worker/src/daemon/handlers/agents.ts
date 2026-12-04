@@ -1,4 +1,3 @@
-import { inspectAntigravity } from "../../harness/native/antigravity-inspection.js";
 import {
   daemonMessageTypes,
   type CancelExternalConnectionSetupPayload,
@@ -16,11 +15,7 @@ import { writeAgentRuntimeSettings } from "../../device/device.js";
 import { adaptiveConcurrencyFloor } from "../../device/device.js";
 import { listAgentModelsConfig } from "../../harness/models.js";
 import { installNativeCli } from "../../harness/native/native-cli-install.js";
-import {
-  NativeAccountChangedError,
-  inspectSelectedAccount,
-} from "../../harness/native/native-quota-cache.js";
-import { inspectNativeAccount } from "../../harness/native/native-inspection.js";
+import { NativeAccountChangedError } from "../../harness/native/native-quota-cache.js";
 import {
   ExternalConnectionError,
   externalConnectionState,
@@ -40,8 +35,10 @@ import {
   checkExternalConnection,
   checkServerProfile,
 } from "../../session/provider-check.js";
-import { clearNativeLoginHealth } from "../../harness/native/native-login.js";
-import { isNativeRuntimeId } from "../../harness/runtimes/index.js";
+import {
+  getHarnessRuntime,
+  isNativeRuntimeId,
+} from "../../harness/runtimes/index.js";
 import { refreshOfficialSkills } from "../../harness/official-skills.js";
 import {
   configuredProviderKey,
@@ -70,11 +67,7 @@ export function registerAgentHandlers(dispatch: DaemonDispatch): void {
         runtimeGeneration?: string;
         refresh?: boolean;
       };
-      if (
-        input?.runtime !== "claude" &&
-        input?.runtime !== "codex" &&
-        input?.runtime !== "antigravity"
-      ) {
+      if (!isNativeRuntimeId(input?.runtime)) {
         trySendWebSocket(
           ctx.socket,
           daemonMessageTypes.nativeAccountInspected,
@@ -83,17 +76,14 @@ export function registerAgentHandlers(dispatch: DaemonDispatch): void {
         );
         return;
       }
-      void (
-        input.runtime === "antigravity"
-          ? inspectAntigravity(input.profileId, input.runtimeGeneration)
-          : input.runtimeGeneration
-            ? inspectSelectedAccount(
-                input.runtime,
-                input.runtimeGeneration,
-                input.refresh,
-              )
-            : inspectNativeAccount(input.runtime, input.source)
-      )
+      const adapter = getHarnessRuntime(input.runtime);
+      void adapter
+        .inspectAccount({
+          profileId: input.profileId,
+          source: input.source,
+          runtimeGeneration: input.runtimeGeneration,
+          refresh: input.refresh,
+        })
         .catch((error: unknown) => {
           const reason = errorMessage(error);
           console.error(
@@ -117,7 +107,7 @@ export function registerAgentHandlers(dispatch: DaemonDispatch): void {
           // The device's agent list shows the same login: refresh it with
           // this check instead of a status cached before, say, the CLI
           // was installed.
-          if (input.runtime !== "antigravity") clearNativeLoginHealth();
+          adapter.clearCachedHealth?.();
           trySendWebSocket(
             ctx.socket,
             daemonMessageTypes.nativeAccountInspected,

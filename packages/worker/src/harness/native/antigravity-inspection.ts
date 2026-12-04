@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type {
   AgentModelOption,
   NativeAccountInspection,
+  NativeAccountUsage,
   OfficialSkill,
   ProviderHealth,
 } from "@bd777/foundry-protocol";
@@ -21,6 +22,8 @@ import {
 import { clearNativeCliCache, nativeCli } from "./native-cli.js";
 import { antigravityKeyringMessage } from "./antigravity-keyring.js";
 import { readAntigravityIdentity } from "./antigravity-identity.js";
+import { antigravityQuotaWindows } from "./native-quota.js";
+import { createSelectedAccountInspector } from "./native-quota-cache.js";
 
 type Model = { modelId: string; name?: string };
 type Choice = { value?: string; name?: string; options?: Choice[] };
@@ -305,6 +308,62 @@ export function antigravityHealth(
   );
 }
 
+async function readAntigravityQuota(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+): Promise<{
+  usage: NativeAccountUsage[];
+  quotaStatus: NativeAccountInspection["quotaStatus"];
+  quotaReason?: NativeAccountInspection["quotaReason"];
+}> {
+  return await new Promise((resolve) =>
+    execFile(
+      command,
+      ["usage", "--json"],
+      { env, cwd, timeout: 15000, maxBuffer: 512 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          const combined = `${stdout}\n${stderr}`;
+          if (
+            /unknown (?:command|flag)|flag provided but not defined|usage of agy:/i.test(
+              combined,
+            )
+          ) {
+            resolve({
+              usage: [],
+              quotaStatus: "unsupported",
+              quotaReason: "not_exposed",
+            });
+            return;
+          }
+          resolve({
+            usage: [],
+            quotaStatus: "unavailable",
+            quotaReason: "native_read_failed",
+          });
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout.trim());
+          const usage = antigravityQuotaWindows(parsed);
+          if (usage.length > 0) {
+            resolve({ usage, quotaStatus: "supported" });
+            return;
+          }
+        } catch {
+          // Fall through to unavailable.
+        }
+        resolve({
+          usage: [],
+          quotaStatus: "unavailable",
+          quotaReason: "native_read_failed",
+        });
+      },
+    ),
+  );
+}
+
 export async function inspectAntigravity(
   profileId = "antigravity_local",
   expectedGeneration?: string,
@@ -317,16 +376,27 @@ export async function inspectAntigravity(
       "The Antigravity login changed. Reload this profile.",
     );
   const health = await checkAntigravityHealth(profileId);
+  const home = antigravityHome(profileId);
   let identity: Awaited<ReturnType<typeof readAntigravityIdentity>> = {};
-  if (includeIdentity && health.status === "healthy") {
+  let quota: Awaited<ReturnType<typeof readAntigravityQuota>> = {
+    usage: [],
+    quotaStatus: "unavailable",
+    ...(health.status === "missing_auth"
+      ? {}
+      : { quotaReason: "native_read_failed" }),
+  };
+  if (health.status === "healthy") {
     const release = await acquireRuntime(
       "antigravity",
-      AbortSignal.timeout(5000),
+      AbortSignal.timeout(15000),
     );
     try {
       requireAntigravityLogin(profileId);
       const { command, env } = await antigravityInvocationWithProxy(profileId);
-      identity = await readAntigravityIdentity(command, env);
+      [identity, quota] = await Promise.all([
+        includeIdentity ? readAntigravityIdentity(command, env) : {},
+        readAntigravityQuota(command, env, home),
+      ]);
     } finally {
       release();
     }
@@ -336,7 +406,6 @@ export async function inspectAntigravity(
       "The Antigravity login changed during account inspection.",
     );
   statusCache.set(profileId, { until: Date.now() + 60000, health });
-  const home = antigravityHome(profileId);
   return {
     ...identity,
     runtime: "antigravity",
@@ -353,8 +422,16 @@ export async function inspectAntigravity(
           : "unavailable",
     authMode: health.status === "healthy" ? "subscription" : "unknown",
     message: health.statusDetail ?? "",
-    usage: [],
-    quotaStatus: "unsupported",
-    quotaReason: "not_exposed",
+    usage: quota.usage,
+    quotaStatus: quota.quotaStatus,
+    ...(quota.quotaReason ? { quotaReason: quota.quotaReason } : {}),
   };
 }
+
+export const inspectSelectedAntigravityAccount =
+  createSelectedAccountInspector<"antigravity">(
+    (_runtime, profileId) =>
+      antigravityGeneration(profileId ?? "antigravity_local"),
+    (_runtime, profileId) =>
+      inspectAntigravity(profileId ?? "antigravity_local"),
+  );

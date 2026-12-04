@@ -5,9 +5,12 @@ import type { ProviderHealth } from "@bd777/foundry-protocol";
 import { codexAccount } from "../native/native-account.js";
 import { nativeCliWithUpdate, outdatedNote } from "../native/native-cli.js";
 import {
+  inspectNativeAccount,
   readOfficialCodexCatalog,
   withCodexControl,
 } from "../native/native-inspection.js";
+import { clearNativeLoginHealth } from "../native/native-login.js";
+import { inspectSelectedAccount } from "../native/native-quota-cache.js";
 import type { HarnessRuntimeAdapter, InstalledOfficialSkill } from "./types.js";
 
 function codexHealth(): ProviderHealth {
@@ -96,6 +99,15 @@ export const codexHarnessRuntime: HarnessRuntimeAdapter = {
   displayName: "Codex",
   cli: () => nativeCliWithUpdate("codex"),
   health: codexHealth,
+  clearCachedHealth: clearNativeLoginHealth,
+  inspectAccount: (options) =>
+    options?.runtimeGeneration
+      ? inspectSelectedAccount(
+          "codex",
+          options.runtimeGeneration,
+          options.refresh,
+        )
+      : inspectNativeAccount("codex", options?.source),
   readOfficialSkills: readCodexOfficialSkills,
   listNativeModels: () => readOfficialCodexCatalog(),
 };

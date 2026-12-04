@@ -426,10 +426,7 @@ func (s *Resolver) PinHelperInput(ctx context.Context, agent store.PersonalAgent
 	if err != nil {
 		return err
 	}
-	effort := input.ClaudeEffort
-	if input.Provider == "codex" {
-		effort = input.CodexReasoningEffort
-	}
+	effort := input.Effort()
 	configHash, err := flow.Fingerprint(struct {
 		Role, Input, Device, Workspace, Profile, Runtime, Model, Effort string
 	}{"executor", input.InputID, workspace.DeviceID, workspace.ID, input.ProfileID, input.Provider, input.Model, effort})
@@ -509,10 +506,7 @@ func (s *Resolver) PinSession(ctx context.Context, agent store.PersonalAgent, op
 	if workspace.ArchivedAt != "" || workspace.UnavailableOnDevice != nil {
 		return store.PersonalAgentRunSnapshot{}, invalid("workspace_unavailable")
 	}
-	effort := session.ClaudeEffort
-	if session.Provider == "codex" {
-		effort = session.CodexReasoningEffort
-	}
+	effort := session.Effort()
 	configHash, err := flow.Fingerprint(struct {
 		Role, Session, Device, Workspace, Profile, Runtime, Model, Effort string
 	}{role, session.ID, workspace.DeviceID, workspace.ID, session.ProfileID, session.Provider, session.Model, effort})
@@ -538,11 +532,7 @@ func SessionInput(snapshot store.PersonalAgentRunSnapshot, prompt, inputID strin
 	if input.ProfileID == "" {
 		input.AgentID = snapshot.AgentID
 	}
-	if snapshot.Runtime == "codex" {
-		input.CodexReasoningEffort = snapshot.Effort
-	} else {
-		input.ClaudeEffort = snapshot.Effort
-	}
+	input.SetEffort(snapshot.Runtime, snapshot.Effort)
 	return input
 }
 
@@ -682,7 +672,7 @@ func (s *Resolver) settle(ctx context.Context, workspace store.WorkspaceProjecti
 		}
 		providerConfigHash = providerConfiguration(service)
 		profile.ID, profile.Runtime, profile.Model, profile.Models = service.ID, service.Runtime, service.Model, service.Models
-		profile.BaseURL, profile.ClaudeEffort, profile.CodexReasoningEffort = service.BaseURL, service.ClaudeEffort, service.CodexReasoningEffort
+		profile.BaseURL, profile.ClaudeEffort, profile.CodexReasoningEffort, profile.AntigravityEffort = service.BaseURL, service.ClaudeEffort, service.CodexReasoningEffort, service.AntigravityEffort
 	}
 	if chosen.Kind != "model_service" {
 		if profile.ID == "" {
@@ -699,17 +689,9 @@ func (s *Resolver) settle(ctx context.Context, workspace store.WorkspaceProjecti
 	}
 	effort := preference.Effort
 	if effort == "" {
-		if chosen.Runtime == "codex" {
-			effort = profile.CodexReasoningEffort
-		} else {
-			effort = profile.ClaudeEffort
-		}
+		effort = profile.Effort()
 	}
-	valid := slices.Contains([]string{"", "low", "medium", "high", "xhigh", "max"}, effort)
-	if chosen.Runtime == "codex" {
-		valid = effort == "" || store.ValidCodexEffort(effort)
-	}
-	if !valid {
+	if effort != "" && !store.ValidRuntimeEffort(chosen.Runtime, effort) {
 		return settled{}, invalid("effort is not supported by this runtime")
 	}
 	return settled{profile: profile, providerConfigHash: providerConfigHash, model: model, effort: effort}, nil

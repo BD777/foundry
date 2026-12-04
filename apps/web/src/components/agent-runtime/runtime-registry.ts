@@ -95,7 +95,7 @@ const nativeRegistry: Record<NativeRuntimeId, RuntimeDescriptor> = {
         interruptBehavior: "preempt",
         boundarySettleMs: 0,
       },
-      supportsSubagents: false,
+      supportsSubagents: true,
       supportsApiEndpoints: false,
       supportsAutoDispatch: true,
       goalControl: "command",

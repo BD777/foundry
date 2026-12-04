@@ -31,9 +31,49 @@ var mcpAlwaysLoaded = []string{"list_sessions", "needs_you", "send_message"}
 
 const mcpSearchHintMaxBytes = 120
 
+// mcpToolSchemaMaxBytes keeps every Foundry MCP tool definition under the
+// ~3,000-byte per-tool limit enforced by Antigravity CLI (agy) when loading
+// MCP server tools; tools above that threshold are silently omitted by agy.
+const (
+	mcpToolSchemaMaxBytes      = 2800
+	mcpToolDescriptionMaxBytes = 650
+)
+
 type mcpToolMeta struct {
 	SearchHint string `json:"anthropic/searchHint"`
 	AlwaysLoad bool   `json:"anthropic/alwaysLoad"`
+}
+
+func TestEveryFoundryToolFitsAgySchemaBudget(t *testing.T) {
+	t.Parallel()
+	for _, tool := range remoteMCPTools {
+		var definition struct {
+			Name        string          `json:"name"`
+			Description string          `json:"description"`
+			InputSchema json.RawMessage `json:"inputSchema"`
+		}
+		if err := json.Unmarshal(tool.definition, &definition); err != nil {
+			t.Fatalf("%s: %v", tool.name, err)
+		}
+		wire, err := json.Marshal(struct {
+			Name        string          `json:"name"`
+			Description string          `json:"description"`
+			Parameters  json.RawMessage `json:"parameters"`
+		}{
+			Name:        definition.Name,
+			Description: definition.Description,
+			Parameters:  definition.InputSchema,
+		})
+		if err != nil {
+			t.Fatalf("%s: marshal: %v", tool.name, err)
+		}
+		if len(definition.Description) > mcpToolDescriptionMaxBytes {
+			t.Errorf("%s description is %d bytes, want at most %d (keep contract concise)", tool.name, len(definition.Description), mcpToolDescriptionMaxBytes)
+		}
+		if len(wire) > mcpToolSchemaMaxBytes {
+			t.Errorf("%s serialized tool schema is %d bytes, want at most %d (agy silently drops tools > ~3000 B)", tool.name, len(wire), mcpToolSchemaMaxBytes)
+		}
+	}
 }
 
 func TestEveryFoundryToolHasACategorySearchHint(t *testing.T) {

@@ -146,11 +146,7 @@ func (s *Server) resolveNewSession(ctx context.Context, actor Actor, input *stor
 		start.note = choice.Note
 		input.WorkerGroupID, input.Provider, input.ProfileID, input.Model = choice.Group.ID, string(member.Runtime), member.ProviderID, member.Model
 		if member.Effort != "" {
-			if member.Runtime == "codex" {
-				input.CodexReasoningEffort = member.Effort
-			} else {
-				input.ClaudeEffort = member.Effort
-			}
+			input.SetEffort(string(member.Runtime), member.Effort)
 		}
 	}
 	// A session adopts a native chat only from the workspace it starts in,
@@ -282,11 +278,7 @@ func choiceIsListed(models run.ExecutionModels, input store.CreateAgentSessionIn
 // describeSessionModel names what a session input runs on: its account and
 // model, with its effort.
 func (s *Server) describeSessionModel(ctx context.Context, input store.CreateAgentSessionInput) string {
-	effort := input.ClaudeEffort
-	if input.Provider == "codex" {
-		effort = input.CodexReasoningEffort
-	}
-	return s.describeModel(ctx, input.ProfileID, input.Model, effort)
+	return s.describeModel(ctx, input.ProfileID, input.Model, input.Effort())
 }
 
 // describeChoice names an execution choice: its worker group, or its account
@@ -327,14 +319,7 @@ func (s *Server) describeModel(ctx context.Context, profileID, model, effort str
 
 // setSessionEffort pins an effort the input left for its runtime unset.
 func (s *Server) setSessionEffort(input *store.CreateAgentSessionInput, runtime, effort string) {
-	if effort == "" {
-		return
-	}
-	if runtime == "codex" {
-		input.CodexReasoningEffort = cmp.Or(input.CodexReasoningEffort, effort)
-	} else {
-		input.ClaudeEffort = cmp.Or(input.ClaudeEffort, effort)
-	}
+	input.FillEffort(runtime, effort)
 }
 
 // applySessionFork resolves forkSessionId: a new Foundry session starts from

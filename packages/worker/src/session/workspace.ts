@@ -7,10 +7,7 @@ import {
 } from "../harness/external-connection.js";
 import { isolatedClaudeEnvironment } from "../harness/runtime-isolation.js";
 import { foundryClaudeSettings } from "./session-launch-options.js";
-import {
-  nativeSourceKeys,
-  withNativeSourceOverrides,
-} from "../harness/native/native-runtime-paths.js";
+import { nativeSourceKeys } from "../harness/native/native-runtime-paths.js";
 import { acquireRuntime } from "../harness/agent-runtime/maintenance.js";
 import { appendFileSync, existsSync, realpathSync } from "node:fs";
 import { delimiter, isAbsolute, resolve } from "node:path";
@@ -24,10 +21,12 @@ import {
   type AgentProfileLocalConfig,
 } from "../harness/profiles.js";
 import { spawnProcessGroup } from "../platform/process/process-group.js";
-import { getSessionRuntimeRunner } from "./runner/runtime-registry.js";
+import {
+  getSessionRuntimeRunner,
+  type SessionRuntimeRunner,
+} from "./runner/runtime-registry.js";
 import { sandboxLaunch, type WritableTreeProfile } from "../sandbox/index.js";
 import {
-  ensureFreshClaudeLogin,
   keepSandboxCredentialsCurrent,
   sandboxCredentialCopies,
   writeSandboxCredentials,
@@ -46,14 +45,6 @@ import type {
 } from "./session-state.js";
 import type { ManagedSkillRuntime } from "../skills/skill-materializer.js";
 import { sessionToolsFolder } from "../skills/session-tools.js";
-import {
-  resolveClaudeCommand,
-  resolveCodexCommand,
-} from "../harness/native/native-cli.js";
-import {
-  antigravityExecutable,
-  prepareAntigravitySandbox,
-} from "../harness/native/antigravity.js";
 import { PendingReplies } from "../platform/pending-replies.js";
 
 /** Where and how a sandboxed workspace session runs. */
@@ -108,6 +99,7 @@ export async function runWorkspaceSession(
     try {
       prepared = await prepareSandboxConnection(run, run.sandbox);
       return await runSandboxed(
+        runner,
         prepared.run,
         prepared.sandbox,
         prepared.childEnv,
@@ -197,6 +189,7 @@ export async function prepareSandboxConnection(
 const hostPath = fileURLToPath(new URL("./host-child.js", import.meta.url));
 
 async function runSandboxed(
+  runner: SessionRuntimeRunner,
   run: WorkspaceSessionRun,
   sandbox: WorkspaceSandbox,
   childEnv: NodeJS.ProcessEnv,
@@ -221,36 +214,19 @@ async function runSandboxed(
   }
   // The agent CLI is resolved here, where the whole host is visible, and
   // handed to the sandbox as a program it may run.
-  const harness = run.profile.command
-    ? undefined
-    : harnessExecutable(session.provider);
-  // The agent gets the device's provider logins as access tokens only. The
-  // device renews its own Claude login, and the copies follow it while the
-  // agent runs (provider-credentials.ts).
+  const harness = run.profile.command ? undefined : harnessExecutable(runner);
+  // The agent gets the device's provider logins as access tokens only.
+  // Runtime-specific host login refresh and sandbox setup live on the runner.
   const credentials = sandboxCredentialCopies(childEnv, run.profile);
-  const deviceClaudeLogin =
-    session.provider === "claude" &&
-    !run.profile.command &&
-    run.profile.connectionType === "local_login";
-  if (deviceClaudeLogin)
-    await ensureFreshClaudeLogin({
-      env: withNativeSourceOverrides(process.env, run.profile.env),
-    });
+  const renewHostLogin = runner.prepareHostLogin
+    ? await runner.prepareHostLogin(run.profile)
+    : undefined;
   const stopCredentials = keepSandboxCredentialsCurrent(credentials, {
-    renewClaude: deviceClaudeLogin
-      ? () =>
-          ensureFreshClaudeLogin({
-            env: withNativeSourceOverrides(process.env, run.profile.env),
-          })
-      : async () => undefined,
+    renewClaude: renewHostLogin ?? (async () => undefined),
   });
-  const antigravitySandbox =
-    session.provider === "antigravity"
-      ? await prepareAntigravitySandbox(
-          profileID(run.profile),
-          childEnv.HOME || run.cwd,
-        )
-      : undefined;
+  const runtimeSandbox = runner.prepareSandbox
+    ? await runner.prepareSandbox(run.profile, childEnv.HOME || run.cwd)
+    : undefined;
   let unregisterSteer = () => {};
   let unregisterCancel = () => {};
   try {
@@ -261,11 +237,11 @@ async function runSandboxed(
         protectedReadRoots: [
           ...sandbox.profile.protectedReadRoots,
           ...(run.managedSkills ? [run.managedSkills.pluginDir] : []),
-          ...(antigravitySandbox?.protectedReadRoots ?? []),
+          ...(runtimeSandbox?.protectedReadRoots ?? []),
         ],
         connectSockets: [
           ...sandbox.profile.connectSockets,
-          ...(antigravitySandbox?.connectSockets ?? []),
+          ...(runtimeSandbox?.connectSockets ?? []),
         ],
         executables: [
           ...sandbox.profile.executables,
@@ -286,15 +262,10 @@ async function runSandboxed(
         cwd: run.cwd,
         env: {
           ...childEnv,
-          ...(antigravitySandbox?.env ?? {}),
+          ...(runtimeSandbox?.env ?? {}),
           // The device's state is unreadable inside; pass the settings along.
           FOUNDRY_EXECUTOR_SETTINGS: JSON.stringify(readAgentRuntimeSettings()),
-          ...(harness &&
-            (session.provider === "codex"
-              ? { FOUNDRY_CODEX_BIN: harness }
-              : session.provider === "antigravity"
-                ? { FOUNDRY_ANTIGRAVITY_BIN: harness }
-                : { FOUNDRY_CLAUDE_BIN: harness })),
+          ...(harness ? { [runner.executableEnvKey]: harness } : {}),
         },
       },
       signal,
@@ -421,17 +392,10 @@ async function runSandboxed(
 }
 
 /** The installed agent CLI as a real path, or undefined when it is missing. */
-function harnessExecutable(
-  provider: AgentSession["provider"],
-): string | undefined {
+function harnessExecutable(runner: SessionRuntimeRunner): string | undefined {
   let command: string;
   try {
-    command =
-      provider === "codex"
-        ? resolveCodexCommand()
-        : provider === "antigravity"
-          ? antigravityExecutable()
-          : resolveClaudeCommand();
+    command = runner.resolveExecutable();
   } catch {
     return undefined; // The session reports the missing CLI itself.
   }

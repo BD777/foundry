@@ -154,11 +154,7 @@ func fillHelperRun(input *store.CreateAgentSessionInput, snapshot store.Personal
 	if snapshot.ProfileID == "" {
 		input.AgentID = snapshot.AgentID
 	}
-	if snapshot.Runtime == "codex" {
-		input.CodexReasoningEffort = snapshot.Effort
-	} else {
-		input.ClaudeEffort = snapshot.Effort
-	}
+	input.SetEffort(snapshot.Runtime, snapshot.Effort)
 }
 
 // RecordTask follows up a session the assistant started (§6). itemID is the

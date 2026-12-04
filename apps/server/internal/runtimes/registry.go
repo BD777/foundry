@@ -53,6 +53,11 @@ type Capabilities struct {
 	// GoalControl describes how Foundry controls this runtime's native /goal:
 	// "rpc" (Codex thread/goal/*), "command" (Claude / Antigravity "/goal clear"), or "".
 	GoalControl string
+	// NativeMCPToolSearch means this runtime natively defers MCP tools using
+	// _meta.anthropic/alwaysLoad + anthropic/searchHint (so tools/list should
+	// expose the full role-filtered catalog). Runtimes without native tool
+	// search receive Foundry's compact core surface + foundry_tools meta-tool.
+	NativeMCPToolSearch bool
 }
 
 // SupportsSteer reports whether the runtime accepts any mid-turn steer delivery.
@@ -183,6 +188,7 @@ func init() {
 			},
 			AllowNativeChatSync: true,
 			GoalControl:         "command",
+			NativeMCPToolSearch: true,
 		},
 	})
 	Register(descriptor{

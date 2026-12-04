@@ -11,7 +11,7 @@ func TestMCPInstructionsStateTheContractWithinClientLimits(t *testing.T) {
 	t.Parallel()
 	server := NewServer(newTestStore(t))
 	got := server.mcpInstructions(context.Background(), Actor{})
-	for _, want := range []string{"Foundry runs Claude Code and Codex", "foundry skill", "Connected accounts", "Connectors"} {
+	for _, want := range []string{"Foundry runs Claude Code, Codex and Antigravity", "foundry skill", "Connected accounts", "Connectors"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("instructions lack %q:\n%s", want, got)
 		}

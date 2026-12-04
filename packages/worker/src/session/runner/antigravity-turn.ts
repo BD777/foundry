@@ -27,7 +27,12 @@ import {
   type AgentProfileLocalConfig,
 } from "../../harness/profiles.js";
 import { PendingReplies } from "../../platform/pending-replies.js";
-import { sessionAmbientEnvironment } from "../session-ambient.js";
+import { serverMcpURL } from "../../platform/server-link/server-mcp-forwarder.js";
+import {
+  sessionAmbientEnvironment,
+  sessionEnvironment,
+  withoutSessionToken,
+} from "../session-ambient.js";
 import { currentInput, userMessageText } from "../session-prompt.js";
 import { SessionTurnFiles } from "../files/session-files.js";
 import { executionSessionsRoot } from "../session-artifacts.js";
@@ -52,10 +57,58 @@ import {
   parseAntigravityPlannerSteps,
   turnUsageMetadata,
 } from "../usage/turn-usage.js";
+import {
+  discoverAntigravitySubagentsInParentTranscript,
+  inspectAntigravitySubagentState,
+  lookupInvokeSubagentInParentTranscript,
+  markAntigravitySubagentEnded,
+  markAntigravitySubagentRunning,
+  parseInvokeSubagentInput,
+  parseInvokeSubagentResult,
+  readAntigravitySubagentManifest,
+  upsertAntigravitySubagentRecord,
+  type AntigravitySubagentRecord,
+} from "../tasks/antigravity-subagents.js";
+
+function isInvokeSubagentTool(title: string | undefined): boolean {
+  return Boolean(title && /\binvoke_subagent\b/i.test(title));
+}
+
+function extractAcpToolText(update: {
+  content?: Array<{ content?: { text?: string }; text?: string }>;
+  rawOutput?: unknown;
+}): { displayText: string; resultText: string } {
+  const displayText =
+    update.content
+      ?.flatMap((part) => {
+        const text = part.content?.text ?? part.text;
+        return text ? [text] : [];
+      })
+      .join("\n") ?? "";
+  let rawOutputText = "";
+  if (typeof update.rawOutput === "string") {
+    rawOutputText = update.rawOutput;
+  } else if (update.rawOutput !== undefined && update.rawOutput !== null) {
+    try {
+      rawOutputText = JSON.stringify(update.rawOutput);
+    } catch {
+      rawOutputText = "";
+    }
+  }
+  return {
+    displayText,
+    resultText: [displayText, rawOutputText].filter(Boolean).join("\n"),
+  };
+}
 
 function mcpServers(session: AgentSession) {
   const ambient = sessionAmbientEnvironment(session.id);
   if (!ambient.FOUNDRY_SESSION_TOKEN) return [];
+  const serverURL = ambient.FOUNDRY_SERVER_URL
+    ? new URL(
+        serverMcpURL(new URL("/api/mcp", ambient.FOUNDRY_SERVER_URL).href),
+      ).origin
+    : undefined;
   return [
     {
       name: "foundry",
@@ -64,9 +117,11 @@ function mcpServers(session: AgentSession) {
         fileURLToPath(new URL("../../foundry-cli.js", import.meta.url)),
         "mcp",
       ],
-      env: Object.entries({ ...ambient, FOUNDRY_SESSION_ID: session.id }).map(
-        ([name, value]) => ({ name, value }),
-      ),
+      env: Object.entries({
+        ...ambient,
+        ...(serverURL ? { FOUNDRY_SERVER_URL: serverURL } : {}),
+        FOUNDRY_SESSION_ID: session.id,
+      }).map(([name, value]) => ({ name, value })),
     },
   ];
 }
@@ -229,11 +284,12 @@ export async function runAntigravityWorkspaceSession(
       "Antigravity requires an official device subscription profile.",
     );
   const dir = await prepareTurnDirectory(cwd, session);
+  const sessionsRoot = executionSessionsRoot(cwd);
   const inputId = input.id;
   const turnStartedAt = Date.now();
   const files = SessionTurnFiles.forSession(
     cwd,
-    executionSessionsRoot(cwd),
+    sessionsRoot,
     session,
     emit,
     turnStartedAt,
@@ -244,8 +300,22 @@ export async function runAntigravityWorkspaceSession(
   let prompting = false;
   let cancelDeadline: ReturnType<typeof setTimeout> | undefined;
   let steerCancelDeadline: ReturnType<typeof setTimeout> | undefined;
+  let subagentPollTimer: ReturnType<typeof setInterval> | undefined;
+  let subagentRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  let subagentPollInFlight = false;
+  let subagentSyncChain = Promise.resolve();
   let response = "";
   const tools = new Map<string, TranscriptMessage>();
+  const toolRawInputs = new Map<string, unknown>();
+  const baselineSubagentIds = new Set<string>();
+  const invokeSubagentCalls: Array<{
+    callId: string;
+    rawInput?: unknown;
+    title?: string;
+    matchedTaskId?: string;
+  }> = [];
+  const turnSubagents = new Map<string, AntigravitySubagentRecord>();
+  const settledSubagents = new Set<string>();
   const runningToolIds = new Set<string>();
   let toolIntervalStart: number | undefined;
   let toolMs = 0;
@@ -269,6 +339,204 @@ export async function runAntigravityWorkspaceSession(
   try {
     const resolvedProfileId = profileID(profile);
     requireAntigravityLogin(resolvedProfileId);
+    const brainDir = join(
+      antigravityHome(resolvedProfileId),
+      ".gemini",
+      "antigravity-cli",
+      "brain",
+    );
+    const settleSubagent = async (
+      entry: AntigravitySubagentRecord,
+      outcome: "completed" | "failed",
+      summary?: string,
+      usage?: AntigravitySubagentRecord["usage"],
+    ) => {
+      if (settledSubagents.has(entry.taskId)) return;
+      settledSubagents.add(entry.taskId);
+      markAntigravitySubagentEnded(entry.taskId);
+      upsertAntigravitySubagentRecord(sessionsRoot, session.id, {
+        ...entry,
+        status: outcome,
+        ...(summary ? { summary } : {}),
+        ...(usage ? { usage } : {}),
+      });
+      await emit(
+        outcome === "completed"
+          ? processLabels.subtaskCompleted
+          : processLabels.subtaskFailed,
+        summary || entry.title || "Subtask finished.",
+        outcome === "completed" ? "info" : "error",
+        {
+          taskId: entry.taskId,
+          taskType: "local_agent",
+          toolUseId: entry.toolUseId,
+          taskStatus: outcome === "completed" ? "completed" : "stopped",
+          ...(usage ? { subagentUsage: usage } : {}),
+        },
+      );
+    };
+    const registerTurnSubagent = async (params: {
+      conversationId: string;
+      toolUseId: string;
+      role?: string;
+      subagentType?: string;
+      prompt?: string;
+      fallbackTitle?: string;
+      startedAt?: string;
+    }) => {
+      if (
+        !params.conversationId ||
+        baselineSubagentIds.has(params.conversationId) ||
+        turnSubagents.has(params.conversationId)
+      ) {
+        return;
+      }
+      const entry: AntigravitySubagentRecord = {
+        taskId: params.conversationId,
+        toolUseId: params.toolUseId,
+        title:
+          params.role ||
+          params.subagentType ||
+          params.fallbackTitle ||
+          "Subagent",
+        ...(params.subagentType ? { subagentType: params.subagentType } : {}),
+        ...(params.prompt ? { prompt: params.prompt } : {}),
+        brainDir,
+        parentNativeId: nativeId || undefined,
+        startedAt: params.startedAt || new Date().toISOString(),
+      };
+      turnSubagents.set(entry.taskId, entry);
+      markAntigravitySubagentRunning(entry.taskId);
+      upsertAntigravitySubagentRecord(sessionsRoot, session.id, entry);
+      ensureSubagentPolling();
+      await emit(processLabels.startingSubtask, entry.title, undefined, {
+        taskId: entry.taskId,
+        taskType: "local_agent",
+        toolUseId: entry.toolUseId,
+        ...(entry.subagentType ? { subagentType: entry.subagentType } : {}),
+        ...(entry.prompt ? { prompt: entry.prompt } : {}),
+      });
+    };
+    const seedHistoricalSubagents = async (existingTranscript: string) => {
+      if (!existingTranscript) return;
+      const existingManifest =
+        readAntigravitySubagentManifest(sessionsRoot, session.id) ?? [];
+      const knownInManifest = new Set(
+        existingManifest.map((item) => item.taskId),
+      );
+      for (const item of discoverAntigravitySubagentsInParentTranscript(
+        existingTranscript,
+      )) {
+        baselineSubagentIds.add(item.conversationId);
+        if (knownInManifest.has(item.conversationId)) continue;
+        const entry: AntigravitySubagentRecord = {
+          taskId: item.conversationId,
+          toolUseId: `invoke_subagent_${item.conversationId}`,
+          title: item.role || item.subagentType || "Subagent",
+          ...(item.subagentType ? { subagentType: item.subagentType } : {}),
+          ...(item.prompt ? { prompt: item.prompt } : {}),
+          brainDir,
+          parentNativeId: nativeId || undefined,
+          startedAt: item.startedAt || new Date().toISOString(),
+        };
+        const state = await inspectAntigravitySubagentState(
+          entry,
+          existingTranscript,
+        );
+        upsertAntigravitySubagentRecord(sessionsRoot, session.id, {
+          ...entry,
+          status: state.completed ? "completed" : "failed",
+          ...(state.summary ? { summary: state.summary } : {}),
+          ...(state.usage ? { usage: state.usage } : {}),
+        });
+        knownInManifest.add(item.conversationId);
+      }
+    };
+    const syncTurnSubagents = (
+      parentTranscript?: string,
+      options?: { requireCallMatch?: boolean },
+    ): Promise<void> => {
+      subagentSyncChain = subagentSyncChain
+        .then(async () => {
+          const transcriptText =
+            parentTranscript ??
+            (nativeId
+              ? await readAntigravityTranscript(resolvedProfileId, nativeId)
+              : "");
+          if (!transcriptText) return;
+          for (const item of discoverAntigravitySubagentsInParentTranscript(
+            transcriptText,
+          )) {
+            if (
+              baselineSubagentIds.has(item.conversationId) ||
+              turnSubagents.has(item.conversationId)
+            ) {
+              continue;
+            }
+            const unmatched = invokeSubagentCalls.find(
+              (call) => !call.matchedTaskId,
+            );
+            if (!unmatched && options?.requireCallMatch) {
+              continue;
+            }
+            if (unmatched) unmatched.matchedTaskId = item.conversationId;
+            const rawDetails = parseInvokeSubagentInput(unmatched?.rawInput);
+            await registerTurnSubagent({
+              conversationId: item.conversationId,
+              toolUseId:
+                unmatched?.callId || `invoke_subagent_${item.conversationId}`,
+              role: item.role ?? rawDetails.role,
+              subagentType: item.subagentType ?? rawDetails.subagentType,
+              prompt: item.prompt ?? rawDetails.prompt,
+              fallbackTitle: unmatched?.title,
+              startedAt: item.startedAt,
+            });
+          }
+        })
+        .catch(() => undefined);
+      return subagentSyncChain;
+    };
+    const pollSubagents = async (parentTranscript?: string) => {
+      const hasUnmatchedInvokes = invokeSubagentCalls.some(
+        (call) => !call.matchedTaskId,
+      );
+      const hasUnsettled = turnSubagents.size > settledSubagents.size;
+      if (!hasUnmatchedInvokes && !hasUnsettled && parentTranscript === undefined)
+        return;
+      const transcriptText =
+        parentTranscript ??
+        (nativeId
+          ? await readAntigravityTranscript(resolvedProfileId, nativeId)
+          : "");
+      await syncTurnSubagents(transcriptText);
+      for (const entry of turnSubagents.values()) {
+        if (settledSubagents.has(entry.taskId)) continue;
+        const state = await inspectAntigravitySubagentState(
+          entry,
+          transcriptText,
+        );
+        if (state.completed) {
+          await settleSubagent(entry, "completed", state.summary, state.usage);
+        }
+      }
+    };
+    const ensureSubagentPolling = () => {
+      if (subagentPollTimer) return;
+      subagentPollTimer = setInterval(() => {
+        if (subagentPollInFlight) return;
+        const hasPending =
+          invokeSubagentCalls.some((call) => !call.matchedTaskId) ||
+          turnSubagents.size > settledSubagents.size;
+        if (!hasPending) return;
+        subagentPollInFlight = true;
+        void pollSubagents()
+          .catch(() => undefined)
+          .finally(() => {
+            subagentPollInFlight = false;
+          });
+      }, 2000);
+      subagentPollTimer.unref();
+    };
     const mountedSkills = getRuntimeSkillAdapter(
       "antigravity",
     ).mountWorkspaceSkills(managedSkills, {
@@ -279,6 +547,7 @@ export async function runAntigravityWorkspaceSession(
     disposeSkills = mountedSkills.dispose;
     const invocation = await antigravityInvocationWithProxy(resolvedProfileId, {
       geminiDir: mountedSkills.geminiDir,
+      baseEnv: withoutSessionToken(sessionEnvironment(cwd, profile, session)),
     });
     const permission =
       session.antigravityPermissionMode ||
@@ -355,18 +624,17 @@ export async function runAntigravityWorkspaceSession(
               flushToolInterval(now);
             }
             const previous = tools.get(update.toolCallId);
-            const text = update.content
-              ?.flatMap((part: { content?: { text?: string } }) =>
-                part.content?.text ? [part.content.text] : [],
-              )
-              .join("\n");
+            if (update.rawInput !== undefined) {
+              toolRawInputs.set(update.toolCallId, update.rawInput);
+            }
+            const { displayText, resultText } = extractAcpToolText(update);
             const message: TranscriptMessage = {
               id: update.toolCallId,
               callId: update.toolCallId,
               kind: "tool",
               status,
               title: update.title ?? previous?.title,
-              text: text || previous?.text || update.title || "",
+              text: displayText || previous?.text || update.title || "",
             };
             tools.set(update.toolCallId, message);
             await emit(
@@ -376,6 +644,79 @@ export async function runAntigravityWorkspaceSession(
               undefined,
               message,
             );
+            const isInvoke = isInvokeSubagentTool(
+              message.title ?? update.title,
+            );
+            if (isInvoke) {
+              let callRecord = invokeSubagentCalls.find(
+                (call) => call.callId === update.toolCallId,
+              );
+              if (!callRecord) {
+                callRecord = {
+                  callId: update.toolCallId,
+                  rawInput:
+                    update.rawInput ?? toolRawInputs.get(update.toolCallId),
+                  title: message.title,
+                };
+                invokeSubagentCalls.push(callRecord);
+              } else {
+                if (update.rawInput !== undefined) {
+                  callRecord.rawInput = update.rawInput;
+                }
+                if (message.title) callRecord.title = message.title;
+              }
+              ensureSubagentPolling();
+            }
+            const spawned = parseInvokeSubagentResult(resultText);
+            if (spawned && !turnSubagents.has(spawned.conversationId)) {
+              const callRecord = invokeSubagentCalls.find(
+                (call) => call.callId === update.toolCallId,
+              );
+              if (callRecord) callRecord.matchedTaskId = spawned.conversationId;
+              let details = parseInvokeSubagentInput(
+                update.rawInput ?? toolRawInputs.get(update.toolCallId),
+              );
+              if (!details.role && nativeId) {
+                const transcriptText = await readAntigravityTranscript(
+                  resolvedProfileId,
+                  nativeId,
+                );
+                const fallback = lookupInvokeSubagentInParentTranscript(
+                  transcriptText,
+                  spawned.conversationId,
+                );
+                details = {
+                  role: details.role ?? fallback.role,
+                  subagentType: details.subagentType ?? fallback.subagentType,
+                  prompt: details.prompt ?? fallback.prompt,
+                };
+              }
+              await registerTurnSubagent({
+                conversationId: spawned.conversationId,
+                toolUseId: update.toolCallId,
+                role: details.role,
+                subagentType: details.subagentType,
+                prompt: details.prompt,
+                fallbackTitle: message.title,
+              });
+            } else if (isInvoke && status === "completed") {
+              // Real `agy acp` omits `Created the following subagent:` from
+              // `tool_call_update.content`; read the parent transcript where
+              // `agy` synchronously records the spawned subagent conversationId.
+              await syncTurnSubagents(undefined, { requireCallMatch: true });
+              const stillUnmatched = invokeSubagentCalls.some(
+                (call) => !call.matchedTaskId,
+              );
+              if (stillUnmatched) {
+                clearTimeout(subagentRetryTimer);
+                subagentRetryTimer = setTimeout(() => {
+                  void syncTurnSubagents(undefined, {
+                    requireCallMatch: true,
+                  }).catch(() => undefined);
+                }, 300);
+                subagentRetryTimer.unref();
+              }
+            }
           } else if (kind === "plan") {
             hadActivity = true;
           } else if (kind === "usage_update") {
@@ -656,6 +997,7 @@ export async function runAntigravityWorkspaceSession(
             resolvedProfileId,
             nativeId,
           );
+          await seedHistoricalSubagents(existingTranscript);
           const priorSteps = parseAntigravityPlannerSteps(existingTranscript);
           baselineStepIndex = priorSteps.length
             ? priorSteps[priorSteps.length - 1]!.stepIndex
@@ -823,6 +1165,22 @@ export async function runAntigravityWorkspaceSession(
       resolvedProfileId,
       nativeId,
     );
+    await syncTurnSubagents(afterTranscript);
+    await pollSubagents(afterTranscript);
+    for (const entry of turnSubagents.values()) {
+      if (!settledSubagents.has(entry.taskId)) {
+        const state = await inspectAntigravitySubagentState(
+          entry,
+          afterTranscript,
+        );
+        await settleSubagent(
+          entry,
+          state.completed ? "completed" : "failed",
+          state.summary,
+          state.usage,
+        );
+      }
+    }
     const transcriptSteps = parseAntigravityPlannerSteps(
       afterTranscript,
       baselineStepIndex,
@@ -868,6 +1226,17 @@ export async function runAntigravityWorkspaceSession(
   } finally {
     clearTimeout(cancelDeadline);
     clearTimeout(steerCancelDeadline);
+    clearTimeout(subagentRetryTimer);
+    clearInterval(subagentPollTimer);
+    for (const entry of turnSubagents.values()) {
+      if (!settledSubagents.has(entry.taskId)) {
+        markAntigravitySubagentEnded(entry.taskId);
+        upsertAntigravitySubagentRecord(sessionsRoot, session.id, {
+          ...entry,
+          status: "failed",
+        });
+      }
+    }
     stopCancel();
     stopSteer();
     cancel.abort();

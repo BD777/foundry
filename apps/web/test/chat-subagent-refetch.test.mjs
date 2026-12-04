@@ -121,6 +121,14 @@ test("progress reports never change what the subagent list depends on", () => {
     }),
     undefined,
   );
+  // Antigravity supports native subagents just like Claude.
+  const antigravity = subagentActivity({
+    provider: "antigravity",
+    status: "running",
+    panel: state.panel(),
+  });
+  assert.equal(antigravity?.revision, another.revision);
+  assert.equal(antigravity?.running, true);
 });
 
 test("every fetch is rate limited, settled or not; running ones wait for the panel", () => {
