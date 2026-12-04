@@ -12,7 +12,7 @@ import (
 
 func newWorkerPackagesServer(t *testing.T, dir string) http.Handler {
 	t.Helper()
-	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	db, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

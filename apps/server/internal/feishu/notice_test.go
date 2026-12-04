@@ -39,6 +39,7 @@ func openNotice(kind string, options ...string) store.PersonNotice {
 // its command as code and a note box, an ask a note box alone; each opens the
 // item in Foundry.
 func TestNoticeCardsCarryEachKind(t *testing.T) {
+	t.Parallel()
 	facts := NoticeFacts{Assistant: "默认助理", Project: "博客", Context: "上次提到要收起来\n第二行\n第三行\n第四行不显示"}
 
 	question := BuildNoticeCard(openNotice("question", "收起来", "保留"), facts, NoticeView{}, "zh")
@@ -85,6 +86,7 @@ func TestNoticeCardsCarryEachKind(t *testing.T) {
 // Once answered the card shows the choice and offers no buttons; a free text
 // answer is shown as written; a superseded notice says it was handled elsewhere.
 func TestAnsweredNoticeCardShowsTheAnswer(t *testing.T) {
+	t.Parallel()
 	answered := openNotice("question", "收起来", "保留")
 	answered.State = store.NoticeAnswered
 	answered.AnswerText = "收起来"
@@ -109,6 +111,7 @@ func TestAnsweredNoticeCardShowsTheAnswer(t *testing.T) {
 
 // A notice that is not a real one (a test notice) carries no answer controls.
 func TestNoticeWithoutItemHasNoAnswerControls(t *testing.T) {
+	t.Parallel()
 	test := store.PersonNotice{ID: "pn_test", Kind: "question", Title: "[测试] Foundry 通知联调", Text: "无需处理"}
 	card := BuildNoticeCard(test, NoticeFacts{}, NoticeView{}, "zh")
 	if strings.Contains(card, "notice_answer") || strings.Contains(card, `"tag":"input"`) {
@@ -191,6 +194,7 @@ func waitForPatches(t *testing.T, bot *fakeBot, n int) []struct{ to, card string
 // no-op, and the card still shows the first answer. Anyone else's press, and a
 // press in a group, settle nothing.
 func TestNoticePressSettlesOnceAndUpdatesTheCard(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	desk := &fakeNoticeDesk{outcome: NoticeAnswered}
 	notice := openNotice("question", "收起来", "保留")
@@ -219,6 +223,7 @@ func TestNoticePressSettlesOnceAndUpdatesTheCard(t *testing.T) {
 
 // A typed note reaches the desk as text, not as an option.
 func TestNoticeNoteBoxSendsTheTypedText(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	desk := &fakeNoticeDesk{outcome: NoticeAnswered}
 	notice := openNotice("ask")
@@ -241,6 +246,7 @@ func TestNoticeNoteBoxSendsTheTypedText(t *testing.T) {
 // card's id; without a running chat it fails transiently, and a refresh of a
 // superseded notice patches that card.
 func TestNoticeSinkPostsAndRefreshesItsCard(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 
 	notice := openNotice("question", "收起来", "保留")
@@ -276,6 +282,7 @@ func TestNoticeSinkPostsAndRefreshesItsCard(t *testing.T) {
 
 // The bot carries a person's notices only while they pair it with the assistant.
 func TestHasNoticeChatFollowsThePairing(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	if !f.manager.HasNoticeChat(context.Background(), f.person.ID, "asst_person") {
 		t.Fatal("the paired person's assistant does not count as having a notice chat")

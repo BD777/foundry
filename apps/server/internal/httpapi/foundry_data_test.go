@@ -389,7 +389,7 @@ func TestDeviceSkillScanAnnouncesTheCatalog(t *testing.T) {
 // Before there is a workspace, the catalog and the devices' scan folders
 // are still read, and no list answers null.
 func TestFoundryDataWithoutAWorkspaceAnswersLists(t *testing.T) {
-	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	db, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

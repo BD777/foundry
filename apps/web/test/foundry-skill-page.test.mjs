@@ -1,56 +1,11 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test from "node:test";
-import { Window } from "happy-dom";
 import { act, createElement } from "react";
+import { setupDom } from "./harness/dom.mjs";
 
-register("./bundler-resolve.mjs", import.meta.url);
-
-const window = new Window({ url: "http://127.0.0.1/workspace/skills/foundry" });
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLInputElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "PopStateEvent",
-  "FocusEvent",
-  "NodeFilter",
-  "DOMRect",
-])
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: window[key],
-  });
-Object.defineProperty(globalThis, "getComputedStyle", {
-  configurable: true,
-  value: window.getComputedStyle.bind(window),
+const { window, createRoot } = await setupDom({
+  url: "http://127.0.0.1/workspace/skills/foundry",
 });
-Object.defineProperty(globalThis, "requestAnimationFrame", {
-  configurable: true,
-  value: window.requestAnimationFrame.bind(window),
-});
-Object.defineProperty(globalThis, "cancelAnimationFrame", {
-  configurable: true,
-  value: window.cancelAnimationFrame.bind(window),
-});
-Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
-  configurable: true,
-  value: true,
-});
-
-const { createRoot } = await import("react-dom/client");
-await import("../src/i18n/index.ts");
 const { FoundrySkillPage } =
   await import("../src/features/skills/foundry-skill-page.tsx");
 const { OfficialSkillsSection } =

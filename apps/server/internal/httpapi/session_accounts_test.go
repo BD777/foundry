@@ -127,10 +127,17 @@ func (f accountsFixture) heard(t *testing.T) string {
 // quiet fails the test if the assistant is told anything soon.
 func (f accountsFixture) quiet(t *testing.T, what string) {
 	t.Helper()
-	select {
-	case run := <-f.daemon.runs:
-		t.Fatalf("%s: %q", what, run.Session.Input.Prompt)
-	case <-time.After(300 * time.Millisecond):
+	deadline := time.After(300 * time.Millisecond)
+	for {
+		select {
+		case run := <-f.daemon.runs:
+			if run.Session.Source == store.SessionSourceDigest || run.Session.Source == "naming" {
+				continue
+			}
+			t.Fatalf("%s: %q", what, run.Session.Input.Prompt)
+		case <-deadline:
+			return
+		}
 	}
 }
 
@@ -169,7 +176,6 @@ func (f accountsFixture) createHelper(t *testing.T, arguments map[string]any) st
 // an endpoint whose check failed; a named runtime narrows the choice; the
 // account the person last completed work on there comes first.
 func TestHelperRunsUnderAnAccountThatWorksOnItsDevice(t *testing.T) {
-	t.Parallel()
 	f := newAccountsFixture(t)
 	// A helper's turn_end report is gathered between turns in production;
 	// this test reads it as its own turn.
@@ -217,7 +223,6 @@ func TestHelperRunsUnderAnAccountThatWorksOnItsDevice(t *testing.T) {
 // send_message naming only another runtime switches to an account of it
 // that works; naming the session's own runtime keeps its account.
 func TestRuntimeSwitchRunsUnderAnAccountThatWorks(t *testing.T) {
-	t.Parallel()
 	instantNotices(t)
 	f := newAccountsFixture(t)
 	ctx := context.Background()
@@ -243,7 +248,6 @@ func TestRuntimeSwitchRunsUnderAnAccountThatWorks(t *testing.T) {
 // A helper that failed tells the assistant as its turn_end report: the
 // status and the error, the same one completion signal as any other turn.
 func TestFailedHelperTurnReachesTheAssistant(t *testing.T) {
-	t.Parallel()
 	instantNotices(t)
 	f := newAccountsFixture(t)
 	ctx := context.Background()
@@ -261,7 +265,6 @@ func TestFailedHelperTurnReachesTheAssistant(t *testing.T) {
 // model service is reported once, within assistant.ServiceUnreachableAfter, and
 // keeps running; one that got through after reconnecting is not.
 func TestUnreachableHelperIsReported(t *testing.T) {
-	t.Parallel()
 	instantNotices(t)
 	f := newAccountsFixture(t)
 	ctx := context.Background()
@@ -323,7 +326,6 @@ func TestUnreachableHelperIsReported(t *testing.T) {
 // A blocked helper is a plain fact: Foundry no longer decides that every
 // blocked session is asking its assistant something.
 func TestBlockedHelperIsNotReportedAsAsking(t *testing.T) {
-	t.Parallel()
 	instantNotices(t)
 	f := newAccountsFixture(t)
 	ctx := context.Background()
@@ -346,7 +348,6 @@ func TestBlockedHelperIsNotReportedAsAsking(t *testing.T) {
 // A helper the worker blocks while its model request retries waits on no
 // one: the assistant is not asked to fetch an answer for it.
 func TestRetryingHelperIsNotReportedAsAsking(t *testing.T) {
-	t.Parallel()
 	instantNotices(t)
 	f := newAccountsFixture(t)
 	ctx := context.Background()

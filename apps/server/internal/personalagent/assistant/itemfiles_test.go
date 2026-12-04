@@ -13,6 +13,7 @@ import (
 // the item's facts as YAML, then its goal, progress, evidence, helpers and
 // the latest 20 events, newest first.
 func TestItemFileRendersFactsAndSections(t *testing.T) {
+	t.Parallel()
 	item := store.PersonalAgentListItem{
 		ID: "pai_1", AssistantID: "asst_a", Text: "Ship the \"items\" ledger", Status: store.PersonalAgentItemOpen,
 		Owner: store.PersonalAgentItemOwnerAssistant, HomeWorkspaceID: "ws_home", HolderSessionID: "sess_lead",
@@ -70,6 +71,7 @@ func TestItemFileRendersFactsAndSections(t *testing.T) {
 // words, oldest first, a superseded one struck through with the id that
 // replaced it, however long the timeline grows; then the acceptance criteria.
 func TestItemFileListsDecisionsAndAcceptance(t *testing.T) {
+	t.Parallel()
 	item := store.PersonalAgentListItem{ID: "pai_1", Text: "Channel replies", Status: store.PersonalAgentItemOpen, Owner: "assistant",
 		Plan: &store.PersonalAgentItemPlan{Progress: "working", Acceptance: []string{"No text in a chat with others when blocked", "The person gets a Feishu card"}}}
 	events := []store.PersonalAgentItemEvent{
@@ -102,6 +104,7 @@ func TestItemFileListsDecisionsAndAcceptance(t *testing.T) {
 // The times people read are in the person's zone with its UTC offset; the
 // front matter keeps the stored RFC 3339 instant.
 func TestItemFileTimesInPersonZone(t *testing.T) {
+	t.Parallel()
 	item := store.PersonalAgentListItem{ID: "pai_1", Text: "Zones", Status: store.PersonalAgentItemOpen, Owner: "assistant",
 		UpdatedAt: "2026-11-21T03:09:53.337313233Z",
 		Plan:      &store.PersonalAgentItemPlan{Evidence: []store.PersonalAgentCompletionEvidence{{Summary: "seen", ObservedAt: "2026-11-21T03:30:00Z"}}}}

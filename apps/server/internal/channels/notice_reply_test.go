@@ -13,6 +13,7 @@ import (
 // own write before the notice-reply port is asked, so it can never settle
 // anything; a reply the port settles is dropped as a notice answer.
 func TestNoticeEchoIsDroppedBeforeReplySettlement(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	ctx := context.Background()
 	post := func(cursor string, change map[string]any) map[string]string {
@@ -69,6 +70,7 @@ func TestNoticeEchoIsDroppedBeforeReplySettlement(t *testing.T) {
 // A reply the port does not settle goes on as before: it is not recorded as a
 // notice answer, and its text is kept for the assistant's inbox.
 func TestUnsettledReplyGoesOnToTheInbox(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, store.MessageChannelLimits{PerHour: 20, PerDay: 100, Concurrency: 3})
 	ctx := context.Background()
 	post := func(cursor string, change map[string]any) {

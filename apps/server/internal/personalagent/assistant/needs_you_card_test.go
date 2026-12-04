@@ -3,6 +3,7 @@ package assistant
 import "testing"
 
 func TestWithoutIDsDropsFoundryIDsOnly(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"sess_1793189579694075630 sess_1793262362249887906 这两个session以及他们的sub": "这两个session以及他们的sub",
 		"看看sess_12的日志":                                  "看看 的日志",

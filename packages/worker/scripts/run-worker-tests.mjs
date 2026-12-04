@@ -63,8 +63,34 @@ const launcherArgs = separatorIndex >= 0 ? args.slice(0, separatorIndex) : args;
 const probeOnly = launcherArgs.includes("--probe");
 const legacyOnly = launcherArgs.includes("--legacy");
 const includeAll = launcherArgs.includes("--all");
+let shardSpec = null;
+for (let i = 0; i < launcherArgs.length; i++) {
+  if (launcherArgs[i] === "--shard" && launcherArgs[i + 1]) {
+    shardSpec = launcherArgs[i + 1];
+    break;
+  }
+  if (launcherArgs[i].startsWith("--shard=")) {
+    shardSpec = launcherArgs[i].slice("--shard=".length);
+    break;
+  }
+}
 const passthrough = separatorIndex >= 0 ? args.slice(separatorIndex + 1) : [];
 const LEGACY_PATTERN = /^(?:issue|evidence)(?:[-.].*)?\.test\.mjs$/;
+
+function parseShardSpec(spec) {
+  if (!spec) return null;
+  const match = /^(\d+)\/(\d+)$/.exec(spec.trim());
+  if (!match)
+    fail(`Invalid --shard "${spec}" (expected <index>/<total>, 1-based).`);
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (total < 1 || index < 1 || index > total) {
+    fail(`Invalid --shard "${spec}" (index must be between 1 and total).`);
+  }
+  return { index, total };
+}
+
+const shard = parseShardSpec(shardSpec);
 
 function fail(message) {
   console.error(`\n[worker-test-launcher] ${message}`);
@@ -642,7 +668,7 @@ async function runTests() {
 
   const explicitFiles = passthrough.filter((a) => !a.startsWith("-"));
   const forwardedFlags = passthrough.filter((a) => a.startsWith("-"));
-  const allFiles =
+  const discoveredFiles =
     explicitFiles.length > 0
       ? explicitFiles.slice()
       : readdirSync(join(workerRoot, "test"))
@@ -654,6 +680,9 @@ async function runTests() {
             return !isLegacy;
           })
           .sort();
+  const allFiles = shard
+    ? discoveredFiles.filter((_, idx) => idx % shard.total === shard.index - 1)
+    : discoveredFiles;
   const nativeFiles = [];
   const protectedFiles = [];
   for (const file of allFiles) {

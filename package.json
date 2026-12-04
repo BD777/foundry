@@ -30,8 +30,9 @@
     "typecheck": "pnpm --filter @bd777/foundry-protocol build && pnpm -r typecheck",
     "audit:footprint": "node scripts/audit-install-footprint.mjs",
     "verify": "pnpm verify:web && pnpm verify:packages && pnpm verify:go",
-    "verify:web": "pnpm typecheck && pnpm --filter @foundry/web build && pnpm --filter @foundry/web test && pnpm audit:web-ui",
-    "verify:packages": "pnpm -r --filter '!@foundry/web' --if-present test && pnpm test:scripts && pnpm audit:contract && pnpm audit:openapi && pnpm audit:modules && pnpm audit:footprint && pnpm cases:validate",
+    "verify:contracts": "pnpm test:scripts && pnpm audit:contract && pnpm audit:openapi && pnpm audit:modules && pnpm audit:footprint && pnpm cases:validate",
+    "verify:web": "pnpm --filter @bd777/foundry-protocol build && pnpm --filter @foundry/web typecheck && pnpm --filter @foundry/web build:bundle && pnpm --filter @foundry/web test && pnpm audit:web-ui",
+    "verify:packages": "pnpm -r --filter '!@foundry/web' --if-present test && pnpm verify:contracts",
     "verify:go": "pnpm --filter '@bd777/foundry-worker...' build && pnpm vet && pnpm test:go",
     "vet": "cd apps/server && go vet ./..."
   },

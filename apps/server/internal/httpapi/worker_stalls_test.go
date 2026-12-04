@@ -14,7 +14,6 @@ import (
 // A registration may carry the worker's event-loop stalls; the server logs
 // each one and still accepts fields it does not know.
 func TestWorkerStallsAreLoggedFromRegistration(t *testing.T) {
-	t.Parallel()
 	payload := json.RawMessage(`{
 		"device": {"id": "dev_1", "label": "linux-dev"},
 		"workspace": {"id": "ws_1"},

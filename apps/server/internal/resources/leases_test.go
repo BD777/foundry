@@ -68,7 +68,7 @@ type leaseFixture struct {
 
 func newLeaseFixture(t *testing.T) *leaseFixture {
 	t.Helper()
-	db, err := sqlitestore.Open(filepath.Join(t.TempDir(), "foundry.db"))
+	db, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "foundry.db"), sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,6 +255,7 @@ func code(err error) string {
 // generation; the Mac is fenced and told. Another session asking without
 // waiting is told who holds it; the inventory lists it busy with its holder.
 func TestAcquireFreeAndBusy(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	if lease.State != store.LeaseActive || lease.Generation != 1 || lease.HolderSessionID != "sess_a" || lease.ParkUntil != "" {
@@ -282,6 +283,7 @@ func TestAcquireFreeAndBusy(t *testing.T) {
 
 // What is not ready or not leasable is refused with the reason.
 func TestAcquireRefusesWhatCannotBeLeased(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	f.report(false)
 	if _, err := f.acquire("sess_a", 0, f.screen); code(err) != resources.CodeUnready || !strings.Contains(err.Error(), "Accessibility") || !strings.Contains(err.Error(), "Resources page") || strings.Contains(err.Error(), "tell the person") {
@@ -303,6 +305,7 @@ func TestAcquireRefusesWhatCannotBeLeased(t *testing.T) {
 // The turn is the keep-alive: completed parks the lease for ParkTTL, a new
 // turn makes it active again; nothing expires while the turn runs.
 func TestTurnsParkAndReactivate(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	f.advance(3 * time.Hour)
@@ -332,6 +335,7 @@ func TestTurnsParkAndReactivate(t *testing.T) {
 // when that turn ends, and a waiter gets it only then. The session's
 // status says "completed" throughout.
 func TestAgentTurnKeepsLeasesActive(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	f.setStatus("sess_a", "completed")
 	if err := f.leases.AgentTurn(f.ctx, "sess_a", "dev_linux", true); err != nil {
@@ -371,6 +375,7 @@ func TestAgentTurnKeepsLeasesActive(t *testing.T) {
 // by it, and an input that completes while the agent's own turn runs does
 // not park them.
 func TestAgentTurnParksWhenItEnds(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	f.setStatus("sess_a", "completed")
 	_ = f.leases.AgentTurn(f.ctx, "sess_a", "dev_linux", true)
@@ -414,6 +419,7 @@ func TestAgentTurnParksWhenItEnds(t *testing.T) {
 // A parked lease expires after ParkTTL; operating it outside a turn (a
 // background continuation) keeps it longer; holdFor keeps it to the hold.
 func TestParkedLeasesExpireUnlessUsedOrHeld(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	f.setStatus("sess_a", "completed")
@@ -466,6 +472,7 @@ func TestParkedLeasesExpireUnlessUsedOrHeld(t *testing.T) {
 
 // A failed or canceled turn releases its leases at once.
 func TestFailedOrCanceledTurnReleases(t *testing.T) {
+	t.Parallel()
 	for _, status := range []string{"failed", "canceled"} {
 		f := newLeaseFixture(t)
 		lease := f.mustAcquire("sess_a", f.screen)
@@ -483,6 +490,7 @@ func TestFailedOrCanceledTurnReleases(t *testing.T) {
 // without waiting; the new holder gets it once the Mac confirmed the
 // reset, at a newer generation, and the old holder is refused and told.
 func TestParkedLeaseYieldsAfterReset(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	first := f.mustAcquire("sess_a", f.screen)
 	f.setStatus("sess_a", "completed")
@@ -518,6 +526,7 @@ func TestParkedLeaseYieldsAfterReset(t *testing.T) {
 // notice, warned a minute before, and preempted after 15 minutes, but
 // only once its operation in flight ended. The waiter then gets it.
 func TestContendedLeaseIsPreempted(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	done := f.acquireAsync("sess_b", 10*time.Minute, f.screen)
@@ -568,6 +577,7 @@ func TestContendedLeaseIsPreempted(t *testing.T) {
 // The person may let a contended holder finish once: preemption moves by
 // another 15 minutes.
 func TestLetFinishPostponesPreemptionOnce(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	f.acquireAsync("sess_b", 10*time.Minute, f.screen)
@@ -590,6 +600,7 @@ func TestLetFinishPostponesPreemptionOnce(t *testing.T) {
 // No hold-and-wait: a holder cannot wait for more; several instances are
 // taken all at once or not at all.
 func TestNoHoldAndWaitAndAllOrNothing(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	f.mustAcquire("sess_a", f.screen)
 	if _, err := f.acquire("sess_a", time.Minute, f.other); code(err) != resources.CodeHoldAndWait {
@@ -610,6 +621,7 @@ func TestNoHoldAndWaitAndAllOrNothing(t *testing.T) {
 // Waits are served first come first served, all at once for several
 // instances; a later wait never jumps one in front of it.
 func TestWaitsAreFirstComeFirstServed(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	a := f.mustAcquire("sess_a", f.screen)
 	pair := f.acquireAsync("sess_b", 10*time.Minute, f.screen, f.other)
@@ -638,6 +650,7 @@ func TestWaitsAreFirstComeFirstServed(t *testing.T) {
 // asking again does not lose it; after that it expires. A waiter whose turn
 // ends stops waiting.
 func TestWaitTimeoutRetentionAndCancel(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	f.mustAcquire("sess_a", f.screen)
 	_, err := f.acquire("sess_b", 20*time.Millisecond, f.screen)
@@ -666,6 +679,7 @@ func TestWaitTimeoutRetentionAndCancel(t *testing.T) {
 // The person releases any lease, or every lease on a device (canceling
 // the waits for it); the holder is told and refused.
 func TestPersonRevokesAndStopsAll(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	ended, err := f.leases.Revoke(f.ctx, f.screen, "", "usr_alice")
@@ -702,6 +716,7 @@ func TestPersonRevokesAndStopsAll(t *testing.T) {
 // for the grace; back in time, the lease continues and the worker is
 // fenced again at the same generation; away longer, the lease is revoked.
 func TestHostOfflineGrace(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	_ = f.leases.DeviceDisconnected(f.ctx, "dev_mac")
@@ -732,6 +747,7 @@ func TestHostOfflineGrace(t *testing.T) {
 // The holder's own device away: the lease stays active for the grace,
 // then parks from when it went away.
 func TestHolderDeviceOfflineParks(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	went := f.clock()
@@ -753,6 +769,7 @@ func TestHolderDeviceOfflineParks(t *testing.T) {
 // to no one; the person's release sends it again; a confirmation of an
 // older generation changes nothing.
 func TestUnconfirmedReset(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	_, _ = f.leases.Release(f.ctx, lease.ID, "sess_a")
@@ -784,6 +801,7 @@ func TestUnconfirmedReset(t *testing.T) {
 // while the server was down parks, one that failed is released, timers
 // due during the restart move to the grace.
 func TestLeasesSurviveRestart(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	a := f.mustAcquire("sess_a", f.screen)
 	b := f.mustAcquire("sess_b", f.other)
@@ -812,6 +830,7 @@ func TestLeasesSurviveRestart(t *testing.T) {
 
 // An instance gone from its device's report takes its lease with it.
 func TestGoneInstanceRevokesLease(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	f.report(true, "computer_use/macos/console:502")
@@ -822,6 +841,7 @@ func TestGoneInstanceRevokesLease(t *testing.T) {
 
 // Operations go through only for the holder of the current generation.
 func TestOnlyTheHolderOperates(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	lease := f.mustAcquire("sess_a", f.screen)
 	if _, err := f.leases.Begin(f.ctx, lease.ID, "sess_b"); code(err) != resources.CodeNotHolder {
@@ -849,6 +869,7 @@ func TestOnlyTheHolderOperates(t *testing.T) {
 
 // The audit keeps typed text as its length and drops nothing else short.
 func TestAuditArgsHideText(t *testing.T) {
+	t.Parallel()
 	spec, _ := resources.Spec("computer_use")
 	typing, _ := spec.Operation("type_text")
 	summary := typing.AuditArgs(map[string]any{"text": "hunter2", "pid": float64(42)})

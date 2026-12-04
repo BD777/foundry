@@ -9,6 +9,7 @@ import (
 )
 
 func TestCardsShowWorkerLabelsInChinese(t *testing.T) {
+	t.Parallel()
 	for label, want := range map[string]string{
 		"Using tool":    "正在使用工具",
 		"正在使用工具":        "正在使用工具",
@@ -29,6 +30,7 @@ func TestCardsShowWorkerLabelsInChinese(t *testing.T) {
 // added to packages/protocol/src/process-labels.ts cannot reach a Feishu card
 // in English.
 func TestEveryProtocolProcessLabelHasAChineseCardLabel(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "packages", "protocol", "src", "process-labels.ts"))
 	if err != nil {
 		t.Fatal(err)

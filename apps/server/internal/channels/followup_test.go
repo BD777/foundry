@@ -13,6 +13,7 @@ import (
 // A message the assistant wrote itself never continues a conversation, and
 // the from setting decides who else may.
 func TestFollowUpsIgnoreOwnWritesAndRespectFrom(t *testing.T) {
+	t.Parallel()
 	channel := store.MessageChannel{SessionKey: "conversation"}
 	index := newFollowUpIndex()
 	index.conversations["c:oc_1"] = &followUpBinding{SessionKey: "c:oc_1", FirstSenderID: "ou_peer", Since: "2026-11-13T09:00:00Z"}
@@ -95,6 +96,7 @@ func TestFollowUpsIgnoreOwnWritesAndRespectFrom(t *testing.T) {
 
 // A quote of a delivered message continues a chat without threads.
 func TestFollowUpsMatchAQuoteWithoutThreads(t *testing.T) {
+	t.Parallel()
 	channel := store.MessageChannel{SessionKey: "conversation"}
 	index := newFollowUpIndex()
 	index.conversations["c:oc_1"] = &followUpBinding{SessionKey: "c:oc_1", FirstSenderID: "ou_peer", Since: "2026-11-13T09:00:00Z"}
@@ -134,6 +136,7 @@ func TestFollowUpsMatchAQuoteWithoutThreads(t *testing.T) {
 }
 
 func TestFollowUpRuleDefaults(t *testing.T) {
+	t.Parallel()
 	config := FollowUpRule(store.MessageChannel{})
 	if !config.Enabled || config.From != FollowUpThreadParticipants || len(config.EndCommands) != 1 || config.EndCommands[0] != "/end" {
 		t.Fatalf("defaults: %+v", config)
@@ -147,7 +150,8 @@ func TestFollowUpRuleDefaults(t *testing.T) {
 // A failed session ends the conversation's binding; the next trigger starts
 // a new one, not a follow-up.
 func TestFollowUpBindingEndsOnSessionFailure(t *testing.T) {
-	st, err := sqlitestore.Open(filepath.Join(t.TempDir(), "foundry.db"))
+	t.Parallel()
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "foundry.db"), sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

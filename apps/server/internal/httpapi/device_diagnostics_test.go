@@ -17,7 +17,6 @@ import (
 // A worker's account of its previous connection is logged, and joins the
 // server's own reason as the device's last disconnect.
 func TestWorkerConnectionReportsAreLoggedAndKept(t *testing.T) {
-	t.Parallel()
 	payload := json.RawMessage(`{
 		"device": {"id": "dev_1", "label": "linux-dev"},
 		"workspace": {"id": "ws_1"},

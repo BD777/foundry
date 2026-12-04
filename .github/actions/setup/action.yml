@@ -1,12 +1,17 @@
 name: Set up the toolchain
-description: pnpm, Node.js and Go with their caches, then the workspace's dependencies.
+description: pnpm, Node.js and (optionally) Go with their caches, then the workspace's dependencies.
 
 inputs:
+  go:
+    description: Whether this job needs the Go toolchain and Go build/module cache.
+    required: false
+    default: "true"
   go-cache:
     description: >-
       Names this job's Go module and build cache. Jobs build different Go
       packages, so each keeps its own instead of racing to save one shared key.
-    required: true
+    required: false
+    default: "default"
 
 runs:
   using: composite
@@ -24,12 +29,14 @@ runs:
         cache: pnpm
 
     - name: Set up Go
+      if: ${{ inputs.go == 'true' }}
       uses: actions/setup-go@v5
       with:
         go-version-file: apps/server/go.mod
         cache: false
 
     - name: Cache Go modules and builds
+      if: ${{ inputs.go == 'true' }}
       uses: actions/cache@v4
       with:
         path: |

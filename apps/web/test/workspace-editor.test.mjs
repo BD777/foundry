@@ -1,44 +1,10 @@
 import { createFeedbackRoot } from "./feedback-root.mjs";
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test from "node:test";
-import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { toastGone, toastShown } from "./toast-wait.mjs";
-register("./bundler-resolve.mjs", import.meta.url);
-const window = new Window();
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLInputElement",
-  "HTMLButtonElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "NodeFilter",
-  "DOMRect",
-])
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-Object.assign(globalThis, {
-  getComputedStyle: window.getComputedStyle.bind(window),
-  requestAnimationFrame: window.requestAnimationFrame.bind(window),
-  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-  IS_REACT_ACT_ENVIRONMENT: true,
-});
-
-await import("../src/i18n/index.ts");
+import { setupDom } from "./harness/dom.mjs";
+const { window } = await setupDom();
 const { WorkspaceEditor } =
   await import("../src/components/workspace/workspace-editor.tsx");
 const workspace = {

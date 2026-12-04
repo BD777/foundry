@@ -10,6 +10,7 @@ import (
 // Every built-in access file loads, and each level speaks both languages
 // the Web ships, so the Connectors page never falls back to a bare name.
 func TestAccessCatalogsLoadWithWordsInEveryLanguage(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"cloudflare", "appstoreconnect"} {
 		catalog, err := loadAccessCatalog(kind)
 		if err != nil {
@@ -33,6 +34,7 @@ func TestAccessCatalogsLoadWithWordsInEveryLanguage(t *testing.T) {
 }
 
 func TestAccessCatalogRefusesRoutesItCannotEnforce(t *testing.T) {
+	t.Parallel()
 	levels := []store.ExternalAccessLevel{{Name: "read", Label: "Read", Description: "Reads."}}
 	cases := map[string]AccessRoute{
 		"unknown level":      {Methods: []string{"GET"}, Path: "/zones/{zone}", Level: "admin"},

@@ -28,6 +28,7 @@ func callbackProblem(err error) string {
 }
 
 func TestCloudflareSignInSurvivesServerRestart(t *testing.T) {
+	t.Parallel()
 	h := newCFHarness(t)
 	ctx := context.Background()
 	v := h.begin(t, "dialog-one")
@@ -94,6 +95,7 @@ func TestCloudflareSignInSurvivesServerRestart(t *testing.T) {
 }
 
 func TestCloudflareStaleCallbackReasons(t *testing.T) {
+	t.Parallel()
 	h := newCFHarness(t)
 	ctx := context.Background()
 	issuer := h.adapter.BaseURL
@@ -153,6 +155,7 @@ func TestCloudflareStaleCallbackReasons(t *testing.T) {
 // A restart while the client was still being prepared leaves no link to
 // follow; the dialog is told to start again instead of waiting forever.
 func TestCloudflareSignInInterruptedBeforeAuthorize(t *testing.T) {
+	t.Parallel()
 	h := newCFHarness(t)
 	ctx := context.Background()
 	if err := h.store.SaveExternalCodeLogin(ctx, store.ExternalCodeLogin{

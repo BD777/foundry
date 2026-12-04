@@ -17,7 +17,7 @@ func TestUsageStatsHookRecordsDaemonEvents(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "foundry.db")
-	backing, err := sqlitestore.Open(dbPath)
+	backing, err := sqlitestore.OpenTestTemplate(dbPath, sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestUsageStatsFailureDoesNotBlockEventOrCompletion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "foundry.db")
-	backing, err := sqlitestore.Open(dbPath)
+	backing, err := sqlitestore.OpenTestTemplate(dbPath, sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestUsageStatsHookRecordsTerminalTurns(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := context.Background()
 			dbPath := filepath.Join(t.TempDir(), "foundry.db")
-			backing, err := sqlitestore.Open(dbPath)
+			backing, err := sqlitestore.OpenTestTemplate(dbPath, sqlitestore.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}

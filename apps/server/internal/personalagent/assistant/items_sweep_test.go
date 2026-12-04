@@ -25,6 +25,7 @@ func (s sweepStore) SweepArchiveFinishedItems(context.Context, time.Time, time.D
 // through the port, and a session the port cannot archive is reported with
 // its item while the other items still go.
 func TestItemSweepArchivesHelperSessionsAndReportsFailures(t *testing.T) {
+	t.Parallel()
 	swept := sweepStore{archived: []store.PersonalAgentArchivedItem{
 		{AssistantID: "asst_a", ItemID: "item_a", SessionIDs: []string{"sess_a"}},
 		{AssistantID: "asst_a", ItemID: "item_b", SessionIDs: []string{"sess_blocked"}},
@@ -55,6 +56,7 @@ func TestItemSweepArchivesHelperSessionsAndReportsFailures(t *testing.T) {
 // Without a port the sweep cannot archive the sessions: it reports that
 // instead of leaving them behind silently.
 func TestItemSweepWithoutPortReportsTheSessions(t *testing.T) {
+	t.Parallel()
 	service := &Service{store: sweepStore{archived: []store.PersonalAgentArchivedItem{
 		{AssistantID: "asst_a", ItemID: "item_a", SessionIDs: []string{"sess_a"}},
 	}}}

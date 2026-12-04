@@ -22,6 +22,7 @@
     "audit:hints": "node scripts/audit-hints.mjs",
     "audit:ui": "node scripts/run-audits.mjs",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "build:bundle": "vite build",
     "dev": "vite --host 127.0.0.1",
     "prebuild": "pnpm --filter @bd777/foundry-protocol build",
     "predev": "pnpm --filter @bd777/foundry-protocol build",

@@ -1,20 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { register } from "node:module";
-import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-register("./bundler-resolve.mjs", import.meta.url);
+import { setupDom } from "./harness/dom.mjs";
 
 // Node 22 has no global localStorage; the browser's comes from happy-dom.
-const window = new Window();
-Object.assign(globalThis, {
-  window,
-  document: window.document,
-  localStorage: window.localStorage,
-  IS_REACT_ACT_ENVIRONMENT: true,
-});
-
+const { window } = await setupDom({ language: null });
 const { useChatRuntime } =
   await import("../src/features/chat/session/use-chat-runtime.ts");
 const { restoredChatRuntime } =

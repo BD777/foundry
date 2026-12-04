@@ -61,7 +61,7 @@ func edgeTestDescriptor(baseURL string) store.ConnectorDescriptor {
 func edgeTestService(t *testing.T) *externalaccounts.Service {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(dir, "foundry.db"), sqlitestore.Options{SecretKeyPath: filepath.Join(dir, "secret.key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(dir, "foundry.db"), sqlitestore.Options{SecretKeyPath: filepath.Join(dir, "secret.key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +90,7 @@ func parse(t *testing.T, raw string) *url.URL {
 }
 
 func TestMatchEdgeAccessLongestPrefixAndCaseInsensitiveHost(t *testing.T) {
+	t.Parallel()
 	items := []store.EdgeAccess{
 		{ID: "whole", Match: store.EdgeAccessMatch{Host: "olk.example.com"}},
 		{ID: "agent", Match: store.EdgeAccessMatch{Host: "olk.example.com", PathPrefix: "/agent"}},
@@ -113,6 +114,7 @@ func TestMatchEdgeAccessLongestPrefixAndCaseInsensitiveHost(t *testing.T) {
 }
 
 func TestEdgeAccessCreateReplaceDeleteNeverReturnsSecrets(t *testing.T) {
+	t.Parallel()
 	service := edgeTestService(t)
 	ctx := context.Background()
 	input := store.EdgeAccessInput{
@@ -168,6 +170,7 @@ func TestEdgeAccessCreateReplaceDeleteNeverReturnsSecrets(t *testing.T) {
 }
 
 func TestEdgeAccessHeadersReachServerPathProbeAndGateway(t *testing.T) {
+	t.Parallel()
 	var seen []http.Header
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = append(seen, r.Header.Clone())
@@ -242,6 +245,7 @@ func TestEdgeAccessHeadersReachServerPathProbeAndGateway(t *testing.T) {
 }
 
 func TestEdgeAccessHeadersReachDevicePath(t *testing.T) {
+	t.Parallel()
 	service := edgeTestService(t)
 	ctx := context.Background()
 	if _, err := service.CreateEdgeAccess(ctx, edgeTestOwner, store.EdgeAccessInput{
@@ -267,6 +271,7 @@ func TestEdgeAccessHeadersReachDevicePath(t *testing.T) {
 }
 
 func TestCloudflareAccessRedirectIsEdgeAccessRequired(t *testing.T) {
+	t.Parallel()
 	accessURL := "https://windeng.cloudflareaccess.com/cdn-cgi/access/login/olk.example.com?kid=abc"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, accessURL, http.StatusFound)
@@ -323,6 +328,7 @@ func TestCloudflareAccessRedirectIsEdgeAccessRequired(t *testing.T) {
 }
 
 func TestEdgeAccessSecretsAreRedactedFromUpstreamErrors(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `{"error":{"code":"denied","message":"bad `+r.Header.Get("Cf-Access-Client-Secret")+` for `+r.Header.Get("Cf-Access-Client-Id")+`"}}`)

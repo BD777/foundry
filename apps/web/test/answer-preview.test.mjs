@@ -1,58 +1,12 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import test from "node:test";
-import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { flushRadixTimers } from "./radix-cleanup.mjs";
 import { toastShown } from "./toast-wait.mjs";
+import { setupDom } from "./harness/dom.mjs";
 
-register("./bundler-resolve.mjs", import.meta.url);
-
-const window = new Window({ url: "https://foundry.test/chats" });
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLButtonElement",
-  "HTMLInputElement",
-  "HTMLAnchorElement",
-  "Event",
-  "CustomEvent",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "MutationObserver",
-  "ResizeObserver",
-  "IntersectionObserver",
-  "NodeFilter",
-  "Blob",
-])
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: window[key],
-  });
-Object.defineProperty(globalThis, "getComputedStyle", {
-  configurable: true,
-  value: window.getComputedStyle.bind(window),
-});
-Object.defineProperty(globalThis, "requestAnimationFrame", {
-  configurable: true,
-  value: window.requestAnimationFrame.bind(window),
-});
-Object.defineProperty(globalThis, "cancelAnimationFrame", {
-  configurable: true,
-  value: window.cancelAnimationFrame.bind(window),
-});
-Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
-  configurable: true,
-  value: true,
-});
-
+const { window } = await setupDom({ url: "https://foundry.test/chats" });
 const { i18n } = await import("../src/i18n/index.ts");
 const { ToastProvider } = await import("../src/components/ui/toast.tsx");
 const { ChatMessageRow } =

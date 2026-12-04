@@ -195,7 +195,6 @@ func TestChildReportSkipsOptOutAndEndedParents(t *testing.T) {
 // before its turn ended, already handed off: no report. One sent earlier
 // in the turn leaves the report.
 func TestChildReportDedupesTheChildsOwnHandoff(t *testing.T) {
-	t.Parallel()
 	ctx := context.Background()
 	send := func(f *childReportFixture, text string, at time.Time) {
 		t.Helper()
@@ -311,7 +310,6 @@ func TestSendReceiptCountsRecentMessagesToTheRecipient(t *testing.T) {
 // Children that end close together start one turn of their idle parent;
 // that turn sends the children nothing, so nothing goes back and forth.
 func TestChildReportsOfSiblingsStartOneParentTurn(t *testing.T) {
-	t.Parallel()
 	f := newChildReportFixture(t)
 	ctx := context.Background()
 	gather := sessions.ChildReportGather

@@ -13,7 +13,6 @@ import (
 )
 
 func TestMCPResultBudgetLogsTheOriginalSize(t *testing.T) {
-	t.Parallel()
 	var logged bytes.Buffer
 	previous := log.Writer()
 	log.SetOutput(&logged)

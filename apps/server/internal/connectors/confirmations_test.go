@@ -14,8 +14,9 @@ import (
 )
 
 func TestRiskConfirmationIsAOneUseProposal(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	db, err := sqlitestore.Open(filepath.Join(t.TempDir(), "foundry.db"))
+	db, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "foundry.db"), sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +80,9 @@ func TestRiskConfirmationIsAOneUseProposal(t *testing.T) {
 // A proposal keeps the effective request so the person's answer can replay
 // it (DEV-265), but never more than the bounded body it will hold.
 func TestProposalKeepsTheRequestWithinItsBodyLimit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	db, err := sqlitestore.Open(filepath.Join(t.TempDir(), "foundry.db"))
+	db, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "foundry.db"), sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

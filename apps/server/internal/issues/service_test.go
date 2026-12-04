@@ -37,7 +37,7 @@ func (devicesForTest) ClaimReady()                                     {}
 
 func serviceForTest(t *testing.T) (*Service, *toldForTest, *sqlitestore.Store) {
 	t.Helper()
-	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	db, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +56,7 @@ var ownerForTest = Actor{ActorRef: store.ActorRef{Kind: "local_owner", ID: "owne
 // Each change of an Issue tells who follows Issues once, with the Issue as
 // it is now: viewers and observers hear of every entry's changes alike.
 func TestEveryMutationTellsObserversOnce(t *testing.T) {
+	t.Parallel()
 	svc, told, db := serviceForTest(t)
 	ctx := context.Background()
 	created, err := svc.Create(ctx, ownerForTest, store.CreateIssueInput{WorkspaceID: "ws_issues", SourceInput: "Add usage", Runtime: "mock"}, CreateOptions{RequestID: "create"})
@@ -99,6 +100,7 @@ func TestEveryMutationTellsObserversOnce(t *testing.T) {
 // A lock taken by an Issue's id holds a request that names it by its short
 // id.
 func TestShortAndLongIDShareTheLock(t *testing.T) {
+	t.Parallel()
 	svc, _, db := serviceForTest(t)
 	ctx := context.Background()
 	issue, err := db.CreateIssue(ctx, store.CreateIssueInput{WorkspaceID: "ws_issues", SourceInput: "Lock", Runtime: "mock"})
@@ -140,6 +142,7 @@ func contentForTest() store.ContractContent {
 // waits, feedback once it has a candidate. A closed or executing Issue
 // takes none of these.
 func TestMessageRoutesLikeTheWebDid(t *testing.T) {
+	t.Parallel()
 	svc, _, db := serviceForTest(t)
 	ctx := context.Background()
 	member := Actor{ActorRef: ownerForTest.ActorRef, UserID: "user_member", Role: store.WorkspaceRoleMember}
@@ -219,6 +222,7 @@ func (offlineForTest) Connected(string) bool { return false }
 // creates it; a device that cannot take it leaves the Issue created, with
 // why.
 func TestCreateStartsClarifying(t *testing.T) {
+	t.Parallel()
 	svc, _, db := serviceForTest(t)
 	ctx := context.Background()
 	input := store.CreateIssueInput{WorkspaceID: "ws_issues", SourceInput: "Add usage", Runtime: "claude"}
@@ -239,6 +243,7 @@ func TestCreateStartsClarifying(t *testing.T) {
 // A status question is recognized in either language, and only as a whole
 // message about the Issue.
 func TestStatusQuestionsInEitherLanguage(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]bool{
 		"这里是什么状态？": true, "继续": false, "What is the status?": true, "any update": true,
 		"状态接口缺少参数时返回400": false,

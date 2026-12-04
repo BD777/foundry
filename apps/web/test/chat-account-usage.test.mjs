@@ -1,37 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Window } from "happy-dom";
 import { act, createElement } from "react";
-const window = new Window();
-for (const key of [
-  "window",
-  "document",
-  "navigator",
-  "Node",
-  "Element",
-  "HTMLElement",
-  "MutationObserver",
-  "ResizeObserver",
-  "CustomEvent",
-  "Event",
-  "MouseEvent",
-  "PointerEvent",
-  "KeyboardEvent",
-  "DOMRect",
-])
-  Object.defineProperty(globalThis, key, {
-    configurable: true,
-    writable: true,
-    value: key === "window" ? window : window[key],
-  });
-Object.assign(globalThis, {
-  getComputedStyle: window.getComputedStyle.bind(window),
-  requestAnimationFrame: window.requestAnimationFrame.bind(window),
-  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-  IS_REACT_ACT_ENVIRONMENT: true,
-});
-const { createRoot } = await import("react-dom/client");
-await import("../src/i18n/index.ts");
+import { setupDom } from "./harness/dom.mjs";
+const { window, createRoot } = await setupDom();
 const { ChatAccountUsage } =
   await import("../src/features/chat/context/chat-account-usage.tsx");
 const { accountUsageTarget } =

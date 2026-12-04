@@ -88,7 +88,7 @@ func newCFHarness(t *testing.T) *cfHarness {
 		}
 	}))
 	t.Cleanup(server.Close)
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +125,7 @@ func (h *cfHarness) begin(t *testing.T, request string, accountIDs ...string) st
 	return v
 }
 func TestCloudflarePKCEOwnerReplayAndSealedGrant(t *testing.T) {
+	t.Parallel()
 	h := newCFHarness(t)
 	ctx := context.Background()
 	v := h.begin(t, "one")
@@ -173,6 +174,7 @@ func TestCloudflarePKCEOwnerReplayAndSealedGrant(t *testing.T) {
 	}
 }
 func TestCloudflareCancelExpiryAndResourceBindingPreservation(t *testing.T) {
+	t.Parallel()
 	h := newCFHarness(t)
 	ctx := context.Background()
 	v := h.begin(t, "cancel")
@@ -242,6 +244,7 @@ func (h *cfHarness) completed(t *testing.T, id string) store.ExternalAccountLogi
 	return store.ExternalAccountLogin{}
 }
 func TestCloudflareVerificationRetriesWithoutAnotherGrantAndRevocationWins(t *testing.T) {
+	t.Parallel()
 	h := newCFHarness(t)
 	ctx := context.Background()
 	h.identityFailures.Store(1)
@@ -290,6 +293,7 @@ func TestCloudflareVerificationRetriesWithoutAnotherGrantAndRevocationWins(t *te
 }
 
 func TestCloudflarePendingAdoptionRejectsStaleClose(t *testing.T) {
+	t.Parallel()
 	h := newCFHarness(t)
 	old := h.begin(t, "original-dialog")
 	adopted := h.begin(t, "replacement-dialog")
@@ -315,6 +319,7 @@ func TestCloudflarePendingAdoptionRejectsStaleClose(t *testing.T) {
 // refused before anything is registered, and a chosen set is exactly
 // what the authorization link asks for (plus the always-scopes).
 func TestCloudflareScopeCatalogAndChosenScopes(t *testing.T) {
+	t.Parallel()
 	h := newCFHarness(t)
 	ctx := context.Background()
 	catalog, err := h.service.ScopeCatalog(ctx, "cloudflare", nil)

@@ -9,6 +9,7 @@ import (
 )
 
 func TestStaleAgentSessionIsNotKeptAliveByUnrelatedDeviceConnection(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 3, 5, 0, 0, 0, time.UTC)
 	session := store.AgentSession{
 		DeviceID:       "device",
@@ -32,6 +33,7 @@ func TestStaleAgentSessionIsNotKeptAliveByUnrelatedDeviceConnection(t *testing.T
 }
 
 func TestRecentAgentSessionHeartbeatKeepsRunAlive(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 3, 5, 0, 0, 0, time.UTC)
 	session := store.AgentSession{
 		DeviceID:       "device",
@@ -51,6 +53,7 @@ func TestRecentAgentSessionHeartbeatKeepsRunAlive(t *testing.T) {
 }
 
 func TestActiveSessionClaimSurvivesStaleHeartbeatAcrossReconnect(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 3, 5, 0, 0, 0, time.UTC)
 	session := store.AgentSession{
 		DeviceID:       "device",
@@ -76,6 +79,7 @@ func TestActiveSessionClaimSurvivesStaleHeartbeatAcrossReconnect(t *testing.T) {
 // dropped for a few seconds. The claim's time keeps it alive between
 // connections.
 func TestRecentClaimKeepsSilentSessionAliveBetweenConnections(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 5, 18, 34, 20, 0, time.UTC)
 	session := store.AgentSession{
 		DeviceID:       "device",
@@ -95,6 +99,7 @@ func TestRecentClaimKeepsSilentSessionAliveBetweenConnections(t *testing.T) {
 }
 
 func TestSessionGoesStaleOnceItsDeviceStopsClaimingIt(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 5, 18, 34, 20, 0, time.UTC)
 	session := store.AgentSession{
 		DeviceID:       "device",
@@ -115,6 +120,7 @@ func TestSessionGoesStaleOnceItsDeviceStopsClaimingIt(t *testing.T) {
 }
 
 func TestClaimOfAnotherDeviceDoesNotKeepSessionAlive(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 5, 18, 34, 20, 0, time.UTC)
 	session := store.AgentSession{
 		DeviceID:       "device",

@@ -9,6 +9,7 @@ import (
 // A child inherits its parent's profile. With two Claude profiles on one
 // device the profile must decide, not whichever Claude agent is listed first.
 func TestSessionAgentFollowsTheProfileNotTheFirstOfItsRuntime(t *testing.T) {
+	t.Parallel()
 	agents := []store.AgentProjection{
 		{ID: "agent_official", DeviceID: "dev_a", Provider: "claude", ProfileID: "claude_local"},
 		{ID: "agent_relay", DeviceID: "dev_a", Provider: "claude", ProfileID: "cc_relay"},

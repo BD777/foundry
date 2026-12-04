@@ -71,6 +71,7 @@ func extensionTestDescriptor(baseURL string) store.ConnectorDescriptor {
 }
 
 func TestExtensionSSRFGuardRejectsPrivateAndNonHTTPSAddresses(t *testing.T) {
+	t.Parallel()
 	client := &ExtensionClient{}
 	for _, raw := range []string{"https://10.37.93.185", "https://169.254.169.254"} {
 		_, err := client.endpoint(context.Background(), raw)
@@ -99,6 +100,7 @@ func TestExtensionSSRFGuardRejectsPrivateAndNonHTTPSAddresses(t *testing.T) {
 }
 
 func TestDeviceNetworkProbePreservesPathAndRunsOnSelectedDevice(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-secret" {
 			http.Error(w, "missing credential", http.StatusUnauthorized)
@@ -156,6 +158,7 @@ func TestDeviceNetworkProbePreservesPathAndRunsOnSelectedDevice(t *testing.T) {
 }
 
 func TestExtensionProbeExtractsOptionsRoutesAndClassifiesRedirect(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/capabilities":

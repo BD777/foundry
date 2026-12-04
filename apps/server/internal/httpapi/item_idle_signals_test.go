@@ -41,6 +41,7 @@ func completeIdleItemHelper(t *testing.T, server *Server, helper store.AgentSess
 }
 
 func TestItemIdleSignalFollowsLastHelperReportOnce(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -89,6 +90,7 @@ func TestItemIdleSignalFollowsLastHelperReportOnce(t *testing.T) {
 }
 
 func TestItemIdleSignalSweepAndRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := t.TempDir() + "/foundry.db"
 	open := func() *Server {
@@ -175,6 +177,7 @@ func TestItemIdleSignalSweepAndRestart(t *testing.T) {
 }
 
 func TestItemIdleSignalWaitsForTheNextHolder(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)

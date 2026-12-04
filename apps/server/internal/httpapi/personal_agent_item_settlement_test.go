@@ -10,6 +10,7 @@ import (
 )
 
 func TestAssistantSettlesItemsWithoutAQuote(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	item := addItem(t, f, agent, "Check the release test", store.PersonalAgentItemOwnerAssistant)

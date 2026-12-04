@@ -7,6 +7,7 @@ import (
 )
 
 func TestMatchOptionNamesAnOptionByLabelAliasOrNumber(t *testing.T) {
+	t.Parallel()
 	notice := store.PersonNotice{Options: []store.PersonNoticeOption{{ID: "0", Label: "同意"}, {ID: "1", Label: "拒绝"}}}
 	cases := []struct {
 		reply string

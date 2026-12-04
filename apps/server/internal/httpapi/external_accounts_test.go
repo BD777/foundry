@@ -34,7 +34,7 @@ type externalAccountsFixture struct {
 func newExternalAccountsFixture(t *testing.T) *externalAccountsFixture {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := sqlitestore.OpenWithOptions(filepath.Join(dir, "foundry.db"), sqlitestore.Options{SecretKeyPath: filepath.Join(dir, "secret.key")})
+	db, err := sqlitestore.OpenTestTemplate(filepath.Join(dir, "foundry.db"), sqlitestore.Options{SecretKeyPath: filepath.Join(dir, "secret.key")})
 	if err != nil {
 		t.Fatal(err)
 	}

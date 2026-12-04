@@ -32,7 +32,7 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(dir, "foundry.db"), sqlitestore.Options{SecretKeyPath: filepath.Join(dir, "secret.key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(dir, "foundry.db"), sqlitestore.Options{SecretKeyPath: filepath.Join(dir, "secret.key")})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -135,6 +135,7 @@ func (h *harness) awaitLogin(id string) loginResult {
 }
 
 func TestLoginConnectsAccountAndSealsGrantOnly(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	account := h.connect("docx:document:readonly", "search:docs:read")
 
@@ -175,6 +176,7 @@ func TestLoginConnectsAccountAndSealsGrantOnly(t *testing.T) {
 }
 
 func TestLoginWithoutRefreshTokenIsRefused(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fake.NoRefreshToken = true
 	login, err := h.service.BeginLogin(h.ctx, "user_owner", h.app, store.ConnectExternalAccountInput{AppID: h.app.ID})
@@ -193,6 +195,7 @@ func TestLoginWithoutRefreshTokenIsRefused(t *testing.T) {
 }
 
 func TestLoginDeniedAndUnknownOwner(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fake.Denied = true
 	login, err := h.service.BeginLogin(h.ctx, "user_owner", h.app, store.ConnectExternalAccountInput{AppID: h.app.ID})
@@ -208,6 +211,7 @@ func TestLoginDeniedAndUnknownOwner(t *testing.T) {
 }
 
 func TestMintServesAccessTokenAndRefreshesOnceUnderContention(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	account := h.connect()
 	token, err := h.service.Mint(h.ctx, account, externalaccounts.Use{SessionID: "sess_1", DeviceID: "dev_1", By: "session"})
@@ -261,6 +265,7 @@ func TestMintServesAccessTokenAndRefreshesOnceUnderContention(t *testing.T) {
 }
 
 func TestTerminalRefreshFailureMarksNeedsReauth(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	account := h.connect()
 	h.clock = h.clock.Add(2 * time.Hour)
@@ -285,6 +290,7 @@ func TestTerminalRefreshFailureMarksNeedsReauth(t *testing.T) {
 }
 
 func TestTransientRefreshFailureIsRetriedAndNotTerminal(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	account := h.connect()
 	h.clock = h.clock.Add(2 * time.Hour)
@@ -301,6 +307,7 @@ func TestTransientRefreshFailureIsRetriedAndNotTerminal(t *testing.T) {
 }
 
 func TestRevokeStopsUseAndDisconnectRemoves(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	account := h.connect()
 	refreshToken := h.fake.CurrentRefreshToken()
@@ -332,6 +339,7 @@ func TestRevokeStopsUseAndDisconnectRemoves(t *testing.T) {
 }
 
 func TestDisconnectOfLiveAccountRevokesFirst(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	account := h.connect()
 	if err := h.service.DeleteApp(h.ctx, h.app); !errors.Is(err, externalaccounts.ErrAppInUse) {
@@ -346,6 +354,7 @@ func TestDisconnectOfLiveAccountRevokesFirst(t *testing.T) {
 }
 
 func TestKeepAliveRefreshesOnlyOptedInAccountsNearExpiry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	kept := h.connect()
 	h.fake.Approved = false
@@ -378,6 +387,7 @@ func TestKeepAliveRefreshesOnlyOptedInAccountsNearExpiry(t *testing.T) {
 }
 
 func TestRefreshExpiryFallsBackToTokenClaimNotAnOptimisticDefault(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fake.RefreshTokenExpiresIn = 0
 	account := h.connect()
@@ -397,6 +407,7 @@ func TestRefreshExpiryFallsBackToTokenClaimNotAnOptimisticDefault(t *testing.T) 
 }
 
 func TestSessionMaterialsFollowOwnerOnlyRule(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	issuer := &recordingIssuer{}
 	h.service.Handles = issuer
@@ -448,6 +459,7 @@ func TestSessionMaterialsFollowOwnerOnlyRule(t *testing.T) {
 }
 
 func TestPersonalAgentSessionMaterialsUseOwnedAccountsWithoutABinding(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.service.Handles = &recordingIssuer{}
 	account := h.connect()
@@ -498,6 +510,7 @@ func TestPersonalAgentSessionMaterialsUseOwnedAccountsWithoutABinding(t *testing
 }
 
 func TestSessionAccountsApplyOwnerDeviceAndWorkspaceRulesToExtensionInstances(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	app, err := h.store.CreateExternalProviderApp(h.ctx, store.ExternalProviderApp{
 		Provider: "acme-api", OwnerUserID: "user_owner", Visibility: store.ExternalAppPersonal,
@@ -544,6 +557,7 @@ func TestSessionAccountsApplyOwnerDeviceAndWorkspaceRulesToExtensionInstances(t 
 }
 
 func TestSessionAccountsPreferAReachableDeviceNetworkInstance(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	descriptor := store.ConnectorDescriptor{
 		Kind: "acme-api", Label: "Acme API", Holding: store.ConnectorServerHeld,
@@ -597,6 +611,7 @@ func TestSessionAccountsPreferAReachableDeviceNetworkInstance(t *testing.T) {
 }
 
 func TestPersonalAgentLevelOverridesBindingInAssistantWorkspace(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	agent := h.assistant("user_owner", "ws_pa", "dev_1")
 	session := h.assistantSession(agent, "sess_pa_bound")
@@ -626,6 +641,7 @@ func (r *recordingIssuer) IssueHandles(_ context.Context, request externalaccoun
 }
 
 func TestProfileNameFitsFeishuCLI(t *testing.T) {
+	t.Parallel()
 	name := externalaccounts.ProfileName("xacc_0f3c1a2b-9d8e-4c7b-a6f5-123456789abc", "sess_7")
 	if !strings.HasPrefix(name, "foundry-") || len(name) > 64 || strings.ContainsAny(name, ". /") || !regexp.MustCompile(`^foundry-[A-Za-z0-9_-]{1,56}$`).MatchString(name) {
 		t.Fatalf("profile name %q", name)
@@ -636,8 +652,9 @@ func TestProfileNameFitsFeishuCLI(t *testing.T) {
 }
 
 func TestServiceWithoutSecretStoreRefuses(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	st, err := sqlitestore.Open(filepath.Join(dir, "foundry.db"))
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(dir, "foundry.db"), sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -651,6 +668,7 @@ func TestServiceWithoutSecretStoreRefuses(t *testing.T) {
 }
 
 func TestFeishuAccountsBaseDerivation(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"":                            "https://accounts.feishu.cn",
 		"https://open.feishu.cn":      "https://accounts.feishu.cn",
@@ -681,6 +699,7 @@ func mustGet(t *testing.T, h *harness, id string) store.ExternalAccount {
 }
 
 func TestReauthorizationRenewsTheAccountInPlace(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	first := h.connect()
 	if _, err := h.service.Update(h.ctx, first, store.ExternalAccountUpdate{KeepAlive: boolPtr(false)}, "user_owner"); err != nil {
@@ -716,6 +735,7 @@ func TestReauthorizationRenewsTheAccountInPlace(t *testing.T) {
 }
 
 func TestSignInReadsTheAppAndOrganisationNames(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	account := h.connect()
 	if account.AppName != "Fake Agent" || account.TenantName != "Fake Org" {
@@ -797,6 +817,7 @@ func TestSignInReadsTheAppAndOrganisationNames(t *testing.T) {
 }
 
 func TestOrganisationDomainStandsInForARefusedTenantName(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fake.Set(func(fake *externalaccountstest.FakeFeishu) {
 		fake.TenantQueryCode = 99991672
@@ -855,6 +876,7 @@ func TestOrganisationDomainStandsInForARefusedTenantName(t *testing.T) {
 }
 
 func TestEmailDomain(t *testing.T) {
+	t.Parallel()
 	for address, want := range map[string]string{
 		"ada@example.com": "example.com", "a@b@Corp.CN ": "corp.cn", "@example.com": "", "ada@localhost": "", "": "",
 	} {
@@ -868,6 +890,7 @@ func TestEmailDomain(t *testing.T) {
 // (complete for that app); preset scopes the app lacks are marked so the
 // picker cannot pretend a login would get them.
 func TestFeishuScopeCatalogIsTheAppsOwnList(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.fake.AppScopes = map[string]int{"im:message": 1, "docx:document:readonly": 1, "contact:user.phone:readonly": 1, "search:app": 0}
 	catalog, err := h.service.ScopeCatalog(h.ctx, "feishu", &h.app)
@@ -905,6 +928,7 @@ func TestFeishuScopeCatalogIsTheAppsOwnList(t *testing.T) {
 // DEV-154: the preset follows the feishu-cli version Foundry runs; a
 // release without a generated list takes the newest one before it.
 func TestFeishuPresetFollowsTheCLIVersion(t *testing.T) {
+	t.Parallel()
 	t.Cleanup(func() { externalaccounts.SetToolVersion(externalaccounts.FeishuCLITool, "") })
 	externalaccounts.SetToolVersion(externalaccounts.FeishuCLITool, "v1.41.0")
 	old := externalaccounts.FeishuPresetScopes(false)

@@ -11,7 +11,8 @@ import (
 // A channel hand-over's structured origin names its channel, conversation,
 // thread and each message, without parsing the facts block (DEV-234).
 func TestChannelOriginOfOneHandOver(t *testing.T) {
-	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	t.Parallel()
+	db, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

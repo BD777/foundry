@@ -7,6 +7,7 @@ import (
 )
 
 func TestFillRequestTemplateEscapesEachKindOfValue(t *testing.T) {
+	t.Parallel()
 	values := map[string]string{"target": "oc 1/x", "reaction": "OnIt"}
 	path, err := FillRequestTemplate("/api/conversations/{target}/reactions/{reaction}", values, false)
 	if err != nil {
@@ -25,6 +26,7 @@ func TestFillRequestTemplateEscapesEachKindOfValue(t *testing.T) {
 }
 
 func TestFillRequestTemplateJSONStringsTextThatIsNotJSONSafe(t *testing.T) {
+	t.Parallel()
 	text := "say \"hi\"\r\nback\\slash\ttab 中文 <b>&amp;</b>"
 	body, err := FillRequestTemplate(`{"text":"{text|json}"}`, map[string]string{"text": text}, true)
 	if err != nil {
@@ -42,6 +44,7 @@ func TestFillRequestTemplateJSONStringsTextThatIsNotJSONSafe(t *testing.T) {
 }
 
 func TestFillRequestTemplateRefusesBadTemplates(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		template string
@@ -61,6 +64,7 @@ func TestFillRequestTemplateRefusesBadTemplates(t *testing.T) {
 }
 
 func TestOpenLarkAckTemplatesFillTheSameRequests(t *testing.T) {
+	t.Parallel()
 	descriptor := openLarkDescriptor(t)
 	ack := descriptor.ServerHeld.Events.Ack
 	if ack == nil {

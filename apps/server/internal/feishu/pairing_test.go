@@ -14,7 +14,7 @@ import (
 
 func openPairingTestStore(t *testing.T) *sqlitestore.Store {
 	t.Helper()
-	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	db, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +97,7 @@ func bindGroup(t *testing.T, db *sqlitestore.Store, userID string) store.FeishuB
 }
 
 func TestPairingCodeIsStoredOnlyAsHash(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openPairingTestStore(t)
 	alice := addUser(t, db, "alice", store.WorkspaceRoleMember)
@@ -115,6 +116,7 @@ func TestPairingCodeIsStoredOnlyAsHash(t *testing.T) {
 }
 
 func TestBoundUserFollowsTheAccountsCurrentPermissions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openPairingTestStore(t)
 	manager := NewWSManager(db, nil, nil, eventsForTest())
@@ -157,6 +159,7 @@ func TestBoundUserFollowsTheAccountsCurrentPermissions(t *testing.T) {
 }
 
 func TestBotJSONNeverCarriesThePairingCodeHash(t *testing.T) {
+	t.Parallel()
 	encoded, err := json.Marshal(store.WorkspaceFeishuBot{WorkspaceID: "ws_1", Chats: []store.FeishuBotRoute{{ID: "fbr_1", PairingCode: "hash", PairingCodeCreatedBy: "user_1"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -170,6 +173,7 @@ func TestBotJSONNeverCarriesThePairingCodeHash(t *testing.T) {
 // bot's workspace what the bot is now, without the code. A chat paired
 // again moves to the new code's workspace, which both workspaces are told.
 func TestPairingTellsTheWorkspaceItsBot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openPairingTestStore(t)
 	addWorkspace(t, db, "ws_2")

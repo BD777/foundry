@@ -26,6 +26,7 @@ func maintenancePatchReview(path, baseHash string) string {
 }
 
 func TestMaintenanceResultRejectsWritesOutsideReviewedContract(t *testing.T) {
+	t.Parallel()
 	valid := `{"summary":"Initialize purpose","findings":[],"patches":[{"path":"AGENTS.md","baseHash":"missing","content":"# Purpose\nAsk before changing goals.","reason":"No context file exists"}]}`
 	if _, e := parseMaintenanceResult("governance", valid); e != nil {
 		t.Fatal(e)
@@ -47,6 +48,7 @@ func TestMaintenanceResultRejectsWritesOutsideReviewedContract(t *testing.T) {
 }
 
 func TestMaintenanceResultAllowsReviewedSplitTargets(t *testing.T) {
+	t.Parallel()
 	allowed := []string{
 		"AGENTS.md",
 		"README.md",
@@ -93,6 +95,7 @@ func TestMaintenanceResultAllowsReviewedSplitTargets(t *testing.T) {
 }
 
 func TestContextPatchNewFileReviewAcceptsMissingPreview(t *testing.T) {
+	t.Parallel()
 	if !contextPatchReviewedCurrent("", "missing") || !contextPatchReviewedCurrent("", "") {
 		t.Fatal("new-file preview was not accepted")
 	}
@@ -106,6 +109,7 @@ func TestContextPatchNewFileReviewAcceptsMissingPreview(t *testing.T) {
 }
 
 func TestAssistantRefusalsKeepTheirStatus(t *testing.T) {
+	t.Parallel()
 	service := Service{origin: "https://foundry.example"}
 	settings := service.settingsURL(store.PersonalAgent{ID: "asst_work"})
 	if settings != "https://foundry.example/assistants/asst_work/settings" {
@@ -180,6 +184,7 @@ func TestAssistantNoticesSkipItemsClosedWhileTheyWait(t *testing.T) {
 // A managed root on a Windows device holds its folders whatever the
 // server's own path rules are.
 func TestWithinAnyUsesDevicePaths(t *testing.T) {
+	t.Parallel()
 	roots := []string{`C:\Users\me\Projects`, "/home/me/projects"}
 	for path, want := range map[string]bool{
 		`C:\Users\me\Projects\atlas`:     true,
@@ -207,6 +212,7 @@ func refusalStatus(err error) int {
 // A memory review may judge each entry's layer; only a memory review, and
 // only with a known judgement and confidence.
 func TestMemoryReviewPlacements(t *testing.T) {
+	t.Parallel()
 	valid := `{"summary":"Sorted","findings":[],"patches":[],"placements":[{"entryId":"knowledge_1","belongs":"assistant","confidence":"high","reason":"A colleague at work.","mentions":["Weichao"]},{"entryId":"knowledge_2","belongs":"person","confidence":"medium","reason":"A general preference.","mentions":[]}]}`
 	review, err := parseMaintenanceReview("memory", valid)
 	if err != nil || len(review.Placements) != 2 || review.Placements[0].Mentions[0] != "Weichao" || review.Summary != "Sorted" {

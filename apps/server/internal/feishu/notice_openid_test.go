@@ -54,6 +54,7 @@ func bindGroupWithOpenID(t *testing.T, f assistantFixture, userID, openID string
 // A person whose open_id a group pairing recorded can take notices: the bot writes
 // to them by open_id, so no direct chat is needed first.
 func TestNoticeChatReachesThePersonThroughAGroupOpenID(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	other := addUser(t, f.db, "group_only", store.WorkspaceRoleMember)
 	bindGroupWithOpenID(t, f, other.ID, "ou_group_only")
@@ -69,6 +70,7 @@ func TestNoticeChatReachesThePersonThroughAGroupOpenID(t *testing.T) {
 // The first notice opens the direct chat by open_id, and the chat it opens is the
 // person's p2p route for the app and assistant: later notices go to that chat.
 func TestFirstNoticeByOpenIDRecordsTheDirectChat(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	other := addUser(t, f.db, "group_only", store.WorkspaceRoleMember)
@@ -120,6 +122,7 @@ func TestFirstNoticeByOpenIDRecordsTheDirectChat(t *testing.T) {
 // A person outside the app's availability range ends the notice with the reason,
 // and the settings show it instead of a pairing task.
 func TestFirstNoticeReportsAPersonOutsideTheAppsScope(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	other := addUser(t, f.db, "group_only", store.WorkspaceRoleMember)
@@ -145,6 +148,7 @@ func TestFirstNoticeReportsAPersonOutsideTheAppsScope(t *testing.T) {
 // The sender of a group's pairing code is recorded as the person's open_id on the
 // group route: the identity the bot writes to.
 func TestGroupPairingRecordsTheSendersOpenID(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	other := addUser(t, f.db, "group_pairer", store.WorkspaceRoleMember)

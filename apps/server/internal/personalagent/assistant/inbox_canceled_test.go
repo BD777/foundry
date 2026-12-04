@@ -12,6 +12,7 @@ import (
 // run, so the entry stops being "delivered" and never asks the person to
 // retry it. A failed attempt still waits for them (DEV-279).
 func TestInboxResultSettlesCanceledTurns(t *testing.T) {
+	t.Parallel()
 	for status, want := range map[string][2]string{
 		"completed": {"resolved", ""},
 		"canceled":  {"resolved", ""},
@@ -28,7 +29,8 @@ func TestInboxResultSettlesCanceledTurns(t *testing.T) {
 // pass without reading its session back: it no longer counts as a message
 // the person has to deal with (DEV-279).
 func TestRecoverSettlesAnOldCanceledAttempt(t *testing.T) {
-	db, err := sqlitestore.Open(t.TempDir() + "/foundry.db")
+	t.Parallel()
+	db, err := sqlitestore.OpenTestTemplate(t.TempDir()+"/foundry.db", sqlitestore.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

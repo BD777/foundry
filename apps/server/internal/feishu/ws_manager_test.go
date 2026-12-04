@@ -22,6 +22,7 @@ func (r workspaceReachForTest) Receives(workspaceID string) bool { return worksp
 func (workspaceReachForTest) Account() string { return "" }
 
 func TestCleanLeadingMentions(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input    string
 		expected string
@@ -45,6 +46,7 @@ func TestCleanLeadingMentions(t *testing.T) {
 // observer hands it over: the answer as it streams, then how the session
 // ended. Other sessions' events and a second end change no card.
 func TestTopicCardFollowsItsSession(t *testing.T) {
+	t.Parallel()
 	manager := NewWSManager(nil, nil, nil, eventsForTest())
 	manager.streamBuffer = NewStreamBuffer(time.Millisecond)
 	bot := &fakeBot{}

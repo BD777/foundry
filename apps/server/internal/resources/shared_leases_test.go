@@ -50,6 +50,7 @@ func (f *leaseFixture) turnEnded(sessionID string) {
 // more is refused while the slots are full and granted once a holder's
 // turn ends, since a parked lease takes no slot.
 func TestSharedLeasesRunTogetherUpToSlots(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	compute := f.computeWithSlots(2)
 	a := f.mustAcquire("sess_a", compute)
@@ -106,6 +107,7 @@ func TestSharedLeasesRunTogetherUpToSlots(t *testing.T) {
 // shared leases off (no starvation); it starts once the last one ended and
 // the instance was reset. A shared lease does not become exclusive in place.
 func TestExclusiveWaitsForSharedAndBlocksNewShared(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	compute := f.computeWithSlots(4)
 	a := f.mustAcquire("sess_a", compute)
@@ -143,6 +145,7 @@ func TestExclusiveWaitsForSharedAndBlocksNewShared(t *testing.T) {
 // A parked shared lease without a hold neither blocks shared leases nor
 // survives an exclusive request: it is yielded and the instance reset.
 func TestParkedSharedLeaseYieldsToExclusive(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	compute := f.computeWithSlots(1)
 	a := f.mustAcquire("sess_a", compute)
@@ -183,6 +186,7 @@ func TestParkedSharedLeaseYieldsToExclusive(t *testing.T) {
 // others keep operating, an unconfirmed stop is asked again without making
 // the instance unready, and a reconnect never fences the live leases.
 func TestSharedLeaseEndsAlone(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	compute := f.computeWithSlots(3)
 	a := f.mustAcquire("sess_a", compute)
@@ -237,6 +241,7 @@ func TestSharedLeaseEndsAlone(t *testing.T) {
 // Screens stay exclusive: a shared request is refused and a second
 // session waits.
 func TestComputerUseStaysExclusive(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	if _, err := f.acquireMode("sess_a", store.LeaseShared, 0, f.screen); code(err) != resources.CodeInvalid {
 		t.Fatalf("a shared screen = %v", err)
@@ -255,6 +260,7 @@ func TestComputerUseStaysExclusive(t *testing.T) {
 // Waits are served in the order they came whatever their mode: an
 // exclusive wait queued between shared ones goes before the later one.
 func TestMixedWaitsKeepTheirOrder(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	compute := f.computeWithSlots(1)
 	a := f.mustAcquire("sess_a", compute)
@@ -282,6 +288,7 @@ func TestMixedWaitsKeepTheirOrder(t *testing.T) {
 
 // A worker that cannot run shared leases side by side gets one at a time.
 func TestOldWorkerGetsOneLeaseAtATime(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	f.leases.SharedLeases = func(string) bool { return false }
 	compute := f.computeWithSlots(4)
@@ -297,6 +304,7 @@ func TestOldWorkerGetsOneLeaseAtATime(t *testing.T) {
 
 // Reconnecting fences below the oldest live shared lease, not past it.
 func TestReconnectKeepsSharedLeases(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	compute := f.computeWithSlots(2)
 	a := f.mustAcquire("sess_a", compute)
@@ -314,6 +322,7 @@ func TestReconnectKeepsSharedLeases(t *testing.T) {
 }
 
 func TestAutoSlots(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		cpus, memory string
 		want         int
@@ -330,6 +339,7 @@ func TestAutoSlots(t *testing.T) {
 // resources: they are refused, and those holding a lease lose it when the
 // owner adds their workspace to the deny list.
 func TestLeasePolicyRefusesWorkspaces(t *testing.T) {
+	t.Parallel()
 	f := newLeaseFixture(t)
 	compute := f.computeWithSlots(4)
 	deny := func(workspaces ...string) {

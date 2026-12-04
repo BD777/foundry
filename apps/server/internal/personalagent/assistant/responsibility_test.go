@@ -37,6 +37,7 @@ func (l stubLookup) HelperOf(_ context.Context, session store.AgentSession) (sto
 // the person's own chats and an assistant's own conversations, a helper of
 // an assistant, a session another session created, and nothing for the rest.
 func TestResponsibleForFollowsTheCreatorChain(t *testing.T) {
+	t.Parallel()
 	assistantAgent := store.PersonalAgent{ID: "pa_1", UserID: "u"}
 	sessions := stubSummaries{
 		"chat":          {ID: "chat", Source: store.SessionSourceChat, CreatedByUserID: "u"},
@@ -98,6 +99,7 @@ func TestResponsibleForFollowsTheCreatorChain(t *testing.T) {
 // A chain of creators answers through its first session the person's chat
 // reaches; one deeper than the limit answers nothing.
 func TestResponsibleForStopsAtTheChainLimit(t *testing.T) {
+	t.Parallel()
 	sessions := stubSummaries{"root": {ID: "root", Source: store.SessionSourceChat, CreatedByUserID: "u"}}
 	parent := "root"
 	for index := 1; index <= responsibilityChainLimit+1; index++ {

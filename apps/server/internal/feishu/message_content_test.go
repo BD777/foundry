@@ -15,6 +15,7 @@ import (
 // Contents as Feishu's "receive message content" documents them, per
 // message_type.
 func TestParseMessageNamesEveryContentType(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, messageType, content string
 		text                       string
@@ -85,6 +86,7 @@ func directMessage(id, root, messageType, content string) *larkim.P2MessageRecei
 // it as an attachment, with a prompt saying an image was sent. A file the
 // bot cannot download is said in the prompt, never dropped silently.
 func TestAMessageBringsItsFilesToTheSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openPairingTestStore(t)
 	member := addUser(t, db, "member", store.WorkspaceRoleMember)
@@ -143,6 +145,7 @@ func (s sessionRecords) GetAgentSessionRecord(context.Context, string) (store.Ag
 
 // A file sent in a topic's thread steers its running session with the file.
 func TestAFileInATopicSteersItsSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openPairingTestStore(t)
 	member := addUser(t, db, "member", store.WorkspaceRoleMember)

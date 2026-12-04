@@ -29,6 +29,7 @@ func (s *waitingProjectionBackend) OutstandingChildTurns(ctx context.Context, pa
 }
 
 func TestFoundryDataStampsWaitingChildCountsInOneBatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerEventsWorkspaceForTest(t, db, "ws_waiting_projection")
@@ -117,6 +118,7 @@ func containsString(values []string, want string) bool {
 }
 
 func TestAgentSessionListKeepsSessionsWhenWaitingChildCountsFail(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := newTestStore(t)
 	registerEventsWorkspaceForTest(t, db, "ws_waiting_failure")

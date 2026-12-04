@@ -16,7 +16,7 @@ import (
 func newSecretTestStore(t *testing.T) *sqlitestore.Store {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(dir, "foundry.db"), sqlitestore.Options{
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(dir, "foundry.db"), sqlitestore.Options{
 		SecretKeyPath: filepath.Join(dir, "foundry-secret.key"),
 	})
 	if err != nil {

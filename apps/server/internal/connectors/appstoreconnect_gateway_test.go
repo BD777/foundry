@@ -44,7 +44,7 @@ type appStoreConnectFixture struct {
 func newAppStoreConnectFixture(t *testing.T) *appStoreConnectFixture {
 	t.Helper()
 	ctx := context.Background()
-	st, err := sqlitestore.OpenWithOptions(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
+	st, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "db"), sqlitestore.Options{SecretKeyPath: filepath.Join(t.TempDir(), "key")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,6 +166,7 @@ func appStoreConnectDenialReason(t *testing.T, body []byte) string {
 }
 
 func TestAppStoreConnectGatewayMapsResourcesAndBlocksMoneyWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAppStoreConnectFixture(t)
 	if !strings.HasPrefix(f.handle, "fdyasc_user_") {
@@ -275,6 +276,7 @@ var appStoreConnectStorePageParents = map[string]*[3]string{
 }
 
 func TestAppStoreConnectGatewayStorePageLevel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAppStoreConnectFixture(t)
 	call := func(method, path string, body string) (int, []byte) {
@@ -342,6 +344,7 @@ func appStoreConnectFakeResource(r *http.Request, resourceType, id, relation, re
 }
 
 func TestAppStoreConnectGatewayAvailabilityTerritoriesAndNotificationURLs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newAppStoreConnectFixture(t)
 	call := func(method, path, body string) (int, []byte) {
@@ -393,6 +396,7 @@ func TestAppStoreConnectGatewayAvailabilityTerritoriesAndNotificationURLs(t *tes
 }
 
 func TestAppStoreConnectGatewayNestedPathsUseApplesNamesAndOnlyRead(t *testing.T) {
+	t.Parallel()
 	f := newAppStoreConnectFixture(t)
 	if err := f.st.SetExternalAccountBindingAccess(context.Background(), "workspace-a", f.account.ID, "alice", "commerce"); err != nil {
 		t.Fatal(err)
@@ -411,6 +415,7 @@ func TestAppStoreConnectGatewayNestedPathsUseApplesNamesAndOnlyRead(t *testing.T
 }
 
 func TestAppStoreConnectGatewayReadsBuildsOfTheBoundApp(t *testing.T) {
+	t.Parallel()
 	f := newAppStoreConnectFixture(t)
 	for _, path := range []string{"/v1/apps/" + f.boundApp + "/builds", "/v1/builds/build-1"} {
 		if status, body := callAppStoreConnectGateway(f, "device-alice", "alice", http.MethodGet, path, nil, nil); status != http.StatusOK {

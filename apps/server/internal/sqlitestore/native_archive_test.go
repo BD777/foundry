@@ -106,7 +106,6 @@ func TestArchiveObservationDeletedFolderOwnerDoesNotAbortDeviceSync(t *testing.T
 }
 
 func TestArchiveObservationCorruptMetadataLogsAndContinuesSync(t *testing.T) {
-	t.Parallel()
 	for _, owned := range []bool{false, true} {
 		t.Run(fmt.Sprint("owned=", owned), func(t *testing.T) {
 			ctx := context.Background()

@@ -21,6 +21,7 @@ func (b *renamedBot) ChatName(context.Context, string) (string, error) { return 
 // A paired group's name follows Feishu: the change event renames it, a
 // refresh reads it again, and a failed refresh keeps the name and says why.
 func TestChatNameFollowsFeishu(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openPairingTestStore(t)
 	alice := addUser(t, db, "alice", store.WorkspaceRoleMember)

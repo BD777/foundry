@@ -18,6 +18,7 @@ func reactRecord() store.MessageChannelDeliveryRecord {
 }
 
 func TestNoticeStatesTheReactionCommandOnlyWhenTheSourceDeclaresOne(t *testing.T) {
+	t.Parallel()
 	channel := store.MessageChannel{ID: "mch_x", Name: "工作"}
 	records := []store.MessageChannelDeliveryRecord{reactRecord()}
 

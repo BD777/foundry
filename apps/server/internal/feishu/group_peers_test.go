@@ -30,6 +30,7 @@ func legacyGroup(t *testing.T, f assistantFixture, userID, chatID string) {
 // A group whose only user member is the one person is that person's: the backfill
 // records it, and the person can take notices by open_id.
 func TestBackfillDerivesThePersonOfASingleUserGroup(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	other := addUser(t, f.db, "legacy_single", store.WorkspaceRoleMember)
@@ -47,6 +48,7 @@ func TestBackfillDerivesThePersonOfASingleUserGroup(t *testing.T) {
 // A group with several user members has no person derivable from it: the route keeps
 // none, and the person stays without a notice chat.
 func TestBackfillLeavesAGroupWithSeveralUsersUnderived(t *testing.T) {
+	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	other := addUser(t, f.db, "legacy_team", store.WorkspaceRoleMember)

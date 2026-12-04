@@ -128,6 +128,7 @@ func groupMessage(id, root, text string, mention bool) *larkim.P2MessageReceiveV
 }
 
 func TestAGroupThreadFollowsAnIssue(t *testing.T) {
+	t.Parallel()
 	db := openPairingTestStore(t)
 	ctx := context.Background()
 	member := addUser(t, db, "member", store.WorkspaceRoleMember)
