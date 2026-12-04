@@ -800,6 +800,7 @@ func (s *Server) routeTable() []route {
 
 		// Installing a worker reads these before it has any credential.
 		fn("GET /api/worker/release", s.handleWorkerRelease, publicRoute()),
+		fn("GET /api/worker/install.ps1", s.handleWindowsInstallScript, publicRoute()),
 		fn("GET /api/worker/packages/{file}", s.handleWorkerPackage, publicRoute()),
 		fn("GET /api/worker/packages/latest/{file}", s.handleLatestWorkerPackage, publicRoute()),
 		fn("POST /api/daemon/pair", s.handleDaemonPair, publicRoute()),

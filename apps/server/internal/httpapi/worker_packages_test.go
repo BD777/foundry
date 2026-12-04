@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/sqlitestore"
@@ -74,5 +75,27 @@ func TestWorkerReleaseServesListedPackagesWithoutSignIn(t *testing.T) {
 	}
 	for _, path := range []string{"/api/worker/packages/latest/other.tgz", "/api/worker/packages/other.tgz", "/api/worker/packages/release.json", "/api/worker/packages/..%2Frelease.json"} {
 		expectStatus(t, doAuthCall(t, handler, authCall{method: http.MethodGet, path: path}), http.StatusNotFound, path)
+	}
+}
+
+func TestWindowsInstallScriptPublicRoute(t *testing.T) {
+	t.Parallel()
+	handler := newWorkerPackagesServer(t, "")
+	recorder := doAuthCall(t, handler, authCall{method: http.MethodGet, path: "/api/worker/install.ps1"})
+	expectStatus(t, recorder, http.StatusOK, "windows install script")
+	if got := recorder.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/plain") {
+		t.Fatalf("Content-Type = %q, want text/plain", got)
+	}
+	body := recorder.Body.String()
+	for _, want := range []string{
+		"OpenJS.NodeJS.LTS",
+		"Git.Git",
+		"/api/worker/release",
+		"foundry-worker",
+		"Administrator",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("install.ps1 missing %q", want)
+		}
 	}
 }

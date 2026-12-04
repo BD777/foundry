@@ -1,3 +1,4 @@
+import { Download } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { createDevicePairingToken, workerServerURL } from "../../api";
@@ -16,6 +17,8 @@ import {
   localWorkerCommand,
   localWorkerCommandWindows,
   useWorkerRelease,
+  windowsBootstrapCmdScript,
+  windowsBootstrapCommand,
   workerCommandPrompt,
   workerPairingCommand,
   type WorkerSetupPlatform,
@@ -58,14 +61,38 @@ export function AddDeviceDialog({
 
   const command =
     pairing && worker.release
-      ? workerPairingCommand(
-          worker.release,
-          workerServerURL(),
-          pairing.token,
-          platform,
-          workspacePath,
-        )
+      ? windows
+        ? windowsBootstrapCommand(
+            workerServerURL(),
+            pairing.token,
+            workspacePath,
+          )
+        : workerPairingCommand(
+            worker.release,
+            workerServerURL(),
+            pairing.token,
+            platform,
+            workspacePath,
+          )
       : "";
+
+  function downloadWindowsInstaller(): void {
+    if (!pairing) return;
+    const script = windowsBootstrapCmdScript(
+      workerServerURL(),
+      pairing.token,
+      workspacePath,
+    );
+    const blob = new Blob([script], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "foundry-setup-windows.cmd";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   async function issue(): Promise<void> {
     setBusy(true);
@@ -159,10 +186,20 @@ export function AddDeviceDialog({
               )}
             </Alert>
             <div className="flex flex-wrap gap-2">
+              {windows ? (
+                <Button onClick={downloadWindowsInstaller} variant="primary">
+                  <Download aria-hidden="true" className="size-3.5" />
+                  {t("add.windows.downloadInstaller")}
+                </Button>
+              ) : null}
               <Button onClick={() => void copy(command, command)}>
                 {copied(command)
                   ? t("common:actions.copied")
-                  : t("add.copyCommand")}
+                  : t(
+                      windows
+                        ? "add.windows.copyPowerShell"
+                        : "add.copyCommand",
+                    )}
               </Button>
               <Button
                 disabled={busy}

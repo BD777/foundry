@@ -464,7 +464,9 @@ export const devices = {
       codexAuth:
         'Foundry reads Codex’s login from <filePath>%USERPROFILE%\\.codex\\auth.json</filePath> or <command>auth.json</command> under <command>CODEX_HOME</command>. If Codex uses another credential store, set <command>cli_auth_credentials_store = "file"</command> at the top level of <command>config.toml</command> in that same folder and sign in again. <docs>Codex configuration reference</docs>',
       intro:
-        "Create a pairing command, then copy and run it in PowerShell on the Windows device.",
+        "Create a one-time setup launcher: download and double-click the .cmd installer (auto-installs Node.js & Git via winget if missing), or paste the one-line command into a normal PowerShell window.",
+      downloadInstaller: "Download installer (.cmd)",
+      copyPowerShell: "Copy PowerShell command",
       workspacePath: "Workspace folder (optional)",
       workspaceExample: "C:\\Projects\\My workspace",
       tokenWorkspace:

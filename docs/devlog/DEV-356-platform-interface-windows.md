@@ -48,3 +48,14 @@
   1. PowerShell 安装 `agy.exe`（`irm https://antigravity.google/cli/install.ps1 | iex`）并完成 Google 登录。
   2. 在已配对 Windows 设备上检查 Antigravity 识别与版本、发起对话并触发原生 `invoke_subagent` 与工作区 Skill 挂载，确认不破坏本机 `git`/`ssh` 与 Windows Credential Manager 登录态。
   3. 在同一 Windows 设备用 Codex 发起带工作区 Skill 的会话，确认 `.agents/skills` 通过 junction 正常挂载且无 `EPERM`。
+
+## 5. 补充迭代：Windows 一键接入脚本与双击 `.cmd` 安装器
+
+- **问题**：此前在 Web 端「添加设备 → Windows」仅提供 `npx.cmd` 命令，要求用户手动提前安装 Node.js 20+、Git for Windows 并粘贴命令，需要 4 步才能把一台新 Windows PC 接入 Foundry。
+- **实现**：
+  - **Server 公开引导脚本**（[worker_install_ps1.go](../../apps/server/internal/httpapi/worker_install_ps1.go)、[routes.go](../../apps/server/internal/httpapi/routes.go)、[auth.go](../../apps/server/internal/httpapi/auth.go)）：暴露公开路由 `GET /api/worker/install.ps1`（PowerShell 5.1+ 兼容，显式 TLS 1.2），自动拦截管理员权限运行并给出清晰提示，检测缺失时经 `winget` 安装 Node.js LTS 与 Git for Windows 并原地刷新会话 `PATH`，实时拉取本机 `/api/worker/release`（优先使用版本化包 URL）完成 `foundry-worker install`，最后自动执行 `status` + `doctor`。
+  - **Web 一键下载 `.cmd` 与单行 PowerShell**（[worker-commands.ts](../../apps/web/src/lib/worker-commands.ts)、[add-device-dialog.tsx](../../apps/web/src/features/devices/add-device-dialog.tsx)、中英文 `devices.ts`）：在 Windows 配对弹窗提供主按钮 **下载一键安装脚本 (.cmd)**（生成带一次性配对令牌的 `foundry-setup-windows.cmd`，经环境变量安全传参、启用 UTF-8 `chcp 65001`、显式 TLS 1.2 并在末尾 `pause` 保留日志），同时保留一行 PowerShell 命令供习惯终端的用户直接复制。
+- **验证与部署证据**：
+  - Web 单测（[worker-commands.test.mjs](../../apps/web/test/worker-commands.test.mjs)）：9/9 通过；`pnpm typecheck` 与全部 15 项 `pnpm audit:ui` 通过。
+  - Go 接口测试（[worker_packages_test.go](../../apps/server/internal/httpapi/worker_packages_test.go) `TestWindowsInstallScriptPublicRoute` 等）：远程 `byte-dev` 全绿。
+  - 已部署至 `dev`（Server `e5fa559ace66`、Web `b3ffaeeeb3f1b9a0`），公网 `https://dev.foundryapp.app/api/worker/install.ps1` 实测 HTTP/2 200（5,283 bytes，`text/plain; charset=utf-8`）。
