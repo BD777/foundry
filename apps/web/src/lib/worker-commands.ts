@@ -68,6 +68,59 @@ export function workerPairingCommand(
 }
 
 /**
+ * One-line Windows PowerShell bootstrap that installs Node.js LTS & Git for
+ * Windows if missing, fetches this server's worker release, pairs the device,
+ * and runs status/doctor.
+ */
+export function windowsBootstrapCommand(
+  serverURL: string,
+  token: string,
+  workspacePath?: string,
+): string {
+  const base = serverURL.trim().replace(/\/+$/, "");
+  const scriptURL = `${base}/api/worker/install.ps1`;
+  const trimmedWorkspace = workspacePath?.trim();
+  const workspace = trimmedWorkspace
+    ? ` -Workspace ${quotePowerShell(trimmedWorkspace)}`
+    : "";
+  return `& ([scriptblock]::Create((irm ${quotePowerShell(scriptURL)}))) -Server ${quotePowerShell(base)} -Token ${quotePowerShell(token)}${workspace}`;
+}
+
+function escapeBatchEnvValue(value: string): string {
+  return value.replace(/[\r\n\0]/g, "").replace(/%/g, "%%");
+}
+
+/**
+ * Double-clickable Windows `.cmd` launcher generated client-side with the
+ * freshly issued one-time pairing token. Passes inputs through environment
+ * variables so special characters in paths or tokens never need cmd quoting.
+ */
+export function windowsBootstrapCmdScript(
+  serverURL: string,
+  token: string,
+  workspacePath?: string,
+): string {
+  const base = escapeBatchEnvValue(serverURL.trim().replace(/\/+$/, ""));
+  const safeToken = escapeBatchEnvValue(token);
+  const safeWorkspace = escapeBatchEnvValue(workspacePath?.trim() ?? "");
+  const lines = [
+    "@echo off",
+    "setlocal",
+    "chcp 65001 >nul",
+    "title Foundry Worker Setup (Windows)",
+    `set "FOUNDRY_SETUP_SERVER=${base}"`,
+    `set "FOUNDRY_SETUP_TOKEN=${safeToken}"`,
+    `set "FOUNDRY_SETUP_WORKSPACE=${safeWorkspace}"`,
+    "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $u = $env:FOUNDRY_SETUP_SERVER + '/api/worker/install.ps1'; $sb = [scriptblock]::Create((irm $u)); if ($env:FOUNDRY_SETUP_WORKSPACE) { & $sb -Server $env:FOUNDRY_SETUP_SERVER -Token $env:FOUNDRY_SETUP_TOKEN -Workspace $env:FOUNDRY_SETUP_WORKSPACE } else { & $sb -Server $env:FOUNDRY_SETUP_SERVER -Token $env:FOUNDRY_SETUP_TOKEN }\"",
+    "echo.",
+    "pause",
+    "endlocal",
+    "",
+  ];
+  return lines.join("\r\n");
+}
+
+/**
  * The one command that brings a machine to this server's worker without a
  * local command. For a server build it is `install --server`, which updates
  * the worker paired with this server whichever stack holds it and refuses

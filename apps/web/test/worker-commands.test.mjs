@@ -9,6 +9,8 @@ const {
   loadWorkerRelease,
   npxUpdateCommand,
   npxWorkerCommand,
+  windowsBootstrapCmdScript,
+  windowsBootstrapCommand,
   workerCommandPrompt,
   workerPairingCommand,
   workerReleaseReuseMs,
@@ -163,6 +165,33 @@ test("the Windows server command quotes relative and absolute tarball arguments"
     ),
     "npx.cmd -y --prefer-offline '--package=https://dev.example.com/api/worker/packages/latest/client''s protocol.tgz' '--package=https://releases.example.com/worker''s `$latest.tgz' foundry-worker install --server 'https://dev.example.com' --token 'example'",
   );
+});
+
+test("the Windows one-line bootstrap and double-clickable .cmd launcher pass inputs safely", () => {
+  const oneLiner = windowsBootstrapCommand(
+    "https://dev.foundryapp.app/",
+    "tok'123",
+    "C:\\Users\\Alice\\My Workspace",
+  );
+  assert.equal(
+    oneLiner,
+    "& ([scriptblock]::Create((irm 'https://dev.foundryapp.app/api/worker/install.ps1'))) -Server 'https://dev.foundryapp.app' -Token 'tok''123' -Workspace 'C:\\Users\\Alice\\My Workspace'",
+  );
+  const cmd = windowsBootstrapCmdScript(
+    "https://dev.foundryapp.app",
+    "tok%123",
+    "C:\\Projects\\My%20App",
+  );
+  assert.ok(cmd.includes("\r\n"), "Windows .cmd uses CRLF line endings");
+  assert.ok(
+    cmd.includes('set "FOUNDRY_SETUP_SERVER=https://dev.foundryapp.app"'),
+  );
+  assert.ok(cmd.includes('set "FOUNDRY_SETUP_TOKEN=tok%%123"'));
+  assert.ok(
+    cmd.includes('set "FOUNDRY_SETUP_WORKSPACE=C:\\Projects\\My%%20App"'),
+  );
+  assert.ok(cmd.includes("/api/worker/install.ps1"));
+  assert.ok(cmd.includes("pause"));
 });
 
 test("components showing the worker release share one read", async (t) => {

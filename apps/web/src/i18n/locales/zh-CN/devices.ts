@@ -439,7 +439,9 @@ export const devices: Translation<typeof en> = {
       codexAuth:
         'Foundry 从 <filePath>%USERPROFILE%\\.codex\\auth.json</filePath> 或 <command>CODEX_HOME</command> 目录下的 <command>auth.json</command> 读取 Codex 登录信息。如果 Codex 使用其他凭据存储，请在同一目录的 <command>config.toml</command> 顶层设定 <command>cli_auth_credentials_store = "file"</command>，然后重新登录。<docs>Codex 配置参考</docs>',
       intro:
-        "生成并复制配对命令，然后在目标 Windows 设备的 PowerShell 中运行。",
+        "生成一次性安装器：直接下载并双击 .cmd 一键完成（缺 Node.js / Git 会自动通过 winget 安装、配对并启动自启服务），或复制单行命令到普通 PowerShell 执行。",
+      downloadInstaller: "下载一键安装脚本 (.cmd)",
+      copyPowerShell: "复制 PowerShell 命令",
       workspacePath: "工作区文件夹（可选）",
       workspaceExample: "C:\\Projects\\My workspace",
       tokenWorkspace: "设备上线后，也可以在「工作区」页面添加文件夹。",
