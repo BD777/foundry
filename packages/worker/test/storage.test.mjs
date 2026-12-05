@@ -164,6 +164,12 @@ test("Windows ACL specs use the current SID and keep paths out of PowerShell cod
     assert.ok(script.includes("WindowsIdentity]::GetCurrent().User.Value"));
     assert.ok(script.includes("ReparsePoint"));
     assert.ok(script.includes("AreAccessRulesProtected"));
+    // An already private object is left alone: re-setting a directory's ACL
+    // rewrites every descendant.
+    assert.ok(
+      script.indexOf("if (Test-PrivateAcl) { exit 0 }") <
+        script.indexOf("SetAccessControl"),
+    );
     assert.ok(
       script.includes(
         operation === "directory"
