@@ -107,3 +107,9 @@
 - **修复**：`windowsPrivateAclInvocation` 的脚本先读当前 ACL，已经是本人独占的受保护 ACL 就直接退出，不再调用 `SetAccessControl`；只有不符合时才设置并复核。
 - **验证**：在 LG-GRAM 上直接执行新脚本：`runtime\` 297 ms（原来 17.2 s），`.foundry` 296 ms；新建目录和文件仍被设为受保护的本人独占 ACL（`D:PAI(A;OICI;FA;;;<SID>)` / `D:PAI(A;;FA;;;<SID>)`）。`storage.test.mjs`、`windows-exec.test.mjs` 11 通过 / 1 Windows-only 跳过。
 - **未做**：Windows 上旧运行时不会被清理（`pruneRuntimes` 只在 macOS/Linux 调用），每次更新都多留一份。修复后不再导致超时，但会占磁盘（LG-GRAM 只剩约 10 GiB）。
+
+## 12. 补充迭代：Windows 更新后清理旧运行时
+
+- **问题**：Windows 上每次更新都多留一份 `runtime\<version>+<uuid>`（每份约 1 万项），失败的激活也会留下；macOS/Linux 的 `pruneRuntimes` 在 Windows 分支没有调用，而且它的路径比较不适用于 Windows。
+- **改动**（子会话 `sess_1796495733478506574`，本会话审查）：`pruneWindowsRuntimes` 在新 Worker 上线、执行宿主就绪后，并且 `active.json` 的当前版本仍是这次激活的版本时运行：保留当前版本、上一个版本，以及仍有执行宿主在用的版本；路径比较不区分大小写和斜杠方向，读不到进程时按「在用」保留；删除失败记日志后跳过，不让更新失败。新测试 `windows-runtime-prune.test.mjs` 已加入真实 Windows CI。
+- **生效时机**：Windows 上的更新由已安装的版本执行，所以从带有这个改动的版本发起的下一次更新起才会清理。

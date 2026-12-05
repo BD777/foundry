@@ -256,6 +256,8 @@ test(
     mkdirSync(dirname(initialPackage), { recursive: true });
     cpSync(fixture, initialPackage, { recursive: true });
     const initial = activateWindowsRuntime(runtime, staged, "1.0.0");
+    const staleRuntime = join(runtime, "0.9.0+abandoned");
+    mkdirSync(staleRuntime);
     let release;
     const server = createServer((req, res) => {
       if (req.url === "/api/worker/release") {
@@ -502,6 +504,9 @@ test(
       const upgraded = readWindowsRuntime(runtime);
       assert.equal(upgraded.previous, initial.current);
       assert.match(upgraded.current, /^2\.0\.0\+/);
+      assert.ok(existsSync(join(runtime, upgraded.current)));
+      assert.ok(existsSync(join(runtime, upgraded.previous)));
+      assert.equal(existsSync(staleRuntime), false);
       assert.equal(processIdentity(oldPid)?.startTime, oldAgent.startTime);
       assert.equal(completions.has("old-session"), false);
       const newer = runner("2.0.0", upgraded.current);
@@ -519,6 +524,7 @@ test(
 
       // Install a Worker whose daemon starts but whose host exits before
       // answering. The updater must roll back even though the daemon registers.
+      mkdirSync(staleRuntime);
       const cli = join(
         runtime,
         upgraded.current,
@@ -543,6 +549,7 @@ test(
       assert.equal(exit, 1, output);
       assert.match(output, /Restored Worker 2\.0\.0/);
       assert.equal(readWindowsRuntime(runtime).current, upgraded.current);
+      assert.ok(existsSync(staleRuntime));
       assert.equal(processIdentity(oldPid)?.startTime, oldAgent.startTime);
       writeFileSync(join(workspace, "old-session.release"), "");
       assert.equal(

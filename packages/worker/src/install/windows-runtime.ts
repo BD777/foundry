@@ -1,10 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, renameSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
+import { dirname, join, win32 } from "node:path";
 import {
   writeFileAtomic,
   writePrivateJSONAtomic,
 } from "../platform/storage.js";
+import { errorMessage } from "../platform/utils.js";
 
 const activeFile = "active.json";
 const launcher = "foundry-launch.cjs";
@@ -61,6 +68,60 @@ export function rollbackWindowsRuntime(root: string, failed: string): boolean {
     previous: state.current,
   });
   return true;
+}
+
+const windowsPruneFs = {
+  readState: readWindowsRuntime,
+  readdirSync,
+  realpath: realpathSync.native,
+  rmSync,
+};
+
+/** Reclaim old builds after the updated Worker and its execution host are ready. */
+export function pruneWindowsRuntimes(
+  root: string,
+  readyRuntime: string,
+  readPins: () => string[],
+  fs = windowsPruneFs,
+  log = console.error,
+): void {
+  try {
+    const canonical = (path: string): string => {
+      try {
+        return win32.normalize(fs.realpath(path)).toLowerCase();
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        return win32.resolve(path).toLowerCase();
+      }
+    };
+    const entries = fs.readdirSync(root, { withFileTypes: true });
+    const pins = readPins().map(canonical);
+    // Another activation may have changed the launcher while we waited.
+    const active = fs.readState(root);
+    if (active?.current !== readyRuntime) return;
+    const current = active.current.toLowerCase();
+    const previous = active.previous?.toLowerCase();
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !runtimeDirectoryPattern.test(entry.name))
+        continue;
+      const name = entry.name.toLowerCase();
+      if (name === current || name === previous) continue;
+      const folder = win32.join(root, entry.name);
+      try {
+        const prefix = canonical(folder) + win32.sep;
+        if (pins.some((path) => path.startsWith(prefix))) continue;
+        fs.rmSync(folder, { recursive: true, force: true });
+      } catch (error) {
+        log(
+          `Skipping Windows Worker runtime ${folder}: ${errorMessage(error)}`,
+        );
+      }
+    }
+  } catch (error) {
+    log(
+      `Could not prune Windows Worker runtimes in ${root}: ${errorMessage(error)}`,
+    );
+  }
 }
 
 const stamp = "rem Foundry command written by install and update.";
