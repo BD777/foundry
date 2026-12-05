@@ -91,7 +91,7 @@ jobs:
           node scripts/run-worker-tests.mjs --
           windows-process.test.mjs compute.test.mjs device-pairing.test.mjs
           worker-install.test.mjs service-stack.test.mjs foundry-command.test.mjs
-          windows-service.test.mjs
+          windows-service.test.mjs windows-runtime-prune.test.mjs
 
       - name: Test Windows execution-host rollover and Worker update
         working-directory: packages/worker

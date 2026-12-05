@@ -31,7 +31,11 @@ import {
   downgradeBlocker,
   stopHostsForDowngradeVariable,
 } from "../execution-host/rollback.js";
-import { pinnedHostEntries } from "../execution-host/roots.js";
+import {
+  knownHostRoots,
+  pinnedHostEntries,
+  readHostIdentity,
+} from "../execution-host/roots.js";
 import { execFile, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -82,8 +86,10 @@ import {
   workerShimPath,
 } from "./worker-identity.js";
 import { windowsEnv, windowsShimInvocation } from "../platform/windows.js";
+import { probeWindowsProcess } from "../platform/process/windows-identity.js";
 import {
   activateWindowsRuntime,
+  pruneWindowsRuntimes,
   readWindowsRuntime,
   rollbackWindowsRuntime,
   writeWindowsCommand,
@@ -482,6 +488,18 @@ export function pruneRuntimes(
       continue;
     rmSync(join(runtimeRoot(), entry), { recursive: true, force: true });
   }
+}
+
+function pinnedWindowsHostEntries(): string[] {
+  return knownHostRoots().flatMap((root) => {
+    const host = readHostIdentity(root);
+    if (!host?.entry) return [];
+    const process = probeWindowsProcess(host.pid);
+    // An unreadable process may still be running sessions.
+    return process === null || process?.startTime === host.startTime
+      ? [host.entry]
+      : [];
+  });
 }
 
 /** Latest published version of the package, from the npm registry. */
@@ -920,7 +938,15 @@ async function runUpdate(args: string[]): Promise<void> {
           ),
       )
     : await reinstallService(host);
-  if (!activation && restarted) await awaitWorkerOnline(version, restartedAt);
+  if (activation) {
+    pruneWindowsRuntimes(
+      runtimeRoot(),
+      activation.current,
+      pinnedWindowsHostEntries,
+    );
+  } else if (restarted) {
+    await awaitWorkerOnline(version, restartedAt);
+  }
   // A handed-off run's runtime was switched by the build that handed off.
   const before =
     (handedOff(current) && process.env.FOUNDRY_WORKER_PREVIOUS) || current;
