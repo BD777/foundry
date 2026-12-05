@@ -8,12 +8,15 @@ export function AccountUsageWindows({
   windows,
   compact = false,
   footer,
+  resetAsOf,
 }: {
   windows: readonly NativeAccountUsage[];
   /** A denser sidebar layout; the account page keeps its default spacing. */
   compact?: boolean;
   /** Observation-level detail beside the last visible window’s reset time. */
   footer?: ReactNode;
+  /** Expired observations lose their percentage and show the reset state. */
+  resetAsOf?: number;
 }) {
   const { t, i18n } = useTranslation("profiles");
   return (
@@ -37,7 +40,12 @@ export function AccountUsageWindows({
             : window.label
               ? `${window.label} · ${duration}`
               : duration;
+        const expired =
+          resetAsOf !== undefined &&
+          window.resetsAt !== undefined &&
+          window.resetsAt * 1000 <= resetAsOf;
         const known =
+          !expired &&
           typeof window.usedPercent === "number" &&
           Number.isFinite(window.usedPercent) &&
           window.usedPercent >= 0 &&
@@ -54,13 +62,15 @@ export function AccountUsageWindows({
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="wrap-anywhere">{label}</span>
               <strong className="shrink-0 font-medium tabular-nums">
-                {known
-                  ? t("inspection.used", {
-                      percent: new Intl.NumberFormat(i18n.language, {
-                        maximumFractionDigits: 1,
-                      }).format(percent!),
-                    })
-                  : t("quota.unknown")}
+                {expired
+                  ? t("quota.windowReset")
+                  : known
+                    ? t("inspection.used", {
+                        percent: new Intl.NumberFormat(i18n.language, {
+                          maximumFractionDigits: 1,
+                        }).format(percent!),
+                      })
+                    : t("quota.unknown")}
               </strong>
             </div>
             {known ? (
@@ -70,10 +80,10 @@ export function AccountUsageWindows({
                 value={percent}
               />
             ) : null}
-            {(reset && Number.isFinite(reset.getTime())) ||
+            {(!expired && reset && Number.isFinite(reset.getTime())) ||
             (footer && index === windows.length - 1) ? (
               <div className="flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-0.5 [&>small]:text-2xs [&>small]:text-ink-muted">
-                {reset && Number.isFinite(reset.getTime()) ? (
+                {!expired && reset && Number.isFinite(reset.getTime()) ? (
                   <small>
                     {t("inspection.resets", {
                       time: reset.toLocaleString(i18n.language, {

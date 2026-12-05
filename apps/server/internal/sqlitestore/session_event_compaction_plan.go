@@ -34,7 +34,7 @@ func transparent(event store.AgentSessionEvent) bool {
 			m.TimerFire != nil || (m.ContextUsage != nil && m.ContextUsage.Compaction != nil) {
 			return false
 		}
-		if m.ContextUsage != nil || m.SessionFile != nil || m.TimerSnapshot != nil || m.GoalSnapshot != nil || m.BackgroundTaskSnapshot != nil {
+		if m.ContextUsage != nil || m.AccountUsage != nil || m.SessionFile != nil || m.TimerSnapshot != nil || m.GoalSnapshot != nil || m.BackgroundTaskSnapshot != nil {
 			return true
 		}
 	}
@@ -91,6 +91,11 @@ func requestUsageReport(event store.AgentSessionEvent) bool {
 // else.
 func contextReport(event store.AgentSessionEvent) bool {
 	return event.Message == nil && metadataHolds(event.Metadata, "contextUsage") && event.Metadata.ContextUsage.Compaction == nil
+}
+
+// accountUsageOnly is an account observation and nothing else.
+func accountUsageOnly(event store.AgentSessionEvent) bool {
+	return event.Message == nil && metadataHolds(event.Metadata, "accountUsage")
 }
 
 // backgroundSnapshotOnly is a background task snapshot and nothing else.

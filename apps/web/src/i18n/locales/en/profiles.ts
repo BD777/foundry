@@ -1,6 +1,14 @@
 /** Model providers, device accounts and account inspection. */
 export const profiles = {
   quota: {
+    sessionObservation:
+      "Latest usage reported in this session’s model responses · {{time}}.",
+    observationHint: "Where this usage comes from",
+    gatewayScope:
+      "Through a gateway, this shows the account the session currently uses. Other accounts in the pool may differ.",
+    windowReset: "Reset since observation",
+    limitReached: "Limit reached",
+    limitReachedAtObservation: "Limit reached when observed",
     nativeSnapshot: "Native app observation · may be cached",
     title: "Usage",
     accountScope: "Account quota",

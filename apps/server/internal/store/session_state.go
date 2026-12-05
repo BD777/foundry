@@ -40,6 +40,8 @@ const (
 	// window stays known.
 	SessionStateContext       = "context"
 	SessionStateContextWindow = "context:window"
+	// SessionStateAccountUsage keys the latest observed account quota.
+	SessionStateAccountUsage = "account:usage"
 	// SessionStateRequest keys a model request's usage report.
 	SessionStateRequest = "request"
 	// SessionStateCompaction keys the runtime compacting the context.
@@ -151,6 +153,8 @@ func SessionStateKey(event AgentSessionEvent) string {
 		// with it).
 		case metadata.TurnUsage != nil && !isPreview(event, label):
 			return SessionStateTurn + event.ID
+		case event.Message == nil && metadata.AccountUsage != nil:
+			return SessionStateAccountUsage
 		}
 	}
 	switch {
@@ -180,7 +184,7 @@ func isPreview(event AgentSessionEvent, label string) bool {
 // it among the workspaces.
 func SessionStateLatest(key string) bool {
 	switch key {
-	case sessionStateTimers, sessionStateGoal, sessionStateBackground, SessionStateContext, SessionStateContextWindow, SessionStateRequest, SessionStateFrame, SessionStateProcess:
+	case sessionStateTimers, sessionStateGoal, sessionStateBackground, SessionStateContext, SessionStateContextWindow, SessionStateAccountUsage, SessionStateRequest, SessionStateFrame, SessionStateProcess:
 		return true
 	}
 	return strings.HasPrefix(key, SessionStateTask)

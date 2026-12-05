@@ -6,6 +6,27 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/jsonempty"
 )
 
+// Defines values for ObservedAccountUsageStatus.
+const (
+	ObservedAccountUsageStatusAllowed        ObservedAccountUsageStatus = "allowed"
+	ObservedAccountUsageStatusAllowedWarning ObservedAccountUsageStatus = "allowed_warning"
+	ObservedAccountUsageStatusRejected       ObservedAccountUsageStatus = "rejected"
+)
+
+// Valid indicates whether the value is a known member of the ObservedAccountUsageStatus enum.
+func (e ObservedAccountUsageStatus) Valid() bool {
+	switch e {
+	case ObservedAccountUsageStatusAllowed:
+		return true
+	case ObservedAccountUsageStatusAllowedWarning:
+		return true
+	case ObservedAccountUsageStatusRejected:
+		return true
+	default:
+		return false
+	}
+}
+
 // AgentBackgroundTask AgentBackgroundTask is work a session's agent left running in the background (Claude only). Session events never carry its command line; members read it, redacted, with the task's output.
 type AgentBackgroundTask struct {
 	ID          string `json:"id"`
@@ -318,6 +339,9 @@ type AgentSessionEventMetadata struct {
 	// ContextUsage `contextUsage` is how full the session's context is after a main-agent model request or a compaction; the newest counts.
 	ContextUsage *AgentContextUsage `json:"contextUsage,omitempty"`
 
+	// AccountUsage Account usage observed from the runtime's own rate-limit report on this session's model responses. Through a gateway, this is the account this session is currently bound to.
+	AccountUsage *ObservedAccountUsage `json:"accountUsage,omitempty"`
+
 	// ChannelOrigin `channelOrigin`, on a message channel turn's user-message event, is the turn's structured origin (DEV-234): the channel, source conversation and thread, and each message.
 	ChannelOrigin *MessageChannelOrigin `json:"channelOrigin,omitempty"`
 
@@ -514,6 +538,16 @@ type ConfiguredContextWindow struct {
 
 // ContextWindowSource Where a profile's model window comes from, in precedence order.
 type ContextWindowSource = string
+
+// ObservedAccountUsage Account usage observed from the runtime's own rate-limit report on this session's model responses. Through a gateway, this is the account this session is currently bound to.
+type ObservedAccountUsage struct {
+	ObservedAt string                             `json:"observedAt"`
+	Status     ObservedAccountUsageStatus         `json:"status,omitempty"`
+	Windows    jsonempty.List[NativeAccountUsage] `json:"windows"`
+}
+
+// ObservedAccountUsageStatus defines model for ObservedAccountUsage.Status.
+type ObservedAccountUsageStatus string
 
 // SessionExecutionBudget SessionInput is one message delivered to a session: the unit of dispatch. It is not a session of its own; identity, permissions and lineage belong to the session it was sent to.
 type SessionExecutionBudget struct {

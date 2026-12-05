@@ -1,12 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { NativeAccountInspection } from "@bd777/foundry-protocol";
+import type {
+  NativeAccountInspection,
+  NativeAccountUsage,
+  ObservedAccountUsage,
+} from "@bd777/foundry-protocol";
 import { ApiError, inspectDeviceAccount } from "../../../api";
+import { relativeWhen } from "../../../lib/time-format";
 import { runtimeMeta } from "../../../components/agent-runtime/runtime-mark";
 import { AccountUsageWindows } from "../../../components/account-usage-windows";
 import { Alert } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
+import { HelpHint } from "../../../components/ui/help-hint";
 import {
   ContextHeading,
   ContextSection,
@@ -45,7 +57,6 @@ function AccountUsage({
   const [result, setResult] = useState<NativeAccountInspection>();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now);
   const pending = useRef(false);
   const checked = useRef(0);
@@ -131,7 +142,6 @@ function AccountUsage({
     !Number.isFinite(age) ||
     age >= ttlMs ||
     result.usage.some((w) => w.resetsAt && w.resetsAt * 1000 <= now);
-  const windows = expanded ? result.usage : result.usage.slice(0, 2);
   const status = !target.online
     ? t("quota.offline")
     : failed
@@ -148,18 +158,14 @@ function AccountUsage({
                 ? t("quota.nativeSnapshot")
                 : undefined;
   return (
-    <ContextSection
-      className="grid gap-1.5"
-      aria-label={t("quota.title")}
-      aria-busy={loading}
-    >
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5">
-        <ContextHeading className="mb-0">{t("quota.title")}</ContextHeading>
-        <p className={usageNote} title={result.accountLabel}>
-          {runtimeMeta(target.runtime).label}
-          {result.plan ? ` · ${result.plan}` : ""} · {t("quota.accountScope")}
-        </p>
-
+    <AccountUsageSection
+      scope={`${runtimeMeta(target.runtime).label}${result.plan ? ` · ${result.plan}` : ""} · ${t("quota.accountScope")}`}
+      scopeTitle={result.accountLabel}
+      loading={loading}
+      status={status}
+      warning={failed || !target.online}
+      windows={result.usage}
+      action={
         <Button
           size="icon"
           variant="ghost"
@@ -171,32 +177,118 @@ function AccountUsage({
         >
           <RefreshCw size={13} aria-hidden="true" />
         </Button>
+      }
+      footer={
+        <small className={usageNote}>
+          {t("quota.observed", {
+            time: new Date(result.checkedAt).toLocaleTimeString(i18n.language, {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          })}
+        </small>
+      }
+    />
+  );
+}
+
+export function ChatObservedAccountUsage({
+  usage,
+}: {
+  usage: ObservedAccountUsage;
+}) {
+  const { t } = useTranslation("profiles");
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const update = () => setNow(Date.now());
+    const timer = window.setInterval(update, 30_000);
+    window.addEventListener("focus", update);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", update);
+    };
+  }, []);
+  const rejected = usage.status === "rejected";
+  const allReset = usage.windows.every(
+    (window) => window.resetsAt && window.resetsAt * 1000 <= now,
+  );
+  return (
+    <AccountUsageSection
+      scope={t("quota.accountScope")}
+      status={
+        rejected
+          ? t(
+              allReset
+                ? "quota.limitReachedAtObservation"
+                : "quota.limitReached",
+            )
+          : undefined
+      }
+      warning={rejected && !allReset}
+      windows={usage.windows}
+      resetAsOf={now}
+      action={
+        <HelpHint icon="notice" label={t("quota.observationHint")}>
+          {t("quota.sessionObservation", {
+            time: relativeWhen(usage.observedAt, now),
+          })}{" "}
+          {t("quota.gatewayScope")}
+        </HelpHint>
+      }
+    />
+  );
+}
+
+function AccountUsageSection({
+  scope,
+  scopeTitle,
+  loading,
+  status,
+  warning,
+  windows,
+  resetAsOf,
+  action,
+  footer,
+}: {
+  scope: string;
+  scopeTitle?: string;
+  loading?: boolean;
+  status?: string;
+  warning?: boolean;
+  windows: readonly NativeAccountUsage[];
+  resetAsOf?: number;
+  action?: ReactNode;
+  footer?: ReactNode;
+}) {
+  const { t } = useTranslation("profiles");
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <ContextSection
+      className="grid gap-1.5"
+      aria-label={t("quota.title")}
+      aria-busy={loading}
+    >
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5">
+        <ContextHeading className="mb-0">{t("quota.title")}</ContextHeading>
+        <p className={usageNote} title={scopeTitle}>
+          {scope}
+        </p>
+        {action}
       </div>
       {status ? (
         <Alert
           size="compact"
           title={status}
-          tone={failed || !target.online ? "warning" : "info"}
+          tone={warning ? "warning" : "info"}
         />
       ) : null}
       <AccountUsageWindows
-        windows={windows}
+        windows={expanded ? windows : windows.slice(0, 2)}
         compact
-        footer={
-          <small className={usageNote}>
-            {t("quota.observed", {
-              time: new Date(result.checkedAt).toLocaleTimeString(
-                i18n.language,
-                {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                },
-              ),
-            })}
-          </small>
-        }
+        footer={footer}
+        resetAsOf={resetAsOf}
       />
-      {result.usage.length > 2 ? (
+      {windows.length > 2 ? (
         <Button
           size="sm"
           variant="ghost"
@@ -205,7 +297,7 @@ function AccountUsage({
         >
           {expanded
             ? t("quota.less")
-            : t("quota.more", { count: result.usage.length - 2 })}
+            : t("quota.more", { count: windows.length - 2 })}
         </Button>
       ) : null}
     </ContextSection>

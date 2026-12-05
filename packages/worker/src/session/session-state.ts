@@ -214,6 +214,8 @@ export interface ActiveClaudeRuntime {
   background?: ClaudeBackgroundTaskTracker;
   /** How full the process's context is, and what its results cost. */
   context?: ClaudeContextTracker;
+  /** Last account observation emitted by this process, scoped to its session. */
+  lastAccountUsageKey?: string;
   continuation?: ActiveClaudeContinuation;
   /**
    * The session told it runs a turn of Claude's own (a timer's, or a

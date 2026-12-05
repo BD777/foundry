@@ -1,5 +1,8 @@
-/** Native quota responses only. Never derive account quota from session tokens. */
-import type { NativeAccountUsage } from "@bd777/foundry-protocol";
+/** Account quota reported by the native runtime. */
+import type {
+  NativeAccountUsage,
+  ObservedAccountUsage,
+} from "@bd777/foundry-protocol";
 
 const record = (value: unknown): Record<string, any> | undefined =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -51,6 +54,23 @@ export function codexQuotaWindows(result: unknown): NativeAccountUsage[] {
   });
 }
 
+const claudeQuotaDefinitions: readonly {
+  id: string;
+  windowMinutes: number;
+  label?: string;
+}[] = [
+  { id: "five_hour", windowMinutes: 300 },
+  { id: "seven_day", windowMinutes: 10080 },
+  { id: "seven_day_oauth_apps", windowMinutes: 10080, label: "OAuth apps" },
+  { id: "seven_day_opus", windowMinutes: 10080, label: "Opus" },
+  { id: "seven_day_sonnet", windowMinutes: 10080, label: "Sonnet" },
+];
+const claudeRateLimitDefinitions = [
+  ...claudeQuotaDefinitions,
+  { id: "seven_day_overage_included", windowMinutes: 10080 },
+  { id: "overage" },
+];
+
 export function claudeQuotaWindows(result: unknown): NativeAccountUsage[] {
   const response = record(result);
   if (response?.rate_limits_available !== true) return [];
@@ -77,17 +97,8 @@ export function claudeQuotaWindows(result: unknown): NativeAccountUsage[] {
       resetsAt: positive(reset),
     });
   };
-  // Durations are defined by the SDK fields, never guessed from a model name.
-  append("five_hour", limits.five_hour, 300);
-  append("seven_day", limits.seven_day, 10080);
-  append(
-    "seven_day_oauth_apps",
-    limits.seven_day_oauth_apps,
-    10080,
-    "OAuth apps",
-  );
-  append("seven_day_opus", limits.seven_day_opus, 10080, "Opus");
-  append("seven_day_sonnet", limits.seven_day_sonnet, 10080, "Sonnet");
+  for (const { id, windowMinutes, label } of claudeQuotaDefinitions)
+    append(id, limits[id], windowMinutes, label);
   if (Array.isArray(limits.model_scoped)) {
     const names = new Map<string, number>();
     for (const row of limits.model_scoped) {
@@ -102,6 +113,47 @@ export function claudeQuotaWindows(result: unknown): NativeAccountUsage[] {
     append("extra_usage", limits.extra_usage);
   }
   return windows;
+}
+
+/** A used fraction can exceed 1 once a window is over its limit. */
+function fractionUsed(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.round(Math.min(value, 1) * 1000) / 10
+    : undefined;
+}
+
+/** Claude's response rate-limit fields use fractions and Unix seconds. */
+export function claudeRateLimitUsage(
+  message: unknown,
+): Omit<ObservedAccountUsage, "observedAt"> | undefined {
+  const event = record(message);
+  if (event?.type !== "rate_limit_event") return;
+  const info = record(event.rate_limit_info);
+  if (!info) return;
+  const unified = record(info.unifiedWindows);
+  const windows: NativeAccountUsage[] = [];
+  // Iterate SDK window definitions for stable ordering and known durations.
+  for (const definition of claudeRateLimitDefinitions) {
+    const window = record(unified?.[definition.id]);
+    const top = info.rateLimitType === definition.id ? info : undefined;
+    if (!window && !top) continue;
+    windows.push({
+      ...definition,
+      usedPercent:
+        fractionUsed(window?.utilization) ?? fractionUsed(top?.utilization),
+      resetsAt: positive(window?.resetsAt) ?? positive(top?.resetsAt),
+    });
+  }
+  if (!windows.length) return;
+  const status: unknown = info.status;
+  return {
+    windows,
+    ...(status === "allowed" ||
+    status === "allowed_warning" ||
+    status === "rejected"
+      ? { status }
+      : {}),
+  };
 }
 
 function antigravityWindowMinutes(window: unknown): number | undefined {

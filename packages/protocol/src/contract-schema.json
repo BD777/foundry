@@ -7418,7 +7418,10 @@
           "type": "number"
         },
         "windowMinutes": { "type": "number" },
-        "resetsAt": { "type": "number" }
+        "resetsAt": {
+          "description": "Reset time in Unix seconds.",
+          "type": "number"
+        }
       }
     },
     "AgentProfileCheck": {
@@ -8114,6 +8117,23 @@
         "following": {
           "description": "`following`: the device tells when this running task's log grows.",
           "type": "boolean"
+        }
+      }
+    },
+    "ObservedAccountUsage": {
+      "description": "Account usage observed from the runtime's own rate-limit report on this session's model responses. Through a gateway, this is the account this session is currently bound to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observedAt", "windows"],
+      "properties": {
+        "observedAt": { "type": "string", "format": "date-time" },
+        "status": {
+          "type": "string",
+          "enum": ["allowed", "allowed_warning", "rejected"]
+        },
+        "windows": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/NativeAccountUsage" }
         }
       }
     },
@@ -8888,6 +8908,7 @@
           "description": "`contextUsage` is how full the session's context is after a main-agent model request or a compaction; the newest counts.",
           "$ref": "#/$defs/AgentContextUsage"
         },
+        "accountUsage": { "$ref": "#/$defs/ObservedAccountUsage" },
         "channelOrigin": {
           "description": "`channelOrigin`, on a message channel turn's user-message event, is the turn's structured origin (DEV-234): the channel, source conversation and thread, and each message.",
           "$ref": "#/$defs/MessageChannelOrigin"

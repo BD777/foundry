@@ -19,7 +19,10 @@ import type {
   WorkspaceProjection,
   ProviderHealth,
 } from "@bd777/foundry-protocol";
-import { accountUsageTarget } from "./context/chat-account-usage-model";
+import {
+  accountUsageTarget,
+  latestObservedAccountUsage,
+} from "./context/chat-account-usage-model";
 import { archivedChatRows } from "./archive/chat-archive-model";
 import { ChatArchiveBanner } from "./archive/chat-archive-banner";
 import { ArchivedChatsView } from "./archive/archived-chats-view";
@@ -480,6 +483,23 @@ export function useChatFeature({
   // The side panel follows the transcript a moment later, and only renders
   // again when what it shows changed.
   const contextSessions = useDeferredValue(threadSessions);
+  const nativeUsageTarget = accountUsageTarget(
+    profiles.find(
+      (profile) =>
+        profile.id === selectedAgent?.profileId &&
+        profile.deviceId === selectedAgent?.deviceId,
+    ),
+    devices,
+  );
+  const latestSessionEvents = threadSessions.at(-1)?.events;
+  const observedAccountUsage = useMemo(
+    () =>
+      nativeUsageTarget
+        ? undefined
+        : latestObservedAccountUsage(latestSessionEvents),
+    [nativeUsageTarget, latestSessionEvents],
+  );
+
   // The device's owner, unless they turned it off, opens its files outside
   // the workspace from answers; nobody else does.
   const contextWorkspace = useMemo(
@@ -811,14 +831,8 @@ export function useChatFeature({
           notices.linked?.title ||
           (workspace?.channelId ? workspace.name : i18n.t("chat:list.newChat"))
         }
-        accountUsage={accountUsageTarget(
-          profiles.find(
-            (profile) =>
-              profile.id === selectedAgent?.profileId &&
-              profile.deviceId === selectedAgent?.deviceId,
-          ),
-          devices,
-        )}
+        accountUsage={nativeUsageTarget}
+        observedAccountUsage={observedAccountUsage}
         usageCompletion={threadSessions
           .map((session) => `${session.id}:${session.status}`)
           .join("|")}

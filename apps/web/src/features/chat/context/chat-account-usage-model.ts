@@ -1,6 +1,8 @@
 import type {
   AgentProfileProjection,
+  AgentSessionEvent,
   DeviceProjection,
+  ObservedAccountUsage,
 } from "@bd777/foundry-protocol";
 
 export interface AccountUsageTarget {
@@ -41,4 +43,21 @@ export function accountUsageKey(target: AccountUsageTarget): string {
     target.runtime,
     target.generation,
   ]);
+}
+
+export function latestObservedAccountUsage(
+  events: readonly AgentSessionEvent[] | undefined,
+): ObservedAccountUsage | undefined {
+  let latest: ObservedAccountUsage | undefined;
+  let latestAt = -Infinity;
+  for (const event of events ?? []) {
+    const usage = event.metadata?.accountUsage;
+    if (!usage?.windows.length) continue;
+    const at = Date.parse(usage.observedAt);
+    if (at >= latestAt) {
+      latest = usage;
+      latestAt = at;
+    }
+  }
+  return latest;
 }

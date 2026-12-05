@@ -3,6 +3,13 @@ import type { Translation } from "../../translation";
 
 export const profiles: Translation<typeof en> = {
   quota: {
+    sessionObservation: "本会话的模型响应最近一次报告用量：{{time}}。",
+    observationHint: "用量来源说明",
+    gatewayScope:
+      "通过网关使用时，此处显示当前会话所用账号的额度，账号池中的其他账号用量可能不同。",
+    windowReset: "报告后已重置",
+    limitReached: "已达额度上限",
+    limitReachedAtObservation: "报告时已达额度上限",
     nativeSnapshot: "原生应用返回的额度 · 可能为缓存",
     title: "Usage",
     accountScope: "账号额度",

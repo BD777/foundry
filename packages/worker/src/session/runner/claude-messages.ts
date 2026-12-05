@@ -1,4 +1,5 @@
 import { nativeCli } from "../../harness/native/native-cli.js";
+import { claudeRateLimitUsage } from "../../harness/native/native-quota.js";
 import {
   claudeWriteRefusal,
   workspaceWriteRefusedLabel,
@@ -697,6 +698,20 @@ async function routeActiveClaudeMessage(
   }
   const messagesPath = turn?.messagesPath ?? runtime.messagesPath;
   if (messagesPath) logClaudeMessage(runtime, messagesPath, message);
+  const usage = claudeRateLimitUsage(message);
+  if (usage) {
+    const key = JSON.stringify([runtime.foundrySessionId, usage]);
+    if (key !== runtime.lastAccountUsageKey) {
+      runtime.lastAccountUsageKey = key;
+      emitForClaudeRuntime(runtime, {
+        label: processLabels.modelRequestUsage,
+        detail: "",
+        metadata: {
+          accountUsage: { ...usage, observedAt: new Date().toISOString() },
+        },
+      });
+    }
+  }
   // Background work outlives turns: every message is observed.
   runtime.background?.observe(message);
   const contextUsage = runtime.context?.observe(message);
