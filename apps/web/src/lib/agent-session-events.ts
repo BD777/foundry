@@ -29,6 +29,7 @@ export function shouldDisplayAgentSessionEvent(
   if (event.metadata?.timerSnapshot || event.metadata?.backgroundTaskSnapshot) {
     return false;
   }
+  if (!event.message && event.metadata?.accountUsage) return false;
   // A tool frame belongs to its tool's step (see sessionTranscriptEntries).
   if (event.metadata?.toolFrame) return false;
   // Recorded files fill the side panel.

@@ -3890,7 +3890,10 @@ interface components {
       usedPercent?: number;
       /** Format: double */
       windowMinutes?: number;
-      /** Format: double */
+      /**
+       * Format: double
+       * @description Reset time in Unix seconds.
+       */
       resetsAt?: number;
     };
     AgentProfileCheck: {
@@ -4314,6 +4317,14 @@ interface components {
       stable?: number;
       /** @description `following`: the device tells when this running task's log grows. */
       following?: boolean;
+    };
+    /** @description Account usage observed from the runtime's own rate-limit report on this session's model responses. Through a gateway, this is the account this session is currently bound to. */
+    ObservedAccountUsage: {
+      /** Format: date-time */
+      observedAt: string;
+      /** @enum {string} */
+      status?: "allowed" | "allowed_warning" | "rejected";
+      windows: components["schemas"]["NativeAccountUsage"][];
     };
     /** @description AgentContextUsage is the session's context as its runtime reports it: InputTokens is the whole input of the latest main-agent model request, cache reads and writes included. */
     AgentContextUsage: {
@@ -4814,6 +4825,7 @@ interface components {
       requestUsage?: components["schemas"]["ModelRequestUsage"];
       /** @description `contextUsage` is how full the session's context is after a main-agent model request or a compaction; the newest counts. */
       contextUsage?: components["schemas"]["AgentContextUsage"];
+      accountUsage?: components["schemas"]["ObservedAccountUsage"];
       /** @description `channelOrigin`, on a message channel turn's user-message event, is the turn's structured origin (DEV-234): the channel, source conversation and thread, and each message. */
       channelOrigin?: components["schemas"]["MessageChannelOrigin"];
       /** @description `codexTransport` is what a Codex session showed about its compatible endpoint's Responses WebSocket; the server keeps it for the profile. */
@@ -6059,6 +6071,8 @@ export type ProfileConnector = components["schemas"]["ProfileConnector"];
 export type AgentBackgroundTask = components["schemas"]["AgentBackgroundTask"];
 export type AgentBackgroundTaskOutput =
   components["schemas"]["AgentBackgroundTaskOutput"];
+export type ObservedAccountUsage =
+  components["schemas"]["ObservedAccountUsage"];
 export type AgentContextUsage = components["schemas"]["AgentContextUsage"];
 export type ContextWindowSource = components["schemas"]["ContextWindowSource"];
 export type ConfiguredContextWindow =

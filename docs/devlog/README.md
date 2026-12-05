@@ -4,6 +4,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-05 Server / Web / Worker：[DEV-358 会话观测的订阅用量（Limen 等非本机登录的 Claude 会话）](DEV-358-observed-account-usage.md)。dev 已部署（Server `46be122f6328`、Web `ce729e13a1ab70ea`（DEV-358b：说明收进感叹号提示）、Worker `0.5.7-dev.529.g2cf2ecc6.local.1796462820`，7 台在线设备已更新）。Worker 消费 Claude Code 官方 SDK 消息 `rate_limit_event`，生成只带 metadata 的 `accountUsage` 会话事件（状态键 `account:usage`，压缩时只留最新的一条）。没有本机实时读取目标时，对话侧栏用原有用量卡片显示本会话最近的观测，并写明经网关时是当前账号、号池其他账号可能不同。只改 Foundry，不改 Limen。真实 Limen 会话已产出观测（7 天窗口已用 6%），已部署的 Web 在 Chromium 中验证；待本人实机验收，未提交。
+
 2026-12-05 Server / Web：[DEV-357 助理首页与事项单向控制：切断后台事项回调、首页排序与状态修复、提醒/小结迁入「等你处理」](DEV-357-assistant-one-way-items.md)。确立 `Assistant → Item` 单向控制：`AgentSession` 增加不可变 `createdAt` 并修复助理首页排序、`sessions/inbox_waits` 限制失败重试上限并立即止血周限额/配额/上下文过长等永久错误、`AssistantHome` 页头区分「就绪 / 处理中 / 已暂停」；`signals.go` 彻底切断事项向助理首页回退并自动按最新模型起事项独立对话；`update_list` 新增 `op="steer"` 支持从助理主对话向下指挥事项并在回复下渲染可点击事项交接行；到点提醒与每日小结迁入 `Needs you`（`reminder` / `digest`）。
 
 2026-12-05 Worker / CI：[DEV-356 Platform 维度正交封装与 Windows 能力齐平](DEV-356-platform-interface-windows.md)。落地 L0 `PlatformHost`、`PlatformKeyring`（克制被动版，绝不代管 token）、`PlatformServiceManager`（`launchd`/`systemd`/`schtasks`）与 `ExecutionServiceBackend`（`darwin`/`linux`/`win32`），并在 `audit-module-boundaries.mjs` 新增 `platformLeaks` 只减不增守卫（从 67+ 缩减至 57）；补齐 Windows 上 Antigravity（`agy.exe` 查找、`install.ps1` 指引、保留原生 `USERPROFILE`/`APPDATA` 仅用 `--gemini-dir` 做 Skill Scope、ACP/Quota `.cmd` 兼容）、修复 Codex Skills Windows `EPERM`（`junction`）及 `windows-execution-host.test.mjs` `EBUSY` 偶发清理，扩充 `windows-worker.yml` 真实 Windows CI 回归面。

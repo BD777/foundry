@@ -5,7 +5,9 @@ import { setupDom } from "./harness/dom.mjs";
 const { window, createRoot } = await setupDom();
 const { ChatAccountUsage } =
   await import("../src/features/chat/context/chat-account-usage.tsx");
-const { accountUsageTarget } =
+const { ChatContextCard } =
+  await import("../src/features/chat/context/chat-context-card.tsx");
+const { accountUsageTarget, latestObservedAccountUsage } =
   await import("../src/features/chat/context/chat-account-usage-model.ts");
 const tick = () => act(async () => new Promise((r) => setTimeout(r, 20)));
 const device = { id: "dev", owned: true, status: "connected" };
@@ -178,6 +180,134 @@ test("a server account-change or permission conflict discards cached quota", asy
       "",
       `status ${status} must discard the prior account's observation`,
     );
+    await act(async () => root.unmount());
+    el.remove();
+  }
+});
+
+test("uses the newest observed account report by timestamp", () => {
+  const now = Date.now();
+  const event = (at, windows = [{ id: "seven_day", usedPercent: 4 }]) => ({
+    metadata: { accountUsage: { observedAt: at, windows } },
+  });
+  const latest = event(new Date(now).toISOString());
+  const events = [
+    {},
+    latest,
+    event(new Date(now + 1).toISOString(), []),
+    event("invalid"),
+    event(new Date(now - 60_000).toISOString()),
+  ];
+  assert.equal(
+    latestObservedAccountUsage(events),
+    latest.metadata.accountUsage,
+  );
+  assert.equal(latestObservedAccountUsage(events.slice(2, 4)), undefined);
+});
+
+test("the context card prefers native inspection and falls back to observed quota", async () => {
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests++;
+    return json(result());
+  };
+  const el = document.createElement("div");
+  document.body.append(el);
+  const root = createRoot(el);
+  const data = {
+    changes: [],
+    files: [],
+    previews: [],
+    sources: [],
+    subagents: [],
+    timers: [],
+    background: [],
+  };
+  const now = Date.now();
+  const observation = {
+    observedAt: new Date(now - 120_000).toISOString(),
+    status: "rejected",
+    windows: [
+      {
+        id: "seven_day",
+        usedPercent: 4,
+        windowMinutes: 10080,
+        resetsAt: Math.floor(now / 1000) + 60,
+      },
+    ],
+  };
+  try {
+    await act(async () =>
+      root.render(
+        createElement(ChatContextCard, {
+          data,
+          accountUsage: target,
+          observedAccountUsage: observation,
+        }),
+      ),
+    );
+    await tick();
+    assert.match(el.textContent, /10% used/);
+    assert.doesNotMatch(el.textContent, /Limit reached|model responses/);
+    assert.equal(requests, 1);
+
+    await act(async () =>
+      root.render(
+        createElement(ChatContextCard, {
+          data,
+          observedAccountUsage: observation,
+        }),
+      ),
+    );
+    assert.equal(requests, 1);
+    assert.match(el.textContent, /7-day window.*4% used/);
+    assert.match(el.textContent, /Limit reached/);
+    assert.doesNotMatch(el.textContent, /model responses/);
+    const hint = el.querySelector(
+      'button[aria-label="Where this usage comes from"]',
+    );
+    assert.ok(hint, "the source note is behind a hint");
+    await act(async () => hint.click());
+    await tick();
+    assert.match(document.body.textContent, /model responses · 2 minutes ago/);
+    assert.match(
+      document.body.textContent,
+      /Other accounts in the pool may differ/,
+    );
+    assert.equal(el.querySelectorAll("progress").length, 1);
+    assert.equal(
+      el.querySelector('button[aria-label="Refresh account usage"]'),
+      null,
+    );
+
+    const expired = {
+      ...observation,
+      windows: [
+        { ...observation.windows[0], resetsAt: Math.floor(now / 1000) - 1 },
+        { id: "five_hour", usedPercent: 12, windowMinutes: 300 },
+        {
+          id: "seven_day_opus",
+          usedPercent: 22,
+          windowMinutes: 10080,
+          label: "Opus",
+        },
+      ],
+    };
+    await act(async () =>
+      root.render(
+        createElement(ChatContextCard, { data, observedAccountUsage: expired }),
+      ),
+    );
+    assert.match(el.textContent, /Reset since observation/);
+    assert.doesNotMatch(el.textContent, /4% used|22% used/);
+    assert.equal(el.querySelectorAll("progress").length, 1);
+    const expand = [...el.querySelectorAll("button")].find((button) =>
+      button.textContent.includes("Show 1 more"),
+    );
+    assert.ok(expand);
+    await act(async () => expand.click());
+    assert.match(el.textContent, /Opus.*22% used/);
+  } finally {
     await act(async () => root.unmount());
     el.remove();
   }

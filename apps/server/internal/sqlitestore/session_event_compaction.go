@@ -21,7 +21,8 @@ import (
 //     its place (R3);
 //   - a model request's usage report goes once the steps it reaches carry
 //     its tokens, and a context report the transcript does not read (R4);
-//   - of the background task snapshots only the newest stays (R4).
+//   - of each session’s background task and account usage snapshots only
+//     the newest stays (R4).
 //
 // The side panel is derived from the session's state events alone
 // (store.DeriveSessionPanel): every event it reads, the one each state key
@@ -168,11 +169,23 @@ func (s *Store) compactSession(ctx context.Context, sessionID, quietSince string
 			return false, err
 		}
 	}
-	removed, err := s.compactBackgroundSnapshots(ctx, sessionID, panelRows)
-	if err != nil {
-		return false, err
+	for _, snapshots := range []struct {
+		key  string
+		only func(store.AgentSessionEvent) bool
+	}{
+		{sessionStateBackgroundKey, backgroundSnapshotOnly},
+		{store.SessionStateAccountUsage, accountUsageOnly},
+	} {
+		latest, found := chosen[snapshots.key]
+		if !found {
+			continue
+		}
+		removed, err := s.compactSessionSnapshots(ctx, sessionID, snapshots.key, latest, snapshots.only)
+		if err != nil {
+			return false, err
+		}
+		report.Removed += removed
 	}
-	report.Removed += removed
 	return true, nil
 }
 
@@ -296,10 +309,10 @@ func expectOneRow(result sql.Result, err error) error {
 	return nil
 }
 
-// compactBackgroundSnapshots removes the session's background task
-// snapshots but the newest one, which the side panel and every server
-// reader read (panelRows). Snapshots carrying anything else stay.
-func (s *Store) compactBackgroundSnapshots(ctx context.Context, sessionID string, panelRows map[int64]bool) (int, error) {
+// compactSessionSnapshots removes superseded snapshots across turns,
+// including those before the compaction watermark. The newest snapshot
+// seen when compaction started and any concurrent appends stay.
+func (s *Store) compactSessionSnapshots(ctx context.Context, sessionID, key string, latest stateRow, snapshotOnly func(store.AgentSessionEvent) bool) (int, error) {
 	type snapshot struct {
 		rowID   int64
 		payload []byte
@@ -307,7 +320,9 @@ func (s *Store) compactBackgroundSnapshots(ctx context.Context, sessionID string
 	}
 	var snapshots []snapshot
 	err := scanRows(ctx, s.reader(), `SELECT rowid, `+sessionEventColumns+` FROM agent_session_events
-		WHERE session_id = ? AND state_key <> '' AND state_key = ? ORDER BY created_at, rowid`, func(rows *sql.Rows) error {
+		WHERE session_id = ? AND state_key <> '' AND state_key = ?
+			AND (created_at < ? OR (created_at = ? AND rowid < ?))
+		ORDER BY created_at, rowid`, func(rows *sql.Rows) error {
 		var item snapshot
 		var row sessionEventRow
 		if err := scanSessionEventRow(rows, &row, &item.rowID); err != nil {
@@ -320,8 +335,8 @@ func (s *Store) compactBackgroundSnapshots(ctx context.Context, sessionID string
 		item.payload = row.payload
 		snapshots = append(snapshots, item)
 		return nil
-	}, sessionID, sessionStateBackgroundKey)
-	if err != nil || len(snapshots) < 2 {
+	}, sessionID, key, latest.createdAt, latest.createdAt, latest.rowID)
+	if err != nil || len(snapshots) == 0 {
 		return 0, err
 	}
 	// The session's first event stays: a transcript without the session's
@@ -333,16 +348,10 @@ func (s *Store) compactBackgroundSnapshots(ctx context.Context, sessionID string
 	if !found {
 		return 0, sql.ErrNoRows
 	}
-	keep := map[int]bool{}
-	for index, item := range snapshots {
-		if item.rowID == firstRowID || panelRows[item.rowID] {
-			keep[index] = true
-		}
-	}
 	removed := 0
 	err = s.withTx(ctx, func(tx *Store) error {
-		for index, item := range snapshots {
-			if keep[index] || !backgroundSnapshotOnly(item.event) {
+		for _, item := range snapshots {
+			if item.rowID == firstRowID || !snapshotOnly(item.event) {
 				continue
 			}
 			result, err := tx.conn().ExecContext(ctx, `DELETE FROM agent_session_events WHERE rowid = ? AND payload_json = ?`, item.rowID, string(item.payload))

@@ -1,6 +1,7 @@
 package sqlitestore
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -248,5 +249,78 @@ func TestPlanKeepsTheSnapshotThatStartsItsGroup(t *testing.T) {
 	later := append(append(opening[:1:1], step("think", "Thought", "think", "reasoning", "", "completed", "Hm.")), opening[1:]...)
 	if removed, _ := planned(t, later...); !slices.Equal(removed, []string{"tool_1"}) {
 		t.Fatalf("removed %v; want the step after the group's first", removed)
+	}
+}
+
+func TestCompactSupersededAccountUsage(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestStore(t)
+	registerAgentSessionTestDaemon(t, db, "ws_account_usage", "agent_account_usage")
+	session, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		WorkspaceID: "ws_account_usage", AgentID: "agent_account_usage", Provider: "codex", Prompt: "first",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation := func(id string, used float64) store.AgentSessionEvent {
+		return store.AgentSessionEvent{ID: id, Label: store.ProcessLabelModelRequestUsage, Metadata: &store.AgentSessionEventMetadata{
+			AccountUsage: &store.ObservedAccountUsage{
+				ObservedAt: "2026-12-05T09:00:00Z",
+				Windows:    []store.NativeAccountUsage{{ID: "seven_day", UsedPercent: &used}},
+			},
+		}}
+	}
+	quietSince := formatTime(time.Now().Add(time.Hour))
+	compact := func() {
+		t.Helper()
+		report := store.SessionEventCompaction{}
+		if done, err := db.compactSession(ctx, session.ID, quietSince, &report); err != nil || !done {
+			t.Fatalf("compact = %t, %v", done, err)
+		}
+	}
+	mixed := observation("evt_account_mixed", 2)
+	mixed.Metadata.TaskID = "task"
+	saveStateTestEvents(t, db, session.ID, []store.AgentSessionEvent{
+		observation("evt_account_first", 1),
+		mixed,
+		observation("evt_account_previous", 3),
+	})
+	compact()
+	latest := observation("evt_account_latest", 4)
+	latest.Metadata.AccountUsage.ObservedAt = "2026-12-05T09:10:00Z"
+	if err := db.saveAgentSessionEvent(ctx, store.AgentSessionEvent{
+		ID: "evt_second_input", SessionID: session.ID, Label: store.EventLabelUserMessage, Level: "info",
+		Message: &store.TranscriptMessage{ID: "second", Kind: "user", Text: "next"},
+	}, time.Now().Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	latest.SessionID = session.ID
+	latest.Level = "info"
+	if err := db.saveAgentSessionEvent(ctx, latest, time.Now().Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	compact()
+
+	events, _, err := db.AgentSessionEventWindow(ctx, session.ID, "", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var observations []string
+	for _, event := range events {
+		if event.Metadata == nil || event.Metadata.AccountUsage == nil {
+			continue
+		}
+		observations = append(observations, event.ID)
+		if event.ID == latest.ID {
+			got := event.Metadata.AccountUsage
+			if got.ObservedAt != latest.Metadata.AccountUsage.ObservedAt ||
+				len(got.Windows) != 1 || got.Windows[0].UsedPercent == nil || *got.Windows[0].UsedPercent != 4 {
+				t.Fatalf("latest observation did not round-trip: %+v", got)
+			}
+		}
+	}
+	if want := []string{mixed.ID, latest.ID}; !slices.Equal(observations, want) {
+		t.Fatalf("account events = %v, want %v", observations, want)
 	}
 }

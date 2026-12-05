@@ -14,6 +14,7 @@ import type {
   CodexSandboxMode,
   CodexSpeed,
   MessageChannelOriginSummary,
+  ObservedAccountUsage,
 } from "@bd777/foundry-protocol";
 import type { RuntimeKind } from "../../components/agent-runtime/runtime-mark";
 import type { SlashSuggestion } from "../../components/ui/slash-menu";
@@ -146,6 +147,7 @@ export interface ChatSurfaceProps {
   /** Pinned above the open chat's composer: what it waits for the person on. */
   threadAttention?: ReactNode;
   accountUsage?: AccountUsageTarget;
+  observedAccountUsage?: ObservedAccountUsage;
   usageCompletion?: string;
   contextCard?: ChatContextCardData;
   /** The side panel (the context card) is on screen, or no longer is. */

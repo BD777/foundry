@@ -336,6 +336,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               >
                 <ChatContextCard
                   accountUsage={props.accountUsage}
+                  observedAccountUsage={props.observedAccountUsage}
                   usageCompletion={props.usageCompletion}
                   work={work}
                   canControl={

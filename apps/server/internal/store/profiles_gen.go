@@ -500,7 +500,9 @@ type NativeAccountUsage struct {
 	// UsedPercent Percentage USED, never remaining. Missing means unknown, not zero.
 	UsedPercent   *float64 `json:"usedPercent,omitempty"`
 	WindowMinutes *float64 `json:"windowMinutes,omitempty"`
-	ResetsAt      *float64 `json:"resetsAt,omitempty"`
+
+	// ResetsAt Reset time in Unix seconds.
+	ResetsAt *float64 `json:"resetsAt,omitempty"`
 }
 
 // NativeCli defines model for NativeCli.

@@ -443,6 +443,7 @@ components:
           format: double
           x-go-type-skip-optional-pointer: false
         resetsAt:
+          description: Reset time in Unix seconds.
           type: number
           format: double
           x-go-type-skip-optional-pointer: false

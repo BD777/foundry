@@ -1,4 +1,8 @@
-import { ChatAccountUsage } from "./chat-account-usage";
+import type { ObservedAccountUsage } from "@bd777/foundry-protocol";
+import {
+  ChatAccountUsage,
+  ChatObservedAccountUsage,
+} from "./chat-account-usage";
 import type { AccountUsageTarget } from "./chat-account-usage-model";
 import {
   ChevronRight,
@@ -161,6 +165,7 @@ function StartedBySection({
 
 export const ChatContextCard = memo(function ChatContextCard({
   accountUsage,
+  observedAccountUsage,
   usageCompletion,
   work,
   canControl = false,
@@ -175,6 +180,7 @@ export const ChatContextCard = memo(function ChatContextCard({
   turnFilter,
 }: {
   accountUsage?: AccountUsageTarget;
+  observedAccountUsage?: ObservedAccountUsage;
   usageCompletion?: string;
   work?: SessionWorkController;
   canControl?: boolean;
@@ -237,6 +243,8 @@ export const ChatContextCard = memo(function ChatContextCard({
 
       {accountUsage ? (
         <ChatAccountUsage target={accountUsage} completion={usageCompletion} />
+      ) : observedAccountUsage ? (
+        <ChatObservedAccountUsage key={chatKey} usage={observedAccountUsage} />
       ) : null}
 
       {data.startedBy ? <StartedBySection link={data.startedBy} /> : null}
