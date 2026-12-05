@@ -59,3 +59,15 @@
   - Web 单测（[worker-commands.test.mjs](../../apps/web/test/worker-commands.test.mjs)）：9/9 通过；`pnpm typecheck` 与全部 15 项 `pnpm audit:ui` 通过。
   - Go 接口测试（[worker_packages_test.go](../../apps/server/internal/httpapi/worker_packages_test.go) `TestWindowsInstallScriptPublicRoute` 等）：远程 `byte-dev` 全绿。
   - 已部署至 `dev`（Server `e5fa559ace66`、Web `b3ffaeeeb3f1b9a0`），公网 `https://dev.foundryapp.app/api/worker/install.ps1` 实测 HTTP/2 200（5,283 bytes，`text/plain; charset=utf-8`）。
+
+## 6. 补充迭代：Windows 产品内一键安装 Agent CLI 闭环
+
+- **问题**：此前 `PlatformHost.win32` 将 `supportsManagedCliInstall` 置为 `false`，导致在 Foundry 的 Devices / Readiness 页面点击安装 Claude Code / Codex / Antigravity 时被拦截并要求手动去终端安装；同时 `worker_install_ps1.go` 结尾残留了手动装 Agent CLI 的命令行提示。
+- **实现**：
+  - 清理 [worker_install_ps1.go](../../apps/server/internal/httpapi/worker_install_ps1.go) 结尾文案，只专注注册 Device，引导用户在 Foundry Devices 页面直接安装与管理 Agent CLI。
+  - 将 `PlatformCapabilities` 拆清为 `supportsManagedCliInstall`（三端均为 `true`）与 `supportsManagedSkillTools`（`win32` 为 `false`，保持 Skill 工具二进制安装 fail-closed）。
+  - 打通 Windows 产品内 Agent CLI 安装与校验链路：
+    - [native-invocation.ts](../../packages/worker/src/harness/native/native-invocation.ts)：支持本地 `npm --prefix` 生成的 `node_modules/.bin/{claude,codex}.cmd` 直接直连 `claude.exe` / `cli.js` / `bin/codex.js`，避免经过 `cmd.exe`；
+    - [adapters.ts](../../packages/worker/src/harness/agent-runtime/adapters.ts) 与 [codex-compatibility.ts](../../packages/worker/src/session/runner/codex-compatibility.ts)：`npm`、`--version`、`resolvedPath`、`.bin/<id>.cmd`、隔离校验环境（保留 `SystemRoot`/`COMSPEC`/`PATHEXT`/`CLAUDE_CODE_GIT_BASH_PATH` 且隔离 `USERPROFILE`/`APPDATA`/`LOCALAPPDATA`）、Claude SDK 校验注入 `nativeClaudeSpawn`、`currentPlatformHost.removeTree` 全链路兼容 Windows；
+    - [native-cli-install.ts](../../packages/worker/src/harness/native/native-cli-install.ts)：`npmAvailable` 经 `nativeCliInvocation`、`officialInstall` 在 Windows 走 PowerShell 5.1+（显式 TLS 1.2，支持 Antigravity `install.ps1` 等官方安装器），且 `FOUNDRY_NATIVE_CLI_INSTALL_COMMAND` 三端一致。
+- **验证**：本地 Worker 35 项测试（31 pass / 0 fail / 4 Windows-only skip）、`pnpm audit:modules`（0 violations、57 platform leaks）、`pnpm audit:contract` 全部通过；已将 `runtime-install-missing.test.mjs` 纳入 `.github/workflows/windows-worker.yml` 在真实 `windows-latest` 上验证。

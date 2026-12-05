@@ -108,6 +108,7 @@ jobs:
           windows-native-cli.test.mjs runtime-isolation.test.mjs
           platform-host.test.mjs antigravity-subagents.test.mjs
           provider-proxy.test.mjs native-quota.test.mjs
+          runtime-install-missing.test.mjs
 
       - name: Install Chromium for Browser Use
         env:

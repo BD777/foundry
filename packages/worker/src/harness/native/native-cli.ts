@@ -36,7 +36,7 @@ export const nativeCliInstallCommands: Record<Runtime, string> = {
   },
   get claude() {
     return currentPlatformHost.capabilities.caseInsensitiveEnv
-      ? "winget install Anthropic.ClaudeCode"
+      ? "winget install --id Anthropic.ClaudeCode -e --accept-package-agreements --accept-source-agreements"
       : "curl -fsSL https://claude.ai/install.sh | bash -s stable";
   },
   get codex() {

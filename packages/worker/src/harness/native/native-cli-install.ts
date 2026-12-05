@@ -17,6 +17,7 @@ import {
   nativeCliInstallCommands,
   nativeCliWithUpdate,
 } from "./native-cli.js";
+import { nativeCliInvocation } from "./native-invocation.js";
 import { currentPlatformHost } from "../../platform/host/index.js";
 import { redactSecrets } from "../../platform/secret-redaction.js";
 import {
@@ -77,7 +78,9 @@ async function runInstall(
   { onProgress }: InstallNativeCliOptions,
 ): Promise<NativeCliInstallResult> {
   if (runtime === "antigravity") {
-    const command = nativeCliInstallCommands.antigravity;
+    const command =
+      process.env.FOUNDRY_NATIVE_CLI_INSTALL_COMMAND?.trim() ||
+      nativeCliInstallCommands.antigravity;
     const cli = refreshed(runtime);
     if (cli.installed && cli.keyring !== "missing")
       return {
@@ -184,9 +187,15 @@ async function runInstall(
 }
 
 function npmAvailable(): boolean {
+  const invocation = nativeCliInvocation("npm", ["--version"]);
   return (
-    spawnSync("npm", ["--version"], { stdio: "ignore", timeout: 15_000 })
-      .status === 0
+    spawnSync(invocation.command, invocation.args, {
+      env: invocation.env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+      windowsHide: currentPlatformHost.capabilities.hidesChildWindow,
+      stdio: "ignore",
+      timeout: 15_000,
+    }).status === 0
   );
 }
 
@@ -305,13 +314,26 @@ async function officialInstall(
       const append = (chunk: Buffer) => {
         if (output.length < logLimit) output += chunk.toString("utf8");
       };
-      const child = spawn("/bin/sh", ["-c", command], {
+      const windows = currentPlatformHost.capabilities.caseInsensitiveEnv;
+      const shellCommand = windows ? "powershell.exe" : "/bin/sh";
+      const shellArgs = windows
+        ? [
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            `$ErrorActionPreference = 'Stop'; try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor 3072 } catch { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 }; ${command}`,
+          ]
+        : ["-c", command];
+      const child = spawn(shellCommand, shellArgs, {
         env: { ...process.env, ...proxyEnv },
         stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: currentPlatformHost.capabilities.hidesChildWindow,
       });
       const timer = setTimeout(() => {
         output += `\nStopped after ${timeoutMs / 60_000} minutes.`;
-        child.kill("SIGKILL");
+        currentPlatformHost.signalProcessTree(child, "SIGKILL");
       }, timeoutMs);
       child.stdout.on("data", append);
       child.stderr.on("data", append);

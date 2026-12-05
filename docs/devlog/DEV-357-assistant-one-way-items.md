@@ -47,6 +47,17 @@
   - `internal/personalagent/...`（含 `prompt` 版本哈希 `2026-12-05.1`）与 `internal/sqlitestore` 全包通过；
   - `internal/httpapi` 全量回归 + 新增 `TestAssistantOneWayItemSteeringAndIsolatedSignals`、`TestAgentSessionIncludesImmutableCreatedAt` 及更新后的 4 组事项/提醒/操作测试全部通过。
 - **Web 回归**（CanWendeMac-mini 远端）：`@bd777/foundry-protocol` 构建、`pnpm typecheck`、`pnpm audit:ui`、新增 `test/assistant-one-way-items.test.mjs` 及全量 Web 单测通过。
+- **GitHub Actions CI（PR #337）**：14/14 项全绿（`Verify/changes`、`lint`、`contracts`、`web`、`worker-1`、`worker-2`、`go-core`、`go-httpapi-1`、`go-httpapi-2`、`go-race`、`e2e`、`verify`、`Windows Worker/pack-server-release`、`Windows Worker/windows-worker`）。
+- **部署与真浏览器验收（dev）**：
+  - 合入 `main`：PR #337（merge commit `2cf2ecc6`，head `d6e3859f`）。
+  - dev 部署（由 `byte-dev-sg` 远端交叉构建 `SHA256SUMS` 校验，`scripts/deploy-dev.sh --label dev357 --server --web`）：
+    - Server：`cdef5151c504`（SIGHUP 492ms 无缝接管，`startedAt: 2026-12-04T19:04:32Z`，回滚副本 `foundry-server.pre-dev357`）；
+    - Web：`da080ce0b3ffaefc`（`https://dev.foundryapp.app`，入口资源与 `/version.json` 一致）；
+    - Worker：本项未改 Worker 代码，不涉及更新。
+  - 真 Chromium 验收（独立账号 `e2e-alice`，只读，验后登出关闭）：
+    - `GET /api/foundry-data` 返回 9/9 条会话均带不可变 `createdAt`；
+    - `/assistants/asst_3fc8b4a2107893e6b1e36425a39aacdb`（桌面 1280×800 亮色 + 移动 390×844 暗色）：页头展示新 3 态徽章（无旧 `Running`/`运行中`）、零横向溢出、零 page error；
+    - `/pending`（浏览器内只读路由叠加合成 `reminder` + `digest` 条目，不写库）：桌面 1280×800 亮色与移动 390×844 暗色均正常渲染提醒徽章、原事项跳转链接、每日小结多行正文与「知道了」按钮，零横向溢出、零 page error。
 
 ## 验收步骤
 
@@ -58,3 +69,4 @@
 ## 时间线
 
 - 2026-12-05 根因调查、业界模式对照、本人确认四层单向职责边界与提醒/小结归属；在独立 worktree `work/dev357-assistant-one-way-items` 完成实现与远端 Go/Web/契约校验。
+- 2026-12-05 提交 PR #337（14/14 CI 全绿）并合入 `main`（`2cf2ecc6`）；部署 dev Server `cdef5151c504` 与 Web `da080ce0b3ffaefc`，完成 `e2e-alice` 真 Chromium 验收；待本人实机验收。

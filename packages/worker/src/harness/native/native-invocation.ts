@@ -32,20 +32,27 @@ export function nativeCliInvocation(
     .toLowerCase()
     .replace(/\.(cmd|bat)$/, "");
   if (name === "codex" || name === "claude") {
-    const packageDir = win32.join(
-      bin,
-      "node_modules",
-      name === "codex" ? "@openai/codex" : "@anthropic-ai/claude-code",
-    );
-    const nativeClaude = win32.join(packageDir, "bin", "claude.exe");
-    if (name === "claude" && isFile(nativeClaude))
-      return { command: nativeClaude, args, env };
-    const entry = win32.join(
-      packageDir,
-      name === "codex" ? "bin/codex.js" : "cli.js",
-    );
-    if (isFile(entry))
-      return { command: process.execPath, args: [entry, ...args], env };
+    const pkgName =
+      name === "codex" ? "@openai/codex" : "@anthropic-ai/claude-code";
+    // Support both global npm layout (<prefix>/codex.cmd -> <prefix>/node_modules/<pkg>)
+    // and local --prefix layout (<prefix>/node_modules/.bin/codex.cmd -> <prefix>/node_modules/<pkg>).
+    const packageDirs = [
+      ...(win32.basename(bin).toLowerCase() === ".bin"
+        ? [win32.join(win32.dirname(bin), pkgName)]
+        : []),
+      win32.join(bin, "node_modules", pkgName),
+    ];
+    for (const packageDir of packageDirs) {
+      const nativeClaude = win32.join(packageDir, "bin", "claude.exe");
+      if (name === "claude" && isFile(nativeClaude))
+        return { command: nativeClaude, args, env };
+      const entry = win32.join(
+        packageDir,
+        name === "codex" ? "bin/codex.js" : "cli.js",
+      );
+      if (isFile(entry))
+        return { command: process.execPath, args: [entry, ...args], env };
+    }
   }
   return windowsShimInvocation(resolved, args, env);
 }

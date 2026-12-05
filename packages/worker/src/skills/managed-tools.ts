@@ -295,7 +295,7 @@ export async function installTool(
   options: InstallOptions = {},
 ): Promise<{ name: string; version: string; sha256: string }> {
   checkToolVersionName(spec.name, spec.version);
-  if (!currentPlatformHost.capabilities.supportsManagedCliInstall)
+  if (!currentPlatformHost.capabilities.supportsManagedSkillTools)
     throw new Error(
       `installing tools is not supported on ${currentPlatformHost.platform}`,
     );

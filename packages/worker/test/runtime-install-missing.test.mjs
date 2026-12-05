@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { installNativeCli } from "../dist/harness/native/native-cli-install.js";
 import { checkCodexBuildsWith } from "../dist/harness/agent-runtime/adapters.js";
@@ -11,6 +11,7 @@ import {
   nativeCli,
   nativeCliWithUpdate,
 } from "../dist/harness/native/native-cli.js";
+import { currentPlatformHost } from "../dist/platform/host/index.js";
 import { fakeCodexAppServer } from "./fake-codex-app-server.mjs";
 import {
   runtimeDescriptor,
@@ -19,19 +20,26 @@ import {
 
 checkCodexBuildsWith(verifyCodexCompatibility);
 
+const isWindows = process.platform === "win32";
+
 /**
- * A device without Codex: PATH holds only node and a fake npm that "installs"
- * a Codex answering --version and model/list, and the official release
- * metadata is stubbed. Nothing leaves the machine.
+ * A device without Codex: PATH holds only node and a fake npm (plus Windows
+ * system shells on win32) that "installs" a Codex answering --version and
+ * model/list, and the official release metadata is stubbed. Nothing leaves
+ * the machine.
  */
 function missingCodexDevice(t, { npmFails = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "foundry-missing-runtime-"));
   const before = {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
+    USERPROFILE: process.env.USERPROFILE,
+    APPDATA: process.env.APPDATA,
+    LOCALAPPDATA: process.env.LOCALAPPDATA,
     FOUNDRY_TOOLS_ROOT: process.env.FOUNDRY_TOOLS_ROOT,
     FOUNDRY_CODEX_BIN: process.env.FOUNDRY_CODEX_BIN,
     CODEX_CLI_PATH: process.env.CODEX_CLI_PATH,
+    FOUNDRY_ANTIGRAVITY_BIN: process.env.FOUNDRY_ANTIGRAVITY_BIN,
     FOUNDRY_NATIVE_CLI_INSTALL_COMMAND:
       process.env.FOUNDRY_NATIVE_CLI_INSTALL_COMMAND,
   };
@@ -43,27 +51,52 @@ function missingCodexDevice(t, { npmFails = false } = {}) {
     }
     globalThis.fetch = fetchBefore;
     clearNativeCliCache();
-    rmSync(root, { recursive: true, force: true });
+    currentPlatformHost.removeTree(root);
   });
   const bin = join(root, "bin");
   mkdirSync(bin);
-  process.env.PATH = `${bin}:${dirname(process.execPath)}`;
-  process.env.HOME = join(root, "home");
+  const pathParts = [bin, dirname(process.execPath)];
+  if (isWindows) {
+    const sysRoot =
+      currentPlatformHost.getEnv(process.env, "SystemRoot") ?? "C:\\Windows";
+    pathParts.push(
+      join(sysRoot, "System32"),
+      join(sysRoot, "System32", "WindowsPowerShell", "v1.0"),
+    );
+  }
+  process.env.PATH = pathParts.join(delimiter);
+  const fakeHome = join(root, "home");
+  mkdirSync(fakeHome, { recursive: true });
+  process.env.HOME = fakeHome;
+  if (isWindows) {
+    process.env.USERPROFILE = fakeHome;
+    process.env.APPDATA = join(fakeHome, "AppData", "Roaming");
+    process.env.LOCALAPPDATA = join(fakeHome, "AppData", "Local");
+  }
   process.env.FOUNDRY_TOOLS_ROOT = join(root, "tools");
   for (const key of [
     "FOUNDRY_CODEX_BIN",
     "CODEX_CLI_PATH",
+    "FOUNDRY_ANTIGRAVITY_BIN",
     "FOUNDRY_NATIVE_CLI_INSTALL_COMMAND",
   ])
     delete process.env[key];
   const codex = fakeCodexAppServer({ version: "1.1.0" });
-  writeFileSync(
-    join(bin, "npm"),
-    npmFails
-      ? `#!${process.execPath}\nif(process.argv.includes('--version')){console.log('10.0.0');process.exit(0);}console.error('npm error network registry unreachable');process.exit(1);`
-      : `#!${process.execPath}\nif(process.argv.includes('--version')){console.log('10.0.0');process.exit(0);}const fs=require('node:fs'),p=require('node:path');const a=process.argv.slice(2);const prefix=a[a.indexOf('--prefix')+1];const dir=p.join(prefix,'node_modules','.bin');fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(p.join(dir,'codex'),${JSON.stringify(codex)},{mode:0o755});`,
-    { mode: 0o755 },
-  );
+  const fakeNpmScript = npmFails
+    ? `if(process.argv.includes('--version')){console.log('10.0.0');process.exit(0);}console.error('npm error network registry unreachable');process.exit(1);`
+    : `if(process.argv.includes('--version')){console.log('10.0.0');process.exit(0);}const fs=require('node:fs'),p=require('node:path');const a=process.argv.slice(2);const prefix=a[a.indexOf('--prefix')+1];const dir=p.join(prefix,'node_modules','.bin');fs.mkdirSync(dir,{recursive:true});if(process.platform==='win32'){const pkgBin=p.join(prefix,'node_modules','@openai','codex','bin');fs.mkdirSync(pkgBin,{recursive:true});fs.writeFileSync(p.join(pkgBin,'codex.js'),${JSON.stringify(codex)});fs.writeFileSync(p.join(dir,'codex.cmd'),'@echo off\\r\\n"'+process.execPath+'" "%~dp0\\\\..\\\\@openai\\\\codex\\\\bin\\\\codex.js" %*\\r\\n');}else{fs.writeFileSync(p.join(dir,'codex'),${JSON.stringify(codex)},{mode:0o755});}`;
+  if (isWindows) {
+    const fakeNpmJs = join(root, "fake-npm.cjs");
+    writeFileSync(fakeNpmJs, fakeNpmScript);
+    writeFileSync(
+      join(bin, "npm.cmd"),
+      `@echo off\r\n"${process.execPath}" "${fakeNpmJs}" %*\r\n`,
+    );
+  } else {
+    writeFileSync(join(bin, "npm"), `#!${process.execPath}\n${fakeNpmScript}`, {
+      mode: 0o755,
+    });
+  }
   globalThis.fetch = async (url) => {
     assert.match(
       String(url),
@@ -144,4 +177,34 @@ test("a missing Codex makes its profiles unavailable, not merely signed out", as
   assert.equal(codex.status, "unavailable");
   assert.match(codex.statusDetail, /Codex is not installed/);
   assert.equal(codex.cli.installed, false);
+});
+
+test("officialInstall runs through PowerShell on Windows and /bin/sh on POSIX", async (t) => {
+  const root = missingCodexDevice(t);
+  const target = isWindows
+    ? join(root, "bin", "agy.cmd")
+    : join(root, "tools", "antigravity", "bin", "agy");
+  mkdirSync(dirname(target), { recursive: true });
+  if (isWindows) {
+    process.env.FOUNDRY_NATIVE_CLI_INSTALL_COMMAND = `Set-Content -Path '${target.replaceAll("'", "''")}' -Value "@echo off\`r\`necho antigravity 1.2.3"`;
+  } else {
+    if (process.platform === "linux") {
+      writeFileSync(
+        join(root, "bin", "dbus-send"),
+        `#!/bin/sh\necho '   object path "/org/freedesktop/secrets/collection/login"'\necho '   variant       boolean false'\n`,
+        { mode: 0o755 },
+      );
+    }
+    const installer = join(root, "install-agy.cjs");
+    writeFileSync(
+      installer,
+      `require('node:fs').writeFileSync(${JSON.stringify(target)}, '#!/bin/sh\\necho antigravity 1.2.3\\n', { mode: 0o755 });\n`,
+    );
+    process.env.FOUNDRY_NATIVE_CLI_INSTALL_COMMAND = `'${process.execPath}' '${installer}'`;
+  }
+  clearNativeCliCache();
+  const result = await installNativeCli("antigravity");
+  assert.equal(result.ok, true, result.log);
+  assert.equal(result.cli.installed, true);
+  assert.equal(result.cli.version, "1.2.3");
 });
