@@ -1,6 +1,5 @@
 import {
   resourceTypeIds,
-  type ResourceBackend,
   type ResourceInstance,
   type ResourceList,
   type ResourcePlatform,
@@ -136,39 +135,6 @@ export function headlineReadiness(
   );
 }
 
-/** Backends with the remotely operated ones first. */
-export function leadingBackendsFirst(
-  backends: readonly ResourceBackend[],
-): ResourceBackend[] {
-  return [
-    ...backends.filter((backend) => backend.mode === "remote_ops"),
-    ...backends.filter((backend) => backend.mode !== "remote_ops"),
-  ];
-}
-
-/** "Ready · permitted", "Not ready · installed — <reason>". */
-export function readinessText(readiness: ResourceReadiness): string {
-  const level = i18n.t(`resources:levels.${readiness.level}`, {
-    defaultValue: readiness.level,
-  });
-  const words = i18n.t(
-    readiness.ready
-      ? "resources:readiness.ready"
-      : "resources:readiness.notReady",
-    { level },
-  );
-  return !readiness.ready && readiness.reason
-    ? i18n.t("resources:readiness.withReason", {
-        readiness: words,
-        reason: readiness.missing?.[0]?.startsWith("cua_driver_windows_")
-          ? i18n.t(`resources:missing.${readiness.missing[0]}`, {
-              defaultValue: readiness.reason,
-            })
-          : readiness.reason,
-      })
-    : words;
-}
-
 export function stateTone(
   state: ResourceInstance["state"],
 ): NonNullable<BadgeProps["tone"]> {
@@ -186,29 +152,6 @@ export function stateTone(
     case "gone":
       return "neutral";
   }
-}
-
-/** "foundry-worker 0.9.1 (detected)", "cua-driver (operated through Foundry)". */
-export function backendLabel(backend: ResourceBackend): string {
-  const name = backend.version
-    ? i18n.t("resources:backend.named", {
-        id: backend.id,
-        version: backend.version,
-      })
-    : backend.id;
-  return i18n.t("resources:backend.withMode", {
-    name,
-    mode: i18n.t(`resources:backend.${backend.mode}`, {
-      defaultValue: backend.mode,
-    }),
-  });
-}
-
-/** What is missing, in words: "Accessibility permission, …". */
-export function missingText(missing: readonly string[]): string {
-  return missing
-    .map((code) => i18n.t(`resources:missing.${code}`, { defaultValue: code }))
-    .join(", ");
 }
 
 const osPlatforms: Record<string, ResourcePlatform | undefined> = {

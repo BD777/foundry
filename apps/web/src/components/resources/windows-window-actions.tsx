@@ -6,11 +6,11 @@ import type {
   WindowsWindowChoice,
 } from "@bd777/foundry-protocol";
 import { windowsWindowAccess } from "../../api";
-import { Button } from "../../components/ui/button";
-import { ButtonRow } from "../../components/ui/button-row";
-import { Dialog } from "../../components/ui/dialog";
-import { FieldHint } from "../../components/ui/field";
-import { LoadingState } from "../../components/ui/loading";
+import { Button } from "../ui/button";
+import { ButtonRow } from "../ui/button-row";
+import { Dialog } from "../ui/dialog";
+import { FieldHint } from "../ui/field";
+import { LoadingState } from "../ui/loading";
 import { useResourceAction } from "./resource-action";
 
 function useAccessResult() {
@@ -30,12 +30,12 @@ function useAccessResult() {
 
 export function WindowsWindowActions({
   device,
-  canChoose,
+  canRevoke,
   disabled,
   onChanged,
 }: {
   device: ResourceInstance["source"];
-  canChoose: boolean;
+  canRevoke: boolean;
   disabled: boolean;
   onChanged: () => void;
 }) {
@@ -75,26 +75,26 @@ export function WindowsWindowActions({
   return (
     <>
       <ButtonRow>
-        {canChoose ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={list}
-            disabled={disabled || Boolean(action.running)}
-          >
-            {t("windows.choose")}
-          </Button>
-        ) : null}
         <Button
           size="sm"
-          variant="ghost"
-          onClick={revoke}
+          variant="secondary"
+          onClick={list}
           disabled={disabled || Boolean(action.running)}
         >
-          {action.running === "revoke"
-            ? t("windows.revoking")
-            : t("windows.revoke")}
+          {t("windows.choose")}
         </Button>
+        {canRevoke ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={revoke}
+            disabled={disabled || Boolean(action.running)}
+          >
+            {action.running === "revoke"
+              ? t("windows.revoking")
+              : t("windows.revoke")}
+          </Button>
+        ) : null}
       </ButtonRow>
       {!open && (action.notice || action.error) ? (
         <FieldHint role={action.error ? "alert" : "status"}>

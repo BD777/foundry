@@ -220,7 +220,7 @@ test("Toast bounds the stack, deduplicates StrictMode feedback, and retains Undo
   );
 
   const { useResourceAction } =
-    await import("../src/features/resources/resource-action.ts");
+    await import("../src/components/resources/resource-action.ts");
   let actionController;
   let finishResource;
   function ResourceHarness() {

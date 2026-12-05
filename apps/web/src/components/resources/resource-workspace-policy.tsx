@@ -2,11 +2,11 @@ import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ResourceInstance } from "@bd777/foundry-protocol";
 import { saveDeviceResourceSettings } from "../../api";
-import { Button } from "../../components/ui/button";
-import { ButtonRow } from "../../components/ui/button-row";
-import { CheckLabel } from "../../components/ui/check-label";
-import { Checkbox, FieldHint, Radio } from "../../components/ui/field";
-import { LoadingState } from "../../components/ui/loading";
+import { Button } from "../ui/button";
+import { ButtonRow } from "../ui/button-row";
+import { CheckLabel } from "../ui/check-label";
+import { Checkbox, FieldHint, Radio } from "../ui/field";
+import { LoadingState } from "../ui/loading";
 import { useResourceAction } from "./resource-action";
 
 export interface ResourceWorkspaceChoice {

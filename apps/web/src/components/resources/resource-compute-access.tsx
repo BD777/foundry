@@ -1,15 +1,15 @@
-import { Alert } from "../../components/ui/alert";
+import { Alert } from "../ui/alert";
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ResourceInstance } from "@bd777/foundry-protocol";
 import { saveDeviceResourceSettings } from "../../api";
-import { Button } from "../../components/ui/button";
-import { FieldHint, Checkbox, TextInput } from "../../components/ui/field";
+import { Button } from "../ui/button";
+import { FieldHint, Checkbox, TextInput } from "../ui/field";
 import { useResourceAction } from "./resource-action";
 import { ResourceConfirmDialog } from "./resource-confirm-dialog";
-import { CheckLabel } from "../../components/ui/check-label";
-import { HelpHint } from "../../components/ui/help-hint";
-import { LoadingState } from "../../components/ui/loading";
+import { CheckLabel } from "../ui/check-label";
+import { HelpHint } from "../ui/help-hint";
+import { LoadingState } from "../ui/loading";
 
 /**
  * The device owner's switch for remote commands, on its compute instance:

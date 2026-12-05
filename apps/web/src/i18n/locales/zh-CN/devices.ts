@@ -549,7 +549,8 @@ export const devices: Translation<typeof en> = {
     title: "资源",
     intro: "{{device}} 上可供会话使用的软件。",
     introHelpLabel: "关于资源检测",
-    introHelp: "由它的 Worker 在连接时检测。Foundry 从不安装资源。",
+    introHelp: "Worker 连接时会检测资源。你可以在这里设置支持的资源。",
+    setupLabel: "资源设置",
     detected: "已重新检测资源。",
     settingsOpen:
       "{{device}} 上已打开系统设置（{{panes}}）。请在那里打开 Foundry Worker 的权限，然后点击“重新检测”。",
@@ -576,8 +577,6 @@ export const devices: Translation<typeof en> = {
       open: "在资源页查看",
       remoteOn: "远程命令：开",
       remoteOff: "远程命令：关",
-      manageRemote: "管理",
-      manageRemoteLabel: "管理 {{device}} 的远程命令",
       loading: "正在读取资源清单…",
       failed: "无法读取资源清单。",
     },

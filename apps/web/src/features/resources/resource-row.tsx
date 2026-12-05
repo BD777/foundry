@@ -14,19 +14,16 @@ import { ResourceActivityDialog } from "./resource-activity";
 import {
   cuaDriverCheckDetailKeys,
   ResourceBackends,
-} from "./resource-backends";
-import { ResourceComputeAccess } from "./resource-compute-access";
+} from "../../components/resources/resource-backends";
+import { ComputeResourceSettings } from "../../components/resources/compute-resource-settings";
+import { readinessText } from "../../components/resources/resource-readiness";
 import {
   computeDetailsText,
   headlineReadiness,
-  readinessText,
   stateTone,
 } from "./resource-groups";
 import { ResourceLease } from "./resource-lease";
-import {
-  ResourceWorkspacePolicy,
-  type ResourceWorkspaceChoice,
-} from "./resource-workspace-policy";
+import { type ResourceWorkspaceChoice } from "../../components/resources/resource-workspace-policy";
 
 /**
  * One instance: what it is, whether a session could use it, who holds it,
@@ -151,23 +148,13 @@ export function ResourceRow({
         </MutedText>
       ) : null}
       {compute && manageable ? (
-        <>
-          <ResourceComputeAccess
-            allowed={status?.allowRemoteCommands ?? false}
-            computeSlots={status?.computeSlots ?? 0}
-            disabled={reconnecting}
-            instance={instance}
-            onChanged={onChanged}
-          />
-          <ResourceWorkspacePolicy
-            allow={status?.allowWorkspaces ?? []}
-            deny={status?.denyWorkspaces ?? []}
-            disabled={reconnecting}
-            instance={instance}
-            workspaces={workspaces}
-            onChanged={onChanged}
-          />
-        </>
+        <ComputeResourceSettings
+          instance={instance}
+          status={status}
+          disabled={reconnecting}
+          workspaces={workspaces}
+          onChanged={onChanged}
+        />
       ) : null}
       {details.length ? (
         <dl className="fdy-res-details m-0 flex flex-wrap gap-x-3.5 gap-y-0.5 text-xs leading-normal text-ink-muted">

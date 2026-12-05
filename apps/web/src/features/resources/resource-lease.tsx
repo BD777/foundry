@@ -7,8 +7,8 @@ import { ButtonRow } from "../../components/ui/button-row";
 import { MutedText } from "../../components/ui/text";
 import { navigateToChat } from "../../lib/in-app-navigation";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
-import { useResourceAction } from "./resource-action";
-import { ResourceConfirmDialog } from "./resource-confirm-dialog";
+import { useResourceAction } from "../../components/resources/resource-action";
+import { ResourceConfirmDialog } from "../../components/resources/resource-confirm-dialog";
 import { clockTime } from "./resource-groups";
 
 /** Every live lease on an instance (servers before holders only sent holder). */

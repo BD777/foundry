@@ -3,13 +3,19 @@ import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ArrowRight, RefreshCw } from "lucide-react";
 import {
+  cuaDriverBackend,
   macWorkerBackend,
   type DeviceProjection,
   type ResourceInstance,
+  type ResourceSourceStatus,
 } from "@bd777/foundry-protocol";
 import { refreshDeviceResources } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { ComputeResourceSettings } from "../../components/resources/compute-resource-settings";
+import { ResourceBackends } from "../../components/resources/resource-backends";
+import type { ResourceWorkspaceChoice } from "../../components/resources/resource-workspace-policy";
+import { DividedList } from "../../components/ui/divided-list";
 import { navigateToResources } from "../../lib/in-app-navigation";
 import {
   useResourceInventory,
@@ -19,7 +25,6 @@ import { HelpHint } from "../../components/ui/help-hint";
 import { SectionHeader } from "../../components/ui/page-header";
 import { deviceConnection } from "../../lib/device-connection";
 import { DeviceSection } from "./device-section";
-import { MetaLine } from "../../components/ui/meta-line";
 
 /**
  * One line on what the resource inventory lists for the device ("5
@@ -29,17 +34,18 @@ function DeviceResourceSummary({
   device,
   inventory: { list, error, loading },
   instances,
+  summarySource,
 }: {
   device: DeviceProjection;
   inventory: ResourceInventory;
   instances: ResourceInstance[];
+  summarySource?: ResourceSourceStatus;
 }) {
   const { t } = useTranslation("devices");
   const unready = instances.filter(
     (instance) => instance.state === "unready",
   ).length;
   const stale = instances.filter((instance) => instance.stale).length;
-  const source = list?.sources.find((item) => item.id === device.id);
   const summary = list
     ? [
         t("resources.summary.count", { count: instances.length }),
@@ -68,59 +74,60 @@ function DeviceResourceSummary({
         {t("resources.summary.open")}
         <ArrowRight aria-hidden="true" size={14} />
       </Button>
-      {source ? (
-        <MetaLine as="span" className="fdy-device-resource-remote basis-full">
-          <span>
-            {t(
-              source.allowRemoteCommands
-                ? "resources.summary.remoteOn"
-                : "resources.summary.remoteOff",
-            )}
-          </span>
-          {device.owned ? (
-            <Button
-              aria-label={t("resources.summary.manageRemoteLabel", {
-                device: device.label,
-              })}
-              size="sm"
-              variant="ghost"
-              onClick={() => navigateToResources(device.id, "compute")}
-            >
-              {t("resources.summary.manageRemote")}
-              <ArrowRight aria-hidden="true" size={14} />
-            </Button>
-          ) : null}
-        </MetaLine>
+      {summarySource ? (
+        <span className="basis-full">
+          {t(
+            summarySource.allowRemoteCommands
+              ? "resources.summary.remoteOn"
+              : "resources.summary.remoteOff",
+          )}
+        </span>
       ) : null}
     </div>
   );
 }
 
-/**
- * The Resource Pool directory for one device: what its worker found that
- * sessions may use. Foundry lists the device's own software and installs
- * nothing. The device's owner can have it detect again, and while the
- * worker's own macOS screen control lacks the person's permission, have the
- * device show its permission prompts and open the right System Settings pane.
- */
+/** Resource inventory and setup for the selected device. */
 export function DeviceResources({
   device,
+  workspaces,
   onRefresh,
 }: {
   device: DeviceProjection;
+  workspaces: readonly ResourceWorkspaceChoice[];
   onRefresh: () => Promise<void>;
 }) {
   const inventory = useResourceInventory({ device: device.id });
   const instances = (inventory.list?.instances ?? []).filter(
     (instance) => instance.source.id === device.id,
   );
-  const screenControl = instances.find(
-    (instance) =>
-      !instance.readiness.ready &&
-      instance.backends.some((backend) => backend.id === macWorkerBackend),
+  const source = inventory.list?.sources.find((item) => item.id === device.id);
+  const reachable = instances.filter(
+    (instance) => instance.state !== "offline" && instance.state !== "gone",
   );
-  const manageable =
-    Boolean(device.owned) && deviceConnection(device) === "online";
+  const screenControl = reachable.find(
+    (instance) =>
+      instance.state !== "reconnecting" &&
+      instance.backends.some(
+        (backend) =>
+          backend.id === macWorkerBackend && !backend.readiness.ready,
+      ),
+  );
+  const connection = deviceConnection(device);
+  const manageable = Boolean(device.owned) && connection === "online";
+  const setupDisabled = !manageable || source?.online === false;
+  const computerUse = device.owned
+    ? reachable.filter((instance) =>
+        instance.backends.some((backend) => backend.id === cuaDriverBackend),
+      )
+    : [];
+  const compute =
+    device.owned && source
+      ? instances.find(
+          (instance) =>
+            instance.type === "compute" && instance.state !== "gone",
+        )
+      : undefined;
   const { t } = useTranslation("devices");
   const [busy, setBusy] = useState<"detect" | "access" | null>(null);
   const [message, setMessage] = useState("");
@@ -187,8 +194,9 @@ export function DeviceResources({
         device={device}
         inventory={inventory}
         instances={instances}
+        summarySource={compute ? undefined : source}
       />
-      {screenControl && manageable ? (
+      {screenControl && !setupDisabled ? (
         <Alert
           tone="warning"
           title={t("resources.screenAccessTitle")}
@@ -219,6 +227,40 @@ export function DeviceResources({
             components={{ code: <code /> }}
           />
         </Alert>
+      ) : null}
+      {computerUse.length || compute ? (
+        <DividedList aria-label={t("resources.setupLabel")}>
+          {computerUse.map((instance) => (
+            <li className="grid min-w-0 gap-2" key={instance.id}>
+              <h3 className="text-sm font-semibold text-ink wrap-anywhere">
+                {instance.name}
+              </h3>
+              <ResourceBackends
+                instance={instance}
+                setup={manageable || connection === "reconnecting"}
+                disabled={setupDisabled || instance.state === "reconnecting"}
+                onChanged={inventory.reload}
+              />
+            </li>
+          ))}
+          {compute ? (
+            <li className="grid min-w-0 gap-2" key={compute.id}>
+              <h3 className="text-sm font-semibold text-ink wrap-anywhere">
+                {compute.name}
+              </h3>
+              <ComputeResourceSettings
+                instance={compute}
+                status={source}
+                disabled={
+                  connection === "reconnecting" ||
+                  compute.state === "reconnecting"
+                }
+                workspaces={workspaces}
+                onChanged={inventory.reload}
+              />
+            </li>
+          ) : null}
+        </DividedList>
       ) : null}
       {message ? <ToastFeedback tone="success" title={message} /> : null}
       {error ? <ToastFeedback tone="error" title={error} /> : null}

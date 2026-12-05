@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { WorkspaceDialog } from "../../components/workspace/workspace-dialog";
-import { Button } from "../../components/ui/button";
+import { WorkspaceDialog } from "../workspace/workspace-dialog";
+import { Button } from "../ui/button";
 
 /**
  * Asks before an action on a resource, listing what it does. A destructive
