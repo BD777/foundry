@@ -11,7 +11,8 @@ export function windowsEnv(
   return key === undefined ? undefined : env[key];
 }
 
-function withWindowsEnv(
+/** env with name set to value, every other-case spelling of name removed. */
+export function withWindowsEnv(
   env: NodeJS.ProcessEnv,
   name: string,
   value: string,

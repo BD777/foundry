@@ -26,10 +26,28 @@ export function DeviceStatusNotices({
       </Alert>
     );
   }
-  return connection === "offline" ? (
-    <DeviceOfflineNotice device={device} readiness={readiness} />
-  ) : (
-    <DeviceHealthNotices device={device} readiness={readiness} />
+  if (connection === "offline")
+    return <DeviceOfflineNotice device={device} readiness={readiness} />;
+  // No runtime can run here yet: what to install, right where the device is.
+  const setup =
+    device.owned !== false &&
+    (readiness.runtimeSummary === "needs_setup" ||
+      readiness.runtimeSummary === "installing");
+  return (
+    <>
+      {setup ? (
+        <DeviceReadinessPanel
+          device={device}
+          description={t("readiness.setupIntro")}
+          readiness={readiness}
+        />
+      ) : null}
+      <DeviceHealthNotices
+        device={device}
+        inChecklist={setup}
+        readiness={readiness}
+      />
+    </>
   );
 }
 

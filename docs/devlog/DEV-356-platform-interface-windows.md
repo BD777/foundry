@@ -71,3 +71,25 @@
     - [adapters.ts](../../packages/worker/src/harness/agent-runtime/adapters.ts) 与 [codex-compatibility.ts](../../packages/worker/src/session/runner/codex-compatibility.ts)：`npm`、`--version`、`resolvedPath`、`.bin/<id>.cmd`、隔离校验环境（保留 `SystemRoot`/`COMSPEC`/`PATHEXT`/`CLAUDE_CODE_GIT_BASH_PATH` 且隔离 `USERPROFILE`/`APPDATA`/`LOCALAPPDATA`）、Claude SDK 校验注入 `nativeClaudeSpawn`、`currentPlatformHost.removeTree` 全链路兼容 Windows；
     - [native-cli-install.ts](../../packages/worker/src/harness/native/native-cli-install.ts)：`npmAvailable` 经 `nativeCliInvocation`、`officialInstall` 在 Windows 走 PowerShell 5.1+（显式 TLS 1.2，支持 Antigravity `install.ps1` 等官方安装器），且 `FOUNDRY_NATIVE_CLI_INSTALL_COMMAND` 三端一致。
 - **验证**：本地 Worker 35 项测试（31 pass / 0 fail / 4 Windows-only skip）、`pnpm audit:modules`（0 violations、57 platform leaks）、`pnpm audit:contract` 全部通过；已将 `runtime-install-missing.test.mjs` 纳入 `.github/workflows/windows-worker.yml` 在真实 `windows-latest` 上验证。
+
+## 7. 补充迭代：install.ps1 遇到已下线的淘宝 npm 镜像
+
+- **问题**（2026-12-05 本人 Windows 实机）：一键安装在 `npx foundry-worker install` 阶段失败，`npm error CERT_HAS_EXPIRED … https://registry.npm.taobao.org/ajv`。根因是本机 npm 用户配置的 `registry` 仍指向淘宝旧镜像：该域名 2022 年停用，证书已于 2024 年过期，任何 npm 下载都会失败。Foundry 包本身由 Server 提供，但依赖仍从用户配置的 registry 拉取。
+- **修复**（[worker_install_ps1.go](../../apps/server/internal/httpapi/worker_install_ps1.go)）：新增 `Repair-RetiredNpmRegistry`，只在 `npm config get registry` 为 `npm.taobao.org` / `registry.npm.taobao.org` 时，把用户 npm 配置改为官方后继 `https://registry.npmmirror.com/` 并提示，同时设置本次会话 `npm_config_registry`（覆盖来自环境变量的配置）。改写用户配置是为了让 Worker 之后在 Devices 页安装 Agent CLI 时同样可用。其他 registry 不动。
+- **验证与部署**：`TestWindowsInstallScriptPublicRoute` 通过；dev Server `898a79c5bc18`（回滚副本 `foundry-server.pre-npmreg`），公网 `install.ps1` 已含新函数，`/healthz` 200；`registry.npmmirror.com/ajv` 200，`registry.npm.taobao.org` TLS 校验失败（与报错一致）。本机无 PowerShell，脚本未在 Windows 上执行。
+- **验收**：在同一台 Windows 上重跑原一行命令，应先看到黄色 `npm registry … is retired … switching` 提示，然后完成安装配对，设备在 Foundry 显示 Online；`npm config get registry` 显示 `https://registry.npmmirror.com/`。
+
+## 8. 补充迭代：新配对 Windows 设备上远程命令找不到系统程序、Agent 列不出设备
+
+- **问题**（2026-12-06 本人新配对 LG-GRAM，Windows 10 19045）：(1) 会话租用这台设备的 compute 后，`cmd.exe`、`hostname` 都报 `command_not_found`；子进程 PATH 只剩 `C:\Users\wind-\.foundry-tools\bin`。(2) 设备上还没有 workspace 时，`list_resources` 不列这台设备，但 `acquire_resource` 用资源 ID 可以租到。
+- **根因**：(1) `daemon/handlers/resources.ts` 把 `process.env` 复制成普通对象，Windows 上的键是 `Path`，代码读 `env.PATH` 得到 undefined，又新写一个 `PATH`=工具目录；`compute.ts` 把键名转成大写合并时，后写的 `PATH` 覆盖了完整的 `Path`。会话环境（`session-ambient.ts`）早就处理过这个问题，compute 这条路径漏了。(2) `listResourcesForMCP` 按「能看到的 workspace 所在设备」过滤，租用（`resourceHolder`）按「本人拥有的设备」放行，两边规则不一致。
+- **修复**：compute 环境在 Windows 上按不区分大小写读写 PATH（导出 `withWindowsEnv`）；`withManagedTools` / `toolEnvironment` 按平台切分 PATH；`list_resources` 对会话也列出本人拥有的设备。
+- **验证与部署**：Worker 测试（`run-worker-tests.mjs`：windows-exec、managed-tools、compute）26 通过 / 1 Windows-only 跳过；Go `TestListResources*` 等远程 Mac mini 通过，新测试 `TestListResourcesShowsOwnedDeviceWithoutWorkspace` 去掉修复后失败。dev Server `e0c47c61f3ad`、Worker `0.5.7-dev.535.g4b09ca55.local.1796490862`；LG-GRAM 已经 `update_worker` 更新成功；`list_resources` 能列出 LG-GRAM；在 LG-GRAM 上直接执行 `cmd.exe /c hostname && node --version && git --version` 成功，PATH 完整。
+- **已知边界**：Windows 设备上报的登录服务状态固定是 `manager: none`（`service-health.ts` 只实现了 systemd/launchd）；本人已用 `schtasks` 确认两个计划任务存在，所以只是显示问题，没有修。
+
+## 9. 补充迭代：设备页「需要设置」直接给出安装清单
+
+- **问题**（2026-12-06 本人）：LG-GRAM 在设备列表显示「需要设置」，打开设备页没有任何指引。原因：「需要设置」表示一个智能体 CLI 都没装，可设备详情页只在「模型与账号」里写「未登录」，安装按钮只在「模型服务」页和配对弹窗里。
+- **修复**：`DeviceReadiness` 增加 `runtimeSummary`（只看智能体，不含登录服务）；设备在线、属于本人、且 `runtimeSummary` 为 `needs_setup` / `installing` 时，设备详情页顶部显示配对弹窗用的同一个 `DeviceReadinessPanel`（全部安装、逐个安装、失败重试），说明装好后到「模型服务」登录；清单里已经列出的「退出登录后仍运行」和 OOM 不再重复弹提示。
+- **验证**：`pnpm typecheck`、`audit:ui`（15 项）、`device-readiness` / `device-recovery` 测试（新增 `runtimeSummary` 断言）通过；dev Web `4194303836a32b77`；用 e2e-alice 登录 dev，在浏览器里改写 `GET /api/foundry-data`，模拟一台在线、三个智能体都没装的 Windows 设备：1280 浅色和 390 深色都显示清单和 4 个安装按钮，无横向溢出、无页面错误。没有点安装（模拟设备不是真设备）。
+- **后续**（本人要求，未做）：设备级的安装/初始化统一放到设备页，包括 Windows 窗口控制的 cua-driver 安装与授权（现在在「资源」页）。

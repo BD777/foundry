@@ -137,9 +137,12 @@ export function DeviceOfflineNotice({
 export function DeviceHealthNotices({
   device,
   readiness,
+  inChecklist = false,
 }: {
   device: DeviceProjection;
   readiness: DeviceReadiness;
+  /** The readiness checklist is shown and already lists these notices. */
+  inChecklist?: boolean;
 }) {
   const { t } = useTranslation("devices");
   if (device.owned === false) return null;
@@ -150,7 +153,7 @@ export function DeviceHealthNotices({
   const oom = readiness.oomKills;
   return (
     <>
-      {readiness.keepsRunning === "no" ? (
+      {readiness.keepsRunning === "no" && !inChecklist ? (
         <Alert
           tone="warning"
           title={t("recovery.keepRunning.noTitle", { user: user ?? "" })}
@@ -167,7 +170,7 @@ export function DeviceHealthNotices({
           />
         </Alert>
       ) : null}
-      {oom ? (
+      {oom && !inChecklist ? (
         <Alert tone="warning" title={t("recovery.oom.title")}>
           <p>
             {t("recovery.oom.detail", {

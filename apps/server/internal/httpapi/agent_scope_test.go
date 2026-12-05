@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/accounts"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/foundry-dev/foundry/apps/server/internal/testfixture"
 )
@@ -339,6 +341,61 @@ func TestListResourcesFollowsReach(t *testing.T) {
 	}
 	if len(workspaces) != 1 || workspaces[0].ID != "ws_bob" {
 		t.Fatalf("after removing dev_alice, list_workspaces = %+v, want only ws_bob", workspaces)
+	}
+}
+
+// A device its person just paired hosts no workspace yet; the person's
+// sessions may lease it (resourceHolder), so list_resources shows it too.
+func TestListResourcesShowsOwnedDeviceWithoutWorkspace(t *testing.T) {
+	t.Parallel()
+	f := newIsolationFixture(t)
+	ctx := context.Background()
+	db := f.server.store
+	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
+		Device:    store.DeviceProjection{ID: "dev_bob", Label: "dev_bob", Status: "connected", LastSeenLabel: "online"},
+		Workspace: store.WorkspaceProjection{ID: "ws_bob", Name: "ws_bob", LocalPath: "/tmp/w"},
+		Agents: []store.AgentProjection{{
+			ID: "agent_ws_bob", WorkspaceID: "ws_bob", DeviceID: "dev_bob", Provider: "claude", Status: "healthy",
+			AuthMode: "local_config", SecretStored: "local", ConfigScope: "workspace", ConfigLabel: "local", LastSeenLabel: "online",
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pairing, _ := accounts.NewToken()
+	if err := db.CreateDevicePairingToken(ctx, accounts.HashToken(pairing), f.bobID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	credential, _ := accounts.NewToken()
+	if _, err := db.PairDevice(ctx, store.PairDeviceInput{TokenHash: accounts.HashToken(pairing), WorkerFingerprint: "fp_new",
+		RequestedDeviceID: "dev_bob_new", CredentialHash: accounts.HashToken(credential), Now: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
+		Device: store.DeviceProjection{ID: "dev_bob_new", Label: "dev_bob_new", Status: "connected", LastSeenLabel: "online"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.server.resources.Report(ctx, store.ResourceSource{Kind: "device", ID: "dev_bob_new", Label: "dev_bob_new"}, store.ResourcesReport{
+		Instances: []store.DetectedResource{{Key: "compute", Type: "compute", Platform: "windows", Name: "Compute (8 CPUs, 40 GiB)", Detector: "compute@1",
+			Readiness: store.ResourceReadiness{Ready: true, Level: "configured"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	session, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		CreatedByUserID: f.bobID, WorkspaceID: "ws_bob", AgentID: "agent_ws_bob", Provider: "claude", Prompt: "work",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := db.MintAgentSessionToken(ctx, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_resources","arguments":{"deviceId":"dev_bob_new"}}}`
+	raw := doAuthCall(t, f.handler, authCall{method: http.MethodPost, path: "/api/mcp", body: body,
+		headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"}}).Body.String()
+	if !strings.Contains(raw, `dev_bob_new`) || !strings.Contains(raw, `Compute (8 CPUs, 40 GiB)`) {
+		t.Fatalf("bob's agent does not see his new device: %s", raw)
 	}
 }
 

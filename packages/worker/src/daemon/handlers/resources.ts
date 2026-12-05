@@ -13,6 +13,7 @@ import {
   type WindowsWindowAccessResult,
 } from "@bd777/foundry-protocol";
 import { withManagedTools } from "../../skills/managed-tools.js";
+import { windowsEnv, withWindowsEnv } from "../../platform/windows.js";
 import {
   createComputeProvider,
   createCuaDriverProvider,
@@ -128,7 +129,10 @@ const computeProvider = createComputeProvider({
   workspacePaths: () => servedWorkspacePaths(),
   env: () => {
     const { [foundryTokenEnvName]: _token, ...env } = process.env;
-    return { ...env, PATH: withManagedTools(env.PATH) };
+    // A copied Windows env keeps its own spelling (usually Path).
+    return process.platform === "win32"
+      ? withWindowsEnv(env, "PATH", withManagedTools(windowsEnv(env, "PATH")))
+      : { ...env, PATH: withManagedTools(env.PATH) };
   },
 });
 /**

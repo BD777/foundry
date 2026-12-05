@@ -144,10 +144,18 @@ func (s *Server) listResourcesForMCP(call mcpCall) (string, error) {
 		}
 		instances[instance.Source.ID] = append(instances[instance.Source.ID], entry)
 	}
+	// A session leases resources on every device its person owns
+	// (resourceHolder), including one that hosts no workspace yet.
+	leasable := map[string]bool{}
+	if call.actor.Agent() {
+		if holder, err := s.resourceHolder(ctx, call.actor); err == nil {
+			leasable = holder.owned
+		}
+	}
 	reachable := view.scope.filterWorkspaces(all)
 	result := []deviceResources{}
-	for _, device := range view.filterDevices(devices) {
-		if deviceID != "" && device.ID != deviceID {
+	for _, device := range devices {
+		if (!view.seesDevice(device.ID) && !leasable[device.ID]) || (deviceID != "" && device.ID != deviceID) {
 			continue
 		}
 		connection := s.hub.deviceConnection(device.ID)
