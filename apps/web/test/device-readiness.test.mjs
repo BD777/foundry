@@ -43,6 +43,7 @@ test("a device with neither runtime needs setup, and each runtime offers Install
     providerHealth: missingBoth,
   });
   assert.equal(readiness.summary, "needs_setup");
+  assert.equal(readiness.runtimeSummary, "needs_setup");
   assert.equal(readiness.runtimes.claude.state, "missing");
   assert.equal(runtimeAction(readiness.runtimes.codex), "install");
   // 2 GiB: Claude Code would be tight; said, not blocked.
@@ -199,4 +200,23 @@ test("an old worker that reports no program is unknown, not missing", () => {
   });
   assert.equal(readiness.runtimes.claude.state, "unknown");
   assert.equal(readiness.summary, "unknown");
+});
+
+test("a login service that stops at logout needs setup, but not the runtimes", () => {
+  const readiness = deviceReadiness({
+    device: device({
+      system: {
+        platform: "linux",
+        arch: "x64",
+        user: "admin",
+        service: { manager: "systemd", installed: true, linger: false },
+      },
+    }),
+    providerHealth: [
+      health("claude", { installed: true, version: "2.1.300" }, "healthy"),
+      health("codex", { installed: false }),
+    ],
+  });
+  assert.equal(readiness.summary, "needs_setup");
+  assert.equal(readiness.runtimeSummary, "ready");
 });

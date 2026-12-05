@@ -92,6 +92,8 @@ export interface DeviceReadiness {
    * missing or failed to install.
    */
   summary: "ready" | "installing" | "needs_setup" | "unknown";
+  /** The summary from the runtimes alone, without the login service. */
+  runtimeSummary: "ready" | "installing" | "needs_setup" | "unknown";
 }
 
 /** Claude Code asks for 4 GB; a 4 GB machine reports a little less. */
@@ -246,6 +248,7 @@ export function deviceReadiness({
     service,
     keepsRunning,
     oomKills: service?.oomKills?.count ? service.oomKills : undefined,
+    runtimeSummary: summary,
     // A service that stops at logout takes the device away unannounced.
     summary:
       summary === "ready" && keepsRunning === "no" ? "needs_setup" : summary,

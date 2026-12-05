@@ -93,6 +93,8 @@ func TestWindowsInstallScriptPublicRoute(t *testing.T) {
 		"/api/worker/release",
 		"foundry-worker",
 		"Administrator",
+		"Repair-RetiredNpmRegistry",
+		"registry.npmmirror.com",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("install.ps1 missing %q", want)

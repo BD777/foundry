@@ -75,6 +75,8 @@ export const devices = {
     checklistLabel: "What {{device}} needs to run agents",
     pairedIntro:
       "Install the agents it will run; nothing installs until you choose.",
+    setupIntro:
+      "No agent can run on this device yet, so chats cannot start here. Install the agents you want, then sign in to their accounts on Model providers.",
     worker: {
       title: "Foundry worker",
       online: "Connected.",

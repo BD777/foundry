@@ -116,6 +116,22 @@ if (-not $npxCmd) {
   throw "npx.cmd was not found alongside Node.js. Reinstall Node.js LTS and try again."
 }
 
+# npm.taobao.org was retired in 2022 and its certificate expired in 2024; every
+# request to it fails with CERT_HAS_EXPIRED. npmmirror.com is its announced successor.
+function Repair-RetiredNpmRegistry {
+  $ErrorActionPreference = "Continue"
+  $npmCmd = Get-Command npm.cmd -ErrorAction SilentlyContinue
+  if (-not $npmCmd) { return }
+  $registry = ([string](& $npmCmd.Source config get registry 2>$null)).Trim()
+  if ($registry -notmatch '^https?://(registry\.)?npm\.taobao\.org(/|$)') { return }
+  $successor = "https://registry.npmmirror.com/"
+  Write-Host "[Foundry] npm registry $registry is retired (expired certificate); switching your npm config to its successor $successor" -ForegroundColor Yellow
+  & $npmCmd.Source config set registry $successor 2>$null
+  $env:npm_config_registry = $successor
+}
+
+Repair-RetiredNpmRegistry
+
 $baseUrl = $Server.Trim().TrimEnd('/')
 Write-Host "[Foundry] Fetching worker release metadata from $baseUrl..." -ForegroundColor Cyan
 $release = Invoke-RestMethod -Uri "$baseUrl/api/worker/release" -Method Get

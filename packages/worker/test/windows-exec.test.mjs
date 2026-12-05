@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import test from "node:test";
-import { windowsShimInvocation } from "../dist/platform/windows.js";
+import {
+  windowsEnv,
+  windowsShimInvocation,
+  withWindowsEnv,
+} from "../dist/platform/windows.js";
 import { execBounded, findOnPath } from "../dist/resources/exec.js";
 
 const first = win32.join("D:\\", "工具 One");
@@ -130,3 +134,15 @@ test(
     }
   },
 );
+
+test("Windows env copies replace PATH under every spelling", () => {
+  const copied = { Path: `${first};${second}`, Other: "kept" };
+  const tools = win32.join("C:\\", "Users", "me", ".foundry-tools", "bin");
+  const env = withWindowsEnv(
+    copied,
+    "PATH",
+    `${tools};${windowsEnv(copied, "PATH")}`,
+  );
+  assert.deepEqual(env, { Other: "kept", PATH: `${tools};${first};${second}` });
+  assert.deepEqual(copied, { Path: `${first};${second}`, Other: "kept" });
+});

@@ -74,6 +74,8 @@ export const devices: Translation<typeof en> = {
   readiness: {
     checklistLabel: "{{device}} 运行智能体所需",
     pairedIntro: "安装它要运行的智能体；在你选择之前不会安装任何东西。",
+    setupIntro:
+      "这台设备还没有可用的智能体，暂时不能在这里开对话。安装要用的智能体，装好后到「模型服务」页登录账号。",
     worker: {
       title: "Foundry Worker",
       online: "已连接。",
