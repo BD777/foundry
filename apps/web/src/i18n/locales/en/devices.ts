@@ -579,7 +579,8 @@ export const devices = {
     intro: "Software on {{device}} that sessions may use.",
     introHelpLabel: "About resource detection",
     introHelp:
-      "Its worker detects them when it connects. Foundry never installs resources.",
+      "The worker detects resources when it connects. You can set up supported resources here.",
+    setupLabel: "Resource setup",
     detected: "Resources detected again.",
     settingsOpen:
       "System Settings is open on {{device}} ({{panes}}). Turn on the Foundry worker there, then choose Detect again.",
@@ -606,8 +607,6 @@ export const devices = {
       open: "Open in Resources",
       remoteOn: "Remote commands: on",
       remoteOff: "Remote commands: off",
-      manageRemote: "Manage",
-      manageRemoteLabel: "Manage remote commands of {{device}}",
       loading: "Reading the resource inventory…",
       failed: "Could not read the resource inventory.",
     },

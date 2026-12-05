@@ -93,3 +93,9 @@
 - **修复**：`DeviceReadiness` 增加 `runtimeSummary`（只看智能体，不含登录服务）；设备在线、属于本人、且 `runtimeSummary` 为 `needs_setup` / `installing` 时，设备详情页顶部显示配对弹窗用的同一个 `DeviceReadinessPanel`（全部安装、逐个安装、失败重试），说明装好后到「模型服务」登录；清单里已经列出的「退出登录后仍运行」和 OOM 不再重复弹提示。
 - **验证**：`pnpm typecheck`、`audit:ui`（15 项）、`device-readiness` / `device-recovery` 测试（新增 `runtimeSummary` 断言）通过；dev Web `4194303836a32b77`；用 e2e-alice 登录 dev，在浏览器里改写 `GET /api/foundry-data`，模拟一台在线、三个智能体都没装的 Windows 设备：1280 浅色和 390 深色都显示清单和 4 个安装按钮，无横向溢出、无页面错误。没有点安装（模拟设备不是真设备）。
 - **后续**（本人要求，未做）：设备级的安装/初始化统一放到设备页，包括 Windows 窗口控制的 cua-driver 安装与授权（现在在「资源」页）。
+
+## 10. 补充迭代：设备级安装与设置统一放到设备页
+
+- **问题**（2026-12-06 本人）：「设备页应该也要支持device维度的一些东西的install/initialize/setup」。cua-driver 安装/修复、macOS 授权、Windows 窗口访问、允许远程命令、共享租约数、可租用的工作区，之前只在「资源」页。
+- **改动**（子会话 `sess_1796493132458762968`，本会话审查）：这些控件移到 `apps/web/src/components/resources/`，资源页和设备页「资源」标签共用同一份；设备页「资源」标签逐项显示需要设置的资源和计算资源设置。顺带修了两个原有问题：未就绪时显示本地化的缺项（「未就绪：未安装 cua-driver」），不再出现「已安装」和英文原因；只有驱动已安装时才显示「撤销窗口访问」。
+- **验证**：24 个定向 Web 测试、`audit:ui` 15 项、`typecheck`、Prettier 通过；Chromium 模拟一台 Windows 设备（缺智能体 CLI、缺 cua-driver），1280 浅色 / 390 深色，键盘焦点、安装确认、忙碌、失败、重试状态都检查过；截图在 `.foundry/attachments/device-setup/v2/`。安装用拦截响应模拟，没有改真实设备。

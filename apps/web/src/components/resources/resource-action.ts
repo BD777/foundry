@@ -1,4 +1,4 @@
-import { toast } from "../../components/ui/toast";
+import { toast } from "../ui/toast";
 import { useRef, useState } from "react";
 import { errorText } from "../../lib/errors";
 

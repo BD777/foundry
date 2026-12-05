@@ -278,7 +278,11 @@ export function DevicesFeature(props: DevicesFeatureProps) {
             className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-7"
           >
             {section === "resources" || !device.owned ? (
-              <DeviceResources device={device} onRefresh={onRefresh} />
+              <DeviceResources
+                device={device}
+                workspaces={workspaces}
+                onRefresh={onRefresh}
+              />
             ) : null}
             {section === "agents" && device.owned ? (
               <DeviceAccess

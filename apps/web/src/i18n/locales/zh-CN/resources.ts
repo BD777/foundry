@@ -53,8 +53,8 @@ export const resources: Translation<typeof en> = {
   },
   readiness: {
     ready: "就绪 · {{level}}",
-    notReady: "未就绪 · {{level}}",
-    withReason: "{{readiness}} — {{reason}}",
+    notReady: "未就绪",
+    withReason: "未就绪：{{reason}}",
   },
   stale: "过期",
   staleNotice: "最近一次扫描时检测器失败，这里显示的是上一次的结果。",
@@ -142,8 +142,7 @@ export const resources: Translation<typeof en> = {
   windows: {
     refresh: "检查窗口访问权限",
     checking: "正在检查窗口访问权限…",
-    approval:
-      "在「资源」中选择窗口，然后在 Windows 电脑上点击「Allow（允许）」。",
+    approval: "在此选择窗口，然后在 Windows 电脑上点击「Allow（允许）」。",
     choose: "选择窗口",
     chooseDescription: "选择窗口后，{{device}} 上会出现本机确认提示。",
     loading: "正在查找 {{device}} 上的窗口…",

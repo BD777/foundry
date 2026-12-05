@@ -51,8 +51,8 @@ export const resources = {
   },
   readiness: {
     ready: "Ready · {{level}}",
-    notReady: "Not ready · {{level}}",
-    withReason: "{{readiness}} — {{reason}}",
+    notReady: "Not ready",
+    withReason: "Not ready: {{reason}}",
   },
   stale: "Stale",
   staleNotice:
@@ -149,8 +149,7 @@ export const resources = {
   windows: {
     refresh: "Check window access",
     checking: "Checking window access…",
-    approval:
-      "Choose a window in Resources, then press Allow on the Windows PC.",
+    approval: "Choose a window here, then press Allow on the Windows PC.",
     choose: "Choose a window",
     chooseDescription:
       "Choose a window to send a local approval prompt to {{device}}.",

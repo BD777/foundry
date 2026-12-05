@@ -1,4 +1,4 @@
-import { ToastFeedback } from "../../components/ui/toast";
+import { ToastFeedback } from "../ui/toast";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, KeyRound, Settings } from "lucide-react";
@@ -9,10 +9,10 @@ import {
   type ResourceInstance,
 } from "@bd777/foundry-protocol";
 import { installResourceBackend, refreshDeviceResources } from "../../api";
-import { Alert } from "../../components/ui/alert";
-import { Button } from "../../components/ui/button";
-import { FieldHint } from "../../components/ui/field";
-import { HelpHint } from "../../components/ui/help-hint";
+import { Alert } from "../ui/alert";
+import { Button } from "../ui/button";
+import { FieldHint } from "../ui/field";
+import { HelpHint } from "../ui/help-hint";
 import { WindowsWindowActions } from "./windows-window-actions";
 import { useResourceAction } from "./resource-action";
 import { ResourceConfirmDialog } from "./resource-confirm-dialog";
@@ -21,10 +21,10 @@ import {
   leadingBackendsFirst,
   missingText,
   readinessText,
-} from "./resource-groups";
-import { LoadingState, Spinner } from "../../components/ui/loading";
-import { ButtonRow } from "../../components/ui/button-row";
-import { MutedText } from "../../components/ui/text";
+} from "./resource-readiness";
+import { LoadingState, Spinner } from "../ui/loading";
+import { ButtonRow } from "../ui/button-row";
+import { MutedText } from "../ui/text";
 
 const statusClass = "text-xs leading-[1.6] wrap-anywhere";
 
@@ -115,8 +115,7 @@ export function ResourceBackends({
 }
 
 /**
- * Gets cua-driver going on a Mac, only when the person asks: its official
- * installer, then the macOS grants it needs.
+ * Installs cua-driver on request and offers the platform’s access controls.
  */
 function CuaDriverSetup({
   backend,
@@ -146,6 +145,8 @@ function CuaDriverSetup({
   const windowsAccess =
     windows && !missing.includes("cua_driver_windows_unsupported");
   const canRefresh = windowsAccess && !canInstall;
+  const canRevoke =
+    canRefresh && !missing.includes("cua_driver_windows_window_not_approved");
   const canRequest =
     !canInstall &&
     !missing.includes("cua_driver_awaiting_approval") &&
@@ -299,9 +300,9 @@ function CuaDriverSetup({
           label={t("install.wait", { device: device.label })}
         />
       ) : null}
-      {windowsAccess ? (
+      {canRefresh ? (
         <WindowsWindowActions
-          canChoose={canRefresh}
+          canRevoke={canRevoke}
           device={device}
           disabled={disabled || Boolean(action.running)}
           onChanged={onChanged}

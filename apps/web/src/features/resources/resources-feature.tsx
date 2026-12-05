@@ -26,10 +26,10 @@ import {
   type ResourceDeviceGroup,
   type ResourceFilter,
 } from "./resource-groups";
-import { useResourceAction } from "./resource-action";
-import { ResourceConfirmDialog } from "./resource-confirm-dialog";
+import { useResourceAction } from "../../components/resources/resource-action";
+import { ResourceConfirmDialog } from "../../components/resources/resource-confirm-dialog";
 import { ResourceRow } from "./resource-row";
-import type { ResourceWorkspaceChoice } from "./resource-workspace-policy";
+import type { ResourceWorkspaceChoice } from "../../components/resources/resource-workspace-policy";
 import { Skeleton } from "../../components/ui/loading";
 import { PageHeader } from "../../components/ui/page-header";
 

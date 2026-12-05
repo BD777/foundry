@@ -222,6 +222,32 @@ const row = (container, name) =>
     (node) => node.querySelector("strong").textContent === name,
   );
 
+test("readiness localizes known setup gaps and falls back to detector text", async () => {
+  const { readinessText } =
+    await import("../src/components/resources/resource-readiness.ts");
+  await i18n.changeLanguage("zh-CN");
+  try {
+    const readiness = {
+      ready: false,
+      level: "installed",
+      reason: "Detector reason",
+    };
+    assert.equal(
+      readinessText({
+        ...readiness,
+        missing: ["unknown", "cua_driver_not_installed"],
+      }),
+      "未就绪：未安装 cua-driver",
+    );
+    assert.equal(
+      readinessText({ ...readiness, missing: ["unknown"] }),
+      "未就绪：Detector reason",
+    );
+  } finally {
+    await i18n.changeLanguage("en");
+  }
+});
+
 test("the inventory is grouped by type, then device, with readiness in words", async () => {
   window.history.replaceState(null, "", "/resources?workspace=ws_1");
   reads.length = 0;
@@ -242,10 +268,7 @@ test("the inventory is grouped by type, then device, with readiness in words", a
   const screenRow = row(page.container, "Desktop");
   assert.equal(screenRow.dataset.state, "unready");
   assert.equal(screenRow.dataset.stale, "true");
-  assert.match(
-    screenRow.textContent,
-    /Not ready · installed — Screen Recording is off for the worker\./,
-  );
+  assert.match(screenRow.textContent, /Not ready: Screen Recording permission/);
   assert.match(screenRow.textContent, /Stale/);
   assert.ok(
     screenRow.querySelector('button[aria-label="About stale resources"]'),
@@ -343,6 +366,30 @@ test("a change on the stream or a resync reads the inventory again", async () =>
   await page.unmount();
 });
 
+function renderDeviceResources({
+  owned = true,
+  status = "connected",
+  workspaces = [],
+} = {}) {
+  return render(DevicesFeature, {
+    devices: [{ ...studio, status, owned }],
+    workspaces,
+    activeWorkspaceId: "",
+    profiles: [],
+    agentProfiles: [],
+    providerHealth: [],
+    deviceProfiles: [],
+    deviceSkillRoots: [],
+    selectedDeviceId: "dev_a",
+    section: "resources",
+    onSelect: () => {},
+    onOpenWorkspaces: () => {},
+    onOpenWorkspace: async () => true,
+    onRefresh: async () => {},
+    onManageConnections: () => {},
+  });
+}
+
 test("a device's Resources section sums up its inventory and opens the page", async () => {
   window.history.replaceState(
     null,
@@ -350,76 +397,19 @@ test("a device's Resources section sums up its inventory and opens the page", as
     "/devices/dev_a/resources?workspace=ws_1",
   );
   reads.length = 0;
-  const pops = [];
-  const onPop = () => pops.push(window.location.pathname);
-  window.addEventListener("popstate", onPop);
-  const view = await render(DevicesFeature, {
-    devices: [{ ...studio, status: "connected", owned: true }],
-    workspaces: [],
-    activeWorkspaceId: "",
-    profiles: [],
-    agentProfiles: [],
-    providerHealth: [],
-    deviceProfiles: [],
-    deviceSkillRoots: [],
-    selectedDeviceId: "dev_a",
-    section: "resources",
-    onSelect: () => {},
-    onOpenWorkspaces: () => {},
-    onOpenWorkspace: async () => true,
-    onRefresh: async () => {},
-    onManageConnections: () => {},
-  });
+  const view = await renderDeviceResources();
   assert.ok(reads.includes("?device=dev_a"), reads.join(" | "));
   const summary = view.container.querySelector(".fdy-device-resource-summary");
-  assert.ok(summary, "the summary line renders");
   assert.match(summary.textContent, /2 resources · 1 not ready · 1 stale/);
-  // The macOS screen-control actions keep their place below it.
+  assert.match(summary.textContent, /Remote commands: off/);
   assert.match(view.container.textContent, /Detect again/);
 
-  const open = [...summary.querySelectorAll("button")].find((node) =>
-    node.textContent.includes("Open in Resources"),
-  );
-  await act(async () => open.click());
+  await click(buttonIn(summary, "Open in Resources"));
   assert.equal(window.location.pathname, "/resources");
   const params = new URLSearchParams(window.location.search);
   assert.equal(params.get("device"), "dev_a");
   assert.equal(params.get("workspace"), "ws_1");
-  assert.deepEqual(pops, ["/resources"]);
-  window.removeEventListener("popstate", onPop);
   await view.unmount();
-
-  // Remote commands: their state, and the way to the compute row.
-  window.history.replaceState(null, "", "/devices?workspace=ws_1");
-  const again = await render(DevicesFeature, {
-    devices: [{ ...studio, status: "connected", owned: true }],
-    workspaces: [],
-    activeWorkspaceId: "",
-    profiles: [],
-    agentProfiles: [],
-    providerHealth: [],
-    deviceProfiles: [],
-    deviceSkillRoots: [],
-    selectedDeviceId: "dev_a",
-    section: "resources",
-    onSelect: () => {},
-    onOpenWorkspaces: () => {},
-    onOpenWorkspace: async () => true,
-    onRefresh: async () => {},
-    onManageConnections: () => {},
-  });
-  const line = again.container.querySelector(".fdy-device-resource-remote");
-  assert.match(line.textContent, /Remote commands: off\s*·\s*Manage/);
-  await act(async () =>
-    line
-      .querySelector('button[aria-label="Manage remote commands of Studio"]')
-      .click(),
-  );
-  const target = new URLSearchParams(window.location.search);
-  assert.equal(window.location.pathname, "/resources");
-  assert.equal(target.get("device"), "dev_a");
-  assert.equal(target.get("type"), "compute");
-  await again.unmount();
 });
 
 // --- Leases, setup and activity (the device's owner) ---
@@ -653,7 +643,7 @@ test("Install cua-driver shows only when it is not installed and reports how it 
   const second = row(page.container, "Second screen");
   assert.match(
     second.textContent,
-    /Used through cua-driver \(operated through Foundry\) — Not ready · installed — cua-driver is not installed\./,
+    /Used through cua-driver \(operated through Foundry\) — Not ready: cua-driver is not installed/,
   );
   assert.equal(buttonIn(second, "Request access"), undefined);
 
@@ -733,7 +723,7 @@ test("Request access asks the Mac for cua-driver's grants", async () => {
   const third = row(page.container, "Third screen");
   assert.match(
     third.textContent,
-    /Not ready · installed/,
+    /Not ready: Accessibility permission, Screen Recording permission/,
     "readiness of the backend in words",
   );
   routes["POST /api/devices/dev_a/resources/refresh"] = () => [
@@ -920,7 +910,7 @@ test("cua-driver's readiness leads the headline; the worker's own grants come se
   const both = row(fresh.container, "Both screen");
   assert.match(
     both.querySelector(".fdy-res-readiness").textContent,
-    /^Not ready · configured — Waiting for you on the Mac/,
+    /^Not ready: approval on the Mac/,
   );
   const lines = [...both.querySelectorAll(".fdy-res-backends > li")].map(
     (item) => item.textContent,
@@ -1045,6 +1035,98 @@ const allowSwitch = (node) =>
   [...node.querySelectorAll("label")]
     .find((label) => label.textContent.includes(allowLabel))
     ?.querySelector('input[type="checkbox"]');
+
+test("device resource setup uses the selected device and preserves ownership checks", async () => {
+  const windows = { ...notInstalled, platform: "windows" };
+  extraInstances = [
+    windows,
+    studioCompute,
+    { ...notInstalled, id: "res_other", source: laptop },
+  ];
+  sources[0].allowWorkspaces = ["ws_2"];
+  const workspaces = [
+    { id: "ws_1", name: "Foundry", deviceId: studio.id },
+    { id: "ws_2", name: "Other device project", deviceId: laptop.id },
+  ];
+  window.history.replaceState(null, "", "/devices/dev_a/resources");
+  const page = await renderDeviceResources({ workspaces });
+  const setup = page.container.querySelector('ul[aria-label="Resource setup"]');
+  assert.equal(setup.children.length, 2);
+  assert.ok(allowSwitch(setup));
+  assert.equal(buttonIn(setup, "Revoke window access"), undefined);
+  assert.match(setup.textContent, /Other device project/);
+  assert.doesNotMatch(setup.textContent, /Laptop compute/);
+
+  calls.length = 0;
+  routes["POST /api/devices/dev_a/resources/install"] = () => {
+    const readiness = {
+      ready: false,
+      level: "installed",
+      missing: ["cua_driver_windows_window_not_approved"],
+    };
+    extraInstances[0] = {
+      ...windows,
+      readiness,
+      backends: [{ ...windows.backends[0], readiness }],
+    };
+    return [200, { backend: "cua-driver", ok: true }];
+  };
+  await click(buttonIn(setup, "Install cua-driver"));
+  assert.match(
+    dialog().textContent,
+    /checks its checksum and Windows signature/,
+  );
+  assert.equal(calls.length, 0);
+  await click(buttonIn(dialog(), "Install"));
+  assert.deepEqual(calls.at(-1).body, { backend: "cua-driver" });
+  assert.ok(buttonIn(setup, "Choose a window"));
+  assert.equal(buttonIn(setup, "Revoke window access"), undefined);
+  assert.equal(window.location.pathname, "/devices/dev_a/resources");
+  await page.unmount();
+
+  const shared = await renderDeviceResources({ owned: false, workspaces });
+  assert.equal(buttonIn(shared.container, "Choose a window"), undefined);
+  assert.equal(allowSwitch(shared.container), undefined);
+  await shared.unmount();
+
+  const reconnecting = await renderDeviceResources({
+    status: "reconnecting",
+    workspaces,
+  });
+  assert.equal(
+    buttonIn(reconnecting.container, "Choose a window").disabled,
+    true,
+  );
+  assert.equal(allowSwitch(reconnecting.container).disabled, true);
+  await reconnecting.unmount();
+});
+
+test("device setup offers Mac worker permissions even when cua-driver is ready", async () => {
+  extraInstances = [
+    {
+      ...held,
+      backends: [
+        cuaReady,
+        {
+          id: "foundry-worker",
+          mode: "native_session",
+          readiness: screen.readiness,
+        },
+      ],
+      details: { grantTo: "/Applications/Foundry.app" },
+    },
+  ];
+  const page = await renderDeviceResources();
+  assert.match(
+    page.container.textContent,
+    /Screen control needs your permission/,
+  );
+  assert.equal(
+    page.container.querySelector("code").textContent,
+    "/Applications/Foundry.app",
+  );
+  await page.unmount();
+});
 
 async function renderCompute(
   owned,
@@ -1394,9 +1476,20 @@ test("the Windows owner chooses an opaque window, receives local feedback, and r
           ];
         case "request":
           assert.deepEqual(body, { action: "request", choice });
-          return ++attempt === 1 ? first.promise : [200, { ok: true }];
+          if (++attempt === 1) return first.promise;
+          extraInstances[0] = {
+            ...extraInstances[0],
+            readiness: ready,
+            backends: [cuaReady],
+          };
+          return [200, { ok: true }];
         case "revoke":
           assert.deepEqual(body, { action: "revoke" });
+          extraInstances[0] = {
+            ...extraInstances[0],
+            readiness,
+            backends: [{ ...cuaReady, readiness }],
+          };
           return [200, { ok: true }];
         default:
           assert.fail(JSON.stringify(body));
@@ -1405,6 +1498,7 @@ test("the Windows owner chooses an opaque window, receives local feedback, and r
   };
   const page = await render(ResourcesFeature, { ownedDeviceIds: ["dev_a"] });
   const win = row(page.container, "Windows window control");
+  assert.equal(buttonIn(win, "Revoke window access"), undefined);
   await click(buttonIn(win, "Choose a window"));
   assert.match(dialog().textContent, /Budget notesNotepad/);
   assert.ok(!dialog().textContent.includes(choice));
@@ -1418,4 +1512,5 @@ test("the Windows owner chooses an opaque window, receives local feedback, and r
   assert.match(win.textContent, /approved on the Windows PC/);
   await click(buttonIn(win, "Revoke window access"));
   assert.match(win.textContent, /Window access revoked/);
+  assert.equal(buttonIn(win, "Revoke window access"), undefined);
 });
