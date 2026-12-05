@@ -99,3 +99,11 @@
 - **问题**（2026-12-06 本人）：「设备页应该也要支持device维度的一些东西的install/initialize/setup」。cua-driver 安装/修复、macOS 授权、Windows 窗口访问、允许远程命令、共享租约数、可租用的工作区，之前只在「资源」页。
 - **改动**（子会话 `sess_1796493132458762968`，本会话审查）：这些控件移到 `apps/web/src/components/resources/`，资源页和设备页「资源」标签共用同一份；设备页「资源」标签逐项显示需要设置的资源和计算资源设置。顺带修了两个原有问题：未就绪时显示本地化的缺项（「未就绪：未安装 cua-driver」），不再出现「已安装」和英文原因；只有驱动已安装时才显示「撤销窗口访问」。
 - **验证**：24 个定向 Web 测试、`audit:ui` 15 项、`typecheck`、Prettier 通过；Chromium 模拟一台 Windows 设备（缺智能体 CLI、缺 cua-driver），1280 浅色 / 390 深色，键盘焦点、安装确认、忙碌、失败、重试状态都检查过；截图在 `.foundry/attachments/device-setup/v2/`。安装用拦截响应模拟，没有改真实设备。
+
+## 11. 补充迭代：Windows Worker 更新卡在设置私有权限
+
+- **问题**（2026-12-06 DEV-359 部署时发现）：LG-GRAM 两次 `update_worker` 都在 `installing` 步骤失败，`spawnSync …\powershell.exe ETIMEDOUT`，设备留在旧版 dev.535。
+- **排查**：更新日志和 `self-update-status.json` 显示，npm 装完后，新运行时目录已经移进 `runtime\`（两个 539 目录都在），失败在写 `runtime\active.json`。私有写入默认会给父目录 `runtime\` 设置受保护、可继承的 ACL；Windows 每次设置都会改写所有子项的继承项。`runtime\` 下保留了 5 份运行时，共 52,731 项，在设备上实测设置一次要 17.2 s，超过 15 s 的超时。权限缓存只在进程内有效，所以每次更新、每次 Worker 连接（`daemon-connection.ts` 对整个 `.foundry`）都会重新设置一遍，文件越多越慢。PowerShell 本身（约 0.3–0.5 s）、计划任务的 stop/status 都不慢，已逐项实测排除。
+- **修复**：`windowsPrivateAclInvocation` 的脚本先读当前 ACL，已经是本人独占的受保护 ACL 就直接退出，不再调用 `SetAccessControl`；只有不符合时才设置并复核。
+- **验证**：在 LG-GRAM 上直接执行新脚本：`runtime\` 297 ms（原来 17.2 s），`.foundry` 296 ms；新建目录和文件仍被设为受保护的本人独占 ACL（`D:PAI(A;OICI;FA;;;<SID>)` / `D:PAI(A;;FA;;;<SID>)`）。`storage.test.mjs`、`windows-exec.test.mjs` 11 通过 / 1 Windows-only 跳过。
+- **未做**：Windows 上旧运行时不会被清理（`pruneRuntimes` 只在 macOS/Linux 调用），每次更新都多留一份。修复后不再导致超时，但会占磁盘（LG-GRAM 只剩约 10 GiB）。

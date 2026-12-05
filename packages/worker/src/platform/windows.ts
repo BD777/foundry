@@ -101,16 +101,22 @@ export function windowsPrivateAclInvocation(
       throw 'Cannot restrict permissions on a reparse point'
     }
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    function Test-PrivateAcl {
+      $current = [IO.${type}]::GetAccessControl($target, 'Access')
+      $rules = @($current.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+      return $current.AreAccessRulesProtected -and $rules.Count -eq 1 -and
+        $rules[0].IdentityReference.Value -eq $sid -and $rules[0].AccessControlType -eq 'Allow' -and
+        $rules[0].FileSystemRights -eq 'FullControl' -and
+        $rules[0].InheritanceFlags -eq '${directory ? "ContainerInherit, ObjectInherit" : "None"}' -and
+        $rules[0].PropagationFlags -eq 'None'
+    }
+    # Setting a directory's ACL rewrites every descendant's inherited entries,
+    # which takes seconds per ten thousand files; skip it when already private.
+    if (Test-PrivateAcl) { exit 0 }
     $acl = [Security.AccessControl.${type}Security]::new()
     $acl.SetSecurityDescriptorSddlForm("D:P(A;${directory ? "OICI" : ""};FA;;;$sid)", 'Access')
     [IO.${type}]::SetAccessControl($target, $acl)
-    $applied = [IO.${type}]::GetAccessControl($target, 'Access')
-    $rules = @($applied.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
-    if (!$applied.AreAccessRulesProtected -or $rules.Count -ne 1 -or
-        $rules[0].IdentityReference.Value -ne $sid -or $rules[0].AccessControlType -ne 'Allow' -or
-        $rules[0].FileSystemRights -ne 'FullControl' -or
-        $rules[0].InheritanceFlags -ne '${directory ? "ContainerInherit, ObjectInherit" : "None"}' -or
-        $rules[0].PropagationFlags -ne 'None') {
+    if (!(Test-PrivateAcl)) {
       throw 'The filesystem did not apply the private ACL'
     }
   `;
