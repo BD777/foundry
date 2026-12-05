@@ -20,6 +20,7 @@ const posixCapabilitiesBase: Omit<
   caseInsensitiveEnv: false,
   hasNativeSandbox: true,
   supportsManagedCliInstall: true,
+  supportsManagedSkillTools: true,
   dirLinkKind: "dir",
   ipcKind: "unix",
   hidesChildWindow: false,

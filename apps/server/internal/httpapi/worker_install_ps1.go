@@ -155,7 +155,7 @@ if (Test-Path $localWorker) {
 
 Write-Host ""
 Write-Host "[Foundry] Setup complete! Your Windows device should now appear Online in Foundry." -ForegroundColor Green
-Write-Host "[Foundry] Optional agent CLIs: irm https://antigravity.google/cli/install.ps1 | iex  |  winget install Anthropic.ClaudeCode  |  npm.cmd install -g @openai/codex" -ForegroundColor DarkGray
+Write-Host "[Foundry] You can now install and manage Agent CLIs (Claude Code, Codex, Antigravity) directly in Foundry's Devices page." -ForegroundColor DarkGray
 `
 
 func (s *Server) handleWindowsInstallScript(w http.ResponseWriter, _ *http.Request) {

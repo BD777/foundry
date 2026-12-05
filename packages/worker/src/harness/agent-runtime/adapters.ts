@@ -5,15 +5,15 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  rmSync,
   readFileSync,
   realpathSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname, resolve, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
+import { currentPlatformHost } from "../../platform/host/index.js";
 import { foundryToolsRoot } from "../../platform/state-root.js";
 import {
   defaultSubscriptionProfileId,
@@ -27,6 +27,10 @@ import {
   parseCliVersion,
 } from "../native/native-cli.js";
 import {
+  nativeCliInvocation,
+  windowsClaudeBash,
+} from "../native/native-invocation.js";
+import {
   activateRuntime,
   runtimeDescriptor,
   type AgentRuntimeId,
@@ -37,18 +41,55 @@ import type { AgentUpdateAdapter, UpdatePlan } from "./update-controller.js";
 const exec = promisify(execFile);
 const sdkPackage = "@anthropic-ai/claude-agent-sdk";
 async function version(executable: string): Promise<string> {
-  const result = await exec(executable, ["--version"], { timeout: 15000 });
+  const invocation = nativeCliInvocation(executable, ["--version"]);
+  const result = await exec(invocation.command, invocation.args, {
+    timeout: 15000,
+    env: invocation.env,
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+    windowsHide: currentPlatformHost.capabilities.hidesChildWindow,
+  });
   const value = parseCliVersion(result.stdout);
   if (!value) throw new Error("The agent executable did not report a version.");
   return value;
 }
 function resolvedPath(command: string): string {
-  if (command.includes("/")) return realpathSync(command);
-  for (const entry of (process.env.PATH ?? "").split(":")) {
-    const candidate = join(entry, command);
-    if (existsSync(candidate)) return realpathSync(candidate);
-  }
+  const located =
+    currentPlatformHost.resolveExecutable(command) ??
+    (existsSync(command) ? command : undefined);
+  if (located) return realpathSync(located);
   throw new Error("Agent executable disappeared.");
+}
+function managedBinPath(cliRoot: string, id: AgentRuntimeId): string {
+  return resolve(
+    cliRoot,
+    "node_modules",
+    ".bin",
+    currentPlatformHost.capabilities.caseInsensitiveEnv ? `${id}.cmd` : id,
+  );
+}
+function validationEnv(
+  scratch: string,
+  extra: Record<string, string>,
+): NodeJS.ProcessEnv {
+  const host = currentPlatformHost;
+  if (!host.capabilities.caseInsensitiveEnv) {
+    return { PATH: process.env.PATH, HOME: scratch, ...extra };
+  }
+  const env: NodeJS.ProcessEnv = {
+    HOME: scratch,
+    USERPROFILE: scratch,
+    APPDATA: scratch,
+    LOCALAPPDATA: scratch,
+    TEMP: scratch,
+    TMP: scratch,
+  };
+  for (const key of ["PATH", "PATHEXT", "SystemRoot", "COMSPEC"]) {
+    const value = host.getEnv(process.env, key);
+    if (value) env[key] = value;
+  }
+  const bashPath = windowsClaudeBash(process.env).path;
+  if (bashPath) env.CLAUDE_CODE_GIT_BASH_PATH = bashPath;
+  return { ...env, ...extra };
 }
 async function installPackage(
   id: AgentRuntimeId,
@@ -61,7 +102,7 @@ async function installPackage(
   const proxyEnv = await resolveProviderProxyEnv(
     defaultSubscriptionProfileId(id),
   );
-  await exec(
+  const invocation = nativeCliInvocation(
     "npm",
     [
       "install",
@@ -76,12 +117,15 @@ async function installPackage(
       ...(optional ? ["--include=optional"] : ["--omit=optional"]),
       `${name}@${target}`,
     ],
-    {
-      timeout: 10 * 60_000,
-      maxBuffer: 2 * 1024 * 1024,
-      env: { ...process.env, ...proxyEnv },
-    },
+    { ...process.env, ...proxyEnv },
   );
+  await exec(invocation.command, invocation.args, {
+    timeout: 10 * 60_000,
+    maxBuffer: 2 * 1024 * 1024,
+    env: invocation.env,
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+    windowsHide: currentPlatformHost.capabilities.hidesChildWindow,
+  });
 }
 function runtimePackage(id: AgentRuntimeId): string {
   return id === "codex" ? "@openai/codex" : "@anthropic-ai/claude-code";
@@ -209,7 +253,7 @@ export function nativeUpdateAdapter(id: AgentRuntimeId): AgentUpdateAdapter {
       const reuse = reused !== undefined;
       const executable = reused
         ? resolvedPath(reused)
-        : resolve(cliRoot, "node_modules", ".bin", id);
+        : managedBinPath(cliRoot, id);
       let candidateVersion: string | undefined;
       if (existsSync(executable)) {
         try {
@@ -271,7 +315,7 @@ export function nativeUpdateAdapter(id: AgentRuntimeId): AgentUpdateAdapter {
         if (id === "codex") {
           const client = new CodexAppServer(
             executable,
-            { PATH: process.env.PATH, HOME: scratch, CODEX_HOME: scratch },
+            validationEnv(scratch, { CODEX_HOME: scratch }),
             scratch,
             { initializeMs: 20000, controlMs: 20000 },
           );
@@ -289,15 +333,26 @@ export function nativeUpdateAdapter(id: AgentRuntimeId): AgentUpdateAdapter {
             );
           await codexBuildCheck(executable, scratch);
         } else if (sdkEntry) {
+          const claudeSpawnUrl = pathToFileURL(
+            resolve(dirname(fileURLToPath(import.meta.url)), "claude-spawn.js"),
+          ).href;
+          const claudeEnv = validationEnv(scratch, {
+            CLAUDE_CONFIG_DIR: scratch,
+            DISABLE_AUTOUPDATER: "1",
+            ANTHROPIC_API_KEY: "",
+            ANTHROPIC_AUTH_TOKEN: "",
+            CLAUDE_API_KEY: "",
+          });
           const script = `
 const sdk = await import(process.argv[1]);
+const { nativeClaudeSpawn } = await import(process.argv[4]);
 let done;
 const closed = new Promise(r => done = r);
 async function* input() { await closed; }
 const q = sdk.query({prompt:input(),options:{
   pathToClaudeCodeExecutable:process.argv[2],cwd:process.argv[3],
-  env:{HOME:process.argv[3],CLAUDE_CONFIG_DIR:process.argv[3],DISABLE_AUTOUPDATER:'1',
-    ANTHROPIC_API_KEY:'',ANTHROPIC_AUTH_TOKEN:'',CLAUDE_API_KEY:''},
+  env:JSON.parse(process.argv[5]),
+  spawnClaudeCodeProcess:nativeClaudeSpawn(undefined, true),
   tools:[],mcpServers:{},settingSources:[],persistSession:false,
 }});
 try { if (!Array.isArray(await q.supportedModels())) throw Error('Invalid native model metadata'); }
@@ -312,8 +367,13 @@ finally { q.close(); done(); }
               pathToFileURL(sdkEntry).href,
               executable,
               scratch,
+              claudeSpawnUrl,
+              JSON.stringify(claudeEnv),
             ],
-            { timeout: 25000 },
+            {
+              timeout: 25000,
+              windowsHide: currentPlatformHost.capabilities.hidesChildWindow,
+            },
           );
         }
         // Only the immutable descriptor switches; credentials and user config never move.
@@ -326,7 +386,7 @@ finally { q.close(); done(); }
         });
         clearNativeCliCache();
       } finally {
-        rmSync(scratch, { recursive: true, force: true });
+        currentPlatformHost.removeTree(scratch);
       }
     },
   };

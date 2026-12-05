@@ -18,6 +18,7 @@ import {
   antigravityCommandCandidates,
   antigravityInvocation,
 } from "../dist/harness/native/antigravity.js";
+import { nativeCliInvocation } from "../dist/harness/native/native-invocation.js";
 import { linkCodexSkills } from "../dist/skills/codex-native-skills.js";
 
 test("PlatformHost exposes consistent orthogonal capabilities across darwin, linux, and win32", () => {
@@ -35,7 +36,8 @@ test("PlatformHost exposes consistent orthogonal capabilities across darwin, lin
   assert.equal(linux.capabilities.dirLinkKind, "dir");
 
   assert.equal(win32.capabilities.hasNativeSandbox, false);
-  assert.equal(win32.capabilities.supportsManagedCliInstall, false);
+  assert.equal(win32.capabilities.supportsManagedCliInstall, true);
+  assert.equal(win32.capabilities.supportsManagedSkillTools, false);
   assert.equal(win32.capabilities.caseInsensitiveEnv, true);
   assert.equal(win32.capabilities.dirLinkKind, "junction");
   assert.equal(win32.capabilities.ipcKind, "named_pipe");
@@ -148,4 +150,37 @@ test("linkCodexSkills links workspace skills via PlatformHost without elevated s
     "SKILL.md",
   );
   assert.equal(readFileSync(linkedSkill, "utf8"), "# demo\n");
+});
+
+test("Windows nativeCliInvocation resolves local --prefix .bin shims directly without cmd.exe", () => {
+  const cliRoot =
+    "C:\\Users\\Alice\\.foundry-tools\\agent-runtimes\\codex\\1.1.0\\cli";
+  const codexShim = `${cliRoot}\\node_modules\\.bin\\codex.cmd`;
+  const codexEntry = `${cliRoot}\\node_modules\\@openai\\codex\\bin\\codex.js`;
+  const claudeRoot =
+    "C:\\Users\\Alice\\.foundry-tools\\agent-runtimes\\claude\\2.1.300\\cli";
+  const claudeShim = `${claudeRoot}\\node_modules\\.bin\\claude.cmd`;
+  const claudeExe = `${claudeRoot}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`;
+  const files = new Set([codexShim, codexEntry, claudeShim, claudeExe]);
+  const isFile = (p) => files.has(p);
+
+  const codex = nativeCliInvocation(
+    codexShim,
+    ["--version"],
+    {},
+    "win32",
+    isFile,
+  );
+  assert.equal(codex.command, process.execPath);
+  assert.deepEqual(codex.args, [codexEntry, "--version"]);
+
+  const claude = nativeCliInvocation(
+    claudeShim,
+    ["--version"],
+    {},
+    "win32",
+    isFile,
+  );
+  assert.equal(claude.command, claudeExe);
+  assert.deepEqual(claude.args, ["--version"]);
 });

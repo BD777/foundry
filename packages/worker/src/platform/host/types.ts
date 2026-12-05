@@ -13,6 +13,7 @@ export interface PlatformCapabilities {
   readonly caseInsensitivePaths: boolean;
   readonly hasNativeSandbox: boolean;
   readonly supportsManagedCliInstall: boolean;
+  readonly supportsManagedSkillTools: boolean;
   readonly dirLinkKind: "dir" | "junction";
   readonly ipcKind: "unix" | "named_pipe";
   readonly hidesChildWindow: boolean;

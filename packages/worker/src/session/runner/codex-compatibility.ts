@@ -10,6 +10,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { CodexAppServerThread } from "./codex-app-server.js";
 import { codexEndpointConfig } from "./codex-options.js";
+import { currentPlatformHost } from "../../platform/host/index.js";
 import { errorMessage } from "../../platform/utils.js";
 
 const answer = "FOUNDRY_COMPATIBILITY_OK";
@@ -103,12 +104,29 @@ export async function verifyCodexCompatibility(
   scratch: string,
 ): Promise<void> {
   const endpoint = await loopbackEndpoint();
-  const env = {
-    PATH: process.env.PATH,
-    HOME: scratch,
-    CODEX_HOME: scratch,
-    CODEX_API_KEY: "foundry-compatibility",
-  };
+  const host = currentPlatformHost;
+  const env: NodeJS.ProcessEnv = host.capabilities.caseInsensitiveEnv
+    ? {
+        ...Object.fromEntries(
+          ["PATH", "PATHEXT", "SystemRoot", "COMSPEC"]
+            .map((key) => [key, host.getEnv(process.env, key)] as const)
+            .filter((entry): entry is [string, string] => Boolean(entry[1])),
+        ),
+        HOME: scratch,
+        USERPROFILE: scratch,
+        APPDATA: scratch,
+        LOCALAPPDATA: scratch,
+        TEMP: scratch,
+        TMP: scratch,
+        CODEX_HOME: scratch,
+        CODEX_API_KEY: "foundry-compatibility",
+      }
+    : {
+        PATH: process.env.PATH,
+        HOME: scratch,
+        CODEX_HOME: scratch,
+        CODEX_API_KEY: "foundry-compatibility",
+      };
   const options = {
     workingDirectory: scratch,
     approvalPolicy: "never",
