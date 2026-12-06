@@ -44,7 +44,7 @@ import { chatHref } from "../../lib/in-app-navigation";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import { ItemPlan } from "./person-list-plan";
 import { FollowingLink, HomeChooser, WorkspaceName } from "./items-home";
-import { ItemNeedsYou } from "./items-needs-you";
+import { ItemNeedsYou, matchingItemWait } from "./items-needs-you";
 import {
   helperStatusLabel,
   itemStatusLabel,
@@ -100,6 +100,7 @@ export function ItemDetail({
 
   const { item, events } = detail;
   const open = item.status === "open";
+  const itemWait = matchingItemWait(item);
 
   const run = async (change: () => Promise<unknown>): Promise<boolean> => {
     setPending(true);
@@ -219,11 +220,11 @@ export function ItemDetail({
   return (
     <article
       aria-label={t("items.detail.label")}
-      className="grid min-w-0 content-start gap-4"
+      className="grid min-w-0 content-start divide-y divide-line [&>*]:py-4 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0"
     >
-      <header className="grid min-w-0 gap-1.5">
+      <header className="grid min-w-0 gap-3">
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-sm text-ink-muted wrap-anywhere">
+          <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-sm text-ink-muted [&>span:first-child]:font-semibold [&>span:first-child]:text-ink">
             {joinParts(infoParts)}
           </p>
           <RowMenu
@@ -285,6 +286,15 @@ export function ItemDetail({
             label={t("items.detail.moreFor", { text: item.text })}
           />
         </div>
+        <div className="flex flex-wrap gap-2">
+          <StatusActions
+            item={item}
+            onArchive={() => void setArchived(true)}
+            onRestore={() => void setArchived(false)}
+            onStatus={(status) => void setStatus(status)}
+            pending={pending}
+          />
+        </div>
         {editing ? (
           <form
             className="flex min-w-0 flex-wrap justify-end gap-2"
@@ -338,32 +348,32 @@ export function ItemDetail({
             workspaces={workspaces}
           />
         ) : null}
+        {quoteShown ? (
+          <blockquote className="min-w-0 border-s-2 border-line ps-3">
+            <ClampedText>{item.quote}</ClampedText>
+          </blockquote>
+        ) : null}
+        {origin ? <p className="text-xs text-ink-muted">{origin}</p> : null}
+        {actionError ? (
+          <Alert title={t("items.detail.actionFailed")} tone="error">
+            {actionError}
+          </Alert>
+        ) : null}
       </header>
-      {quoteShown ? (
-        <blockquote className="border-s-2 border-line ps-4 text-base leading-relaxed wrap-anywhere text-ink">
-          {item.quote}
-        </blockquote>
+      {item.needsYou?.length ? (
+        <DetailSection title={t("home.needsYou.title")}>
+          <ItemNeedsYou
+            item={item}
+            itemWaitId={itemWait?.id}
+            renderPendingQuestion={renderPendingQuestion}
+          />
+        </DetailSection>
       ) : null}
-      {origin ? <p className="text-xs text-ink-faint">{origin}</p> : null}
-      {actionError ? (
-        <Alert title={t("items.detail.actionFailed")} tone="error">
-          {actionError}
-        </Alert>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <StatusActions
-          item={item}
-          onArchive={() => void setArchived(true)}
-          onRestore={() => void setArchived(false)}
-          onStatus={(status) => void setStatus(status)}
-          pending={pending}
-        />
-      </div>
-      <ItemNeedsYou item={item} renderPendingQuestion={renderPendingQuestion} />
       <ItemNow
         item={item}
         onAskContinue={() => void askToContinue()}
         pending={pending}
+        waitingFor={itemWait ? undefined : item.plan?.waitingFor}
       />
       {decided.length ? (
         <DetailSection title={t("items.detail.decisions")}>
@@ -505,10 +515,12 @@ function ItemNow({
   item,
   onAskContinue,
   pending,
+  waitingFor,
 }: {
   item: PersonalAgentItem;
   onAskContinue: () => void;
   pending: boolean;
+  waitingFor?: string;
 }) {
   const { t } = useTranslation("personalAgent");
   const plan = item.plan;
@@ -517,15 +529,8 @@ function ItemNow({
     plan?.progress && plan.progress !== "inbox"
       ? t(`planning.progress.${plan.progress}` as never)
       : "";
-  const lines = [
-    progress ? t("items.detail.progressLine", { progress }) : "",
-    open && plan?.nextAction
-      ? t("planning.next", { action: plan.nextAction })
-      : "",
-    plan?.waitingFor
-      ? t("planning.waitingFor", { reason: plan.waitingFor })
-      : "",
-  ].filter(Boolean);
+  const nextAction = open ? plan?.nextAction : undefined;
+  const hasFields = Boolean(progress || nextAction || waitingFor);
   const mark = itemMark(item);
   const notStarted =
     open &&
@@ -533,8 +538,9 @@ function ItemNow({
     mark.state === "idle" &&
     !item.holderSessionId &&
     !item.summary &&
-    lines.length === 0;
-  if (!item.summary && lines.length === 0 && !notStarted) return null;
+    !hasFields &&
+    !item.plan?.waitingFor;
+  if (!item.summary && !hasFields && !notStarted) return null;
   return (
     <DetailSection title={t("items.detail.now")}>
       {item.summary ? (
@@ -544,14 +550,30 @@ function ItemNow({
           clamp={6}
           tone="ink"
         >
-          <MarkdownContent>{item.summary}</MarkdownContent>
+          <MarkdownContent className="[--md-list-indent:--spacing(4)]" compact>
+            {item.summary}
+          </MarkdownContent>
         </ClampedText>
       ) : null}
-      {lines.map((line, index) => (
-        <p className="text-sm text-ink" key={index}>
-          {line}
-        </p>
-      ))}
+      {hasFields ? (
+        <dl className="grid min-w-0 gap-3">
+          {progress ? (
+            <DetailField label={t("items.detail.progress")}>
+              <p className="text-sm text-ink">{progress}</p>
+            </DetailField>
+          ) : null}
+          {nextAction ? (
+            <DetailField label={t("items.detail.next")}>
+              <ClampedText tone="ink">{nextAction}</ClampedText>
+            </DetailField>
+          ) : null}
+          {waitingFor ? (
+            <DetailField label={t("items.detail.waitingFor")}>
+              <ClampedText tone="ink">{waitingFor}</ClampedText>
+            </DetailField>
+          ) : null}
+        </dl>
+      ) : null}
       {notStarted ? (
         <div className="grid justify-items-start gap-2">
           <p className="text-sm text-ink-muted">
@@ -642,10 +664,25 @@ function DetailSection({
   title: string;
 }) {
   return (
-    <section className="grid gap-2">
+    <section className="grid min-w-0 gap-3">
       <Subheading size="group">{title}</Subheading>
       {children}
     </section>
+  );
+}
+
+function DetailField({
+  children,
+  label,
+}: {
+  children: ReactNode;
+  label: string;
+}) {
+  return (
+    <div className="grid min-w-0 gap-0.5">
+      <dt className="text-xs font-semibold text-ink-muted">{label}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </div>
   );
 }
 

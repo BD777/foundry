@@ -568,8 +568,14 @@ test("the detail shows its plan and its helper opens in a new tab", async () => 
   );
   assert.match(text, /Assistant · OpenLark · Zhang|OpenLark · Zhang/);
   assert.match(text, /please ship it/);
-  assert.match(text, /Progress: In progress/);
-  assert.match(text, /Next: wait for review/);
+  const fields = [...page.container.querySelectorAll("dt")].map((label) => [
+    label.textContent,
+    label.nextElementSibling?.textContent,
+  ]);
+  assert.deepEqual(fields.slice(0, 2), [
+    ["Progress", "In progress"],
+    ["Next", "wait for review"],
+  ]);
   assert.match(text, /the foundry project/);
   assert.match(text, /Started “items page”/);
   const helperLink = page.container.querySelector('a[href*="sess_helper"]');
@@ -577,6 +583,49 @@ test("the detail shows its plan and its helper opens in a new tab", async () => 
   assert.equal(helperLink.getAttribute("target"), "_blank");
 
   await page.unmount();
+});
+
+test("an item wait appears with its action and keeps the full reason", async () => {
+  const reason = "Can we run the comparison?\nUse the isolated workspace.";
+  for (const source of ["item_wait", "question"]) {
+    const page = await mount(
+      ItemDetail,
+      detailProps({
+        item: item("waiting", {
+          needsYou: [
+            {
+              id: "pending_wait",
+              source,
+              title: "Can we run…",
+              createdAt: nowIso,
+            },
+          ],
+          plan: {
+            mode: "record",
+            progress: "waiting",
+            waitingOn: "person",
+            waitingFor: reason,
+          },
+        }),
+        events: [],
+      }),
+    );
+    const { container } = page;
+    const link = container.querySelector('a[href="/pending"]');
+    assert.ok(link, "the entry still opens Needs you");
+    const hasWaitingField = [...container.querySelectorAll("dt")].some(
+      (field) => field.textContent === "Waiting for",
+    );
+    assert.equal(hasWaitingField, source === "question");
+    assert.equal(
+      [...container.querySelectorAll("[data-clamped]")].filter(
+        (prose) => prose.textContent === reason,
+      ).length,
+      1,
+      "the full reason appears once, even when the entry only has a title excerpt",
+    );
+    await page.unmount();
+  }
 });
 
 test("the timeline says what an item waited on the person for and their answer, in their words", async () => {

@@ -540,6 +540,7 @@ function preserveLiteralListMarkers(text: string): string {
 
 export function MarkdownContent({
   children,
+  className,
   compact = false,
   controls,
   deviceFiles = false,
@@ -553,6 +554,7 @@ export function MarkdownContent({
   typedText = false,
 }: {
   children: ReactNode;
+  className?: string;
   /** A quiet, small setting: tighter leading for a compact row's body. */
   compact?: boolean;
   /** Streamdown's public controls config; omitted keeps Foundry's defaults. */
@@ -611,6 +613,7 @@ export function MarkdownContent({
       className={cn(
         "fdy-markdown w-full min-w-0 [overflow-wrap:anywhere]",
         !typedText && (compact ? "leading-[1.45]" : "leading-[1.65]"),
+        className,
       )}
     >
       {splitMarkdownImageTags(content).map((segment, index) =>

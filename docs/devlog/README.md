@@ -4,6 +4,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-06 Web：[DEV-361 事项详情面板](DEV-361-item-details-panel.md)。将状态和操作归到紧凑页头，统一正文与分区样式，长文共用折叠控件，同一条等待理由归入「等你处理」。dev Web `422de10b0a65353a` 已发布。48 项定向测试及 15 项 UI 审计通过，已在真实浏览器检查桌面与窄屏的浅色和深色布局，待本人验收。
+
 2026-12-06 Worker：[DEV-360 Claude 后台任务续答在 Worker 换代时被中断](DEV-360-claude-wakeup-host-drain.md)。后台任务通知和已触发的定时任务在等待首条续答消息期间保住原宿主，等待上限 60 秒。72 项 Linux Worker 回归通过；cottoncpp、sg-chaos 已加载 dev Worker `0.5.7-dev.544.gb3e12e7c.local.1796526716`，sg-chaos 实机换代中收到续答后才关闭旧运行时。待本人验收。
 
 2026-12-06 Worker：[DEV-359 Antigravity Foundry MCP 启动超时与重连](DEV-359-agy-mcp-preload-timeout.md)。使用 agy 原生 MCP 配置并保留工具调用默认超时，Worker 每次等 60 秒；新建和续跑均等待工具目录就绪，失败时重连一次，仍失败则在会话中显示告警。修订版 dev Worker `0.5.7-dev.539.gd4b7bc29.local.1796495232` 已发布，5 台装有 Antigravity 的设备确认加载新执行宿主，sg-chaos 实机通过 15 秒握手续跑。LG-GRAM 的 PowerShell 安装超时已交回 DEV-356 跟进。待本人验收。
