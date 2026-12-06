@@ -62,26 +62,13 @@ async function assertNoHorizontalOverflow(page, label) {
   );
 }
 
-async function checkInlineItemWait(stack, page) {
-  const assistant = await stack.ownerRequest("POST", "/api/personal-agent", {
-    deviceId: stack.deviceId,
-    timezone: "Etc/UTC",
-  });
+async function checkAssistantSlashSkills(stack, page, assistant) {
   const workspaces = await stack.request("GET", "/api/workspaces");
   const workspace = workspaces.find(({ id }) => id !== assistant.workspaceId);
-  check(
-    workspace,
-    "the fixture needs the original project workspace beside the assistant workspace",
-  );
-  const session = await stack
-    .sessionClient(workspace.id)
-    .start("Prepare the comparison.");
-  const itemId = "pai_web_e2e_wait";
-  const now = new Date().toISOString();
-  const question = "请确认要先核对哪一批记录？";
+  check(workspace, "the skill picker fixture needs a project workspace");
   const referenceSkill = "web-e2e-release-check";
-  // There is no person-facing item creation route. Seed only the plan in the
-  // disposable stack. The real server creates and resolves the pending entry.
+  const itemId = "pai_web_e2e_slash";
+  const now = new Date().toISOString();
   const database = new DatabaseSync(stack.database);
   try {
     database.exec("PRAGMA busy_timeout=5000");
@@ -109,37 +96,21 @@ async function checkInlineItemWait(stack, page) {
     database
       .prepare(
         `INSERT INTO pa_items
-      (id, user_id, assistant_id, text, status, source_session_id, created_at, updated_at, home_workspace_id, plan_json)
-      VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, 'open', ?, ?, ?, ?, ?)`,
+       (id, user_id, assistant_id, text, status, home_workspace_id, created_at, updated_at)
+       VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, 'open', ?, ?, ?)`,
       )
       .run(
         itemId,
         assistant.id,
         assistant.id,
-        "Compare the records",
-        session.id,
-        now,
-        now,
+        "Review a sample release",
         workspace.id,
-        JSON.stringify({
-          mode: "record",
-          progress: "waiting",
-          waitingOn: "person",
-          waitingFor: question,
-        }),
+        now,
+        now,
       );
   } finally {
     database.close();
   }
-
-  const before = await stack.ownerRequest("GET", "/api/pending-items");
-  const pending = before.items.find(
-    (entry) => entry.itemId === itemId && entry.source === "item_wait",
-  );
-  check(
-    pending?.itemWaitText === question,
-    "server should expose the exact item wait text",
-  );
   await page.goto(`${stack.base}/items/${itemId}`, {
     waitUntil: "domcontentloaded",
   });
@@ -169,14 +140,71 @@ async function checkInlineItemWait(stack, page) {
   const assistantComposer = page.getByRole("textbox", {
     name: "Message to your assistant",
   });
-  await assistantComposer.fill("/assistant-projects");
+  await assistantComposer.fill("/assistant-proj");
   await page.getByText("/assistant-projects", { exact: true }).waitFor();
   await assistantComposer.press("Tab");
+  const selected = await assistantComposer.inputValue();
   check(
-    (await assistantComposer.inputValue()) === "/assistant-projects ",
-    "Assistant procedure should insert a native slash token",
+    selected === "/assistant-projects ",
+    `Assistant procedure should insert a native slash token, received ${JSON.stringify(selected)}`,
   );
   await assistantComposer.fill("");
+  console.log(
+    "✔ assistant skills: the item inserts a scoped reference and the Assistant inserts a native slash token",
+  );
+}
+
+async function checkInlineItemWait(stack, page, assistant) {
+  const workspaces = await stack.request("GET", "/api/workspaces");
+  const workspace = workspaces.find(({ id }) => id !== assistant.workspaceId);
+  check(
+    workspace,
+    "the fixture needs the original project workspace beside the assistant workspace",
+  );
+  const session = await stack
+    .sessionClient(workspace.id)
+    .start("Prepare the comparison.");
+  const itemId = "pai_web_e2e_wait";
+  const now = new Date().toISOString();
+  const question = "请确认要先核对哪一批记录？";
+  // There is no person-facing item creation route. Seed only the plan in the
+  // disposable stack. The real server creates and resolves the pending entry.
+  const database = new DatabaseSync(stack.database);
+  try {
+    database.exec("PRAGMA busy_timeout=5000");
+    database
+      .prepare(
+        `INSERT INTO pa_items
+      (id, user_id, assistant_id, text, status, source_session_id, created_at, updated_at, plan_json)
+      VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, 'open', ?, ?, ?, ?)`,
+      )
+      .run(
+        itemId,
+        assistant.id,
+        assistant.id,
+        "Compare the records",
+        session.id,
+        now,
+        now,
+        JSON.stringify({
+          mode: "record",
+          progress: "waiting",
+          waitingOn: "person",
+          waitingFor: question,
+        }),
+      );
+  } finally {
+    database.close();
+  }
+
+  const before = await stack.ownerRequest("GET", "/api/pending-items");
+  const pending = before.items.find(
+    (entry) => entry.itemId === itemId && entry.source === "item_wait",
+  );
+  check(
+    pending?.itemWaitText === question,
+    "server should expose the exact item wait text",
+  );
   await page.goto(`${stack.base}/items/${itemId}`, {
     waitUntil: "domcontentloaded",
   });
@@ -426,6 +454,12 @@ async function runSuite(stack, playwright) {
       `✔ navigation-and-layout: ${routes.length} routes verified on 1280x800 light & 390x844 dark with 0 overflow`,
     );
 
+    const assistant = await stack.ownerRequest("POST", "/api/personal-agent", {
+      deviceId: stack.deviceId,
+      timezone: "Etc/UTC",
+    });
+    await checkAssistantSlashSkills(stack, page, assistant);
+
     // 3. Real end-to-end chat turn + native resume in browser DOM
     await page.goto(`${stack.base}/chats`, { waitUntil: "domcontentloaded" });
     const composer = page.locator("textarea").first();
@@ -450,7 +484,7 @@ async function runSuite(stack, playwright) {
       "✔ chat-roundtrip: two-turn browser chat resumed native session and rendered QUARTZ-88",
     );
 
-    await checkInlineItemWait(stack, page);
+    await checkInlineItemWait(stack, page, assistant);
 
     check(
       pageErrors.length === 0,
