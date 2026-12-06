@@ -231,6 +231,7 @@ function permissionPackage(
 }
 
 let calls = [];
+let homeDeviceOnline = true;
 let permissionAnswers = {};
 let memoryLayers = {
   assistantId: "asst_work",
@@ -294,6 +295,7 @@ afterEach(async () => {
   mounted.clear();
   globalThis.fetch = realFetch;
   calls = [];
+  homeDeviceOnline = true;
   permissionAnswers = {};
   memorySorting = emptySorting;
   memoryLayers = {
@@ -318,7 +320,7 @@ async function fixtureFetch(input, init = {}) {
   if (method === "POST" && url.pathname === "/api/assistants")
     return json({ ...assistants[1], id: "asst_created", name: body.name }, 201);
   if (method === "GET" && url.pathname === "/api/assistants/asst_default")
-    return json({ agent: homeAgent, homeDeviceOnline: true });
+    return json({ agent: homeAgent, homeDeviceOnline });
   if (method === "GET" && url.pathname === "/api/agent-sessions")
     return json([]);
   if (
@@ -656,6 +658,36 @@ test("assistant rows create and confirm destructive deletion", async () => {
     ),
   );
   await page.unmount();
+});
+
+test("the assistant offline banner uses a neutral title until the computer name is available", async () => {
+  homeDeviceOnline = false;
+  const props = {
+    assistantId: homeAgent.id,
+    agentProfiles: [],
+    devices: [],
+    workspaces: [],
+    onEvent: () => {},
+  };
+  const { container, root } = await render(AssistantHome, props);
+  const offlineTitle = () =>
+    container.querySelector('[role="alert"] [data-slot="alert-title"]')
+      ?.textContent;
+  assert.equal(offlineTitle(), "This computer is offline");
+
+  const home = { ...devices[0], status: "disconnected" };
+  for (const label of ["", home.id, home.label]) {
+    await act(async () =>
+      root.render(
+        createElement(AssistantHome, {
+          ...props,
+          devices: [{ ...home, label }],
+        }),
+      ),
+    );
+    const expected = label === home.label ? "Studio" : "This computer";
+    assert.equal(offlineTitle(), `${expected} is offline`);
+  }
 });
 
 test("assistant title menu switches, checks the current row, lists all, and creates", async () => {

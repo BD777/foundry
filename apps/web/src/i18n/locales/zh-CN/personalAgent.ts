@@ -438,6 +438,7 @@ export const personalAgent: Translation<typeof en> = {
     },
     offline: {
       title: "{{device}} 现在不在线",
+      unknownTitle: "这台电脑现在不在线",
       body: "消息仍会保存在这里，电脑上线后再处理。现在仍可请求停止，确认需等待电脑重连。",
       action: "换一台电脑",
     },
