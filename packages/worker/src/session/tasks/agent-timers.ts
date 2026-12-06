@@ -358,6 +358,11 @@ export class ClaudeTimerTracker {
     return [...this.tasks.values()];
   }
 
+  /** Claude submitted the timer prompt, including before its first stream message. */
+  get fireStartedAt(): number | undefined {
+    return this.firing && Date.parse(this.firing.startedAt);
+  }
+
   /**
    * The timer turn running since Claude submitted its prompt, once: the
    * runner publishes it with its answer when the turn ends, or drops it when

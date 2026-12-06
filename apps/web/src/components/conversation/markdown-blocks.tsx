@@ -553,7 +553,7 @@ function MarkdownList({
     <Tag
       className={cn(
         blockFlow,
-        "pl-[2em] [p+&]:[--md-flow:0.5em] [li>&]:mt-[0.25em]",
+        "ps-[var(--md-list-indent,2em)] [p+&]:[--md-flow:0.5em] [li>&]:mt-[0.25em]",
         ordered
           ? "list-decimal [:is(ul,ol)_&]:list-[lower-roman]"
           : "list-disc [:is(ul,ol)_&]:list-[circle]",

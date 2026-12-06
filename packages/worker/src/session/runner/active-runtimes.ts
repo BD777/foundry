@@ -207,16 +207,32 @@ export function claudeRuntimeHasLiveWork(
   );
 }
 
-/**
- * Whether the agent process is busy: a turn in progress (whatever it waits
- * on), Claude continuing on its own between turns, or its background work
- * and timers.
- */
+// Allow a minute for Claude to start streaming after a native wakeup. Once
+// a continuation streams, it stays busy until it ends, regardless of age.
+export const claudeWakeupGraceMs = 60_000;
+
+export function claudeRuntimeHasOwnTurn(runtime: ActiveClaudeRuntime): boolean {
+  const now = Date.now();
+  return (
+    !runtime.closed &&
+    (runtime.continuation !== undefined ||
+      (runtime.taskNotificationDeadline ?? 0) > now ||
+      (runtime.timers?.fireStartedAt ?? -Infinity) > now - claudeWakeupGraceMs)
+  );
+}
+
+export function claudeOwnTurnSessions(): string[] {
+  return [...activeClaudeRuntimes.values()]
+    .filter(claudeRuntimeHasOwnTurn)
+    .map((runtime) => runtime.foundrySessionId);
+}
+
+/** Whether the process still owns work that would be lost if it closed. */
 export function claudeRuntimeIsBusy(runtime: ActiveClaudeRuntime): boolean {
   return (
     !runtime.closed &&
     (runtime.pending !== undefined ||
-      runtime.continuation !== undefined ||
+      claudeRuntimeHasOwnTurn(runtime) ||
       claudeRuntimeHasLiveWork(runtime))
   );
 }
@@ -599,7 +615,7 @@ export function sessionsWithNativeWork(): string[] {
     if (
       runtime.foundrySessionId &&
       !runtime.closed &&
-      (runtime.continuation !== undefined || claudeRuntimeHasLiveWork(runtime))
+      (claudeRuntimeHasOwnTurn(runtime) || claudeRuntimeHasLiveWork(runtime))
     )
       sessions.add(runtime.foundrySessionId);
   for (const entry of activeCodexThreads.values())

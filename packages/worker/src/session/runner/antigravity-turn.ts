@@ -1,6 +1,8 @@
 import { getRuntimeSkillAdapter } from "../../skills/runtime-skills.js";
 import type { ManagedSkillRuntime } from "../../skills/skill-materializer.js";
-import { readFile, writeFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -27,6 +29,7 @@ import {
   type AgentProfileLocalConfig,
 } from "../../harness/profiles.js";
 import { PendingReplies } from "../../platform/pending-replies.js";
+import { writePrivateJSONAtomicAsync } from "../../platform/storage.js";
 import { serverMcpURL } from "../../platform/server-link/server-mcp-forwarder.js";
 import {
   sessionAmbientEnvironment,
@@ -101,29 +104,99 @@ function extractAcpToolText(update: {
   };
 }
 
-function mcpServers(session: AgentSession) {
-  const ambient = sessionAmbientEnvironment(session.id);
-  if (!ambient.FOUNDRY_SESSION_TOKEN) return [];
-  const serverURL = ambient.FOUNDRY_SERVER_URL
-    ? new URL(
-        serverMcpURL(new URL("/api/mcp", ambient.FOUNDRY_SERVER_URL).href),
-      ).origin
-    : undefined;
-  return [
-    {
-      name: "foundry",
-      command: process.execPath,
-      args: [
-        fileURLToPath(new URL("../../foundry-cli.js", import.meta.url)),
-        "mcp",
-      ],
-      env: Object.entries({
-        ...ambient,
-        ...(serverURL ? { FOUNDRY_SERVER_URL: serverURL } : {}),
-        FOUNDRY_SESSION_ID: session.id,
-      }).map(([name, value]) => ({ name, value })),
+const foundryMcpReadinessSeconds = 60;
+
+/** The native config is on disk. Give only the bridge a one-use way to get
+ * the bearer token from the Worker, and close it before starting the prompt. */
+async function serveFoundryMcpToken(token: string) {
+  const path = `/${randomUUID()}`;
+  const server = createServer((request, response) => {
+    if (request.method !== "POST" || request.url !== path || !token) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, { Connection: "close" }).end(token);
+    token = "";
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string")
+    throw new Error("Foundry MCP token listener has no loopback address.");
+  return {
+    url: `http://127.0.0.1:${address.port}${path}`,
+    close() {
+      token = "";
+      server.close();
+      server.closeAllConnections();
     },
-  ];
+  };
+}
+
+async function configureFoundryMcp(
+  session: AgentSession,
+  geminiDir: string,
+  profileGeminiDir: string,
+  tokenURL: string,
+  readyFile: string,
+) {
+  const { FOUNDRY_SERVER_URL, FOUNDRY_WORKSPACE_ID } =
+    sessionAmbientEnvironment(session.id);
+  const configPath = join("config", "mcp_config.json");
+  let config: { mcpServers?: Record<string, unknown> } = {};
+  try {
+    config =
+      JSON.parse(await readFile(join(profileGeminiDir, configPath), "utf8")) ??
+      {};
+  } catch {
+    // agy also treats absent or invalid user MCP configuration as empty.
+  }
+  const serverURL = FOUNDRY_SERVER_URL
+    ? new URL(serverMcpURL(new URL("/api/mcp", FOUNDRY_SERVER_URL).href)).origin
+    : undefined;
+  // agy 1.5.25 imposes a separate 10 s preload deadline on ACP mcpServers.
+  // Native config avoids that deadline and preserves agy's default tool-call timeout.
+  await writePrivateJSONAtomicAsync(join(geminiDir, configPath), {
+    ...config,
+    mcpServers: {
+      ...config.mcpServers,
+      foundry: {
+        command: process.execPath,
+        args: [
+          fileURLToPath(new URL("../../foundry-cli.js", import.meta.url)),
+          "mcp",
+        ],
+        env: {
+          FOUNDRY_SERVER_URL: serverURL,
+          FOUNDRY_WORKSPACE_ID,
+          FOUNDRY_SESSION_ID: session.id,
+          FOUNDRY_MCP_SESSION_TOKEN_URL: tokenURL,
+          FOUNDRY_MCP_READY_FILE: readyFile,
+        },
+      },
+    },
+  });
+}
+
+async function waitForFoundryMcp(
+  readyFile: string,
+  deadline: number,
+  signal: AbortSignal,
+): Promise<boolean> {
+  for (;;) {
+    signal.throwIfAborted();
+    if (
+      await access(readyFile).then(
+        () => true,
+        () => false,
+      )
+    )
+      return true;
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return false;
+    await delay(Math.min(100, remaining), undefined, { signal });
+  }
 }
 
 async function buildPromptBlocks(
@@ -275,6 +348,7 @@ export async function runAntigravityWorkspaceSession(
   emitSetup: () => Promise<void>,
   report: (id: string) => void,
   managedSkills?: ManagedSkillRuntime,
+  mcpReadinessSeconds = foundryMcpReadinessSeconds,
 ) {
   const input = currentInput(session);
   if (session.forkNativeSessionId)
@@ -330,6 +404,8 @@ export async function runAntigravityWorkspaceSession(
   let stopCancel = () => {};
   let stopSteer = () => {};
   let disposeSkills: (() => void) | undefined;
+  let mcpTokenSource:
+    Awaited<ReturnType<typeof serveFoundryMcpToken>> | undefined;
   const flushToolInterval = (now = Date.now()) => {
     if (toolIntervalStart !== undefined && runningToolIds.size === 0) {
       toolMs += Math.max(0, now - toolIntervalStart);
@@ -549,8 +625,9 @@ export async function runAntigravityWorkspaceSession(
       turnDir: dir,
     });
     disposeSkills = mountedSkills.dispose;
+    const geminiDir = mountedSkills.geminiDir;
     const invocation = await antigravityInvocationWithProxy(resolvedProfileId, {
-      geminiDir: mountedSkills.geminiDir,
+      geminiDir,
       baseEnv: withoutSessionToken(sessionEnvironment(cwd, profile, session)),
     });
     const permission =
@@ -561,7 +638,7 @@ export async function runAntigravityWorkspaceSession(
     if (bypass) invocation.args.push("--dangerously-skip-permissions");
     let hadActivity = false;
     let terminalText = "";
-    const connect = () =>
+    const openClient = () =>
       new AcpClient(invocation, cwd, {
         acceptUpdate: () => prompting,
         async update({ sessionId, update }) {
@@ -863,7 +940,32 @@ export async function runAntigravityWorkspaceSession(
           }
         },
       });
-    let acp = (client = connect());
+    const mcpToken = sessionAmbientEnvironment(
+      session.id,
+    ).FOUNDRY_SESSION_TOKEN;
+    let readyFile: string | undefined;
+    const connect = async () => {
+      readyFile = undefined;
+      if (mcpToken && geminiDir) {
+        const marker = join(geminiDir, `foundry-mcp-${randomUUID()}.ready`);
+        try {
+          mcpTokenSource = await serveFoundryMcpToken(mcpToken);
+          await configureFoundryMcp(
+            session,
+            geminiDir,
+            join(antigravityHome(resolvedProfileId), ".gemini"),
+            mcpTokenSource.url,
+            marker,
+          );
+          readyFile = marker;
+        } catch {
+          // Handle MCP setup failure the same way as a missing marker.
+        }
+      }
+      cancel.signal.throwIfAborted();
+      return (client = openClient());
+    };
+    let acp = await connect();
     let promptCapabilities: Record<string, boolean> = {};
     const pendingSteers: Array<{
       blocks: Record<string, string>[];
@@ -977,6 +1079,8 @@ export async function runAntigravityWorkspaceSession(
     let baselineStepIndex = -1;
     let lastAcpResult: Record<string, unknown> = {};
     let acpReady = false;
+    let mcpRetried = false;
+    let mcpWarned = false;
     let sessionCapabilities: Record<string, unknown> | undefined;
     for (;;) {
       if (!acpReady) {
@@ -985,7 +1089,8 @@ export async function runAntigravityWorkspaceSession(
         });
         promptCapabilities = agentCapabilities.promptCapabilities ?? {};
         sessionCapabilities = agentCapabilities.sessionCapabilities;
-        const setup = { cwd, mcpServers: mcpServers(session) };
+        const setup = { cwd, mcpServers: [] };
+        const mcpDeadline = performance.now() + mcpReadinessSeconds * 1000;
         const opened = nativeId
           ? await acp.request(
               sessionCapabilities?.resume ? "session/resume" : "session/load",
@@ -995,6 +1100,26 @@ export async function runAntigravityWorkspaceSession(
         nativeId ||= opened.sessionId;
         if (!nativeId)
           throw new Error("Antigravity returned no native session id.");
+        if (mcpToken) {
+          const ready = readyFile
+            ? await waitForFoundryMcp(readyFile, mcpDeadline, cancel.signal)
+            : false;
+          mcpTokenSource?.close();
+          if (!ready && !mcpRetried) {
+            mcpRetried = true;
+            acp.close();
+            acp = await connect();
+            continue;
+          }
+          if (!ready && !mcpWarned) {
+            mcpWarned = true;
+            await emit(
+              "Foundry tools unavailable",
+              "Foundry tools did not load for this turn after reconnecting. Antigravity will continue without them.",
+              "warning",
+            );
+          }
+        }
         if (!prompt) {
           report(nativeId);
           const existingTranscript = await readAntigravityTranscript(
@@ -1108,7 +1233,7 @@ export async function runAntigravityWorkspaceSession(
             }
           }
           acp.close();
-          acp = client = connect();
+          acp = await connect();
           acpReady = false;
           streamKind = "";
           response = "";
@@ -1158,7 +1283,7 @@ export async function runAntigravityWorkspaceSession(
       retries[retry]++;
       await delay(3500, undefined, { signal: cancel.signal });
       acp.close();
-      acp = client = connect();
+      acp = await connect();
       acpReady = false;
       streamKind = "";
       response = "";
@@ -1245,6 +1370,7 @@ export async function runAntigravityWorkspaceSession(
     stopSteer();
     cancel.abort();
     client?.close();
+    mcpTokenSource?.close();
     disposeSkills?.();
     release();
   }

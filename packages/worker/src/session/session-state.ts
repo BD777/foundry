@@ -224,6 +224,8 @@ export interface ActiveClaudeRuntime {
   ownTurnSessionId?: string;
   /** Background tasks that ended since the last answer, as they reported. */
   notifications?: ClaudeTaskNotification[];
+  /** When Claude may still start a turn in response to its task notifications. */
+  taskNotificationDeadline?: number;
   /** The CLI reports command lifecycle, so turns own exactly their stream. */
   commandLifecycle?: boolean;
   /** The latest turn's raw message log; messages between turns go there too. */

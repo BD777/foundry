@@ -37,6 +37,7 @@ import {
   sessionsWithNativeWork,
   closeAllActiveRuntimes,
   startIdleRuntimeSweeps,
+  claudeOwnTurnSessions,
   claudeRuntimeIsBusy,
   closeIdleRuntimes,
   residentSessions,
@@ -240,11 +241,11 @@ export async function serveExecutionHost(
     executions.core.scheduled() === 0 &&
     !sessionWorkBusy() &&
     executions.active().length === 0 &&
+    claudeOwnTurnSessions().length === 0 &&
     ![...activeClaudeRuntimes.values()].some(
       (runtime) =>
         !runtime.closed &&
         (runtime.pending !== undefined ||
-          runtime.continuation !== undefined ||
           Boolean(runtime.background?.hasRunning())),
     );
   const cancelUpgrade = () => {
@@ -278,9 +279,7 @@ export async function serveExecutionHost(
     pid: process.pid,
     startTime: self?.startTime,
     claims: executions.active(),
-    ownTurns: [...activeClaudeRuntimes.values()].flatMap((runtime) =>
-      runtime.ownTurnSessionId ? [runtime.ownTurnSessionId] : [],
-    ),
+    ownTurns: claudeOwnTurnSessions(),
     background: [...activeClaudeRuntimes.values()]
       .filter((runtime) =>
         sessionHasRunningBackgroundTasks(runtime.foundrySessionId),

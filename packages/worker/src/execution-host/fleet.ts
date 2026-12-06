@@ -383,9 +383,9 @@ export class ExecutionHostFleet {
       const idleLongEnough =
         slot.quietSince !== undefined &&
         now - slot.quietSince >= (this.timing?.idleStopMs ?? retiredIdleStopMs);
-      const nothingLeft =
-        idleLongEnough &&
-        !(snapshot.resident ?? []).some((entry) => entry.busy);
+      const nothingLeft = idleLongEnough && !(snapshot.resident ?? []).length;
+      // A resident idle in the last snapshot may have been woken by Claude.
+      // Let its host check again before closing the runtime.
       void this.stopSlot(slot, nothingLeft ? "now" : decision.mode).catch(
         () => undefined,
       );

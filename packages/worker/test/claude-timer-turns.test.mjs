@@ -8,6 +8,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { drainDecision } from "../dist/execution-host/drain.js";
+import {
+  claudeOwnTurnSessions,
+  claudeRuntimeIsBusy,
+  claudeWakeupGraceMs,
+  closeIdleRuntimes,
+  residentSessions,
+  sessionsWithNativeWork,
+} from "../dist/session/runner/active-runtimes.js";
 import {
   emitForClaudeRuntime,
   handleActiveClaudeMessage,
@@ -190,6 +199,116 @@ test("Claude's follow-up to a finished background command stays a background tur
       continued[0].metadata.timerFire.startedAt,
       continued[1].metadata.timerFire.startedAt,
     );
+  });
+});
+
+async function withPendingNotification(run) {
+  await withOutOfBand(async (directory, outOfBand) => {
+    const runtime = runtimeFor(directory);
+    activeClaudeRuntimes.set(runtime.key, runtime);
+    try {
+      firstTurn(runtime, directory);
+      const records = fixture.backgroundFollowUp;
+      const notificationIndex = records.findIndex(
+        ({ data }) => data.subtype === "task_notification",
+      );
+      await replay(runtime, records.slice(0, notificationIndex + 1));
+      assert.equal(runtime.pending, undefined);
+      assert.equal(runtime.continuation, undefined);
+      assert.equal(runtime.background.hasRunning(), false);
+      await run(runtime, records.slice(notificationIndex + 1), outOfBand);
+    } finally {
+      activeClaudeRuntimes.delete(runtime.key);
+    }
+  });
+}
+
+function assertWakeupHeld(runtime) {
+  assert.equal(claudeRuntimeIsBusy(runtime), true);
+  assert.deepEqual(sessionsWithNativeWork(), [runtime.foundrySessionId]);
+  assert.deepEqual(residentSessions(), [
+    { sessionId: runtime.foundrySessionId, busy: true },
+  ]);
+  const snapshot = {
+    busy: claudeRuntimeIsBusy(runtime),
+    claims: [],
+    ownTurns: claudeOwnTurnSessions(),
+    background: [],
+  };
+  assert.deepEqual(snapshot.ownTurns, [runtime.foundrySessionId]);
+  const now = Date.now();
+  assert.equal(drainDecision(snapshot, now, now).action, "wait");
+  assert.deepEqual(closeIdleRuntimes(), []);
+  assert.equal(runtime.closed, false);
+}
+
+function assertWakeupReleased(runtime) {
+  assert.equal(claudeRuntimeIsBusy(runtime), false);
+  assert.deepEqual(sessionsWithNativeWork(), []);
+  assert.deepEqual(claudeOwnTurnSessions(), []);
+  assert.deepEqual(residentSessions(), [
+    { sessionId: runtime.foundrySessionId, busy: false },
+  ]);
+  assert.deepEqual(closeIdleRuntimes(), [runtime.foundrySessionId]);
+  assert.equal(runtime.closed, true);
+}
+
+test("a retiring host keeps Claude after a task notification until the follow-up result", async () => {
+  await withPendingNotification(async (runtime, remaining, outOfBand) => {
+    assertWakeupHeld(runtime);
+    await replay(runtime, remaining);
+    assert.ok(
+      outOfBand.some(
+        (event) => event.metadata?.timerFire?.response === "FINISHED",
+      ),
+    );
+    assertWakeupReleased(runtime);
+  });
+});
+
+test("a task notification bookkeeping result releases Claude without a follow-up", async () => {
+  await withPendingNotification(async (runtime) => {
+    assertWakeupHeld(runtime);
+    await handleActiveClaudeMessage(runtime, {
+      type: "result",
+      subtype: "success",
+      origin: { kind: "task-notification" },
+      num_turns: 0,
+    });
+    assertWakeupReleased(runtime);
+  });
+});
+
+test("a task notification that never starts a follow-up expires", async (t) => {
+  t.mock.method(Date, "now", () => 1_000_000);
+  await withPendingNotification(async (runtime) => {
+    assertWakeupHeld(runtime);
+    Date.now.mock.mockImplementation(() => 1_000_000 + claudeWakeupGraceMs);
+    assertWakeupReleased(runtime);
+  });
+});
+
+test("a timer prompt protects Claude before the first message and releases on result", async () => {
+  await withOutOfBand(async (directory) => {
+    const runtime = runtimeFor(directory);
+    activeClaudeRuntimes.set(runtime.key, runtime);
+    try {
+      await replay(runtime, [
+        { kind: "hook:UserPromptSubmit", data: { prompt: "Wake up" } },
+      ]);
+      assert.deepEqual(runtime.timers.snapshot(), []);
+      assert.equal(runtime.continuation, undefined);
+      assertWakeupHeld(runtime);
+      await handleActiveClaudeMessage(runtime, {
+        type: "result",
+        subtype: "success",
+        num_turns: 1,
+        result: "Awake",
+      });
+      assertWakeupReleased(runtime);
+    } finally {
+      activeClaudeRuntimes.delete(runtime.key);
+    }
   });
 });
 

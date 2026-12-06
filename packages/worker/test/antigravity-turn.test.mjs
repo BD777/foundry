@@ -18,6 +18,7 @@ import {
 } from "../dist/harness/native/antigravity.js";
 import { registerSessionAmbientEnv } from "../dist/session/session-ambient.js";
 import { runWorkspaceSession } from "../dist/session/workspace.js";
+import { runAntigravityWorkspaceSession } from "../dist/session/runner/antigravity-turn.js";
 import {
   steerActiveSession,
   cancelActiveSession,
@@ -316,3 +317,76 @@ test(
     );
   },
 );
+
+test("waits for Foundry MCP on new and resumed turns, reconnects once, and warns on failure", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "agy-mcp-ready-"));
+  const oldToolsRoot = process.env.FOUNDRY_TOOLS_ROOT;
+  process.env.FOUNDRY_TOOLS_ROOT = join(cwd, "tools");
+  t.after(async () => {
+    if (oldToolsRoot === undefined) delete process.env.FOUNDRY_TOOLS_ROOT;
+    else process.env.FOUNDRY_TOOLS_ROOT = oldToolsRoot;
+    await rm(cwd, { recursive: true, force: true });
+  });
+  const bin = join(antigravityBinDir(), "agy");
+  await mkdir(antigravityBinDir(), { recursive: true });
+  await copyFile(new URL("./fake-antigravity-acp.mjs", import.meta.url), bin);
+  await chmod(bin, 0o700);
+  const profile = {
+    id: "test_agy",
+    runtime: "antigravity",
+    connectionType: "local_login",
+  };
+  bindAntigravityProfile(profile.id);
+  const session = {
+    id: "chat-agy-mcp",
+    provider: "antigravity",
+    model: "chosen-model",
+    source: "chat",
+  };
+  t.after(
+    registerSessionAmbientEnv(session.id, {
+      serverURL: "http://localhost",
+      sessionToken: "synthetic-token",
+      workspaceID: "test-workspace",
+    }),
+  );
+  await writeFile(join(cwd, "scenario"), JSON.stringify([["ok"]]));
+  for (const [inputId, plan, opens, warningCount] of [
+    ["new", [150], ["session/new"], 0],
+    ["resume", [150], ["session/resume"], 0],
+    ["retry", [null, 150], ["session/resume", "session/resume"], 0],
+    ["missing", [null, null], ["session/resume", "session/resume"], 1],
+  ]) {
+    session.input = { id: inputId, prompt: "same input" };
+    for (const file of ["acp-methods", "mcp-attempts", "attempts"])
+      await writeFile(join(cwd, file), "");
+    await writeFile(join(cwd, "mcp-plan"), JSON.stringify(plan));
+    const warnings = [];
+    const result = await runAntigravityWorkspaceSession(
+      cwd,
+      session,
+      profile,
+      async (label, detail, level) => {
+        if (level === "warning") warnings.push([label, detail]);
+      },
+      async () => {},
+      () => {},
+      undefined,
+      1,
+    );
+    session.nativeSessionId = result.nativeSessionId;
+    assert.equal(result.response, "ok");
+    assert.equal(warnings.length, warningCount);
+    if (warningCount)
+      assert.match(warnings[0][1], /Foundry tools did not load/);
+    const methods = (await readFile(join(cwd, "acp-methods"), "utf8"))
+      .trim()
+      .split("\n");
+    assert.deepEqual(
+      methods.filter((method) =>
+        /^session\/(?:new|resume|prompt)$/.test(method),
+      ),
+      [...opens, "session/prompt"],
+    );
+  }
+});
