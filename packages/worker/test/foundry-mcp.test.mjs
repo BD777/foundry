@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { Readable, Writable } from "node:stream";
 import { once } from "node:events";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runMcpServer } from "../dist/agent-surface/foundry-mcp.js";
@@ -186,4 +186,52 @@ test("foundry mcp without a session token authenticates as the paired device", a
   assert.deepEqual(requests[1].body.params.arguments, {
     workspaceId: "ws_device",
   });
+});
+
+test("foundry mcp marks readiness only after a successful tools/list reply", async (t) => {
+  const state = mkdtempSync(join(tmpdir(), "foundry-mcp-ready-"));
+  t.after(() => removeSkillSnapshotTree(state));
+  const readyFile = join(state, "ready");
+  const { url } = await fakeServer(t, (request, res) => {
+    assert.equal(request.authorization, "Bearer tok_bridge");
+    const { id } = request.body;
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        ...(id === 1
+          ? { error: { code: -32000, message: "still starting" } }
+          : { result: { tools: [{ name: "probe" }] } }),
+      }),
+    );
+  });
+  const tokenSource = http.createServer((req, res) => {
+    assert.equal(req.method, "POST");
+    res.end("tok_bridge");
+  });
+  tokenSource.listen(0, "127.0.0.1");
+  await once(tokenSource, "listening");
+  t.after(() => tokenSource.close());
+  withEnv(t, {
+    FOUNDRY_SERVER_URL: url,
+    FOUNDRY_SESSION_TOKEN: undefined,
+    FOUNDRY_MCP_SESSION_TOKEN_URL: `http://127.0.0.1:${tokenSource.address().port}/claim`,
+    FOUNDRY_MCP_READY_FILE: readyFile,
+  });
+  const output = new CollectWriter();
+  await runMcpServer(
+    jsonLines([{ jsonrpc: "2.0", id: 1, method: "tools/list" }]),
+    output,
+  );
+  assert.equal(existsSync(readyFile), false);
+  await runMcpServer(
+    jsonLines([{ jsonrpc: "2.0", id: 2, method: "tools/list" }]),
+    output,
+  );
+  assert.equal(existsSync(readyFile), true);
+  assert.deepEqual(
+    output.messages().map(({ id }) => id),
+    [1, 2],
+  );
 });

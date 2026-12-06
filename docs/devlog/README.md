@@ -4,6 +4,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-06 Worker：[DEV-359 Antigravity Foundry MCP 启动超时与重连](DEV-359-agy-mcp-preload-timeout.md)。使用 agy 原生 MCP 配置并保留工具调用默认超时，Worker 每次等 60 秒；新建和续跑均等待工具目录就绪，失败时重连一次，仍失败则在会话中显示告警。修订版 dev Worker `0.5.7-dev.539.gd4b7bc29.local.1796495232` 已发布，5 台装有 Antigravity 的设备确认加载新执行宿主，sg-chaos 实机通过 15 秒握手续跑。LG-GRAM 的 PowerShell 安装超时已交回 DEV-356 跟进。待本人验收。
+
 2026-12-05 Server / Web / Worker：[DEV-358 会话观测的订阅用量（Limen 等非本机登录的 Claude 会话）](DEV-358-observed-account-usage.md)。dev 已部署（Server `46be122f6328`、Web `ce729e13a1ab70ea`（DEV-358b：说明收进感叹号提示）、Worker `0.5.7-dev.529.g2cf2ecc6.local.1796462820`，7 台在线设备已更新）。Worker 消费 Claude Code 官方 SDK 消息 `rate_limit_event`，生成只带 metadata 的 `accountUsage` 会话事件（状态键 `account:usage`，压缩时只留最新的一条）。没有本机实时读取目标时，对话侧栏用原有用量卡片显示本会话最近的观测，并写明经网关时是当前账号、号池其他账号可能不同。只改 Foundry，不改 Limen。真实 Limen 会话已产出观测（7 天窗口已用 6%），已部署的 Web 在 Chromium 中验证；待本人实机验收。已合入 `main`（PR #338，merge `35dd7724`）。
 
 2026-12-05 Server / Web：[DEV-357 助理首页与事项单向控制：切断后台事项回调、首页排序与状态修复、提醒/小结迁入「等你处理」](DEV-357-assistant-one-way-items.md)。经 PR #337（14/14 CI 全绿）合入 `main`（`2cf2ecc6`），已部署 dev（Server `cdef5151c504`、Web `da080ce0b3ffaefc`，Worker 未改）并完成 `e2e-alice` 真 Chromium 验收；待本人实机验收。确立 `Assistant → Item` 单向控制：`AgentSession` 增加不可变 `createdAt` 并修复助理首页排序、`sessions/inbox_waits` 限制失败重试上限并立即止血周限额/配额/上下文过长等永久错误、`AssistantHome` 页头区分「就绪 / 处理中 / 已暂停」；`signals.go` 彻底切断事项向助理首页回退并自动按最新模型起事项独立对话；`update_list` 新增 `op="steer"` 支持从助理主对话向下指挥事项并在回复下渲染可点击事项交接行；到点提醒与每日小结迁入 `Needs you`（`reminder` / `digest`）。

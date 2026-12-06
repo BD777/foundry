@@ -6,11 +6,8 @@
  * authenticated with the session token or this device's credential.
  */
 
-import {
-  FoundryClient,
-  FoundryClientError,
-  resolveConfig,
-} from "./foundry-client.js";
+import { writeFile } from "node:fs/promises";
+import { FoundryClient, resolveConfig } from "./foundry-client.js";
 import { errorMessage } from "../platform/utils.js";
 
 interface JsonRpcMessage {
@@ -24,7 +21,22 @@ export async function runMcpServer(
   input: NodeJS.ReadableStream = process.stdin,
   output: NodeJS.WritableStream = process.stdout,
 ): Promise<void> {
-  const client = new FoundryClient(resolveConfig());
+  const tokenURL = process.env.FOUNDRY_MCP_SESSION_TOKEN_URL;
+  const readyFile = process.env.FOUNDRY_MCP_READY_FILE;
+  let sessionToken: string | undefined;
+  if (tokenURL) {
+    const url = new URL(tokenURL);
+    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1")
+      throw new Error("Foundry MCP token source must use loopback HTTP.");
+    const response = await fetch(url, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.ok) sessionToken = (await response.text()).trim();
+    if (!sessionToken) throw new Error("Missing Foundry MCP session token.");
+  }
+  const client = new FoundryClient(resolveConfig({ sessionToken }));
 
   const forward = async (message: JsonRpcMessage): Promise<void> => {
     if (message.method === "tools/call" && message.params)
@@ -45,7 +57,27 @@ export async function runMcpServer(
         },
       };
     }
-    if (reply !== undefined) output.write(JSON.stringify(reply) + "\n");
+    if (reply === undefined) return;
+    const line = JSON.stringify(reply) + "\n";
+    const listed = reply as {
+      id?: JsonRpcMessage["id"];
+      error?: unknown;
+      result?: { tools?: unknown };
+    } | null;
+    if (
+      readyFile &&
+      message.method === "tools/list" &&
+      listed?.id === message.id &&
+      !listed?.error &&
+      Array.isArray(listed?.result?.tools)
+    ) {
+      await new Promise<void>((resolve, reject) =>
+        output.write(line, (error) => (error ? reject(error) : resolve())),
+      );
+      await writeFile(readyFile, "", { mode: 0o600 }).catch(() => undefined);
+    } else {
+      output.write(line);
+    }
   };
 
   let buffer = "";

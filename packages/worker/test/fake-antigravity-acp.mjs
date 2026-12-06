@@ -38,6 +38,7 @@ const update = (text) =>
     },
   });
 let prompt;
+let expectReady;
 for await (const line of createInterface({ input: process.stdin })) {
   const { method, id, params, result } = JSON.parse(line);
   if (method) appendFileSync("acp-methods", method + "\n");
@@ -60,13 +61,34 @@ for await (const line of createInterface({ input: process.stdin })) {
         ? ["cwd", "mcpServers"]
         : ["cwd", "mcpServers", "sessionId"],
     );
-    assert.equal(params.mcpServers[0].name, "foundry");
-    assert.equal(
-      params.mcpServers[0].env.find((e) => e.name === "FOUNDRY_SESSION_TOKEN")
-        .value,
-      "synthetic-token",
-    );
+    assert.deepEqual(params.mcpServers, []);
     assert.equal(process.env.FOUNDRY_SESSION_TOKEN, undefined);
+    const config = readFileSync(
+      join(process.argv[geminiFlagIndex + 1], "config", "mcp_config.json"),
+      "utf8",
+    );
+    assert.equal(config.includes("synthetic-token"), false);
+    const foundry = JSON.parse(config).mcpServers.foundry;
+    const attempts = existsSync("mcp-attempts")
+      ? readFileSync("mcp-attempts", "utf8").split("\n").filter(Boolean)
+      : [];
+    assert.ok(!attempts.includes(foundry.env.FOUNDRY_MCP_READY_FILE));
+    appendFileSync("mcp-attempts", foundry.env.FOUNDRY_MCP_READY_FILE + "\n");
+    const tokenURL = foundry.env.FOUNDRY_MCP_SESSION_TOKEN_URL;
+    const token = await fetch(tokenURL, { method: "POST" });
+    assert.equal(await token.text(), "synthetic-token");
+    await assert.rejects(fetch(tokenURL, { method: "POST" }));
+    const plan = existsSync("mcp-plan")
+      ? JSON.parse(readFileSync("mcp-plan", "utf8"))
+      : undefined;
+    assert.equal(Object.hasOwn(foundry, "timeoutSeconds"), false);
+    const wait = plan ? plan[attempts.length] : 0;
+    expectReady =
+      wait !== null ? foundry.env.FOUNDRY_MCP_READY_FILE : undefined;
+    if (expectReady) {
+      const marker = expectReady;
+      setTimeout(() => writeFileSync(marker, ""), wait);
+    }
     if (method !== "session/new") assert.equal(params.sessionId, sessionId);
     reply(id, {
       sessionId,
@@ -86,6 +108,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply(id, {});
   } else if (method === "session/prompt") {
     assert.equal(params.sessionId, sessionId);
+    if (expectReady) assert.ok(existsSync(expectReady), "ready before prompt");
     prompt = id;
     if (params.prompt[0].text === "wait") update("waiting");
     else if (params.prompt[0].text === "bypass-perm") {
