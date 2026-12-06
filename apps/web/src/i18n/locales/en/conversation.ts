@@ -251,6 +251,16 @@ export const conversation = {
     scheduled: "Scheduled task",
     scheduledWith: "Scheduled task: {{title}}",
     notice: "Foundry notice",
+    trackedChat: {
+      linked: "You asked the assistant to follow a chat",
+      linkedWith: "You asked the assistant to follow <chat>{{title}}</chat>",
+      ended: "A linked chat finished a turn",
+      endedWith: "<chat>{{title}}</chat> finished a turn",
+      queued: "queued",
+      running: "running",
+      blocked: "waiting",
+      completed: "completed",
+    },
     relay: {
       question_answer: "You answered a question",
       question_answerWith: "You answered: {{title}}",

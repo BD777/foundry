@@ -243,6 +243,16 @@ export const conversation: Translation<typeof en> = {
     scheduled: "定时任务",
     scheduledWith: "定时任务：{{title}}",
     notice: "Foundry 通知",
+    trackedChat: {
+      linked: "你把一条对话交给助理跟进",
+      linkedWith: "你把对话「<chat>{{title}}</chat>」交给助理跟进",
+      ended: "关联对话结束了一轮",
+      endedWith: "关联对话「<chat>{{title}}</chat>」结束了一轮",
+      queued: "排队中",
+      running: "进行中",
+      blocked: "等待中",
+      completed: "已完成",
+    },
     relay: {
       question_answer: "你回答了提问",
       question_answerWith: "你回答了：{{title}}",

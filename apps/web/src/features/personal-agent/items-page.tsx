@@ -235,6 +235,11 @@ export function AssistantItemsPage({
 
   const shown = list.items.length;
   const backToList = () => onSelectItem(undefined);
+  const openTrackedChat =
+    onOpenTrackedChat && selectedItemId
+      ? (sessionId: string, trigger: HTMLElement) =>
+          onOpenTrackedChat(selectedItemId, sessionId, trigger)
+      : undefined;
   const reviewItems =
     review.value?.groups.flatMap((group) => group.items) ?? [];
   const withNeedsYou = (item: PersonalAgentItem): PersonalAgentItem =>
@@ -384,6 +389,7 @@ export function AssistantItemsPage({
                 selectedItemId,
               ])}
               onBack={backToList}
+              onOpenTrackedChat={openTrackedChat}
               refreshItem={detail.reload}
               sidebarCollapsed={sidebarCollapsed}
               workspaces={workspaces}
@@ -396,16 +402,7 @@ export function AssistantItemsPage({
                     (entry) => entry.status === "open",
                   )}
                   onChanged={reloadAll}
-                  onOpenTrackedChat={
-                    onOpenTrackedChat
-                      ? (sessionId, trigger) =>
-                          onOpenTrackedChat(
-                            selectedDetail.item.id,
-                            sessionId,
-                            trigger,
-                          )
-                      : undefined
-                  }
+                  onOpenTrackedChat={openTrackedChat}
                   onOpenAssistant={onOpenAssistant}
                   onDeleted={() => {
                     backToList();

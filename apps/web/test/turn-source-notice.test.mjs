@@ -88,3 +88,37 @@ test("a notice without the fields, stored before them, keeps the generic row", (
   });
   assert.equal(turnSource(reminder).relay, undefined);
 });
+
+test("a tracked chat shows a localized link and outcome without the model's fact", () =>
+  inChinese(() => {
+    const message = {
+      ...notice(
+        "[Foundry] The person linked this existing chat to the item for follow-up.\nChat: sess_linked\nStatus: completed\nTurn: turn_private\n(Foundry kept this on item pai_private.)",
+        { noticeKind: "tracked_chat", sessionId: "sess_linked" },
+      ),
+      trackedChat: { title: "核对样例清单", href: "/chats/sess_linked" },
+    };
+    assert.equal(sourceBody(message), "");
+    const markup = render(message);
+    assert.match(
+      markup,
+      /你把对话「<a [^>]*href="\/chats\/sess_linked"[^>]*>核对样例清单<\/a>」交给助理跟进/,
+    );
+    assert.match(markup, /已完成/);
+    assert.doesNotMatch(
+      markup,
+      /The person|turn_private|pai_private|Foundry 通知/,
+    );
+    assert.match(message.text, /Turn: turn_private/);
+  }));
+
+test("a tracked chat with no visible link shows a short localized fallback", () =>
+  inChinese(() => {
+    const message = notice(
+      "[Foundry] A chat the person linked to the item ended a turn.\nChat: sess_private\nStatus: failed\nTurn: turn_private",
+      { noticeKind: "tracked_chat", sessionId: "sess_private" },
+    );
+    const markup = render(message);
+    assert.match(markup, /关联对话结束了一轮/);
+    assert.doesNotMatch(markup, /sess_private|turn_private|href=/);
+  }));
