@@ -14,4 +14,7 @@ Claude stream starts and ends are observed SDK message boundaries. They exclude 
 
 ## Verification
 
-Pending. Acceptance is one real dispatch in the e2e-alice test account with a read-back showing inbox admission, the coordinator turn, the operation, target creation and its first output.
+- Targeted Go tests passed on the feature source and the combined Server with DEV-366, including the inbox-to-target read-back, account isolation, wire coverage, and routing and MCP tests in the combined tree.
+- Worker TypeScript compilation and 42 selected execution, transport, and usage tests passed. Contract generation check, contract and module audits, and formatting passed.
+- CanWendeMac-mini stayed at 96–97% disk use during the build window. The builds used the byte-dev fallback. Dev serves Worker `0.5.7-dev.565.g4b05520d.local.1796579424`. cottoncpp reconnected and its running execution-host process loaded that version. sg-chaos daemon reconnected on the new package; its running turns still hold the prior execution host.
+- The verified Server artifact preserves DEV-366 at `c29a5b42` and is staged for deployment. DEV-366 is still running its comparison cohort on the current dev Server and synthetic device. The e2e-alice run follows that handoff.
