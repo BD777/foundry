@@ -3,6 +3,7 @@ package assistant
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -126,19 +127,27 @@ func TestAssistantNoticesCoalesce(t *testing.T) {
 	CoalesceNotices = 100 * time.Millisecond
 	t.Cleanup(func() { CoalesceNotices = previous })
 	var notices notices
-	sent := make(chan string, 4)
-	send := func(text string) { sent <- text }
+	type delivery struct {
+		text    string
+		display []store.AgentSessionNotice
+	}
+	sent := make(chan delivery, 4)
+	send := func(text string, entries []store.AgentSessionNotice) { sent <- delivery{text, entries} }
 	now := time.Now()
-	notices.add("sess_c", "en", "first", now, send)
-	notices.add("sess_c", "en", "second", now, send)
-	notices.add("sess_c", "en", "third", now, send)
-	if text := <-sent; text != "first" {
-		t.Fatalf("first = %q", text)
+	notices.addLine("sess_c", "en", noticeLine{text: "first"}, now, send)
+	notices.addLine("sess_c", "en", noticeLine{text: "second", display: []store.AgentSessionNotice{{Kind: "helper_quiet"}}}, now, send)
+	notices.addLine("sess_c", "en", noticeLine{text: "third", display: []store.AgentSessionNotice{{Kind: "operation_started"}}}, now, send)
+	if result := <-sent; result.text != "first" {
+		t.Fatalf("first = %q", result.text)
 	}
 	select {
-	case text := <-sent:
-		if !strings.Contains(text, "2 updates") || !strings.Contains(text, "- second\n- third") {
-			t.Fatalf("coalesced = %q", text)
+	case result := <-sent:
+		want := fmt.Sprintf(taskNoticeTexts["batch"][languageIndex("en")], 2, "second\n- third")
+		if result.text != want {
+			t.Fatalf("coalesced = %q, want %q", result.text, want)
+		}
+		if len(result.display) != 2 || result.display[0].Kind != "helper_quiet" || result.display[1].Kind != "operation_started" {
+			t.Fatalf("coalesced metadata = %#v", result.display)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("the gathered notices were never sent")
@@ -153,9 +162,9 @@ func TestAssistantNoticesSkipItemsClosedWhileTheyWait(t *testing.T) {
 	t.Cleanup(func() { CoalesceNotices = previous })
 	var notices notices
 	sent := make(chan string, 4)
-	send := func(text string) { sent <- text }
+	send := func(text string, _ []store.AgentSessionNotice) { sent <- text }
 	now := time.Now()
-	notices.add("sess_c", "en", "first", now, send)
+	notices.addLine("sess_c", "en", noticeLine{text: "first"}, now, send)
 	var closedItemOpen atomic.Bool
 	closedItemOpen.Store(true)
 	closed := noticeLine{key: "pnd_closed", text: "closed item", due: closedItemOpen.Load}

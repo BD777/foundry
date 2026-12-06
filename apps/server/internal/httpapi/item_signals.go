@@ -76,7 +76,7 @@ func (s *Server) signalIdleItem(ctx context.Context, item store.IdlePersonalAgen
 	created, err := s.store.QueuePersonalAgentItemSignal(ctx, store.PersonalAgentItemSignal{
 		ID: uuid.NewString(), AssistantID: item.AssistantID, ItemID: item.ItemID, SenderSessionID: store.PersonalAgentItemSignalSystemSender,
 		Prompt: prompt, Delivery: store.DeliveryTurnEnd, ItemUpdatedAt: item.UpdatedAt,
-		Source: &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: itemIdleNoticeKind},
+		Source: &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: itemIdleNoticeKind, Notices: []store.AgentSessionNotice{{Kind: "item_idle", ItemID: item.ItemID, Title: item.Text}}},
 	})
 	if err != nil {
 		log.Printf("item %s: queue idle fact: %v", item.ItemID, err)

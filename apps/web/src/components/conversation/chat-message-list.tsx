@@ -215,6 +215,15 @@ function messagesEqual(left: ChatMessageItem, right: ChatMessageItem): boolean {
       left.inputSource?.title === right.inputSource?.title &&
       left.inputSource?.status === right.inputSource?.status &&
       left.inputSource?.response === right.inputSource?.response &&
+      left.inputSource?.noticeKind === right.inputSource?.noticeKind &&
+      left.inputSource?.question === right.inputSource?.question &&
+      left.inputSource?.personWords === right.inputSource?.personWords &&
+      left.inputSource?.notices === right.inputSource?.notices &&
+      left.onOpenNoticeSession === right.onOpenNoticeSession &&
+      left.trackedChat?.title === right.trackedChat?.title &&
+      left.trackedChat?.href === right.trackedChat?.href &&
+      Boolean(left.trackedChat?.onOpen) ===
+        Boolean(right.trackedChat?.onOpen) &&
       left.steer?.state === right.steer?.state &&
       left.steer?.readAt === right.steer?.readAt &&
       left.steer?.tool?.name === right.steer?.tool?.name &&

@@ -1,3 +1,4 @@
+import { legacyFoundrySource } from "../../components/conversation/turn-source";
 import {
   personalAgentActions,
   type AgentProfileProjection,
@@ -399,7 +400,12 @@ export function assistantLines(sessions: AgentSession[]): AssistantLine[] {
           (event.message?.id === session.input?.id
             ? session.input?.attachments
             : undefined);
-        const inputSource = event.metadata?.inputSource;
+        const inputSource =
+          legacyFoundrySource(
+            text.trimStart(),
+            event.metadata?.inputSource,
+            event.metadata?.sentBySessionId,
+          ) ?? event.metadata?.inputSource;
         // Another session's input with no structured source cannot be named,
         // and must not read as the person's. A Foundry notice is kept: its
         // source row says what started the turn, and its marker or

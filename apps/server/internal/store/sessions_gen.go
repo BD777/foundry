@@ -411,6 +411,22 @@ type AgentSessionInputSource struct {
 
 	// PersonWords The person's own words a question_answer or decision_note relays, as the prompt carries them after its frame.
 	PersonWords string `json:"personWords,omitempty"`
+
+	// Notices Display entries for a single notice or a combined automatic input.
+	Notices []AgentSessionNotice `json:"notices,omitempty"`
+}
+
+// AgentSessionNotice Person-facing metadata for an automatic input. The delivered prompt is stored separately.
+type AgentSessionNotice struct {
+	Kind          string `json:"kind"`
+	Title         string `json:"title,omitempty"`
+	SessionID     string `json:"sessionId,omitempty"`
+	WorkspaceID   string `json:"workspaceId,omitempty"`
+	ItemID        string `json:"itemId,omitempty"`
+	PendingItemID string `json:"pendingItemId,omitempty"`
+
+	// Body A session message or helper reply included in a combined input.
+	Body string `json:"body,omitempty"`
 }
 
 // AgentSessionSchedule AgentSessionSchedule is the timers a session's agent holds (Claude's CronCreate, ScheduleWakeup, /loop): they wake it later, so the session is not idle even when its latest input completed (Status still describes that input). Derived from the latest timer snapshot its device reported (SessionScheduleFromSnapshot).

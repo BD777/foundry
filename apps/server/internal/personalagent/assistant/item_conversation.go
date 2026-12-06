@@ -206,7 +206,7 @@ func (s *Service) claimItem(ctx context.Context, agent store.PersonalAgent, item
 		SessionID: oldPart, InputID: uuid.NewString(), SenderSessionID: sessionID,
 		Prompt:            personalagent.Notice(text),
 		RequestedDelivery: store.DeliveryTurnEnd,
-		InputSource:       &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: store.NoticeKindItemHandover},
+		InputSource:       &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: store.NoticeKindItemHandover, Notices: []store.AgentSessionNotice{{Kind: "item_handover", ItemID: itemID, Title: item.Text}}},
 	}, store.SessionInboxRules{Now: time.Now().UTC()})
 	if err != nil {
 		// The claim stands: the item's holder is right even when the old one

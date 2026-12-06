@@ -7,13 +7,16 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import type { AgentBackgroundTaskOutput } from "@bd777/foundry-protocol";
+import type {
+  AgentBackgroundTaskOutput,
+  AgentSessionNotice,
+} from "@bd777/foundry-protocol";
 import { CodeBlockCopyButton } from "streamdown";
 import { isAbortError, readBackgroundTaskOutput } from "../../api";
 import { cn } from "../../lib/cn";
-import { chatHref } from "../../lib/in-app-navigation";
+import { chatHref, itemHref, pendingHref } from "../../lib/in-app-navigation";
 import { clockTime, fullWhen } from "../../lib/time-format";
 import { AppLink } from "../ui/app-link";
 import { Button, buttonVariants } from "../ui/button";
@@ -21,7 +24,7 @@ import { CodeBlock, codeBlockActionClass } from "../ui/code-block";
 import { LoadingState } from "../ui/loading";
 import { AnnotatedText } from "./annotation-reference";
 import { MarkdownContent } from "./markdown-content";
-import { sourceBody, type TurnSource } from "./turn-source";
+import { continuationTitle, sourceBody, type TurnSource } from "./turn-source";
 import type {
   ChatMessageItem,
   ConversationBackgroundTask,
@@ -91,9 +94,11 @@ function taskDescription(task: ConversationBackgroundTask): string | undefined {
 function SourceLabel({
   source,
   title,
+  onOpenSession,
 }: {
   source: TurnSource;
   title?: string;
+  onOpenSession?: ChatMessageItem["onOpenNoticeSession"];
 }) {
   const { t } = useTranslation("conversation");
   const status = reportStatus(source.status, t);
@@ -135,6 +140,15 @@ function SourceLabel({
             status={source.status}
           />
         );
+      if (source.notices?.length === 1 && source.notices[0])
+        return (
+          <NoticeLabel
+            entry={source.notices[0]}
+            onOpenSession={onOpenSession}
+          />
+        );
+      if (source.notices && source.notices.length > 1)
+        return <span>{t("turnSource.notices.inbox_batch")}</span>;
       return (
         <span>
           {source.relay
@@ -155,6 +169,85 @@ function SourceLabel({
     case "channel":
       return null;
   }
+}
+
+function NoticeLabel({
+  entry,
+  onOpenSession,
+}: {
+  entry: AgentSessionNotice;
+  onOpenSession?: ChatMessageItem["onOpenNoticeSession"];
+}) {
+  const { t } = useTranslation("conversation");
+  const labels = t("turnSource.notices", { returnObjects: true });
+  const label = Object.hasOwn(labels, entry.kind)
+    ? labels[entry.kind as keyof typeof labels]
+    : t("turnSource.notice");
+  const title = continuationTitle(entry.title);
+  const displayTitle =
+    title && !/^(?:sess|pai|pnd|dev|ws)_[\w-]+$/.test(title)
+      ? title
+      : undefined;
+  const { sessionId } = entry;
+  const href = sessionId
+    ? chatHref(sessionId, entry.workspaceId)
+    : entry.itemId
+      ? itemHref(entry.itemId)
+      : entry.pendingItemId
+        ? pendingHref(entry.pendingItemId)
+        : undefined;
+  return (
+    <MetaLine as="span" separatorClassName="font-normal">
+      <span>{label}</span>
+      {displayTitle &&
+        (href ? (
+          <NoticeLink
+            href={href}
+            onOpen={
+              sessionId && onOpenSession
+                ? (trigger) => onOpenSession(sessionId, trigger)
+                : undefined
+            }
+          >
+            {displayTitle}
+          </NoticeLink>
+        ) : (
+          <span>{displayTitle}</span>
+        ))}
+    </MetaLine>
+  );
+}
+
+function NoticeLink({
+  href,
+  onOpen,
+  children,
+}: {
+  href: string;
+  onOpen?: (trigger: HTMLElement) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <AppLink
+      className={buttonVariants({ size: "inline", variant: "link" })}
+      href={href}
+      onClick={(event) => {
+        if (
+          !onOpen ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        event.preventDefault();
+        onOpen(event.currentTarget);
+      }}
+    >
+      {children}
+    </AppLink>
+  );
 }
 
 function TrackedChatLabel({
@@ -185,28 +278,7 @@ function TrackedChatLabel({
             }
             values={{ title: chat.title }}
             components={{
-              chat: (
-                <AppLink
-                  className={buttonVariants({
-                    size: "inline",
-                    variant: "link",
-                  })}
-                  href={chat.href}
-                  onClick={(event) => {
-                    if (
-                      !chat.onOpen ||
-                      event.button !== 0 ||
-                      event.metaKey ||
-                      event.ctrlKey ||
-                      event.shiftKey ||
-                      event.altKey
-                    )
-                      return;
-                    event.preventDefault();
-                    chat.onOpen(event.currentTarget);
-                  }}
-                />
-              ),
+              chat: <NoticeLink href={chat.href} onOpen={chat.onOpen} />,
             }}
           />
         ) : (
@@ -540,7 +612,11 @@ export function TurnSourceRow({
       <div className="grid min-w-0 flex-1 gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-normal text-ink-muted">
           <span className="font-[650]">
-            <SourceLabel source={source} title={title} />
+            <SourceLabel
+              source={source}
+              title={title}
+              onOpenSession={message.onOpenNoticeSession}
+            />
           </span>
           {validWhen ? (
             <time
@@ -555,6 +631,29 @@ export function TurnSourceRow({
         {!continuation && text ? (
           <SourceBody markdown={markdownBody} text={text} />
         ) : null}
+        {source.notices?.map((entry, index, entries) =>
+          entries.length > 1 || entry.body ? (
+            <div className="grid min-w-0 gap-1" key={index}>
+              {entries.length > 1 ? (
+                <div className="text-xs font-[650] text-ink-muted">
+                  <NoticeLabel
+                    entry={entry}
+                    onOpenSession={message.onOpenNoticeSession}
+                  />
+                </div>
+              ) : null}
+              {entry.body ? (
+                <SourceBody
+                  markdown={
+                    entry.kind !== "question_answer" &&
+                    entry.kind !== "decision_note"
+                  }
+                  text={entry.body}
+                />
+              ) : null}
+            </div>
+          ) : null,
+        )}
         {source.caughtUp && text ? <SourceBody text={text} /> : null}
         {hasDetails ? (
           <Button

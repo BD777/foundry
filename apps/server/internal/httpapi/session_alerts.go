@@ -109,7 +109,7 @@ func (s *Server) sessionAlertRecipient(ctx context.Context, alert store.SessionA
 	if target.Queued() {
 		s.queueItemSignal(ctx, target, store.SessionInboxItem{
 			InputID: alert.ID, SenderSessionID: child.ID, Prompt: sessionalerts.AlertText(alert, child),
-			RequestedDelivery: store.DeliveryBoundary,
+			RequestedDelivery: store.DeliveryBoundary, InputSource: sessionAlertSource(alert, child),
 		}, alertMergeKey(child.ID, alert.Code))
 		return store.AgentSession{}, sessionalerts.ErrDeliveryQueued
 	}
@@ -171,6 +171,17 @@ func (s *Server) sessionAlertCanceledBy(ctx context.Context, child store.AgentSe
 	return "", false
 }
 
+func sessionAlertSource(alert store.SessionAlert, child store.AgentSession) *store.AgentSessionInputSource {
+	kind := "session_alert"
+	switch alert.Code {
+	case sessionalerts.CodeCanceled, sessionalerts.CodeBlocked, sessionalerts.CodeWaitingSlot, sessionalerts.CodeDeviceOffline, sessionalerts.CodeModelQuotaExhausted:
+		kind += "_" + alert.Code
+	}
+	return &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: "session_alert", Notices: []store.AgentSessionNotice{{
+		Kind: kind, SessionID: child.ID, WorkspaceID: child.WorkspaceID, Title: child.Title,
+	}}}
+}
+
 func (s *Server) deliverSessionAlert(ctx context.Context, alert store.SessionAlert, child, recipient store.AgentSession, delivery string) error {
 	alert.Occurrences += s.mergeHeldAlerts(ctx, alert, child, recipient.ID)
 	item := store.SessionInboxItem{
@@ -178,7 +189,7 @@ func (s *Server) deliverSessionAlert(ctx context.Context, alert store.SessionAle
 		InputID:           alert.ID,
 		SenderSessionID:   child.ID,
 		Prompt:            sessionalerts.AlertText(alert, child),
-		RequestedDelivery: delivery,
+		RequestedDelivery: delivery, InputSource: sessionAlertSource(alert, child),
 	}
 	admission, err := s.store.AdmitSessionInboxItem(ctx, item, store.SessionInboxRules{Now: time.Now().UTC()})
 	if err != nil {

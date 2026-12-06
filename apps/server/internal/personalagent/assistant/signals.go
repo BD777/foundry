@@ -250,11 +250,11 @@ func (s *Service) itemOwnConversation(ctx context.Context, assistantID, itemID, 
 // queueNotice keeps a Foundry notice of sender's on the item target names,
 // for the session that follows the item next; a newer notice with the same
 // key replaces it. It reports whether the notice is kept.
-func (s *Service) queueNotice(ctx context.Context, target SignalTarget, sender, noticeKind, text, key string) bool {
+func (s *Service) queueNotice(ctx context.Context, target SignalTarget, sender, noticeKind, text, key string, notice store.AgentSessionNotice) bool {
 	_, err := s.store.QueuePersonalAgentItemSignal(ctx, store.PersonalAgentItemSignal{
 		ID: uuid.NewString(), AssistantID: target.AssistantID, ItemID: target.ItemID, SenderSessionID: sender,
 		Prompt: personalagent.Notice(text), Delivery: store.DeliveryTurnEnd, MergeKey: key,
-		Source: &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: noticeKind},
+		Source: &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: noticeKind, Notices: []store.AgentSessionNotice{notice}},
 	})
 	if err != nil {
 		log.Printf("signal of %s: keep %s notice on item %s: %v", sender, noticeKind, target.ItemID, err)

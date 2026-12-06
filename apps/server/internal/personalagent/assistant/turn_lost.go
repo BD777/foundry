@@ -62,12 +62,12 @@ func (s *Service) TurnLost(ctx context.Context, session store.AgentSession, lost
 	input := cutSummary(session.Input.Prompt)
 	text := turnLostText(language, label, lost.DroppedAt, location, backAt, input)
 	still := s.stillInput(session.ID, lost.InputID)
-	s.notices.addLine(session.ID, language, noticeLine{key: "turn-lost:" + lost.InputID, text: text, due: still}, time.Now(), func(text string) {
+	s.notices.addLine(session.ID, language, noticeLine{key: "turn-lost:" + lost.InputID, text: text, due: still, display: []store.AgentSessionNotice{{Kind: "turn_interrupted", SessionID: session.ID, WorkspaceID: session.WorkspaceID, Title: session.Title}}}, time.Now(), func(text string, entries []store.AgentSessionNotice) {
 		current, err := s.store.GetAssistant(context.Background(), agent.ID)
 		if err != nil || current.State != store.PersonalAgentActive || !still() {
 			return
 		}
-		s.tell(context.Background(), session.ID, store.NoticeKindDeviceBack, text)
+		s.tell(context.Background(), session.ID, store.NoticeKindDeviceBack, text, entries...)
 	})
 }
 

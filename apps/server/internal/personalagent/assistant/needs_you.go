@@ -148,20 +148,24 @@ func (s *Service) NotifyPendingItem(ctx context.Context, agent store.PersonalAge
 		line = fmt.Sprintf(pendingConnectorWriteNoticeTexts[languageIndex(language)],
 			helper, session.ID, textcut.Excerpt(strings.TrimSpace(write.Operation), 240), write.AccountName, item.ID)
 	}
+	notice := store.AgentSessionNotice{Kind: "helper_question", Title: session.Title, SessionID: session.ID, WorkspaceID: session.WorkspaceID}
+	if item.Source == store.PendingSourceConnectorWrite {
+		notice.Kind = "helper_approval"
+	}
 	target := s.SignalTarget(ctx, session, session.ParentSessionID)
 	if target.Queued() {
-		return s.queueNotice(ctx, target, session.ID, store.NoticeKindHelperQuestion, line, "needs_you:"+item.ID)
+		return s.queueNotice(ctx, target, session.ID, store.NoticeKindHelperQuestion, line, "needs_you:"+item.ID, notice)
 	}
 	conversationID := target.SessionID
 	if conversationID == "" {
 		return false
 	}
-	s.notices.addLine(conversationID, language, noticeLine{key: item.ID, text: line, due: s.stillOpen(agent.UserID, item.ID)}, time.Now(), func(text string) {
+	s.notices.addLine(conversationID, language, noticeLine{key: item.ID, text: line, display: []store.AgentSessionNotice{notice}, due: s.stillOpen(agent.UserID, item.ID)}, time.Now(), func(text string, entries []store.AgentSessionNotice) {
 		current, err := s.store.GetAssistant(context.Background(), agent.ID)
 		if err != nil || current.State != store.PersonalAgentActive {
 			return
 		}
-		if !s.tell(context.Background(), conversationID, store.NoticeKindHelperQuestion, text) {
+		if !s.tell(context.Background(), conversationID, store.NoticeKindHelperQuestion, text, entries...) {
 			return
 		}
 		if err := s.store.MarkPendingItemNotified(context.Background(), agent.UserID, item.ID, formatPATime(time.Now())); err != nil {
@@ -185,13 +189,14 @@ func (s *Service) notifyChannelItem(ctx context.Context, agent store.PersonalAge
 		return false
 	}
 	language := personalagent.LanguageOf(agent.Settings, s.AccountLocale(ctx, agent.UserID))
+	notice := store.AgentSessionNotice{Kind: "channel_item", Title: textcut.Excerpt(strings.TrimSpace(item.Title), 240), PendingItemID: item.ID}
 	line := fmt.Sprintf(channelItemNoticeTexts[languageIndex(language)], textcut.Excerpt(strings.TrimSpace(item.Title), 240), item.ID)
-	s.notices.addLine(conversationID, language, noticeLine{key: item.ID, text: line, due: s.stillOpen(agent.UserID, item.ID)}, time.Now(), func(text string) {
+	s.notices.addLine(conversationID, language, noticeLine{key: item.ID, text: line, display: []store.AgentSessionNotice{notice}, due: s.stillOpen(agent.UserID, item.ID)}, time.Now(), func(text string, entries []store.AgentSessionNotice) {
 		current, err := s.store.GetAssistant(context.Background(), agent.ID)
 		if err != nil || current.State != store.PersonalAgentActive {
 			return
 		}
-		s.tell(context.Background(), conversationID, store.NoticeKindChannelItem, text)
+		s.tell(context.Background(), conversationID, store.NoticeKindChannelItem, text, entries...)
 	})
 	return true
 }

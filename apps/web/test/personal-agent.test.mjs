@@ -632,9 +632,8 @@ test("server notices keep their source; a missed input still shows before its an
       },
     ],
   };
-  // The notice stays in the transcript; its [Foundry] marker (or the
-  // server's inputSource) makes the conversation render it as a source row,
-  // never as the person's bubble (DEV-252).
+  // The legacy marker is projected as a structured notice. The renderer
+  // can show a localized label without showing the fact text.
   const lines = model.assistantLines([session]);
   assert.deepEqual(
     lines.map((line) => [line.role, line.text]),
@@ -650,7 +649,7 @@ test("server notices keep their source; a missed input still shows before its an
     ],
   );
   const notice = lines.find((line) => line.text.startsWith("[Foundry]"));
-  assert.equal(notice.inputSource, undefined);
+  assert.deepEqual(notice.inputSource, { kind: "foundry_notice" });
 });
 
 test("a structured source travels with the assistant's turn", () => {

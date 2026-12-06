@@ -354,8 +354,13 @@ func (s *Service) DecideProposal(ctx context.Context, agent store.PersonalAgent,
 	}
 	s.channel.PersonalAgentProposalChanged(proposal)
 	say := s.proposalNoticeSayer(ctx, agent, via)
+	tellOutcome := func(text string) {
+		s.tell(ctx, proposal.SessionID, store.NoticeKindProposalOutcome, text, store.AgentSessionNotice{
+			Kind: "proposal_" + proposal.Status, Title: proposal.Summary,
+		})
+	}
 	if !accept {
-		s.tell(ctx, proposal.SessionID, store.NoticeKindProposalOutcome, say("declined", proposal.Summary))
+		tellOutcome(say("declined", proposal.Summary))
 		return proposal, nil
 	}
 	if proposal.Kind == store.PersonalAgentProposalConnectorWrite {
@@ -366,7 +371,7 @@ func (s *Service) DecideProposal(ctx context.Context, agent store.PersonalAgent,
 		if !spec.Replay {
 			// This gateway cannot send the request itself: the approval
 			// covers the assistant repeating it, as before (DEV-265).
-			s.tell(ctx, proposal.SessionID, store.NoticeKindProposalOutcome, say("connectorApproved", proposal.Summary))
+			tellOutcome(say("connectorApproved", proposal.Summary))
 			return proposal, nil
 		}
 		// Foundry sends the recorded request itself (DEV-265); the
@@ -387,11 +392,11 @@ func (s *Service) DecideProposal(ctx context.Context, agent store.PersonalAgent,
 		s.channel.PersonalAgentProposalChanged(proposal)
 		switch {
 		case replayErr != nil:
-			s.tell(ctx, proposal.SessionID, store.NoticeKindProposalOutcome, say("connectorNotSent", proposal.Summary, errText))
+			tellOutcome(say("connectorNotSent", proposal.Summary, errText))
 		case detail != "":
-			s.tell(ctx, proposal.SessionID, store.NoticeKindProposalOutcome, say("connectorSent", proposal.Summary, detail))
+			tellOutcome(say("connectorSent", proposal.Summary, detail))
 		default:
-			s.tell(ctx, proposal.SessionID, store.NoticeKindProposalOutcome, say("connectorSentWithout", proposal.Summary))
+			tellOutcome(say("connectorSentWithout", proposal.Summary))
 		}
 		return proposal, nil
 	}
@@ -412,10 +417,10 @@ func (s *Service) DecideProposal(ctx context.Context, agent store.PersonalAgent,
 	}
 	s.channel.PersonalAgentProposalChanged(proposal)
 	if applyErr != nil {
-		s.tell(ctx, proposal.SessionID, store.NoticeKindProposalOutcome, say("failed", proposal.Summary, errText))
+		tellOutcome(say("failed", proposal.Summary, errText))
 	} else {
 		answer, _ := encodeJSON(result)
-		s.tell(ctx, proposal.SessionID, store.NoticeKindProposalOutcome, say("applied", proposal.Summary, answer))
+		tellOutcome(say("applied", proposal.Summary, answer))
 	}
 	return proposal, nil
 }
@@ -504,13 +509,13 @@ func (s *Service) ExpireProposals(ctx context.Context, agent store.PersonalAgent
 // steered into a running turn, else a new turn. noticeKind names which
 // notice it is (store.NoticeKind*). It reports whether the session accepted
 // it; an offline queue refusal is not accepted.
-func (s *Service) tell(ctx context.Context, sessionID, noticeKind, text string) bool {
+func (s *Service) tell(ctx context.Context, sessionID, noticeKind, text string, notices ...store.AgentSessionNotice) bool {
 	if sessionID == "" {
 		return false
 	}
 	input := store.SendAgentSessionInput{
 		Prompt:      personalagent.Notice(text),
-		InputSource: &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: noticeKind},
+		InputSource: &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: noticeKind, Notices: notices},
 	}
 	if _, err := s.sessions.Send(ctx, sessionID, input, nil); err != nil {
 		log.Printf("tell assistant session %s: %v", sessionID, err)

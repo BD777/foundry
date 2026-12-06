@@ -14,6 +14,8 @@
 
 2026-12-07 Web：[DEV-364b 助理的离线提示显示电脑名称](DEV-364b-assistant-offline-label.md)。dev Web `b99b1f9ecccfe9d4` 已发布。390px 深色浏览器验证了有名称和无名称两种提示，待本人验收。
 
+2026-12-07 Server / Web：[DEV-369 · 助理和事项对话中的 Foundry 通知](DEV-369-localized-foundry-notices.md)。dev Server `6aea66a3a701`、Web `092df3b84d09d19f` 已发布。真实浏览器验证桌面浅色和 390px 深色，待本人验收。
+
 2026-12-07 Server / Web：[DEV-364 助理和事项的技能选择](DEV-364-assistant-skill-slash.md)。助理首页与事项共用 `/` 菜单，跨工作区选择写入可编辑的范围引用。dev Server `d8d353e1c07f`、Web `d950cbc28b5ffe3c` 已发布。真实浏览器测得冷打开 1 次目录请求，缓存期内重开 0 次，待本人验收。
 
 2026-12-07 Server / Web：[DEV-365 第一批 · 工作区对话加入事项](DEV-365-1-workspace-chat-tracking.md)。dev Server `123914e1007e`、修订版 Web `61bc7cc5350d63f7` 已发布，复审更新事项详情、已有事项搜索和关联通知，待本人验收。
