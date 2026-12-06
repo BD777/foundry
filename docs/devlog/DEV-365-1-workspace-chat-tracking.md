@@ -16,5 +16,6 @@
 
 - byte-dev 的定向 Go 回归、Web 类型检查和 15 项 UI 审计通过。Server 与生产 Web 产物已校验。Go 回归覆盖重复请求、既有关联冲突、跨账号访问、回合事实去重与解绑。
 - 实栈 Chromium 全套在通用聊天用例超时。定向用例发现已有事项菜单被对话框遮住，启用共享菜单的对话框模式后，在预发布 Web `4295094df3c0dac5` 复跑通过，覆盖新建、原位打开来源、解绑、搜索并关联回同一事项。复跑使用真实 Server、Worker、构建 Web 和 Chromium。
-- 共享 dev 已运行 DEV-364 的未合入构建 Web `d950cbc28b5ffe3c`。第一批等待其 PR #349 合入后重新构建，保留已上线的选择器。dev 版本和 e2e-alice 四组截图待录入。
-- 第一批 [PR #350](https://github.com/BD777/foundry/pull/350) 为草稿。第二批依赖 DEV-364 的工作区选择器。第三批新增未读视图、助理事实读取与默认关闭的每日回顾。
+- dev Server `123914e1007e`、Web `ac8279b8f27e11ad` 已发布。Server 正常接管，`/healthz` 为 OK，公网 Web 返回同一版本。联合产物保留 DEV-366b。发布前核对 PR #354 合入后的 9 个产品文件与已校验产物逐字节相同。未改 Worker。
+- `e2e-alice` 验证 1600×1040 和 390×844 的浅色、深色确认框，四种组合无横向溢出。确认后从会话进入同一个新事项，认证 API 回读关联与标题一致。四张原始截图记录在 `.foundry/attachments/20261207/dev365-s1/`，文件为 `desktop-light.png`、`desktop-dark.png`、`mobile-light.png`、`mobile-dark.png`。
+- 保留线上源码的联合产物通过定向实栈 Chromium。PR #350 的全套 E2E 首次在普通聊天回合超时，仅重跑该作业后通过，代码提交 `59f52197` 的 14 项 CI 全绿。[E2E 复跑](https://github.com/BD777/foundry/actions/runs/47686582601) · [PR #350](https://github.com/BD777/foundry/pull/350)
