@@ -418,6 +418,7 @@ export function AssistantItemsPage({
                     openSource,
                   )}
                   workspaces={workspaces}
+                  workspacesLoaded={workspacesLoaded}
                 />
               )}
             </ItemConversation>

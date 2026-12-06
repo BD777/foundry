@@ -59,6 +59,7 @@ export interface ItemDetailProps {
   items: PersonalAgentItem[];
   operations: PersonalAgentOperation[];
   workspaces: WorkspaceProjection[];
+  workspacesLoaded: boolean;
   /** Back to the assistant's conversation, after asking it to continue. */
   onOpenAssistant: () => void;
   /** After a change: the lists and this item read again. */
@@ -81,6 +82,7 @@ export function ItemDetail({
   items,
   operations,
   workspaces,
+  workspacesLoaded,
   onOpenAssistant,
   onChanged,
   onDeleted,
@@ -93,6 +95,10 @@ export function ItemDetail({
   const [choosingHome, setChoosingHome] = useState(false);
 
   const { item, events } = detail;
+  const touches = item.touches?.filter(
+    (id) =>
+      workspacesLoaded || workspaces.some((workspace) => workspace.id === id),
+  );
   const open = item.status === "open";
   const hasItemWait = item.needsYou?.some(
     ({ source }) => source === "item_wait",
@@ -207,6 +213,7 @@ export function ItemDetail({
         key="home"
         workspaceId={item.homeWorkspaceId}
         workspaces={workspaces}
+        loaded={workspacesLoaded}
       />
     ) : (
       ""
@@ -323,12 +330,12 @@ export function ItemDetail({
             </Button>
           </form>
         ) : null}
-        {item.touches?.length ? (
+        {touches?.length ? (
           <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs wrap-anywhere">
             <span className="text-ink-muted">{t("items.home.touches")}</span>
             <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
               {joinParts(
-                item.touches.map((workspaceId) => (
+                touches.map((workspaceId) => (
                   <WorkspaceName
                     key={workspaceId}
                     workspaceId={workspaceId}
@@ -377,7 +384,7 @@ export function ItemDetail({
         </DetailSection>
       ) : null}
       {item.helpers.length ? (
-        <DetailSection title={t("items.detail.progress")}>
+        <DetailSection title={t("items.detail.sessions")}>
           <ContextList className="list-none gap-1">
             {item.helpers.map((helper) => (
               <div key={helper.sessionId}>
@@ -455,6 +462,7 @@ export function ItemDetail({
                 language={language}
                 t={t}
                 workspaces={workspaces}
+                workspacesLoaded={workspacesLoaded}
               />
             ))}
           </ol>
@@ -791,11 +799,13 @@ function TimelineRow({
   language,
   t,
   workspaces,
+  workspacesLoaded,
 }: {
   event: PersonalAgentItemEvent;
   language: string;
   t: TFunction<"personalAgent">;
   workspaces: WorkspaceProjection[];
+  workspacesLoaded: boolean;
 }) {
   const detail = event.detail ?? {};
   const actor: Record<PersonalAgentItemEvent["actor"], string> = {
@@ -878,8 +888,12 @@ function TimelineRow({
       break;
     case "rehomed":
       line = t("items.event.rehomed", {
-        from: workspaceLabel(detail.from, workspaces, t),
-        to: workspaceLabel(detail.to, workspaces, t),
+        from:
+          workspaceLabel(detail.from, workspaces, t, workspacesLoaded) ||
+          t("loading"),
+        to:
+          workspaceLabel(detail.to, workspaces, t, workspacesLoaded) ||
+          t("loading"),
       });
       break;
   }

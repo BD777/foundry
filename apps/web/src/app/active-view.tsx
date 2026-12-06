@@ -321,7 +321,7 @@ export function ActiveView({
             selectedItemId={location.selectedItemId || undefined}
             sidebarCollapsed={sidebarCollapsed}
             workspaces={data.workspaces}
-            workspacesLoaded={workspaceData.apiState !== "loading"}
+            workspacesLoaded={workspaceData.apiState === "connected"}
           />
           {source && source.itemId === selectedItemId ? (
             <ItemSourceDialog

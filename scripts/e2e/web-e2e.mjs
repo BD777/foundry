@@ -164,7 +164,7 @@ async function checkInlineItemWait(stack, page, assistant) {
     "the fixture needs the original project workspace beside the assistant workspace",
   );
   if (values["only-workspace-chat-tracking"]) {
-    await checkWorkspaceChatTracking(stack, page, workspace.id);
+    await checkWorkspaceChatTracking(stack, page, workspace);
     return;
   }
   const session = await stack
@@ -254,10 +254,11 @@ async function checkInlineItemWait(stack, page, assistant) {
     sourcePrompt,
     now,
   });
-  await checkWorkspaceChatTracking(stack, page, workspace.id);
+  await checkWorkspaceChatTracking(stack, page, workspace);
 }
 
-async function checkWorkspaceChatTracking(stack, page, workspaceId) {
+async function checkWorkspaceChatTracking(stack, page, workspace) {
+  const workspaceId = workspace.id;
   const prompt = "Verify the counts for the linked workspace chat.";
   const title = "Counts from the workspace chat";
   const session = await stack.ownerRequest("POST", "/api/agent-sessions", {
@@ -306,12 +307,33 @@ async function checkWorkspaceChatTracking(stack, page, workspaceId) {
     tracking.itemId && tracking.text === title,
     "the chat should link to the titled item",
   );
-  await link.click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
-  await page
-    .getByRole("dialog", { name: "Details" })
-    .getByRole("link", { name: /Workspace chat/ })
-    .click();
+  const workspaceRead = Promise.withResolvers();
+  const dataRoute = "**/api/foundry-data**";
+  await page.route(dataRoute, async (route) => {
+    await workspaceRead.promise;
+    await route.continue();
+  });
+  const details = page.getByRole("dialog", { name: "Details" });
+  const sessionRow = details.getByRole("link", { name: /Workspace chat/ });
+  try {
+    await link.click();
+    await page.getByRole("button", { name: "Details", exact: true }).click();
+    await sessionRow.waitFor();
+    await details
+      .getByRole("heading", { name: "Sessions", exact: true })
+      .waitFor();
+    check(
+      !(await details.getByText("A workspace you can't see").count()),
+      "item details should not call the workspace hidden while names load",
+    );
+  } finally {
+    workspaceRead.resolve();
+    await page.unroute(dataRoute);
+  }
+  await details
+    .getByRole("link", { name: workspace.name, exact: true })
+    .waitFor();
+  await sessionRow.click();
   const source = page.getByRole("dialog", { name: "Source conversation" });
   await source.getByText(prompt, { exact: true }).waitFor();
   check(
@@ -339,21 +361,20 @@ async function checkWorkspaceChatTracking(stack, page, workspaceId) {
   await page
     .getByRole("menuitemradio", { name: "Existing item", exact: true })
     .click();
-  const search = dialog.getByRole("searchbox", { name: "Search open items" });
+  const search = dialog.getByRole("combobox", { name: "Search open items" });
   await search.fill("DEV-365 no matching item 8921");
   await dialog.getByText("No open items match.").waitFor();
   await search.fill(title);
-  const results = dialog.getByRole("button", {
-    name: "Existing item",
-    exact: true,
-  });
-  await results.and(page.locator(":enabled")).waitFor();
-  await results.focus();
-  await results.press("ArrowDown");
-  await page
-    .getByRole("menuitemradio", { name: title, exact: true })
-    .press("Enter");
-  await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
+  const result = dialog.getByRole("option", { name: title, exact: true });
+  await result.waitFor();
+  const confirm = dialog.getByRole("button", { name: "Confirm", exact: true });
+  check(
+    await confirm.isDisabled(),
+    "filtering alone should not choose an item",
+  );
+  await search.press("ArrowDown");
+  await search.press("Enter");
+  await confirm.click();
   await link.waitFor();
   check(
     (await link.getAttribute("href")) === `/items/${tracking.itemId}`,

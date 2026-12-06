@@ -73,14 +73,17 @@ export function HomeChooser({
 
 /** A workspace by name, linked to its page while the person can see it. */
 export function WorkspaceName({
+  loaded = true,
   workspaceId,
   workspaces,
 }: {
+  loaded?: boolean;
   workspaceId: string;
   workspaces: WorkspaceProjection[];
 }) {
   const { t } = useTranslation("personalAgent");
-  const label = workspaceLabel(workspaceId, workspaces, t);
+  const label = workspaceLabel(workspaceId, workspaces, t, loaded);
+  if (!label) return null;
   const known = workspaces.some((workspace) => workspace.id === workspaceId);
   if (!workspaceId || !known)
     return <span className="text-ink-muted">{label}</span>;

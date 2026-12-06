@@ -1,4 +1,4 @@
-import { ClipboardList } from "lucide-react";
+import { Check, ClipboardList } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -10,13 +10,17 @@ import {
 } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
-import { Dialog } from "../../components/ui/dialog";
-import { FieldHint, TextInput } from "../../components/ui/field";
 import {
-  FieldLabel,
-  FormField,
-  FormFieldGroup,
-} from "../../components/ui/form-field";
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandLoading,
+} from "../../components/ui/command";
+import { Dialog } from "../../components/ui/dialog";
+import { FieldHint, fieldVariants, TextInput } from "../../components/ui/field";
+import { FieldLabel, FormFieldGroup } from "../../components/ui/form-field";
 import { SelectMenu } from "../../components/ui/select-menu";
 import { itemHref } from "../../lib/in-app-navigation";
 import { serverErrorText } from "../../lib/errors";
@@ -125,6 +129,7 @@ function TrackChatDialog({
   const formId = useId();
   const titleId = useId();
   const titleHintId = useId();
+  const searchId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(title);
   const [existing, setExisting] = useState(false);
@@ -237,14 +242,14 @@ function TrackChatDialog({
           />
         </FormFieldGroup>
         {existing ? (
-          <>
-            <FormField>
-              <span>{t("tracking.search")}</span>
-              <TextInput
-                tone="boxed"
-                type="search"
-                onChange={(event) => {
-                  setQuery(event.target.value);
+          <FormFieldGroup>
+            <FieldLabel htmlFor={searchId}>{t("tracking.search")}</FieldLabel>
+            <Command label={t("tracking.search")} shouldFilter={false}>
+              <CommandInput
+                id={searchId}
+                className={fieldVariants({ tone: "boxed" })}
+                onValueChange={(value) => {
+                  setQuery(value);
                   setItemId("");
                   setOptions([]);
                   setSearchError("");
@@ -253,23 +258,40 @@ function TrackChatDialog({
                 value={query}
                 disabled={busy}
               />
-            </FormField>
-            <SelectMenu
-              insideDialog
-              wrapOptionLabels
-              ariaLabel={t("tracking.existingItem")}
-              placeholder={t("tracking.selectItem")}
-              busy={searching}
-              disabled={busy || !options.length}
-              options={options}
-              onChange={setItemId}
-              value={itemId}
-            />
-            {!searching && !options.length && !searchError ? (
-              <p className="text-sm text-ink-muted">{t("tracking.noItems")}</p>
-            ) : null}
+              <CommandList className="max-h-44">
+                {searching ? (
+                  <CommandLoading className="px-2.5 py-2 text-xs text-ink-muted">
+                    {t("tracking.searching")}
+                  </CommandLoading>
+                ) : searchError ? null : (
+                  <>
+                    <CommandEmpty>{t("tracking.noItems")}</CommandEmpty>
+                    {options.map((option) => (
+                      <CommandItem
+                        key={option.value}
+                        value={option.value}
+                        onSelect={setItemId}
+                        disabled={busy}
+                        className="text-sm"
+                      >
+                        <span className="min-w-0 flex-1 whitespace-normal wrap-anywhere">
+                          {option.label}
+                        </span>
+                        {itemId === option.value ? (
+                          <Check
+                            aria-label={t("tracking.selected")}
+                            size={15}
+                            className="flex-none text-brand"
+                          />
+                        ) : null}
+                      </CommandItem>
+                    ))}
+                  </>
+                )}
+              </CommandList>
+            </Command>
             {searchError ? <Alert tone="error" title={searchError} /> : null}
-          </>
+          </FormFieldGroup>
         ) : (
           <FormFieldGroup>
             <FieldLabel htmlFor={titleId}>{t("tracking.title")}</FieldLabel>

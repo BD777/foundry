@@ -619,6 +619,7 @@ export const personalAgent: Translation<typeof en> = {
       history: "历史（{{count}}）",
       whenBoth: "{{when}}（{{at}}）",
       progress: "进展",
+      sessions: "会话",
       title: "事项",
       edit: "编辑标题",
       save: "保存",

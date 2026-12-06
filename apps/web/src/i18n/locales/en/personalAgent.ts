@@ -684,6 +684,7 @@ export const personalAgent = {
       history: "History ({{count}})",
       whenBoth: "{{when}} ({{at}})",
       progress: "Progress",
+      sessions: "Sessions",
       title: "Title",
       edit: "Edit title",
       save: "Save",
