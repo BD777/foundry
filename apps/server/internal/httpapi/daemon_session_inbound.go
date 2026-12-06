@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -29,6 +30,9 @@ func (c *daemonConnection) onSessionStarted(ctx context.Context, envelope wsEnve
 	if err == nil {
 		c.setActiveSession(payload.SessionID, true)
 		c.clearDispatchedSession(payload.SessionID)
+		if owner, link := c.hub.dispatchTiming.Active(session.ID); link.InputID == payload.InputID {
+			c.hub.dispatchTiming.Record(owner, link, dispatchtiming.Mark("device.started"), false)
+		}
 		c.hub.sessions.Changed(ctx, sessions.Started, session)
 		if c.hub.sessionRetryStarted != nil {
 			c.hub.sessionRetryStarted(ctx, session)
@@ -146,6 +150,7 @@ func (c *daemonConnection) onSessionCompleted(ctx context.Context, envelope wsEn
 	if err := decodeWebSocketPayload(envelope.Payload, &payload); err != nil {
 		return err
 	}
+	c.hub.dispatchTiming.End(payload.SessionID, payload.InputID, payload.DispatchID)
 	// Whether this answers the reconnect's question about the input (DEV-306).
 	asked, wasAsked := c.takeOrphanAsk(payload.SessionID, payload.InputID)
 	existing, existingErr := c.hub.store.GetAgentSessionRecord(ctx, payload.SessionID)

@@ -12,9 +12,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/foundry-dev/foundry/apps/server/internal/textcut"
+	"github.com/google/uuid"
 )
 
 // The Foundry tools over MCP's Streamable HTTP (POST /api/mcp): one catalog
@@ -230,6 +233,7 @@ func readOnlyMCPTool(name string) bool {
 }
 
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
+	arrived := time.Now()
 	// Session tokens reach this route (marked agent in routeTable); each tool checks
 	// the actor's reach itself.
 	if r.Method != http.MethodPost {
@@ -277,6 +281,23 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		actor := actorFromContext(r.Context())
+		owner, link := s.dispatchTiming.Active(actor.Identity.SessionID)
+		if actor.Agent() && actor.CommandLease() == "" && owner != "" {
+			name := params.Name
+			if _, known := mcpToolHandlers[name]; !known && name != foundryToolsMetaName {
+				name = "unknown"
+			}
+			callID := uuid.NewString()
+			s.dispatchTiming.Record(owner, link, dispatchtiming.Point{Phase: "mcp.arrival", At: arrived, Reason: name, RequestID: callID}, false)
+			counter := &timingResponseWriter{ResponseWriter: w}
+			w = counter
+			defer func() {
+				p := dispatchtiming.Mark("mcp.result")
+				p.Bytes, p.Reason, p.RequestID = &counter.bytes, name, callID
+				s.dispatchTiming.Record(owner, link, p, false)
+			}()
+			r = r.WithContext(context.WithValue(r.Context(), mcpTimingKey{}, mcpTimingCall{owner, link, callID}))
+		}
 		budgetName, budgetArgs := params.Name, params.Arguments
 		var (
 			content []any
@@ -547,6 +568,16 @@ func (s *Server) executeMCPToolContent(r *http.Request, name string, args map[st
 	handler, ok := mcpToolHandlers[name]
 	if !ok {
 		return nil, &statusError{http.StatusBadRequest, errors.New("unknown tool: " + name)}
+	}
+	if trace, ok := r.Context().Value(mcpTimingKey{}).(mcpTimingCall); ok {
+		start := time.Now()
+		phase := dispatchtiming.Point{Phase: "mcp.handle_start", At: start, Reason: name, RequestID: trace.id}
+		s.dispatchTiming.Record(trace.owner, trace.link, phase, false)
+		defer func() {
+			p := dispatchtiming.Elapsed("mcp.handle_end", start)
+			p.At, p.Reason, p.RequestID = time.Now(), name, trace.id
+			s.dispatchTiming.Record(trace.owner, trace.link, p, false)
+		}()
 	}
 	return handler(s, mcpCall{r, actor, workspace, args})
 }

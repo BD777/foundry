@@ -93,6 +93,15 @@ func (s *Server) backgroundJobs() []backgroundJob {
 		}})
 	}
 	for _, job := range s.assistant.Jobs() {
+		if job.OnKick != nil {
+			jobs = append(jobs, backgroundJob{job.Name, func(ctx context.Context) {
+				if job.AtStart {
+					job.Run(ctx)
+				}
+				everyWithKick(ctx, job.Interval, job.Kick, job.Run, job.OnKick)
+			}})
+			continue
+		}
 		every := everyAfter
 		if job.AtStart {
 			every = everyFromNow
@@ -136,6 +145,10 @@ func everyFromNow(ctx context.Context, interval time.Duration, kick <-chan struc
 // everyAfter runs work every interval, or sooner when kick fires, until ctx
 // ends; the first run is an interval (or a kick) away.
 func everyAfter(ctx context.Context, interval time.Duration, kick <-chan struct{}, work func(context.Context)) {
+	everyWithKick(ctx, interval, kick, work, work)
+}
+
+func everyWithKick(ctx context.Context, interval time.Duration, kick <-chan struct{}, work, onKick func(context.Context)) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -143,9 +156,10 @@ func everyAfter(ctx context.Context, interval time.Duration, kick <-chan struct{
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			work(ctx)
 		case <-kick:
+			onKick(ctx)
 		}
-		work(ctx)
 	}
 }
 

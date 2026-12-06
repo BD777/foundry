@@ -38,6 +38,7 @@ import type {
 import type { AgentSession } from "./session.js";
 
 export const daemonMessageTypes = {
+  dispatchTiming: "dispatch_timing",
   serviceTunnelOpen: "service_tunnel_open",
   listServiceListeners: "list_service_listeners",
   serviceListenersListed: "service_listeners_listed",
@@ -862,8 +863,59 @@ export interface ExternalConnectionRequestPayload {
   profileId: string;
 }
 
+/** Best-effort execution-host observations, separate from transcript events. */
+export interface DispatchTimingPoint {
+  phase:
+    | "worker.accepted"
+    | "worker.scheduled"
+    | "worker.connectors"
+    | "worker.role"
+    | "worker.profile"
+    | "worker.skills"
+    | "worker.draft_scan"
+    | "native.start"
+    | "native.init"
+    | "native.mcp_wait"
+    | "native.prompt_submit"
+    | "native.first_text"
+    | "native.first_reasoning"
+    | "native.first_output"
+    | "model.stream_start"
+    | "model.first_visible"
+    | "model.stream_end"
+    | "model.planner_record"
+    | "model.estimated_start"
+    | "model.estimated_end"
+    | "model.usage"
+    | "native.tool_start"
+    | "native.tool_end";
+  at: string;
+  durationMs?: number;
+  bytes?: number;
+  requestId?: string;
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+    firstDeltaMs?: number;
+    estimated?: boolean;
+  };
+}
+
+export interface DispatchTimingPayload {
+  sessionId: string;
+  inputId: string;
+  dispatchId: string;
+  sentAt: string;
+  workerVersion?: string;
+  nativeVersion?: string;
+  points: DispatchTimingPoint[];
+}
+
 /** run_session */
 export interface RunSessionPayload {
+  dispatchTiming?: boolean;
   session: AgentSession;
   /** Durable assistant item binding, set only on a read-only item run. */
   assistantConversation?: "item";

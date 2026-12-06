@@ -344,6 +344,10 @@ export class ExecutionHostClient {
           return;
         }
         const envelope = message.envelope;
+        if (envelope.type === daemonMessageTypes.dispatchTiming) {
+          this.transport?.sendBestEffort(envelope.type, envelope.payload);
+          return;
+        }
         // Without an attached outbox the host retains and replays the event.
         if (this.transport)
           this.transport.send(envelope.type, envelope.payload, envelope.id);

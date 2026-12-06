@@ -430,6 +430,7 @@ type wsAssistantConversation string
 const wsAssistantItemConversation wsAssistantConversation = "item"
 
 type wsRunSessionPayload struct {
+	DispatchTiming        bool                    `json:"dispatchTiming,omitempty"`
 	AssistantConversation wsAssistantConversation `json:"assistantConversation,omitempty"`
 	Session               store.AgentSession      `json:"session"`
 	// Profile is the authoritative server-owned definition for sessions that

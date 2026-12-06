@@ -1,4 +1,5 @@
 import type { RunSessionPayload } from "@bd777/foundry-protocol";
+import { dispatchTiming } from "../session/dispatch-timing.js";
 import { prepareSessionConnectors } from "../connectors/index.js";
 import { prepareSessionTools } from "../skills/session-tools.js";
 import { clarificationRole } from "../issue/issue-clarification.js";
@@ -63,6 +64,8 @@ export async function runAgentSession(
   // gives them up at once. A run that never returns (a killed worker)
   // leaves them to the next start's reap. The server sends an Issue's
   // sessions none.
+  const trace = dispatchTiming();
+  const connectorStart = trace ? performance.now() : undefined;
   const accounts = await prepareSessionConnectors(
     session,
     {
@@ -83,6 +86,7 @@ export async function runAgentSession(
   // The tool versions its skills were chosen for, kept for this run
   // whatever an update does meanwhile.
   const tools = prepareSessionTools(session.id, payload.toolPins);
+  trace?.mark("worker.connectors", {}, connectorStart);
   try {
     writePersonalAgentFiles(session, workspacePath, payload.personalAgentFiles);
     // An Issue's clarification runs read-only in the workspace with its

@@ -31,7 +31,21 @@ import type { ReliableSessionTransport } from "../transport/transport.js";
 import { verificationDirectory } from "../session/verification-session.js";
 import { readOnlySessionDirectory } from "../session/read-only-workspace-session.js";
 import { reportWorkerFailure } from "../session/worker-failure.js";
+import { DispatchTiming } from "../session/dispatch-timing.js";
+import { ownPackage } from "../install/worker-identity.js";
 import { runAgentSession } from "./session-run.js";
+
+let cachedWorkerVersion: string | undefined;
+function timingWorkerVersion(): string {
+  if (cachedWorkerVersion === undefined) {
+    try {
+      cachedWorkerVersion = ownPackage().version;
+    } catch {
+      cachedWorkerVersion = "";
+    }
+  }
+  return cachedWorkerVersion;
+}
 
 /** Who holds an input: an input is claimed once and never runs twice. */
 export interface ExecutionClaims {
@@ -230,6 +244,16 @@ export class ExecutionCore {
     const inputId = session.input?.id ?? "";
     const dispatchId = sessionDispatchId(session);
     if (!claims.claim(session.id, dispatchId, inputId)) return false;
+    const timing =
+      payload.dispatchTiming && inputId
+        ? new DispatchTiming(transport, {
+            sessionId: session.id,
+            inputId,
+            dispatchId,
+            workerVersion: timingWorkerVersion(),
+          })
+        : undefined;
+    timing?.mark("worker.accepted");
     // A steer of the same message arriving late must not add it to this
     // input's own turn.
     if (inputId) noteSessionInput(session.id, inputId);
@@ -243,6 +267,7 @@ export class ExecutionCore {
       recorded = undefined;
     }
     if (recorded) {
+      timing?.finish();
       transport.send(daemonMessageTypes.sessionCompleted, recorded);
       this.settle(session, dispatchId);
       return true;
@@ -252,6 +277,7 @@ export class ExecutionCore {
       scheduler.schedule(
         sessionSchedulingKey(session),
         async () => {
+          timing?.mark("worker.scheduled");
           await this.options.beforeRun?.();
           slotWait.started(scheduler.load());
           console.log(
@@ -260,15 +286,18 @@ export class ExecutionCore {
               : `Running ${session.provider} session ${session.id}`,
           );
           try {
-            await (this.options.run ?? runAgentSession)(
-              this.options.serverURL,
-              workspacePath(),
-              transport,
-              payload,
-            );
+            const run = () =>
+              (this.options.run ?? runAgentSession)(
+                this.options.serverURL,
+                workspacePath(),
+                transport,
+                payload,
+              );
+            await (timing ? timing.run(run) : run());
           } catch (error) {
             reportWorkerFailure(transport, session, error);
           } finally {
+            timing?.finish();
             this.settle(session, dispatchId);
           }
         },

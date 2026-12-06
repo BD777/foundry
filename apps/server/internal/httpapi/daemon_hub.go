@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/connectors"
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/resources"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -18,6 +19,7 @@ import (
 )
 
 type DaemonHub struct {
+	dispatchTiming *dispatchtiming.Recorder
 	// What the hub tells browsers of what devices report.
 	daemonNotifiers
 	onEvidenceConnected func(context.Context, string)

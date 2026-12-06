@@ -38,6 +38,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/knowledge"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
@@ -196,6 +197,7 @@ type Server interface {
 
 // Ports are what the assistant reaches outside its domain.
 type Ports struct {
+	Timing     *dispatchtiming.Recorder
 	Sessions   Sessions
 	Devices    Devices
 	Channel    Channel
@@ -251,6 +253,7 @@ type ChannelTarget struct {
 // in memory for its conversations: task notices being coalesced and what
 // waited for an offline computer (lost on restart).
 type Service struct {
+	timing          *dispatchtiming.Recorder
 	store           Store
 	messageChannels store.MessageChannelStore
 	channelTarget   func(ctx context.Context, entry store.PersonalAgentInboxEntry) (ChannelTarget, error)
@@ -313,7 +316,8 @@ type Service struct {
 // New is the assistant over st, telling events what it changes of sessions.
 func New(st Store, events sessions.ChangeNotifier, ports Ports) *Service {
 	return &Service{
-		store: st, events: events, sessions: ports.Sessions, devices: ports.Devices, channel: ports.Channel,
+		timing: ports.Timing,
+		store:  st, events: events, sessions: ports.Sessions, devices: ports.Devices, channel: ports.Channel,
 		workspaces: ports.Workspaces, accounts: ports.Accounts, digests: ports.Digests, server: ports.Server,
 		runs: ports.Runs, knowledge: ports.Knowledge, archiveSessions: ports.ArchiveSessions,
 		origin: ports.Origin, fileTimeout: ports.FileTimeout,
@@ -333,19 +337,20 @@ type Job struct {
 	AtStart  bool
 	Run      func(ctx context.Context)
 	Kick     <-chan struct{}
+	OnKick   func(context.Context)
 }
 
 // Jobs are the assistant's background loops, in the order the server
 // starts them; each drains its durable queue or looks for what is due.
 func (s *Service) Jobs() []Job {
 	return []Job{
-		{"personal-agent-inbox", 2 * time.Second, true, s.DrainInbox, s.inboxKick},
-		{"personal-agent-operations", 2 * time.Second, true, s.drainOperations, nil},
-		{"personal-agent-run-controls", 5 * time.Second, true, s.drainRunControls, nil},
-		{"personal-agent-maintenance", 30 * time.Second, true, s.drainMaintenance, nil},
-		{"personal-agent-supervision", supervisionInterval, false, s.superviseNow, nil},
-		{"personal-agent-reminders", reminderInterval, false, s.sendDueReminders, nil},
-		{"knowledge-operations", 3 * time.Second, true, s.knowledge.Drain, nil},
+		{"personal-agent-inbox", 2 * time.Second, true, s.DrainInbox, s.inboxKick, s.DrainInboxOnKick},
+		{"personal-agent-operations", 2 * time.Second, true, s.drainOperations, nil, nil},
+		{"personal-agent-run-controls", 5 * time.Second, true, s.drainRunControls, nil, nil},
+		{"personal-agent-maintenance", 30 * time.Second, true, s.drainMaintenance, nil, nil},
+		{"personal-agent-supervision", supervisionInterval, false, s.superviseNow, nil, nil},
+		{"personal-agent-reminders", reminderInterval, false, s.sendDueReminders, nil, nil},
+		{"knowledge-operations", 3 * time.Second, true, s.knowledge.Drain, nil, nil},
 	}
 }
 

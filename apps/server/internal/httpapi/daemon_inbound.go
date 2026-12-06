@@ -57,6 +57,7 @@ var inboundHandlers = map[string]inboundHandler{
 
 	// The sessions the device runs (daemon_session_inbound.go).
 	wsSessionStartedType:         (*daemonConnection).onSessionStarted,
+	wsDispatchTimingType:         (*daemonConnection).onDispatchTiming,
 	wsSessionEventType:           (*daemonConnection).onSessionEvent,
 	wsSessionBlockedType:         (*daemonConnection).onSessionBlocked,
 	wsSessionResumedType:         (*daemonConnection).onSessionResumed,

@@ -331,6 +331,23 @@ export class ReliableSessionTransport {
     }
   }
 
+  /** Diagnostics can be lost on disconnect or congestion. Leave the reliable outbox alone. */
+  sendBestEffort(type: string, payload: unknown): void {
+    const socket = this.socket;
+    if (
+      socket?.readyState !== WebSocket.OPEN ||
+      (socket.bufferedAmount ?? 0) > 8192 ||
+      this.queuedCount() > 0
+    )
+      return;
+    try {
+      const data = JSON.stringify({ type, payload });
+      if (Buffer.byteLength(data) <= 8192) socket.send(data, () => {});
+    } catch {
+      // A closing socket or relay must never affect a turn.
+    }
+  }
+
   send(type: string, payload?: unknown, knownId?: string): string {
     const id =
       knownId ??

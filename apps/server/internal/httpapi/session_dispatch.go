@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/connectors"
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
@@ -81,13 +82,22 @@ func (c *daemonConnection) sendAgentSession(session store.AgentSession) error {
 		return nil
 	}
 
+	started := time.Now()
 	spec, err := c.sessionLaunchSpec(context.Background(), session)
 	if err != nil {
 		return err
 	}
+	dispatchID := session.DispatchID
+	if dispatchID == "" {
+		dispatchID = session.Input.ID
+	}
+	spec.DispatchTiming = c.hub.dispatchTiming.BindDevice(session.CreatedByUserID, session.Input.ID, session.ID, dispatchID, session.DeviceID, dispatchtiming.Elapsed("device.payload", started))
 	payload, err := json.Marshal(spec)
 	if err != nil {
 		return err
+	}
+	if spec.DispatchTiming {
+		c.hub.dispatchTiming.Record(session.CreatedByUserID, dispatchtiming.Link{InputID: session.Input.ID, SessionID: session.ID, DispatchID: dispatchID}, dispatchtiming.Mark("device.queue"), false)
 	}
 	if !c.queue(wsEnvelope{Type: wsRunSessionType, Payload: payload}) {
 		return store.ErrNotFound

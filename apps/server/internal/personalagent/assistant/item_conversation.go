@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
+	"github.com/google/uuid"
 )
 
 // An item's conversation (DEV-340): the person talks to an item directly. Its
@@ -264,6 +264,7 @@ func (s *Service) StartItemSignalSession(ctx context.Context, target SignalTarge
 	if err != nil {
 		return "", false, err
 	}
+	s.timing.Record(agent.UserID, dispatchtiming.Link{InboxID: entry.ID, InputID: inputID, SourceInputID: signal.ID, ItemID: target.ItemID, SignalID: signal.ID}, dispatchtiming.Mark("signal.coordinator_inbox"), true)
 	// Claim the inbox row as dispatching so DrainInbox does not race to start
 	// a duplicate turn for this signal.
 	entry.Status, entry.LeaseUntil = "dispatching", time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano)

@@ -157,6 +157,7 @@ export const serverPackages = {
   skilltools: ["store", "skillrepo"],
   testfixture: ["store"],
   eventstream: [],
+  dispatchtiming: [],
   textdiff: [],
   textcut: [],
   keylock: [],
@@ -217,6 +218,7 @@ export const serverPackages = {
   // workspacedigest importing the rules is no cycle.
   personalagent: [
     "store",
+    "dispatchtiming",
     "runtimes",
     "sessions",
     "rollover",
