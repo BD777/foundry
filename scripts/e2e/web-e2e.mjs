@@ -307,32 +307,20 @@ async function checkWorkspaceChatTracking(stack, page, workspace) {
     tracking.itemId && tracking.text === title,
     "the chat should link to the titled item",
   );
-  const workspaceRead = Promise.withResolvers();
-  const dataRoute = "**/api/foundry-data**";
-  await page.route(dataRoute, async (route) => {
-    await workspaceRead.promise;
-    await route.continue();
-  });
+  await link.click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   const details = page.getByRole("dialog", { name: "Details" });
   const sessionRow = details.getByRole("link", { name: /Workspace chat/ });
-  try {
-    await link.click();
-    await page.getByRole("button", { name: "Details", exact: true }).click();
-    await sessionRow.waitFor();
-    await details
-      .getByRole("heading", { name: "Sessions", exact: true })
-      .waitFor();
-    check(
-      !(await details.getByText("A workspace you can't see").count()),
-      "item details should not call the workspace hidden while names load",
-    );
-  } finally {
-    workspaceRead.resolve();
-    await page.unroute(dataRoute);
-  }
+  await details
+    .getByRole("heading", { name: "Sessions", exact: true })
+    .waitFor();
   await details
     .getByRole("link", { name: workspace.name, exact: true })
     .waitFor();
+  check(
+    !(await details.getByText("A workspace you can't see").count()),
+    "item details should name the visible workspace",
+  );
   await sessionRow.click();
   const source = page.getByRole("dialog", { name: "Source conversation" });
   await source.getByText(prompt, { exact: true }).waitFor();

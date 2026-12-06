@@ -735,6 +735,7 @@ function detailProps(detail) {
     items: [],
     operations: [],
     workspaces,
+    workspacesLoaded: true,
     onChanged: noop,
     onDeleted: () => {},
   };
@@ -820,6 +821,17 @@ test("the status line says where the item lives and which chat follows it; its h
       },
     ],
   };
+  const loading = await mount(ItemDetail, {
+    ...detailProps(detail),
+    workspaces: [],
+    workspacesLoaded: false,
+  });
+  assert.doesNotMatch(
+    loading.container.textContent,
+    /A workspace you can't see/,
+  );
+  await loading.unmount();
+
   const page = await mount(ItemDetail, detailProps(detail));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   const text = page.container.textContent;
