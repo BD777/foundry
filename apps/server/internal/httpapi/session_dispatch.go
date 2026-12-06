@@ -73,6 +73,9 @@ func (c *daemonConnection) sendAgentSession(ctx context.Context, session store.A
 			return err
 		}
 	}
+	ctx = sessions.ObservePreparation(ctx, func(phase string, started time.Time) {
+		c.hub.dispatchTiming.RecordInput(session.CreatedByUserID, session.Input.ID, session.ID, dispatchtiming.Elapsed(phase, started))
+	})
 	started := time.Now()
 	spec, err := c.sessionLaunchSpec(ctx, session)
 	if err != nil {
@@ -83,7 +86,9 @@ func (c *daemonConnection) sendAgentSession(ctx context.Context, session store.A
 		dispatchID = session.Input.ID
 	}
 	spec.DispatchTiming = c.hub.dispatchTiming.BindDevice(session.CreatedByUserID, session.Input.ID, session.ID, dispatchID, session.DeviceID, dispatchtiming.Elapsed("device.payload", started))
+	endEncode := sessions.StartPreparation(ctx, "prep.payload_encode")
 	payload, err := json.Marshal(spec)
+	endEncode()
 	if err != nil {
 		return err
 	}
@@ -117,7 +122,9 @@ func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.
 	var assistantConversation wsAssistantConversation
 	if c.hub.assistantRun != nil {
 		var err error
+		endInstructions := sessions.StartPreparation(ctx, "prep.assistant_instructions")
 		assistantRun, isAssistant, err = c.hub.assistantRun(ctx, session)
+		endInstructions()
 		if err != nil {
 			return wsRunSessionPayload{}, fmt.Errorf("prepare the assistant's instructions: %w", err)
 		}
@@ -131,11 +138,14 @@ func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.
 	if err := session.CheckSubscriptionChat(); err != nil {
 		return wsRunSessionPayload{}, err
 	}
+	endProfile := sessions.StartPreparation(ctx, "prep.profile_account")
 	if err := c.hub.store.BindNativeAccount(ctx, session); err != nil {
+		endProfile()
 		return wsRunSessionPayload{}, err
 	}
 	profile, err := c.hub.serverProfileForSession(ctx, session)
 	if err != nil {
+		endProfile()
 		return wsRunSessionPayload{}, fmt.Errorf("resolve server profile: %w", err)
 	}
 	var credential string
@@ -144,10 +154,15 @@ func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.
 	} else {
 		credential, err = c.hub.dispatchCredential(ctx, session)
 	}
+	endProfile()
 	if err != nil {
 		return wsRunSessionPayload{}, fmt.Errorf("resolve server credential: %w", err)
 	}
+	endConnectors := sessions.StartPreparation(ctx, "prep.connectors")
 	connectorUses := c.hub.sessionConnectors(ctx, session, c.actor)
+	endConnectors()
+	endSkills := sessions.StartPreparation(ctx, "prep.skills")
+	defer endSkills()
 	// Resolve the workspace's skill selection to current latest revisions. An
 	// empty slice is authoritative: the runtime exposes no skills at all.
 	// A bundle that ships a CLI gives the skills of the version the device's
@@ -176,6 +191,8 @@ func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.
 		toolPins = mergeToolPins(toolPins, packagePins)
 		session.SkillRefs = refs
 	}
+	endSkills()
+	defer sessions.StartPreparation(ctx, "prep.payload_assembly")()
 	session.QuestionsTo, _ = questionRouting(c.hub.responsibleFor(ctx, session))
 	if session.Source != store.SessionSourceVerification && !store.IsPromptOnlySessionSource(session.Source) {
 		drafts, err := c.hub.store.WorkspaceDrafts(ctx, session.WorkspaceID, session.WorkspaceID)

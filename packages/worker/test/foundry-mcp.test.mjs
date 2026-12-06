@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { Readable, Writable } from "node:stream";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runMcpServer } from "../dist/agent-surface/foundry-mcp.js";
@@ -230,6 +230,11 @@ test("foundry mcp marks readiness only after a successful tools/list reply", asy
     output,
   );
   assert.equal(existsSync(readyFile), true);
+  const timing = JSON.parse(readFileSync(readyFile, "utf8"));
+  for (const phase of [timing.token, timing.catalog]) {
+    assert.ok(Number.isFinite(phase.at));
+    assert.ok(phase.durationMs >= 0);
+  }
   assert.deepEqual(
     output.messages().map(({ id }) => id),
     [1, 2],

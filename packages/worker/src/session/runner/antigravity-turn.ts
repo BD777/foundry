@@ -946,6 +946,7 @@ export async function runAntigravityWorkspaceSession(
       session.id,
     ).FOUNDRY_SESSION_TOKEN;
     let readyFile: string | undefined;
+    let acpStarted: number | undefined;
     const connect = async () => {
       readyFile = undefined;
       if (mcpToken && geminiDir) {
@@ -966,6 +967,7 @@ export async function runAntigravityWorkspaceSession(
       }
       cancel.signal.throwIfAborted();
       const start = trace ? performance.now() : undefined;
+      acpStarted = trace ? Date.now() : undefined;
       client = openClient();
       trace?.mark("native.start", {}, start);
       return client;
@@ -1115,6 +1117,53 @@ export async function runAntigravityWorkspaceSession(
             ? await waitForFoundryMcp(readyFile, mcpDeadline, cancel.signal)
             : false;
           trace?.mark("native.mcp_wait", {}, mcpStart);
+          if (ready && trace && readyFile) {
+            try {
+              const data = JSON.parse(
+                await readFile(readyFile, "utf8"),
+              ) as Record<
+                string,
+                { at: number; durationMs: number } | undefined
+              >;
+              const stages = [
+                ["token", "native.mcp_token"],
+                ["initialized", "native.mcp_initialize"],
+                ["catalog", "native.mcp_catalog"],
+              ] as const;
+              for (const [stage, phase] of stages) {
+                const point = data[stage];
+                if (
+                  point &&
+                  Number.isFinite(point.at) &&
+                  Number.isFinite(point.durationMs) &&
+                  point.at >= (acpStarted ?? 0) &&
+                  point.at <= Date.now() &&
+                  point.durationMs >= 0
+                ) {
+                  trace.mark(
+                    phase,
+                    { durationMs: point.durationMs },
+                    undefined,
+                    point.at,
+                  );
+                }
+              }
+              if (
+                acpStarted !== undefined &&
+                data.token &&
+                data.token.at >= acpStarted &&
+                data.token.at <= Date.now()
+              )
+                trace.mark(
+                  "native.mcp_bridge_start",
+                  { durationMs: data.token.at - acpStarted },
+                  undefined,
+                  acpStarted,
+                );
+            } catch {
+              // An older CLI or a marker still being written has no sub-spans.
+            }
+          }
           mcpTokenSource?.close();
           if (!ready && !mcpRetried) {
             mcpRetried = true;

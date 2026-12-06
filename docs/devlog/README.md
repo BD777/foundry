@@ -12,6 +12,8 @@
 
 2026-12-07 Server：[DEV-366b 助理下发超时后的回执](DEV-366b-assistant-receipt-timeout.md)。dev Server `542a13ded6b8` 已部署。收件预算覆盖设备准备，已提交输入的失败另行落库并可重试。
 
+2026-12-07 Server / Worker：[DEV-366c 助理派发预算与启动计时](DEV-366c-assistant-dispatch-budget.md)。dev Server `c11a3f5e21fa` 已部署。慢输入可继续下发，已知派工失败释放领取并重试。三次合成派工的收件到目标 SDK 中位数为 32.33 秒。
+
 2026-12-07 Web：[DEV-364b 助理的离线提示显示电脑名称](DEV-364b-assistant-offline-label.md)。dev Web `b99b1f9ecccfe9d4` 已发布。390px 深色浏览器验证了有名称和无名称两种提示，待本人验收。
 
 2026-12-07 Server / Web：[DEV-369 · 助理和事项对话中的 Foundry 通知](DEV-369-localized-foundry-notices.md)。dev Server `6aea66a3a701`、Web `092df3b84d09d19f` 已发布。真实浏览器验证桌面浅色和 390px 深色，待本人验收。

@@ -33,6 +33,7 @@ func (c *daemonConnection) onDispatchTiming(_ context.Context, env wsEnvelope) e
 		switch p.Phase {
 		case "worker.accepted", "worker.scheduled", "worker.connectors", "worker.role", "worker.profile",
 			"worker.skills", "worker.draft_scan", "native.start", "native.init", "native.mcp_wait",
+			"native.mcp_bridge_start", "native.mcp_token", "native.mcp_initialize", "native.mcp_catalog",
 			"native.prompt_submit", "native.first_text", "native.first_reasoning", "native.first_output",
 			"model.stream_start", "model.first_visible", "model.stream_end", "model.planner_record",
 			"model.estimated_start", "model.estimated_end", "model.usage", "native.tool_start", "native.tool_end":

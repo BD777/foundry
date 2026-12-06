@@ -24,6 +24,13 @@ import (
 
 // DispatchItem is dispatch_item: one durable step of an item's work,
 // captured once per item, intent revision and stepKey, which
+const (
+	dispatchClaimTimeout       = 30 * time.Second
+	dispatchPreparationTimeout = 60 * time.Second
+	// Cover claim bookkeeping, preparation, and both committed send attempts.
+	dispatchLease = 4 * time.Minute
+)
+
 // drainOperations hands to a session. It is the item-tied path; a helper
 // that needs no item starts through the generic create_session. control
 // resolves a session the caller names, refusing one it may not control.
@@ -97,9 +104,7 @@ func (s *Service) drainOperations(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		s.DeliverOperation(runCtx, op)
-		cancel()
+		s.DeliverOperation(ctx, op)
 	}
 }
 
@@ -114,17 +119,26 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 	defer func() { s.timeOperation(op, dispatchtiming.Elapsed("operation.drain_end", started), false) }()
 	save := func(status, reason, session string) {
 		op.Status, op.Reason, op.SessionID = status, reason, session
-		op.LeaseUntil = time.Now().Add(10 * time.Second).UTC().Format(time.RFC3339Nano)
-		if saved, e := s.store.SavePersonalAgentOperation(ctx, op); e == nil {
+		op.LeaseUntil = ""
+		if (status == "waiting" && reason != "dispatch_retry") || status == "delivered" {
+			op.LeaseUntil = time.Now().Add(10 * time.Second).UTC().Format(time.RFC3339Nano)
+		}
+		receiptCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if saved, e := s.store.SavePersonalAgentOperation(receiptCtx, op); e == nil {
 			op = saved
 			s.timeOperation(op, timedReason("operation."+status, reason), false)
 			if session != "" {
-				s.linkOperation(ctx, saved, session)
+				s.linkOperation(receiptCtx, saved, session)
 			}
+		} else if !errors.Is(e, store.ErrPersonalAgentRevision) {
+			log.Printf("personal agent operation %s: save receipt: %v", op.ID, e)
 		}
 	}
-	if receipt, err := s.store.WorkRunInputSession(ctx, op.InputID); err == nil {
-		session, err := s.store.GetAgentSessionSummary(ctx, receipt)
+	claimCtx, finishClaim := context.WithTimeout(ctx, dispatchClaimTimeout)
+	defer finishClaim()
+	if receipt, err := s.store.WorkRunInputSession(claimCtx, op.InputID); err == nil {
+		session, err := s.store.GetAgentSessionSummary(claimCtx, receipt)
 		if err != nil || session.CreatedByUserID != op.UserID || session.WorkspaceID != op.WorkspaceID {
 			return
 		}
@@ -135,8 +149,8 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 			save("review", "owner_input_changed_requires_evidence", receipt)
 			return
 		}
-		if agent, e := s.store.GetAssistant(ctx, op.AssistantID); e == nil {
-			s.RecordTask(ctx, agent, op.SourceSessionID, session, "")
+		if agent, e := s.store.GetAssistant(claimCtx, op.AssistantID); e == nil {
+			s.RecordTask(claimCtx, agent, op.SourceSessionID, session, "")
 		}
 		if op.Status == "delivered" && session.Input.ID == op.InputID {
 			switch session.Status {
@@ -152,7 +166,6 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 		} else {
 			save("delivered", "", receipt)
 		}
-		_ = s.store.BindPersonalAgentRunSnapshot(ctx, op.AssistantID, flow.Key("parun", op.UserID, op.ID), receipt)
 		return
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return
@@ -160,8 +173,9 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 	if op.Status == "unknown" || op.Status == "delivered" {
 		return
 	}
-	op.Status, op.LeaseUntil = "dispatching", time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano)
-	claimed, err := s.store.SavePersonalAgentOperation(ctx, op)
+	op.Status, op.LeaseUntil = "dispatching", time.Now().Add(dispatchLease).UTC().Format(time.RFC3339Nano)
+	claimed, err := s.store.SavePersonalAgentOperation(claimCtx, op)
+	finishClaim()
 	if err != nil {
 		// Recheck intent inside the transactional claim. No stale plan executes.
 		if errors.Is(err, store.ErrPersonalAgentRevision) || errors.Is(err, store.ErrNotFound) || strings.Contains(err.Error(), "does not authorize") {
@@ -173,8 +187,22 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 		return
 	}
 	op = claimed
+	ctx = sessions.ObservePreparation(ctx, func(phase string, started time.Time) {
+		s.timeOperation(claimed, dispatchtiming.Elapsed(phase, started), false)
+	})
+	ctx, cancel := context.WithTimeout(sessions.WithCommittedDispatch(context.WithoutCancel(ctx)), dispatchPreparationTimeout)
+	defer cancel()
+	retry := func(err error) {
+		log.Printf("personal agent operation %s: prepare dispatch: %v", op.ID, err)
+		if op.Reason == "dispatch_retry" {
+			save("failed", "dispatch_unavailable", "")
+			return
+		}
+		save("waiting", "dispatch_retry", "")
+	}
 	agent, err := s.store.GetAssistant(ctx, op.AssistantID)
 	if err != nil {
+		retry(err)
 		return
 	}
 	if agent.State == store.PersonalAgentStopped {
@@ -183,6 +211,7 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 	}
 	// The package may have changed since the step was captured.
 	if pkg, err := s.store.GetPermissionPackage(ctx, agent.UserID, agent.PermissionPackageID); err != nil {
+		retry(err)
 		return
 	} else if !(permission.Access{Applicable: true, Agent: agent, Package: pkg}).WorkspaceAllowed(op.WorkspaceID) {
 		save("waiting", "workspace_not_permitted", "")
@@ -191,6 +220,7 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 	// Avoid adding a competing writer when an existing task already owns it.
 	item, err := s.store.GetPersonalAgentItem(ctx, op.AssistantID, op.ItemID)
 	if err != nil {
+		retry(err)
 		return
 	}
 	targetID := op.TargetSessionID
@@ -221,6 +251,7 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 	// A session continued keeps its own account and model (§f-4); only a
 	// new helper runs on the executor's choice.
 	var snapshot store.PersonalAgentRunSnapshot
+	endDefaults := sessions.StartPreparation(ctx, "prep.execution_defaults")
 	if targetID != "" && !op.ReplaceOwner {
 		snapshot, err = s.runs.PinSession(ctx, agent, op.ID, "executor", target)
 	} else {
@@ -229,14 +260,24 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 			err = s.runs.CheckPinned(ctx, snapshot)
 		}
 	}
+	endDefaults()
 	if err != nil {
+		if ctx.Err() != nil {
+			retry(err)
+			return
+		}
 		save("waiting", "execution_configuration_unavailable", "")
 		return
 	}
 	op.SnapshotID = snapshot.ID
-	if op, err = s.store.SavePersonalAgentOperation(ctx, op); err != nil {
+	pinned, err := s.store.SavePersonalAgentOperation(ctx, op)
+	if err != nil {
+		if !errors.Is(err, store.ErrPersonalAgentRevision) {
+			retry(err)
+		}
 		return
 	}
+	op = pinned
 	if !s.devices.Connected(snapshot.DeviceID) {
 		save("waiting", "device_offline", "")
 		return
@@ -269,7 +310,10 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 			PersonalAgentOperationID: op.ID, PersonalAgentOperationRevision: op.Revision,
 			ExecutionBudget: run.ExecutionBudget(snapshot),
 		}
-		if _, err = s.ApplyHelperDefaults(ctx, &input, &snapshot); err == nil {
+		endHelper := sessions.StartPreparation(ctx, "prep.helper_defaults")
+		_, err = s.ApplyHelperDefaults(ctx, &input, &snapshot)
+		endHelper()
+		if err == nil {
 			err = s.sessions.ResolveDevice(ctx, &input)
 		}
 		if err == nil {
@@ -282,6 +326,10 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 		}
 	}
 	if session.ID != "" {
+		if session.Status == "failed" {
+			save("failed", "execution_failed", session.ID)
+			return
+		}
 		queued := op.QueuedNoticeAt != ""
 		save("delivered", "", session.ID)
 		if queued {
@@ -289,13 +337,15 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 				store.AgentSessionNotice{Kind: "operation_started", SessionID: session.ID, WorkspaceID: session.WorkspaceID, Title: session.Title})
 		}
 	} else if err != nil {
-		reason := "dispatch_unavailable"
 		var busy *store.WorkspaceWriterBusyError
 		if errors.As(err, &busy) || strings.Contains(err.Error(), "workspace_writer_busy") {
-			reason = "workspace_writer_busy"
 			s.writerBusy(ctx, agent, &op, busy, time.Now())
+			save("waiting", "workspace_writer_busy", "")
+			return
 		}
-		save("waiting", reason, "")
+		if !errors.Is(err, store.ErrPersonalAgentRevision) {
+			retry(err)
+		}
 	}
 }
 
