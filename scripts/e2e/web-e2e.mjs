@@ -62,11 +62,100 @@ async function assertNoHorizontalOverflow(page, label) {
   );
 }
 
-async function checkInlineItemWait(stack, page) {
-  const assistant = await stack.ownerRequest("POST", "/api/personal-agent", {
-    deviceId: stack.deviceId,
-    timezone: "Etc/UTC",
+async function checkAssistantSlashSkills(stack, page, assistant) {
+  const workspaces = await stack.request("GET", "/api/workspaces");
+  const workspace = workspaces.find(({ id }) => id !== assistant.workspaceId);
+  check(workspace, "the skill picker fixture needs a project workspace");
+  const referenceSkill = "web-e2e-release-check";
+  const itemId = "pai_web_e2e_slash";
+  const now = new Date().toISOString();
+  const database = new DatabaseSync(stack.database);
+  try {
+    database.exec("PRAGMA busy_timeout=5000");
+    database
+      .prepare(
+        `INSERT INTO workspace_draft_skills (workspace_id, execution_root_id, payload_json)
+       VALUES (?, ?, ?)
+       ON CONFLICT(workspace_id, execution_root_id) DO UPDATE SET payload_json = excluded.payload_json`,
+      )
+      .run(
+        workspace.id,
+        workspace.id,
+        JSON.stringify({
+          enabled: true,
+          skills: [
+            {
+              id: "draft_web_e2e_release",
+              name: referenceSkill,
+              description: "Verify synthetic rollout",
+              status: "ready",
+            },
+          ],
+        }),
+      );
+    database
+      .prepare(
+        `INSERT INTO pa_items
+       (id, user_id, assistant_id, text, status, home_workspace_id, created_at, updated_at)
+       VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, 'open', ?, ?, ?)`,
+      )
+      .run(
+        itemId,
+        assistant.id,
+        assistant.id,
+        "Review a sample release",
+        workspace.id,
+        now,
+        now,
+      );
+  } finally {
+    database.close();
+  }
+  await page.goto(`${stack.base}/items/${itemId}`, {
+    waitUntil: "domcontentloaded",
   });
+  const itemComposer = page.locator("textarea").first();
+  await itemComposer.fill("/rollout");
+  const projectLabel = page.getByText(new RegExp(`^@.+/${referenceSkill}$`));
+  await projectLabel.waitFor();
+  const displayedReference = await projectLabel.textContent();
+  await itemComposer.press("Enter");
+  check(
+    (await itemComposer.inputValue()) === `${displayedReference} `,
+    "selecting a project skill should insert the displayed reference and a space",
+  );
+  const inboxPath = `/api/assistants/${assistant.id}/inbox?itemId=${itemId}`;
+  const inbox = await stack.ownerRequest("GET", inboxPath);
+  check(
+    !JSON.stringify(inbox).includes(referenceSkill),
+    "selection should leave the inbox untouched",
+  );
+  await itemComposer.fill("/no-such-skill");
+  await page.getByText(/No skills match/).waitFor();
+  await itemComposer.press("Escape");
+  await page.getByText(/No skills match/).waitFor({ state: "hidden" });
+  await itemComposer.fill("");
+  await page.goto(`${stack.base}/assistants/${assistant.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const assistantComposer = page.getByRole("textbox", {
+    name: "Message to your assistant",
+  });
+  await assistantComposer.fill("/assistant-proj");
+  await page.getByText("/assistant-projects", { exact: true }).waitFor();
+  await assistantComposer.press("Tab");
+  const selected = await assistantComposer.inputValue();
+  check(
+    selected === "/assistant-projects ",
+    `Assistant procedure should insert a native slash token, received ${JSON.stringify(selected)}`,
+  );
+  await assistantComposer.fill("");
+  console.log(
+    "✔ assistant skills: the item inserts a scoped reference and the Assistant inserts a native slash token",
+  );
+}
+
+async function checkInlineItemWait(stack, page, assistant) {
   const workspaces = await stack.request("GET", "/api/workspaces");
   const workspace = workspaces.find(({ id }) => id !== assistant.workspaceId);
   check(
@@ -366,6 +455,12 @@ async function runSuite(stack, playwright) {
       `✔ navigation-and-layout: ${routes.length} routes verified on 1280x800 light & 390x844 dark with 0 overflow`,
     );
 
+    const assistant = await stack.ownerRequest("POST", "/api/personal-agent", {
+      deviceId: stack.deviceId,
+      timezone: "Etc/UTC",
+    });
+    await checkAssistantSlashSkills(stack, page, assistant);
+
     // 3. Real end-to-end chat turn + native resume in browser DOM
     await page.goto(`${stack.base}/chats`, { waitUntil: "domcontentloaded" });
     const composer = page.locator("textarea").first();
@@ -390,7 +485,7 @@ async function runSuite(stack, playwright) {
       "✔ chat-roundtrip: two-turn browser chat resumed native session and rendered QUARTZ-88",
     );
 
-    await checkInlineItemWait(stack, page);
+    await checkInlineItemWait(stack, page, assistant);
 
     check(
       pageErrors.length === 0,

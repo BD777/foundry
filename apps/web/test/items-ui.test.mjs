@@ -1057,6 +1057,8 @@ test("a selected item opens its conversation with the full title available", asy
       return { assistantId, item: selected, events: [] };
     if (url.pathname === `/api/assistants/${assistantId}`)
       return { agent: { id: assistantId, workspaceId: "ws_items" } };
+    if (url.pathname === `/api/assistants/${assistantId}/composer-skills`)
+      return { workspaceId: "ws_items", native: [], projects: [] };
     if (
       url.pathname === "/api/agent-sessions" ||
       url.pathname.startsWith(`/api/assistants/${assistantId}/`)
@@ -1131,6 +1133,8 @@ test("item sheets start closed and never change the saved column preference", as
     if (selected) return { assistantId, item: selected, events: [] };
     if (url.pathname === `/api/assistants/${assistantId}`)
       return { agent: { id: assistantId, workspaceId: "ws_items" } };
+    if (url.pathname === `/api/assistants/${assistantId}/composer-skills`)
+      return { workspaceId: "ws_items", native: [], projects: [] };
     return [];
   };
 

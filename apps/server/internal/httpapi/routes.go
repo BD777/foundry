@@ -834,6 +834,7 @@ func assistantRoutes(routes []route, fn func(string, http.HandlerFunc, accessRul
 		fn("GET /api/assistants", s.handleListAssistants, personOnly()),
 		fn("POST /api/assistants", s.handleCreateAssistant, personOnly()),
 		fn("GET /api/assistants/{assistant}", s.handlePersonalAgentOverview, assistantOwner()),
+		fn("GET /api/assistants/{assistant}/composer-skills", s.handleAssistantComposerSkills, assistantOwner()),
 		fn("PATCH /api/assistants/{assistant}", s.handleUpdateAssistant, assistantOwner()),
 		fn("DELETE /api/assistants/{assistant}", s.handleDeleteAssistant, assistantOwner()),
 	}

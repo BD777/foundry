@@ -1,5 +1,7 @@
 package store
 
+import "context"
+
 // DeviceSkillRoot is one scan root configured for a device. Roots the server
 // supplies as defaults are reported with IsDefault=true and have no row.
 type DeviceSkillRoot struct {
@@ -177,4 +179,16 @@ type SkillComparisonInput struct {
 	SourceDigest      string `json:"sourceDigest"`
 	Path              string `json:"path,omitempty"`
 	Side              string `json:"side,omitempty"`
+}
+
+// ComposerSkillInputs are the stored inputs to the shared workspace skill
+// precedence rules. These references carry only identity for discovery.
+type ComposerSkillInputs struct {
+	Selected, Bundled, Default, DefaultBundled []SessionSkillRef
+	Excluded                                   []string
+	Drafts                                     WorkspaceDraftSkills
+}
+
+type ComposerSkillStore interface {
+	ComposerSkillInputs(ctx context.Context, workspaceIDs []string) (map[string]ComposerSkillInputs, error)
 }

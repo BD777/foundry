@@ -2,6 +2,7 @@ import { ArrowUp, LoaderCircle, Square } from "lucide-react";
 import {
   useCallback,
   useLayoutEffect,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -12,7 +13,12 @@ import { cn } from "../../lib/cn";
 import { Button, type ButtonProps } from "./button";
 import { Textarea, type TextareaProps } from "./field";
 import { Panel, type PanelProps } from "./panel";
-import { SlashMenu, type SlashSuggestion } from "./slash-menu";
+import {
+  SlashBrowse,
+  SlashMenu,
+  type ComposerSlashPicker,
+  type SlashSuggestion,
+} from "./slash-menu";
 
 /**
  * Low-level writing surface (after Beautiful UI's PromptBar/ChatComposer).
@@ -47,6 +53,7 @@ export interface ComposerInputProps extends Omit<TextareaProps, "onSubmit"> {
    * the workspace's selected skill catalog).
    */
   slashItems?: SlashSuggestion[];
+  slashPicker?: ComposerSlashPicker;
   /**
    * Escape with no "/" menu open (an open menu takes the first Escape): a
    * host that can be dismissed, such as an inline reply, closes itself.
@@ -61,8 +68,12 @@ export interface ComposerInputProps extends Omit<TextareaProps, "onSubmit"> {
 export function activeSlashToken(
   value: string,
   caret: number,
+  unicode = false,
 ): { slashStart: number; query: string } | undefined {
-  const match = /(?:^|\s)\/([\w-]*)$/.exec(value.slice(0, caret));
+  const pattern = unicode
+    ? /(?:^|\s)\/([\p{L}\p{N}\p{M}_.-]*)$/u
+    : /(?:^|\s)\/([\w-]*)$/;
+  const match = pattern.exec(value.slice(0, caret));
   if (!match) return undefined;
   const query = match[1] ?? "";
   return { slashStart: caret - query.length - 1, query };
@@ -79,6 +90,7 @@ export function ComposerInput({
   submitDisabled = false,
   value,
   slashItems = [],
+  slashPicker,
   onChange,
   onClick,
   onKeyUp,
@@ -91,6 +103,13 @@ export function ComposerInput({
   const [caretTick, setCaretTick] = useState(0);
   const [escDismissed, setEscDismissed] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
+  const [browsing, setBrowsing] = useState<{ start: number; end: number }>();
+  const [listId, setListId] = useState("");
+  const [optionId, setOptionId] = useState<string>();
+  const syncActiveOption = useCallback((list: string, option?: string) => {
+    setListId(list);
+    setOptionId(option);
+  }, []);
   const setRef = useCallback(
     (node: HTMLTextAreaElement | null) => {
       inputRef.current = node;
@@ -105,19 +124,33 @@ export function ComposerInput({
     if (typeof value !== "string" || escDismissed) return undefined;
     const textarea = inputRef.current;
     const caret = textarea?.selectionStart ?? value.length;
-    const token = activeSlashToken(value, caret);
+    const token = activeSlashToken(value, caret, Boolean(slashPicker));
     if (!token) return undefined;
+    if (slashPicker) return { token, ...slashPicker.search(token.query) };
     const query = token.query.toLowerCase();
     const items = slashItems.filter(
       (item) =>
         item.value.toLowerCase().includes(query) ||
         (item.label ?? item.value).toLowerCase().includes(query),
     );
-    return { token, items };
-  }, [slashItems, value, caretTick, escDismissed]);
+    return { token, items, more: false };
+  }, [slashItems, slashPicker, value, caretTick, escDismissed]);
 
-  const slashVisible = slashState !== undefined && slashItems.length > 0;
-  const slashCount = slashState?.items.length ?? 0;
+  const slashVisible =
+    !browsing &&
+    !props.disabled &&
+    !props.readOnly &&
+    slashState !== undefined &&
+    Boolean(slashPicker || slashItems.length);
+  const browse = Boolean(
+    slashPicker && slashState?.more && !slashState.token.query,
+  );
+  const slashCount = (slashState?.items.length ?? 0) + Number(browse);
+  const activeIndex = Math.min(slashIndex, Math.max(slashCount - 1, 0));
+  const opened = slashPicker?.onOpen;
+  useEffect(() => {
+    if (slashVisible) opened?.();
+  }, [slashVisible, opened]);
 
   // Reset highlight to the first option whenever the filtered set changes.
   // Not on every caret tick: key-up after ArrowDown/ArrowUp bumps the tick,
@@ -146,22 +179,30 @@ export function ComposerInput({
     });
   }, []);
 
-  const acceptSlash = useCallback(
-    (index: number) => {
-      const textarea = inputRef.current;
-      const chosen = slashState?.items[index];
-      if (!textarea || !chosen || !slashState || typeof value !== "string")
-        return;
-      const caret = textarea.selectionStart;
-      const next =
-        value.slice(0, slashState.token.slashStart) +
-        `/${chosen.value} ` +
-        value.slice(caret);
-      const insertedAt = slashState.token.slashStart + chosen.value.length + 2;
-      commitNativeValue(next, insertedAt);
+  const insertSkill = useCallback(
+    (chosen: SlashSuggestion, start: number, end: number) => {
+      if (typeof value !== "string") return;
+      const inserted = `${chosen.insertion ?? `/${chosen.value}`} `;
+      commitNativeValue(
+        value.slice(0, start) + inserted + value.slice(end),
+        start + inserted.length,
+      );
+      slashPicker?.onPick(chosen);
+      setBrowsing(undefined);
+      setEscDismissed(true);
     },
-    [commitNativeValue, slashState, value],
+    [commitNativeValue, slashPicker, value],
   );
+
+  const acceptSlash = (index: number) => {
+    const textarea = inputRef.current;
+    if (!textarea || !slashState) return;
+    const start = slashState.token.slashStart;
+    const end = textarea.selectionStart;
+    const chosen = slashState.items[index];
+    if (chosen) insertSkill(chosen, start, end);
+    else if (browse) setBrowsing({ start, end });
+  };
 
   useLayoutEffect(() => {
     const textarea = inputRef.current;
@@ -197,15 +238,32 @@ export function ComposerInput({
     <div className="fdy-composer-input-shell relative min-w-0">
       {slashVisible && slashState ? (
         <SlashMenu
-          activeIndex={Math.min(slashIndex, Math.max(slashCount - 1, 0))}
+          activeIndex={activeIndex}
+          browse={browse}
+          more={slashState.more}
+          status={slashPicker?.status}
           items={slashState.items}
           onActiveIndex={setSlashIndex}
+          onActiveOption={syncActiveOption}
           onSelect={acceptSlash}
           query={slashState.token.query}
         />
       ) : null}
+      {browsing && slashPicker ? (
+        <SlashBrowse
+          picker={slashPicker}
+          onClose={() => {
+            setBrowsing(undefined);
+            setEscDismissed(true);
+          }}
+          onPick={(item) => insertSkill(item, browsing.start, browsing.end)}
+          returnFocusTo={inputRef.current}
+        />
+      ) : null}
       <Textarea
         {...props}
+        aria-controls={slashVisible && listId ? listId : props["aria-controls"]}
+        aria-activedescendant={slashVisible ? optionId : undefined}
         // Only the composer's own input is borderless; other fields placed in
         // the composer (a queued message being edited) keep their own tone.
         className={cn(
@@ -240,12 +298,12 @@ export function ComposerInput({
             return;
 
           if (slashVisible && slashState) {
-            if (event.key === "ArrowDown") {
+            if (slashCount > 0 && event.key === "ArrowDown") {
               event.preventDefault();
               setSlashIndex((index) => (index + 1) % slashCount);
               return;
             }
-            if (event.key === "ArrowUp") {
+            if (slashCount > 0 && event.key === "ArrowUp") {
               event.preventDefault();
               setSlashIndex((index) => (index - 1 + slashCount) % slashCount);
               return;

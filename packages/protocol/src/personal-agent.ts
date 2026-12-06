@@ -6,7 +6,7 @@
 
 import type { WorkspaceAccessRole, WorkspaceKind } from "./workspace.js";
 import type { ExecutionModelDefault } from "./profiles.js";
-import type { MemoryLayerScope } from "./contract.gen.js";
+import type { MemoryLayerScope, NativeRuntimeId } from "./contract.gen.js";
 
 export type {
   AddMemoryEntryInput,
@@ -665,4 +665,27 @@ export interface PersonalAgentActionRecord {
   confirmedVia?: PersonalAgentProposalChannel;
   error?: string;
   createdAt: string;
+}
+
+export interface WorkspaceComposerSkill {
+  id: string;
+  name: string;
+  description?: string;
+  draft?: boolean;
+  package?: string;
+}
+
+export interface AssistantComposerProject {
+  id: string;
+  name: string;
+  deviceLabel?: string;
+  offline: boolean;
+  skills: WorkspaceComposerSkill[] | null;
+}
+
+export interface AssistantComposerSkills {
+  workspaceId: string;
+  runtime?: NativeRuntimeId;
+  native: WorkspaceComposerSkill[];
+  projects: AssistantComposerProject[];
 }

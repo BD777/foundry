@@ -34,6 +34,7 @@ import (
 // the module interfaces its features use. The SQLite store implements it;
 // composing it here keeps store.Store itself from growing.
 type Backend interface {
+	store.ComposerSkillStore
 	store.Store
 	store.AccountStore
 	store.SessionConnectorGrantStore

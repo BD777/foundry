@@ -1,3 +1,4 @@
+import { useAssistantSkillPicker } from "./use-assistant-skill-picker";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -107,6 +108,15 @@ export function AssistantConversation({
   workspaces: WorkspaceProjection[];
 }) {
   const { t } = useTranslation("personalAgent");
+  const itemHome = itemId
+    ? knownItems.find((item) => item.id === itemId)?.homeWorkspaceId
+    : undefined;
+  const slashPicker = useAssistantSkillPicker(
+    agent,
+    itemId,
+    itemHome,
+    !readOnly && conversation.state === "ready",
+  );
   const proposals = proposalActions?.proposals ?? noProposals;
   const onAnswerProposal = proposalActions?.onAnswer;
   // The same inbox retry as the Needs you item (DEV-267). A ref keeps the
@@ -392,7 +402,7 @@ export function AssistantConversation({
       attachmentUploading={attachments.uploading}
       attachments={attachments.attachments}
       canSendDuringExecution={() => true}
-      composer={{ mode: "plain" }}
+      composer={{ mode: "plain", slashPicker }}
       disabled={Boolean(itemId && conversation.state !== "ready")}
       focusMessageId={focusMessageId}
       history={history}
