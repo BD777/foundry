@@ -69,7 +69,7 @@ type Devices interface {
 	// Label is the device's name as people know it.
 	Label(ctx context.Context, deviceID string) string
 	// Dispatch hands the session's queued input to its device.
-	Dispatch(session store.AgentSession) error
+	Dispatch(ctx context.Context, session store.AgentSession) error
 	// Steer moves a message into the session's running turn; a device
 	// without one answers ErrNotSteerable.
 	Steer(ctx context.Context, session store.AgentSession, steer Steer) error

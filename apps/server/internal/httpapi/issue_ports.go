@@ -38,7 +38,7 @@ func (d issueDevices) CheckRetry(ctx context.Context, issue store.Issue) error {
 }
 
 func (d issueDevices) Dispatch(session store.AgentSession) error {
-	return d.s.hub.DispatchAgentSession(session)
+	return d.s.hub.DispatchAgentSession(context.Background(), session)
 }
 
 func (d issueDevices) ClaimReady() { d.s.hub.DispatchReady() }

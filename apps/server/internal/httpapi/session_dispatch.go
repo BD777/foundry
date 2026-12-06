@@ -19,8 +19,8 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/workspacedigest"
 )
 
-func (h *DaemonHub) DispatchAgentSession(session store.AgentSession) error {
-	if recoveredSession, recovered, err := h.reconcileAgentSession(context.Background(), session); err != nil {
+func (h *DaemonHub) DispatchAgentSession(ctx context.Context, session store.AgentSession) error {
+	if recoveredSession, recovered, err := h.reconcileAgentSession(ctx, session); err != nil {
 		return err
 	} else if recovered || recoveredSession.Status != "queued" {
 		return nil
@@ -31,12 +31,12 @@ func (h *DaemonHub) DispatchAgentSession(session store.AgentSession) error {
 	if connection == nil {
 		return store.ErrNotFound
 	}
-	return connection.dispatchAgentSession(session)
+	return connection.dispatchAgentSession(ctx, session)
 }
 
 var errItemConversationWorkerUpdate = errors.New("item conversation requires an updated worker with read-only session support")
 
-func (c *daemonConnection) dispatchAgentSession(session store.AgentSession) error {
+func (c *daemonConnection) dispatchAgentSession(ctx context.Context, session store.AgentSession) error {
 	// Reserve the input before resolving anything: concurrent dispatchers
 	// (a claim and the queued-session sweep on hello) send it once.
 	c.dispatchedMu.Lock()
@@ -46,7 +46,7 @@ func (c *daemonConnection) dispatchAgentSession(session store.AgentSession) erro
 	}
 	c.dispatchedSessions[session.ID] = session.Input.ID
 	c.dispatchedMu.Unlock()
-	if err := c.sendAgentSession(session); err != nil {
+	if err := c.sendAgentSession(ctx, session); err != nil {
 		c.clearDispatchedSession(session.ID)
 		if !errors.Is(err, errItemConversationWorkerUpdate) {
 			return err
@@ -54,7 +54,6 @@ func (c *daemonConnection) dispatchAgentSession(session store.AgentSession) erro
 		// A queued input may reach a different worker than the one inbox
 		// admission checked. Settle it so it can be retried, and keep the
 		// queued sweep free to deliver other types of sessions.
-		ctx := context.Background()
 		reason := "Update the worker on this computer and retry, or move the assistant to a computer that supports read-only item conversations."
 		if user, lookupErr := c.hub.store.GetUser(ctx, session.CreatedByUserID); lookupErr == nil && strings.HasPrefix(strings.ToLower(user.Locale), "zh") {
 			reason = "请更新这台电脑的实际执行组件后重试，或将助理迁移到支持只读事项对话的电脑。"
@@ -68,22 +67,14 @@ func (c *daemonConnection) dispatchAgentSession(session store.AgentSession) erro
 	return nil
 }
 
-func (c *daemonConnection) sendAgentSession(session store.AgentSession) error {
+func (c *daemonConnection) sendAgentSession(ctx context.Context, session store.AgentSession) error {
 	if session.Input.ExecutionBudget != nil {
-		if _, err := assistant.EnsureRunControl(context.Background(), c.hub.store, session); err != nil {
+		if _, err := assistant.EnsureRunControl(ctx, c.hub.store, session); err != nil {
 			return err
 		}
 	}
-	allowed, err := c.hub.store.AuthorizePersonalAgentDispatch(context.Background(), session.ID, session.Input.ID)
-	if err != nil {
-		return err
-	}
-	if !allowed {
-		return nil
-	}
-
 	started := time.Now()
-	spec, err := c.sessionLaunchSpec(context.Background(), session)
+	spec, err := c.sessionLaunchSpec(ctx, session)
 	if err != nil {
 		return err
 	}
@@ -95,6 +86,18 @@ func (c *daemonConnection) sendAgentSession(session store.AgentSession) error {
 	payload, err := json.Marshal(spec)
 	if err != nil {
 		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Reserve the send only after preparation. A cancelled preparation must
+	// not turn a retryable input into one awaiting a native receipt.
+	allowed, err := c.hub.store.AuthorizePersonalAgentDispatch(ctx, session.ID, session.Input.ID)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return nil
 	}
 	if spec.DispatchTiming {
 		c.hub.dispatchTiming.Record(session.CreatedByUserID, dispatchtiming.Link{InputID: session.Input.ID, SessionID: session.ID, DispatchID: dispatchID}, dispatchtiming.Mark("device.queue"), false)
@@ -381,7 +384,7 @@ func (c *daemonConnection) dispatchQueuedAgentSessions(workspaceID string) {
 			}
 			continue
 		}
-		if err := c.dispatchAgentSession(session); err != nil {
+		if err := c.dispatchAgentSession(context.Background(), session); err != nil {
 			c.reply(wsEnvelope{Type: wsErrorType, Error: err.Error()})
 			return
 		}

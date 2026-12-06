@@ -86,9 +86,7 @@ func (s *Service) drainInbox(ctx context.Context, wake string) {
 		if ctx.Err() != nil {
 			return
 		}
-		runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		s.deliverInboxFrom(runCtx, entry, wake)
-		cancel()
+		s.deliverInboxFrom(ctx, entry, wake)
 	}
 }
 
@@ -148,6 +146,8 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 }
 
 func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgentInboxEntry, wake string) {
+	ctx, cancel := sessions.WithDispatchBudget(ctx, 30*time.Second)
+	defer cancel()
 	s.timeInbox(entry, timedReason("inbox.dequeue", wake), true)
 	if entry.WaitingReason != "" {
 		s.timeInbox(entry, timedReason("inbox.previous_wait", entry.WaitingReason), false)
@@ -166,14 +166,13 @@ func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgen
 		if status == "waiting" {
 			entry.LeaseUntil = time.Now().Add(10 * time.Second).UTC().Format(time.RFC3339Nano)
 		}
-		if _, err := s.store.SavePersonalAgentInbox(ctx, entry); err != nil {
+		// Dispatch may have used the attempt's full budget. Settle the
+		// claim independently. The input transaction already bound its
+		// snapshot; a completion may also have settled the inbox revision.
+		receiptCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, err := s.store.SavePersonalAgentInbox(receiptCtx, entry); err != nil && !errors.Is(err, store.ErrPersonalAgentRevision) {
 			log.Printf("personal agent inbox %s: save receipt: %v", entry.ID, err)
-		}
-		if status == "delivered" {
-			id := flow.Key("parun", entry.UserID, entry.ID)
-			if err := s.store.BindPersonalAgentRunSnapshot(ctx, entry.AssistantID, id, sessionID); err != nil {
-				log.Printf("personal agent inbox %s: bind run snapshot: %v", entry.ID, err)
-			}
 		}
 	}
 	// Reconcile BEFORE considering a new attempt. A crash can occur after

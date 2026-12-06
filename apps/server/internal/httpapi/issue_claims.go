@@ -87,7 +87,7 @@ func (c *daemonConnection) claimAndSend() {
 	c.hub.dataChanges.changed(session.WorkspaceID, fieldIssues, fieldAgentSessions)
 	// A dispatch that does not reach the worker leaves the session queued;
 	// the device's next registration sends it again.
-	if err := c.dispatchAgentSession(session); err != nil {
+	if err := c.dispatchAgentSession(context.Background(), session); err != nil {
 		log.Printf("dispatch issue execution %s: %v", session.ID, err)
 	}
 }
