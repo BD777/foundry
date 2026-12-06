@@ -40,17 +40,24 @@ func TestConnectorSkillsAreOnInTheWorkspaceSkillsPage(t *testing.T) {
 		ids[member.Name] = member.SkillID
 	}
 
-	httpServer := httptest.NewServer(f.handler)
-	defer httpServer.Close()
-	descriptor := corpcliExtension()
-	descriptor["tool"] = map[string]any{
-		"command": "corpcli", "source": "npm", "package": "corpcli", "registry": "device",
-		"skills": map[string]any{"path": "skills", "default": []any{"corp-search", "corp-deploy"}},
+	// The page uses the stored descriptor and login. Register without a live
+	// socket so a connection-time status refresh cannot overwrite the seeded login.
+	registration := store.DaemonRegistration{
+		Device: store.DeviceProjection{
+			ID: "dev_alice", Label: "alice-mac", Status: "connected", LastSeenLabel: "online",
+			Connectors: []store.ConnectorDescriptor{{
+				Kind: "corpcli", Label: "corpcli", Holding: store.ConnectorDeviceHeld, Adapter: "extension:corp",
+				Extension: &store.ConnectorExtensionSource{ID: "corp", Name: "Corp tools", Version: "1.0.0"},
+				Tool: store.ConnectorTool{
+					Command: "corpcli", Source: "npm", Package: "corpcli", Registry: "device",
+					Skills: &store.ConnectorToolSkills{Path: "skills", Default: []string{"corp-search", "corp-deploy"}},
+				},
+			}},
+		},
 	}
-	worker := &fakeConnectorWorker{t: t, signedIn: true, reportedConnectors: []any{descriptor}}
-	worker.connect(httpServer.URL, f.aliceDevice)
-	defer worker.disconnect()
-	waitFor(t, "the device to connect", func() bool { return f.server.hub.HasConnection("dev_alice") })
+	if _, err := f.server.hub.registerDaemon(ctx, registration); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.server.connectors.Devices.Record(ctx, "dev_alice", store.DeviceConnectorState{Kind: "corpcli", Status: store.DeviceConnectorReady, SignedIn: true, Identity: "someone"}); err != nil {
 		t.Fatal(err)
 	}
