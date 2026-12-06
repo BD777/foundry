@@ -199,3 +199,29 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 		t.Fatalf("recursive foundry_tools call should return tool error: %+v", selfCall)
 	}
 }
+
+// The role-specific core remains listed on Codex and Antigravity. Claude's
+// native metadata is scoped to an assistant and preserves its search hint.
+func TestMCPAssistantRoutingToolsAreCore(t *testing.T) {
+	t.Parallel()
+	role := store.AgentSessionRolePersonalAgent
+	for _, name := range []string{"update_list", "dispatch_item", "find_in_projects"} {
+		if !isMCPCoreToolForRole(role, name) || isMCPCoreToolForRole("", name) {
+			t.Errorf("%s should be core only for the assistant", name)
+		}
+	}
+	for _, name := range []string{"create_session", "update_list", "dispatch_item", "find_in_projects"} {
+		for _, tool := range remoteMCPTools {
+			if tool.name != name {
+				continue
+			}
+			native := string(mcpNativeToolDefinition(tool, role))
+			if !strings.Contains(native, `"anthropic/alwaysLoad":true`) || !strings.Contains(native, `"anthropic/searchHint"`) {
+				t.Errorf("assistant %s metadata: %s", name, native)
+			}
+			if ordinary := string(mcpNativeToolDefinition(tool, "")); ordinary != string(tool.definition) {
+				t.Errorf("ordinary chat %s metadata changed", name)
+			}
+		}
+	}
+}

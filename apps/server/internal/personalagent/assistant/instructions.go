@@ -115,7 +115,8 @@ func (s *Service) RunFor(ctx context.Context, session store.AgentSession) (run R
 			}
 		}
 	}
-	return Run{Files: prompt.RunFiles(input), TurnContext: turnContext, ItemConversation: itemID != ""}, true, nil
+	files := s.homeRoutingIndex(ctx, agent, input, prompt.RunFiles(input))
+	return Run{Files: files, TurnContext: turnContext, ItemConversation: itemID != ""}, true, nil
 }
 
 // ProjectFiles are the assistant's one summary file per project, from the
@@ -211,7 +212,7 @@ func (s *Service) WriteProjectFiles(ctx context.Context, agent store.PersonalAge
 	// just made, and the last write must be the freshest.
 	s.projectFileWrites.Lock(agent.ID)
 	defer s.projectFileWrites.Unlock(agent.ID)
-	files, err := s.AssistantProjectFiles(ctx, agent)
+	input, err := s.PromptInput(ctx, agent, time.Now())
 	if err != nil {
 		return err
 	}
@@ -221,6 +222,10 @@ func (s *Service) WriteProjectFiles(ctx context.Context, agent store.PersonalAge
 	}
 	var firstErr error
 	for _, workspace := range targets {
+		files := prompt.ProjectFilesAndIndex(input)
+		if workspace.ID == agent.WorkspaceID {
+			files = s.homeRoutingIndex(ctx, agent, input, files)
+		}
 		if workspace.DeviceID == "" || !s.devices.Connected(workspace.DeviceID) {
 			continue
 		}
@@ -394,6 +399,7 @@ func (s *Service) PromptInput(ctx context.Context, agent store.PersonalAgent, no
 		return prompt.Input{}, err
 	}
 	return prompt.Input{
+		ProjectMentions:               mentions,
 		Now:                           now,
 		PersonName:                    cmp.Or(user.DisplayName, user.Username),
 		Settings:                      settings,
@@ -513,6 +519,10 @@ func (s *Service) workspaceCandidates(ctx context.Context, agent store.PersonalA
 	if err != nil {
 		return nil, err
 	}
+	return s.filterWorkspaceCandidates(ctx, agent, records)
+}
+
+func (s *Service) filterWorkspaceCandidates(ctx context.Context, agent store.PersonalAgent, records []store.WorkspaceDigestRecord) ([]store.WorkspaceDigestRecord, error) {
 	pkg, err := s.store.GetPermissionPackage(ctx, agent.UserID, agent.PermissionPackageID)
 	if err != nil {
 		return nil, err

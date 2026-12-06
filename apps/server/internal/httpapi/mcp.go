@@ -201,10 +201,11 @@ func mcpToolAllowedInScope(role string, verifier, inIssue bool, name string) err
 
 func (s *Server) mcpToolsFor(ctx context.Context, actor Actor) []json.RawMessage {
 	available := s.mcpToolAvailability(ctx, actor)
+	role, _, _ := s.mcpCallerRole(ctx, actor)
 	tools := []json.RawMessage{}
 	for _, tool := range remoteMCPTools {
 		if available(tool.name) == nil {
-			tools = append(tools, tool.definition)
+			tools = append(tools, mcpNativeToolDefinition(tool, role))
 		}
 	}
 	return tools

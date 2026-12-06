@@ -48,7 +48,7 @@ var assistantProjectsSkill string
 // Version names these embedded instructions; it is stored as each assistant's
 // prompt_version. Bump it whenever the system prompt or a skill changes
 // (prompt_test holds the digest of every version).
-const Version = "2026-12-07.1"
+const Version = "2026-12-07.2"
 
 // AssistantSkillsPath is where Foundry keeps the canonical skill files in the
 // assistant's folder. It is outside the workspace-draft roots; the Worker
@@ -147,6 +147,8 @@ type Input struct {
 	// MemoryPublications are the ids of the confirmed-memory publications
 	// the assistant may read with read_knowledge.
 	MemoryPublications []string
+	ProjectMentions    map[string][]workspacedigest.Mention
+
 	// ConnectorsURL and SettingsURL are the Foundry pages where the person
 	// connects their accounts (Feishu and other sign-ins) and changes the
 	// assistant's settings. Empty: not shown.
@@ -193,6 +195,9 @@ func AssistantSkillPath(name string) string {
 	return AssistantSkillsPath + "/" + name + "/SKILL.md"
 }
 
+//go:embed routing.md
+var routingInstructions string
+
 // ContentDigest covers system.md and every embedded skill. It identifies the
 // complete instruction set, not only the main prompt file.
 func ContentDigest() string {
@@ -202,6 +207,7 @@ func ContentDigest() string {
 		sum.Write([]byte(content))
 	}
 	writeDigestPart("system.md", system)
+	writeDigestPart("routing.md", routingInstructions)
 	for _, skill := range assistantSkills {
 		writeDigestPart(AssistantSkillPath(skill.Name), skill.Content)
 	}
@@ -257,6 +263,7 @@ func ManagedBlock(in Input) string {
 	}
 	writeAssistants(&out, in)
 	writeRules(&out, in)
+	out.WriteString("\n" + routingInstructions)
 	out.WriteString("\n# What the person confirmed (newest first)\n\n")
 	writeMemory(&out, in.Memory, timeLocation(in))
 	for _, id := range in.MemoryPublications {
