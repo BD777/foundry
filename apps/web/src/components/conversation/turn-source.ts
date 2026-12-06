@@ -153,7 +153,7 @@ const reportPrefix = "Foundry report:";
 const noticePrefix = "[Foundry]";
 
 export function isTrackedChatNotice(
-  source: AgentSessionInputSource | undefined,
+  source: { kind: string; noticeKind?: string } | undefined,
 ) {
   return (
     source?.kind === "foundry_notice" && source.noticeKind === "tracked_chat"
