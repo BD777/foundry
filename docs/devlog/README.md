@@ -8,6 +8,8 @@
 
 2026-12-07 Server：[DEV-366 助理的路由事实文件](DEV-366-assistant-routing-facts.md)。dev Server `2b9f4480a0f2` 已部署。助理原生读取私有索引，四个合成前后用例都派到正确工作区，隐式项目用例 77.87 → 26.03 秒。待本人验收。
 
+2026-12-07 Server：[DEV-366b 助理下发超时后的回执](DEV-366b-assistant-receipt-timeout.md)。dev Server `542a13ded6b8` 已部署。收件预算覆盖设备准备，已提交输入的失败另行落库并可重试。
+
 2026-12-07 Web：[DEV-364b 助理的离线提示显示电脑名称](DEV-364b-assistant-offline-label.md)。dev Web `b99b1f9ecccfe9d4` 已发布。390px 深色浏览器验证了有名称和无名称两种提示，待本人验收。
 
 2026-12-07 Server / Web：[DEV-364 助理和事项的技能选择](DEV-364-assistant-skill-slash.md)。助理首页与事项共用 `/` 菜单，跨工作区选择写入可编辑的范围引用。dev Server `d8d353e1c07f`、Web `d950cbc28b5ffe3c` 已发布。真实浏览器测得冷打开 1 次目录请求，缓存期内重开 0 次，待本人验收。

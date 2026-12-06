@@ -32,6 +32,17 @@ var UnstartedNoticeAfter = 3 * time.Minute
 // waits before the transcript says so.
 var RunnerSwitchNoticeAfter = 15 * time.Second
 
+type dispatchBudgetKey struct{}
+
+// WithDispatchBudget includes synchronous device preparation in the caller's
+// time budget. Ordinary chat dispatch keeps running after its request closes
+// once the input has committed.
+func WithDispatchBudget(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithValue(ctx, dispatchBudgetKey{}, true), limit)
+}
+
+const dispatchSettlementTimeout = 5 * time.Second
+
 // DispatchOrWait hands a queued session its viewers know of to its device
 // or, while that device is offline, leaves it waiting for it. One its
 // connected device does not take fails, with ErrLocalDaemonNotConnected.
@@ -39,7 +50,16 @@ func (s *Service) DispatchOrWait(ctx context.Context, session store.AgentSession
 	if session.DeviceID != "" && !s.devices.Connected(session.DeviceID) {
 		return s.waitForDevice(ctx, session), nil
 	}
-	if err := s.devices.Dispatch(session); err != nil {
+	dispatchCtx := context.WithoutCancel(ctx)
+	bounded, _ := ctx.Value(dispatchBudgetKey{}).(bool)
+	if bounded {
+		dispatchCtx = ctx
+	}
+	if err := s.devices.Dispatch(dispatchCtx, session); err != nil {
+		if cause := dispatchCtx.Err(); cause != nil {
+			reason := fmt.Sprintf("Assistant device dispatch ended before sending the input (%v). Retry this message.", cause)
+			return s.FailUndelivered(ctx, session, reason), cause
+		}
 		if session.DeviceID != "" && !s.devices.Connected(session.DeviceID) {
 			// It went away meanwhile.
 			return s.waitForDevice(ctx, session), nil
@@ -53,7 +73,7 @@ func (s *Service) DispatchOrWait(ctx context.Context, session store.AgentSession
 // device does not take fails with failure(err) as its error (see
 // FailUndelivered). It comes back failed, with the dispatch's error.
 func (s *Service) DispatchOrFail(ctx context.Context, session store.AgentSession, failure func(error) string) (store.AgentSession, error) {
-	if err := s.devices.Dispatch(session); err != nil {
+	if err := s.devices.Dispatch(context.WithoutCancel(ctx), session); err != nil {
 		return s.FailUndelivered(ctx, session, failure(err)), err
 	}
 	return session, nil
@@ -63,6 +83,13 @@ func (s *Service) DispatchOrFail(ctx context.Context, session store.AgentSession
 // like any other end, so what reacts to an ended session follows (the
 // chat's queued messages, Feishu's card, naming).
 func (s *Service) FailUndelivered(ctx context.Context, session store.AgentSession, reason string) store.AgentSession {
+	if ctx.Value(dispatchBudgetKey{}) == true {
+		// The input already exists. A dispatch deadline must not prevent
+		// recording its failure, including failures in before-dispatch hooks.
+		settlementCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchSettlementTimeout)
+		defer cancel()
+		ctx = settlementCtx
+	}
 	failed, err := s.store.FailAgentSession(ctx, session.ID, reason)
 	if err != nil {
 		log.Printf("fail session %s its device did not take: %v", session.ID, err)

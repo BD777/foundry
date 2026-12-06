@@ -477,7 +477,7 @@ func TestItemConversationOlderWorkerOnlyBlocksItemDispatch(t *testing.T) {
 	if _, err := conn.sessionLaunchSpec(ctx, queued); !errors.Is(err, errItemConversationWorkerUpdate) {
 		t.Fatalf("queued item launch = %v, want a capability refusal", err)
 	}
-	if err := conn.dispatchAgentSession(queued); err != nil {
+	if err := conn.dispatchAgentSession(ctx, queued); err != nil {
 		t.Fatalf("blocked item interrupted queued dispatch: %v", err)
 	}
 	if failed, err := f.db.GetAgentSession(ctx, queued.ID); err != nil || failed.Status != "failed" || failed.Error == "" {
@@ -514,7 +514,7 @@ func TestItemConversationOlderWorkerOnlyBlocksItemDispatch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.dispatchAgentSession(channelSession); err != nil {
+	if err := conn.dispatchAgentSession(ctx, channelSession); err != nil {
 		t.Fatal(err)
 	}
 	channelRun := f.daemon.nextChatRun()

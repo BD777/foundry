@@ -44,8 +44,8 @@ func (d sessionDevices) Label(ctx context.Context, deviceID string) string {
 	return d.s.deviceLabel(ctx, deviceID)
 }
 
-func (d sessionDevices) Dispatch(session store.AgentSession) error {
-	return d.s.hub.DispatchAgentSession(session)
+func (d sessionDevices) Dispatch(ctx context.Context, session store.AgentSession) error {
+	return d.s.hub.DispatchAgentSession(ctx, session)
 }
 
 func (d sessionDevices) Steer(ctx context.Context, session store.AgentSession, steer sessions.Steer) error {
