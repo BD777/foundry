@@ -492,6 +492,7 @@ export const personalAgent = {
     },
     offline: {
       title: "{{device}} is offline",
+      unknownTitle: "This computer is offline",
       body: "Messages are still saved here. Your assistant will process them when its computer is back. You can request stops now; confirmation waits for the computer.",
       action: "Move to another computer",
     },

@@ -193,6 +193,7 @@ function AssistantHomeReady({
   const [sheetOpen, setSheetOpen] = useState(false);
   const stopped = agent.state === "stopped";
   const name = agent.settings.assistantName.trim() || t("defaultName");
+  const homeLabel = home?.label.trim();
   const canCreate = devices.some((device) => device.owned);
   const notify = useCallback(
     async (message: string, tone?: ToastTone) => {
@@ -388,9 +389,11 @@ function AssistantHomeReady({
         {homeOnline ? null : (
           <Alert
             tone="warning"
-            title={t("home.offline.title", {
-              device: home?.label ?? agent.homeDeviceId,
-            })}
+            title={
+              homeLabel && homeLabel !== agent.homeDeviceId
+                ? t("home.offline.title", { device: homeLabel })
+                : t("home.offline.unknownTitle")
+            }
           >
             <p>{t("home.offline.body")}</p>
             <Button
