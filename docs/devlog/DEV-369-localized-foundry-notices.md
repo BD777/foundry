@@ -30,3 +30,25 @@
 ## 验收
 
 打开事项对话的系统通知。确认卡片根据界面语言切换，事项标题打开对应事项，帮手对话标题在事项页原位打开，Esc 恢复链接焦点。助理首页的会话链接使用应用内对话路由。零正文的系统通知不应显示英文事实或内部 ID。合并批次应保留每条结构化通知和帮手回复。
+
+## 发布与检查
+
+- dev Server `6aea66a3a701` 接管后报告 `status: ok`，启动时间为 2026-12-06 21:51:41 UTC。公开 Web 版本为 `092df3b84d09d19f`，部署脚本确认入口资源和 API 可访问。
+- DEV-365 第二批先部署到 dev。发布树从其实际线上版本 `56f35292` 叠加本项，源清单核对了 4,032 个保持一致的文件。关联对话使用线上共享的 `personalagent.TrackedChatSignal` 并保存显示字段。PR #357 独立基于 `main`。
+- 42 项通知及对话范围测试、53 项补充对话和投影测试、15 项 UI 审计、Web 类型检查和生产构建、合同生成检查及定向 Go 测试通过。合并发布树再次通过 Web 类型检查、Server/Web 构建和关联对话 Go 测试。PR 代码提交 `a9c992bd` 的 Verify 工作流通过。Windows Worker 浏览器作业首次因 Chromium 的 `DevToolsActivePort` 文件短暂被锁失败，重跑时另一个 Windows 测试在清理 Antigravity 临时目录时同样报告 `EBUSY`。
+
+## 浏览器证据
+
+以 `e2e-alice` 登录已发布的 dev Web。由于部分线上读取曾超时，浏览器在当前标签页替换会话读取结果，用合成发布验收场景复现每类通知。使用真实 Chromium、dev 页面和导航，未向 dev 写入测试事项、消息或通知。
+
+| 画面                         | 1600px 浅色                     | 390px 深色                    |
+| ---------------------------- | ------------------------------- | ----------------------------- |
+| 事项、派发、提醒和摘要       | `desktop-light-items.png`       | `mobile-dark-items.png`       |
+| 帮手监督和中断               | `desktop-light-supervision.png` | `mobile-dark-supervision.png` |
+| 设备上线批次                 | `desktop-light-reconnect.png`   | `mobile-dark-reconnect.png`   |
+| 会话警报和模型额度           | `desktop-light-alerts.png`      | `mobile-dark-alerts.png`      |
+| 问答、审批请求和消息渠道     | `desktop-light-requests.png`    | `mobile-dark-requests.png`    |
+| 提案结果                     | `desktop-light-approvals.png`   | `mobile-dark-approvals.png`   |
+| 助理首页的合并通知和帮手回复 | `desktop-light-home.png`        | `mobile-dark-home.png`        |
+
+截图保存在主工作区的 `.foundry/attachments/20261207/dev369/`。点帮手标题后可在同一事项 URL 下看到来源对话，见 `desktop-light-in-place.png`。浏览器断言两种尺寸的页面宽度和事实正文隐藏，双语标签与链接目标由 Web 测试覆盖。
