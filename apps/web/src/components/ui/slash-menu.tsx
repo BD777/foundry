@@ -46,7 +46,7 @@ function SkillLabel({ item }: { item: SlashSuggestion }) {
     <>
       <span className="flex w-full min-w-0 flex-wrap items-baseline gap-x-2">
         <span className="min-w-0 text-sm font-semibold break-all text-ink">
-          /{item.label ?? item.value}
+          {item.insertion ?? `/${item.label ?? item.value}`}
         </span>
         {item.tag ? (
           <span className="min-w-0 text-2xs break-words text-ink-faint">

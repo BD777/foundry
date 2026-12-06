@@ -116,12 +116,13 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   });
   const itemComposer = page.locator("textarea").first();
   await itemComposer.fill("/rollout");
-  await page.getByText(`/${referenceSkill}`, { exact: true }).waitFor();
+  const projectLabel = page.getByText(new RegExp(`^@.+/${referenceSkill}$`));
+  await projectLabel.waitFor();
+  const displayedReference = await projectLabel.textContent();
   await itemComposer.press("Enter");
   check(
-    (await itemComposer.inputValue()).startsWith("@") &&
-      (await itemComposer.inputValue()).endsWith(`/${referenceSkill} `),
-    "selecting a project skill should insert an editable reference without sending",
+    (await itemComposer.inputValue()) === `${displayedReference} `,
+    "selecting a project skill should insert the displayed reference and a space",
   );
   const inboxPath = `/api/assistants/${assistant.id}/inbox?itemId=${itemId}`;
   const inbox = await stack.ownerRequest("GET", inboxPath);

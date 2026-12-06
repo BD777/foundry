@@ -59,7 +59,7 @@ export function useAssistantSkillPicker(
     agent.id,
     agent.workspaceId,
     agent.permissionPackageId,
-    agent.settings.revision,
+    agent.settings?.revision,
     itemId,
     itemHome,
   ]);
