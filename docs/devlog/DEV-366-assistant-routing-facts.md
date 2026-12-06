@@ -44,7 +44,7 @@
 ## 发布与检查
 
 - dev Server `2b9f4480a0f2`，部署源码 `c29a5b42`，基于 `origin/main` 的 `c719bb44`。健康检查确认 2026-12-06 17:57:39 UTC 开始服务。初版 `fe94e8f68421` 在集成测试发现少了原索引的通用账号行后由此版替换。Web 仍为 `b99b1f9ecccfe9d4`，本次发布只替换 Server。
-- 助理与提示文件完整 Go 包测试、事项变更回归通过。[PR #352 的代码验证](https://github.com/BD777/foundry/actions/runs/47681995354)通过 lint、合同校验、Go 核心、两分片 HTTP、Go race 和隔离端到端验证。实测私有索引为 2,687 B，原生 AGENTS.md 包含路由说明。只撤销合成 Meadow 的助理权限后，Meadow 及其帮手从文件中移除，Harbor 保留。独立工作区提交，PR 未合并。
+- 助理与提示文件完整 Go 包测试、事项变更回归通过。[PR #352 的代码验证](https://github.com/BD777/foundry/actions/runs/47681995354)通过 lint、合同校验、Go 核心、两分片 HTTP、Go race 和隔离端到端验证。实测私有索引为 2,687 B，原生 AGENTS.md 包含路由说明。将合成助理的权限收窄到 Harbor 后，Meadow 及其帮手从文件中移除，Harbor 保留。独立工作区提交，PR 未合并。
 
 ## 本人验收
 
