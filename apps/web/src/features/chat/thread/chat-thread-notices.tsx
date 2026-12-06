@@ -192,7 +192,7 @@ export function ChatReadOnlyNotice({
   readOnlyReason,
   threadNotice,
 }: {
-  onShowList: () => void;
+  onShowList?: () => void;
   readOnlyReason?: string;
   threadNotice?: ChatThreadNotice;
 }) {
@@ -207,7 +207,7 @@ export function ChatReadOnlyNotice({
         action ? (
           <Button
             onClick={() => {
-              if (action.showsList) onShowList();
+              if (action.showsList) onShowList?.();
               action.onSelect();
             }}
             size="sm"

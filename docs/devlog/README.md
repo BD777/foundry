@@ -4,7 +4,7 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
-2026-12-06 Server / Web：[DEV-363 事项详情内直接处理「等你处理」](DEV-363-item-needs-you-inline.md)。第一批已部署 dev，事项等待可在卡片回答，关联请求、提醒和通知沿用共享卡片。来源会话浮层属于第二批。
+2026-12-06 Server / Web：[DEV-363 事项详情内直接处理「等你处理」](DEV-363-item-needs-you-inline.md)。第一批已合入 PR #347。第二批来源对话浮层已部署 dev Web `ae43459d8b7126a6`，跨工作区发信、390px 和桌面焦点恢复已验证，待验收。
 
 2026-12-06 Server / Web / Worker：[DEV-362 Windows 工作区路径与 Platform 接口](DEV-362-platform-device-paths.md)。Add / Locate / Move 按目标设备解析路径，保留 Windows 盘根。dev 已发布，LG-GRAM 与 sg-chaos 已验证加载新宿主，待本人验收。
 

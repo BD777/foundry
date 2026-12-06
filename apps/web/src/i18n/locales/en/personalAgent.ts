@@ -652,6 +652,9 @@ export const personalAgent = {
       selectBody: "Choose an item to open its conversation.",
     },
     needsYou: {
+      sourceTitle: "Source conversation",
+      sourceDescription:
+        "This conversation is linked to the request in your item.",
       count: "Waiting on you: {{count}}",
       open: "View in Needs you",
       loadFailed: "Could not load what needs you",

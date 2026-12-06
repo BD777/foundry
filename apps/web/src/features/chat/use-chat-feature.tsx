@@ -52,7 +52,7 @@ import {
   type TurnHandoff,
   type TurnHandoffLookups,
 } from "../../components/conversation/turn-handoffs";
-import { ChatSurface } from "./chat-surface";
+import { ChatSurface, type ChatSurfaceProps } from "./chat-surface";
 import {
   chatContextCardForSessions,
   runningBackgroundWork,
@@ -112,6 +112,7 @@ const noProviderHealth: readonly ProviderHealth[] = [];
 export interface UseChatFeatureInput {
   active: boolean;
   archivedView?: boolean;
+  embedded?: ChatSurfaceProps["embedded"];
   agents: AgentProjection[];
   nativeChats: ChatThread[];
   /** The workspace's device, named while it is offline. */
@@ -149,6 +150,7 @@ export function useChatFeature({
   agents,
   nativeChats: listedNativeChats,
   archivedView = false,
+  embedded,
   device,
   deviceOnline,
   devices,
@@ -222,7 +224,7 @@ export function useChatFeature({
   const followingLinkedChat = useFollowLinkedChat(
     selection.linked,
     selectedChatId,
-    active && ready && !archivedView,
+    active && ready && !archivedView && !embedded,
   );
   const threadSessions = selectedThread?.sessions ?? noSessions;
   const transcript = useChatTranscript({
@@ -755,6 +757,7 @@ export function useChatFeature({
   return (
     <>
       <ChatSurface
+        embedded={embedded}
         archiveCount={archivedRows.length}
         onArchive={archiveChat}
         archiveToast={
@@ -795,7 +798,11 @@ export function useChatFeature({
         groupMemberExhausted={groupMembers.exhausted}
         onLoadGroupMembers={groupMembers.load}
         threadAttention={threadAttention}
-        threadNotice={notices.thread}
+        threadNotice={
+          embedded && notices.thread && selection.linked.state !== "failed"
+            ? { ...notices.thread, action: undefined }
+            : notices.thread
+        }
         onChatsDeleted={async (ids) => {
           ids.forEach((id) => {
             const key = conversationStorageKey(
@@ -922,23 +929,23 @@ export function useChatFeature({
         sendDisabledReason={
           pausedReason
             ? pausedReason
-            : !selectedAgent
-              ? !deviceOnline
-                ? i18n.t("agents:picker.deviceOffline")
-                : selectedAgentMissing
+            : !deviceOnline
+              ? undefined // ChatDeviceNote already explains the offline device.
+              : !selectedAgent
+                ? selectedAgentMissing
                   ? i18n.t("agents:picker.chatAgentGone")
                   : undefined
-              : !deviceOnline || selectedAgent.status === "healthy"
-                ? undefined
-                : selectedAgent.status === "unavailable" &&
-                    selectedAgent.statusDetail
-                  ? i18n.t("agents:picker.unavailableBecause", {
-                      reason: selectedAgent.statusDetail,
-                    })
-                  : shortUnavailableReason(
-                      selectedAgent.status,
-                      selectedAgent.statusDetail,
-                    )
+                : selectedAgent.status === "healthy"
+                  ? undefined
+                  : selectedAgent.status === "unavailable" &&
+                      selectedAgent.statusDetail
+                    ? i18n.t("agents:picker.unavailableBecause", {
+                        reason: selectedAgent.statusDetail,
+                      })
+                    : shortUnavailableReason(
+                        selectedAgent.status,
+                        selectedAgent.statusDetail,
+                      )
         }
         sending={chatSend.submitting}
         threadKey={conversationThreadKey}

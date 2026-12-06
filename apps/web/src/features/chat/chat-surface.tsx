@@ -64,6 +64,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     workspaceId,
     onChatsDeleted,
     chats,
+    embedded,
     chatTitle,
     contextCard,
     onNewChat,
@@ -94,17 +95,18 @@ export function ChatSurface(props: ChatSurfaceProps) {
   // A link to one of the chat's messages (?message=, see
   // navigateToChatMessage): the transcript scrolls to it, then it is dropped.
   const [focusMessageId, setFocusMessageId] = useState(() =>
-    readPageQuery("message"),
+    embedded ? (embedded.messageId ?? "") : readPageQuery("message"),
   );
   useEffect(() => {
+    if (embedded) return;
     const read = () => setFocusMessageId(readPageQuery("message"));
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
-  }, []);
+  }, [embedded]);
   const messageFocused = useCallback(() => {
-    replacePageQuery({ message: "" });
+    if (!embedded) replacePageQuery({ message: "" });
     setFocusMessageId("");
-  }, []);
+  }, [embedded]);
   // One the transcript has not loaded is read back to; one the chat no
   // longer holds is said so, and the link's request ends.
   const { messages, missingMessageId, onMessageMissing, onSeekMessage } = props;
@@ -195,32 +197,40 @@ export function ChatSurface(props: ChatSurfaceProps) {
     <ChatScreen className="group/chat" data-narrow-pane={narrowPane}>
       <ChatArchiveFeedback archiveToast={props.archiveToast} />
       <div className="flex min-h-0 min-w-0 flex-1 data-[list-resizing=true]:cursor-col-resize data-[list-resizing=true]:select-none max-sidebar:flex-col">
-        <ChatSidebar
-          onChatsDeleted={handleChatsDeleted}
-          archiveCount={props.archiveCount}
-          onArchive={props.onArchive ? handleArchive : undefined}
-          key={workspaceId}
-          workspaceId={workspaceId}
-          chats={listChats}
-          groupMemberCounts={props.groupMemberCounts}
-          groupMemberLoading={props.groupMemberLoading}
-          groupMemberLoaded={props.groupMemberLoaded}
-          groupMemberExhausted={props.groupMemberExhausted}
-          onLoadGroupMembers={props.onLoadGroupMembers}
-          onNewChat={handleNewChat}
-          newChatDisabledReason={props.newChatDisabledReason}
-          readOnly={Boolean(props.readOnlyReason)}
-          channelWorkspace={props.channelWorkspace}
-        />
+        {embedded ? null : (
+          <ChatSidebar
+            onChatsDeleted={handleChatsDeleted}
+            archiveCount={props.archiveCount}
+            onArchive={props.onArchive ? handleArchive : undefined}
+            key={workspaceId}
+            workspaceId={workspaceId}
+            chats={listChats}
+            groupMemberCounts={props.groupMemberCounts}
+            groupMemberLoading={props.groupMemberLoading}
+            groupMemberLoaded={props.groupMemberLoaded}
+            groupMemberExhausted={props.groupMemberExhausted}
+            onLoadGroupMembers={props.onLoadGroupMembers}
+            onNewChat={handleNewChat}
+            newChatDisabledReason={props.newChatDisabledReason}
+            readOnly={Boolean(props.readOnlyReason)}
+            channelWorkspace={props.channelWorkspace}
+          />
+        )}
 
-        <ChatThread className="max-sidebar:group-data-[narrow-pane=list]/chat:hidden">
+        <ChatThread
+          className={
+            embedded
+              ? undefined
+              : "max-sidebar:group-data-[narrow-pane=list]/chat:hidden"
+          }
+        >
           <ChatThreadHeader
             goal={contextCard?.goal}
             hiddenTurns={hiddenTurns}
             onlyMine={onlyMine}
             onOnlyMineChange={setOnlyMine}
             contextOpen={contextCard ? panel.open : undefined}
-            onBack={showList}
+            onBack={embedded ? undefined : showList}
             onRevealWaitingChildren={
               contextCard ? () => panel.revealRows(waitingChildIds) : undefined
             }
@@ -316,7 +326,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
                   props.archiveBanner
                 ) : props.readOnlyReason || props.threadNotice ? (
                   <ChatReadOnlyNotice
-                    onShowList={showList}
+                    onShowList={embedded ? undefined : showList}
                     readOnlyReason={props.readOnlyReason}
                     threadNotice={props.threadNotice}
                   />

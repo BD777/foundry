@@ -1,6 +1,12 @@
 import type { ToastTone } from "../components/ui/toast";
 import { ownedDeviceCandidates } from "../lib/devices";
-import { useCallback, useMemo, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { AgentSession, PersonalAgentItem } from "@bd777/foundry-protocol";
 import type { PendingItem } from "../api";
@@ -53,6 +59,7 @@ import { AccountView } from "./account-views";
 import { useAccountSession } from "./accounts-gate";
 import { ConnectDeviceSetup } from "./connect-device-setup";
 import { ConnectorsView } from "./connectors-view";
+import { ItemSourceDialog, type ItemSource } from "./item-source-dialog";
 import type { AppLocation } from "./use-app-location";
 import { useLinkedIssue } from "./use-linked-issue";
 import type { CurrentWorkspace } from "./use-current-workspace";
@@ -118,6 +125,8 @@ export function ActiveView({
   const { activeView, selectedDeviceId } = location;
   const account = useAccountSession();
   const selectedItemId = location.selectedItemId;
+  const [source, setSource] = useState<ItemSource>();
+  useEffect(() => setSource(undefined), [activeView, selectedItemId]);
   const pendingDrafts = useMemo<PendingDrafts>(
     () => new Map(),
     [selectedItemId],
@@ -278,32 +287,50 @@ export function ActiveView({
       );
     case "items":
       return (
-        <AssistantItemsPage
-          onOpenAssistant={() => location.setActiveView("assistant")}
-          devices={data.devices}
-          onSelectItem={(itemId) => location.setSelectedItemId(itemId ?? "")}
-          needsYouByItem={needsYouByItem}
-          renderNeedsYou={(item, onChanged, openSource) => (
-            <ItemPendingCards
-              drafts={pendingDrafts}
-              item={item}
-              onChanged={onChanged}
-              onOpenSource={(entry) => {
-                if (
-                  !entry.sessionId ||
-                  !entry.messageId ||
-                  !openSource(entry.sessionId, entry.messageId)
-                )
-                  openPendingItem(entry);
-              }}
+        <>
+          <AssistantItemsPage
+            onOpenAssistant={() => location.setActiveView("assistant")}
+            devices={data.devices}
+            onSelectItem={(itemId) => location.setSelectedItemId(itemId ?? "")}
+            needsYouByItem={needsYouByItem}
+            renderNeedsYou={(item, onChanged, openSource) => (
+              <ItemPendingCards
+                drafts={pendingDrafts}
+                item={item}
+                onChanged={onChanged}
+                onOpenSource={(entry, trigger) => {
+                  if (!entry.sessionId) return;
+                  if (
+                    entry.messageId &&
+                    openSource(entry.sessionId, entry.messageId)
+                  )
+                    return;
+                  setSource({
+                    itemId: item.id,
+                    entry,
+                    trigger,
+                    sessionId: entry.sessionId,
+                  });
+                }}
+                pending={pending}
+              />
+            )}
+            selectedItemId={location.selectedItemId || undefined}
+            sidebarCollapsed={sidebarCollapsed}
+            workspaces={data.workspaces}
+            workspacesLoaded={workspaceData.apiState !== "loading"}
+          />
+          {source && source.itemId === selectedItemId ? (
+            <ItemSourceDialog
+              data={data}
+              key={source.entry.id}
+              notify={setNotice}
+              onClose={() => setSource(undefined)}
               pending={pending}
+              source={source}
             />
-          )}
-          selectedItemId={location.selectedItemId || undefined}
-          sidebarCollapsed={sidebarCollapsed}
-          workspaces={data.workspaces}
-          workspacesLoaded={workspaceData.apiState !== "loading"}
-        />
+          ) : null}
+        </>
       );
     case "assistantSettings":
       if (!location.selectedAssistantId) {

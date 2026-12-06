@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { PersonalAgentItem } from "@bd777/foundry-protocol";
 import type { PendingItem } from "../../api";
@@ -22,10 +23,11 @@ export function ItemPendingCards({
   drafts: PendingDrafts;
   item: PersonalAgentItem;
   onChanged: () => Promise<void>;
-  onOpenSource: (entry: PendingItem) => void;
+  onOpenSource: (entry: PendingItem, trigger: HTMLElement | null) => void;
   pending: PendingItems;
 }) {
   const { t } = useTranslation("personalAgent");
+  const trigger = useRef<HTMLElement | null>(null);
   const entries =
     pending.list?.items.filter(
       (entry) =>
@@ -58,6 +60,14 @@ export function ItemPendingCards({
     <section
       className="grid min-w-0 gap-2 border-t border-line-soft pt-3"
       aria-label={t("home.needsYou.title")}
+      onFocusCapture={(event) => {
+        if (
+          event.target instanceof HTMLElement &&
+          event.currentTarget.contains(event.target)
+        ) {
+          trigger.current = event.target;
+        }
+      }}
     >
       <Subheading>{t("home.needsYou.title")}</Subheading>
       {pending.failed ? (
@@ -80,7 +90,7 @@ export function ItemPendingCards({
           drafts={drafts}
           item={entry}
           key={entry.id}
-          onOpenMessage={onOpenSource}
+          onOpenMessage={(entry) => onOpenSource(entry, trigger.current)}
           pending={actions}
           questionSet={questionSet}
           where="item"

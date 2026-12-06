@@ -589,6 +589,8 @@ export const personalAgent: Translation<typeof en> = {
       selectBody: "选择一个事项打开对话。",
     },
     needsYou: {
+      sourceTitle: "来源对话",
+      sourceDescription: "这是该事项中这条请求的来源对话。",
       count: "等你处理：{{count}}",
       loadFailed: "无法加载等你处理的事项",
       open: "在「等你处理」中查看",
