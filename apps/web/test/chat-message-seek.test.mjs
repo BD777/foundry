@@ -254,4 +254,20 @@ test("a chat opened at a message it has not loaded reads back to it, and says so
     missingMessageId: "msg_gone",
   });
   assert.equal(missing, 1, "the notice is said once");
+
+  // An embedded source has its own message target and never edits the item URL.
+  const itemPath = "/items/pai_fixture?message=leave-this-alone";
+  window.history.replaceState(null, "", itemPath);
+  await render({
+    key: "source",
+    embedded: { messageId: "source_message" },
+    messages: [message("msg_new")],
+  });
+  assert.equal(sought.at(-1), "source_message");
+  await render({
+    key: "source",
+    embedded: { messageId: "source_message" },
+    messages: [message("source_message")],
+  });
+  assert.equal(window.location.pathname + window.location.search, itemPath);
 });

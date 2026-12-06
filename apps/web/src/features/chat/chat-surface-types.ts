@@ -98,6 +98,8 @@ export interface ChatThreadNotice {
 }
 
 export interface ChatSurfaceProps {
+  /** A source conversation hosted by another page, with no chat navigation. */
+  embedded?: { messageId?: string };
   archiveCount?: number;
   onArchive?: (input: {
     chatIds?: string[];

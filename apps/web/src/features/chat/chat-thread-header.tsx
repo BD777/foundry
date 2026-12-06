@@ -36,7 +36,7 @@ export function ChatThreadHeader({
   hiddenTurns: number;
   onlyMine: boolean;
   onOnlyMineChange: (onlyMine: boolean) => void;
-  onBack: () => void;
+  onBack?: () => void;
   onRevealWaitingChildren?: () => void;
   onToggleContext: () => void;
   title: ReactNode;
@@ -45,15 +45,17 @@ export function ChatThreadHeader({
   const { t } = useTranslation("chat");
   return (
     <ConversationHeader>
-      <Button
-        className="hidden flex-none pl-1 max-sidebar:inline-flex"
-        onClick={onBack}
-        size="sm"
-        variant="ghost"
-      >
-        <ChevronLeft size={16} />
-        {t("list.title")}
-      </Button>
+      {onBack ? (
+        <Button
+          className="hidden flex-none pl-1 max-sidebar:inline-flex"
+          onClick={onBack}
+          size="sm"
+          variant="ghost"
+        >
+          <ChevronLeft size={16} />
+          {t("list.title")}
+        </Button>
+      ) : null}
       <ChatThreadTitle title={title} />
       <WaitingChildrenStatus
         count={waitingChildCount ?? 0}

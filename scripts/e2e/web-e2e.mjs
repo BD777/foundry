@@ -67,7 +67,12 @@ async function checkInlineItemWait(stack, page) {
     deviceId: stack.deviceId,
     timezone: "Etc/UTC",
   });
-  const [workspace] = await stack.request("GET", "/api/workspaces");
+  const workspaces = await stack.request("GET", "/api/workspaces");
+  const workspace = workspaces.find(({ id }) => id !== assistant.workspaceId);
+  check(
+    workspace,
+    "the fixture needs the original project workspace beside the assistant workspace",
+  );
   const session = await stack
     .sessionClient(workspace.id)
     .start("Prepare the comparison.");
@@ -143,6 +148,123 @@ async function checkInlineItemWait(stack, page) {
   );
   console.log(
     "✔ inline-item-wait: Details reply settled the real pending row without navigation",
+  );
+  const sourcePrompt = "Review the helper's synthetic results.";
+  const sourceClient = stack.sessionClient(assistant.workspaceId);
+  const started = await sourceClient.start(sourcePrompt);
+  const source = await sourceClient.settle(started.id);
+  await checkItemSource(stack, page, {
+    assistantId: assistant.id,
+    itemId,
+    session: source,
+    sourcePrompt,
+    now,
+  });
+}
+
+async function checkItemSource(
+  stack,
+  page,
+  { assistantId, itemId, session, sourcePrompt, now },
+) {
+  const database = new DatabaseSync(stack.database);
+  try {
+    database.exec("PRAGMA busy_timeout=5000");
+    database
+      .prepare(
+        `INSERT INTO pa_item_helpers
+      (session_id, assistant_id, item_id, created_at) VALUES (?, ?, ?, ?)`,
+      )
+      .run(session.id, assistantId, itemId, now);
+    database
+      .prepare(
+        `INSERT INTO pending_items
+      (id, user_id, assistant_id, workspace_id, session_id, source, item_key,
+       state, payload_json, created_at, updated_at)
+      VALUES ('pnd_web_e2e_source', (SELECT owner_user_id FROM assistants WHERE id = ?),
+      ?, ?, ?, 'turn_failed', 'turn_failed:web-e2e', 'open', ?, ?, ?)`,
+      )
+      .run(
+        assistantId,
+        assistantId,
+        session.workspaceId,
+        session.id,
+        JSON.stringify({
+          source: "turn_failed",
+          key: "turn_failed:web-e2e",
+          sessionId: session.id,
+          workspaceId: session.workspaceId,
+          title: "Comparison needs attention",
+          excerpt: "Compare the synthetic fixture again.",
+          occurrences: 1,
+        }),
+        now,
+        now,
+      );
+  } finally {
+    database.close();
+  }
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Details", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "Details", exact: true });
+  const open = details.getByRole("button", {
+    name: "Fix in chat",
+    exact: true,
+  });
+  const itemURL = page.url();
+  await open.click();
+  const overlay = page.getByRole("dialog", {
+    name: "Source conversation",
+    exact: true,
+  });
+  await overlay
+    .getByText(sourcePrompt, { exact: true })
+    .waitFor({ timeout: 15_000 });
+  const sourceComposer = overlay.getByRole("textbox");
+  await sourceComposer.waitFor({ timeout: 15_000 });
+  check(
+    await sourceComposer.evaluate((input) => {
+      const dialog = input.closest('[role="dialog"]');
+      if (!dialog) return false;
+      const gap =
+        dialog.getBoundingClientRect().bottom -
+        input.getBoundingClientRect().bottom;
+      return gap >= 0 && gap < 150;
+    }),
+    "the transcript and composer should fill the source dialog",
+  );
+  check(
+    page.url() === itemURL,
+    "opening the helper source must retain the item",
+  );
+  await overlay
+    .getByRole("button", { name: "Close Source conversation" })
+    .click();
+  await overlay.waitFor({ state: "hidden" });
+  await open.waitFor();
+  await page.waitForFunction(
+    () => document.activeElement?.textContent.trim() === "Fix in chat",
+  );
+  await open.click();
+  const composer = overlay.getByRole("textbox");
+  const followUp = "Check the next synthetic batch.";
+  await composer.fill(followUp);
+  const [sent] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        [
+          `/api/agent-sessions/${session.id}/messages`,
+          `/api/chats/${session.threadId || session.id}/queue`,
+        ].includes(new URL(response.url()).pathname),
+      { timeout: 15_000 },
+    ),
+    composer.press("Enter"),
+  ]);
+  check(sent.ok(), "the source composer must send to the source session");
+  check(page.url() === itemURL, "source reply must retain the item");
+  console.log(
+    "✔ item-source-conversation: focus returned to Details and the overlay composer replied to the exact session",
   );
 }
 
