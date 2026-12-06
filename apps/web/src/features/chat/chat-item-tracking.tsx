@@ -204,6 +204,7 @@ function TrackChatDialog({
         }}
       >
         <SelectMenu
+          insideDialog
           ariaLabel={t("tracking.destination")}
           value={existing ? "existing" : "new"}
           options={[
@@ -233,6 +234,7 @@ function TrackChatDialog({
               disabled={busy}
             />
             <SelectMenu
+              insideDialog
               ariaLabel={t("tracking.existingItem")}
               placeholder={t("tracking.selectItem")}
               busy={searching}
