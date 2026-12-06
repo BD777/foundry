@@ -187,13 +187,15 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 		return
 	}
 	op = claimed
-	ctx = dispatchtiming.Observe(ctx, func(p dispatchtiming.Point) { s.timeOperation(claimed, p, false) })
+	ctx = sessions.ObservePreparation(ctx, func(phase string, started time.Time) {
+		s.timeOperation(claimed, dispatchtiming.Elapsed(phase, started), false)
+	})
 	ctx, cancel := context.WithTimeout(sessions.WithCommittedDispatch(context.WithoutCancel(ctx)), dispatchPreparationTimeout)
 	defer cancel()
 	retry := func(err error) {
 		log.Printf("personal agent operation %s: prepare dispatch: %v", op.ID, err)
 		if op.Reason == "dispatch_retry" {
-			save("failed", "dispatch_preparation_failed", "")
+			save("failed", "dispatch_unavailable", "")
 			return
 		}
 		save("waiting", "dispatch_retry", "")
@@ -249,7 +251,7 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 	// A session continued keeps its own account and model (§f-4); only a
 	// new helper runs on the executor's choice.
 	var snapshot store.PersonalAgentRunSnapshot
-	endDefaults := dispatchtiming.Start(ctx, "prep.execution_defaults")
+	endDefaults := sessions.StartPreparation(ctx, "prep.execution_defaults")
 	if targetID != "" && !op.ReplaceOwner {
 		snapshot, err = s.runs.PinSession(ctx, agent, op.ID, "executor", target)
 	} else {
@@ -308,7 +310,7 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 			PersonalAgentOperationID: op.ID, PersonalAgentOperationRevision: op.Revision,
 			ExecutionBudget: run.ExecutionBudget(snapshot),
 		}
-		endHelper := dispatchtiming.Start(ctx, "prep.helper_defaults")
+		endHelper := sessions.StartPreparation(ctx, "prep.helper_defaults")
 		_, err = s.ApplyHelperDefaults(ctx, &input, &snapshot)
 		endHelper()
 		if err == nil {

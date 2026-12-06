@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -70,7 +69,7 @@ func pickSessionAgent(agents []store.AgentProjection, input store.CreateAgentSes
 // workspace first; an agent picked here always belongs to it, so a session
 // token reaches exactly the devices of workspaces its scope grants.
 func (s *Service) ResolveDevice(ctx context.Context, input *store.CreateAgentSessionInput) error {
-	defer dispatchtiming.Start(ctx, "prep.device_resolution")()
+	defer StartPreparation(ctx, "prep.device_resolution")()
 	_, err := s.sessionDevice(ctx, input, false)
 	return err
 }

@@ -51,7 +51,7 @@ func TestOperationPreparationFailureReleasesClaim(t *testing.T) {
 	}
 	service.drainOperations(ctx)
 	settled, err := db.GetPersonalAgentOperation(ctx, op.AssistantID, op.ID)
-	if err != nil || settled.Status != "failed" || settled.Reason != "dispatch_preparation_failed" || settled.LeaseUntil != "" {
+	if err != nil || settled.Status != "failed" || settled.Reason != "dispatch_unavailable" || settled.LeaseUntil != "" {
 		t.Fatalf("second failure did not settle: %+v, %v", settled, err)
 	}
 	service.drainOperations(ctx)

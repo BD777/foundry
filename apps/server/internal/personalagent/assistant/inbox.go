@@ -158,7 +158,9 @@ func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgen
 		return // another dispatcher or a user action owns the new revision
 	}
 	entry = claimed
-	ctx = dispatchtiming.Observe(ctx, func(p dispatchtiming.Point) { s.timeInbox(claimed, p, false) })
+	ctx = sessions.ObservePreparation(ctx, func(phase string, started time.Time) {
+		s.timeInbox(claimed, dispatchtiming.Elapsed(phase, started), false)
+	})
 	ctx, cancel := context.WithTimeout(sessions.WithCommittedDispatch(context.WithoutCancel(ctx)), dispatchPreparationTimeout)
 	defer cancel()
 	s.timeInbox(entry, dispatchtiming.Mark("inbox.claimed"), false)
@@ -315,7 +317,7 @@ func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgen
 		}
 	}
 	var snapshot store.PersonalAgentRunSnapshot
-	endDefaults := dispatchtiming.Start(ctx, "prep.execution_defaults")
+	endDefaults := sessions.StartPreparation(ctx, "prep.execution_defaults")
 	if channelEntry {
 		snapshot, err = s.runs.PinIn(ctx, agent, entry.ID, target.WorkspaceID)
 	} else {
