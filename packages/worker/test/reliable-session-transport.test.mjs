@@ -494,3 +494,25 @@ test("over a real socket whose peer stops reading, events wait in the outbox and
   assert.equal(transport.outboxStats().queued, 0);
   assert.equal(transport.pendingCount(), total, "acknowledged by no one yet");
 });
+
+test("best-effort timing bypasses persistence and drops on congestion", () => {
+  const durable = [];
+  const transport = new ReliableSessionTransport({
+    onEnqueued: (envelope) => durable.push(envelope),
+  });
+  const link = slowSocket();
+  transport.bind(link);
+  transport.sendBestEffort(daemonMessageTypes.dispatchTiming, {
+    inputId: "input-1",
+  });
+  assert.equal(durable.length, 0);
+  assert.equal(transport.pendingCount(), 0);
+  assert.equal(link.messages[0].type, daemonMessageTypes.dispatchTiming);
+  assert.equal(link.messages[0].id, undefined);
+  link.bufferedAmount = 8193;
+  transport.sendBestEffort(daemonMessageTypes.dispatchTiming, {});
+  assert.equal(link.messages.length, 1);
+  transport.unbind(link);
+  transport.sendBestEffort(daemonMessageTypes.dispatchTiming, {});
+  assert.equal(transport.pendingCount(), 0);
+});

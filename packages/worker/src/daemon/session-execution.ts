@@ -1,3 +1,4 @@
+import { dispatchTiming } from "../session/dispatch-timing.js";
 import { withPersonalAgentSkills } from "../session/personal-agent-files.js";
 import { withWorkspaceDraftSkills } from "../skills/workspace-skill-runtime.js";
 import {
@@ -144,6 +145,8 @@ export async function executeAgentSession(
   dispatchProfile?: ProfileDefinition,
   ambient?: SessionAmbientEnv,
 ): Promise<AgentRunOutcome> {
+  const trace = dispatchTiming();
+  const tracedTools = trace ? new Map<string, string>() : undefined;
   let session = dispatched;
   const inputId = session.input?.id;
   // A role that reports its own stop starts first: the stop it reports
@@ -226,6 +229,41 @@ export async function executeAgentSession(
     message?: AgentSessionEvent["message"],
     eventId?: string,
   ): Promise<void> => {
+    if (trace) {
+      if (metadata?.requestUsage) trace.usage(metadata.requestUsage);
+      if (
+        message?.kind === "assistant" &&
+        (label === sessionEventLabels.responseStream ||
+          label === processLabels.commentary)
+      ) {
+        trace.once("native.first_output");
+        trace.once("native.first_text");
+      }
+      if (message?.kind === "reasoning" && message.text?.trim()) {
+        trace.once("native.first_reasoning");
+        trace.once("native.first_output");
+      }
+      if (
+        message?.kind === "tool" &&
+        message.callId &&
+        message.status &&
+        tracedTools
+      ) {
+        const { callId, status } = message;
+        const previous = tracedTools.get(callId);
+        if (tracedTools.size < 512 || previous !== undefined) {
+          tracedTools.set(callId, status);
+          if (!previous && status === "running") {
+            trace.mark("native.tool_start", { requestId: callId });
+          } else if (
+            (status === "completed" || status === "failed") &&
+            previous !== status
+          ) {
+            trace.mark("native.tool_end", { requestId: callId });
+          }
+        }
+      }
+    }
     message = inputScopedMessage(session, message);
     const retrying = level === "warning" && blockOnRateLimitLabels.has(label);
     if (retrying && !markedBlocked) {
@@ -300,7 +338,10 @@ export async function executeAgentSession(
       if (canceledBeforeStart || takeQueuedSessionCancel(session.id, inputId))
         preparing.abort(new AgentSessionCanceledError());
       preparing.signal.throwIfAborted();
+      const roleStart = trace ? performance.now() : undefined;
       ({ execution, session } = await role.prepare(emit));
+      trace?.mark("worker.role", {}, roleStart);
+      const profileStart = trace ? performance.now() : undefined;
       preparing.signal.throwIfAborted();
       profile = await withSessionContextWindow(
         withDispatchCredential(
@@ -309,6 +350,7 @@ export async function executeAgentSession(
         ),
         session,
       );
+      trace?.mark("worker.profile", {}, profileStart);
       // Resolve the workspace-selected skills into a managed runtime tree
       // before the agent starts. An empty selection materializes an empty
       // allowlist, which the runner enforces as "expose nothing".
@@ -316,6 +358,7 @@ export async function executeAgentSession(
         "Preparing skills",
         `Checking ${session.skillRefs?.length ?? 0} selected Skill revisions; prepared versions are reused.`,
       );
+      const skillStart = trace ? performance.now() : undefined;
       managedSkills = await materializeSessionSkills(
         session.skillRefs ?? [],
         ambient?.serverURL ?? "",
@@ -348,6 +391,7 @@ export async function executeAgentSession(
             emit("Skill download retry", message, "warning"),
         },
       );
+      trace?.mark("worker.skills", {}, skillStart);
     } finally {
       stopPreparing();
     }
@@ -368,6 +412,7 @@ export async function executeAgentSession(
       !isVerificationSession(session) &&
       !isUtilitySession(session)
     ) {
+      const draftStart = trace ? performance.now() : undefined;
       managedSkills = await withWorkspaceDraftSkills(managedSkills, {
         workspaceId: session.workspaceId,
         executionRootId:
@@ -376,6 +421,7 @@ export async function executeAgentSession(
             : session.workspaceId,
         workspacePath: execution.cwd,
       });
+      trace?.mark("worker.draft_scan", {}, draftStart);
       await emit(
         "Workspace draft skills",
         JSON.stringify(managedSkills.draftSkills),
@@ -409,6 +455,7 @@ export async function executeAgentSession(
     const result = role.run
       ? await role.run(agent, emit)
       : await agent(session);
+    if (result.response) trace?.once("native.first_output");
     flushPendingResponse();
     await reclaimResources();
     const settled = await role.settle?.(result, emit);

@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -569,6 +570,9 @@ func (s *Service) planItemSteer(ctx context.Context, scope Scope, agent store.Pe
 		if err != nil {
 			return nil, err
 		}
+		s.timing.Record(agent.UserID, dispatchtiming.Link{
+			InputID: entry.InputID, SourceInputID: scope.Turn.ID, InboxID: entry.ID, ItemID: item.ID, SignalID: entry.ID,
+		}, dispatchtiming.Mark("signal.steer"), false)
 		// Deliver right away when possible so the item's conversation starts
 		// or continues immediately; if offline/paused/busy it stays queued on
 		// the item's inbox for DrainInbox.

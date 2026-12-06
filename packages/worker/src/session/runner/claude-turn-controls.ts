@@ -1,3 +1,4 @@
+import { dispatchTiming } from "../dispatch-timing.js";
 import { ControlOutcomeUnknownError } from "../../harness/agent-runtime/control-error.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -252,7 +253,10 @@ export function openClaudeTurn(
     waitForBackgroundTasks: waitsForBackgroundWork(run.session),
     ...(run.session.input?.id ? { commandId: run.session.input.id } : {}),
     behindContinuation: Boolean(runtime.continuation),
-    requestUsage: new ClaudeRequestUsageTracker({ startedAt: run.startedAt }),
+    requestUsage: new ClaudeRequestUsageTracker({
+      startedAt: run.startedAt,
+      trace: dispatchTiming(),
+    }),
     reject: settle.reject,
     reportNativeSessionId: run.reportNativeSessionId,
     resolve: settle.resolve,

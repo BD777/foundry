@@ -1,3 +1,4 @@
+import { dispatchTiming } from "../dispatch-timing.js";
 import { getRuntimeSkillAdapter } from "../../skills/runtime-skills.js";
 import type { ManagedSkillRuntime } from "../../skills/skill-materializer.js";
 import { access, readFile, writeFile } from "node:fs/promises";
@@ -353,6 +354,7 @@ export async function runAntigravityWorkspaceSession(
   const input = currentInput(session);
   if (session.forkNativeSessionId)
     throw new Error("This Antigravity CLI does not advertise session forking.");
+  const trace = dispatchTiming();
   if (profile.command || profile.connectionType !== "local_login")
     throw new Error(
       "Antigravity requires an official device subscription profile.",
@@ -963,7 +965,10 @@ export async function runAntigravityWorkspaceSession(
         }
       }
       cancel.signal.throwIfAborted();
-      return (client = openClient());
+      const start = trace ? performance.now() : undefined;
+      client = openClient();
+      trace?.mark("native.start", {}, start);
+      return client;
     };
     let acp = await connect();
     let promptCapabilities: Record<string, boolean> = {};
@@ -1084,9 +1089,12 @@ export async function runAntigravityWorkspaceSession(
     let sessionCapabilities: Record<string, unknown> | undefined;
     for (;;) {
       if (!acpReady) {
-        const { agentCapabilities } = await acp.initialize({
+        const initStart = trace ? performance.now() : undefined;
+        const { agentCapabilities, agentInfo } = await acp.initialize({
           elicitation: true,
         });
+        if (trace && typeof agentInfo?.version === "string")
+          trace.nativeVersion = agentInfo.version;
         promptCapabilities = agentCapabilities.promptCapabilities ?? {};
         sessionCapabilities = agentCapabilities.sessionCapabilities;
         const setup = { cwd, mcpServers: [] };
@@ -1097,13 +1105,16 @@ export async function runAntigravityWorkspaceSession(
               { ...setup, sessionId: nativeId },
             )
           : await acp.request("session/new", setup);
+        trace?.mark("native.init", {}, initStart);
         nativeId ||= opened.sessionId;
         if (!nativeId)
           throw new Error("Antigravity returned no native session id.");
         if (mcpToken) {
+          const mcpStart = trace ? performance.now() : undefined;
           const ready = readyFile
             ? await waitForFoundryMcp(readyFile, mcpDeadline, cancel.signal)
             : false;
+          trace?.mark("native.mcp_wait", {}, mcpStart);
           mcpTokenSource?.close();
           if (!ready && !mcpRetried) {
             mcpRetried = true;
@@ -1209,6 +1220,7 @@ export async function runAntigravityWorkspaceSession(
       prompting = true;
       let result: Record<string, unknown> | undefined;
       try {
+        trace?.mark("native.prompt_submit");
         result = await acp.request("session/prompt", {
           sessionId: nativeId,
           prompt,
@@ -1314,6 +1326,18 @@ export async function runAntigravityWorkspaceSession(
       afterTranscript,
       baselineStepIndex,
     );
+    if (trace) {
+      for (const step of transcriptSteps) {
+        const at = Date.parse(step.createdAt ?? "");
+        if (Number.isFinite(at))
+          trace.mark(
+            "model.planner_record",
+            { requestId: `agy_step_${step.stepIndex}` },
+            undefined,
+            at,
+          );
+      }
+    }
     const activeTurnMs = Math.max(0, turnEndedAt - promptSentAt);
     const modelMs = Math.max(0, activeTurnMs - toolMs - promptWaitMs);
     const ttftMs =

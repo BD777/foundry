@@ -51,6 +51,7 @@ var wireDecls = []wireDecl{
 	{dir: "in", kind: wsResourcesReportType, goType: goShape[store.ResourcesReport]()},
 	{dir: "in", kind: wsConnectorProgressType, goType: goShape[store.ConnectorProgressPayload]()},
 	{dir: "in", kind: wsWorkspaceFoldersType, unchecked: fromAnonymous},
+	{dir: "in", kind: wsDispatchTimingType, goType: goShape[wsDispatchTimingPayload]()},
 	{dir: "in", kind: wsSessionStartedType, goType: goShape[wsSessionStartedPayload]()},
 	{dir: "in", kind: wsSessionEventType, goType: goShape[wsSessionEventPayload]()},
 	{dir: "in", kind: wsSessionBlockedType, unchecked: fromAnonymous},

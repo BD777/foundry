@@ -1,3 +1,4 @@
+import { dispatchTiming } from "../dispatch-timing.js";
 import { assertEndpointReachable } from "./endpoint-reachability.js";
 import { isReadOnlyWorkspaceSession } from "../session-roles.js";
 import { nativeCli } from "../../harness/native/native-cli.js";
@@ -407,9 +408,11 @@ export function sendClaudeTurnPrompt(
   startOptions: Record<string, unknown> | undefined,
 ): void {
   const { session, plan } = run;
+  const trace = dispatchTiming();
   // The turn's input may approve what a relayed prompt asked.
   runtime.questions?.observe(run.prompt);
-  const pushPrompt = () =>
+  const pushPrompt = () => {
+    trace?.mark("native.prompt_submit");
     runtime.input.push({
       message: { role: "user", content: run.prompt },
       parent_tool_use_id: null,
@@ -421,27 +424,32 @@ export function sendClaudeTurnPrompt(
           }
         : {}),
     });
+  };
   try {
     if (!startOptions) {
       pushPrompt();
       return;
     }
+    const spawnStart = trace ? performance.now() : undefined;
     const started = run.query({
       prompt: runtime.input,
       options: startOptions,
     }) as ClaudeSDKQuery;
+    trace?.mark("native.start", {}, spawnStart);
     startActiveClaudePump(runtime, started);
     runtime.mcpServers = plan?.mcpServers;
     runtime.mcpServersAt = Date.now();
     // The Foundry tools reach a new process over its input stream,
     // before its first turn: in --mcp-config or the environment
     // their token would be readable by every command Claude runs.
+    const mcpStart = trace ? performance.now() : undefined;
     void startClaudeFoundryTools(started, plan?.mcpServers, run.emit)
       .then((supervisor) => {
         if (runtime.closed) {
           supervisor?.close();
           return;
         }
+        trace?.mark("native.mcp_wait", {}, mcpStart);
         runtime.foundryToolsSupervisor = supervisor;
         pushPrompt();
       })

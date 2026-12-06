@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
@@ -26,6 +27,7 @@ func (s *Service) CaptureInbox(ctx context.Context, agent store.PersonalAgent, c
 // CaptureInboxOrigin is CaptureInbox for a message from a chat (origin),
 // whose answer goes back there.
 func (s *Service) CaptureInboxOrigin(ctx context.Context, agent store.PersonalAgent, channel string, input store.PersonalAgentInboxCapture, origin *store.PersonalAgentInboxOrigin) (store.PersonalAgentInboxEntry, error) {
+	received := time.Now()
 	userID := agent.UserID
 	attachments := store.NormalizeChatAttachments(input.Attachments)
 	annotations := store.NormalizeSessionInputAnnotations(input.Annotations)
@@ -52,6 +54,9 @@ func (s *Service) CaptureInboxOrigin(ctx context.Context, agent store.PersonalAg
 		ItemID:      input.ItemID,
 		Timezone:    s.PersonLocation(ctx, agent).String(),
 	})
+	if err == nil {
+		s.timeInbox(entry, dispatchtiming.Elapsed("inbox.receipt", received), true)
+	}
 	if errors.Is(err, store.ErrIdempotencyConflict) {
 		err = &personalagent.Refusal{Status: http.StatusConflict, Err: err}
 	}
@@ -63,6 +68,14 @@ func (s *Service) CaptureInboxOrigin(ctx context.Context, agent store.PersonalAg
 // input ID and the transcript's uniqueness fence make an unknown dispatch
 // reconcilable.
 func (s *Service) DrainInbox(ctx context.Context) {
+	s.drainInbox(ctx, "sweep")
+}
+
+func (s *Service) DrainInboxOnKick(ctx context.Context) {
+	s.drainInbox(ctx, "turn_finished")
+}
+
+func (s *Service) drainInbox(ctx context.Context, wake string) {
 	s.recoverInboxResults(ctx)
 	entries, err := s.store.DuePersonalAgentInbox(ctx, time.Now().UTC().Format(time.RFC3339Nano), 20)
 	if err != nil {
@@ -74,7 +87,7 @@ func (s *Service) DrainInbox(ctx context.Context) {
 			return
 		}
 		runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		s.deliverInbox(runCtx, entry)
+		s.deliverInboxFrom(runCtx, entry, wake)
 		cancel()
 	}
 }
@@ -131,14 +144,24 @@ func (s *Service) channelOriginOf(ctx context.Context, entry store.PersonalAgent
 }
 
 func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInboxEntry) {
+	s.deliverInboxFrom(ctx, entry, "immediate")
+}
+
+func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgentInboxEntry, wake string) {
+	s.timeInbox(entry, timedReason("inbox.dequeue", wake), true)
+	if entry.WaitingReason != "" {
+		s.timeInbox(entry, timedReason("inbox.previous_wait", entry.WaitingReason), false)
+	}
 	entry.Status, entry.LeaseUntil = "dispatching", time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano)
 	claimed, err := s.store.SavePersonalAgentInbox(ctx, entry)
 	if err != nil {
 		return // another dispatcher or a user action owns the new revision
 	}
 	entry = claimed
+	s.timeInbox(entry, dispatchtiming.Mark("inbox.claimed"), false)
 	save := func(status, reason, sessionID string) {
 		entry.Status, entry.WaitingReason, entry.SessionID = status, reason, sessionID
+		s.timeInbox(entry, timedReason("inbox."+status, reason), false)
 		entry.LeaseUntil = ""
 		if status == "waiting" {
 			entry.LeaseUntil = time.Now().Add(10 * time.Second).UTC().Format(time.RFC3339Nano)
@@ -331,6 +354,9 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 		attachments = append(attachments, target.Attachments...)
 	}
 	beforeDispatch := func(ctx context.Context, session store.AgentSession) error {
+		observed := entry
+		observed.SessionID = session.ID
+		s.timeInbox(observed, dispatchtiming.Mark("inbox.input_committed"), false)
 		if channelEntry {
 			sessionID, err := s.store.WorkRunInputSession(ctx, entry.InputID)
 			if err != nil {
@@ -642,6 +668,8 @@ func (s *Service) RetryInbox(ctx context.Context, agent store.PersonalAgent, ent
 	})
 	if err != nil {
 		err = &personalagent.Refusal{Status: http.StatusConflict, Err: err}
+	} else {
+		s.timeInbox(entry, dispatchtiming.Mark("inbox.retry"), true)
 	}
 	return entry, err
 }

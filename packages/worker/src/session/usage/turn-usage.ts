@@ -1,3 +1,4 @@
+import type { DispatchTiming } from "../dispatch-timing.js";
 import type {
   AgentTurnUsage,
   ModelRequestUsage,
@@ -328,7 +329,17 @@ export class ClaudeRequestUsageTracker {
   private firstDeltaAt?: number;
   private readonly now: () => number;
 
-  constructor(options: { startedAt?: number; now?: () => number } = {}) {
+  private readonly trace?: DispatchTiming;
+  private visible = false;
+
+  constructor(
+    options: {
+      startedAt?: number;
+      now?: () => number;
+      trace?: DispatchTiming;
+    } = {},
+  ) {
+    this.trace = options.trace;
     this.now = options.now ?? Date.now;
     this.requestStartedAt = options.startedAt ?? this.now();
   }
@@ -336,6 +347,14 @@ export class ClaudeRequestUsageTracker {
   observe(message: unknown): ModelRequestUsage | undefined {
     const value = optionalRecord(message);
     if (!value || value.parent_tool_use_id) return undefined;
+    if (
+      this.trace &&
+      value.type === "system" &&
+      value.subtype === "init" &&
+      typeof value.claude_code_version === "string"
+    ) {
+      this.trace.nativeVersion = value.claude_code_version;
+    }
     if (value.type === "assistant") {
       const usage = claudeRequestUsage(message);
       if (usage && this.current?.requestId === usage.requestId)
@@ -360,12 +379,24 @@ export class ClaudeRequestUsageTracker {
           )
         : undefined;
       this.reported = false;
+      this.visible = false;
+      if (requestId) this.trace?.mark("model.stream_start", { requestId });
       this.startedAt = this.current ? this.now() : undefined;
       this.firstDeltaAt = undefined;
       return undefined;
     }
     if (!this.current || this.reported) return undefined;
     if (event?.type === "content_block_delta") {
+      const type = optionalRecord(event.delta)?.type;
+      if (
+        !this.visible &&
+        (type === "text_delta" || type === "thinking_delta")
+      ) {
+        this.visible = true;
+        this.trace?.mark("model.first_visible", {
+          requestId: this.current.requestId,
+        });
+      }
       if (this.firstDeltaAt === undefined && this.startedAt !== undefined) {
         this.firstDeltaAt = this.now();
         this.current = {
@@ -380,6 +411,7 @@ export class ClaudeRequestUsageTracker {
       return undefined;
     }
     if (event?.type !== "message_stop") return undefined;
+    this.trace?.mark("model.stream_end", { requestId: this.current.requestId });
     const stoppedAt = this.now();
     if (this.firstDeltaAt !== undefined) {
       this.current = {

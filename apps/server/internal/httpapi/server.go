@@ -9,6 +9,7 @@ import (
 
 	"github.com/foundry-dev/foundry/apps/server/internal/channels"
 	"github.com/foundry-dev/foundry/apps/server/internal/connectors"
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/eventstream"
 	"github.com/foundry-dev/foundry/apps/server/internal/feishu"
 	"github.com/foundry-dev/foundry/apps/server/internal/feishuevents"
@@ -135,6 +136,7 @@ type Backend interface {
 }
 
 type Server struct {
+	dispatchTiming   *dispatchtiming.Recorder
 	itemWaits        itemWaitWatch
 	attachmentImages attachmentImageCache
 	nativeSignIns    nativeSignInRequests
@@ -291,6 +293,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	issueEvents := issues.NewEvents(stream)
 	chats := newChatListEvents(stream, store, data)
 	server := &Server{
+		dispatchTiming:            dispatchtiming.New(8192),
 		stream:                    stream,
 		sessions:                  sessionEvents,
 		issues:                    issueEvents,
@@ -321,6 +324,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	devices.reauthorizeOwner = server.reauthorizeDeviceOwner
 	server.devices = devices
 	server.hub = NewDaemonHub(store, daemonNotifiers{sessions: sessionEvents, issues: issueEvents, devices: devices, chats: chats, dataChanges: data}, options.AllowedOrigin)
+	server.hub.dispatchTiming = server.dispatchTiming
 	server.hub.usageStats = newUsageRecorder(store, server.assistant.SessionRole)
 	server.hub.health = newMemberHealth()
 	server.wire = openWireRecording(options.WireRecordDir)

@@ -160,6 +160,7 @@ const (
 	wsCancelSessionType                     = "cancel_session"
 	wsSessionCanceledType                   = "session_canceled"
 	wsSessionStartedType                    = "session_started"
+	wsDispatchTimingType                    = "dispatch_timing"
 	wsSessionEventType                      = "session_event"
 	wsSessionBlockedType                    = "session_blocked"
 	wsSessionResumedType                    = "session_resumed"
@@ -430,6 +431,7 @@ type wsAssistantConversation string
 const wsAssistantItemConversation wsAssistantConversation = "item"
 
 type wsRunSessionPayload struct {
+	DispatchTiming        bool                    `json:"dispatchTiming,omitempty"`
 	AssistantConversation wsAssistantConversation `json:"assistantConversation,omitempty"`
 	Session               store.AgentSession      `json:"session"`
 	// Profile is the authoritative server-owned definition for sessions that

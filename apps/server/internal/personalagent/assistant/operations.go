@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/permission"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
@@ -27,6 +28,7 @@ import (
 // that needs no item starts through the generic create_session. control
 // resolves a session the caller names, refusing one it may not control.
 func (s *Service) DispatchItem(ctx context.Context, scope Scope, args map[string]json.RawMessage, control func(sessionID string) (store.AgentSession, error)) (store.PersonalAgentOperation, error) {
+	received := time.Now()
 	var spec struct {
 		ReplaceOwner    bool   `json:"replaceOwner"`
 		ReadOnly        bool   `json:"readOnly,omitempty"`
@@ -76,7 +78,11 @@ func (s *Service) DispatchItem(ctx context.Context, scope Scope, args map[string
 		return store.PersonalAgentOperation{}, err
 	}
 	id := flow.Key("paop", scope.Agent.UserID, spec.ItemID, strconv.FormatInt(spec.IntentRevision, 10), spec.StepKey)
-	return s.store.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{ID: id, UserID: scope.Agent.UserID, AssistantID: scope.Agent.ID, ItemID: spec.ItemID, IntentRevision: spec.IntentRevision, StepKey: spec.StepKey, WorkspaceID: spec.WorkspaceID, SourceSessionID: scope.SessionID, SourceInputID: scope.Turn.ID, TargetSessionID: spec.SessionID, ExecutionChoice: spec.ExecutionChoice, ReplaceOwner: spec.ReplaceOwner, ReadOnly: spec.ReadOnly, InputID: flow.InputID(id), Prompt: spec.Prompt, RequestHash: hash})
+	op, err := s.store.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{ID: id, UserID: scope.Agent.UserID, AssistantID: scope.Agent.ID, ItemID: spec.ItemID, IntentRevision: spec.IntentRevision, StepKey: spec.StepKey, WorkspaceID: spec.WorkspaceID, SourceSessionID: scope.SessionID, SourceInputID: scope.Turn.ID, TargetSessionID: spec.SessionID, ExecutionChoice: spec.ExecutionChoice, ReplaceOwner: spec.ReplaceOwner, ReadOnly: spec.ReadOnly, InputID: flow.InputID(id), Prompt: spec.Prompt, RequestHash: hash})
+	if err == nil {
+		s.timeOperation(op, dispatchtiming.Elapsed("operation.receipt", received), true)
+	}
+	return op, err
 }
 
 // drainOperations performs no inference. Each dispatch has a
@@ -103,11 +109,15 @@ func (s *Service) drainOperations(ctx context.Context) {
 // operation stays the outbox: its lease, intent revision and input id are
 // what make a retry idempotent.
 func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOperation) {
+	started := time.Now()
+	s.timeOperation(op, dispatchtiming.Mark("operation.drain"), true)
+	defer func() { s.timeOperation(op, dispatchtiming.Elapsed("operation.drain_end", started), false) }()
 	save := func(status, reason, session string) {
 		op.Status, op.Reason, op.SessionID = status, reason, session
 		op.LeaseUntil = time.Now().Add(10 * time.Second).UTC().Format(time.RFC3339Nano)
 		if saved, e := s.store.SavePersonalAgentOperation(ctx, op); e == nil {
 			op = saved
+			s.timeOperation(op, timedReason("operation."+status, reason), false)
 			if session != "" {
 				s.linkOperation(ctx, saved, session)
 			}
@@ -237,6 +247,7 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 	if op.ReadOnly {
 		prompt += "\n\nThe assistant dispatched this step as read-only; it started without waiting for other sessions that may be changing this workspace."
 	}
+	s.timeOperation(op, dispatchtiming.Mark("operation.target_start"), false)
 	var session store.AgentSession
 	if targetID != "" && !op.ReplaceOwner {
 		if _, _, err = s.AdmitSession(ctx, store.CreateAgentSessionInput{CreatedByUserID: op.UserID, WorkspaceID: op.WorkspaceID, ParentSessionID: op.SourceSessionID, Source: store.SessionSourceAgent}); err != nil {
@@ -262,7 +273,12 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 			err = s.sessions.ResolveDevice(ctx, &input)
 		}
 		if err == nil {
-			session, err = s.sessions.CreateAndDispatch(ctx, input, sessions.StartOptions{Reconcile: true})
+			session, err = s.sessions.CreateAndDispatch(ctx, input, sessions.StartOptions{Reconcile: true, BeforeDispatch: func(_ context.Context, created store.AgentSession) error {
+				observed := op
+				observed.SessionID = created.ID
+				s.timeOperation(observed, dispatchtiming.Mark("operation.target_created"), false)
+				return nil
+			}})
 		}
 	}
 	if session.ID != "" {

@@ -399,6 +399,7 @@ func (a assistantServer) WorkspacesChanged() { a.s.projectionsChanged("", fieldW
 // above; its tasks' sessions are told to events.
 func newAssistant(s *Server, events sessions.ChangeNotifier) *assistant.Service {
 	return assistant.New(s.store, events, assistant.Ports{
+		Timing:   s.dispatchTiming,
 		Sessions: s.sessionService, Devices: assistantDevices{s}, Channel: assistantChannel{s},
 		Workspaces: paWorkspaces{s}, Accounts: assistantAccounts{runAccounts{s}}, Digests: assistantDigests{s},
 		Server: assistantServer{s}, Runs: s.runs, Knowledge: s.knowledge, ArchiveSessions: s.planArchiveSession,

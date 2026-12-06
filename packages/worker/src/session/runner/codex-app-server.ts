@@ -1,3 +1,4 @@
+import { dispatchTiming } from "../dispatch-timing.js";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { nativeSourcePaths } from "../../harness/native/native-runtime-paths.js";
@@ -736,6 +737,7 @@ export class CodexAppServerThread implements CodexSDKThread {
   ): Promise<{ events: AsyncIterable<unknown> }> {
     if (this.active || this.starting)
       throw new Error("A Codex turn is already running on this thread.");
+    const trace = dispatchTiming();
     this.starting = true;
     let releaseRuntime = () => {};
     let connection: CodexConnection;
@@ -768,6 +770,7 @@ export class CodexAppServerThread implements CodexSDKThread {
           this.options.contextWindow,
           options?.signal as AbortSignal | undefined,
         );
+        const spawnStart = trace ? performance.now() : undefined;
         connection = this.connect(
           new CodexAppServer(
             this.command,
@@ -778,6 +781,7 @@ export class CodexAppServerThread implements CodexSDKThread {
             this.processContext,
           ),
         );
+        trace?.mark("native.start", {}, spawnStart);
       }
     } catch (error) {
       releaseRuntime();
@@ -905,7 +909,31 @@ export class CodexAppServerThread implements CodexSDKThread {
           summedUsage = addCodexTokenUsage(summedUsage, last);
           requestSequence += 1;
           const requestId = `${active.turnId || params.turnId || "turn"}:${requestSequence}`;
-          const requestMs = requestTiming.takeRequestMs();
+          const interval = requestTiming.takeInterval();
+          const requestMs =
+            interval &&
+            Math.max(0, Math.round(interval.endedAt - interval.startedAt));
+          if (trace && interval) {
+            trace.mark(
+              "model.estimated_start",
+              { requestId },
+              undefined,
+              interval.startedAt,
+            );
+            trace.mark(
+              "model.estimated_end",
+              { requestId },
+              undefined,
+              interval.endedAt,
+            );
+            if (interval.visibleAt !== undefined)
+              trace.mark(
+                "model.first_visible",
+                { requestId },
+                undefined,
+                interval.visibleAt,
+              );
+          }
           queue.push({
             type: "foundry.model_request_usage",
             requestUsage: {
@@ -1080,7 +1108,11 @@ export class CodexAppServerThread implements CodexSDKThread {
       signal?.addEventListener("abort", abort, { once: true });
       if (signal?.aborted)
         throw new Error("Codex turn was interrupted before it started.");
-      if (!reused) await this.openThread(connection, queue);
+      if (!reused) {
+        const start = trace ? performance.now() : undefined;
+        await this.openThread(connection, queue);
+        trace?.mark("native.init", {}, start);
+      }
       clearTimeout(startupNotice);
       queue.push({ type: "thread.started", thread_id: this.id });
       if (signal?.aborted)
@@ -1088,6 +1120,7 @@ export class CodexAppServerThread implements CodexSDKThread {
       if (connection.own) connection.held = [];
       let result: any;
       try {
+        trace?.mark("native.prompt_submit");
         result = await client.request("turn/start", {
           threadId: this.id,
           input: appServerInput(input),

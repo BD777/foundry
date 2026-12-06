@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -28,7 +29,13 @@ func (h *DaemonHub) SteerAgentSessionWith(ctx context.Context, session store.Age
 	if err != nil {
 		return err
 	}
+	owner, link := h.dispatchTiming.Active(session.ID)
+	start := time.Now()
 	_, err = callDevice[wsSessionSteeredPayload](ctx, connection, wsSteerSessionType, steer)
+	if owner != "" && err == nil {
+		h.dispatchTiming.Record(owner, dispatchtiming.Link{InputID: steer.InputID, SourceInputID: link.InputID,
+			SessionID: session.ID}, dispatchtiming.Elapsed("device.steer", start), false)
+	}
 	return err
 }
 

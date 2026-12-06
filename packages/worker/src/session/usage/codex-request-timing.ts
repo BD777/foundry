@@ -28,6 +28,7 @@ export function estimatedTimingReliable(
 interface RequestInterval {
   startedAt: number;
   endedAt: number;
+  visibleAt?: number;
 }
 
 function milliseconds(value: unknown): number | undefined {
@@ -50,6 +51,7 @@ export class CodexRequestTimingTracker {
   private readonly now: () => number;
   private requestStartedAt: number;
   private responseEndedAt?: number;
+  private visibleAt?: number;
   private responseAssigned = false;
   private readonly openTools = new Set<string>();
   private readonly completedResponses: RequestInterval[] = [];
@@ -65,12 +67,21 @@ export class CodexRequestTimingTracker {
       const turn = optionalRecord(record?.turn);
       this.requestStartedAt = milliseconds(turn?.startedAtMs) ?? at;
       this.responseEndedAt = undefined;
+      this.visibleAt = undefined;
       this.responseAssigned = false;
       this.openTools.clear();
       this.completedResponses.length = 0;
       return;
     }
 
+    if (
+      method === "item/agentMessage/delta" ||
+      method === "item/reasoning/summaryTextDelta" ||
+      method === "item/reasoning/textDelta"
+    ) {
+      this.visibleAt ??= at;
+      return;
+    }
     if (method !== "item/started" && method !== "item/completed") return;
     const item = optionalRecord(record?.item);
     const type = typeof item?.type === "string" ? item.type : "";
@@ -94,11 +105,13 @@ export class CodexRequestTimingTracker {
       this.completedResponses.push({
         startedAt: this.requestStartedAt,
         endedAt: this.responseEndedAt,
+        visibleAt: this.visibleAt,
       });
     }
     // A tool result starts the next model request once every parallel result
     // in the batch is available.
     this.requestStartedAt = completedAt;
+    this.visibleAt = undefined;
     this.responseEndedAt = undefined;
     this.responseAssigned = false;
   }
@@ -109,6 +122,13 @@ export class CodexRequestTimingTracker {
    * when a later response has already ended.
    */
   takeRequestMs(): number | undefined {
+    const response = this.takeInterval();
+    return response
+      ? elapsedMilliseconds(response.startedAt, response.endedAt)
+      : undefined;
+  }
+
+  takeInterval(): RequestInterval | undefined {
     let response = this.completedResponses.shift();
     if (
       !response &&
@@ -118,11 +138,10 @@ export class CodexRequestTimingTracker {
       response = {
         startedAt: this.requestStartedAt,
         endedAt: this.responseEndedAt,
+        visibleAt: this.visibleAt,
       };
       this.responseAssigned = true;
     }
-    return response
-      ? elapsedMilliseconds(response.startedAt, response.endedAt)
-      : undefined;
+    return response;
   }
 }
