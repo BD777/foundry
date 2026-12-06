@@ -892,6 +892,8 @@ export interface DispatchTimingPoint {
   at: string;
   durationMs?: number;
   bytes?: number;
+  /** Reserved for Server-owned reasons. Worker values are discarded. */
+  reason?: string;
   requestId?: string;
   usage?: {
     inputTokens?: number;

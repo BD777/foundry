@@ -10,8 +10,6 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 )
 
-const wsDispatchTimingType = "dispatch_timing"
-
 type wsDispatchTimingPayload struct {
 	SessionID     string                 `json:"sessionId"`
 	InputID       string                 `json:"inputId"`

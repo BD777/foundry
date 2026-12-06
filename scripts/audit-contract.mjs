@@ -136,6 +136,10 @@ const goMessagesPath = resolve(
   "apps/server/internal/httpapi/daemon_wire.go",
 );
 const goWireDir = resolve(root, "apps/server/internal/httpapi");
+const goDispatchTimingDir = resolve(
+  root,
+  "apps/server/internal/dispatchtiming",
+);
 const goStoreDir = resolve(root, "apps/server/internal/store");
 
 /** daemon-messages.ts interface -> its Go struct, where not `ws<Name>`. */
@@ -157,6 +161,7 @@ export const daemonPayloadGoNames = {
   WorkspaceMigrationRetiredPayload: "wsReplyError",
   WorkspaceMigrationAbortedPayload: "wsReplyError",
   ProviderProxySetPayload: "wsProviderProxySet",
+  DispatchTimingPoint: "Point",
 };
 
 /** Payloads Go marshals from an anonymous struct or map: nothing to compare. */
@@ -617,7 +622,7 @@ export function daemonPayloadFailures() {
       `daemon-messages.ts interfaces the audit cannot read (keep them flat, no extends): ${unread.join(", ")}`,
     );
   const goStructs = new Map();
-  for (const dir of [goStoreDir, goWireDir])
+  for (const dir of [goStoreDir, goWireDir, goDispatchTimingDir])
     for (const { source: goSource } of goSources(dir, () => true))
       for (const [name, struct] of parseGoStructsWithEmbeds(goSource))
         goStructs.set(name, struct);

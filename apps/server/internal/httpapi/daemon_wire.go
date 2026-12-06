@@ -160,6 +160,7 @@ const (
 	wsCancelSessionType                     = "cancel_session"
 	wsSessionCanceledType                   = "session_canceled"
 	wsSessionStartedType                    = "session_started"
+	wsDispatchTimingType                    = "dispatch_timing"
 	wsSessionEventType                      = "session_event"
 	wsSessionBlockedType                    = "session_blocked"
 	wsSessionResumedType                    = "session_resumed"
