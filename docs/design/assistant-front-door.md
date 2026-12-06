@@ -12,13 +12,13 @@
 
 ## 今天从哪里开工
 
-| 入口 | 今天与事项的关系 |
-| --- | --- |
-| Web 助理首页 / 事项对话 | 两者都进 `POST /api/personal-agent/inbox`，事项对话带 `itemId`。助理用 `update_list` 建立或维护事项，通过 `dispatch_item` 或带 `itemId` 的 `create_session` 派关联的帮手。可以只回答，也可以派出与事项无关的会话。发一条消息本身不会建事项。 |
-| Web 工作区 → Chats → 新对话 | 首条消息直接建会话。本人开的合格会话共享个人清单，可以按工作区权限读 `read_list`，用本人原话在这里建事项，或给其派出的帮手传 `itemId`。当前工作区会话不会因建事项而自动挂上去，聊天头也没有明确的接管入口。 |
-| 飞书 | 配对到助理的单聊进同一助理收件箱，沿用助理的事项判断。路由到工作区的群/线程续工作区 Chat，消息本身不形成事项。事项和会话仍使用本人权限；个人关联和提醒保持私有，不把它们发到工作群。 |
-| CLI / MCP `create_session` | CLI 转 Foundry MCP；常规启动直接走会话服务。合格调用者带 `itemId` 才建立既有的帮手关联，普通调用照常。纯终端启动后同步来的原生历史只有读能力，第一版不在这类历史上显示跟进动作。 |
-| Issues（启用时） | Issue 拥有自己的执行、证据和验收闭环；Issue 会话不能用个人清单工具。当前环境停用 Issues。将来若要跨两边跟进，可以单独设计人在事项中明确添加的 Issue 引用，Issue 的运行与验收仍由原工作流管理。 |
+| 入口                        | 今天与事项的关系                                                                                                                                                                                                                             |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web 助理首页 / 事项对话     | 两者都进 `POST /api/personal-agent/inbox`，事项对话带 `itemId`。助理用 `update_list` 建立或维护事项，通过 `dispatch_item` 或带 `itemId` 的 `create_session` 派关联的帮手。可以只回答，也可以派出与事项无关的会话。发一条消息本身不会建事项。 |
+| Web 工作区 → Chats → 新对话 | 首条消息直接建会话。本人开的合格会话共享个人清单，可以按工作区权限读 `read_list`，用本人原话在这里建事项，或给其派出的帮手传 `itemId`。当前工作区会话不会因建事项而自动挂上去，聊天头也没有明确的接管入口。                                  |
+| 飞书                        | 配对到助理的单聊进同一助理收件箱，沿用助理的事项判断。路由到工作区的群/线程续工作区 Chat，消息本身不形成事项。事项和会话仍使用本人权限；个人关联和提醒保持私有，不把它们发到工作群。                                                         |
+| CLI / MCP `create_session`  | CLI 转 Foundry MCP；常规启动直接走会话服务。合格调用者带 `itemId` 才建立既有的帮手关联，普通调用照常。纯终端启动后同步来的原生历史只有读能力，第一版不在这类历史上显示跟进动作。                                                             |
+| Issues（启用时）            | Issue 拥有自己的执行、证据和验收闭环；Issue 会话不能用个人清单工具。当前环境停用 Issues。将来若要跨两边跟进，可以单独设计人在事项中明确添加的 Issue 引用，Issue 的运行与验收仍由原工作流管理。                                               |
 
 入口代码见 `apps/web/src/features/chat/composer/use-chat-send.ts`、`apps/server/internal/httpapi/routes.go`、`mcp_sessions.go`、`mcp_personal_agent.go`、`apps/server/internal/feishu/personal_agent.go`、`personal_agent_inbox.go` 和 `packages/worker/src/agent-surface/foundry-cli-commands.ts`。
 
@@ -26,12 +26,12 @@
 
 读取本机 dev Server 正在使用的 SQLite（只读，UTC，2026-11-30 至 12-06）。助理侧用 `pa_inbox.created_at` 作起点，按事项来源、输入和父子会话核对，取目标侧首个 `Started Claude Agent SDK` 事件为终点。会话的 `startedAt` 会随续聊更新。这里的「已启动」表示目标 Worker 已启动 SDK，首个模型输出时间另算。
 
-| 路径和可复核对象 | 接单到建目标会话 | 建目标会话到 SDK 启动 | 合计 |
-| --- | ---: | ---: | ---: |
-| **明确指定 cottoncpp，12-06 12:19:02.087**。助理首页收到任务，12:21:26.795 写入事项，12:21:42.884 开事项会话，再派出 `sess_1796559787847417583` | 245.76 s | 13.79 s | **259.55 s** |
-| 同一条路径，仅从事项会话收到交接算起 | 84.96 s | 13.79 s | 98.75 s |
-| **已有事项，12-06 15:08:09.494**。在事项里回答问题后，助理续派到 cottoncpp，目标 `sess_1796569909837894121` | 220.34 s | 13.51 s | 233.85 s |
-| **直接开 Chat**。同一人、cottoncpp、同一目标设备、Claude，同周可比的 6 个本人首发 `source=chat` 无父会话样本 | 一次发送直接建会话 | 中位数 **4.81 s**，范围 **2.06–10.56 s** | 从 Server 建会话计，与左栏启动耗时相同 |
+| 路径和可复核对象                                                                                                                                |   接单到建目标会话 |                    建目标会话到 SDK 启动 |                                   合计 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | -----------------: | ---------------------------------------: | -------------------------------------: |
+| **明确指定 cottoncpp，12-06 12:19:02.087**。助理首页收到任务，12:21:26.795 写入事项，12:21:42.884 开事项会话，再派出 `sess_1796559787847417583` |           245.76 s |                                  13.79 s |                           **259.55 s** |
+| 同一条路径，仅从事项会话收到交接算起                                                                                                            |            84.96 s |                                  13.79 s |                                98.75 s |
+| **已有事项，12-06 15:08:09.494**。在事项里回答问题后，助理续派到 cottoncpp，目标 `sess_1796569909837894121`                                     |           220.34 s |                                  13.51 s |                               233.85 s |
+| **直接开 Chat**。同一人、cottoncpp、同一目标设备、Claude，同周可比的 6 个本人首发 `source=chat` 无父会话样本                                    | 一次发送直接建会话 | 中位数 **4.81 s**，范围 **2.06–10.56 s** | 从 Server 建会话计，与左栏启动耗时相同 |
 
 复核主样本可用首页 `sess_1796559544658713315` → 事项对话 `sess_1796559703631221963` → 目标会话。直接组的原始耗时（按时间排序）为 3.58、10.56、2.06、5.91、3.95、5.67 秒，样本分别为 `sess_1796438805406159584`、`sess_1796461093224881899`、`sess_1796481925442733909`、`sess_1796492279554452362`、`sess_1796494452150819850`、`sess_1796526357792987691`。直接组用 `agent_sessions.created_at` 作起点，客户端传输、开页、选工作区与打字时长未采集。助理侧有两个独立样本。表中第二行拆解主样本，第三行是已有事项的续派。样本任务、缓存和协调器不同，数字用于定位耗时，无法估计总体分位数或因果提速。
 
@@ -69,13 +69,13 @@
 
 ## 数据、接口和代码落点
 
-| 部位 | 设计 |
-| --- | --- |
-| 事项与会话 | 复用 `pa_items` 与 `pa_item_helpers`，后者已按 `session_id` 唯一。为链接存来源类型，例如待实现的 `person_tracked`（旧行仍按原语义）。继续使用 `pa_tasks.item_id` 标识助理派工及其预算/停止归属。统一两种链接的写入冲突检查，普通 capture 不覆盖任何现存关系。以会话当前状态初始化，保留实际开始/结束时间并加关联时间与操作者，以事件区分「本人开始跟进」和「启动帮手」。确认重复提交先查幂等键，事务中再次检查单会话归属，拒绝过期目标和冲突。落点 `sqlitestore/personal_agent_item_signals.go`、`personal_agent_items.go`、`store/personal_agent_item_signals.go`。 |
-| REST / 事项投影 | 新增本人专用 `PUT /api/agent-sessions/{id}/item-tracking`，输入 `assistantId`（新建时）、`itemId` 或本人提交的 `text`、客户端幂等键；`DELETE` 解绑本人关联。既有 item detail 返回来源类型和可访问的会话；Chat header 用同样的 person-only 读取投影（可用 `GET` 同一路径），私有关系不加到共享 session summary。执行前校验本人拥有/控制该会话、项目权限、事项归属、助理访问及普通会话类型。项目主页文件仍按现有可见性和授权生成，私有来源指针、回报和已读不投到共享文件。落点 `httpapi/routes.go`、拟新增 `session_item_tracking.go`、`personal_agent_items.go`、`pending_item_links.go`、`contracts/models/personal_agent.yaml` 与 `contracts/foundry.openapi.yaml`。 |
-| 回合与信号 | `assistant/supervision.go` 已跟踪 `pa_item_helpers` 状态，`assistant/signals.go` 和 `httpapi/item_signals.go` 已处理事项投递；`httpapi/child_reports.go` 当前会跳过无父会话、普通 Chat。只对显式来源链接扩展真实回合结束的通知，通过既有会话观察入口与同一事项 outbox。投递前重验关系、权限和助理启停。保留现有的子会话路由和去重；根会话自己的问题按原 pending 路径。归档分支在 `sqlitestore/personal_agent_items.go` / `httpapi/personal_agent_items.go` 只对现有执行归属的帮手级联，本人关联的来源只保留历史链接。 |
-| MCP / 快速入口 | `httpapi/mcp_tools.json`、`mcp_sessions.go` 给现有 `list_sessions` 增加带授权的事实过滤；`mcp_personal_agent.go` 与 `assistant/list.go` 给 `update_list` 增加明确的来源关联操作，助理凭本人本轮指令引用和明确的 session ID 请求，复用同一个事务和策略。对目前的助理派工继续用现有 `dispatch_item`、`create_session itemId`。结构化工作区选择经过 `assistant/inbox.go`、`store/personal_agent_inbox.go`、`packages/protocol/src/personal-agent.ts`；`assistant/scope.go` 与 `assistant/operations.go` 是重验与派工边界。新字段及操作保留原 CLI、飞书和 Web 的旧调用。 |
-| Web / 已读 | `features/chat/chat-thread-header.tsx`、`features/chat/use-chat-feature.tsx`、`api/personal-agent.ts` 接入跟进面板；`features/personal-agent/items-detail.tsx`、`item-conversation.tsx` 及 `app/active-view.tsx` / `item-source-dialog.tsx` 接入会话行和浮层；`assistant-home.tsx` 及共享 `components/ui/message-composer.tsx` 接工作区选择。拟加本人端 answer-state 批量读取及单会话显式变更路由，以 `user + session + answer revision` 记录已读水位和显式未读，旧版浏览器本地状态通过 Chat 实际打开或本地接触时按一致的版本写入。服务器对存量历史答案先标为未知，通过新答案或主动读状态变更建立基线，避免全量未读涌入。另在 `features/chat/list/use-chat-list-state.ts` 和 `use-chat-list-items.ts` 复用显示规则。 |
+| 部位            | 设计                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 事项与会话      | 复用 `pa_items` 与 `pa_item_helpers`，后者已按 `session_id` 唯一。为链接存来源类型，例如待实现的 `person_tracked`（旧行仍按原语义）。继续使用 `pa_tasks.item_id` 标识助理派工及其预算/停止归属。统一两种链接的写入冲突检查，普通 capture 不覆盖任何现存关系。以会话当前状态初始化，保留实际开始/结束时间并加关联时间与操作者，以事件区分「本人开始跟进」和「启动帮手」。确认重复提交先查幂等键，事务中再次检查单会话归属，拒绝过期目标和冲突。落点 `sqlitestore/personal_agent_item_signals.go`、`personal_agent_items.go`、`store/personal_agent_item_signals.go`。                                                                                                                                                 |
+| REST / 事项投影 | 新增本人专用 `PUT /api/agent-sessions/{id}/item-tracking`，输入 `assistantId`（新建时）、`itemId` 或本人提交的 `text`、客户端幂等键；`DELETE` 解绑本人关联。既有 item detail 返回来源类型和可访问的会话；Chat header 用同样的 person-only 读取投影（可用 `GET` 同一路径），私有关系不加到共享 session summary。执行前校验本人拥有/控制该会话、项目权限、事项归属、助理访问及普通会话类型。项目主页文件仍按现有可见性和授权生成，私有来源指针、回报和已读不投到共享文件。落点 `httpapi/routes.go`、拟新增 `session_item_tracking.go`、`personal_agent_items.go`、`pending_item_links.go`、`contracts/models/personal_agent.yaml` 与 `contracts/foundry.openapi.yaml`。                                                |
+| 回合与信号      | `assistant/supervision.go` 已跟踪 `pa_item_helpers` 状态，`assistant/signals.go` 和 `httpapi/item_signals.go` 已处理事项投递；`httpapi/child_reports.go` 当前会跳过无父会话、普通 Chat。只对显式来源链接扩展真实回合结束的通知，通过既有会话观察入口与同一事项 outbox。投递前重验关系、权限和助理启停。保留现有的子会话路由和去重；根会话自己的问题按原 pending 路径。归档分支在 `sqlitestore/personal_agent_items.go` / `httpapi/personal_agent_items.go` 只对现有执行归属的帮手级联，本人关联的来源只保留历史链接。                                                                                                                                                                                                |
+| MCP / 快速入口  | `httpapi/mcp_tools.json`、`mcp_sessions.go` 给现有 `list_sessions` 增加带授权的事实过滤；`mcp_personal_agent.go` 与 `assistant/list.go` 给 `update_list` 增加明确的来源关联操作，助理凭本人本轮指令引用和明确的 session ID 请求，复用同一个事务和策略。对目前的助理派工继续用现有 `dispatch_item`、`create_session itemId`。结构化工作区选择经过 `assistant/inbox.go`、`store/personal_agent_inbox.go`、`packages/protocol/src/personal-agent.ts`；`assistant/scope.go` 与 `assistant/operations.go` 是重验与派工边界。新字段及操作保留原 CLI、飞书和 Web 的旧调用。                                                                                                                                                 |
+| Web / 已读      | `features/chat/chat-thread-header.tsx`、`features/chat/use-chat-feature.tsx`、`api/personal-agent.ts` 接入跟进面板；`features/personal-agent/items-detail.tsx`、`item-conversation.tsx` 及 `app/active-view.tsx` / `item-source-dialog.tsx` 接入会话行和浮层；`assistant-home.tsx` 及共享 `components/ui/message-composer.tsx` 接工作区选择。拟加本人端 answer-state 批量读取及单会话显式变更路由，以 `user + session + answer revision` 记录已读水位和显式未读，旧版浏览器本地状态通过 Chat 实际打开或本地接触时按一致的版本写入。服务器对存量历史答案先标为未知，通过新答案或主动读状态变更建立基线，避免全量未读涌入。另在 `features/chat/list/use-chat-list-state.ts` 和 `use-chat-list-items.ts` 复用显示规则。 |
 
 ## 上线切片与验收
 
@@ -83,11 +83,11 @@
 2. **从助理快速派工。** 跟 DEV-364 共用工作区目录与选择控件。先开放首页的单目标输入，普通助理仍可自然语言派工。保留现有预算/路由规则，同时开放本人选择的直接开工与跟进，走普通 Chat 路径。飞书单聊先继续支持自然语言，后续可复用已验证的明确选择；群聊、CLI 和启用的 Issues 保留其正常入口。
 3. **跨工作区找回。** 先让关联会话共享已读状态，再在现有全局页面加「未读会话」视图与有权限的事实读取。同时交付默认关闭的每日回顾设置。存量会话可按需手动关联；迁移只加兼容字段和读状态存储，历史事项和自动派出的帮手保留原关系。各批独立开关，关闭入口时已有关系仍可读。
 
-| 验证 | 预期 |
-| --- | --- |
-| Store / Server | 新建、选现有、重放、不同目标的双标签并发、事务中途失败、解绑再跟进、节点重启均可验证；每会话一个有效关联、每输入每事项一条投递事实，无孤立新事项。覆盖进行中与已结束的会话、关联与 turn_end 竞争、已回答请求、工作区撤权、助理权限包、不同用户/助理、已归档目标、终端同步历史、Issue 与私有来源泄露。按用途检查事项、原会话各自的停止和归档行为。 |
-| Web DOM / 确定性真浏览器 | 在 `scripts/e2e/web-e2e.mjs` 用真实 Server、Worker、构建 Web、Chromium 验证：同一 session ID 完成打开与直接 steer，Needs you 只处理一次且两处更新；切走后有完成回报，切回草稿和焦点恢复。检查键盘、IME、移动端、两种主题、失败/离线。覆盖名称冲突、技能引用并存、忙碌队列、重复提交、权限变化，以及打开答案后两处同步、旧标签页不能吞新未读。 |
-| dev 对照 / 真模型 | 使用隔离测试账号同一目标 Workspace / 设备 / 执行配置，对普通直接 Chat、自然语言助理、显式工作区分别做至少 20 次在线测量，每组记 warm/cold 和成功时延分布，离线及队列另算。覆盖至少一次三种已配置运行时的正常原生续聊、飞书已配对入口及权限撤回。让人验收「已经开的会话加进事项」「知道去哪时从首页一次发送」「切走后从未读或 Needs you 找回来」三条路径，并记录部署版本和 dev 验证证据。 |
+| 验证                     | 预期                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Store / Server           | 新建、选现有、重放、不同目标的双标签并发、事务中途失败、解绑再跟进、节点重启均可验证；每会话一个有效关联、每输入每事项一条投递事实，无孤立新事项。覆盖进行中与已结束的会话、关联与 turn_end 竞争、已回答请求、工作区撤权、助理权限包、不同用户/助理、已归档目标、终端同步历史、Issue 与私有来源泄露。按用途检查事项、原会话各自的停止和归档行为。                                        |
+| Web DOM / 确定性真浏览器 | 在 `scripts/e2e/web-e2e.mjs` 用真实 Server、Worker、构建 Web、Chromium 验证：同一 session ID 完成打开与直接 steer，Needs you 只处理一次且两处更新；切走后有完成回报，切回草稿和焦点恢复。检查键盘、IME、移动端、两种主题、失败/离线。覆盖名称冲突、技能引用并存、忙碌队列、重复提交、权限变化，以及打开答案后两处同步、旧标签页不能吞新未读。                                            |
+| dev 对照 / 真模型        | 使用隔离测试账号同一目标 Workspace / 设备 / 执行配置，对普通直接 Chat、自然语言助理、显式工作区分别做至少 20 次在线测量，每组记 warm/cold 和成功时延分布，离线及队列另算。覆盖至少一次三种已配置运行时的正常原生续聊、飞书已配对入口及权限撤回。让人验收「已经开的会话加进事项」「知道去哪时从首页一次发送」「切走后从未读或 Needs you 找回来」三条路径，并记录部署版本和 dev 验证证据。 |
 
 ## 本人确认的选择
 
