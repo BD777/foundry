@@ -459,9 +459,7 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
   const before = await stack.ownerRequest("GET", "/api/pending-items");
   const visitUnread = async () => {
     await page.goto(`${stack.base}/pending`, { waitUntil: "domcontentloaded" });
-    await page
-      .getByRole("button", { name: "Unread chats", exact: true })
-      .click();
+    await page.getByText("Unread chats", { exact: true }).click();
     return page.getByRole("region", { name: "Unread chats", exact: true });
   };
   const unread = await visitUnread();
