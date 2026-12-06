@@ -136,7 +136,7 @@ func (s *Server) handleTrackSessionItem(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer request.release()
-	signal := trackedChatSignal(session, "The person asked you to follow this existing chat. Read its current progress if needed. Keep the item current using evidence from the chat.")
+	signal := trackedChatSignal(session, "The person linked this existing chat to the item for follow-up.")
 	if item.ID == "" {
 		item.CaptureKey = "tracked-chat:" + session.ID + ":" + request.key
 		if request.key == "" {
@@ -191,7 +191,7 @@ func (s *Server) reportTrackedChatTurn(ctx context.Context, session store.AgentS
 		log.Printf("session %s: read tracked item: %v", session.ID, err)
 		return
 	}
-	signal := trackedChatSignal(session, "A chat the person asked you to follow ended a turn. Review the result if relevant to the item.")
+	signal := trackedChatSignal(session, "A chat the person linked to the item ended a turn.")
 	signal.ID = uuid.NewSHA1(uuid.NameSpaceOID, []byte("tracked-chat:"+ref.ItemID+":"+session.ID+":"+session.Input.ID)).String()
 	signal.AssistantID, signal.ItemID = ref.AssistantID, ref.ItemID
 	if _, err := s.store.QueuePersonalAgentItemSignal(ctx, signal); err != nil {
