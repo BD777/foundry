@@ -286,7 +286,11 @@ export function isPersonInput(message: ChatMessageItem): boolean {
 
 function inputSourceOf(message: ChatMessageItem): TurnSource | undefined {
   if (message.channelOrigin && !message.inputSource) return { kind: "channel" };
-  const legacy = legacyFoundrySource(textOf(message), message.inputSource);
+  const legacy = legacyFoundrySource(
+    textOf(message),
+    message.inputSource,
+    message.sentBy?.sessionId,
+  );
   if (legacy) return structuredSource(message, legacy);
   if (message.inputSource)
     return structuredSource(message, message.inputSource);
@@ -295,17 +299,12 @@ function inputSourceOf(message: ChatMessageItem): TurnSource | undefined {
     if (message.continuation === "scheduled") return scheduledSource(message);
     return { kind: "automatic", raw: message.continuation };
   }
-  const text = textOf(message);
-  if (message.sentBy) {
-    const base = {
+  if (message.sentBy)
+    return {
+      kind: "session",
       title: message.sentBy.label,
       onOpen: message.sentBy.onOpen,
     };
-    return text.startsWith(reportPrefix)
-      ? { kind: "report", ...base }
-      : { kind: "session", ...base };
-  }
-  if (text.startsWith(noticePrefix)) return { kind: "notice" };
   return undefined;
 }
 
@@ -314,8 +313,14 @@ function inputSourceOf(message: ChatMessageItem): TurnSource | undefined {
 export function legacyFoundrySource(
   text: string,
   source?: AgentSessionInputSource,
+  senderSessionId?: string,
 ): AgentSessionInputSource | undefined {
   if (source && source.kind !== "session") return undefined;
+  if (text.startsWith(reportPrefix) && (source?.sessionId || senderSessionId))
+    return {
+      kind: "child_report",
+      sessionId: source?.sessionId ?? senderSessionId,
+    };
   if (text.startsWith("Foundry alert:"))
     return { kind: "foundry_notice", noticeKind: "session_alert" };
   if (text.startsWith("Foundry question:"))
@@ -339,12 +344,9 @@ export function sourceBody(message: ChatMessageItem): string {
   if (relay) return relay.words;
   if (
     source?.kind === "foundry_notice" ||
-    legacyFoundrySource(textOf(message), source)
+    legacyFoundrySource(textOf(message), source, message.sentBy?.sessionId)
   )
     return "";
   if (source?.kind === "child_report") return source.response?.trim() ?? "";
-  const text = typeof message.text === "string" ? message.text.trim() : "";
-  if (message.sentBy && text.startsWith(reportPrefix))
-    return text.slice(reportPrefix.length).trimStart();
-  return text;
+  return typeof message.text === "string" ? message.text.trim() : "";
 }

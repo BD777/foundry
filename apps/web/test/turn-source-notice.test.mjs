@@ -243,3 +243,13 @@ test("legacy and steered notices still use the system row", () => {
   };
   assert.match(render(steered), /No active helper/);
 });
+
+test("legacy helper reports show a source without uncovering the raw report", () => {
+  const message = {
+    ...notice("Foundry report: session sess_private ran a turn.", {}),
+    inputSource: { kind: "session", sessionId: "sess_private" },
+  };
+  assert.equal(turnSource(message).kind, "report");
+  assert.match(render(message), /reported/);
+  assert.doesNotMatch(render(message), /session sess_private ran/);
+});
