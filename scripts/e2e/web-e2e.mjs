@@ -455,15 +455,38 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     source: "chat",
     title,
   });
-  await stack.sessionClient(workspace.id).settle(session.id);
+  const completed = await stack.sessionClient(workspace.id).settle(session.id);
+  check(
+    completed.answerRevision,
+    `unread fixture needs a completed answer (${completed.status})`,
+  );
   const before = await stack.ownerRequest("GET", "/api/pending-items");
   const visitUnread = async () => {
     await page.goto(`${stack.base}/pending`, { waitUntil: "domcontentloaded" });
-    await page.getByText("Unread chats", { exact: true }).click();
-    return page.getByRole("region", { name: "Unread chats", exact: true });
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (reply) =>
+          new URL(reply.url()).pathname === "/api/unread-workspace-chats",
+      ),
+      page.getByText("Unread chats", { exact: true }).click(),
+    ]);
+    check(
+      response.ok(),
+      `unread chat list responded with ${response.status()}`,
+    );
+    const list = await response.json();
+    return {
+      region: page.getByRole("region", { name: "Unread chats", exact: true }),
+      list,
+    };
   };
   const unread = await visitUnread();
-  await unread.getByRole("button", { name: new RegExp(title) }).click();
+  const fixture = unread.list.sessions.find(({ id }) => id === session.id);
+  check(
+    fixture,
+    `unread list is missing the completed fixture (returned: ${unread.list.sessions.map(({ title }) => title).join(", ")})`,
+  );
+  await unread.region.getByText(fixture.title, { exact: true }).click();
   await page.waitForURL((url) => url.pathname === `/chats/${session.id}`);
   await page.waitForFunction(
     async ({ workspaceId, sessionId }) => {
@@ -476,8 +499,12 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     { workspaceId: workspace.id, sessionId: session.id },
   );
   const afterView = await visitUnread();
-  await afterView
-    .getByRole("button", { name: new RegExp(title) })
+  check(
+    !afterView.list.sessions.some(({ id }) => id === session.id),
+    "the opened chat should no longer be listed as unread",
+  );
+  await afterView.region
+    .getByText(fixture.title, { exact: true })
     .waitFor({ state: "hidden" });
   const after = await stack.ownerRequest("GET", "/api/pending-items");
   check(
