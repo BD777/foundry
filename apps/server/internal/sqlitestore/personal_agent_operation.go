@@ -142,7 +142,7 @@ func (s *Store) SavePersonalAgentOperation(ctx context.Context, op store.Persona
 		case "pending", "waiting":
 			valid = op.Status == "dispatching" || op.Status == "cancelled" || op.Status == "waiting" || op.Status == "delivered"
 		case "dispatching":
-			valid = op.Status == "dispatching" || op.Status == "delivered" || op.Status == "waiting" || op.Status == "unknown" || op.Status == "cancelled"
+			valid = op.Status == "dispatching" || op.Status == "delivered" || op.Status == "waiting" || op.Status == "unknown" || op.Status == "cancelled" || op.Status == "failed"
 		case "unknown":
 			valid = op.Status == "delivered" || op.Status == "unknown" // no automatic resend
 		case "delivered":

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -61,6 +62,7 @@ type StartOptions struct {
 // device does not take comes back failed, with ErrLocalDaemonNotConnected;
 // a refused creation, with the store's error. opts says what else applies.
 func (s *Service) CreateAndDispatch(ctx context.Context, input store.CreateAgentSessionInput, opts StartOptions) (store.AgentSession, error) {
+	endAdmission := dispatchtiming.Start(ctx, "prep.session_admission")
 	if input.ParentSessionID != "" && ctx.Value(workDispatchKey{}) != true {
 		s.work.Lock()
 		defer s.work.Unlock()
@@ -87,15 +89,18 @@ func (s *Service) CreateAndDispatch(ctx context.Context, input store.CreateAgent
 		return store.AgentSession{}, err
 	}
 	assistant, delegating, err := s.policy.AdmitAssistantSession(ctx, input)
+	endAdmission()
 	if err != nil {
 		return store.AgentSession{}, err
 	}
+	endWrite := dispatchtiming.Start(ctx, "prep.session_write")
 	s.starts.creating.RLock()
 	session, adoptedChatID, err := s.store.CreateAgentSessionAdopting(ctx, input)
 	if err == nil {
 		s.starts.begin(session.ID)
 	}
 	s.starts.creating.RUnlock()
+	endWrite()
 	if errors.Is(err, store.ErrSessionInputExists) && opts.Resume {
 		return s.resume(ctx, input.InputID, opts)
 	}
@@ -103,6 +108,8 @@ func (s *Service) CreateAndDispatch(ctx context.Context, input store.CreateAgent
 		return store.AgentSession{}, err
 	}
 	defer s.starts.end(session.ID)
+	ctx, cancel := committedDispatchContext(ctx)
+	defer cancel()
 	if session.ParentSessionID != "" && input.ReportBack != nil && !*input.ReportBack {
 		if err := s.store.SetChildReportBack(ctx, session.ID, false); err != nil {
 			log.Printf("session %s: keep from reporting back: %v", session.ID, err)
@@ -242,13 +249,17 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 	}
 	s.starts.begin(session.ID)
 	defer s.starts.end(session.ID)
+	endWrite := dispatchtiming.Start(ctx, "prep.session_write")
 	session, err = s.store.SendAgentSessionInput(ctx, session.ID, input)
+	endWrite()
 	if err != nil {
 		if errors.Is(err, store.ErrAgentSessionActive) {
 			return store.AgentSession{}, &Refusal{http.StatusConflict, err}
 		}
 		return store.AgentSession{}, err
 	}
+	ctx, cancel := committedDispatchContext(ctx)
+	defer cancel()
 	// A summary carries no events, so the input's own transcript events are
 	// streamed too; otherwise viewers keep the previous turn as the latest.
 	for _, event := range store.SessionInputEvents(session.ID, session.Input) {

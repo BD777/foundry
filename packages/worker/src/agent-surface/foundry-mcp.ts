@@ -6,7 +6,7 @@
  * authenticated with the session token or this device's credential.
  */
 
-import { writeFile } from "node:fs/promises";
+import { writeFileAtomicAsync } from "../platform/storage.js";
 import { FoundryClient, resolveConfig } from "./foundry-client.js";
 import { errorMessage } from "../platform/utils.js";
 
@@ -23,6 +23,7 @@ export async function runMcpServer(
 ): Promise<void> {
   const tokenURL = process.env.FOUNDRY_MCP_SESSION_TOKEN_URL;
   const readyFile = process.env.FOUNDRY_MCP_READY_FILE;
+  const tokenStarted = Date.now();
   let sessionToken: string | undefined;
   if (tokenURL) {
     const url = new URL(tokenURL);
@@ -37,12 +38,15 @@ export async function runMcpServer(
     if (!sessionToken) throw new Error("Missing Foundry MCP session token.");
   }
   const client = new FoundryClient(resolveConfig({ sessionToken }));
+  const tokenFinished = Date.now();
+  let initialized: { at: number; durationMs: number } | undefined;
 
   const forward = async (message: JsonRpcMessage): Promise<void> => {
     if (message.method === "tools/call" && message.params)
       message.params.arguments = client.toolArguments(
         message.params.arguments ?? {},
       );
+    const started = Date.now();
     let reply: unknown;
     try {
       reply = await client.mcp(message);
@@ -58,6 +62,8 @@ export async function runMcpServer(
       };
     }
     if (reply === undefined) return;
+    if (readyFile && message.method === "initialize")
+      initialized = { at: started, durationMs: Date.now() - started };
     const line = JSON.stringify(reply) + "\n";
     const listed = reply as {
       id?: JsonRpcMessage["id"];
@@ -74,7 +80,15 @@ export async function runMcpServer(
       await new Promise<void>((resolve, reject) =>
         output.write(line, (error) => (error ? reject(error) : resolve())),
       );
-      await writeFile(readyFile, "", { mode: 0o600 }).catch(() => undefined);
+      await writeFileAtomicAsync(
+        readyFile,
+        JSON.stringify({
+          token: { at: tokenStarted, durationMs: tokenFinished - tokenStarted },
+          initialized,
+          catalog: { at: started, durationMs: Date.now() - started },
+        }),
+        { mode: 0o600, fsync: false, hardenParent: false, createParent: false },
+      ).catch(() => undefined);
     } else {
       output.write(line);
     }

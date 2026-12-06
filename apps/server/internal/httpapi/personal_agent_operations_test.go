@@ -274,3 +274,54 @@ func TestAssistantOperationWaitsForTheWriterAndSaysSo(t *testing.T) {
 		t.Fatalf("started notice: %q", text)
 	}
 }
+
+func TestAssistantOperationDispatchBudget(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"slow", "transient", "failed"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			f := newDigestFixture(t)
+			ctx := context.Background()
+			agent := defaultAssistantOf(t, f.server, f.aliceID)
+			parent, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{CreatedByUserID: f.aliceID, WorkspaceID: "ws_pa", AgentID: "agent_pa", Prompt: "Compare export formats"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			item, err := f.db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{AssistantID: agent.ID, UserID: f.aliceID, Text: "Compare formats", HomeWorkspaceID: "ws_budget", Plan: &store.PersonalAgentItemPlan{Mode: "execute", Progress: "ready"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			op, err := f.server.store.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{ID: "paop_test", AssistantID: agent.ID, UserID: f.aliceID, ItemID: item.ID, IntentRevision: item.IntentRevision, StepKey: "compare", WorkspaceID: "ws_budget", SourceSessionID: parent.ID, InputID: flow.InputID("paop_test"), Prompt: "Compare formats and report sources", RequestHash: "hash"})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			attempts := installDispatchPreparation(t, f, op.InputID, scenario)
+			f.server.assistant.DeliverOperation(ctx, op)
+			got, err := f.db.GetPersonalAgentOperation(ctx, agent.ID, op.ID)
+			if err != nil || got.SessionID == "" {
+				t.Fatalf("operation receipt = %+v, %v", got, err)
+			}
+			if scenario == "failed" {
+				if *attempts != 2 || got.Status != "failed" || got.Reason != "execution_failed" || got.LeaseUntil != "" {
+					t.Fatalf("failed operation after %d attempts = %+v", *attempts, got)
+				}
+				return
+			}
+			if got.Status != "delivered" {
+				t.Fatalf("operation not delivered: %+v", got)
+			}
+			run := f.daemon.nextChatRun()
+			if run.Session.ID != got.SessionID || run.Session.Input.ID != op.InputID {
+				t.Fatalf("worker got a different input: %+v", run.Session)
+			}
+			want := 1
+			if scenario == "transient" {
+				want = 2
+			}
+			if *attempts != want {
+				t.Fatalf("attempts = %d, want %d", *attempts, want)
+			}
+		})
+	}
+}

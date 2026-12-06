@@ -257,3 +257,18 @@ func orderedAt(span Span) time.Time {
 	}
 	return span.At
 }
+
+// RecordInput attaches an observation to an already tracked dispatch input.
+func (r *Recorder) RecordInput(owner, input, session string, point Point) {
+	if r == nil || !r.mu.TryLock() {
+		return
+	}
+	defer r.mu.Unlock()
+	e, ok := r.inputs[key{owner, input}]
+	if !ok || time.Since(e.recorded) > retention {
+		return
+	}
+	link := e.span.Link
+	link.SessionID = session
+	r.append(source{owner: owner, span: Span{Link: link, Point: point, Clock: "server"}, recorded: time.Now()})
+}

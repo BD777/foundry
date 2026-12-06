@@ -34,11 +34,19 @@ var RunnerSwitchNoticeAfter = 15 * time.Second
 
 type dispatchBudgetKey struct{}
 
-// WithDispatchBudget includes synchronous device preparation in the caller's
-// time budget. Ordinary chat dispatch keeps running after its request closes
-// once the input has committed.
-func WithDispatchBudget(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithValue(ctx, dispatchBudgetKey{}, true), limit)
+// WithCommittedDispatch marks a durable Assistant input. Its device handoff
+// gets a fresh budget once the input has committed.
+func WithCommittedDispatch(ctx context.Context) context.Context {
+	return context.WithValue(ctx, dispatchBudgetKey{}, true)
+}
+
+const dispatchAttemptTimeout = 60 * time.Second
+
+func committedDispatchContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx.Value(dispatchBudgetKey{}) != true {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), 2*dispatchAttemptTimeout)
 }
 
 const dispatchSettlementTimeout = 5 * time.Second
@@ -50,19 +58,29 @@ func (s *Service) DispatchOrWait(ctx context.Context, session store.AgentSession
 	if session.DeviceID != "" && !s.devices.Connected(session.DeviceID) {
 		return s.waitForDevice(ctx, session), nil
 	}
-	dispatchCtx := context.WithoutCancel(ctx)
-	bounded, _ := ctx.Value(dispatchBudgetKey{}).(bool)
+	bounded := ctx.Value(dispatchBudgetKey{}) == true
+	var err error
 	if bounded {
-		dispatchCtx = ctx
-	}
-	if err := s.devices.Dispatch(dispatchCtx, session); err != nil {
-		if cause := dispatchCtx.Err(); cause != nil {
-			reason := fmt.Sprintf("Assistant device dispatch ended before sending the input (%v). Retry this message.", cause)
-			return s.FailUndelivered(ctx, session, reason), cause
+		for range 2 {
+			attemptCtx, cancel := context.WithTimeout(ctx, dispatchAttemptTimeout)
+			err = s.devices.Dispatch(attemptCtx, session)
+			cancel()
+			if err == nil || ctx.Err() != nil || !s.devices.Connected(session.DeviceID) {
+				break
+			}
+			// Dispatch returns an error only before the Worker takes the
+			// input. Retrying this same committed input cannot replay it.
 		}
+	} else {
+		err = s.devices.Dispatch(context.WithoutCancel(ctx), session)
+	}
+	if err != nil {
 		if session.DeviceID != "" && !s.devices.Connected(session.DeviceID) {
-			// It went away meanwhile.
 			return s.waitForDevice(ctx, session), nil
+		}
+		if bounded {
+			const reason = "The Assistant could not prepare or send the input after retrying device dispatch."
+			return s.FailUndelivered(ctx, session, reason), err
 		}
 		return s.FailUndelivered(ctx, session, NotConnected(err)), ErrLocalDaemonNotConnected
 	}

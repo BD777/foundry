@@ -146,18 +146,21 @@ func (s *Service) deliverInbox(ctx context.Context, entry store.PersonalAgentInb
 }
 
 func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgentInboxEntry, wake string) {
-	ctx, cancel := sessions.WithDispatchBudget(ctx, 30*time.Second)
-	defer cancel()
+	claimCtx, finishClaim := context.WithTimeout(ctx, dispatchClaimTimeout)
 	s.timeInbox(entry, timedReason("inbox.dequeue", wake), true)
 	if entry.WaitingReason != "" {
 		s.timeInbox(entry, timedReason("inbox.previous_wait", entry.WaitingReason), false)
 	}
-	entry.Status, entry.LeaseUntil = "dispatching", time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano)
-	claimed, err := s.store.SavePersonalAgentInbox(ctx, entry)
+	entry.Status, entry.LeaseUntil = "dispatching", time.Now().Add(dispatchLease).UTC().Format(time.RFC3339Nano)
+	claimed, err := s.store.SavePersonalAgentInbox(claimCtx, entry)
+	finishClaim()
 	if err != nil {
 		return // another dispatcher or a user action owns the new revision
 	}
 	entry = claimed
+	ctx = dispatchtiming.Observe(ctx, func(p dispatchtiming.Point) { s.timeInbox(claimed, p, false) })
+	ctx, cancel := context.WithTimeout(sessions.WithCommittedDispatch(context.WithoutCancel(ctx)), dispatchPreparationTimeout)
+	defer cancel()
 	s.timeInbox(entry, dispatchtiming.Mark("inbox.claimed"), false)
 	save := func(status, reason, sessionID string) {
 		entry.Status, entry.WaitingReason, entry.SessionID = status, reason, sessionID
@@ -312,6 +315,7 @@ func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgen
 		}
 	}
 	var snapshot store.PersonalAgentRunSnapshot
+	endDefaults := dispatchtiming.Start(ctx, "prep.execution_defaults")
 	if channelEntry {
 		snapshot, err = s.runs.PinIn(ctx, agent, entry.ID, target.WorkspaceID)
 	} else {
@@ -320,6 +324,7 @@ func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgen
 	if err == nil {
 		err = s.runs.CheckPinned(ctx, snapshot)
 	}
+	endDefaults()
 	if err != nil {
 		reason := "account_unavailable"
 		switch {
