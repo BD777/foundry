@@ -163,7 +163,7 @@ func (s *Server) listWorkspaceChatFactsForMCP(call mcpCall) (string, error) {
 		Cursor: mcpArgString(args, "cursor"), Limit: mcpArgNumber(args, "limit", 20),
 	})
 	if errors.Is(err, store.ErrSessionListCursor) {
-		return "", invalid(err.Error())
+		return "", invalid("unknown cursor: pass the nextCursor a previous list_sessions call returned")
 	}
 	if err != nil {
 		return "", err
