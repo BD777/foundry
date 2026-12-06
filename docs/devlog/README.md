@@ -4,6 +4,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-06 Worker：[DEV-360 Claude 后台任务续答在 Worker 换代时被中断](DEV-360-claude-wakeup-host-drain.md)。后台任务通知和已触发的定时任务在等待首条续答消息期间保住原宿主，等待上限 60 秒。72 项 Linux Worker 回归通过；cottoncpp、sg-chaos 已加载 dev Worker `0.5.7-dev.544.gb3e12e7c.local.1796526716`，sg-chaos 实机换代中收到续答后才关闭旧运行时。待本人验收。
+
 2026-12-06 Worker：[DEV-359 Antigravity Foundry MCP 启动超时与重连](DEV-359-agy-mcp-preload-timeout.md)。使用 agy 原生 MCP 配置并保留工具调用默认超时，Worker 每次等 60 秒；新建和续跑均等待工具目录就绪，失败时重连一次，仍失败则在会话中显示告警。修订版 dev Worker `0.5.7-dev.539.gd4b7bc29.local.1796495232` 已发布，5 台装有 Antigravity 的设备确认加载新执行宿主，sg-chaos 实机通过 15 秒握手续跑。LG-GRAM 的 PowerShell 安装超时已交回 DEV-356 跟进。待本人验收。
 
 2026-12-05 Server / Web / Worker：[DEV-358 会话观测的订阅用量（Limen 等非本机登录的 Claude 会话）](DEV-358-observed-account-usage.md)。dev 已部署（Server `46be122f6328`、Web `ce729e13a1ab70ea`（DEV-358b：说明收进感叹号提示）、Worker `0.5.7-dev.529.g2cf2ecc6.local.1796462820`，7 台在线设备已更新）。Worker 消费 Claude Code 官方 SDK 消息 `rate_limit_event`，生成只带 metadata 的 `accountUsage` 会话事件（状态键 `account:usage`，压缩时只留最新的一条）。没有本机实时读取目标时，对话侧栏用原有用量卡片显示本会话最近的观测，并写明经网关时是当前账号、号池其他账号可能不同。只改 Foundry，不改 Limen。真实 Limen 会话已产出观测（7 天窗口已用 6%），已部署的 Web 在 Chromium 中验证；待本人实机验收。已合入 `main`（PR #338，merge `35dd7724`）。

@@ -71,6 +71,7 @@ import {
 } from "../usage/turn-usage.js";
 import {
   claudeRuntimeHasLiveWork,
+  claudeWakeupGraceMs,
   closeActiveClaudeRuntime,
   logClaudeRuntime,
   reportClaudeTurnUsage,
@@ -318,6 +319,7 @@ async function finishClaudeContinuation(
   const steered = runtime.timers?.takeSteerTurn() === true;
   runtime.continuation = undefined;
   runtime.notifications = [];
+  runtime.taskNotificationDeadline = undefined;
   if (runtime.pending) runtime.pending.behindContinuation = false;
   const error = result ? claudeAgentResultError(result) : undefined;
   const response = (
@@ -438,8 +440,8 @@ async function handleClaudeContinuationMessage(
     if (!taskLifecycleSubtypes.has(subtype)) return;
     // Subagent lifecycle drives the side panel; it is not transcript text.
     const processEvent = claudeProcessEvent(message);
-    if (processEvent) emitForClaudeRuntime(runtime, processEvent);
     if (subtype === "task_notification") {
+      runtime.taskNotificationDeadline = Date.now() + claudeWakeupGraceMs;
       runtime.notifications = [
         ...(runtime.notifications ?? []),
         {
@@ -448,12 +450,14 @@ async function handleClaudeContinuationMessage(
         },
       ].slice(-10);
     }
+    if (processEvent) emitForClaudeRuntime(runtime, processEvent);
     return;
   }
   if (record.type === "result") {
     if (claudeTaskNotificationBookkeeping(message)) {
       runtime.continuation = undefined;
       runtime.notifications = [];
+      runtime.taskNotificationDeadline = undefined;
       return;
     }
     await finishClaudeContinuation(runtime, message);
@@ -826,6 +830,8 @@ async function routeActiveClaudeMessage(
     await turn.emit(sessionEventLabels.responseStream, text);
   }
   if (claudeTaskNotificationBookkeeping(message)) {
+    runtime.taskNotificationDeadline = undefined;
+    runtime.notifications = [];
     return;
   }
   if (
