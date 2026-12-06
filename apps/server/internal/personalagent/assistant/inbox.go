@@ -48,11 +48,12 @@ func (s *Service) CaptureInboxOrigin(ctx context.Context, agent store.PersonalAg
 	entry, err := s.store.CapturePersonalAgentInbox(ctx, store.PersonalAgentInboxEntry{
 		ID: id, UserID: userID, AssistantID: agent.ID, Channel: channel, MessageID: input.MessageID,
 		Text: input.Text, InputID: flow.InputID(id),
-		Origin:      origin,
-		Attachments: attachments,
-		Annotations: annotations,
-		ItemID:      input.ItemID,
-		Timezone:    s.PersonLocation(ctx, agent).String(),
+		Origin:       origin,
+		Attachments:  attachments,
+		Annotations:  annotations,
+		ItemID:       input.ItemID,
+		WorkspaceRef: input.WorkspaceRef,
+		Timezone:     s.PersonLocation(ctx, agent).String(),
 	})
 	if err == nil {
 		s.timeInbox(entry, dispatchtiming.Elapsed("inbox.receipt", received), true)

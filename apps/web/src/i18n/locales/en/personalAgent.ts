@@ -498,6 +498,17 @@ export const personalAgent = {
     },
   },
   conversation: {
+    directChat: {
+      action: "Start in {{workspace}} and track",
+      confirm: "Start and track",
+      title: "Item title",
+      files: "Send through the Assistant to include these attachments.",
+      queued: "Tracked chat queued",
+      failed: "Tracked chat could not start",
+      created: "Tracked chat created",
+      openItem: "Open item",
+      openChat: "Open chat",
+    },
     label: "Conversation with your assistant",
     placeholder: "Ask anything, or say what you want done…",
     inputLabel: "Message to your assistant",

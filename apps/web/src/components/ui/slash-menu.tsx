@@ -21,6 +21,7 @@ export interface SlashSuggestion {
   /** Replacement text without the trailing space. */
   insertion?: string;
   availability?: string;
+  workspace?: { id: string; label: string };
 }
 
 export interface SlashMatches {
@@ -33,6 +34,7 @@ export interface ComposerSlashPicker {
   onOpen: () => void;
   onPick: (item: SlashSuggestion) => void;
   search: (query: string, browseLimit?: number) => SlashMatches;
+  searchWorkspaces?: (query: string) => SlashMatches;
 }
 
 export function slashSuggestionId(item: SlashSuggestion): string {

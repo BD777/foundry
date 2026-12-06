@@ -78,6 +78,14 @@ export interface ConversationProps {
   onAttachmentsAdd?: (files: File[]) => void;
   onAttachmentRemove?: (id: string) => void;
   onAttachmentsRestore?: (attachments: ChatAttachment[]) => void;
+  draftWorkspace?: ComposerWorkspaceReference;
+  onDraftChange?: (text: string) => void;
+  renderDraftAction?: (draft: {
+    text: string;
+    busy: boolean;
+    annotations: ConversationAnnotation[];
+    clear: () => void;
+  }) => ReactNode;
   /** Read-only side questions may reply without queueing another execution. */
   canSendDuringExecution?: (text: string) => boolean;
   /**
@@ -90,6 +98,7 @@ export interface ConversationProps {
     options?: {
       idempotencyKey?: string;
       annotations?: ConversationAnnotation[];
+      workspaceRef?: string;
     },
   ) => Promise<ConversationSendOutcome>;
   /** Injects a queued message, with its files, into the running execution. */
@@ -166,6 +175,7 @@ export interface QueuedDraft {
   attachments?: ChatAttachment[];
   /** Annotations on earlier answers; the text already carries their wrapper. */
   annotations?: ConversationAnnotation[];
+  workspace?: ComposerWorkspaceReference;
   targetExecutionId?: string;
   /** Set while a tab sends this message; a stale one may have been sent. */
   sending?: { tab: string; at: number };
@@ -190,6 +200,32 @@ export interface QueuedDraft {
   delivery?: "boundary" | "interrupt";
   /** A boundary message goes in at this time without waiting for a step. */
   fallbackAt?: string;
+}
+
+export interface ComposerWorkspaceReference {
+  id: string;
+  token: string;
+}
+
+export function hasComposerWorkspace(text: string, token: string): boolean {
+  return composerWorkspaceOffset(text, token) !== -1;
+}
+
+export function composerWorkspaceOffset(text: string, token: string): number {
+  if (!token) return -1;
+  let from = 0;
+  while (from < text.length) {
+    const start = text.indexOf(token, from);
+    if (start < 0) return -1;
+    const end = start + token.length;
+    if (
+      (!start || /\s/.test(text[start - 1]!)) &&
+      (end === text.length || /\s/.test(text[end]!))
+    )
+      return start;
+    from = end;
+  }
+  return -1;
 }
 
 /** How a message sent during a turn reaches it; turn_end waits for its end. */

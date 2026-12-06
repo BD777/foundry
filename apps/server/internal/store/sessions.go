@@ -175,22 +175,25 @@ type CreateAgentSessionInput struct {
 	PersonalAgentOperationID       string                  `json:"-"`
 	PersonalAgentOperationRevision int64                   `json:"-"`
 	CreatedByUserID                string                  `json:"-"`
-	WorkspaceID                    string                  `json:"workspaceId"`
-	NativeSessionID                string                  `json:"nativeSessionId,omitempty"`
-	AgentID                        string                  `json:"agentId"`
-	Provider                       string                  `json:"provider"`
-	ProfileID                      string                  `json:"profileId,omitempty"`
-	Model                          string                  `json:"model,omitempty"`
-	WorkerGroupID                  string                  `json:"workerGroupId,omitempty"`
-	AntigravityEffort              string                  `json:"antigravityEffort,omitempty"`
-	AntigravityPermissionMode      string                  `json:"antigravityPermissionMode,omitempty"`
-	ClaudeEffort                   string                  `json:"claudeEffort,omitempty"`
-	ClaudePermissionMode           string                  `json:"claudePermissionMode,omitempty"`
-	CodexReasoningEffort           string                  `json:"codexReasoningEffort,omitempty"`
-	CodexSandboxMode               string                  `json:"codexSandboxMode,omitempty"`
-	CodexApprovalPolicy            string                  `json:"codexApprovalPolicy,omitempty"`
-	CodexSpeed                     string                  `json:"codexSpeed,omitempty"`
-	Prompt                         string                  `json:"prompt"`
+	// TrackNewChat is a person's explicit request to track the new chat
+	// atomically with session creation. Set only by the tracked-chat route.
+	TrackNewChat              *PersonalAgentListItem `json:"-"`
+	WorkspaceID               string                 `json:"workspaceId"`
+	NativeSessionID           string                 `json:"nativeSessionId,omitempty"`
+	AgentID                   string                 `json:"agentId"`
+	Provider                  string                 `json:"provider"`
+	ProfileID                 string                 `json:"profileId,omitempty"`
+	Model                     string                 `json:"model,omitempty"`
+	WorkerGroupID             string                 `json:"workerGroupId,omitempty"`
+	AntigravityEffort         string                 `json:"antigravityEffort,omitempty"`
+	AntigravityPermissionMode string                 `json:"antigravityPermissionMode,omitempty"`
+	ClaudeEffort              string                 `json:"claudeEffort,omitempty"`
+	ClaudePermissionMode      string                 `json:"claudePermissionMode,omitempty"`
+	CodexReasoningEffort      string                 `json:"codexReasoningEffort,omitempty"`
+	CodexSandboxMode          string                 `json:"codexSandboxMode,omitempty"`
+	CodexApprovalPolicy       string                 `json:"codexApprovalPolicy,omitempty"`
+	CodexSpeed                string                 `json:"codexSpeed,omitempty"`
+	Prompt                    string                 `json:"prompt"`
 	// Title names the session; empty: the start of the prompt.
 	Title                 string                   `json:"title,omitempty"`
 	Attachments           []ChatAttachment         `json:"attachments,omitempty"`

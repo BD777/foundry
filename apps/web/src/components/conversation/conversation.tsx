@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AttachmentComposer } from "./attachment-composer";
 import { Alert } from "../ui/alert";
@@ -52,6 +52,8 @@ export function Conversation(
   const { t } = useTranslation("conversation");
   const scroll = useChatScrollFollow(props.threadKey);
   const input = useConversationInput(props, scroll.followLatest);
+  const { onDraftChange } = props;
+  useEffect(() => onDraftChange?.(input.draft), [input.draft, onDraftChange]);
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   const [preview, setPreview] = useState<ParsedImageTag>();
   const [controlsOpen, setControlsOpen] = useState(false);
@@ -294,6 +296,16 @@ export function Conversation(
         >
           {props.attention}
           {props.notice}
+          {props.renderDraftAction?.({
+            text: input.draft,
+            busy: input.unavailable || input.sending,
+            annotations: annotationList,
+            clear: () => {
+              input.updateDraft("");
+              for (const { id } of annotationList) annotationStore.remove(id);
+              focus();
+            },
+          })}
           <ConversationQueue
             input={input}
             focus={focus}

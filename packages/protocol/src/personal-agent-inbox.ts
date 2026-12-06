@@ -30,6 +30,8 @@ export interface PersonalAgentInboxEntry {
   annotations?: SessionInputAnnotation[];
   /** The item an item conversation's message is about; empty for the home. */
   itemId?: string;
+  /** Workspace explicitly picked in the Assistant composer. */
+  workspaceRef?: string;
 }
 
 export interface PersonalAgentInboxFailure {
@@ -55,6 +57,7 @@ export interface PersonalAgentInboxCapture {
   annotations?: SessionInputAnnotation[];
   /** Makes the message one for an item's conversation. */
   itemId?: string;
+  workspaceRef?: string;
 }
 
 /** Why the assistant's conversation went on in a fresh context (DEV-336). */

@@ -263,27 +263,42 @@ export function ActiveView({
         );
       }
       return (
-        <AssistantHome
-          assistantId={location.selectedAssistantId}
-          agentProfiles={data.agentProfiles}
-          assistants={assistants.assistants}
-          devices={data.devices}
-          key={location.selectedAssistantId}
-          needsYou={
-            pending.list && {
-              count: pending.list.open,
-              items: requestCards.map(({ item }) => item),
-              renderQuestion: (item) =>
-                renderPendingQuestion(
-                  item,
-                  requestCards.find((card) => card.item.id === item.id)
-                    ?.questionSet,
-                ),
+        <>
+          <AssistantHome
+            assistantId={location.selectedAssistantId}
+            agentProfiles={data.agentProfiles}
+            assistants={assistants.assistants}
+            devices={data.devices}
+            key={location.selectedAssistantId}
+            needsYou={
+              pending.list && {
+                count: pending.list.open,
+                items: requestCards.map(({ item }) => item),
+                renderQuestion: (item) =>
+                  renderPendingQuestion(
+                    item,
+                    requestCards.find((card) => card.item.id === item.id)
+                      ?.questionSet,
+                  ),
+              }
             }
-          }
-          onEvent={handleAssistantEvent}
-          workspaces={data.workspaces}
-        />
+            onEvent={handleAssistantEvent}
+            onOpenStartedChat={({ itemId, sessionId }, trigger) =>
+              setSource({ itemId, sessionId, trigger })
+            }
+            workspaces={data.workspaces}
+          />
+          {source ? (
+            <ItemSourceDialog
+              data={data}
+              key={source.sessionId}
+              notify={setNotice}
+              onClose={() => setSource(undefined)}
+              pending={pending}
+              source={source}
+            />
+          ) : null}
+        </>
       );
     case "items":
       return (

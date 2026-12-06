@@ -658,6 +658,7 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/personal-agent/dispatch-timing", s.handleDispatchTiming, personOnly()),
 		fn("GET /api/personal-agent/inbox", s.handleListPersonalAgentInbox, personOnly()),
 		fn("POST /api/personal-agent/inbox", s.handleCapturePersonalAgentInbox, personOnly()),
+		fn("POST /api/personal-agent/tracked-chat", s.handleStartTrackedChat, personOnly()),
 		fn("POST /api/personal-agent/inbox/{id}/action", s.handlePersonalAgentInboxAction, personOnly()),
 		fn("GET /api/personal-agent/home-unread", s.handleAssistantHomeUnread, personOnly()),
 		fn("POST /api/personal-agent/home-seen", s.handleMarkAssistantHomeSeen, personOnly()),

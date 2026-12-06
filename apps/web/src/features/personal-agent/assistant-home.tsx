@@ -46,6 +46,7 @@ import {
   visibleTasks,
 } from "./assistant-model";
 import { AssistantConversation } from "./assistant-conversation";
+import type { OpenStartedChat } from "./assistant-direct-chat";
 import { AssistantGate } from "./assistant-gate";
 import type { AssistantFeatureEvent } from "./assistant-events";
 import { AssistantCreateDialog } from "./assistant-list";
@@ -75,6 +76,7 @@ export interface AssistantHomeProps {
    */
   needsYou?: NeedsYouRequests;
   onEvent: (event: AssistantFeatureEvent) => void;
+  onOpenStartedChat?: OpenStartedChat;
 }
 
 /**
@@ -89,6 +91,7 @@ export function AssistantHome({
   workspaces,
   needsYou,
   onEvent,
+  onOpenStartedChat,
 }: AssistantHomeProps) {
   const assistant = useAssistant(assistantId);
   return (
@@ -111,6 +114,7 @@ export function AssistantHome({
             }
             needsYou={needsYou}
             onEvent={onEvent}
+            onOpenStartedChat={onOpenStartedChat}
             workspaces={workspaces}
           />
         );
@@ -128,6 +132,7 @@ function AssistantHomeReady({
   homeOnline,
   needsYou,
   onEvent,
+  onOpenStartedChat,
   workspaces,
 }: {
   agent: PersonalAgent;
@@ -138,6 +143,7 @@ function AssistantHomeReady({
   homeOnline: boolean;
   needsYou: NeedsYouRequests | undefined;
   onEvent: (event: AssistantFeatureEvent) => void;
+  onOpenStartedChat?: OpenStartedChat;
   workspaces: WorkspaceProjection[];
 }) {
   const { t } = useTranslation("personalAgent");
@@ -419,6 +425,7 @@ function AssistantHomeReady({
           devices={devices}
           knownItems={knownItems}
           notify={notify}
+          onOpenStartedChat={onOpenStartedChat}
           proposalActions={{
             proposals: assistant.proposals,
             onAnswer: assistant.answer,

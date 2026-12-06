@@ -206,6 +206,28 @@ export function capturePersonalAgentInbox(
   });
 }
 
+export interface TrackedChatStart {
+  sessionId: string;
+  itemId: string;
+  workspaceId: string;
+  status: string;
+}
+
+export function startTrackedChat(
+  assistantId: string,
+  input: {
+    inputId: string;
+    workspaceId: string;
+    prompt: string;
+    title: string;
+    annotations?: PersonalAgentInboxCapture["annotations"];
+  },
+): Promise<TrackedChatStart> {
+  return request("POST", `${personalAgentApiBase(assistantId)}/tracked-chat`, {
+    body: input,
+  });
+}
+
 export function listPersonalAgentInbox(
   assistantId?: string,
   itemId?: string,

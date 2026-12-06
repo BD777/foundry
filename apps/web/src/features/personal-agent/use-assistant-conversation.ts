@@ -561,6 +561,7 @@ export function useAssistantConversation(
       clientId: string,
       attachments: ChatAttachment[] = [],
       annotations: ConversationAnnotation[] = [],
+      workspaceRef?: string,
     ): Promise<void> {
       setPending((current) => [
         ...current.filter((line) => line.clientId !== clientId),
@@ -576,6 +577,7 @@ export function useAssistantConversation(
         const receipt = await capturePersonalAgentInbox(assistantId, {
           text,
           ...(itemId ? { itemId } : {}),
+          ...(workspaceRef ? { workspaceRef } : {}),
           messageId: clientId,
           attachments: attachments.length ? attachments : undefined,
           annotations: annotations.length

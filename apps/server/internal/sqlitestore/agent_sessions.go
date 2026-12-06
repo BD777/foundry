@@ -278,8 +278,15 @@ func (s *Store) CreateAgentSessionAdopting(ctx context.Context, input store.Crea
 	err := s.withTx(ctx, func(tx *Store) error {
 		var err error
 		result, adoptedChatID, err = tx.createAgentSession(ctx, input)
+		if err == nil && input.TrackNewChat != nil {
+			_, err = tx.trackNewChat(ctx, result, *input.TrackNewChat)
+		}
 		return err
 	})
+	if err != nil && input.TrackNewChat != nil {
+		// The transaction rolled back the session along with the association.
+		return store.AgentSession{}, "", err
+	}
 	return result, adoptedChatID, err
 }
 

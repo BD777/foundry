@@ -1,5 +1,5 @@
 import { useAssistantSkillPicker } from "./use-assistant-skill-picker";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
@@ -17,6 +17,8 @@ import { Conversation } from "../../components/conversation/conversation";
 import { conversationStoragePrefixes } from "../../components/conversation/conversation-storage";
 import { useChatAttachments } from "../../components/conversation/use-chat-attachments";
 import type { ChatMessageItem } from "../../components/conversation/conversation-types";
+import { hasComposerWorkspace } from "../../components/conversation/conversation-types";
+import type { SlashSuggestion } from "../../components/ui/slash-menu";
 import { isTrackedChatNotice } from "../../components/conversation/turn-source";
 import { chatHref } from "../../lib/in-app-navigation";
 import type { ConversationAnnotation } from "../../components/conversation/annotations";
@@ -39,6 +41,11 @@ import {
 import { contextStartOf } from "./conversation-breaks";
 import { ProposalCard } from "./proposal-card";
 import type { useAssistantConversation } from "./use-assistant-conversation";
+import {
+  AssistantDirectChat,
+  type OpenStartedChat,
+  type PickedWorkspace,
+} from "./assistant-direct-chat";
 
 /**
  * What the home says after a turn that ended without an answer (DEV-267):
@@ -90,6 +97,7 @@ export function AssistantConversation({
   knownItems,
   notify,
   onOpenTrackedChat,
+  onOpenStartedChat,
   proposalActions,
   readOnly,
   turnOutlineHost,
@@ -105,6 +113,7 @@ export function AssistantConversation({
   onMessageFocused?: () => void;
   notify: (message: string, tone?: ToastTone) => Promise<void>;
   onOpenTrackedChat?: (sessionId: string, trigger: HTMLElement) => void;
+  onOpenStartedChat?: OpenStartedChat;
   proposalActions?: ProposalActions;
   readOnly?: boolean;
   /** Place the transcript outline in a host header. */
@@ -114,11 +123,25 @@ export function AssistantConversation({
   const { t } = useTranslation("personalAgent");
   const item = knownItems.find((item) => item.id === itemId);
   const itemHome = item?.homeWorkspaceId;
+  const [workspace, setWorkspace] = useState<PickedWorkspace>();
+  const pickWorkspace = useCallback((suggestion: SlashSuggestion) => {
+    if (suggestion.workspace && suggestion.insertion) {
+      setWorkspace({ ...suggestion.workspace, token: suggestion.insertion });
+    }
+  }, []);
+  const checkWorkspaceDraft = useCallback((text: string) => {
+    setWorkspace((selected) =>
+      selected && hasComposerWorkspace(text, selected.token)
+        ? selected
+        : undefined,
+    );
+  }, []);
   const slashPicker = useAssistantSkillPicker(
     agent,
     itemId,
     itemHome,
     !readOnly && conversation.state === "ready",
+    itemId ? undefined : pickWorkspace,
   );
   const proposals = proposalActions?.proposals ?? noProposals;
   const onAnswerProposal = proposalActions?.onAnswer;
@@ -201,6 +224,7 @@ export function AssistantConversation({
     options?: {
       idempotencyKey?: string;
       annotations?: ConversationAnnotation[];
+      workspaceRef?: string;
     },
   ): Promise<true | "replied" | false> {
     if (itemId && conversation.state !== "ready") return false;
@@ -215,6 +239,7 @@ export function AssistantConversation({
       options?.idempotencyKey ?? crypto.randomUUID(),
       files,
       options?.annotations,
+      options?.workspaceRef,
     );
     if (!queuedAttachments) attachments.removeSent(files);
     return true;
@@ -433,6 +458,21 @@ export function AssistantConversation({
       attachments={attachments.attachments}
       canSendDuringExecution={() => true}
       composer={{ mode: "plain", slashPicker }}
+      draftWorkspace={workspace}
+      onDraftChange={itemId ? undefined : checkWorkspaceDraft}
+      renderDraftAction={
+        itemId
+          ? undefined
+          : (draft) => (
+              <AssistantDirectChat
+                {...draft}
+                assistantId={agent.id}
+                hasFiles={Boolean(attachments.attachments.length)}
+                workspace={workspace}
+                onOpenChat={onOpenStartedChat}
+              />
+            )
+      }
       disabled={Boolean(itemId && conversation.state !== "ready")}
       focusMessageId={focusMessageId}
       history={history}

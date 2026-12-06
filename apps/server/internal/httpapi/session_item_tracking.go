@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 
@@ -13,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const trackedChatNotice = "tracked_chat"
+const trackedChatNotice = personalagent.TrackedChatNotice
 
 type trackChatRequest struct {
 	ItemID string `json:"itemId,omitempty"`
@@ -50,12 +49,35 @@ func (s *Server) assistantCanFollowChat(ctx context.Context, agent store.Persona
 	if agent.UserID != session.CreatedByUserID {
 		return false, nil
 	}
+	return s.assistantCanFollowWorkspace(ctx, agent, session.WorkspaceID, "")
+}
+
+func (s *Server) assistantCanFollowWorkspace(ctx context.Context, agent store.PersonalAgent, workspaceID, minimumRole string) (bool, error) {
 	roles, err := s.store.WorkspaceRolesForUser(ctx, agent.UserID)
-	if err != nil || roles[session.WorkspaceID] == "" {
+	if err != nil || roles[workspaceID] == "" || (minimumRole != "" && !store.WorkspaceRoleAtLeast(roles[workspaceID], minimumRole)) {
 		return false, err
 	}
 	pkg, err := s.store.GetPermissionPackage(ctx, agent.UserID, agent.PermissionPackageID)
-	return err == nil && (permission.Access{Applicable: true, Agent: agent, Package: pkg}).WorkspaceAllowed(session.WorkspaceID), err
+	return err == nil && (permission.Access{Applicable: true, Agent: agent, Package: pkg}).WorkspaceAllowed(workspaceID), err
+}
+
+// An explicit target in Assistant home has the same scope as the composer catalog.
+func (s *Server) assistantComposerWorkspace(ctx context.Context, agent store.PersonalAgent, workspaceID string) error {
+	workspace, err := s.store.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if workspace.ArchivedAt != "" || workspace.Kind == store.WorkspaceKindPersonalAgent || workspace.ChannelID != "" {
+		return store.ErrNotFound
+	}
+	allowed, err := s.assistantCanFollowWorkspace(ctx, agent, workspaceID, store.WorkspaceRoleMember)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return store.ErrNotFound
+	}
+	return nil
 }
 
 func (s *Server) handleGetSessionItemTracking(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +158,7 @@ func (s *Server) handleTrackSessionItem(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer request.release()
-	signal := trackedChatSignal(session, "The person linked this existing chat to the item for follow-up.", "tracked_chat_linked")
+	signal := personalagent.TrackedChatSignal(session, "The person linked this existing chat to the item for follow-up.", "tracked_chat_linked")
 	if item.ID == "" {
 		item.CaptureKey = "tracked-chat:" + session.ID + ":" + request.key
 		if request.key == "" {
@@ -169,16 +191,6 @@ func (s *Server) handleUntrackSessionItem(w http.ResponseWriter, r *http.Request
 	writeResult(w, trackChatResponse{}, err)
 }
 
-func trackedChatSignal(session store.AgentSession, note, kind string) store.PersonalAgentItemSignal {
-	return store.PersonalAgentItemSignal{
-		ID: uuid.NewString(), SenderSessionID: store.PersonalAgentItemSignalSystemSender,
-		Prompt: personalagent.Notice(fmt.Sprintf("%s\nChat: %s\nStatus: %s\nTurn: %s",
-			note, session.ID, session.Status, session.Input.ID)),
-		Delivery: store.DeliveryTurnEnd,
-		Source:   &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: trackedChatNotice, SessionID: session.ID, Status: session.Status, Notices: []store.AgentSessionNotice{{Kind: kind, SessionID: session.ID, WorkspaceID: session.WorkspaceID, Title: session.Title}}},
-	}
-}
-
 func (s *Server) reportTrackedChatTurn(ctx context.Context, session store.AgentSession) {
 	if session.Source != store.SessionSourceChat || session.ParentSessionID != "" || session.Input.ID == "" {
 		return
@@ -191,7 +203,7 @@ func (s *Server) reportTrackedChatTurn(ctx context.Context, session store.AgentS
 		log.Printf("session %s: read tracked item: %v", session.ID, err)
 		return
 	}
-	signal := trackedChatSignal(session, "A chat the person linked to the item ended a turn.", "tracked_chat_ended")
+	signal := personalagent.TrackedChatSignal(session, "A chat the person linked to the item ended a turn.", "tracked_chat_ended")
 	signal.ID = uuid.NewSHA1(uuid.NameSpaceOID, []byte("tracked-chat:"+ref.ItemID+":"+session.ID+":"+session.Input.ID)).String()
 	signal.AssistantID, signal.ItemID = ref.AssistantID, ref.ItemID
 	if _, err := s.store.QueuePersonalAgentItemSignal(ctx, signal); err != nil {

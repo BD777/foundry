@@ -373,6 +373,16 @@ func (s *Server) handleCapturePersonalAgentInbox(w http.ResponseWriter, r *http.
 	if !decodeJSONRequest(w, r, &input) {
 		return
 	}
+	if input.WorkspaceRef != "" {
+		if input.ItemID != "" {
+			writeError(w, http.StatusBadRequest, "A workspace selection belongs to the Assistant home composer.")
+			return
+		}
+		if err := s.assistantComposerWorkspace(r.Context(), agent, input.WorkspaceRef); err != nil {
+			writeResult(w, nil, err)
+			return
+		}
+	}
 	entry, err := s.assistant.CaptureInbox(r.Context(), agent, assistant.HomeInboxChannel, input)
 	writeResultWithStatus(w, http.StatusAccepted, entry, err)
 }
