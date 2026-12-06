@@ -284,6 +284,14 @@ async function checkWorkspaceChatTracking(stack, page, workspaceId) {
     (await itemTitle.inputValue()).length > 0,
     "tracking should prefill the chat title",
   );
+  await itemTitle.fill("   ");
+  await dialog.getByText("Enter an item title to continue.").waitFor();
+  check(
+    await dialog
+      .getByRole("button", { name: "Confirm", exact: true })
+      .isDisabled(),
+    "a blank title should disable confirmation",
+  );
   await itemTitle.fill(title);
   await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
   const link = page
@@ -326,16 +334,25 @@ async function checkWorkspaceChatTracking(stack, page, workspaceId) {
     .getByRole("button", { name: "Ask Assistant to follow", exact: true })
     .click();
   await dialog
-    .getByRole("button", { name: "Item: New item", exact: true })
+    .getByRole("button", { name: "Follow in: New item", exact: true })
     .click();
   await page
     .getByRole("menuitemradio", { name: "Existing item", exact: true })
     .click();
-  await dialog.getByRole("textbox", { name: "Search open items" }).fill(title);
-  await dialog
-    .getByRole("button", { name: "Existing item", exact: true })
-    .click();
-  await page.getByRole("menuitemradio", { name: title, exact: true }).click();
+  const search = dialog.getByRole("searchbox", { name: "Search open items" });
+  await search.fill("DEV-365 no matching item 8921");
+  await dialog.getByText("No open items match.").waitFor();
+  await search.fill(title);
+  const results = dialog.getByRole("button", {
+    name: "Existing item",
+    exact: true,
+  });
+  await results.and(page.locator(":enabled")).waitFor();
+  await results.focus();
+  await results.press("ArrowDown");
+  await page
+    .getByRole("menuitemradio", { name: title, exact: true })
+    .press("Enter");
   await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
   await link.waitFor();
   check(

@@ -11,7 +11,12 @@ import {
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
-import { TextInput } from "../../components/ui/field";
+import { FieldHint, TextInput } from "../../components/ui/field";
+import {
+  FieldLabel,
+  FormField,
+  FormFieldGroup,
+} from "../../components/ui/form-field";
 import { SelectMenu } from "../../components/ui/select-menu";
 import { itemHref } from "../../lib/in-app-navigation";
 import { serverErrorText } from "../../lib/errors";
@@ -84,7 +89,7 @@ export function ChatItemTracking({
               >
                 {t("tracking.unlink")}
               </Button>
-              <Button asChild>
+              <Button asChild variant="primary">
                 <a href={itemHref(linked)}>{t("tracking.openItem")}</a>
               </Button>
             </>
@@ -118,6 +123,8 @@ function TrackChatDialog({
 }) {
   const { t } = useTranslation("chat");
   const formId = useId();
+  const titleId = useId();
+  const titleHintId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(title);
   const [existing, setExisting] = useState(false);
@@ -161,7 +168,8 @@ function TrackChatDialog({
     };
   }, [existing, query]);
 
-  const ready = existing ? Boolean(itemId) : Boolean(text.trim());
+  const titleMissing = !existing && !text.trim();
+  const ready = existing ? Boolean(itemId) : !titleMissing;
 
   return (
     <Dialog
@@ -170,7 +178,14 @@ function TrackChatDialog({
       busy={busy}
       initialFocus={titleRef}
       footer={
-        <Button form={formId} type="submit" disabled={!ready || busy}>
+        <Button
+          form={formId}
+          type="submit"
+          variant="primary"
+          disabled={!ready}
+          busy={busy}
+          aria-describedby={titleMissing ? titleHintId : undefined}
+        >
           {t("tracking.confirm")}
         </Button>
       }
@@ -203,38 +218,45 @@ function TrackChatDialog({
           }
         }}
       >
-        <SelectMenu
-          insideDialog
-          ariaLabel={t("tracking.destination")}
-          value={existing ? "existing" : "new"}
-          options={[
-            { label: t("tracking.newItem"), value: "new" },
-            { label: t("tracking.existingItem"), value: "existing" },
-          ]}
-          onChange={(value) => {
-            setExisting(value === "existing");
-            setSearching(value === "existing");
-            setSearchError("");
-          }}
-          disabled={busy}
-        />
+        <FormFieldGroup>
+          <FieldLabel as="span">{t("tracking.destination")}</FieldLabel>
+          <SelectMenu
+            insideDialog
+            ariaLabel={t("tracking.destination")}
+            value={existing ? "existing" : "new"}
+            options={[
+              { label: t("tracking.newItem"), value: "new" },
+              { label: t("tracking.existingItem"), value: "existing" },
+            ]}
+            onChange={(value) => {
+              setExisting(value === "existing");
+              setSearching(value === "existing");
+              setSearchError("");
+            }}
+            disabled={busy}
+          />
+        </FormFieldGroup>
         {existing ? (
           <>
-            <TextInput
-              aria-label={t("tracking.search")}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setItemId("");
-                setOptions([]);
-                setSearchError("");
-                setSearching(true);
-              }}
-              placeholder={t("tracking.search")}
-              value={query}
-              disabled={busy}
-            />
+            <FormField>
+              <span>{t("tracking.search")}</span>
+              <TextInput
+                tone="boxed"
+                type="search"
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setItemId("");
+                  setOptions([]);
+                  setSearchError("");
+                  setSearching(true);
+                }}
+                value={query}
+                disabled={busy}
+              />
+            </FormField>
             <SelectMenu
               insideDialog
+              wrapOptionLabels
               ariaLabel={t("tracking.existingItem")}
               placeholder={t("tracking.selectItem")}
               busy={searching}
@@ -249,14 +271,24 @@ function TrackChatDialog({
             {searchError ? <Alert tone="error" title={searchError} /> : null}
           </>
         ) : (
-          <TextInput
-            aria-label={t("tracking.title")}
-            onChange={(event) => setText(event.target.value)}
-            placeholder={t("tracking.title")}
-            ref={titleRef}
-            value={text}
-            disabled={busy}
-          />
+          <FormFieldGroup>
+            <FieldLabel htmlFor={titleId}>{t("tracking.title")}</FieldLabel>
+            <TextInput
+              id={titleId}
+              aria-describedby={titleMissing ? titleHintId : undefined}
+              onChange={(event) => setText(event.target.value)}
+              ref={titleRef}
+              tone="boxed"
+              type="text"
+              value={text}
+              disabled={busy}
+            />
+            {titleMissing ? (
+              <FieldHint id={titleHintId}>
+                {t("tracking.titleRequired")}
+              </FieldHint>
+            ) : null}
+          </FormFieldGroup>
         )}
         {error ? <Alert tone="error" title={error} /> : null}
       </form>

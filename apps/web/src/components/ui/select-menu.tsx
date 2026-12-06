@@ -76,6 +76,7 @@ export interface SelectMenuProps {
   insideDialog?: boolean;
   onChange: (value: string) => void;
   options: SelectMenuOption[];
+  wrapOptionLabels?: boolean;
   placeholder?: string;
   renderOptionPrefix?: (option: SelectMenuOption) => ReactNode;
   renderTriggerPrefix?: (option: SelectMenuOption | undefined) => ReactNode;
@@ -140,7 +141,7 @@ const optionClass =
   "group grid h-auto min-h-[34px] w-full grid-cols-[auto_minmax(0,1fr)_18px] items-center gap-x-2.5 gap-y-0.5 rounded-sm px-2.5 py-1.5 text-left leading-[1.3] whitespace-normal hover:bg-control-ghost-hover data-highlighted:bg-control-ghost-hover data-[selected=true]:bg-selection data-[selected=true]:text-ink disabled:opacity-[0.62] [&_svg]:flex-none";
 const optionPrefixClass = "col-start-1 row-start-1 inline-flex self-center";
 const optionLabelClass =
-  "col-start-2 row-start-1 min-w-0 truncate text-sm font-[560] leading-[1.3] text-ink";
+  "col-start-2 row-start-1 min-w-0 text-sm font-[560] leading-[1.3] text-ink";
 const optionMetaClass =
   "col-start-2 min-w-0 text-xs font-medium not-italic leading-[1.35] whitespace-normal text-ink-faint";
 const optionDetailClass =
@@ -165,6 +166,7 @@ export function SelectMenu({
   tone = "field",
   triggerClassName,
   value,
+  wrapOptionLabels = false,
 }: SelectMenuProps) {
   const { t } = useTranslation("ui");
   const placeholder = placeholderProp ?? t("selectMenu.placeholder");
@@ -267,7 +269,14 @@ export function SelectMenu({
                       <span className={optionPrefixClass}>
                         {renderOptionPrefix?.(option)}
                       </span>
-                      <strong className={optionLabelClass}>
+                      <strong
+                        className={cn(
+                          optionLabelClass,
+                          wrapOptionLabels
+                            ? "whitespace-normal wrap-anywhere"
+                            : "truncate",
+                        )}
+                      >
                         {option.label}
                       </strong>
                       {option.meta ? (
@@ -319,7 +328,7 @@ export function SelectMenu({
                       variant="ghost"
                     >
                       <span className={optionPrefixClass}>{action.prefix}</span>
-                      <strong className={optionLabelClass}>
+                      <strong className={cn(optionLabelClass, "truncate")}>
                         {action.label}
                       </strong>
                       {action.actionLabel || action.busy ? (
