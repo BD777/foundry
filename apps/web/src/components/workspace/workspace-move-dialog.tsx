@@ -1,3 +1,4 @@
+import { platformForDeviceSystem } from "@bd777/foundry-protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Monitor } from "lucide-react";
@@ -88,6 +89,10 @@ export function WorkspaceMoveDialog({
       workspaces
         .filter((row) => row.deviceId === deviceId)
         .map((row) => row.localPath),
+      platformForDeviceSystem(source?.system).pathSyntax,
+      platformForDeviceSystem(
+        targets.find((device) => device.id === deviceId)?.system,
+      ).pathSyntax,
     );
   const [path, setPath] = useState(() =>
     firstOnline ? suggestion(firstOnline.id) : "",
@@ -105,6 +110,7 @@ export function WorkspaceMoveDialog({
   const pending = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   const target = targets.find((device) => device.id === targetId);
+  const { pathSyntax } = platformForDeviceSystem(target?.system);
   const targetOnline = deviceConnection(target) === "online";
   const followedId = migration?.id ?? migrationId;
   const following = view === "progress" && !!followedId;
@@ -227,7 +233,8 @@ export function WorkspaceMoveDialog({
       </WorkspaceDialog>
     );
 
-  const canSubmit = !busy && targetOnline && !!path.trim();
+  const targetPath = folderPathForSubmit(path, pathSyntax);
+  const canSubmit = !busy && targetOnline && !!targetPath;
   return (
     <WorkspaceDialog
       initialFocus={field}
@@ -241,10 +248,10 @@ export function WorkspaceMoveDialog({
         aria-busy={busy}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canSubmit || !target) return;
+          if (!canSubmit || !target || !targetPath) return;
           void start({
             targetDeviceId: target.id,
-            targetPath: folderPathForSubmit(path),
+            targetPath,
           });
         }}
       >
@@ -297,6 +304,7 @@ export function WorkspaceMoveDialog({
             {t("editor.folderOn", { device: target.label })}
             <WorkspacePathPicker
               deviceId={target.id}
+              syntax={pathSyntax}
               disabled={busy}
               inputRef={field}
               offline={!targetOnline}

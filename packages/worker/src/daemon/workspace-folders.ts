@@ -16,7 +16,7 @@ import {
   renameSync,
   statSync,
 } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import type {
   FindMovedWorkspacePayload,
   RelinkWorkspacePayload,
@@ -30,6 +30,10 @@ import {
   workspaceFilePath,
   type WorkspaceFile,
 } from "../workspace/workspaces.js";
+import {
+  resolveExistingFolderInput,
+  workspaceFolderName,
+} from "../platform/workspace-folder-path.js";
 import { writeJSON } from "../platform/storage.js";
 import {
   existingWorkspaceFolder,
@@ -356,7 +360,9 @@ export function moveWorkspaceFolder(
   roots: readonly string[] = managedRoots(),
 ): void {
   const source = resolve(from);
-  const target = resolve(to);
+  const target = resolveExistingFolderInput(to, undefined, {
+    allowPosixRelative: true,
+  });
   if (source === target) return;
   const registered = readRegistry().find((entry) => entry.id === workspaceId);
   if (!registered || resolve(registered.path) !== source)
@@ -409,7 +415,7 @@ export async function relinkWorkspaceFolder(
   const now = new Date().toISOString();
   const workspace: WorkspaceFile = {
     id: workspaceId,
-    name: basename(path),
+    name: workspaceFolderName(path),
     path,
     baseline: earlier?.baseline || registered?.baseline || "main",
     createdAt: earlier?.createdAt || now,

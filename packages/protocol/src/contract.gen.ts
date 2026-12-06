@@ -1440,6 +1440,8 @@ interface components {
       hostname: string;
       /** @description "macOS", "Debian GNU/Linux", … */
       os: string;
+      /** @description Host OS family identity (macos, linux, windows, or unknown). Future identities can be reported by newer Workers. */
+      platformId?: string;
       osVersion?: string;
       kernel?: string;
       arch: string;

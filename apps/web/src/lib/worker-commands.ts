@@ -1,4 +1,9 @@
-import { type WorkerRelease, workerPackageName } from "@bd777/foundry-protocol";
+import {
+  getPlatformDescriptor,
+  type WorkerSetupPlatform,
+  type WorkerRelease,
+  workerPackageName,
+} from "@bd777/foundry-protocol";
 import { useEffect, useState } from "react";
 import { getWorkerRelease, workerServerURL } from "../api";
 
@@ -7,7 +12,7 @@ export const localWorkerCommand = "~/.foundry/bin/foundry-worker";
 export const localWorkerCommandWindows =
   '& "$env:USERPROFILE\\.foundry\\bin\\foundry-worker.cmd"';
 
-export type WorkerSetupPlatform = "macos" | "linux" | "windows";
+export type { WorkerSetupPlatform };
 
 export function browserWorkerSetupPlatform(
   platform = globalThis.navigator?.platform ?? "",
@@ -18,7 +23,9 @@ export function browserWorkerSetupPlatform(
 }
 
 export function workerCommandPrompt(platform: WorkerSetupPlatform): string {
-  return platform === "windows" ? "PS>" : "$";
+  return getPlatformDescriptor(platform).setupShell === "powershell"
+    ? "PS>"
+    : "$";
 }
 
 function quotePowerShell(value: string): string {
@@ -36,7 +43,7 @@ export function npxWorkerCommand(
   serverURL: string,
   platform?: WorkerSetupPlatform,
 ): string {
-  const windows = platform === "windows";
+  const windows = getPlatformDescriptor(platform).setupShell === "powershell";
   const npx = windows ? "npx.cmd" : "npx";
   if (release.source !== "server")
     return `${npx} -y ${workerPackageName}@latest`;
@@ -58,7 +65,7 @@ export function workerPairingCommand(
   workspacePath?: string,
 ): string {
   const bootstrap = npxWorkerCommand(release, serverURL, platform);
-  if (platform !== "windows")
+  if (getPlatformDescriptor(platform).setupShell !== "powershell")
     return `${bootstrap} install --server ${serverURL} --token ${token}`;
 
   const workspace = workspacePath

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import test from "node:test";
+import { posixDevicePaths, windowsDevicePaths } from "@bd777/foundry-protocol";
 
 register("./bundler-resolve.mjs", import.meta.url);
 const {
@@ -14,7 +15,6 @@ const {
   newerMigration,
   oldCopiesOn,
   suggestMigrationTargetPath,
-  folderName,
 } = await import("../src/components/workspace/workspace-migration.ts");
 const { i18n } = await import("../src/i18n/index.ts");
 
@@ -127,11 +127,33 @@ test("the default folder sits beside the target's workspaces, else in its home",
     "~/foundry",
   );
   assert.equal(
-    suggestMigrationTargetPath("C:\\work\\site", ["D:\\projects\\one"]),
+    suggestMigrationTargetPath(
+      "C:\\work\\site",
+      ["D:\\projects\\one"],
+      windowsDevicePaths,
+      windowsDevicePaths,
+    ),
     "D:\\projects\\site",
   );
   assert.equal(suggestMigrationTargetPath("/srv/app", ["/top"]), "/app");
-  assert.equal(folderName("C:\\work\\site\\"), "site");
+  assert.equal(
+    suggestMigrationTargetPath(
+      "/srv/app",
+      ["D:/one"],
+      posixDevicePaths,
+      windowsDevicePaths,
+    ),
+    "D:\\app",
+  );
+  assert.equal(
+    suggestMigrationTargetPath(
+      "C:/",
+      ["/srv/work/one"],
+      windowsDevicePaths,
+      posixDevicePaths,
+    ),
+    "/srv/work/workspace",
+  );
 });
 
 test("targets: other owned devices; offline ones say so", () => {

@@ -55,6 +55,9 @@ jobs:
       - name: Build Worker
         run: pnpm --filter '@bd777/foundry-worker' build
 
+      - name: Test shared device path syntax
+        run: node --test packages/protocol/test/device-path-syntax.test.mjs
+
       - name: Set up Sigstore cosign
         uses: sigstore/cosign-installer@v3.9.2
       - name: Test Windows window-scope mapping

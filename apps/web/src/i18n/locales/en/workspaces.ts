@@ -349,6 +349,8 @@ export const workspaces = {
   pathPicker: {
     label: "Workspace folder",
     placeholder: "/absolute/path/to/project",
+    windowsPlaceholder: "C:\\Users\\you\\project",
+    windowsQualified: "Enter a drive letter or a complete network share.",
     loading: "Loading folders…",
   },
   move: {

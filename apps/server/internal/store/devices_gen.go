@@ -356,7 +356,10 @@ type DeviceSystem struct {
 	Hostname string `json:"hostname"`
 
 	// OS "macOS", "Debian GNU/Linux", …
-	OS          string `json:"os"`
+	OS string `json:"os"`
+
+	// PlatformID Host OS family identity (macos, linux, windows, or unknown). Future identities can be reported by newer Workers.
+	PlatformID  string `json:"platformId,omitempty"`
 	OSVersion   string `json:"osVersion,omitempty"`
 	Kernel      string `json:"kernel,omitempty"`
 	Arch        string `json:"arch"`

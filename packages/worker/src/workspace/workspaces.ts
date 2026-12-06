@@ -3,13 +3,14 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import {
   hardenPrivateFile,
   writeJSON,
   writePrivateJSONAtomic,
 } from "../platform/storage.js";
+import { workspaceFolderName } from "../platform/workspace-folder-path.js";
 import { safeID } from "../platform/utils.js";
 import { foundryStatePath } from "../platform/state-root.js";
 
@@ -200,7 +201,7 @@ export function readWorkspace(workspacePath: string): WorkspaceFile {
   const relocated: WorkspaceFile = {
     ...workspace,
     id: `ws_${randomUUID()}`,
-    name: basename(here),
+    name: workspaceFolderName(here),
     path: here,
     createdAt: new Date().toISOString(),
   };
@@ -229,7 +230,7 @@ export function initWorkspace(inputPath: string | undefined): void {
     : undefined;
   const workspace: WorkspaceFile = existing ?? {
     id: `ws_${randomUUID()}`,
-    name: basename(workspacePath),
+    name: workspaceFolderName(workspacePath),
     path: workspacePath,
     baseline: "main",
     createdAt: now,

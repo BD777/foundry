@@ -1,9 +1,10 @@
 import { ToastFeedback } from "../ui/toast";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  DeviceProjection,
-  WorkspaceProjection,
+import {
+  platformForDeviceSystem,
+  type DeviceProjection,
+  type WorkspaceProjection,
 } from "@bd777/foundry-protocol";
 import { createWorkspace, deleteWorkspace, renameWorkspace } from "../../api";
 import { Button } from "../ui/button";
@@ -15,6 +16,7 @@ import {
   WorkspaceForm,
   WorkspaceFormActions,
 } from "./workspace-form";
+import { folderPathForSubmit } from "./workspace-path-lookup";
 import { WorkspacePathPicker } from "./workspace-path-picker";
 import { deviceConnection } from "../../lib/device-connection";
 
@@ -59,7 +61,11 @@ export function WorkspaceEditor({
   // Its device is connected (it reported the folder missing); removing
   // never touches the folder.
   const offline = deviceConnection(device) !== "online" && !folderMissing;
+  const { pathSyntax } = platformForDeviceSystem(device.system);
   const title = t(`editor.titles.${edit.kind}`);
+  const path = folderPathForSubmit(value, pathSyntax, {
+    preservePosixTrailingSlash: true,
+  });
   async function submit() {
     if (pending.current || blocked || (edit.kind !== "rename" && offline))
       return;
@@ -67,12 +73,16 @@ export function WorkspaceEditor({
     setBusy(true);
     setError("");
     try {
-      const saved =
-        edit.kind === "add"
-          ? await createWorkspace({ deviceId: device.id, path: value.trim() })
-          : edit.kind === "rename"
+      let saved: WorkspaceProjection;
+      if (edit.kind === "add") {
+        if (!path) return;
+        saved = await createWorkspace({ deviceId: device.id, path });
+      } else {
+        saved =
+          edit.kind === "rename"
             ? await renameWorkspace(edit.workspace.id, value.trim())
             : await deleteWorkspace(edit.workspace.id);
+      }
       // The mutation has succeeded. Refresh errors must not invite resubmission.
       await onSaved(edit.kind, saved);
       onClose();
@@ -124,6 +134,7 @@ export function WorkspaceEditor({
             {edit.kind === "add" ? (
               <WorkspacePathPicker
                 deviceId={device.id}
+                syntax={pathSyntax}
                 disabled={busy}
                 inputRef={field}
                 offline={offline}
@@ -162,7 +173,9 @@ export function WorkspaceEditor({
               busy ||
               blocked ||
               (offline && edit.kind !== "rename") ||
-              (!removing && !value.trim())
+              (edit.kind === "add" &&
+                !folderPathForSubmit(value, pathSyntax)) ||
+              (edit.kind === "rename" && !value.trim())
             }
           >
             {busy
