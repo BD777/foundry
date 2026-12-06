@@ -51,4 +51,4 @@
 | 提案结果                     | `desktop-light-approvals.png`   | `mobile-dark-approvals.png`   |
 | 助理首页的合并通知和帮手回复 | `desktop-light-home.png`        | `mobile-dark-home.png`        |
 
-截图保存在主工作区的 `.foundry/attachments/20261207/dev369/`。点帮手标题后可在同一事项 URL 下看到来源对话，见 `desktop-light-in-place.png`。浏览器断言两种尺寸的页面宽度和事实正文隐藏，双语标签与链接目标由 Web 测试覆盖。
+截图保存在主工作区的 `.foundry/attachments/20261207/dev369/`。点帮手标题后可在同一事项 URL 下看到来源对话，Esc 关闭浮层后焦点返回原链接。桌面和手机宽度都通过，见 `desktop-light-in-place.png` 和 `mobile-dark-in-place.png`。浏览器断言两种尺寸的页面宽度和事实正文隐藏，双语标签与链接目标由 Web 测试覆盖。
