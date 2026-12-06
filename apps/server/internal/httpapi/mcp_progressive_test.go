@@ -92,7 +92,7 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 		t.Fatalf("register multi-runtime daemon: %v", err)
 	}
 
-	createSession := func(provider, source, role string) string {
+	createSession := func(provider, source string) string {
 		t.Helper()
 		session, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
 			WorkspaceID: claudeChat.WorkspaceID,
@@ -100,7 +100,6 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 			Provider:    provider,
 			Prompt:      "check progressive disclosure",
 			Source:      source,
-			Role:        role,
 		})
 		if err != nil {
 			t.Fatalf("create %s session: %v", provider, err)
@@ -116,9 +115,9 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	codexToken := createSession("codex", "chat", "")
-	agyToken := createSession("antigravity", "chat", "")
-	agyVerifierToken := createSession("antigravity", store.SessionSourceVerification, "")
+	codexToken := createSession("codex", "chat")
+	agyToken := createSession("antigravity", "chat")
+	agyVerifierToken := createSession("antigravity", store.SessionSourceVerification)
 
 	claudeNames, claudeBytes := mcpListedToolsAt(t, handler, "/api/mcp", claudeToken)
 	if slices.Contains(claudeNames, foundryToolsMetaName) {
@@ -142,16 +141,6 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 		for _, core := range []string{"list_sessions", "create_session", "send_message", "read_context", "list_workspaces", "list_resources"} {
 			if !slices.Contains(names, core) {
 				t.Errorf("%s compact surface missing core tool %s", name, core)
-			}
-		}
-	}
-
-	for _, provider := range []string{"codex", "antigravity"} {
-		token := createSession(provider, "chat", store.AgentSessionRolePersonalAgent)
-		names, _ := mcpListedToolsAt(t, handler, "/api/mcp", token)
-		for _, name := range []string{"update_list", "dispatch_item", "find_in_projects"} {
-			if !slices.Contains(names, name) {
-				t.Errorf("%s assistant must list %s directly, got %v", provider, name, names)
 			}
 		}
 	}
@@ -208,5 +197,31 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 	selfCall := mcpCallRaw(t, handler, "/api/mcp", agyToken, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"foundry_tools","arguments":{"op":"call","name":"foundry_tools","arguments":{"op":"search"}}}}`)
 	if isErr, _ := selfCall["result"].(map[string]any)["isError"].(bool); !isErr {
 		t.Fatalf("recursive foundry_tools call should return tool error: %+v", selfCall)
+	}
+}
+
+// The role-specific core remains listed on Codex and Antigravity. Claude's
+// native metadata is scoped to an assistant and preserves its search hint.
+func TestMCPAssistantRoutingToolsAreCore(t *testing.T) {
+	t.Parallel()
+	role := store.AgentSessionRolePersonalAgent
+	for _, name := range []string{"update_list", "dispatch_item", "find_in_projects"} {
+		if !isMCPCoreToolForRole(role, name) || isMCPCoreToolForRole("", name) {
+			t.Errorf("%s should be core only for the assistant", name)
+		}
+	}
+	for _, name := range []string{"create_session", "update_list", "dispatch_item", "find_in_projects"} {
+		for _, tool := range remoteMCPTools {
+			if tool.name != name {
+				continue
+			}
+			native := string(mcpNativeToolDefinition(tool, role))
+			if !strings.Contains(native, `"anthropic/alwaysLoad":true`) || !strings.Contains(native, `"anthropic/searchHint"`) {
+				t.Errorf("assistant %s metadata: %s", name, native)
+			}
+			if ordinary := string(mcpNativeToolDefinition(tool, "")); ordinary != string(tool.definition) {
+				t.Errorf("ordinary chat %s metadata changed", name)
+			}
+		}
 	}
 }
