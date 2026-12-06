@@ -9,37 +9,39 @@
 - 原生读取的 `AGENTS.md` 管理段新增路由用法，版本 `2026-12-07.2`。项目候选只是事实，派工判断和工具调用仍来自助理。DEV-365 会在同一节扩展同回合首派。
 - Codex 和 Antigravity 的紧凑 MCP 清单本来已列出 `update_list` 和 `dispatch_item`，本次将已有 `find_in_projects` 加入助理清单。Claude 原生 Tool Search 在基线的续派中重复搜索 `create_session`，因此为助理会话的四个核心工具设置原生 `alwaysLoad` 元数据。工具执行和普通聊天的权限及清单策略保持原样。
 
-## 现有的三条输入路径
+## 现有注入清单
 
-| 路径 | 原有内容 |
-| --- | --- |
-| 文件 | Server 把 `RunFor.Files` 放入 `run_session.personalAgentFiles`，Worker 写助理工作区的 `AGENTS.md` 管理段、初始默认说明、摘要和索引、设备文件、示例、upkeep、首页换段交接及助理 Skills。管理段含身份、规则、已确认的记忆、可用页面等。已有说明由 Worker 合并并保留本人编辑。频道拿项目与设备文件和对应入口文件。文件经原生运行时加载或模型主动读取。 |
-| 提示词文本 | Server 的 `WithTurnContext` 保留原输入并追加 `[Context from Foundry for this turn: not the person's words]` 区块，内容包括当前时间、本机、本人近期聊天位置，以及收件 ID、来源 ID、收件时间、时区和重试来源。事项回合追加事项原话、摘要、计划、归属和 holder，新事项对话换段可追加上一段交接。提示文本内现有的帮手回报、事项信号和本人答复仍由原队列投递。 |
-| MCP 返回 | 助理发起调用后，原 handler 返回清单、状态、摘要、详情或工具发现的 schema。新增的是原生 `tools/list` 可见性元数据。路由索引只由文件提供。 |
+下表记录当前行为。大小是源码预算或合成文件样本，不能直接换算成模型 token。
 
-代码入口见 [助理文件组装](../../apps/server/internal/personalagent/assistant/instructions.go)、[Worker 文件写入](../../packages/worker/src/session/personal-agent-files.ts) 和 [MCP 工具清单](../../apps/server/internal/httpapi/mcp_progressive.go)。
+| 内容                                            | 代码位置                                                                                                                                         | 何时进入运行时                                                                                                                                                                                                | 大致大小                                                                                                           |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 逐轮 `TurnContext`（「来自 Foundry 的上下文」） | `assistant/instructions.go` 的 `RunFor`、`WithTurnContext`，`prompt/prompt.go` 的 `TurnContext`，`assistant/item_conversation.go` 的 `itemFacts` | 助理派发输入时追加在原话后。含当前时间和时区、本机、本人最近聊天位置、收件 ID / 时间及重试来源。事项另含原话、摘要、计划、归属、holder，新段首次可带交接与最近对话。回报和答复信号另以队列输入投递。          | 普通首页数百 B，事项通常数 KiB，受摘要、计划和交接文本影响。                                                       |
+| 原生说明和供按需读取的文件                      | `prompt/prompt.go` 的 `ManagedBlock`、`RunFiles`，`session_dispatch.go`，Worker `personal-agent-files.ts`                                        | 派发时随 `personalAgentFiles` 发给 Worker。Worker 写 `AGENTS.md` 管理段并合并本人说明，提供项目和设备文件、routing index、upkeep、示例、首页换段交接、原生技能目录。频道走项目文件和自己的 `CLAUDE.md` 入口。 | 合成助理 `AGENTS.md` 约 10.5 KiB，索引约 2.6 KiB，示例约 1.2 KiB，upkeep 样本 76 B。摘要、交接和技能按实际文件计。 |
+| Provider system/developer prompt                | Worker `session-launch-options.ts` 的 `sessionDeviceNotes`、`claudeSessionOptions`，`runner/codex-options.ts`                                    | 原生运行时自行加载系统说明。Foundry 的 SDK system/developer 追加字段只用于独立 verifier 角色。这里的 `prompt/system.md` 是助理 `AGENTS.md` 的默认模板。                                                       | 普通助理的 Foundry 追加量为 0 B。厂商实际系统提示大小由厂商决定。                                                  |
+| MCP 初始化与工具定义                            | `httpapi/mcp_instructions.go`、`mcp_progressive.go` 和 `mcp.go`                                                                                  | MCP initialize 返回用途、账号访问约束、可选的共享系统账号提示和紧凑目录入口。`tools/list` 公开角色允许的 schema 及原生发现元数据，详细 schema 可由 `foundry_tools` 查找。                                     | 初始化说明最多 512 字符，schema 按工具和客户端可见目录变化。                                                       |
+| MCP 工具结果增加项                              | `httpapi/mcp.go` 的 `handleMCP`、`boundMCPResult`，`mcp_resources.go` 的 `resourceNoticeContent`                                                 | 工具返回业务数据或错误文本。持有资源时可在结果追加 `Resource notices`。超预算的返回可裁剪并追加截断标记、分页或缩小查询的提示。                                                                               | 文本默认预算 12,000 B，单工具额度 1,000–32,000 B。通知按实际条数计。                                               |
 
 ## Dev 对照
 
 `e2e-alice` 使用已有隔离 DEV-148 设备，合成项目 `dev366-harbor` 和 `dev366-meadow`，同一协调和执行配置 Limen / Claude Opus high。基线 Server `ca8948293dab`，Web `b99b1f9ecccfe9d4`。用真实收件 API 发相同请求，从既有 SQLite 事件只读提取 `Requesting model` 和目标 Claude SDK 启动。不使用额外埋点。一次样本对单一设备和模型有参考价值，冷暖、队列和上下文会影响单次用时。继续原首页逐字重放时，助理从已完成事项找回两个原结果，未重复派工。正式复测用同一个测试账号和设备下的空历史助理，复制执行配置及权限范围，避免把历史去重算成加速。
 
-| 用例 | 前 · 秒 / 协调请求 | 后 · 秒 / 协调请求 | 路由 |
-| --- | ---: | ---: | --- |
-| 具名项目 | 71.93 / 6 | 116.24 / 5 | 都进 Harbor |
-| 隐式项目 | 77.87 / 7 | 26.03 / 4 | 都进 Meadow |
-| 既有事项，独立复核 | 121.47 / 10 | 64.73 / 7 | 都进 Harbor |
-| 既有事项，继续原帮手 | 65.06 / 2 | 48.89 / 9 | 都在 Harbor 继续已有帮手，基线复用 SDK，复测重新启动 SDK |
+| 用例                 | 前 · 秒 / 协调请求 | 后 · 秒 / 协调请求 | 路由                                                     |
+| -------------------- | -----------------: | -----------------: | -------------------------------------------------------- |
+| 具名项目             |          71.93 / 6 |         116.24 / 5 | 都进 Harbor                                              |
+| 隐式项目             |          77.87 / 7 |          26.03 / 4 | 都进 Meadow                                              |
+| 既有事项，独立复核   |        121.47 / 10 |          64.73 / 7 | 都进 Harbor                                              |
+| 既有事项，继续原帮手 |          65.06 / 2 |          48.89 / 9 | 都在 Harbor 继续已有帮手，基线复用 SDK，复测重新启动 SDK |
 
 - 具名用例从收件到协调端首次准备技能事件，基线为 28.45 秒，复测为 65.93 秒。复测的收件回执曾遇到 Server 上下文超时，启动后实际读取了新索引。两次用例端到端耗时的差值包含这段等待。
 - 隐式用例少了 3 次协调模型请求、51.84 秒。独立复核的基线首回合查找工具后未派出，后续事项信号触发了派工，两段共同计入。复测也计入收到用户输入后仍在运行的事项协调工作。后两例的复测各有 3 次模型请求来自本人输入的协调回合，另有 4 次与 6 次是此前已开始的事项信号回合。表中计数是在收件到 SDK 启动窗口内可见的 `Requesting model` 次数。
 - 收件与目标事件对应关系如下。凡是复用 SDK，用 `Reused active Claude Agent SDK` 作为终点，否则用 `Started Claude Agent SDK`。
 
-| 用例 | 前收件 → 目标 | 后收件 → 目标 |
-| --- | --- | --- |
-| 具名 | `inbox_25fd59fb79242e0eb075706403129940` → `sess_1796578334044006675` | `inbox_80874a8ed4d08905de9df016b8d63886` → `sess_1796580043376814955` |
-| 隐式 | `inbox_c4af1e6178e45dafbe5dd652c101f674` → `sess_1796578456870239749` | `inbox_80b07e1d9122b20ee5b5cb1ee5deedb4` → `sess_1796580074125761591` |
+| 用例     | 前收件 → 目标                                                         | 后收件 → 目标                                                         |
+| -------- | --------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 具名     | `inbox_25fd59fb79242e0eb075706403129940` → `sess_1796578334044006675` | `inbox_80874a8ed4d08905de9df016b8d63886` → `sess_1796580043376814955` |
+| 隐式     | `inbox_c4af1e6178e45dafbe5dd652c101f674` → `sess_1796578456870239749` | `inbox_80b07e1d9122b20ee5b5cb1ee5deedb4` → `sess_1796580074125761591` |
 | 独立复核 | `inbox_38836724ad0ba4c9aa62073aaa784f0e` → `sess_1796578568502099074` | `inbox_63efa49e038792ee949416190696ed22` → `sess_1796580141156059095` |
-| 续聊 | `inbox_33559b08198e6a9f016bc8e8446e7473` → `sess_1796578334044006675` | `inbox_3f61eabc9b11d77490cd1e5e6b530d5d` → `sess_1796580141156059095` |
+| 续聊     | `inbox_33559b08198e6a9f016bc8e8446e7473` → `sess_1796578334044006675` | `inbox_3f61eabc9b11d77490cd1e5e6b530d5d` → `sess_1796580141156059095` |
 
 ## 发布与检查
 
