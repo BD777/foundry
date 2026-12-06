@@ -515,6 +515,11 @@ func (s *Store) DeleteAssistant(ctx context.Context, assistantID string) error {
 				return fmt.Errorf("delete assistant package: %w", err)
 			}
 		}
+		for _, table := range []string{"workspace_chat_review_days", "workspace_chat_reviewed"} {
+			if _, err := tx.conn().ExecContext(ctx, `DELETE FROM `+table+` WHERE assistant_id = ?`, assistantID); err != nil {
+				return fmt.Errorf("delete assistant %s: %w", table, err)
+			}
+		}
 		if _, err := tx.conn().ExecContext(ctx, `DELETE FROM assistants WHERE id = ?`, assistantID); err != nil {
 			return fmt.Errorf("delete assistant: %w", err)
 		}

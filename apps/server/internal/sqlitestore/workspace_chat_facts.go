@@ -10,7 +10,9 @@ import (
 
 const ownWorkspaceChat = `
 	json_extract(agent_sessions.payload_json, '$.createdByUserId') = ? AND
-	json_extract(agent_sessions.payload_json, '$.source') = 'chat' AND
+	json_extract(agent_sessions.payload_json, '$.source') = '` + store.SessionSourceChat + `' AND
+	NOT EXISTS (SELECT 1 FROM assistants a WHERE a.home_workspace_id = agent_sessions.workspace_id OR
+		EXISTS (SELECT 1 FROM json_each(a.former_workspace_ids) WHERE value = agent_sessions.workspace_id)) AND
 	agent_sessions.parent_session_id = '' AND
 	COALESCE(json_extract(agent_sessions.payload_json, '$.issueId'), '') = '' AND
 	COALESCE(json_extract(agent_sessions.payload_json, '$.role'), '') = '' AND
@@ -77,7 +79,7 @@ func (s *Store) ListWorkspaceChatFacts(ctx context.Context, query store.Workspac
 			COALESCE(NULLIF(title.title, ''), json_extract(agent_sessions.payload_json, '$.title'), '') AS title,
 			agent_sessions.status, agent_sessions.activity_at,
 			COALESCE((SELECT e.created_at FROM agent_session_events e WHERE e.session_id = agent_sessions.id
-				AND json_extract(e.payload_json, '$.label') = 'User message'
+				AND json_extract(e.payload_json, '$.label') = '`+store.EventLabelUserMessage+`'
 				AND COALESCE(json_extract(e.payload_json, '$.metadata.inputSource.kind'), 'person') = 'person'
 				ORDER BY e.created_at DESC, e.id DESC LIMIT 1), '') AS person_input,
 			COALESCE(reads.opened_at, '') AS opened_at,
