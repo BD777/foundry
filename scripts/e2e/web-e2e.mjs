@@ -249,6 +249,64 @@ async function checkInlineItemWait(stack, page, assistant) {
     sourcePrompt,
     now,
   });
+  await checkWorkspaceChatTracking(stack, page, workspace.id);
+}
+
+async function checkWorkspaceChatTracking(stack, page, workspaceId) {
+  const prompt = "Verify the counts for the linked workspace chat.";
+  const title = "Counts from the workspace chat";
+  const session = await stack.ownerRequest("POST", "/api/agent-sessions", {
+    workspaceId,
+    provider: "claude",
+    profileId: stack.profile,
+    prompt,
+    source: "chat",
+    title,
+  });
+  await stack.sessionClient(workspaceId).settle(session.id);
+  await page.goto(
+    `${stack.base}/chats/${session.id}?workspace=${workspaceId}`,
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
+  await page
+    .getByRole("button", { name: "Ask Assistant to follow", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Ask Assistant to follow" });
+  const itemTitle = dialog.getByRole("textbox", { name: "Item title" });
+  check(
+    (await itemTitle.inputValue()).length > 0,
+    "tracking should prefill the chat title",
+  );
+  await itemTitle.fill(title);
+  await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
+  const link = page
+    .getByRole("dialog", { name: "Tracked as item" })
+    .getByRole("link", { name: "Open item" });
+  const tracking = await stack.ownerRequest(
+    "GET",
+    `/api/agent-sessions/${session.id}/item-tracking`,
+  );
+  check(
+    tracking.itemId && tracking.text === title,
+    "the chat should link to the titled item",
+  );
+  await link.click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Details" })
+    .getByRole("link", { name: /Workspace chat/ })
+    .click();
+  const source = page.getByRole("dialog", { name: "Source conversation" });
+  await source.getByText(prompt, { exact: true }).waitFor();
+  check(
+    new URL(page.url()).pathname === `/items/${tracking.itemId}`,
+    "opening the linked chat should preserve the item URL",
+  );
+  console.log(
+    "✔ workspace-chat-tracking: a person linked an existing chat and opened that conversation in the item",
+  );
 }
 
 async function checkItemSource(

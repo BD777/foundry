@@ -293,6 +293,9 @@ export function ActiveView({
             devices={data.devices}
             onSelectItem={(itemId) => location.setSelectedItemId(itemId ?? "")}
             needsYouByItem={needsYouByItem}
+            onOpenTrackedChat={(itemId, sessionId, trigger) =>
+              setSource({ itemId, sessionId, trigger })
+            }
             renderNeedsYou={(item, onChanged, openSource) => (
               <ItemPendingCards
                 drafts={pendingDrafts}
@@ -323,7 +326,7 @@ export function ActiveView({
           {source && source.itemId === selectedItemId ? (
             <ItemSourceDialog
               data={data}
-              key={source.entry.id}
+              key={source.entry?.id ?? source.sessionId}
               notify={setNotice}
               onClose={() => setSource(undefined)}
               pending={pending}

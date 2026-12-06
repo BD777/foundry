@@ -15,6 +15,7 @@ import { WaitingChildrenStatus } from "./waiting-children-status";
  * list, and the context panel toggle (`contextOpen` undefined: no panel).
  */
 export function ChatThreadHeader({
+  tracking,
   contextOpen,
   goal,
   hiddenTurns,
@@ -26,6 +27,7 @@ export function ChatThreadHeader({
   title,
   waitingChildCount,
 }: {
+  tracking?: ReactNode;
   contextOpen: boolean | undefined;
   /**
    * The open session's goal: where the details panel is a card over the
@@ -62,6 +64,7 @@ export function ChatThreadHeader({
         onOpen={onRevealWaitingChildren}
       />
       <div className="inline-flex flex-none items-center gap-2">
+        {tracking}
         {goal && contextOpen !== undefined ? (
           <Button
             aria-expanded={contextOpen}

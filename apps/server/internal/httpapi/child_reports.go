@@ -74,6 +74,7 @@ func (r childReportReactions) SessionChanged(ctx context.Context, change session
 	if session.ParentSessionID != "" {
 		r.s.reportChildTurn(ctx, session)
 	}
+	r.s.reportTrackedChatTurn(ctx, session)
 	// Task observers have already recorded the helper's actual status.
 	// The item fact follows the report, including when the report was
 	// skipped (for example an opted-out or canceled helper).

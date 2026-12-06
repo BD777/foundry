@@ -1,6 +1,7 @@
 import { Alert } from "../../components/ui/alert";
 import { ChatArchiveFeedback } from "./archive/chat-archive-feedback";
 import { sidebarWorkCounts } from "./context/chat-work-state";
+import { ChatItemTracking } from "./chat-item-tracking";
 import { ChatThreadHeader } from "./chat-thread-header";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -225,6 +226,14 @@ export function ChatSurface(props: ChatSurfaceProps) {
           }
         >
           <ChatThreadHeader
+            tracking={
+              props.tracking ? (
+                <ChatItemTracking
+                  key={props.tracking.sessionId}
+                  {...props.tracking}
+                />
+              ) : undefined
+            }
             goal={contextCard?.goal}
             hiddenTurns={hiddenTurns}
             onlyMine={onlyMine}

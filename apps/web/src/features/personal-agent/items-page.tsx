@@ -61,6 +61,11 @@ export interface AssistantItemsPageProps {
   ) => ReactNode;
   sidebarCollapsed?: boolean;
   devices?: DeviceProjection[];
+  onOpenTrackedChat?: (
+    itemId: string,
+    sessionId: string,
+    trigger: HTMLElement,
+  ) => void;
   onSelectItem: (itemId: string | undefined) => void;
   /** Back to the assistant's conversation, e.g. after asking for a summary. */
   onOpenAssistant: () => void;
@@ -86,6 +91,7 @@ export function AssistantItemsPage({
   needsYouByItem,
   renderNeedsYou,
   onSelectItem,
+  onOpenTrackedChat,
   onOpenAssistant,
   workspaces,
   workspacesLoaded = true,
@@ -390,6 +396,16 @@ export function AssistantItemsPage({
                     (entry) => entry.status === "open",
                   )}
                   onChanged={reloadAll}
+                  onOpenTrackedChat={
+                    onOpenTrackedChat
+                      ? (sessionId, trigger) =>
+                          onOpenTrackedChat(
+                            selectedDetail.item.id,
+                            sessionId,
+                            trigger,
+                          )
+                      : undefined
+                  }
                   onOpenAssistant={onOpenAssistant}
                   onDeleted={() => {
                     backToList();

@@ -553,6 +553,7 @@ export const personalAgent: Translation<typeof en> = {
       taskWhere: "在「{{project}}」",
     },
     helper: {
+      trackedChat: "工作区对话",
       unnamed: "一项执行",
       status: {
         queued: "排队中",
@@ -678,6 +679,8 @@ export const personalAgent: Translation<typeof en> = {
       session: "对话",
     },
     event: {
+      sessionUntracked: "本人取消了对话关联",
+      sessionTracked: "本人关联了对话",
       created: "创建",
       edited: "编辑了",
       ownerChanged: "负责人：{{from}} → {{to}}",

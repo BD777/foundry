@@ -142,7 +142,11 @@ func (s *Service) ItemSignalTarget(ctx context.Context, ref store.PersonalAgentI
 	if err != nil {
 		return target
 	}
-	if holder := s.CurrentPart(ctx, item.HolderSessionID); s.liveItemFollower(ctx, item.AssistantID, holder, "") {
+	holder := s.CurrentPart(ctx, item.HolderSessionID)
+	if tracked, err := s.store.PersonalAgentSessionTracking(ctx, holder); err == nil && tracked == ref {
+		holder = ""
+	}
+	if s.liveItemFollower(ctx, item.AssistantID, holder, "") {
 		target.SessionID, target.Via = holder, SignalViaHolder
 		target.TookOver = holder != item.HolderSessionID
 		return target

@@ -103,6 +103,7 @@ func (s *Store) migratePersonalAgentItems(ctx context.Context) error {
 		for _, column := range []struct{ name, definition string }{
 			{"status", `TEXT NOT NULL DEFAULT 'running'`},
 			{"ended_at", `TEXT NOT NULL DEFAULT ''`},
+			{"person_tracked", `INTEGER NOT NULL DEFAULT 0`},
 		} {
 			if _, err := tx.addColumnIfMissing(ctx, "pa_item_helpers", column.name, column.definition); err != nil {
 				return err

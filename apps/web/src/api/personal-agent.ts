@@ -730,3 +730,39 @@ export function getAssistantComposerSkills(
     `${personalAgentApiBase(assistantId)}/composer-skills${query}`,
   );
 }
+
+export interface SessionItemTracking {
+  itemId?: string;
+  text?: string;
+}
+
+const sessionTrackingPath = (sessionId: string) =>
+  `/api/agent-sessions/${id(sessionId)}/item-tracking`;
+
+export function getSessionItemTracking(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<SessionItemTracking> {
+  return request("GET", sessionTrackingPath(sessionId), { signal });
+}
+
+export function trackSessionItem(
+  sessionId: string,
+  body: { text: string } | { itemId: string },
+  idempotencyKey: string,
+): Promise<SessionItemTracking> {
+  return request("PUT", sessionTrackingPath(sessionId), {
+    body,
+    idempotencyKey,
+  });
+}
+
+export function untrackSessionItem(
+  sessionId: string,
+  itemId: string,
+): Promise<SessionItemTracking> {
+  return request(
+    "DELETE",
+    `${sessionTrackingPath(sessionId)}?itemId=${id(itemId)}`,
+  );
+}

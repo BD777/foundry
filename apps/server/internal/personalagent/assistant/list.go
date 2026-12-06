@@ -861,7 +861,13 @@ func (s *Service) ReadList(ctx context.Context, scope Scope, args map[string]jso
 	}
 	items := make([]listItemView, 0, len(page.Items))
 	for _, item := range page.Items {
-		items = append(items, listItemViewOf(item, page.Helpers[item.ID]))
+		var visible []store.PersonalAgentTask
+		for _, helper := range page.Helpers[item.ID] {
+			if !helper.PersonTracked || scope.Reaches(helper.WorkspaceID) {
+				visible = append(visible, helper)
+			}
+		}
+		items = append(items, listItemViewOf(item, visible))
 	}
 	return listPage{Now: time.Now().In(location).Format("2006-01-02 15:04 MST"), Total: page.Total, Offset: page.Offset,
 		NextOffset: page.NextOffset, Items: items, Operations: operations}, nil

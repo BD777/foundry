@@ -16,6 +16,8 @@
 
 2026-12-07 Server / Web：[DEV-364 助理和事项的技能选择](DEV-364-assistant-skill-slash.md)。助理首页与事项共用 `/` 菜单，跨工作区选择写入可编辑的范围引用。dev Server `d8d353e1c07f`、Web `d950cbc28b5ffe3c` 已发布。真实浏览器测得冷打开 1 次目录请求，缓存期内重开 0 次，待本人验收。
 
+2026-12-07 Server / Web：[DEV-365 第一批 · 工作区对话加入事项](DEV-365-1-workspace-chat-tracking.md)。第二、三批分别为助理入口和跨工作区回顾。
+
 2026-12-06 Server / Web：[DEV-363 事项详情内直接处理「等你处理」](DEV-363-item-needs-you-inline.md)。第一批已合入 PR #347。第二批来源对话浮层已部署 dev Web `ae43459d8b7126a6`，跨工作区发信、390px 和桌面焦点恢复已验证，待验收。
 
 2026-12-06 Server / Web / Worker：[DEV-362 Windows 工作区路径与 Platform 接口](DEV-362-platform-device-paths.md)。Add / Locate / Move 按目标设备解析路径，保留 Windows 盘根。dev 已发布，LG-GRAM 与 sg-chaos 已验证加载新宿主，待本人验收。

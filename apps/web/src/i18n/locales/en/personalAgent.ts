@@ -615,6 +615,7 @@ export const personalAgent = {
       taskWhere: "In “{{project}}”",
     },
     helper: {
+      trackedChat: "Workspace chat",
       unnamed: "a helper",
       status: {
         queued: "Waiting its turn",
@@ -744,6 +745,8 @@ export const personalAgent = {
       session: "A chat",
     },
     event: {
+      sessionUntracked: "Person unlinked a chat",
+      sessionTracked: "Person linked a chat",
       created: "Created",
       edited: "Edited",
       ownerChanged: "Owner: {{from}} → {{to}}",

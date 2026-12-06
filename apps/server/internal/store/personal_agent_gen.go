@@ -478,10 +478,13 @@ type PersonalAgentItemHelper struct {
 	WorkspaceID string `json:"workspaceId,omitempty"`
 
 	// Status queued, running, asking, done, failed or cancelled.
-	Status    string `json:"status"`
-	ReadOnly  bool   `json:"readOnly"`
-	StartedAt string `json:"startedAt,omitempty"`
-	EndedAt   string `json:"endedAt,omitempty"`
+	Status   string `json:"status"`
+	ReadOnly bool   `json:"readOnly"`
+
+	// PersonTracked The person linked a workspace chat they started.
+	PersonTracked bool   `json:"personTracked,omitempty"`
+	StartedAt     string `json:"startedAt,omitempty"`
+	EndedAt       string `json:"endedAt,omitempty"`
 
 	// Archived The helper's session is archived.
 	Archived bool `json:"archived,omitempty"`

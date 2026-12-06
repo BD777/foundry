@@ -66,6 +66,9 @@ type IdlePersonalAgentItem struct {
 // PersonalAgentItemSignalStore keeps the items the helpers of sessions other
 // than the assistant work on, and the signals waiting on items.
 type PersonalAgentItemSignalStore interface {
+	TrackPersonalAgentSession(ctx context.Context, sessionID string, item PersonalAgentListItem, signal PersonalAgentItemSignal) (PersonalAgentListItem, error)
+	UntrackPersonalAgentSession(ctx context.Context, userID, sessionID, itemID string) error
+	PersonalAgentSessionTracking(ctx context.Context, sessionID string) (PersonalAgentItemRef, error)
 	// LinkPersonalAgentItemHelper ties a helper a session the person started
 	// in a workspace created to an item (create_session or send_message
 	// itemId), recording helper_started on the item it joins for actor. The

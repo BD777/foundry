@@ -54,6 +54,7 @@ export interface ItemDetailProps {
   assistantId?: string;
   detail: PersonalAgentItemDetail;
   needsYou?: ReactNode;
+  onOpenTrackedChat?: (sessionId: string, trigger: HTMLElement) => void;
   /** The open items, for a plan's dependencies. */
   items: PersonalAgentItem[];
   operations: PersonalAgentOperation[];
@@ -76,6 +77,7 @@ export function ItemDetail({
   assistantId,
   detail,
   needsYou,
+  onOpenTrackedChat,
   items,
   operations,
   workspaces,
@@ -382,11 +384,31 @@ export function ItemDetail({
                 <ContextLinkRow
                   href={chatHref(helper.sessionId, helper.workspaceId)}
                   rel="noopener"
-                  target="_blank"
+                  target={
+                    helper.personTracked && onOpenTrackedChat
+                      ? undefined
+                      : "_blank"
+                  }
                   title={helper.title}
+                  onClick={(event) => {
+                    if (
+                      !helper.personTracked ||
+                      !onOpenTrackedChat ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    )
+                      return;
+                    event.preventDefault();
+                    onOpenTrackedChat(helper.sessionId, event.currentTarget);
+                  }}
                 >
                   <ContextRowCopy
                     detail={[
+                      helper.personTracked
+                        ? t("items.helper.trackedChat")
+                        : undefined,
                       helper.project,
                       helperStatusLabel(helper.status, t),
                       relativeWhen(helper.startedAt),
@@ -811,6 +833,12 @@ function TimelineRow({
       break;
     case "summary_updated":
       line = t("items.event.summaryUpdated");
+      break;
+    case "session_tracked":
+      line = t("items.event.sessionTracked");
+      break;
+    case "session_untracked":
+      line = t("items.event.sessionUntracked");
       break;
     case "helper_started":
       line = t("items.event.helperStarted", { title });
