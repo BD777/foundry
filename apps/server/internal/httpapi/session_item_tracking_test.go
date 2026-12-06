@@ -46,6 +46,15 @@ func TestAssistantFastDispatchRoutes(t *testing.T) {
 	if err != nil || session.Input.ID != key || session.ParentSessionID != "" || session.Source != store.SessionSourceChat {
 		t.Fatalf("expected an ordinary chat with its first input, got %+v, error %v", session, err)
 	}
+	signals, err := f.server.store.WaitingPersonalAgentItemSignals(ctx, agent.ID, itemID)
+	if err != nil || len(signals) != 1 || signals[0].Source == nil || len(signals[0].Source.Notices) != 1 {
+		t.Fatalf("expected one structured tracking notice, got %+v, error %v", signals, err)
+	}
+	notice := signals[0].Source.Notices[0]
+	if notice.Kind != "tracked_chat_linked" || notice.SessionID != sessionID || notice.WorkspaceID != "ws_alice" || notice.Title != session.Title {
+		t.Fatalf("notice does not identify the tracked chat: %+v", notice)
+	}
+
 	retry := doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, path, start))
 	expectStatus(t, retry, http.StatusCreated, "replay start")
 	retryReceipt := decodeItemBody(t, retry)
