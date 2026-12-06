@@ -2,7 +2,7 @@ import {
   resourceTypeIds,
   type ResourceInstance,
   type ResourceList,
-  type ResourcePlatform,
+  platformFromOsLabel,
   type ResourceReadiness,
   type ResourceSource,
   type ResourceSourceStatus,
@@ -154,14 +154,6 @@ export function stateTone(
   }
 }
 
-const osPlatforms: Record<string, ResourcePlatform | undefined> = {
-  darwin: "macos",
-  macos: "macos",
-  win32: "windows",
-  windows: "windows",
-  linux: "linux",
-};
-
 /** A compute instance's details in words: "10 CPUs · 16 GiB · macOS arm64 · load 1.2". */
 export function computeDetailsText(details: Record<string, string>): string {
   const parts: string[] = [];
@@ -170,10 +162,11 @@ export function computeDetailsText(details: Record<string, string>): string {
     parts.push(i18n.t("resources:compute.cpus", { count: cpus }));
   if (details.memoryGiB)
     parts.push(i18n.t("resources:compute.memory", { gib: details.memoryGiB }));
-  const platform = osPlatforms[details.os?.toLowerCase() ?? ""];
-  const os = platform
-    ? i18n.t(`resources:platforms.${platform}`)
-    : (details.os ?? "");
+  const { id: platform } = platformFromOsLabel(details.os);
+  const os =
+    platform !== "unknown"
+      ? i18n.t(`resources:platforms.${platform}`)
+      : (details.os ?? "");
   const system = [os, details.arch ?? ""].filter(Boolean).join(" ");
   if (system) parts.push(system);
   if (details.loadAvg)

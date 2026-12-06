@@ -100,3 +100,67 @@ test("samePath follows a linked path to the directory it names", async (t) => {
   assert.equal(samePath(join(root, "missing"), real), false);
   assert.equal(samePath("", real), false);
 });
+
+test("workspace browser and registration resolve Windows drive roots independently of cwd", async () => {
+  const { windowsDevicePaths } = await import("@bd777/foundry-protocol");
+  const {
+    resolveBrowserFolderPath,
+    resolveExistingFolderInput,
+    workspaceFolderName,
+  } = await import("../dist/platform/workspace-folder-path.js");
+  const host = {
+    syntax: windowsDevicePaths,
+    home: () => "C:\\Users\\test",
+    resolve: (...parts) => win32.resolve("C:\\Users\\test\\.foundry", ...parts),
+  };
+  for (const input of ["C:", "C:/", "C:\\"]) {
+    assert.equal(resolveBrowserFolderPath(input, host), "C:\\");
+    assert.equal(resolveExistingFolderInput(input, host), "C:\\");
+  }
+  assert.equal(workspaceFolderName("C:\\", windowsDevicePaths), "C:\\");
+  assert.equal(
+    resolveBrowserFolderPath("~\\Documents", host),
+    "C:\\Users\\test\\Documents",
+  );
+  assert.equal(resolveBrowserFolderPath("D:/", host), "D:\\");
+  assert.equal(
+    resolveBrowserFolderPath("//server/share/", host),
+    "\\\\server\\share\\",
+  );
+  for (const invalid of ["C:Users", "\\Users", "//server", "//?/C:/"]) {
+    assert.throws(
+      () => resolveBrowserFolderPath(invalid, host),
+      /drive letter/,
+    );
+    assert.throws(
+      () => resolveExistingFolderInput(invalid, host),
+      /drive letter/,
+    );
+  }
+});
+
+test(
+  "native Windows listing starts at the drive root from a nested cwd",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const { safeDirectoryListing } =
+      await import("../dist/session/files/workspace-files.js");
+    const cwd = process.cwd();
+    const dir = await mkdtemp(join(tmpdir(), "fdy-drive-lookup-"));
+    const root = win32.parse(dir).root;
+    try {
+      process.chdir(dir);
+      const entries = safeDirectoryListing(root);
+      assert.ok(entries.length > 0);
+      assert.deepEqual(safeDirectoryListing(root.slice(0, 2)), entries);
+      assert.deepEqual(
+        safeDirectoryListing(root.replaceAll("\\", "/")),
+        entries,
+      );
+      assert.ok(entries.every(({ path }) => win32.dirname(path) === root));
+    } finally {
+      process.chdir(cwd);
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

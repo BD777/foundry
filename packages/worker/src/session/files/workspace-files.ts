@@ -11,7 +11,6 @@ import {
   statSync,
   type Dirent,
 } from "node:fs";
-import { homedir } from "node:os";
 import { extname, join, relative, resolve, sep } from "node:path";
 import type {
   WorkspaceDirectoryEntry,
@@ -21,6 +20,7 @@ import type {
 } from "@bd777/foundry-protocol";
 import type { ReadFilePayload } from "@bd777/foundry-protocol";
 import { within, insidePath } from "../../platform/paths.js";
+import { resolveBrowserFolderPath } from "../../platform/workspace-folder-path.js";
 import { readFilePrefix, utf8Prefix } from "./session-files.js";
 import { safeID } from "../../platform/utils.js";
 import { readFileDownloadChunk } from "./file-downloads.js";
@@ -159,14 +159,7 @@ export function safeWorkspaceFileRead(
 }
 
 export function resolveLocalBrowserPath(path: string): string {
-  const trimmed = path.trim();
-  if (trimmed === "" || trimmed === "~") {
-    return homedir();
-  }
-  if (trimmed.startsWith("~/")) {
-    return resolve(homedir(), trimmed.slice(2));
-  }
-  return resolve(trimmed);
+  return resolveBrowserFolderPath(path);
 }
 
 export function safeDirectoryListing(path: string): WorkspaceDirectoryEntry[] {

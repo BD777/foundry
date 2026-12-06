@@ -1,3 +1,4 @@
+import { getPlatformDescriptor } from "@bd777/foundry-protocol";
 import { Download } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -55,7 +56,7 @@ export function AddDeviceDialog({
   const [error, setError] = useState("");
   const { copied, copy, reset: resetCopied } = useCopied();
   const worker = useWorkerRelease();
-  const windows = platform === "windows";
+  const windows = getPlatformDescriptor(platform).setupShell === "powershell";
   const prompt = workerCommandPrompt(platform);
   const switchCommand = windows ? undefined : worker.update;
 

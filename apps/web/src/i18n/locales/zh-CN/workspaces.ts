@@ -337,6 +337,8 @@ export const workspaces: Translation<typeof en> = {
   pathPicker: {
     label: "工作区文件夹",
     placeholder: "/absolute/path/to/project",
+    windowsPlaceholder: "C:\\Users\\you\\project",
+    windowsQualified: "请输入带盘符的路径或完整的网络共享路径。",
     loading: "正在加载文件夹…",
   },
   move: {

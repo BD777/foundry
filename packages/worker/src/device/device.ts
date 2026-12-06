@@ -11,7 +11,10 @@ import type {
   DeviceProjection,
   DeviceSystem,
 } from "@bd777/foundry-protocol";
-import { currentPlatformHost } from "../platform/host/index.js";
+import {
+  currentPlatformHost,
+  currentPlatformId,
+} from "../platform/host/index.js";
 import {
   hardenPrivateFile,
   readJSONFile,
@@ -48,6 +51,7 @@ export function deviceSystem(): DeviceSystem {
   cachedSystem = {
     hostname: hostname(),
     ...currentPlatformHost.osDescriptor(),
+    platformId: currentPlatformId,
     kernel: `${os.type()} ${os.release()}`,
     arch: process.arch,
     cpuModel: cpus[0]?.model.trim() || undefined,

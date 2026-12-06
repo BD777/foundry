@@ -1,7 +1,12 @@
 import { FolderOpen } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import type { WorkspaceDirectoryEntry } from "@bd777/foundry-protocol";
+import {
+  windowsDevicePaths,
+  unsupportedWindowsFolder,
+  type DevicePathSyntax,
+  type WorkspaceDirectoryEntry,
+} from "@bd777/foundry-protocol";
 import { listWorkspaceSubdirectories } from "../../api";
 import {
   Command,
@@ -28,6 +33,7 @@ export function WorkspacePathPicker({
   offline,
   onChange,
   value,
+  syntax,
 }: {
   deviceId: string;
   disabled: boolean;
@@ -35,10 +41,24 @@ export function WorkspacePathPicker({
   offline: boolean;
   onChange: (value: string) => void;
   value: string;
+  syntax: DevicePathSyntax;
 }) {
   const { t } = useTranslation("workspaces");
-  const lookup = useMemo(() => workspacePathLookup(value), [value]);
-  const [folders, setFolders] = useState<WorkspaceDirectoryEntry[]>([]);
+  const lookup = useMemo(
+    () => workspacePathLookup(value, syntax),
+    [value, syntax],
+  );
+  const windows = syntax === windowsDevicePaths;
+  const invalid =
+    windows &&
+    unsupportedWindowsFolder(value) &&
+    syntax.parse(value.trim()).kind !== "incomplete-unc";
+  const [result, setResult] = useState<{
+    deviceId: string;
+    path: string;
+    syntax: DevicePathSyntax;
+    folders: WorkspaceDirectoryEntry[];
+  }>();
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState("");
@@ -50,7 +70,7 @@ export function WorkspacePathPicker({
 
   useEffect(() => {
     if (!lookupPath || offline) {
-      setFolders([]);
+      setResult(undefined);
       setLoading(false);
       return;
     }
@@ -59,10 +79,11 @@ export function WorkspacePathPicker({
     const timer = window.setTimeout(() => {
       listWorkspaceSubdirectories({ deviceId, path: lookupPath })
         .then((items) => {
-          if (!cancelled) setFolders(items);
+          if (!cancelled)
+            setResult({ deviceId, path: lookupPath, syntax, folders: items });
         })
         .catch(() => {
-          if (!cancelled) setFolders([]);
+          if (!cancelled) setResult(undefined);
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -72,7 +93,7 @@ export function WorkspacePathPicker({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [deviceId, lookupPath, offline]);
+  }, [deviceId, lookupPath, offline, syntax]);
 
   // Closes after a click outside completes, not on pointerdown: the list sits
   // in the dialog's flow, so closing it moves the footer, and a button that
@@ -86,7 +107,13 @@ export function WorkspacePathPicker({
   }, []);
 
   const suggestions = useMemo(() => {
-    if (!lookup) return [];
+    if (!lookup || offline) return [];
+    const folders =
+      result?.deviceId === deviceId &&
+      result.path === lookup.lookupPath &&
+      result.syntax === syntax
+        ? result.folders
+        : [];
     const parent: WorkspaceDirectoryEntry[] = lookup.parentPath
       ? [{ id: "directory_parent", name: "..", path: lookup.parentPath }]
       : [];
@@ -96,10 +123,10 @@ export function WorkspacePathPicker({
         matchesFolderQuery(folder.name, lookup.query),
       ),
     ];
-  }, [folders, lookup]);
+  }, [deviceId, lookup, offline, result, syntax]);
 
   function pick(path: string) {
-    onChange(path.endsWith("/") ? path : `${path}/`);
+    onChange(syntax.withTrailingSeparator(path));
     setNavigated(false);
     setOpen(true);
   }
@@ -139,6 +166,7 @@ export function WorkspacePathPicker({
     >
       <CommandInput
         aria-label={t("pathPicker.label")}
+        aria-invalid={invalid || undefined}
         className={fieldVariants({ tone: "boxed" })}
         disabled={disabled}
         onFocus={() => setOpen(true)}
@@ -147,11 +175,18 @@ export function WorkspacePathPicker({
           setNavigated(false);
           setOpen(true);
         }}
-        placeholder={t("pathPicker.placeholder")}
+        placeholder={t(
+          windows ? "pathPicker.windowsPlaceholder" : "pathPicker.placeholder",
+        )}
         ref={inputRef}
         required
         value={value}
       />
+      {invalid ? (
+        <p role="status" className="text-xs text-ink-muted">
+          {t("pathPicker.windowsQualified")}
+        </p>
+      ) : null}
       {showList ? (
         <CommandList className="mt-1.5 max-h-59 rounded-md bg-surface p-1.5 shadow-floating">
           {loading && suggestions.length === 0 ? (

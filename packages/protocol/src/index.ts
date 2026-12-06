@@ -86,3 +86,6 @@ export {
   stripAnnotationWrapper,
 } from "./annotations.js";
 export type { AnnotationPromptItem } from "./annotations.js";
+
+export * from "./device-path-syntax.js";
+export * from "./platforms.js";

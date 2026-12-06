@@ -1,4 +1,7 @@
-import type { DeviceProjection } from "@bd777/foundry-protocol";
+import {
+  platformForDeviceSystem,
+  type DeviceProjection,
+} from "@bd777/foundry-protocol";
 
 /**
  * The commands that bring a device's worker back, typed on that machine as
@@ -37,23 +40,17 @@ export function lingerCommand(user?: string): string {
   return `sudo loginctl enable-linger ${user || "$USER"}`;
 }
 
-function platformOf(device: Pick<DeviceProjection, "system">) {
-  const os = device.system?.os ?? "";
-  if (/mac/i.test(os) || /darwin/i.test(device.system?.kernel ?? ""))
-    return "macos" as const;
-  if (
-    !os ||
-    /linux|debian|ubuntu|fedora|centos|alpine|arch|rhel|suse/i.test(os)
-  )
-    return "linux" as const;
-  return "other" as const;
-}
-
 export function recoveryPlan(
   device: Pick<DeviceProjection, "system" | "worker">,
   { lowMemory = false }: { lowMemory?: boolean } = {},
 ): RecoveryPlan {
-  const platform = platformOf(device);
+  const detected = platformForDeviceSystem(device.system).id;
+  const platform =
+    !device.system?.os &&
+    !device.system?.kernel &&
+    device.system?.platformId === undefined
+      ? "linux"
+      : detected;
   const service = device.system?.service;
   const user = device.system?.user;
   const logDir = service?.logDir ?? defaultLogDir;
@@ -103,7 +100,7 @@ export function recoveryPlan(
     };
   }
   return {
-    platform,
+    platform: "other",
     unitAssumed: false,
     user,
     steps: [

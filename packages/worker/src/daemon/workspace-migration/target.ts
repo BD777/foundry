@@ -27,7 +27,6 @@ import {
   utimes,
   type FileHandle,
 } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { Duplex } from "node:stream";
 import type {
@@ -36,6 +35,7 @@ import type {
   WorkspaceMigrationVerifiedPayload,
 } from "@bd777/foundry-protocol";
 import { within } from "../../platform/paths.js";
+import { expandWorkspaceFolderPath } from "../../platform/workspace-folder-path.js";
 import { foundryStateRoot } from "../../platform/state-root.js";
 import { readRegistry } from "../../workspace/workspaces.js";
 import { identifier } from "../../candidate-store/execution-storage.js";
@@ -72,19 +72,24 @@ const maxMismatches = 50;
 
 // --- Check -----------------------------------------------------------------
 
-export function expandPath(path: string): string {
-  const trimmed = path.trim();
-  if (trimmed === "~") return homedir();
-  if (trimmed.startsWith("~/")) return resolve(homedir(), trimmed.slice(2));
-  return trimmed;
-}
+export const expandPath = expandWorkspaceFolderPath;
 
 /** Whether the target device can take the workspace at this folder. */
 export function checkTarget(input: {
   path: string;
   bytes: number;
 }): WorkspaceMigrationCheckedPayload {
-  const expanded = expandPath(input.path ?? "");
+  let expanded: string;
+  try {
+    expanded = expandPath(input.path ?? "");
+  } catch (error) {
+    return {
+      ok: false,
+      reason: (error as Error).message,
+      freeBytes: 0,
+      path: input.path ?? "",
+    };
+  }
   if (!expanded || !isAbsolute(expanded))
     return {
       ok: false,

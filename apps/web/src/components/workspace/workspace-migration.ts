@@ -1,3 +1,7 @@
+import {
+  posixDevicePaths,
+  type DevicePathSyntax,
+} from "@bd777/foundry-protocol";
 import type {
   DeviceProjection,
   WorkspaceMigration,
@@ -169,21 +173,6 @@ export function migrationCount(count: number): string {
   return count.toLocaleString(i18n.language);
 }
 
-/** The last segment of a POSIX or Windows path. */
-export function folderName(path: string): string {
-  const trimmed = path.trim().replace(/[\\/]+$/, "");
-  const parts = trimmed.split(/[\\/]/);
-  return parts[parts.length - 1] || trimmed;
-}
-
-function parentOf(path: string): string | undefined {
-  const trimmed = path.trim().replace(/[\\/]+$/, "");
-  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-  if (cut < 0) return undefined;
-  if (cut === 0) return trimmed[0];
-  return trimmed.slice(0, cut);
-}
-
 /**
  * Where the folder goes on the target device by default: beside the
  * workspaces already there (the parent most of them share), else in its
@@ -192,22 +181,20 @@ function parentOf(path: string): string | undefined {
 export function suggestMigrationTargetPath(
   sourcePath: string,
   targetWorkspacePaths: readonly string[],
+  sourceSyntax: DevicePathSyntax = posixDevicePaths,
+  targetSyntax: DevicePathSyntax = posixDevicePaths,
 ): string {
-  const name = folderName(sourcePath) || "workspace";
+  const name = sourceSyntax.basename(sourcePath) || "workspace";
   const counts = new Map<string, number>();
   for (const path of targetWorkspacePaths) {
-    const parent = parentOf(path);
+    const parent = targetSyntax.parent(path);
     if (parent) counts.set(parent, (counts.get(parent) ?? 0) + 1);
   }
   let best: string | undefined;
   let bestCount = 0;
   for (const [parent, count] of counts)
     if (count > bestCount) [best, bestCount] = [parent, count];
-  if (!best) return `~/${name}`;
-  const separator = best.includes("\\") && !best.includes("/") ? "\\" : "/";
-  return best.endsWith(separator)
-    ? `${best}${name}`
-    : `${best}${separator}${name}`;
+  return targetSyntax.join(best ?? "~", name);
 }
 
 /** Why a device cannot take the workspace, as a `move.deviceReasons.*` key; undefined when it can. */

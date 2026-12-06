@@ -21,7 +21,10 @@ func TestDeviceConnectsWithoutAWorkspace(t *testing.T) {
 	}
 	defer conn.Close()
 	writeWSForTest(t, conn, "hello", map[string]any{
-		"device":         map[string]any{"id": "dev_new", "label": "New laptop", "status": "connected"},
+		"device": map[string]any{
+			"id": "dev_new", "label": "New laptop", "status": "connected",
+			"system": map[string]any{"hostname": "new-laptop", "os": "Windows", "arch": "x64", "platformId": "windows"},
+		},
 		"providerHealth": []map[string]any{{"provider": "codex", "status": "healthy", "authMode": "local_config", "secretStored": "local"}},
 	})
 	readWSTypeForTest(t, conn, "registered")
@@ -32,6 +35,9 @@ func TestDeviceConnectsWithoutAWorkspace(t *testing.T) {
 	}
 	if len(devices) != 1 || devices[0].ID != "dev_new" || devices[0].Status != "connected" {
 		t.Fatalf("devices = %+v, want dev_new connected", devices)
+	}
+	if system := devices[0].System; system == nil || system.PlatformID != "windows" {
+		t.Fatalf("system = %+v, want platformId=windows", system)
 	}
 	workspaces, err := db.ListWorkspaces(context.Background())
 	if err != nil {

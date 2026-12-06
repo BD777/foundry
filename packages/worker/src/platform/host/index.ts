@@ -1,3 +1,4 @@
+import { platformFromOsLabel } from "@bd777/foundry-protocol";
 import { darwinPlatformHost } from "./darwin.js";
 import { linuxPlatformHost } from "./linux.js";
 import type { PlatformHost } from "./types.js";
@@ -28,3 +29,5 @@ export function getPlatformHost(
 }
 
 export const currentPlatformHost: PlatformHost = getPlatformHost();
+
+export const currentPlatformId = platformFromOsLabel(process.platform).id;

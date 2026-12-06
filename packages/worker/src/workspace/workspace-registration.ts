@@ -6,13 +6,12 @@ import type {
 } from "@bd777/foundry-protocol";
 import { git } from "../candidate-store/execution-git.js";
 import { canonical, isInside, within } from "../platform/paths.js";
+import { resolveExistingFolderInput } from "../platform/workspace-folder-path.js";
 import { managedRoots } from "./personal-agent-settings.js";
 
 /** The UI registers existing folders; CLI init may deliberately create one. */
 export function existingWorkspaceFolder(path: string): string {
-  if (!isAbsolute(path))
-    throw new Error("Enter an absolute folder path on this device.");
-  const resolved = resolve(path);
+  const resolved = resolveExistingFolderInput(path);
   let directory = false;
   try {
     directory = statSync(resolved).isDirectory();

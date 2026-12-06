@@ -13,7 +13,7 @@ const workspace = {
   deviceId: "device-test",
   localPath: "/preserved/folder",
 };
-async function setup(edit, activeWorkspaceId = "other") {
+async function setup(edit, activeWorkspaceId = "other", system) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = await createFeedbackRoot(container);
@@ -28,6 +28,7 @@ async function setup(edit, activeWorkspaceId = "other") {
           id: "device-test",
           label: "Test device",
           status: "connected",
+          system,
         },
         onClose: () => closed++,
         onSaved: async (...args) => saved.push(args),
@@ -341,6 +342,40 @@ test("suggestions from a new folder fully replace the old ones even when device 
       (option) => option.getAttribute("data-value"),
     );
     assert.deepEqual(values, ["/", "/y/b", "/y/c"]);
+  } finally {
+    globalThis.fetch = original;
+    await view.cleanup();
+  }
+});
+
+test("Windows root browse and submit use the fully qualified drive", async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = stubFolders(calls);
+  const view = await setup({ kind: "add" }, "other", {
+    os: "Windows",
+  });
+  try {
+    await input("C:/");
+    await settle();
+    assert.deepEqual(JSON.parse(calls[0].body), {
+      deviceId: "device-test",
+      path: "C:\\",
+    });
+    await input("C:Users");
+    await settle();
+    assert.equal(calls.length, 1);
+    assert.equal(
+      document.querySelector("input").getAttribute("aria-invalid"),
+      "true",
+    );
+    await input("C:");
+    await submit();
+    const created = calls.find((call) => call.url.endsWith("/api/workspaces"));
+    assert.deepEqual(JSON.parse(created.body), {
+      deviceId: "device-test",
+      path: "C:\\",
+    });
   } finally {
     globalThis.fetch = original;
     await view.cleanup();

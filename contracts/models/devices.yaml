@@ -380,6 +380,9 @@ components:
         os:
           description: '"macOS", "Debian GNU/Linux", …'
           type: string
+        platformId:
+          description: Host OS family identity (macos, linux, windows, or unknown). Future identities can be reported by newer Workers.
+          type: string
         osVersion:
           type: string
         kernel:

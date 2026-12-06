@@ -1,3 +1,4 @@
+import { platformForDeviceSystem } from "@bd777/foundry-protocol";
 import { ToastFeedback } from "../ui/toast";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -48,7 +49,10 @@ export function WorkspaceLocateDialog({
   const deviceLabel = device.label;
   // Locating starts beside the last folder, so the picker lists the folders
   // next to where it was.
-  const [value, setValue] = useState(parentFolderInput(lastPath));
+  const { pathSyntax } = platformForDeviceSystem(device.system);
+  const [value, setValue] = useState(() =>
+    parentFolderInput(lastPath, pathSyntax),
+  );
   const [suggestions, setSuggestions] = useState<WorkspaceRelinkSuggestion[]>(
     [],
   );
@@ -79,14 +83,14 @@ export function WorkspaceLocateDialog({
     };
   }, [workspaceId, offline]);
 
+  const chosen = folderPathForSubmit(value, pathSyntax);
   async function submit() {
-    if (pending.current || offline || !value.trim()) return;
+    if (pending.current || offline || !chosen) return;
     pending.current = true;
     setBusy(true);
     setError("");
-    const path = folderPathForSubmit(value);
     try {
-      const result = await relinkWorkspace(workspaceId, path);
+      const result = await relinkWorkspace(workspaceId, chosen);
       // The change has succeeded. Refresh errors must not invite resubmission.
       await onDone(result);
       onClose();
@@ -98,7 +102,6 @@ export function WorkspaceLocateDialog({
     }
   }
 
-  const chosen = folderPathForSubmit(value);
   return (
     <WorkspaceDialog
       initialFocus={field}
@@ -164,6 +167,7 @@ export function WorkspaceLocateDialog({
           {t("editor.folderOn", { device: deviceLabel })}
           <WorkspacePathPicker
             deviceId={device.id}
+            syntax={pathSyntax}
             disabled={busy}
             inputRef={field}
             offline={offline}
@@ -183,7 +187,7 @@ export function WorkspaceLocateDialog({
           <Button
             variant="primary"
             type="submit"
-            disabled={busy || offline || !value.trim()}
+            disabled={busy || offline || !chosen}
           >
             {busy ? t("locate.locating") : t("locate.submit")}
           </Button>
