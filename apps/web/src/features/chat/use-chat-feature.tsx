@@ -929,23 +929,23 @@ export function useChatFeature({
         sendDisabledReason={
           pausedReason
             ? pausedReason
-            : !selectedAgent
-              ? !deviceOnline
-                ? i18n.t("agents:picker.deviceOffline")
-                : selectedAgentMissing
+            : !deviceOnline
+              ? undefined // ChatDeviceNote already explains the offline device.
+              : !selectedAgent
+                ? selectedAgentMissing
                   ? i18n.t("agents:picker.chatAgentGone")
                   : undefined
-              : !deviceOnline || selectedAgent.status === "healthy"
-                ? undefined
-                : selectedAgent.status === "unavailable" &&
-                    selectedAgent.statusDetail
-                  ? i18n.t("agents:picker.unavailableBecause", {
-                      reason: selectedAgent.statusDetail,
-                    })
-                  : shortUnavailableReason(
-                      selectedAgent.status,
-                      selectedAgent.statusDetail,
-                    )
+                : selectedAgent.status === "healthy"
+                  ? undefined
+                  : selectedAgent.status === "unavailable" &&
+                      selectedAgent.statusDetail
+                    ? i18n.t("agents:picker.unavailableBecause", {
+                        reason: selectedAgent.statusDetail,
+                      })
+                    : shortUnavailableReason(
+                        selectedAgent.status,
+                        selectedAgent.statusDetail,
+                      )
         }
         sending={chatSend.submitting}
         threadKey={conversationThreadKey}
