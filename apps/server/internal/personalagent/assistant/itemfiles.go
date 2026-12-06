@@ -45,11 +45,12 @@ var itemFileID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // itemFileDelay; it remembers what it last wrote so a reconnect writes only
 // what changed or went missing.
 type itemFileProjector struct {
-	mu      sync.Mutex
-	delay   time.Duration
-	pending map[string]map[string]bool
-	written map[string][32]byte
-	writes  keyedMutex
+	mu             sync.Mutex
+	delay          time.Duration
+	pending        map[string]map[string]bool
+	routingPending map[string]bool
+	written        map[string][32]byte
+	writes         keyedMutex
 }
 
 // ItemChanged schedules the item's file in each workspace the change concerns.
@@ -64,6 +65,13 @@ func (s *Service) ItemChanged(change store.PersonalAgentItemChange) {
 	delay := p.delay
 	if delay == 0 {
 		delay = itemFileDelay
+	}
+	if p.routingPending == nil {
+		p.routingPending = make(map[string]bool)
+	}
+	if change.AssistantID != "" && !p.routingPending[change.AssistantID] {
+		p.routingPending[change.AssistantID] = true
+		time.AfterFunc(delay, func() { s.flushRoutingIndex(change.AssistantID) })
 	}
 	for _, workspaceID := range change.Workspaces {
 		items, scheduled := p.pending[workspaceID]

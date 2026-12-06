@@ -363,9 +363,8 @@ func TestAssistantProjectFilesFollowTheDigest(t *testing.T) {
 	}
 }
 
-// A message channel's workspace gets the same project index and summary
-// files as the assistant's home (routing reads them from a channel too),
-// and a digest change refreshes the index there as well.
+// A message channel gets project summaries and a project-only index.
+// Open item facts belong to the assistant's private index.
 func TestAssistantProjectFilesReachAChannelWorkspace(t *testing.T) {
 	t.Parallel()
 	f := newDigestFixture(t)
@@ -401,8 +400,8 @@ func TestAssistantProjectFilesReachAChannelWorkspace(t *testing.T) {
 	if _, ok := channel["AGENTS.md"]; ok {
 		t.Fatal("the channel workspace's AGENTS.md is the person's, not Foundry's")
 	}
-	if home[prompt.ProjectIndexPath] == "" || home[prompt.ProjectIndexPath] != channel[prompt.ProjectIndexPath] {
-		t.Fatalf("the channel's index differs from the home's: %q / %q", home[prompt.ProjectIndexPath], channel[prompt.ProjectIndexPath])
+	if !strings.Contains(home[prompt.ProjectIndexPath], "## Open items") || strings.Contains(channel[prompt.ProjectIndexPath], "## Open items") {
+		t.Fatal("only the private index should contain items")
 	}
 	if !strings.Contains(channel[prompt.ProjectIndexPath], "Budget") {
 		t.Fatalf("the channel's index names no project: %q", channel[prompt.ProjectIndexPath])

@@ -30,10 +30,38 @@ var mcpCoreCommonTools = map[string]bool{
 }
 
 var mcpCoreAssistantTools = map[string]bool{
-	"read_list":     true,
-	"update_list":   true,
-	"needs_you":     true,
-	"dispatch_item": true,
+	"read_list":        true,
+	"update_list":      true,
+	"needs_you":        true,
+	"dispatch_item":    true,
+	"find_in_projects": true,
+}
+
+// Claude's native Tool Search reads this flag. Ordinary chats retain their
+// smaller always-loaded set. The flag affects discovery only.
+func mcpNativeToolDefinition(tool mcpTool, role string) json.RawMessage {
+	if role != store.AgentSessionRolePersonalAgent {
+		return tool.definition
+	}
+	switch tool.name {
+	case "create_session", "update_list", "dispatch_item", "find_in_projects":
+		var definition map[string]json.RawMessage
+		if err := json.Unmarshal(tool.definition, &definition); err != nil {
+			return tool.definition
+		}
+		meta := map[string]json.RawMessage{}
+		if raw := definition["_meta"]; raw != nil {
+			if err := json.Unmarshal(raw, &meta); err != nil {
+				return tool.definition
+			}
+		}
+		meta["anthropic/alwaysLoad"] = json.RawMessage("true")
+		definition["_meta"], _ = json.Marshal(meta)
+		result, _ := json.Marshal(definition)
+		return result
+	default:
+		return tool.definition
+	}
 }
 
 var mcpCoreIssueExecutionTools = map[string]bool{

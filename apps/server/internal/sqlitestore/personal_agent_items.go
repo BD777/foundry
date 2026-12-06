@@ -63,9 +63,7 @@ func (s *Store) itemChanged(item store.PersonalAgentListItem, homes ...string) {
 			change.Workspaces = append(change.Workspaces, home)
 		}
 	}
-	if len(change.Workspaces) > 0 {
-		s.itemChanges(change)
-	}
+	s.itemChanges(change)
 }
 
 // ListPersonalAgentItemsAtHome lists the person's live items whose home is

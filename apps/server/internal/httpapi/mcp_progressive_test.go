@@ -92,7 +92,7 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 		t.Fatalf("register multi-runtime daemon: %v", err)
 	}
 
-	createSession := func(provider, source string) string {
+	createSession := func(provider, source, role string) string {
 		t.Helper()
 		session, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
 			WorkspaceID: claudeChat.WorkspaceID,
@@ -100,6 +100,7 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 			Provider:    provider,
 			Prompt:      "check progressive disclosure",
 			Source:      source,
+			Role:        role,
 		})
 		if err != nil {
 			t.Fatalf("create %s session: %v", provider, err)
@@ -115,9 +116,9 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	codexToken := createSession("codex", "chat")
-	agyToken := createSession("antigravity", "chat")
-	agyVerifierToken := createSession("antigravity", store.SessionSourceVerification)
+	codexToken := createSession("codex", "chat", "")
+	agyToken := createSession("antigravity", "chat", "")
+	agyVerifierToken := createSession("antigravity", store.SessionSourceVerification, "")
 
 	claudeNames, claudeBytes := mcpListedToolsAt(t, handler, "/api/mcp", claudeToken)
 	if slices.Contains(claudeNames, foundryToolsMetaName) {
@@ -141,6 +142,16 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 		for _, core := range []string{"list_sessions", "create_session", "send_message", "read_context", "list_workspaces", "list_resources"} {
 			if !slices.Contains(names, core) {
 				t.Errorf("%s compact surface missing core tool %s", name, core)
+			}
+		}
+	}
+
+	for _, provider := range []string{"codex", "antigravity"} {
+		token := createSession(provider, "chat", store.AgentSessionRolePersonalAgent)
+		names, _ := mcpListedToolsAt(t, handler, "/api/mcp", token)
+		for _, name := range []string{"update_list", "dispatch_item", "find_in_projects"} {
+			if !slices.Contains(names, name) {
+				t.Errorf("%s assistant must list %s directly, got %v", provider, name, names)
 			}
 		}
 	}
