@@ -4,6 +4,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-06 Server / Web / Worker：[DEV-362 Windows 工作区路径与 Platform 接口](DEV-362-platform-device-paths.md)。Add / Locate / Move 按目标设备解析路径，保留 Windows 盘根。dev 已发布，LG-GRAM 与 sg-chaos 已验证加载新宿主，待本人验收。
+
 2026-12-06 Web：[DEV-361 事项详情面板](DEV-361-item-details-panel.md)。将状态和操作归到紧凑页头，统一正文与分区样式，长文共用折叠控件，同一条等待理由归入「等你处理」。dev Web `422de10b0a65353a` 已发布。48 项定向测试及 15 项 UI 审计通过，已在真实浏览器检查桌面与窄屏的浅色和深色布局，待本人验收。
 
 2026-12-06 Worker：[DEV-360 Claude 后台任务续答在 Worker 换代时被中断](DEV-360-claude-wakeup-host-drain.md)。后台任务通知和已触发的定时任务在等待首条续答消息期间保住原宿主，等待上限 60 秒。72 项 Linux Worker 回归通过；cottoncpp、sg-chaos 已加载 dev Worker `0.5.7-dev.544.gb3e12e7c.local.1796526716`，sg-chaos 实机换代中收到续答后才关闭旧运行时。待本人验收。
