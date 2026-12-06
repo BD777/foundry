@@ -4,8 +4,14 @@ import (
 	"context"
 	"errors"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
+
+func (s *Store) trackNewChat(ctx context.Context, session store.AgentSession, item store.PersonalAgentListItem) (store.PersonalAgentListItem, error) {
+	signal := personalagent.TrackedChatSignal(session, "The person linked this existing chat to the item for follow-up.", "tracked_chat_linked")
+	return s.TrackPersonalAgentSession(ctx, session.ID, item, signal)
+}
 
 func (s *Store) PersonalAgentSessionTracking(ctx context.Context, sessionID string) (store.PersonalAgentItemRef, error) {
 	helper, err := s.linkedHelper(ctx, sessionID)

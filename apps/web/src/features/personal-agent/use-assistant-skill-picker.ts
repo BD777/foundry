@@ -16,6 +16,7 @@ import type {
 import { onStreamEvent } from "../../stream";
 import {
   assistantSkillRows,
+  assistantWorkspaceRows,
   findAssistantSkills,
 } from "./assistant-skill-picker";
 
@@ -52,6 +53,7 @@ export function useAssistantSkillPicker(
   itemId: string | undefined,
   itemHome: string | undefined,
   enabled: boolean,
+  onWorkspacePick?: (item: SlashSuggestion) => void,
 ): ComposerSlashPicker | undefined {
   const { t } = useTranslation("ui");
   const key = JSON.stringify([
@@ -230,6 +232,10 @@ export function useAssistantSkillPicker(
           ),
       onOpen,
       onPick: (item: SlashSuggestion) => {
+        if (item.workspace) {
+          onWorkspacePick?.(item);
+          return;
+        }
         if (!item.id) return;
         try {
           localStorage.setItem(
@@ -245,11 +251,26 @@ export function useAssistantSkillPicker(
       },
       search: (query, browseLimit) =>
         findAssistantSkills(rows, query, recent, browseLimit),
+      searchWorkspaces: onWorkspacePick
+        ? (query) =>
+            findAssistantSkills(
+              snapshot
+                ? assistantWorkspaceRows(
+                    snapshot.catalog,
+                    t("slashMenu.offline"),
+                  )
+                : [],
+              query,
+              [],
+              12,
+            )
+        : undefined,
     };
   }, [
     enabled,
     key,
     onOpen,
+    onWorkspacePick,
     online,
     recentKey,
     recentVersion,

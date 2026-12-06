@@ -79,6 +79,15 @@ export function activeSlashToken(
   return { slashStart: caret - query.length - 1, query };
 }
 
+function activeWorkspaceToken(value: string, caret: number) {
+  const match = /(?:^|\s)@([\p{L}\p{N}\p{M}_.-]*)$/u.exec(
+    value.slice(0, caret),
+  );
+  if (!match) return undefined;
+  const query = match[1] ?? "";
+  return { slashStart: caret - query.length - 1, query };
+}
+
 /**
  * Enter submits (with Ctrl/⌘ or Alt/⌥ as the host reads them), Shift+Enter
  * inserts a line, and IME confirmation never sends.
@@ -124,6 +133,15 @@ export function ComposerInput({
     if (typeof value !== "string" || escDismissed) return undefined;
     const textarea = inputRef.current;
     const caret = textarea?.selectionStart ?? value.length;
+    if (slashPicker?.searchWorkspaces) {
+      const token = activeWorkspaceToken(value, caret);
+      if (token)
+        return {
+          token,
+          ...slashPicker.searchWorkspaces(token.query),
+          workspace: true,
+        };
+    }
     const token = activeSlashToken(value, caret, Boolean(slashPicker));
     if (!token) return undefined;
     if (slashPicker) return { token, ...slashPicker.search(token.query) };
@@ -143,7 +161,10 @@ export function ComposerInput({
     slashState !== undefined &&
     Boolean(slashPicker || slashItems.length);
   const browse = Boolean(
-    slashPicker && slashState?.more && !slashState.token.query,
+    slashPicker &&
+    slashState?.more &&
+    !slashState.token.query &&
+    !("workspace" in slashState),
   );
   const slashCount = (slashState?.items.length ?? 0) + Number(browse);
   const activeIndex = Math.min(slashIndex, Math.max(slashCount - 1, 0));

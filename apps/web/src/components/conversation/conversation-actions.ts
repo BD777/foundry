@@ -1,4 +1,5 @@
 import { i18n } from "../../i18n";
+import { hasComposerWorkspace } from "./conversation-types";
 import type {
   ConversationDelivery,
   ConversationProps,
@@ -162,6 +163,11 @@ export async function sendMessage(
   // A queued message keeps the person's text; its annotations travel with it.
   const attached = item ? (item.annotations ?? []) : ctx.annotations.read(key);
   const typed = item ? item.text : ctx.drafts.read(key);
+  const workspace = item ? item.workspace : host.draftWorkspace;
+  const workspaceRef =
+    workspace && hasComposerWorkspace(typed, workspace.token)
+      ? workspace.id
+      : undefined;
   // The model reads the wrapper in every path; only the composed message has it.
   const text = attached.length
     ? annotatedPromptText(typed.trim(), attached)
@@ -198,11 +204,13 @@ export async function sendMessage(
             host.onSend(text, item.attachments, {
               idempotencyKey: item.id,
               annotations: attached,
+              workspaceRef,
             }),
           )
         : await host.onSend(text, undefined, {
             idempotencyKey: clientId,
             annotations: attached,
+            workspaceRef,
           });
       if (!outcome) throw new Error(i18n.t("conversation:errors.notSent"));
       if (outcome === "queue") {
@@ -297,6 +305,7 @@ export function submitDraft(
     id: crypto.randomUUID(),
     text: text.trim(),
     attachments: [...(host.attachments ?? [])],
+    workspace: host.draftWorkspace,
     ...(attached.length ? { annotations: [...attached] } : {}),
     targetExecutionId: host.activeExecutionId,
     ...(ctx.serverMode && ctx.canSteer && chosen !== "turn_end"

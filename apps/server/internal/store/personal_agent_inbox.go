@@ -57,6 +57,9 @@ type PersonalAgentInboxEntry struct {
 	// (DEV-340); empty for the assistant's home. Its conversation continues
 	// only with the messages of the same item.
 	ItemID string `json:"itemId,omitempty"`
+	// WorkspaceRef records the person's selection in the home composer.
+	// The visible message is the input the Assistant reads.
+	WorkspaceRef string `json:"workspaceRef,omitempty"`
 }
 
 // Channel routing and resource references are server-owned provenance, never
@@ -83,7 +86,8 @@ type PersonalAgentInboxCapture struct {
 	Attachments []ChatAttachment         `json:"attachments,omitempty"`
 	Annotations []SessionInputAnnotation `json:"annotations,omitempty"`
 	// ItemID makes the message one for an item's conversation (DEV-340).
-	ItemID string `json:"itemId,omitempty"`
+	ItemID       string `json:"itemId,omitempty"`
+	WorkspaceRef string `json:"workspaceRef,omitempty"`
 }
 
 type PersonalAgentInboxAction struct {

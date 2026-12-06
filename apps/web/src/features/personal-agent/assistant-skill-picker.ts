@@ -74,6 +74,24 @@ export function assistantSkillRows(
   ];
 }
 
+export function assistantWorkspaceRows(
+  catalog: AssistantComposerSkills,
+  offlineLabel: string,
+): SlashSuggestion[] {
+  const scopes = projectSkillScopes(catalog.projects);
+  return catalog.projects.map((project) => {
+    const scope = scopes.get(project.id)!;
+    return {
+      id: project.id,
+      value: project.name,
+      tag: project.deviceLabel,
+      insertion: `@${scope.reference}`,
+      availability: project.offline ? offlineLabel : undefined,
+      workspace: { id: project.id, label: scope.label },
+    };
+  });
+}
+
 function fuzzySequence(text: string, query: string): boolean {
   if (query.length < 3) return false;
   let next = 0;

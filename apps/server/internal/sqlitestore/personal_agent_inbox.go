@@ -46,6 +46,7 @@ func (s *Store) setupPersonalAgentInbox(ctx context.Context) error {
 		`ALTER TABLE pa_inbox ADD COLUMN annotations_json TEXT NOT NULL DEFAULT '[]'`,
 		// An item's conversation keys its messages by item (DEV-340); the home has ''.
 		`ALTER TABLE pa_inbox ADD COLUMN item_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE pa_inbox ADD COLUMN workspace_ref TEXT NOT NULL DEFAULT ''`,
 		`CREATE INDEX IF NOT EXISTS idx_pa_inbox_conversation ON pa_inbox(assistant_id, item_id, created_at DESC, id)`,
 	} {
 		if _, err := s.conn().ExecContext(ctx, statement); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
@@ -55,7 +56,7 @@ func (s *Store) setupPersonalAgentInbox(ctx context.Context) error {
 	return nil
 }
 
-const inboxColumns = `id,user_id,assistant_id,channel,message_id,text,status,revision,input_id,session_id,waiting_reason,lease_until,created_at,updated_at,origin_json,root_id,result_status,result_text,result_error,result_truncated,notify_pending,timezone,dismissed_by,dismissed_at,attachments_json,annotations_json,item_id`
+const inboxColumns = `id,user_id,assistant_id,channel,message_id,text,status,revision,input_id,session_id,waiting_reason,lease_until,created_at,updated_at,origin_json,root_id,result_status,result_text,result_error,result_truncated,notify_pending,timezone,dismissed_by,dismissed_at,attachments_json,annotations_json,item_id,workspace_ref`
 
 func scanInbox(row interface{ Scan(...any) error }) (store.PersonalAgentInboxEntry, error) {
 	var entry store.PersonalAgentInboxEntry
@@ -64,7 +65,7 @@ func scanInbox(row interface{ Scan(...any) error }) (store.PersonalAgentInboxEnt
 		&entry.Status, &entry.Revision, &entry.InputID, &entry.SessionID, &entry.WaitingReason,
 		&entry.LeaseUntil, &entry.CreatedAt, &entry.UpdatedAt, &origin, &entry.RootID,
 		&entry.ResultStatus, &entry.ResultText, &entry.ResultError, &entry.ResultTruncated, &entry.NotificationPending, &entry.Timezone,
-		&entry.DismissedBy, &entry.DismissedAt, &attachments, &annotations, &entry.ItemID)
+		&entry.DismissedBy, &entry.DismissedAt, &attachments, &annotations, &entry.ItemID, &entry.WorkspaceRef)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = store.ErrNotFound
 	}
@@ -94,7 +95,8 @@ func (s *Store) CapturePersonalAgentInbox(ctx context.Context, entry store.Perso
 			WHERE user_id=? AND channel=? AND message_id=?`, entry.UserID, entry.Channel, entry.MessageID))
 		if err == nil {
 			if existing.Text != entry.Text || existing.InputID != entry.InputID || !reflect.DeepEqual(existing.Origin, entry.Origin) ||
-				!slices.Equal(existing.Attachments, entry.Attachments) || !reflect.DeepEqual(existing.Annotations, entry.Annotations) || existing.ItemID != entry.ItemID {
+				!slices.Equal(existing.Attachments, entry.Attachments) || !reflect.DeepEqual(existing.Annotations, entry.Annotations) ||
+				existing.ItemID != entry.ItemID || existing.WorkspaceRef != entry.WorkspaceRef {
 				return store.ErrIdempotencyConflict
 			}
 			saved = existing
@@ -123,10 +125,10 @@ func (s *Store) CapturePersonalAgentInbox(ctx context.Context, entry store.Perso
 		if err != nil {
 			return err
 		}
-		_, err = tx.conn().ExecContext(ctx, `INSERT INTO pa_inbox (`+inboxColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		_, err = tx.conn().ExecContext(ctx, `INSERT INTO pa_inbox (`+inboxColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			entry.ID, entry.UserID, entry.AssistantID, entry.Channel, entry.MessageID, entry.Text, entry.Status, entry.Revision,
 			entry.InputID, entry.SessionID, entry.WaitingReason, entry.LeaseUntil, entry.CreatedAt, entry.UpdatedAt, string(origin),
-			entry.RootID, "", "", "", false, false, entry.Timezone, entry.DismissedBy, entry.DismissedAt, string(attachments), string(annotations), entry.ItemID)
+			entry.RootID, "", "", "", false, false, entry.Timezone, entry.DismissedBy, entry.DismissedAt, string(attachments), string(annotations), entry.ItemID, entry.WorkspaceRef)
 		saved = entry
 		return err
 	})
@@ -369,6 +371,7 @@ func (s *Store) RetryPersonalAgentInbox(ctx context.Context, assistantID, id str
 		}
 		next.UserID, next.AssistantID, next.Channel, next.Text, next.Origin, next.RootID = current.UserID, assistantID, current.Channel, current.Text, current.Origin, current.RootID
 		next.Attachments, next.Annotations, next.Timezone, next.ItemID = current.Attachments, current.Annotations, current.Timezone, current.ItemID
+		next.WorkspaceRef = current.WorkspaceRef
 		if current.SessionID != "" {
 			control, e := scanPARunControl(tx.reader().QueryRowContext(ctx, `SELECT user_id,assistant_id,payload_json FROM pa_run_controls WHERE assistant_id=? AND input_id=?`, assistantID, current.InputID))
 			if e != nil {

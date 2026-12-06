@@ -444,6 +444,16 @@ export const personalAgent: Translation<typeof en> = {
     },
   },
   conversation: {
+    directChat: {
+      action: "直接在 {{workspace}} 开工并跟进",
+      confirm: "开工并跟进",
+      title: "事项标题",
+      queued: "对话已关联，等待启动",
+      failed: "对话已关联，启动失败",
+      created: "对话已创建并关联",
+      openItem: "在事项中查看",
+      openChat: "打开对话",
+    },
     label: "和助理的对话",
     placeholder: "问点什么，或者说说你想做的事…",
     inputLabel: "发给助理的消息",

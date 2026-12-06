@@ -154,6 +154,76 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   console.log(
     "✔ assistant skills: the item inserts a scoped reference and the Assistant inserts a native slash token",
   );
+  await assistantComposer.fill("@");
+  const workspaceOption = page.getByRole("option", { name: /^@/ }).first();
+  await workspaceOption.waitFor();
+  await assistantComposer.press("Enter");
+  const workspaceToken = await assistantComposer.inputValue();
+  check(
+    workspaceToken.startsWith("@"),
+    "the project picker should insert a mention",
+  );
+
+  const directPrompt = "Check the synthetic figures in the workspace.";
+  await assistantComposer.fill(workspaceToken + directPrompt);
+  await page.getByRole("button", { name: /^Start in .+ and track$/ }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: /^Start in .+ and track$/,
+  });
+  await confirmation
+    .getByRole("textbox", { name: "Item title" })
+    .fill("Review synthetic workspace figures");
+  await confirmation
+    .getByRole("button", { name: "Start and track", exact: true })
+    .click();
+  const openTrackedChat = page.getByRole("link", {
+    name: "Open chat",
+    exact: true,
+  });
+  await openTrackedChat.waitFor();
+  const url = new URL(await openTrackedChat.getAttribute("href"), stack.base);
+  const sessionId = url.pathname.split("/").at(-1);
+  const tracking = await stack.ownerRequest(
+    "GET",
+    `/api/agent-sessions/${sessionId}/item-tracking`,
+  );
+  check(
+    tracking.text === "Review synthetic workspace figures",
+    "the new chat should already be tracked",
+  );
+  await openTrackedChat.click();
+  const trackedSource = page.getByRole("dialog", {
+    name: "Source conversation",
+  });
+  await trackedSource.getByText(directPrompt, { exact: true }).waitFor();
+  check(
+    new URL(page.url()).pathname === `/assistants/${assistant.id}`,
+    "directly opening the chat should keep the Assistant URL",
+  );
+  await page.keyboard.press("Escape");
+  await trackedSource.waitFor({ state: "hidden" });
+
+  await assistantComposer.fill("@");
+  await workspaceOption.waitFor();
+  await assistantComposer.press("Enter");
+  const task =
+    (await assistantComposer.inputValue()) +
+    "Compare the synthetic source totals.";
+  await assistantComposer.fill(task);
+  await assistantComposer.press("Enter");
+  const endpoint = `/api/assistants/${assistant.id}/inbox`;
+  await page.waitForFunction(
+    async ({ endpoint, task, id }) => {
+      const entries = await fetch(endpoint).then((response) => response.json());
+      return entries.some(
+        (entry) => entry.text === task && entry.workspaceRef === id,
+      );
+    },
+    { endpoint, task, id: url.searchParams.get("workspace") },
+  );
+  console.log(
+    "✔ Assistant workspace picker: captures a workspace reference and opens a directly tracked chat in place",
+  );
 }
 
 async function checkInlineItemWait(stack, page, assistant) {
