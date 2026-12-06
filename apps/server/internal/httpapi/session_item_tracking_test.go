@@ -38,11 +38,11 @@ func TestAssistantFastDispatchRoutes(t *testing.T) {
 	receipt := decodeItemBody(t, first)
 	itemID, _ := receipt["itemId"].(string)
 	sessionID, _ := receipt["sessionId"].(string)
-	ref, err := f.db.PersonalAgentSessionTracking(ctx, sessionID)
+	ref, err := f.server.store.PersonalAgentSessionTracking(ctx, sessionID)
 	if err != nil || ref.AssistantID != agent.ID || ref.ItemID == "" || ref.ItemID != itemID {
 		t.Fatalf("receipt does not identify the tracked chat: %+v, error %v", receipt, err)
 	}
-	session, err := f.db.GetAgentSessionRecord(ctx, sessionID)
+	session, err := f.server.store.GetAgentSessionRecord(ctx, sessionID)
 	if err != nil || session.Input.ID != key || session.ParentSessionID != "" || session.Source != store.SessionSourceChat {
 		t.Fatalf("expected an ordinary chat with its first input, got %+v, error %v", session, err)
 	}
