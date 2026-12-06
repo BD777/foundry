@@ -789,7 +789,6 @@ export class CodexAppServerThread implements CodexSDKThread {
     } finally {
       this.starting = false;
     }
-    const trace = dispatchTiming();
     const client = connection.client;
     const turnStartedAt =
       typeof options?.turnStartedAt === "number"
