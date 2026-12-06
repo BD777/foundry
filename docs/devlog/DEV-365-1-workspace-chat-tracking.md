@@ -11,6 +11,7 @@
 1. 从工作区开启一条普通 Chat。在对话标题栏点「让助理跟进」，改一下预填标题，一次确认。打开「在事项中查看」，应看到该标题和原会话条目。
 2. 在事项详情点原会话。在同一页浮层里应看到原对话输入及已有回复。关闭后回到详情并恢复焦点。会话有结构化请求时，可在详情处理同一条请求。
 3. 用第二条工作区会话试一次选已有事项。确认后，两条来源都应可从事项打开。取消第二条的跟进，确认它从该事项的会话列表移除，仍可从工作区打开。
+4. 在「跟进到」选「已有事项」，搜索一条长标题。结果应完整换行。用方向键展开结果、用 Enter 选中。改搜不存在的标题时应看到空态。切回「新事项」后清空标题，「确认跟进」应禁用，字段下方应显示原因。
 
 ## 证据
 
@@ -19,3 +20,10 @@
 - dev Server `123914e1007e`、Web `ac8279b8f27e11ad` 已发布。Server 正常接管，`/healthz` 为 OK，公网 Web 返回同一版本。联合产物保留 DEV-366b。发布前核对 PR #354 合入后的 9 个产品文件与已校验产物逐字节相同。未改 Worker。
 - `e2e-alice` 验证 1600×1040 和 390×844 的浅色、深色确认框，四种组合无横向溢出。确认后从会话进入同一个新事项，认证 API 回读关联与标题一致。四张原始截图记录在 `.foundry/attachments/20261207/dev365-s1/`，文件为 `desktop-light.png`、`desktop-dark.png`、`mobile-light.png`、`mobile-dark.png`。
 - 保留线上源码的联合产物通过定向实栈 Chromium。PR #350 的全套 E2E 首次在普通聊天回合超时，仅重跑该作业后通过，代码提交 `59f52197` 的 14 项 CI 全绿。[E2E 复跑](https://github.com/BD777/foundry/actions/runs/47686582601) · [PR #350](https://github.com/BD777/foundry/pull/350)
+
+## 界面复审 · 2026-12-07
+
+- 「事项标题」改用设计系统的带边框输入框。输入框获焦时选中预填文字，空标题显示原因并禁用主按钮。「跟进到」和「搜索开放事项」都有可见标签，已有事项菜单允许长标题换行。
+- dev Web 已更新至 `b627594c14475a1c`，公网版本回读一致。Server `123914e1007e` 的健康检查为 OK。修订版以 #355 合入后的 `b2a3fdd0` 为基线。
+- 定向实栈 Chromium 验证清空标题、无匹配提示、键盘选中已有事项和关联流程。Web 类型检查和 15 项 UI 审计通过，PR E2E 通过。[GitHub E2E](https://github.com/BD777/foundry/actions/runs/47692148874/job/146217003174)
+- `e2e-alice` 线上复验记录在 `.foundry/attachments/20261207/dev365-s1-review/`，共 19 张。桌面 1600×1040 和手机 390×844 的浅色、深色 `*-dialog-new.png` 和 `*-dialog-existing.png` 记录预填输入、主按钮和长标题结果。浅色桌面与深色手机另记录 `*-header-unlinked.png`、`*-header-linked.png`、`*-linked-actions.png`、`*-item-details.png` 和 `*-item-source.png`。深色手机还记录了 `mobile-dark-dialog-no-results.png`。
