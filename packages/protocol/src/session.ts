@@ -14,6 +14,7 @@ export type {
   AgentSessionGoalSnapshot,
   AgentSessionGoalStatus,
   AgentSessionInputSource,
+  AgentSessionNotice,
   AgentSessionSchedule,
   AgentSessionScheduledTimer,
   AgentSessionTimerFire,

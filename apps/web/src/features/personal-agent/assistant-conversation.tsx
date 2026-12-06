@@ -301,6 +301,11 @@ export function AssistantConversation({
               personTracked && sessionId === line.inputSource?.sessionId,
           )
         : undefined;
+      const trackedLink =
+        trackedChat ??
+        line.inputSource?.notices?.find(
+          (notice) => isTrackedChatNotice(line.inputSource) && notice.sessionId,
+        );
       items.push({
         id: line.id,
         clientId: line.clientId,
@@ -313,15 +318,17 @@ export function AssistantConversation({
         streaming: line.streaming,
         handoffs: line.handoffs?.map(handoffOf),
         inputSource: line.inputSource,
-        ...(trackedChat?.title
+        onOpenNoticeSession: onOpenTrackedChat,
+        ...(trackedLink?.title && trackedLink.sessionId
           ? {
               trackedChat: {
-                title: trackedChat.title,
-                href: chatHref(trackedChat.sessionId, trackedChat.workspaceId),
-                onOpen: onOpenTrackedChat
-                  ? (trigger: HTMLElement) =>
-                      onOpenTrackedChat(trackedChat.sessionId, trigger)
-                  : undefined,
+                title: trackedLink.title,
+                href: chatHref(trackedLink.sessionId, trackedLink.workspaceId),
+                onOpen:
+                  trackedChat && onOpenTrackedChat
+                    ? (trigger: HTMLElement) =>
+                        onOpenTrackedChat(trackedChat.sessionId, trigger)
+                    : undefined,
               },
             }
           : {}),

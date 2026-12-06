@@ -171,22 +171,29 @@ func (s *Service) noticeTask(ctx context.Context, agent store.PersonalAgent, tas
 		return
 	}
 	line := s.taskLine(ctx, agent, task, session, kind, now)
+	notice := store.AgentSessionNotice{Kind: "helper_quiet", Title: session.Title, SessionID: session.ID, WorkspaceID: session.WorkspaceID}
+	switch {
+	case kind == assistantTaskEventUnreachable:
+		notice.Kind = "helper_unreachable"
+	case task.StuckSince != "":
+		notice.Kind = "helper_stuck"
+	}
 	target := s.SignalTarget(ctx, session, task.ConversationSessionID)
 	if target.Queued() {
-		s.queueNotice(ctx, target, session.ID, store.NoticeKindSupervision, line, "supervision:"+session.ID)
+		s.queueNotice(ctx, target, session.ID, store.NoticeKindSupervision, line, "supervision:"+session.ID, notice)
 		return
 	}
 	if target.SessionID == "" {
 		return
 	}
 	language := personalagent.LanguageOf(agent.Settings, s.AccountLocale(ctx, agent.UserID))
-	s.notices.add(target.SessionID, language, line, now, func(text string) {
+	s.notices.addLine(target.SessionID, language, noticeLine{text: line, display: []store.AgentSessionNotice{notice}}, now, func(text string, entries []store.AgentSessionNotice) {
 		// The person may have pressed stop meanwhile.
 		current, err := s.store.GetAssistant(context.Background(), agent.ID)
 		if err != nil || current.State != store.PersonalAgentActive {
 			return
 		}
-		s.tell(context.Background(), target.SessionID, store.NoticeKindSupervision, text)
+		s.tell(context.Background(), target.SessionID, store.NoticeKindSupervision, text, entries...)
 	})
 }
 
@@ -349,7 +356,7 @@ type conversationNotices struct {
 	sentAt   time.Time
 	pending  []noticeLine
 	language string
-	send     func(string)
+	send     func(string, []store.AgentSessionNotice)
 	timer    *time.Timer
 }
 
@@ -358,22 +365,18 @@ type conversationNotices struct {
 // again while it waits is told once. Due, when set, says whether the line
 // still holds when it would go out; one that no longer does is dropped.
 type noticeLine struct {
-	key  string
-	text string
-	due  func() bool
+	key     string
+	text    string
+	display []store.AgentSessionNotice
+	due     func() bool
 }
 
 // CoalesceNotices is TaskEventCoalesce; tests shorten it.
 var CoalesceNotices = personalagent.TaskEventCoalesce
 
-// add hands line, or the lines gathered with it, to send, which marks them
-// as Foundry's (tell).
-func (n *notices) add(conversationID, language, line string, now time.Time, send func(text string)) {
-	n.addLine(conversationID, language, noticeLine{text: line}, now, send)
-}
+// addLine sends a notice now or gathers it with the next batch.
 
-// addLine is add for a line that may stop holding before it goes out.
-func (n *notices) addLine(conversationID, language string, line noticeLine, now time.Time, send func(text string)) {
+func (n *notices) addLine(conversationID, language string, line noticeLine, now time.Time, send func(text string, entries []store.AgentSessionNotice)) {
 	if line.due != nil && !line.due() {
 		return
 	}
@@ -397,7 +400,7 @@ func (n *notices) addLine(conversationID, language string, line noticeLine, now 
 		n.mu.Unlock()
 		// Not on the caller's goroutine: a steer waits for the device, whose
 		// own report may be what called.
-		go send(line.text)
+		go send(line.text, line.display)
 		return
 	}
 	notices.gather(line)
@@ -434,9 +437,11 @@ func (n *notices) flush(conversationID string) {
 	// Checked as the lines go out: an item answered or closed while its
 	// line waited is not told.
 	var lines []string
+	var entries []store.AgentSessionNotice
 	for _, line := range gathered {
 		if line.due == nil || line.due() {
 			lines = append(lines, line.text)
+			entries = append(entries, line.display...)
 		}
 	}
 	if len(lines) == 0 {
@@ -446,7 +451,7 @@ func (n *notices) flush(conversationID string) {
 	if len(lines) > 1 {
 		text = fmt.Sprintf(taskNoticeTexts["batch"][languageIndex(language)], len(lines), strings.Join(lines, "\n- "))
 	}
-	send(text)
+	send(text, entries)
 }
 
 // SessionURL is the session's conversation on the web, "" without a known

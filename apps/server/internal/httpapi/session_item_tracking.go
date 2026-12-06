@@ -136,7 +136,7 @@ func (s *Server) handleTrackSessionItem(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer request.release()
-	signal := trackedChatSignal(session, "The person linked this existing chat to the item for follow-up.")
+	signal := trackedChatSignal(session, "The person linked this existing chat to the item for follow-up.", "tracked_chat_linked")
 	if item.ID == "" {
 		item.CaptureKey = "tracked-chat:" + session.ID + ":" + request.key
 		if request.key == "" {
@@ -169,13 +169,13 @@ func (s *Server) handleUntrackSessionItem(w http.ResponseWriter, r *http.Request
 	writeResult(w, trackChatResponse{}, err)
 }
 
-func trackedChatSignal(session store.AgentSession, note string) store.PersonalAgentItemSignal {
+func trackedChatSignal(session store.AgentSession, note, kind string) store.PersonalAgentItemSignal {
 	return store.PersonalAgentItemSignal{
 		ID: uuid.NewString(), SenderSessionID: store.PersonalAgentItemSignalSystemSender,
 		Prompt: personalagent.Notice(fmt.Sprintf("%s\nChat: %s\nStatus: %s\nTurn: %s",
 			note, session.ID, session.Status, session.Input.ID)),
 		Delivery: store.DeliveryTurnEnd,
-		Source:   &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: trackedChatNotice, SessionID: session.ID},
+		Source:   &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: trackedChatNotice, SessionID: session.ID, Status: session.Status, Notices: []store.AgentSessionNotice{{Kind: kind, SessionID: session.ID, WorkspaceID: session.WorkspaceID, Title: session.Title}}},
 	}
 }
 
@@ -191,7 +191,7 @@ func (s *Server) reportTrackedChatTurn(ctx context.Context, session store.AgentS
 		log.Printf("session %s: read tracked item: %v", session.ID, err)
 		return
 	}
-	signal := trackedChatSignal(session, "A chat the person linked to the item ended a turn.")
+	signal := trackedChatSignal(session, "A chat the person linked to the item ended a turn.", "tracked_chat_ended")
 	signal.ID = uuid.NewSHA1(uuid.NameSpaceOID, []byte("tracked-chat:"+ref.ItemID+":"+session.ID+":"+session.Input.ID)).String()
 	signal.AssistantID, signal.ItemID = ref.AssistantID, ref.ItemID
 	if _, err := s.store.QueuePersonalAgentItemSignal(ctx, signal); err != nil {

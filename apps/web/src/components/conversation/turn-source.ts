@@ -1,4 +1,7 @@
-import type { AgentSessionInputSource } from "@bd777/foundry-protocol";
+import type {
+  AgentSessionInputSource,
+  AgentSessionNotice,
+} from "@bd777/foundry-protocol";
 import type {
   ChatMessageItem,
   ConversationBackgroundTask,
@@ -35,6 +38,7 @@ export interface TurnSource {
    * row names it in the person's language and shows only their words.
    */
   relay?: PersonWordsNoticeKind;
+  notices?: AgentSessionNotice[];
   trackedChatNotice?: {
     ended: boolean;
     chat?: ChatMessageItem["trackedChat"];
@@ -164,16 +168,20 @@ function trackedChatSource(message: ChatMessageItem): TurnSource {
   // Older persisted tracked-chat notices carry the outcome in the fact.
   // Only the known status vocabulary is used for the display label.
   const fact = textOf(message).replace(/^\[Foundry\]\s*/, "");
-  const status = fact.match(
-    /^Status: (queued|running|blocked|completed|failed|canceled)\r?$/m,
-  )?.[1];
+  const source = message.inputSource;
+  const entry = source?.notices?.[0];
+  const status =
+    source?.status ??
+    fact.match(
+      /^Status: (queued|running|blocked|completed|failed|canceled)\r?$/m,
+    )?.[1];
   return {
     kind: "notice",
     status,
     trackedChatNotice: {
-      ended: fact.startsWith(
-        "A chat the person linked to the item ended a turn.",
-      ),
+      ended: entry
+        ? entry.kind === "tracked_chat_ended"
+        : fact.startsWith("A chat the person linked to the item ended a turn."),
       chat: message.trackedChat,
     },
   };
@@ -231,7 +239,16 @@ function structuredSource(
     case "foundry_notice": {
       if (isTrackedChatNotice(source)) return trackedChatSource(message);
       const relay = personWordsNotice(message);
-      return relay ? relaySource(relay) : { kind: "notice" };
+      return relay
+        ? relaySource(relay)
+        : {
+            kind: "notice",
+            notices: source.notices?.length
+              ? source.notices
+              : source.noticeKind
+                ? [{ kind: source.noticeKind }]
+                : undefined,
+          };
     }
     case "channel":
       return { kind: "channel" };
@@ -246,7 +263,15 @@ function structuredSource(
  * it existed.
  */
 export function turnSource(message: ChatMessageItem): TurnSource | undefined {
-  if (!isTurnInput(message)) return undefined;
+  // A Foundry notice steered into a running turn is still a system row.
+  if (
+    !isTurnInput(message) &&
+    !(
+      plainUserMessage(message) &&
+      message.inputSource?.kind === "foundry_notice"
+    )
+  )
+    return undefined;
   return inputSourceOf(message);
 }
 
@@ -261,6 +286,8 @@ export function isPersonInput(message: ChatMessageItem): boolean {
 
 function inputSourceOf(message: ChatMessageItem): TurnSource | undefined {
   if (message.channelOrigin && !message.inputSource) return { kind: "channel" };
+  const legacy = legacyFoundrySource(textOf(message), message.inputSource);
+  if (legacy) return structuredSource(message, legacy);
   if (message.inputSource)
     return structuredSource(message, message.inputSource);
   if (message.kind === "boundary" && message.continuation) {
@@ -282,23 +309,42 @@ function inputSourceOf(message: ChatMessageItem): TurnSource | undefined {
   return undefined;
 }
 
-/**
- * A legacy body without the marker its source row already names. A
- * structured child report shows only its final answer; a notice relaying the
- * person's words shows only those words.
- */
+/** Older events have only the server's marker. Identify the notice without
+ * treating the prose after that marker as display data. */
+export function legacyFoundrySource(
+  text: string,
+  source?: AgentSessionInputSource,
+): AgentSessionInputSource | undefined {
+  if (source && source.kind !== "session") return undefined;
+  if (text.startsWith("Foundry alert:"))
+    return { kind: "foundry_notice", noticeKind: "session_alert" };
+  if (text.startsWith("Foundry question:"))
+    return { kind: "foundry_notice", noticeKind: "relayed_question" };
+  if (
+    /^Foundry held \d+ messages from other sessions while this session could not take them\./.test(
+      text,
+    ) &&
+    /^(?:\[Foundry\]|Foundry (?:report|question|alert):)/m.test(text)
+  )
+    return { kind: "foundry_notice", noticeKind: "inbox_batch" };
+  if (!source && text.startsWith(noticePrefix))
+    return { kind: "foundry_notice" };
+  return undefined;
+}
+
+/** Only the person's relayed words and a helper's final answer belong in the body. */
 export function sourceBody(message: ChatMessageItem): string {
-  if (isTrackedChatNotice(message.inputSource)) return "";
-  if (message.inputSource?.kind === "child_report") {
-    const answer = message.inputSource.response?.trim();
-    if (answer) return answer;
-  }
+  const source = message.inputSource;
   const relay = personWordsNotice(message);
   if (relay) return relay.words;
+  if (
+    source?.kind === "foundry_notice" ||
+    legacyFoundrySource(textOf(message), source)
+  )
+    return "";
+  if (source?.kind === "child_report") return source.response?.trim() ?? "";
   const text = typeof message.text === "string" ? message.text.trim() : "";
   if (message.sentBy && text.startsWith(reportPrefix))
     return text.slice(reportPrefix.length).trimStart();
-  if (!message.sentBy && text.startsWith(noticePrefix))
-    return text.slice(noticePrefix.length).trimStart();
   return text;
 }

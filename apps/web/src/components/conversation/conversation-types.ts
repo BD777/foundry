@@ -317,6 +317,7 @@ export interface ChatMessageItem {
    * it, opened by `onOpen` (absent: the viewer cannot open it).
    */
   sentBy?: { sessionId: string; label: string; onOpen?: () => void };
+  onOpenNoticeSession?: (sessionId: string, trigger: HTMLElement) => void;
   trackedChat?: {
     title: string;
     href: string;

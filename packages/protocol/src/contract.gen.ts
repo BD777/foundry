@@ -4745,6 +4745,17 @@ interface components {
       /** @description Bind diagnostics to a dispatch, never to an earlier turn of the chat. */
       inputId?: string;
     };
+    /** @description Person-facing metadata for an automatic input. The delivered prompt is stored separately. */
+    AgentSessionNotice: {
+      kind: string;
+      title?: string;
+      sessionId?: string;
+      workspaceId?: string;
+      itemId?: string;
+      pendingItemId?: string;
+      /** @description A session message or helper reply included in a combined input. */
+      body?: string;
+    };
     /** @description Who or what started a session input (DEV-246), structured so viewers label a turn without parsing Foundry's own prompt text. */
     AgentSessionInputSource: {
       /** @enum {string} */
@@ -4779,11 +4790,19 @@ interface components {
         | "supervision"
         | "upkeep"
         | "question_answer"
-        | "decision_note";
+        | "decision_note"
+        | "item_idle"
+        | "item_handover"
+        | "tracked_chat"
+        | "session_alert"
+        | "relayed_question"
+        | "inbox_batch";
       /** @description What the person's words answer (question_answer, decision_note): the assistant's question, what an item waits on them for, or the approval a note is about. Viewers show it instead of the prompt, whose frame is written for the model. */
       question?: string;
       /** @description The person's own words a question_answer or decision_note relays, as the prompt carries them after its frame. */
       personWords?: string;
+      /** @description Display entries for a single notice or a combined automatic input. */
+      notices?: components["schemas"]["AgentSessionNotice"][];
     };
     AgentSessionEventMetadata: {
       workerFailure?: components["schemas"]["WorkerFailure"];
@@ -6120,6 +6139,7 @@ export type AgentSessionGoalSnapshot =
 export type AgentSessionEvent = components["schemas"]["AgentSessionEvent"];
 export type WorkerFailureCode = components["schemas"]["WorkerFailureCode"];
 export type WorkerFailure = components["schemas"]["WorkerFailure"];
+export type AgentSessionNotice = components["schemas"]["AgentSessionNotice"];
 export type AgentSessionInputSource =
   components["schemas"]["AgentSessionInputSource"];
 export type AgentSessionEventMetadata =

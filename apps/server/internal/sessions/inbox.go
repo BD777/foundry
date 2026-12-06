@@ -452,7 +452,48 @@ func mergedInboxInput(items []store.SessionInboxItem) (string, []store.ChatAttac
 	// One turn from several messages: name the first sender and say the
 	// rest were messages from sessions, rather than pretend to one report.
 	source := &store.AgentSessionInputSource{Kind: "session", SessionID: items[0].SenderSessionID}
+	if entries := inboxNoticeEntries(items); len(entries) != 0 {
+		source = &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: "inbox_batch", Notices: entries}
+	}
 	return builder.String(), store.NormalizeChatAttachments(attachments), items[0].SenderSessionID, source
+}
+
+// inboxNoticeEntries preserves display metadata when notices and ordinary
+// session messages have to share one delivered turn.
+func inboxNoticeEntries(items []store.SessionInboxItem) []store.AgentSessionNotice {
+	var entries []store.AgentSessionNotice
+	hasNotice := false
+	for _, item := range items {
+		source := item.InputSource
+		if source != nil && len(source.Notices) > 0 {
+			entries = append(entries, source.Notices...)
+			hasNotice = true
+			continue
+		}
+		entry := store.AgentSessionNotice{Kind: "session_message", SessionID: item.SenderSessionID}
+		switch {
+		case source != nil && source.Kind == "foundry_notice":
+			entry.Kind, entry.Title, entry.Body = source.NoticeKind, source.Question, source.PersonWords
+		case source != nil && source.Kind == "child_report":
+			entry.Kind, entry.Title, entry.Body = "report_"+source.Status, source.Title, source.Response
+		case strings.HasPrefix(item.Prompt, ChildReportPrefix):
+			entry.Kind = "report"
+		case strings.HasPrefix(item.Prompt, SessionAlertPrefix):
+			entry.Kind = "session_alert"
+		case strings.HasPrefix(item.Prompt, QuestionRelayPrefix):
+			entry.Kind = "relayed_question"
+		case strings.HasPrefix(item.Prompt, "[Foundry]"):
+			entry.Kind = "notice"
+		default:
+			entry.Body = item.Prompt
+		}
+		hasNotice = hasNotice || entry.Kind != "session_message"
+		entries = append(entries, entry)
+	}
+	if !hasNotice {
+		return nil
+	}
+	return entries
 }
 
 func (s *Service) failInboxItems(ctx context.Context, items []store.SessionInboxItem, reason string) []store.SessionInboxItem {

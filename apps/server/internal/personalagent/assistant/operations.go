@@ -285,7 +285,8 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 		queued := op.QueuedNoticeAt != ""
 		save("delivered", "", session.ID)
 		if queued {
-			s.noticeOperation(ctx, agent, op, s.sayTask(ctx, agent, "opStarted", op.StepKey, s.personTime(ctx, agent, op.WaitingSince), session.ID))
+			s.noticeOperation(ctx, agent, op, s.sayTask(ctx, agent, "opStarted", op.StepKey, s.personTime(ctx, agent, op.WaitingSince), session.ID),
+				store.AgentSessionNotice{Kind: "operation_started", SessionID: session.ID, WorkspaceID: session.WorkspaceID, Title: session.Title})
 		}
 	} else if err != nil {
 		reason := "dispatch_unavailable"
@@ -327,13 +328,17 @@ func (s *Service) writerBusy(ctx context.Context, agent store.PersonalAgent, op 
 		line = s.sayTask(ctx, agent, "opQueuedUnsettled", op.StepKey, s.personTime(ctx, agent, op.WaitingSince), project)
 	}
 	op.QueuedNoticeAt = now.UTC().Format(time.RFC3339Nano)
-	s.noticeOperation(ctx, agent, *op, line)
+	notice := store.AgentSessionNotice{Kind: "operation_queued", ItemID: op.ItemID}
+	if item, err := s.store.GetPersonalAgentItem(ctx, agent.ID, op.ItemID); err == nil {
+		notice.Title = item.Text
+	}
+	s.noticeOperation(ctx, agent, *op, line, notice)
 }
 
 // noticeOperation tells the conversation following op's item one fact about it,
 // gathered with the task notices of that conversation. Item notices never wake
 // the assistant's home conversation (DEV-357).
-func (s *Service) noticeOperation(ctx context.Context, agent store.PersonalAgent, op store.PersonalAgentOperation, line string) {
+func (s *Service) noticeOperation(ctx context.Context, agent store.PersonalAgent, op store.PersonalAgentOperation, line string, notice store.AgentSessionNotice) {
 	if agent.State != store.PersonalAgentActive {
 		return
 	}
@@ -341,7 +346,7 @@ func (s *Service) noticeOperation(ctx context.Context, agent store.PersonalAgent
 	if op.ItemID != "" {
 		target := s.ItemSignalTarget(ctx, store.PersonalAgentItemRef{AssistantID: agent.ID, ItemID: op.ItemID})
 		if target.Queued() {
-			s.queueNotice(ctx, target, op.SourceSessionID, store.NoticeKindOperation, line, "op:"+op.ID)
+			s.queueNotice(ctx, target, op.SourceSessionID, store.NoticeKindOperation, line, "op:"+op.ID, notice)
 			return
 		}
 		recipient = target.SessionID
@@ -350,12 +355,12 @@ func (s *Service) noticeOperation(ctx context.Context, agent store.PersonalAgent
 		return
 	}
 	language := personalagent.LanguageOf(agent.Settings, s.AccountLocale(ctx, agent.UserID))
-	s.notices.add(recipient, language, line, time.Now(), func(text string) {
+	s.notices.addLine(recipient, language, noticeLine{text: line, display: []store.AgentSessionNotice{notice}}, time.Now(), func(text string, entries []store.AgentSessionNotice) {
 		current, err := s.store.GetAssistant(context.Background(), agent.ID)
 		if err != nil || current.State != store.PersonalAgentActive {
 			return
 		}
-		s.tell(context.Background(), recipient, store.NoticeKindOperation, text)
+		s.tell(context.Background(), recipient, store.NoticeKindOperation, text, entries...)
 	})
 }
 

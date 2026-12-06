@@ -90,9 +90,16 @@ func (s *Server) relayChildQuestion(ctx context.Context, event store.AgentSessio
 	// reaches it. When to hand it to the person is the needs_you tool's
 	// contract, not this message's.
 	prompt := s.relayedQuestionText(child, target, *message)
+	kind := "relayed_question"
+	if len(message.Questions) == 1 && message.Questions[0].Approval {
+		kind = "relayed_approval"
+	}
 	item := store.SessionInboxItem{
 		SessionID: target.SessionID, InputID: uuid.NewSHA1(relayedQuestionSpace, []byte(child.ID+"\x00"+message.ID)).String(),
 		SenderSessionID: child.ID, Prompt: prompt, RequestedDelivery: store.DeliveryBoundary,
+		InputSource: &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: "relayed_question", Notices: []store.AgentSessionNotice{{
+			Kind: kind, SessionID: child.ID, WorkspaceID: child.WorkspaceID, Title: child.Title,
+		}}},
 	}
 	if target.Queued() {
 		s.queueItemSignal(ctx, target, item, "")

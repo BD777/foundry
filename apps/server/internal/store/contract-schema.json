@@ -8781,6 +8781,24 @@
         }
       }
     },
+    "AgentSessionNotice": {
+      "description": "Person-facing metadata for an automatic input. The delivered prompt is stored separately.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string" },
+        "title": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "itemId": { "type": "string" },
+        "pendingItemId": { "type": "string" },
+        "body": {
+          "description": "A session message or helper reply included in a combined input.",
+          "type": "string"
+        }
+      }
+    },
     "AgentSessionInputSource": {
       "description": "Who or what started a session input (DEV-246), structured so viewers label a turn without parsing Foundry's own prompt text.",
       "type": "object",
@@ -8829,7 +8847,13 @@
             "supervision",
             "upkeep",
             "question_answer",
-            "decision_note"
+            "decision_note",
+            "item_idle",
+            "item_handover",
+            "tracked_chat",
+            "session_alert",
+            "relayed_question",
+            "inbox_batch"
           ]
         },
         "question": {
@@ -8839,6 +8863,11 @@
         "personWords": {
           "description": "The person's own words a question_answer or decision_note relays, as the prompt carries them after its frame.",
           "type": "string"
+        },
+        "notices": {
+          "description": "Display entries for a single notice or a combined automatic input.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/AgentSessionNotice" }
         }
       }
     },
