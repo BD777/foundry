@@ -128,10 +128,17 @@ export function useAssistantSkillPicker(
 
   useEffect(() => {
     if (!enabled) return;
+    let refreshTimer: number | undefined;
     const invalidate = () => {
       cache.delete(key);
-      setState({ key });
-      setRefresh((count) => count + 1);
+      if (refreshTimer === undefined) setState({ key });
+      window.clearTimeout(refreshTimer);
+      // A restart or a bulk edit can publish several overlapping changes.
+      // Discard the old scope immediately and read the settled catalog once.
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined;
+        setRefresh((count) => count + 1);
+      }, 1_000);
     };
     const stop = [
       onAuthRequired(() => {
@@ -139,7 +146,9 @@ export function useAssistantSkillPicker(
         setState(undefined);
       }),
       onStreamEvent("workspace_members_updated", invalidate),
-      onStreamEvent("device_status_changed", invalidate),
+      // Device availability is advisory and refreshes on the next cold open.
+      // Connection heartbeats can arrive in bursts after a Server handoff.
+      onStreamEvent("device_status_changed", onOpen),
       onStreamEvent(
         "foundry_data_changed",
         ({ resources }) => {
@@ -170,6 +179,7 @@ export function useAssistantSkillPicker(
     window.addEventListener("online", reconnect);
     window.addEventListener("offline", disconnect);
     return () => {
+      window.clearTimeout(refreshTimer);
       window.removeEventListener("online", reconnect);
       window.removeEventListener("offline", disconnect);
       stop.forEach((unsubscribe) => unsubscribe());
