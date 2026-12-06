@@ -200,6 +200,10 @@ export function Conversation(
               else if (props.inputRef) props.inputRef.current = node;
             },
             value: input.draft,
+            slashPicker:
+              props.composer.mode === "plain"
+                ? props.composer.slashPicker
+                : undefined,
             readOnly: input.sending,
             "aria-busy": input.sending,
             onChange: (event) => input.updateDraft(event.target.value),

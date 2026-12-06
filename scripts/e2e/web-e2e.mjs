@@ -79,6 +79,7 @@ async function checkInlineItemWait(stack, page) {
   const itemId = "pai_web_e2e_wait";
   const now = new Date().toISOString();
   const question = "请确认要先核对哪一批记录？";
+  const referenceSkill = "web-e2e-release-check";
   // There is no person-facing item creation route. Seed only the plan in the
   // disposable stack. The real server creates and resolves the pending entry.
   const database = new DatabaseSync(stack.database);
@@ -86,9 +87,30 @@ async function checkInlineItemWait(stack, page) {
     database.exec("PRAGMA busy_timeout=5000");
     database
       .prepare(
+        `INSERT INTO workspace_draft_skills (workspace_id, execution_root_id, payload_json)
+       VALUES (?, ?, ?)
+       ON CONFLICT(workspace_id, execution_root_id) DO UPDATE SET payload_json = excluded.payload_json`,
+      )
+      .run(
+        workspace.id,
+        workspace.id,
+        JSON.stringify({
+          enabled: true,
+          skills: [
+            {
+              id: "draft_web_e2e_release",
+              name: referenceSkill,
+              description: "Verify synthetic rollout",
+              status: "ready",
+            },
+          ],
+        }),
+      );
+    database
+      .prepare(
         `INSERT INTO pa_items
-      (id, user_id, assistant_id, text, status, source_session_id, created_at, updated_at, plan_json)
-      VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, 'open', ?, ?, ?, ?)`,
+      (id, user_id, assistant_id, text, status, source_session_id, created_at, updated_at, home_workspace_id, plan_json)
+      VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, 'open', ?, ?, ?, ?, ?)`,
       )
       .run(
         itemId,
@@ -98,6 +120,7 @@ async function checkInlineItemWait(stack, page) {
         session.id,
         now,
         now,
+        workspace.id,
         JSON.stringify({
           mode: "record",
           progress: "waiting",
@@ -117,6 +140,43 @@ async function checkInlineItemWait(stack, page) {
     pending?.itemWaitText === question,
     "server should expose the exact item wait text",
   );
+  await page.goto(`${stack.base}/items/${itemId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const itemComposer = page.locator("textarea").first();
+  await itemComposer.fill("/rollout");
+  await page.getByText(`/${referenceSkill}`, { exact: true }).waitFor();
+  await itemComposer.press("Enter");
+  check(
+    (await itemComposer.inputValue()).startsWith("@") &&
+      (await itemComposer.inputValue()).endsWith(`/${referenceSkill} `),
+    "selecting a project skill should insert an editable reference without sending",
+  );
+  const inboxPath = `/api/assistants/${assistant.id}/inbox?itemId=${itemId}`;
+  const inbox = await stack.ownerRequest("GET", inboxPath);
+  check(
+    !JSON.stringify(inbox).includes(referenceSkill),
+    "selection should leave the inbox untouched",
+  );
+  await itemComposer.fill("/no-such-skill");
+  await page.getByText(/No skills match/).waitFor();
+  await itemComposer.press("Escape");
+  await page.getByText(/No skills match/).waitFor({ state: "hidden" });
+  await itemComposer.fill("");
+  await page.goto(`${stack.base}/assistants/${assistant.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const assistantComposer = page.getByRole("textbox", {
+    name: "Message to your assistant",
+  });
+  await assistantComposer.fill("/assistant-projects");
+  await page.getByText("/assistant-projects", { exact: true }).waitFor();
+  await assistantComposer.press("Tab");
+  check(
+    (await assistantComposer.inputValue()) === "/assistant-projects ",
+    "Assistant procedure should insert a native slash token",
+  );
+  await assistantComposer.fill("");
   await page.goto(`${stack.base}/items/${itemId}`, {
     waitUntil: "domcontentloaded",
   });

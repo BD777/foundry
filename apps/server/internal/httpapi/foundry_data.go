@@ -111,16 +111,7 @@ type connectorSkillGroup struct {
 	BundleIDs []string `json:"bundleIds"`
 }
 
-// workspaceSkillSummary is a library or workspace draft skill as the composer offers it.
-type workspaceSkillSummary struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Draft       bool   `json:"draft,omitempty"`
-	// Package names the connector package the skill comes with, when it is
-	// not the workspace's own choice.
-	Package string `json:"package,omitempty"`
-}
+type workspaceSkillSummary = store.WorkspaceComposerSkill
 
 // fieldSet is a selection of foundry-data fields.
 type fieldSet map[string]bool
@@ -470,24 +461,7 @@ func (s *Server) workspaceSections(ctx context.Context, workspace store.Workspac
 			return nil
 		}},
 		{[]string{fieldWorkspaceSkills}, "", func() error {
-			data.WorkspaceSkills = workspaceSkillSummaries(catalog, resolved)
-			if drafts, err := s.store.WorkspaceDrafts(ctx, workspaceID, workspaceID); err == nil && drafts.Enabled {
-				library := data.WorkspaceSkills
-				data.WorkspaceSkills = make([]workspaceSkillSummary, 0, len(library)+len(drafts.Skills))
-				taken := make(map[string]bool)
-				for _, draft := range drafts.Skills {
-					key := strings.ToLower(draft.Name)
-					if draft.Status == "ready" && !taken[key] {
-						taken[key] = true
-						data.WorkspaceSkills = append(data.WorkspaceSkills, workspaceSkillSummary{ID: draft.ID, Name: draft.Name, Description: draft.Description, Draft: true})
-					}
-				}
-				for _, item := range library {
-					if !taken[strings.ToLower(item.Name)] {
-						data.WorkspaceSkills = append(data.WorkspaceSkills, item)
-					}
-				}
-			}
+			data.WorkspaceSkills = s.composerWorkspaceSkills(ctx, workspaceID, catalog, resolved)
 			return nil
 		}},
 		{[]string{fieldBuiltinSkills}, "", func() error {
@@ -515,6 +489,33 @@ func workspaceOfficialSkills(rows []store.ProviderHealth, deviceID string) []sto
 
 // workspaceSkillSummaries lists, in catalog order, the library skills a
 // workspace's sessions get: resolveWorkspaceSkills' refs.
+func (s *Server) composerWorkspaceSkills(ctx context.Context, workspaceID string, catalog []store.PromotedSkill, refs []store.SessionSkillRef) []workspaceSkillSummary {
+	library := workspaceSkillSummaries(catalog, refs)
+	drafts, err := s.store.WorkspaceDrafts(ctx, workspaceID, workspaceID)
+	if err != nil || !drafts.Enabled {
+		return library
+	}
+	return mergeComposerDrafts(library, drafts)
+}
+
+func mergeComposerDrafts(library []workspaceSkillSummary, drafts store.WorkspaceDraftSkills) []workspaceSkillSummary {
+	result := make([]workspaceSkillSummary, 0, len(library)+len(drafts.Skills))
+	taken := make(map[string]bool)
+	for _, draft := range drafts.Skills {
+		key := strings.ToLower(draft.Name)
+		if draft.Status == "ready" && !taken[key] {
+			taken[key] = true
+			result = append(result, workspaceSkillSummary{ID: draft.ID, Name: draft.Name, Description: draft.Description, Draft: true})
+		}
+	}
+	for _, skill := range library {
+		if !taken[strings.ToLower(skill.Name)] {
+			result = append(result, skill)
+		}
+	}
+	return result
+}
+
 func workspaceSkillSummaries(catalog []store.PromotedSkill, refs []store.SessionSkillRef) []workspaceSkillSummary {
 	byID := make(map[string]store.SessionSkillRef, len(refs))
 	for _, ref := range refs {
@@ -560,6 +561,10 @@ type workspaceConnectorView struct {
 // in the workspace as session dispatch does (workspaceConnectorSkills), with
 // the connectors granted to the workspace for userID.
 func (s *Server) workspaceConnectorSkillView(ctx context.Context, workspace store.WorkspaceProjection, userID string, refs []store.SessionSkillRef) (workspaceConnectorView, error) {
+	return s.workspaceConnectorSkillViewForAccess(ctx, workspace, userID, refs, "")
+}
+
+func (s *Server) workspaceConnectorSkillViewForAccess(ctx context.Context, workspace store.WorkspaceProjection, userID string, refs []store.SessionSkillRef, workspaceAccess string) (workspaceConnectorView, error) {
 	view := workspaceConnectorView{Refs: refs}
 	deviceID := strings.TrimSpace(workspace.DeviceID)
 	if deviceID == "" || userID == "" || s.connectors == nil {
@@ -570,7 +575,7 @@ func (s *Server) workspaceConnectorSkillView(ctx context.Context, workspace stor
 		return view, nil
 	}
 	request := connectors.SessionRequest{
-		Session:     store.AgentSession{WorkspaceID: workspace.ID, DeviceID: deviceID, CreatedByUserID: userID},
+		Session:     store.AgentSession{WorkspaceID: workspace.ID, DeviceID: deviceID, CreatedByUserID: userID, WorkspaceAccess: workspaceAccess},
 		DeviceOwner: deviceOwner,
 	}
 	kinds, err := s.connectors.BoundKinds(ctx, request)
@@ -581,6 +586,10 @@ func (s *Server) workspaceConnectorSkillView(ctx context.Context, workspace stor
 	for i, ref := range refs {
 		ref.Bundle = nil
 		plain[i] = ref
+	}
+	if len(kinds) == 0 {
+		view.Refs = plain
+		return view, nil
 	}
 	toolBundles, err := connectorToolBundles(ctx, s.store, s.connectors.Devices, deviceID, kinds)
 	if err != nil {

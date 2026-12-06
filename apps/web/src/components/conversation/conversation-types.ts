@@ -1,3 +1,4 @@
+import type { ComposerSlashPicker } from "../ui/slash-menu";
 import type { ReactNode, Ref } from "react";
 import type {
   AgentBackgroundTask,
@@ -29,7 +30,7 @@ export type ConversationComposer =
       >)
   | { mode: "fixed"; runtime: RuntimeKind; model?: string }
   /** No agent shown: the person talks to the assistant, not to a runtime. */
-  | { mode: "plain" };
+  | { mode: "plain"; slashPicker?: ComposerSlashPicker };
 
 /** The complete conversation contract. Hosts adapt business data and execute commands. */
 export interface ConversationProps {

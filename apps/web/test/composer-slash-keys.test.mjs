@@ -83,6 +83,10 @@ test("ArrowDown in the slash menu moves the highlight and key-up does not reset 
           ),
         );
       assert.equal(selected(), expected, `after ArrowDown → ${expected}`);
+      const active = window.document.getElementById(
+        textarea.getAttribute("aria-activedescendant"),
+      );
+      assert.equal(active?.getAttribute("aria-selected"), "true");
     }
     await act(() =>
       textarea.dispatchEvent(

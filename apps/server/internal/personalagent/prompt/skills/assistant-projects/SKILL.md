@@ -35,6 +35,8 @@ description: Use before creating, changing, archiving or restoring one of the pe
 - You change only projects they own. In projects someone shared with them you may hand off
   work but change nothing.
 
+A reference like `@Payments/release-check` names a skill and its workspace. Quoted names may contain spaces, and a parenthesized device label or workspace ID distinguishes workspaces with the same name.
+
 ## Examples
 
 Person: "写个小程序，每天早上把公司内部平台上的报警汇总发给我"

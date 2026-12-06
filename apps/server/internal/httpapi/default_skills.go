@@ -136,6 +136,11 @@ func resolveWorkspaceSkills(ctx context.Context, db Backend, workspaceID string)
 	if err != nil {
 		return sources, err
 	}
+	return mergeWorkspaceSkillSources(refs, bundled, defaultSkills, defaultBundled, excluded, inherits), nil
+}
+
+func mergeWorkspaceSkillSources(refs, bundled, defaultSkills, defaultBundled []store.SessionSkillRef, excluded []string, inherits bool) workspaceSkillSources {
+	var sources workspaceSkillSources
 	off := map[string]bool{}
 	for _, id := range excluded {
 		off[id] = true
@@ -167,7 +172,7 @@ func resolveWorkspaceSkills(ctx context.Context, db Backend, workspaceID string)
 		add(defaultBundled, true)
 	}
 	sources.Refs = refs
-	return sources, nil
+	return sources
 }
 
 // workspaceSkillRefs is everything a workspace's sessions get (see

@@ -873,3 +873,30 @@ var (
 	ErrAssistantIsDefault           = errors.New("the default assistant cannot be deleted")
 	ErrPersonalAgentProposalSettled = errors.New("this proposal was already answered or has expired")
 )
+
+// WorkspaceComposerSkill is metadata for a skill offered in a composer.
+type WorkspaceComposerSkill struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Draft       bool   `json:"draft,omitempty"`
+	Package     string `json:"package,omitempty"`
+}
+
+// AssistantComposerProject describes one eligible workspace. In an item
+// catalog only the item's home returns skills. The other labels disambiguate
+// duplicate workspace names.
+type AssistantComposerProject struct {
+	ID          string                   `json:"id"`
+	Name        string                   `json:"name"`
+	DeviceLabel string                   `json:"deviceLabel,omitempty"`
+	Offline     bool                     `json:"offline"`
+	Skills      []WorkspaceComposerSkill `json:"skills"`
+}
+
+type AssistantComposerSkills struct {
+	WorkspaceID string                     `json:"workspaceId"`
+	Runtime     string                     `json:"runtime,omitempty"`
+	Native      []WorkspaceComposerSkill   `json:"native"`
+	Projects    []AssistantComposerProject `json:"projects"`
+}

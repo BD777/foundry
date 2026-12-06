@@ -52,7 +52,13 @@ func (s *Server) handleSavePersonalAgentPermissionPackage(w http.ResponseWriter,
 	}
 	saved, err := s.store.SavePermissionPackage(r.Context(), pkg)
 	writeResult(w, saved, err)
-	if err != nil || s.assistant == nil {
+	if err != nil {
+		return
+	}
+	// A package change can revoke cross-workspace skill visibility even
+	// though no workspace or skill binding changed.
+	s.dataChanges.changed("", fieldWorkspaceSkills)
+	if s.assistant == nil {
 		return
 	}
 	// The project files follow the package: a workspace it no longer

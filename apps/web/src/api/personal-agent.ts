@@ -5,6 +5,7 @@ import type {
   AssistantFileRevert,
   AssistantFileWrite,
   AssistantHomeUnread,
+  AssistantComposerSkills,
   ConversationBreak,
   AssistantInstructionsDefault,
   AssistantWorkspaceList,
@@ -717,4 +718,15 @@ export function startMessageChannelNewSession(
   return request("POST", `${channelPath(assistantId, channelId)}/new-session`, {
     body: { sessionKey },
   });
+}
+
+export function getAssistantComposerSkills(
+  assistantId: string,
+  itemId?: string,
+) {
+  const query = itemId ? `?itemId=${id(itemId)}` : "";
+  return request<AssistantComposerSkills>(
+    "GET",
+    `${personalAgentApiBase(assistantId)}/composer-skills${query}`,
+  );
 }
