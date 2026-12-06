@@ -25,7 +25,7 @@ const (
 // homeRoutingIndex replaces the existing managed index only in the private
 // assistant workspace. Message-channel workspaces keep their project-only index.
 func (s *Service) homeRoutingIndex(ctx context.Context, agent store.PersonalAgent, input prompt.Input, files []personalagent.WorkspaceFile) []personalagent.WorkspaceFile {
-	index := s.readRoutingIndex(ctx, agent, input.Now, input.Workspaces, input.ProjectMentions)
+	index := s.readRoutingIndex(ctx, agent, input.Now, input.Workspaces, input.ProjectMentions, input.Devices)
 	for i := range files {
 		if files[i].Path == prompt.ProjectIndexPath {
 			files[i].Content = index
@@ -89,19 +89,23 @@ func (s *Service) writeRoutingIndex(ctx context.Context, assistantID string) err
 	if err != nil {
 		return err
 	}
-	return s.devices.WriteWorkspaceFile(ctx, home, prompt.ProjectIndexPath, s.readRoutingIndex(ctx, agent, time.Now(), workspaces, mentions))
+	devices, err := s.ComputersFor(ctx, agent)
+	if err != nil {
+		return err
+	}
+	return s.devices.WriteWorkspaceFile(ctx, home, prompt.ProjectIndexPath, s.readRoutingIndex(ctx, agent, time.Now(), workspaces, mentions, devices))
 }
 
-func (s *Service) readRoutingIndex(ctx context.Context, agent store.PersonalAgent, now time.Time, workspaces []store.WorkspaceDigest, mentions map[string][]workspacedigest.Mention) string {
+func (s *Service) readRoutingIndex(ctx context.Context, agent store.PersonalAgent, now time.Time, workspaces []store.WorkspaceDigest, mentions map[string][]workspacedigest.Mention, devices []store.DeviceDigest) string {
 	page, err := s.store.ListPersonalAgentItemPage(ctx, agent.ID, store.PersonalAgentItemFilter{Limit: routingItemLimit})
 	workspaces = slices.Clone(workspaces)
 	for i := range workspaces {
 		workspaces[i].DeviceOnline = s.devices.Connected(workspaces[i].DeviceID)
 	}
-	return routingIndex(now, workspaces, mentions, page, err == nil)
+	return routingIndex(now, workspaces, mentions, devices, page, err == nil)
 }
 
-func routingIndex(now time.Time, workspaces []store.WorkspaceDigest, mentions map[string][]workspacedigest.Mention, page store.PersonalAgentItemPage, itemsAvailable bool) string {
+func routingIndex(now time.Time, workspaces []store.WorkspaceDigest, mentions map[string][]workspacedigest.Mention, devices []store.DeviceDigest, page store.PersonalAgentItemPage, itemsAvailable bool) string {
 	projects := make([]store.WorkspaceDigest, 0, len(workspaces))
 	allowed := make(map[string]bool, len(workspaces))
 	for _, w := range workspaces {
@@ -138,6 +142,10 @@ func routingIndex(now time.Time, workspaces []store.WorkspaceDigest, mentions ma
 			break
 		}
 		out.WriteString(row + "\n")
+	}
+	if accounts := workspacedigest.AnyComputerAccounts(devices); len(accounts) > 0 {
+		names := workspacedigest.NameList(accounts, workspacedigest.DisplayNames(accounts))
+		fmt.Fprintf(&out, "\nAccounts usable from any computer: %s\n", textcut.Excerpt(names, 100))
 	}
 	out.WriteString("\n## Open items\n")
 	if !itemsAvailable {

@@ -33,7 +33,7 @@ func TestRoutingIndexIsBoundedAndPermissionFiltered(t *testing.T) {
 		}},
 	}
 	index := routingIndex(time.Date(2026, 12, 6, 17, 0, 0, 0, time.UTC), projects,
-		map[string][]workspacedigest.Mention{"ws_harbor": {{Term: "starloom"}}}, page, true)
+		map[string][]workspacedigest.Mention{"ws_harbor": {{Term: "starloom"}}}, nil, page, true)
 	for _, fact := range []string{"2026-12-06 17:00:00 UTC", "last personal chat", "Office", "online", "starloom", "pai_visible", "sess_visible", "approval condition", "More workspaces", "More items"} {
 		if !strings.Contains(index, fact) {
 			t.Errorf("missing %q", fact)
@@ -44,7 +44,7 @@ func TestRoutingIndexIsBoundedAndPermissionFiltered(t *testing.T) {
 			t.Errorf("included %q", secret)
 		}
 	}
-	if len(index) > routingWorkspaceBytes+routingItemBytes+300 || !utf8.ValidString(index) {
+	if len(index) > routingWorkspaceBytes+routingItemBytes+750 || !utf8.ValidString(index) {
 		t.Fatal("routing file must be bounded valid UTF-8")
 	}
 }
