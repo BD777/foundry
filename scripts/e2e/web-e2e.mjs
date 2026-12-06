@@ -460,6 +460,12 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     completed.answerRevision,
     `unread fixture needs a completed answer (${completed.status})`,
   );
+  // Automatic naming can give multiple chats the fake model's "OK".
+  // Give this fixture an explicit title through the normal rename route.
+  await stack.ownerRequest("POST", `/api/chats/${session.id}/title`, {
+    workspaceId: workspace.id,
+    title,
+  });
   const before = await stack.ownerRequest("GET", "/api/pending-items");
   const visitUnread = async () => {
     await page.goto(`${stack.base}/pending`, { waitUntil: "domcontentloaded" });
@@ -486,7 +492,11 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     fixture,
     `unread list is missing the completed fixture (returned: ${unread.list.sessions.map(({ title }) => title).join(", ")})`,
   );
-  await unread.region.getByText(fixture.title, { exact: true }).click();
+  check(
+    fixture.title === title,
+    "the unread list should use the explicit title",
+  );
+  await unread.region.getByText(title, { exact: true }).click();
   await page.waitForURL((url) => url.pathname === `/chats/${session.id}`);
   await page.waitForFunction(
     async ({ workspaceId, sessionId }) => {
@@ -504,7 +514,7 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     "the opened chat should no longer be listed as unread",
   );
   await afterView.region
-    .getByText(fixture.title, { exact: true })
+    .getByText(title, { exact: true })
     .waitFor({ state: "hidden" });
   const after = await stack.ownerRequest("GET", "/api/pending-items");
   check(
