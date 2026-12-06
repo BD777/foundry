@@ -19,6 +19,7 @@ export interface UseChatViewInput {
   workspaceData: WorkspaceData;
   /** The person's pending items: each chat's count and its header button. */
   pending: PendingItems;
+  viewerId?: string;
 }
 
 /**
@@ -38,6 +39,7 @@ export function useChatView({
   },
   setNotice,
   pending,
+  viewerId,
   workspaceData: { apiState, applyAnswered, data, setData },
 }: UseChatViewInput): ReactElement {
   async function handleChatFeatureEvent(
@@ -96,5 +98,6 @@ export function useChatView({
     workspaces: data.workspaces,
     pendingCounts: pending.list?.bySession,
     threadAttention,
+    viewerId,
   });
 }

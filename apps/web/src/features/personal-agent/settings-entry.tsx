@@ -195,13 +195,18 @@ export function EntrySection({
           label={t("settings.entry.dailyDigest")}
           onChange={(dailyDigest) => change({ dailyDigest })}
         />
+        <SettingsCheck
+          checked={Boolean(draft.workspaceChatReview)}
+          label={t("settings.entry.workspaceChatReview")}
+          onChange={(workspaceChatReview) => change({ workspaceChatReview })}
+        />
         <SettingsField
           htmlFor="fdy-pa-digest-time"
           label={t("settings.entry.dailyDigestTime")}
         >
           <TextInput
             className="w-32"
-            disabled={!draft.dailyDigest}
+            disabled={!draft.dailyDigest && !draft.workspaceChatReview}
             id="fdy-pa-digest-time"
             onChange={(event) =>
               change({ dailyDigestTime: event.target.value })

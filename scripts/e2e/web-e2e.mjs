@@ -443,6 +443,54 @@ async function checkWorkspaceChatTracking(stack, page, workspace) {
   );
 }
 
+async function checkUnreadWorkspaceChats(stack, page, assistant) {
+  const workspaces = await stack.request("GET", "/api/workspaces");
+  const workspace = workspaces.find(({ id }) => id !== assistant.workspaceId);
+  const title = "Unread project answer fixture";
+  const session = await stack.ownerRequest("POST", "/api/agent-sessions", {
+    workspaceId: workspace.id,
+    provider: "claude",
+    profileId: stack.profile,
+    prompt: "Return the synthetic review answer.",
+    source: "chat",
+    title,
+  });
+  await stack.sessionClient(workspace.id).settle(session.id);
+  const before = await stack.ownerRequest("GET", "/api/pending-items");
+  const visitUnread = async () => {
+    await page.goto(`${stack.base}/pending`, { waitUntil: "domcontentloaded" });
+    await page
+      .getByRole("button", { name: "Unread chats", exact: true })
+      .click();
+    return page.getByRole("region", { name: "Unread chats", exact: true });
+  };
+  const unread = await visitUnread();
+  await unread.getByRole("button", { name: new RegExp(title) }).click();
+  await page.waitForURL((url) => url.pathname === `/chats/${session.id}`);
+  await page.waitForFunction(
+    async ({ workspaceId, sessionId }) => {
+      const response = await fetch(
+        `/api/workspace-chat-read-state?workspaceId=${workspaceId}`,
+      );
+      const states = await response.json();
+      return Boolean(states[sessionId]?.revision);
+    },
+    { workspaceId: workspace.id, sessionId: session.id },
+  );
+  const afterView = await visitUnread();
+  await afterView
+    .getByRole("button", { name: new RegExp(title) })
+    .waitFor({ state: "hidden" });
+  const after = await stack.ownerRequest("GET", "/api/pending-items");
+  check(
+    after.open === before.open,
+    "unread chat state must not affect Needs you",
+  );
+  console.log(
+    "✔ unread-workspace-chats: opening a real answer shares read state without adding a Needs you request",
+  );
+}
+
 async function checkItemSource(
   stack,
   page,
@@ -654,6 +702,7 @@ async function runSuite(stack, playwright) {
     await checkAssistantSlashSkills(stack, page, assistant);
     if (values["only-workspace-chat-tracking"]) {
       await checkInlineItemWait(stack, page, assistant);
+      await checkUnreadWorkspaceChats(stack, page, assistant);
       check(
         pageErrors.length === 0,
         `uncaught browser page errors: ${pageErrors.join("; ")}`,
@@ -687,6 +736,7 @@ async function runSuite(stack, playwright) {
     );
 
     await checkInlineItemWait(stack, page, assistant);
+    await checkUnreadWorkspaceChats(stack, page, assistant);
 
     check(
       pageErrors.length === 0,

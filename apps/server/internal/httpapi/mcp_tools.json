@@ -1371,7 +1371,7 @@
       "anthropic/searchHint": "sessions & work: list sessions, status, activity, workspace conversations",
       "anthropic/alwaysLoad": true
     },
-    "description": "List a workspace's sessions, newest activity first, one line each (id, title, status, runtime, profile, device, parent, activity). A running or blocked session also carries progress: its last event and the deterministic flags repeatedFailure, rateLimitStorm and quiet. Yours by default, or workspaceId; parentSessionId lists the sessions one session started; parentOnly the ones you started. Pages of limit with the nextCursor a page returns; pass nextCursor to continue.",
+    "description": "List a workspace's sessions, newest activity first, one line each (id, title, status, runtime, profile, device, parent, activity). A running or blocked session also carries progress: its last event and the deterministic flags repeatedFailure, rateLimitStorm and quiet. Yours by default, or workspaceId; parentSessionId lists the sessions one session started; parentOnly the ones you started. Pages of limit with the nextCursor a page returns; pass nextCursor to continue. Assistant conversations can set any chat fact filter to list the person’s own chats across permitted workspaces, or in one named workspace, up to 50. The response contains session metadata and no transcripts.",
     "summary": "Lists a workspace's sessions, newest activity first, one line each.",
     "limits": ["Pages of at most 100 sessions, 20 by default."],
     "inputSchema": {
@@ -1393,6 +1393,26 @@
         "parentSessionId": {
           "type": "string",
           "description": "Only the sessions this session (an id or a Foundry chat link) started."
+        },
+        "unreadAnswer": {
+          "type": "boolean",
+          "description": "Assistant only: filter by unseen answers or an explicit mark unread."
+        },
+        "waitingForPerson": {
+          "type": "boolean",
+          "description": "Assistant only: filter by whether an actual open request is assigned to the person."
+        },
+        "activityBefore": {
+          "type": "string",
+          "description": "Assistant only: last activity must be before this RFC3339 timestamp."
+        },
+        "openedAfter": {
+          "type": "string",
+          "description": "Assistant only: the person last opened the chat after this RFC3339 timestamp."
+        },
+        "tracked": {
+          "type": "boolean",
+          "description": "Assistant only: filter by whether the chat is linked to an item on this Assistant’s list."
         },
         "limit": {
           "type": "number",

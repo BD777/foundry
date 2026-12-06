@@ -98,6 +98,7 @@ export interface ChatThreadNotice {
 }
 
 export interface ChatSurfaceProps {
+  workspaceChatRead?: { sessionId: string; revision: string };
   tracking?: { sessionId: string; title: string };
   /** A source conversation hosted by another page, with no chat navigation. */
   embedded?: { messageId?: string };

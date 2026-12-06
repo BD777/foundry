@@ -149,6 +149,19 @@ func coreSchema() []string {
 			updated_at TEXT NOT NULL,
 			activity_at TEXT NOT NULL DEFAULT ''
 		)`,
+		`CREATE TABLE IF NOT EXISTS workspace_chat_reads (
+			user_id TEXT NOT NULL, session_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+			revision TEXT NOT NULL DEFAULT '', forced INTEGER NOT NULL DEFAULT 0, opened_at TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY(user_id, session_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_workspace_chat_reads_workspace ON workspace_chat_reads(user_id, workspace_id)`,
+		`CREATE TABLE IF NOT EXISTS workspace_chat_review_days (
+			assistant_id TEXT PRIMARY KEY, day TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS workspace_chat_reviewed (
+			assistant_id TEXT NOT NULL, session_id TEXT NOT NULL, revision TEXT NOT NULL,
+			PRIMARY KEY(assistant_id, session_id)
+		)`,
 		// An event's state_key (store.SessionStateKey) is how a windowed
 		// read finds the side panel's older state; NULL until it is computed
 		// ("" when it has none).

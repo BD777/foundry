@@ -1,3 +1,4 @@
+import { UnreadWorkspaceChatsView } from "./unread-workspace-chats";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -64,8 +65,15 @@ export function openPendingItem(item: PendingItem): void {
  * The Pending page: what the person's chats and Issues wait for them on,
  * grouped by chat, newest first. Open items, or those resolved this week.
  */
-export function PendingFeature({ pending }: { pending: PendingItems }) {
+export function PendingFeature({
+  pending,
+  workspaceNames,
+}: {
+  pending: PendingItems;
+  workspaceNames: ReadonlyMap<string, string>;
+}) {
   const { t } = useTranslation("pending");
+  const [unread, setUnread] = useState(false);
   const [filter, setFilter] = useState<PendingFilter>("open");
   const [assistantFilter, setAssistantFilter] =
     useState<PendingAssistantFilter>("all");
@@ -128,9 +136,37 @@ export function PendingFeature({ pending }: { pending: PendingItems }) {
     ],
     [list, t],
   );
+  const openSource = (item: PendingItem) => {
+    if (item.source === "notice" && item.rule === "workspace_chat_review") {
+      setUnread(true);
+      return;
+    }
+    openPendingItem(item);
+  };
+  const viewPicker = (
+    <SegmentedControl<"requests" | "unread">
+      aria-label={t("page.filterLabel")}
+      onValueChange={(value) => setUnread(value === "unread")}
+      options={[
+        { value: "requests", label: t("page.title") },
+        { value: "unread", label: t("page.unreadChats") },
+      ]}
+      value={unread ? "unread" : "requests"}
+    />
+  );
+  if (unread) {
+    return (
+      <PageSurface variant="pending">
+        <PageHeader title={t("page.title")} />
+        {viewPicker}
+        <UnreadWorkspaceChatsView workspaceNames={workspaceNames} />
+      </PageSurface>
+    );
+  }
   return (
     <PageSurface variant="pending">
       <PageHeader title={t("page.title")} description={t("page.intro")} />
+      {viewPicker}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <SegmentedControl<PendingFilter>
           aria-label={t("page.filterLabel")}
@@ -240,7 +276,7 @@ export function PendingFeature({ pending }: { pending: PendingItems }) {
                   >
                     <PendingItemCard
                       item={item}
-                      onOpenMessage={openPendingItem}
+                      onOpenMessage={openSource}
                       pending={pending}
                       questionSet={questionSet}
                       showOrigin
@@ -263,7 +299,7 @@ export function PendingFeature({ pending }: { pending: PendingItems }) {
               <PendingItemCard
                 item={item}
                 key={item.id}
-                onOpenMessage={openPendingItem}
+                onOpenMessage={openSource}
                 pending={pending}
                 questionSet={questionSet}
                 readOnly

@@ -4,6 +4,13 @@ export const pending = {
     title: "Needs you",
     intro:
       "Everything that waits for you, in one list: from your chats, the work your assistant handed off, your accounts and devices.",
+    unreadChats: "Unread chats",
+    workspaceReview: "Workspace chat review",
+    loadingUnread: "Reading unread chats…",
+    unreadFailed: "Unread chats could not be loaded.",
+    noUnreadChats: "No unread chats",
+    markChatRead: "Mark read",
+    moreUnreadChats: "Load more",
     assistantHandling: "Your assistant is handling · {{count}}",
     assistantHandlingHint:
       "Questions and problems of the helpers your assistant started. It answers or retries them, and brings you what only you can decide.",

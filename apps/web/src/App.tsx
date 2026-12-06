@@ -126,6 +126,7 @@ export function App() {
   const chatView = useChatView({
     ...viewContext,
     draftFromSource: issueDraft.draftFromSource,
+    viewerId: account.user?.id,
     pending,
   });
 

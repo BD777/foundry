@@ -132,6 +132,7 @@ export interface UseChatFeatureInput {
   slashSkills?: ComposerSlashSkills;
   workspaceId: string;
   workspace?: WorkspaceProjection;
+  viewerId?: string;
   /** The workspaces the person may open, to name another one's chat. */
   workspaces?: readonly WorkspaceProjection[];
   /** Open pending items per chat (DEV-079). */
@@ -166,6 +167,7 @@ export function useChatFeature({
   workspaces,
   pendingCounts,
   threadAttention,
+  viewerId,
 }: UseChatFeatureInput): ReactElement {
   const { i18n: activeI18n } = useTranslation();
   const onEventRef = useRef(onEvent);
@@ -241,6 +243,25 @@ export function useChatFeature({
     threadId: selectedThread?.id,
     workspaceId,
   });
+  const visibleWorkspaceChat =
+    active &&
+    !archivedView &&
+    chatForTracking?.source === "chat" &&
+    viewerId &&
+    chatForTracking.createdByUserId === viewerId &&
+    !chatForTracking.parentSessionId &&
+    !chatForTracking.issueId &&
+    !chatForTracking.role &&
+    !chatForTracking.channelOrigin
+      ? chatForTracking
+      : undefined;
+  const displayedAnswer =
+    visibleWorkspaceChat &&
+    transcript.state.threadId === selectedThread?.id &&
+    !transcript.state.loading &&
+    !transcript.state.failed
+      ? (visibleWorkspaceChat.answerRevision ?? "")
+      : "";
   const subagents = useChatSubagents({
     panelVisible: contextPanelVisible,
     sessions: threadSessions,
@@ -563,6 +584,7 @@ export function useChatFeature({
     selectedThread,
     threads,
     workspaceId,
+    viewerId,
   });
   const listTitles = list.titles;
   const linkOf = useCallback(
@@ -758,6 +780,11 @@ export function useChatFeature({
   return (
     <>
       <ChatSurface
+        workspaceChatRead={
+          visibleWorkspaceChat
+            ? { sessionId: visibleWorkspaceChat.id, revision: displayedAnswer }
+            : undefined
+        }
         embedded={embedded}
         tracking={
           active &&

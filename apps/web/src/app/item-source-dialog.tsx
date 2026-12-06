@@ -33,12 +33,14 @@ export function ItemSourceDialog({
   onClose,
   pending,
   source,
+  viewerId,
 }: {
   data: FoundryData;
   notify: (message: string, tone?: ToastTone) => void;
   onClose: () => void;
   pending: PendingItems;
   source: ItemSource;
+  viewerId?: string;
 }) {
   const { t } = useTranslation("personalAgent");
   const [attempt, setAttempt] = useState(0);
@@ -103,6 +105,7 @@ export function ItemSourceDialog({
           notify={notify}
           pending={pending}
           session={loaded.session}
+          viewerId={viewerId}
         />
       ) : (
         <div className="p-4">
@@ -140,12 +143,14 @@ function ItemSourceConversation({
   notify,
   pending,
   session,
+  viewerId,
 }: {
   data: FoundryData;
   messageId?: string;
   notify: (message: string, tone?: ToastTone) => void;
   pending: PendingItems;
   session: AgentSession;
+  viewerId?: string;
 }) {
   const { id, workspaceId } = session;
   const workspace =
@@ -212,5 +217,6 @@ function ItemSourceConversation({
     workspace,
     workspaceId,
     workspaces: data.workspaces,
+    viewerId,
   });
 }

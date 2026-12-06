@@ -51,6 +51,7 @@ import (
 type Store interface {
 	store.Store
 	store.PendingItemStore
+	store.WorkspaceChatFactsStore
 	store.AccountStore
 	store.OwnershipStore
 	store.WorkspaceLifecycleStore

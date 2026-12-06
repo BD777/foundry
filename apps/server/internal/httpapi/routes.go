@@ -381,6 +381,9 @@ func (s *Server) routeTable() []route {
 		fn("PUT /api/workspaces/{id}/skills/{skillId}/pin", s.handleSetWorkspaceSkillPin, workspaceRole(maintainer, pathWorkspace("id"))),
 		fn("GET /api/me/default-skills", s.handleListMyDefaultSkills, signedIn()),
 		// What waits for the person in their chats and Issues (DEV-079).
+		fn("GET /api/unread-workspace-chats", s.handleUnreadWorkspaceChats, personOnly()),
+		fn("GET /api/workspace-chat-read-state", s.handleWorkspaceChatReadStates, personOnly()),
+		fn("PUT /api/agent-sessions/{id}/chat-read-state", s.handleSetWorkspaceChatReadState, personOnly()),
 		fn("GET /api/pending-items", s.handleListPendingItems, personOnly()),
 		fn("POST /api/pending-items/{id}/state", s.handleSetPendingItemState, personOnly()),
 		fn("POST /api/pending-items/{id}/retry", s.handleRetryPendingItem, personOnly()),

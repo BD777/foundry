@@ -1,3 +1,6 @@
+import { narrowLayoutQuery } from "../../lib/layout-breakpoint";
+import { useMediaQuery } from "./use-media-query";
+import { useOpenedWorkspaceChat } from "./list/use-workspace-chat-reads";
 import { Alert } from "../../components/ui/alert";
 import { ChatArchiveFeedback } from "./archive/chat-archive-feedback";
 import { sidebarWorkCounts } from "./context/chat-work-state";
@@ -79,6 +82,12 @@ export function ChatSurface(props: ChatSurfaceProps) {
   useEffect(() => {
     if (props.selectedChatId) setNarrowPane("thread");
   }, [props.selectedChatId]);
+  const narrow = useMediaQuery(narrowLayoutQuery());
+  useOpenedWorkspaceChat(
+    props.workspaceChatRead?.sessionId ?? "",
+    props.workspaceChatRead?.revision ?? "",
+    Boolean(embedded) || !narrow || narrowPane === "thread",
+  );
   const { pendingCounts } = props;
   const listChats = useMemo(
     () =>

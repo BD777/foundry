@@ -170,6 +170,7 @@ export interface PersonalAgentSettings {
   /** The Feishu app of that chat; empty: the person's app in Connectors. */
   feishuAppId: string;
   dailyDigest: boolean;
+  workspaceChatReview?: boolean;
   /** "HH:MM", in timezone. */
   dailyDigestTime: string;
   /** "HH:MM": notifications outside these hours wait for the start. */

@@ -6,6 +6,13 @@ export const pending: Translation<typeof en> = {
     title: "等你处理",
     intro:
       "所有等你的事都在这一个列表里：你的对话、助理交出去的工作、你的账号和设备。",
+    unreadChats: "未读会话",
+    workspaceReview: "工作区会话回顾",
+    loadingUnread: "正在读取未读会话…",
+    unreadFailed: "无法读取未读会话。",
+    noUnreadChats: "没有未读会话",
+    markChatRead: "标为已读",
+    moreUnreadChats: "加载更多",
     assistantHandling: "助理在处理 · {{count}}",
     assistantHandlingHint:
       "助理派出的帮手的提问和问题。它会自己回答或重试，只有你能决定的才交给你。",

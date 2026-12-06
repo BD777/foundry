@@ -43,3 +43,4 @@ export * from "./api/workspace-upkeep";
 export * from "./api/knowledge";
 
 export * from "./api/personal-agent-maintenance";
+export * from "./api/workspace-chat-facts";
