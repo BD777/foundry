@@ -448,7 +448,6 @@ export const personalAgent: Translation<typeof en> = {
       action: "直接在 {{workspace}} 开工并跟进",
       confirm: "开工并跟进",
       title: "事项标题",
-      files: "请通过助理发送含附件的消息。",
       queued: "对话已关联，等待启动",
       failed: "对话已关联，启动失败",
       created: "对话已创建并关联",

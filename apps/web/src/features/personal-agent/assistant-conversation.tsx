@@ -467,7 +467,8 @@ export function AssistantConversation({
               <AssistantDirectChat
                 {...draft}
                 assistantId={agent.id}
-                hasFiles={Boolean(attachments.attachments.length)}
+                attachments={attachments.attachments}
+                removeSentFiles={attachments.removeSent}
                 workspace={workspace}
                 onOpenChat={onOpenStartedChat}
               />

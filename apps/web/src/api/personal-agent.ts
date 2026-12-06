@@ -221,6 +221,7 @@ export function startTrackedChat(
     prompt: string;
     title: string;
     annotations?: PersonalAgentInboxCapture["annotations"];
+    attachments?: PersonalAgentInboxCapture["attachments"];
   },
 ): Promise<TrackedChatStart> {
   return request("POST", `${personalAgentApiBase(assistantId)}/tracked-chat`, {

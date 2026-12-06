@@ -502,7 +502,6 @@ export const personalAgent = {
       action: "Start in {{workspace}} and track",
       confirm: "Start and track",
       title: "Item title",
-      files: "Send through the Assistant to include these attachments.",
       queued: "Tracked chat queued",
       failed: "Tracked chat could not start",
       created: "Tracked chat created",

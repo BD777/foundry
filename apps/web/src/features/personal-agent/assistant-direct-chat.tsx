@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { ChatAttachment } from "@bd777/foundry-protocol";
 import {
   startTrackedChat,
   type TrackedChatStart,
@@ -27,6 +28,12 @@ export type OpenStartedChat = (
   receipt: TrackedChatStart,
   trigger: HTMLElement,
 ) => void;
+interface DirectChatIntent {
+  workspace: PickedWorkspace;
+  text: string;
+  annotations: ConversationAnnotation[];
+  attachments: ChatAttachment[];
+}
 
 export function AssistantDirectChat({
   assistantId,
@@ -34,7 +41,8 @@ export function AssistantDirectChat({
   text,
   annotations,
   busy,
-  hasFiles,
+  attachments,
+  removeSentFiles,
   clear,
   onOpenChat,
 }: {
@@ -43,16 +51,13 @@ export function AssistantDirectChat({
   text: string;
   annotations: ConversationAnnotation[];
   busy: boolean;
-  hasFiles: boolean;
+  attachments: ChatAttachment[];
+  removeSentFiles: (files: readonly ChatAttachment[]) => void;
   clear: () => void;
   onOpenChat?: OpenStartedChat;
 }) {
   const { t } = useTranslation("personalAgent");
-  const [intent, setIntent] = useState<{
-    workspace: PickedWorkspace;
-    text: string;
-    annotations: ConversationAnnotation[];
-  }>();
+  const [intent, setIntent] = useState<DirectChatIntent>();
   const [receipt, setReceipt] = useState<TrackedChatStart>();
   const trigger = useRef<HTMLButtonElement>(null);
   const receiptLinks = useRef<HTMLDivElement>(null);
@@ -73,18 +78,15 @@ export function AssistantDirectChat({
             size="sm"
             variant="ghost"
             ref={trigger}
-            disabled={busy || hasFiles}
-            onClick={() => setIntent({ workspace, text: draft, annotations })}
+            disabled={busy}
+            onClick={() =>
+              setIntent({ workspace, text: draft, annotations, attachments })
+            }
           >
             {t("conversation.directChat.action", {
               workspace: workspace.label,
             })}
           </Button>
-          {hasFiles ? (
-            <p className="text-xs text-ink-muted">
-              {t("conversation.directChat.files")}
-            </p>
-          ) : null}
         </div>
       ) : null}
       {receipt ? (
@@ -137,6 +139,7 @@ export function AssistantDirectChat({
           onStarted={(result) => {
             setReceipt(result);
             setIntent(undefined);
+            removeSentFiles(intent.attachments);
             clear();
             requestAnimationFrame(() =>
               receiptLinks.current?.querySelector("a")?.focus(),
@@ -156,11 +159,7 @@ function ConfirmTrackedChat({
   onStarted,
 }: {
   assistantId: string;
-  intent: {
-    workspace: PickedWorkspace;
-    text: string;
-    annotations: ConversationAnnotation[];
-  };
+  intent: DirectChatIntent;
   returnFocusTo: HTMLButtonElement | null;
   onClose: () => void;
   onStarted: (result: TrackedChatStart) => void;
@@ -217,6 +216,7 @@ function ConfirmTrackedChat({
                   ? annotatedPromptText(intent.text, intent.annotations)
                   : intent.text,
                 annotations: intent.annotations.map(sentAnnotation),
+                attachments: intent.attachments,
               }),
             );
           } catch (reason) {
