@@ -51,11 +51,12 @@ func TestPersonalAgentItemChangesNameTheirHomes(t *testing.T) {
 	if got := take(); len(got) == 0 || got[0].ItemID != item.ID || got[0].AssistantID != "asst_a" || !slices.Equal(homes(got), []string{"ws_a"}) {
 		t.Fatalf("created: %+v", got)
 	}
-	if _, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Buy milk"}); err != nil {
+	inbox, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Buy milk"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := take(); len(got) != 0 {
-		t.Fatalf("an inbox item was told: %+v", got)
+	if got := take(); len(got) != 1 || got[0].ItemID != inbox.ID || got[0].AssistantID != "asst_a" || len(got[0].Workspaces) != 0 {
+		t.Fatalf("inbox item change should name the assistant and no project: %+v", got)
 	}
 
 	item.Plan.Progress = "half way"
