@@ -15,6 +15,7 @@
 //
 // Usage:
 //   node scripts/e2e/web-e2e.mjs --server-binary <path> [--web-dist apps/web/dist] [--playwright <module>] [--keep]
+import { DatabaseSync } from "node:sqlite";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { HermeticStack, check } from "../lib/hermetic-stack.mjs";
@@ -58,6 +59,90 @@ async function assertNoHorizontalOverflow(page, label) {
   check(
     metrics.scrollWidth <= metrics.clientWidth + 1,
     `${label}: horizontal overflow detected (scrollWidth=${metrics.scrollWidth} > clientWidth=${metrics.clientWidth})`,
+  );
+}
+
+async function checkInlineItemWait(stack, page) {
+  const assistant = await stack.ownerRequest("POST", "/api/personal-agent", {
+    deviceId: stack.deviceId,
+    timezone: "Etc/UTC",
+  });
+  const [workspace] = await stack.request("GET", "/api/workspaces");
+  const session = await stack
+    .sessionClient(workspace.id)
+    .start("Prepare the comparison.");
+  const itemId = "pai_web_e2e_wait";
+  const now = new Date().toISOString();
+  const question = "请确认要先核对哪一批记录？";
+  // There is no person-facing item creation route. Seed only the plan in the
+  // disposable stack. The real server creates and resolves the pending entry.
+  const database = new DatabaseSync(stack.database);
+  try {
+    database.exec("PRAGMA busy_timeout=5000");
+    database
+      .prepare(
+        `INSERT INTO pa_items
+      (id, user_id, assistant_id, text, status, source_session_id, created_at, updated_at, plan_json)
+      VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, 'open', ?, ?, ?, ?)`,
+      )
+      .run(
+        itemId,
+        assistant.id,
+        assistant.id,
+        "Compare the records",
+        session.id,
+        now,
+        now,
+        JSON.stringify({
+          mode: "record",
+          progress: "waiting",
+          waitingOn: "person",
+          waitingFor: question,
+        }),
+      );
+  } finally {
+    database.close();
+  }
+
+  const before = await stack.ownerRequest("GET", "/api/pending-items");
+  const pending = before.items.find(
+    (entry) => entry.itemId === itemId && entry.source === "item_wait",
+  );
+  check(
+    pending?.itemWaitText === question,
+    "server should expose the exact item wait text",
+  );
+  await page.goto(`${stack.base}/items/${itemId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await page.getByRole("button", { name: "Details", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "Details" });
+  await details
+    .getByText(question, { exact: true })
+    .waitFor({ timeout: 15_000 });
+  await details.getByRole("button", { name: "Reply…", exact: true }).click();
+  await details.getByRole("textbox").fill("Please use the second batch.");
+  await details.getByRole("button", { name: "Send", exact: true }).click();
+  await details
+    .getByText(question, { exact: true })
+    .waitFor({ state: "hidden", timeout: 15_000 });
+  check(
+    new URL(page.url()).pathname === `/items/${itemId}`,
+    "answering should preserve item selection",
+  );
+  const after = await stack.ownerRequest("GET", "/api/pending-items");
+  check(
+    after.open === before.open - 1,
+    "the shared open count should decrease once",
+  );
+  const answer = after.items.find((entry) => entry.id === pending.id);
+  check(
+    answer?.state === "done" &&
+      answer.answer === "Please use the second batch.",
+    "answer should settle exactly the item wait",
+  );
+  console.log(
+    "✔ inline-item-wait: Details reply settled the real pending row without navigation",
   );
 }
 
@@ -182,6 +267,8 @@ async function runSuite(stack, playwright) {
     console.log(
       "✔ chat-roundtrip: two-turn browser chat resumed native session and rendered QUARTZ-88",
     );
+
+    await checkInlineItemWait(stack, page);
 
     check(
       pageErrors.length === 0,

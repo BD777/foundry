@@ -476,6 +476,7 @@ type pendingItemView struct {
 	ItemID          string `json:"itemId,omitempty"`
 	ItemAssistantID string `json:"itemAssistantId,omitempty"`
 	ItemText        string `json:"itemText,omitempty"`
+	ItemWaitText    string `json:"itemWaitText,omitempty"`
 	// ConversationAssistant is the assistant whose own conversation the
 	// entry's session is: the page names that assistant, not the
 	// conversation's title, which its first message gave it.
@@ -536,27 +537,34 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 		})
 	}
 	since := formatPendingTime(time.Now().Add(-pendingResolvedWindow))
-	states := []string{store.PendingOpen, store.PendingReplied, store.PendingSuperseded, store.PendingDone, store.PendingDismissed, store.PendingAbandoned}
-	// The same visible set the assistant's card counts: an item whose
-	// conversation was archived or deleted is not shown here either, so the
-	// card's count and "All" can never disagree.
+	resolvedStates := []string{store.PendingReplied, store.PendingSuperseded, store.PendingDone, store.PendingDismissed, store.PendingAbandoned}
 	s.reconcileItemWaits(ctx, user)
-	items, err := s.store.ListVisiblePendingItems(ctx, user, states, since, 300)
-	if err == nil {
-		changed := s.reconcilePersonalPending(ctx, user, items)
-		if s.reconcileInboxPending(ctx, user, inboxOpenKeys(items)) {
-			changed = true
-		}
-		if s.reconcileConnectorWritePending(ctx, user, connectorWriteOpenKeys(items)) {
-			changed = true
-		}
-		if changed {
-			items, err = s.store.ListVisiblePendingItems(ctx, user, states, since, 300)
-		}
-	}
+	open, err := s.store.ListVisibleOpenPendingItems(ctx, user)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "list pending items")
+		writeError(w, http.StatusInternalServerError, "list open pending items")
 		return
+	}
+	recent, err := s.store.ListVisiblePendingItems(ctx, user, resolvedStates, since, 300)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "list recent pending items")
+		return
+	}
+	changed := s.reconcilePersonalPending(ctx, user, append(open, recent...))
+	if s.reconcileInboxPending(ctx, user, inboxOpenKeys(open)) {
+		changed = true
+	}
+	if s.reconcileConnectorWritePending(ctx, user, connectorWriteOpenKeys(open)) {
+		changed = true
+	}
+	if changed {
+		open, err = s.store.ListVisibleOpenPendingItems(ctx, user)
+		if err == nil {
+			recent, err = s.store.ListVisiblePendingItems(ctx, user, resolvedStates, since, 300)
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "refresh pending items")
+			return
+		}
 	}
 	links, err := s.openItemsBySession(ctx, user)
 	if err != nil {
@@ -567,26 +575,24 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 	conversations := map[string]*pendingAssistantView{}
 	workspaces := map[string]string{}
 	bot := s.cachedNoticeBot()
-	for _, item := range items {
+	seen := make(map[string]bool)
+	for _, item := range append(open, recent...) {
+		if seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
 		view := pendingItemView{PendingItem: item, AssistantName: assistantNames[item.AssistantID]}
 		if item.Source == store.PendingSourceQuestion {
 			index := item.QuestionIndex()
 			view.QuestionIndex = &index
 		}
-		link := links[item.SessionID]
+		link, waitText := s.resolvePendingItemLink(ctx, user, item, links)
+		view.ItemID, view.ItemAssistantID, view.ItemText = link.ItemID, link.AssistantID, link.Text
+		view.ItemWaitText = waitText
 		if item.Source == store.PendingSourceAssistantInbox {
 			if _, entry, err := s.inboxItemEntry(ctx, user, item); err == nil {
 				view.MessageAt = entry.CreatedAt
-				if entry.ItemID != "" {
-					link = s.pendingInboxItemLink(ctx, entry)
-				}
 			}
-		}
-		if item.WaitItemID != "" {
-			view.ItemID, view.ItemAssistantID, view.ItemText = item.WaitItemID, item.AssistantID, item.Context
-		}
-		if link.ItemID != "" {
-			view.ItemID, view.ItemAssistantID, view.ItemText = link.ItemID, link.AssistantID, link.Text
 		}
 		if item.SessionID != "" {
 			session, seen := sessions[item.SessionID]
@@ -665,6 +671,26 @@ func (s *Server) handleSetPendingItemState(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "read pending item")
 		return
+	}
+	if current.Source == store.PendingSourceItemWait {
+		s.itemWaits.actions.Lock()
+		defer s.itemWaits.actions.Unlock()
+		current, err = s.store.GetPendingItem(ctx, user, current.ID)
+		if err != nil {
+			writeResult(w, nil, err)
+			return
+		}
+		if input.State == store.PendingOpen {
+			target, err := s.store.GetPersonalAgentItemOfUser(ctx, user, current.WaitItemID)
+			if err != nil || !store.ItemWaitsOnPerson(target) ||
+				current.Key != store.ItemWaitKey(target.ID, target.Plan.WaitingFor) {
+				writeError(w, http.StatusConflict, "the item no longer waits for this")
+				return
+			}
+		} else if current.State != store.PendingOpen && current.State != input.State {
+			writeError(w, http.StatusConflict, "this request has already been handled")
+			return
+		}
 	}
 	// An unprocessed assistant message is retried or dismissed, never
 	// "done": its item may only close together with the message it stands

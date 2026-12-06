@@ -202,9 +202,10 @@ export function itemHref(itemId: string): string {
   return pathForAppRoute({ view: "items", selectedItemId: itemId });
 }
 
-/** A real link to the Needs-you page, for opening it in a new tab. */
-export function pendingHref(): string {
-  return pathForAppRoute({ view: "pending" });
+/** A real link to the Needs-you page, optionally focused on one entry. */
+export function pendingHref(id?: string): string {
+  const path = pathForAppRoute({ view: "pending" });
+  return id ? `${path}?${new URLSearchParams({ item: id })}` : path;
 }
 
 /** A real link to a workspace's chat list (a channel's conversations). */

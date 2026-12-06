@@ -55,6 +55,7 @@ import {
   textContains,
   type PendingFailure,
 } from "./pending-model";
+import { usePendingDraft, type PendingDrafts } from "./use-pending-draft";
 import type { PendingItems } from "./use-pending-items";
 import { PendingItemRef } from "./pending-item-ref";
 import { ConnectorWriteItemCard } from "./connector-write-item-card";
@@ -92,6 +93,7 @@ export function PendingItemCard({
   onOpenMessage,
   pending,
   density = "comfortable",
+  drafts,
   where = "page",
   readOnly = false,
   showOrigin = false,
@@ -106,7 +108,8 @@ export function PendingItemCard({
   >;
   questionSet?: PendingItem[];
   density?: "comfortable" | "compact";
-  where?: "page" | "chat";
+  where?: "page" | "chat" | "item";
+  drafts?: PendingDrafts;
   /** Shown, not acted on: an item the person's assistant handles. */
   readOnly?: boolean;
   /** Name the assistant, chat or project the item came from. */
@@ -117,8 +120,13 @@ export function PendingItemCard({
   const recommendedId = useId();
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const [shown, setShown] = useState<"" | "context" | "error">("");
-  const [replying, setReplying] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [replying, setReplying] = usePendingDraft(
+    drafts,
+    item.id,
+    "replying",
+    false,
+  );
+  const [draft, setDraft] = usePendingDraft(drafts, item.id, "text", "");
   const [busy, setBusy] = useState<"" | "send" | "state">("");
   const [sendingOption, setSendingOption] = useState("");
   const [error, setError] = useState("");
@@ -126,6 +134,7 @@ export function PendingItemCard({
     return (
       <PendingQuestionSet
         compact={density === "compact"}
+        drafts={drafts}
         key={questionSet.map((question) => question.id).join(":")}
         onOpenMessage={onOpenMessage}
         questions={questionSet}
@@ -140,6 +149,7 @@ export function PendingItemCard({
         onOpenMessage={onOpenMessage}
         pending={pending}
         showOrigin={showOrigin}
+        inItem={where === "item"}
       />
     );
   if (item.source === "connector_write")
@@ -148,6 +158,7 @@ export function PendingItemCard({
         item={item}
         pending={pending}
         showOrigin={showOrigin}
+        inItem={where === "item"}
       />
     );
   if (
@@ -161,6 +172,7 @@ export function PendingItemCard({
         onOpenMessage={onOpenMessage}
         pending={pending}
         showOrigin={showOrigin}
+        inItem={where === "item"}
       />
     );
   const resolved = pendingResolved(item);
@@ -201,11 +213,13 @@ export function PendingItemCard({
   // A long text's title is the text cut short; the note or excerpt that holds
   // all of it leads instead, once, so the card never shows it twice.
   const lead =
+    item.itemWaitText ??
     [handedByAssistant ? note : "", headline.showExcerpt ? item.excerpt : ""]
       .map((text) => text.trim())
       .find(
         (text) => textContains(text, title) && !textContains(title, text),
-      ) ?? "";
+      ) ??
+    "";
   const handedNote =
     handedByAssistant && !textContains(lead || title, note) ? note : "";
   // The words the card leads with are the assistant's own when it wrote them
@@ -314,14 +328,21 @@ export function PendingItemCard({
       : openLabel;
 
   const menu: RowMenuItem[] = [];
-  if (primary !== "open" || readOnly)
+  if (
+    (primary !== "open" || readOnly) &&
+    !(where === "item" && item.source === "item_wait")
+  )
     menu.push({
       key: "open",
       label: openLabel,
       icon: <ArrowUpRight aria-hidden="true" size={15} />,
       onSelect: () => onOpenMessage(item),
     });
-  if (item.context && !question)
+  if (
+    item.context &&
+    !question &&
+    !(where === "item" && item.source === "item_wait")
+  )
     menu.push({
       key: "context",
       label:
@@ -355,7 +376,7 @@ export function PendingItemCard({
       label: t(question ? "item.closeQuestionDismissed" : "item.notNeeded"),
     },
   ] as const;
-  if (question && canClose)
+  if ((question || where === "item") && canClose)
     for (const { state, Icon, label } of closeActions)
       menu.push({
         key: state,
@@ -437,7 +458,11 @@ export function PendingItemCard({
         size="sm"
       >
         <CornerDownLeft aria-hidden="true" size={14} />
-        {t(question ? "item.questionReply" : "item.reply")}
+        {t(
+          question || (where === "item" && item.source === "item_wait")
+            ? "item.questionReply"
+            : "item.reply",
+        )}
       </Button>
     );
   else if (primary === "open")
@@ -471,7 +496,7 @@ export function PendingItemCard({
       </Button>
     ) : null;
   const closers =
-    !question && canClose
+    !question && canClose && where !== "item"
       ? closeActions.map(({ state, Icon, label }) => (
           <Button
             disabled={Boolean(busy)}
@@ -490,6 +515,7 @@ export function PendingItemCard({
     <PendingReply
       compact={compact}
       draft={draft}
+      drafts={drafts}
       inputRef={replyRef}
       item={item}
       onCancel={() => setReplying(false)}
@@ -510,7 +536,9 @@ export function PendingItemCard({
     ) : null;
   const meta = (
     <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
-      {question && item.itemId ? <PendingItemRef inline item={item} /> : null}
+      {question && item.itemId && where !== "item" ? (
+        <PendingItemRef inline item={item} />
+      ) : null}
       {!question && showOrigin ? (
         <span className="text-ink">
           {t(`item.origin.${origin.kind}`, { name: origin.name })}
@@ -636,10 +664,10 @@ export function PendingItemCard({
               {title}
             </strong>
           )}
-          {item.origin && !resolved ? (
+          {item.origin && !resolved && where !== "item" ? (
             <PendingOriginLine origin={item.origin} />
           ) : null}
-          <PendingItemRef item={item} />
+          {where !== "item" ? <PendingItemRef item={item} /> : null}
           {meta}
           {hint ? (
             <p className="fdy-pending-item-fix text-xs leading-[1.5] text-ink-muted">
@@ -737,10 +765,12 @@ export function PendingItemCard({
 function InboxItemCard({
   item,
   onOpenMessage,
+  inItem,
   pending,
   showOrigin,
 }: {
   item: PendingItem;
+  inItem?: boolean;
   onOpenMessage: (item: PendingItem) => void;
   pending: Pick<PendingItems, "changeState" | "retry">;
   showOrigin: boolean;
@@ -812,7 +842,13 @@ function InboxItemCard({
             {reason}
           </span>
         </p>
-        <PendingItemRef item={item} />
+        {inItem ? (
+          <ClampedText clamp={3} size="xs">
+            {item.excerpt || item.title}
+          </ClampedText>
+        ) : (
+          <PendingItemRef item={item} />
+        )}
         <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
           {showOrigin ? (
             <span className="text-ink">

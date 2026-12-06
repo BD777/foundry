@@ -1,9 +1,4 @@
-import {
-  useState,
-  type ComponentProps,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
@@ -44,7 +39,6 @@ import { chatHref } from "../../lib/in-app-navigation";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import { ItemPlan } from "./person-list-plan";
 import { FollowingLink, HomeChooser, WorkspaceName } from "./items-home";
-import { ItemNeedsYou, matchingItemWait } from "./items-needs-you";
 import {
   helperStatusLabel,
   itemStatusLabel,
@@ -59,9 +53,7 @@ import { personalItemActions } from "./use-personal-items";
 export interface ItemDetailProps {
   assistantId?: string;
   detail: PersonalAgentItemDetail;
-  renderPendingQuestion?: ComponentProps<
-    typeof ItemNeedsYou
-  >["renderPendingQuestion"];
+  needsYou?: ReactNode;
   /** The open items, for a plan's dependencies. */
   items: PersonalAgentItem[];
   operations: PersonalAgentOperation[];
@@ -83,7 +75,7 @@ export interface ItemDetailProps {
 export function ItemDetail({
   assistantId,
   detail,
-  renderPendingQuestion,
+  needsYou,
   items,
   operations,
   workspaces,
@@ -100,7 +92,13 @@ export function ItemDetail({
 
   const { item, events } = detail;
   const open = item.status === "open";
-  const itemWait = matchingItemWait(item);
+  const hasItemWait = item.needsYou?.some(
+    ({ source }) => source === "item_wait",
+  );
+  const waitsOnPerson =
+    open &&
+    item.plan?.progress === "waiting" &&
+    item.plan.waitingOn === "person";
 
   const run = async (change: () => Promise<unknown>): Promise<boolean> => {
     setPending(true);
@@ -360,20 +358,16 @@ export function ItemDetail({
           </Alert>
         ) : null}
       </header>
-      {item.needsYou?.length ? (
-        <DetailSection title={t("home.needsYou.title")}>
-          <ItemNeedsYou
-            item={item}
-            itemWaitId={itemWait?.id}
-            renderPendingQuestion={renderPendingQuestion}
-          />
-        </DetailSection>
-      ) : null}
+      {needsYou}
       <ItemNow
         item={item}
         onAskContinue={() => void askToContinue()}
         pending={pending}
-        waitingFor={itemWait ? undefined : item.plan?.waitingFor}
+        waitingFor={
+          hasItemWait || (waitsOnPerson && needsYou !== undefined)
+            ? undefined
+            : item.plan?.waitingFor
+        }
       />
       {decided.length ? (
         <DetailSection title={t("items.detail.decisions")}>

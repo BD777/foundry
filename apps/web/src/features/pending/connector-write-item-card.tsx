@@ -25,10 +25,12 @@ export function ConnectorWriteItemCard({
   item,
   pending,
   showOrigin,
+  inItem,
 }: {
   item: PendingItem;
   pending: Pick<PendingItems, "decide">;
   showOrigin: boolean;
+  inItem?: boolean;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
@@ -157,7 +159,7 @@ export function ConnectorWriteItemCard({
             </pre>
           </Disclosure>
         ) : null}
-        <PendingItemRef item={item} />
+        {inItem ? null : <PendingItemRef item={item} />}
         <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
           <span className="text-ink-muted">{from}</span>
           {showOrigin ? (

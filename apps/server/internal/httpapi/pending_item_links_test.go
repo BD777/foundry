@@ -90,3 +90,43 @@ func TestNeedsYouEntriesNameTheirItem(t *testing.T) {
 		t.Fatalf("detail needsYou = %+v", detail.Item.NeedsYou)
 	}
 }
+
+func TestPendingItemLinksIncludeReminderAndNoticeWithoutCountingNotice(t *testing.T) {
+	t.Parallel()
+	f := newAssistantFixture(t)
+	ctx := t.Context()
+	agent := mustAgent(t, f)
+	item := addItem(t, f, agent, "Check the test sample", store.PersonalAgentItemOwnerPerson)
+	helper, _ := itemHelper(t, f, agent, item.ID, "sample helper", false)
+	for _, entry := range []store.PendingItem{
+		{Source: store.PendingSourceReminder, WaitItemID: item.ID},
+		{Source: store.PendingSourceNotice, SessionID: helper.ID},
+		{Source: store.PendingSourceDigest, SessionID: helper.ID},
+	} {
+		entry.UserID, entry.AssistantID, entry.WorkspaceID = f.aliceID, agent.ID, "ws_alice"
+		entry.Key, entry.Title = entry.Source, entry.Source
+		if _, _, err := f.server.store.RecordPendingItem(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked, err := f.server.needsYouByItem(ctx, f.aliceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := map[string]bool{}
+	for _, entry := range linked[item.ID] {
+		sources[entry.Source] = true
+	}
+	if len(sources) != 2 || !sources[store.PendingSourceReminder] || !sources[store.PendingSourceNotice] {
+		t.Fatalf("linked sources: %v", sources)
+	}
+	recorder := doAuthCall(t, f.handler, f.as(f.alice, http.MethodGet, "/api/pending-items", ""))
+	expectStatus(t, recorder, http.StatusOK, "pending list")
+	var list pendingItemList
+	if err := json.Unmarshal(recorder.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if list.Open != 2 || list.NoticeOpen != 1 {
+		t.Fatalf("global counts: requests %d, notices %d", list.Open, list.NoticeOpen)
+	}
+}

@@ -590,7 +590,8 @@ export const personalAgent: Translation<typeof en> = {
     },
     needsYou: {
       count: "等你处理：{{count}}",
-      open: "打开等你处理",
+      loadFailed: "无法加载等你处理的事项",
+      open: "在「等你处理」中查看",
     },
     chat: {
       label: "事项对话",

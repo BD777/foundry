@@ -25,7 +25,9 @@ interface ItemConversationProps {
   refreshItem: () => Promise<void>;
   sidebarCollapsed: boolean;
   workspaces: WorkspaceProjection[];
-  children: ReactNode;
+  children: (
+    openSource: (sessionId: string, messageId: string) => boolean,
+  ) => ReactNode;
 }
 
 const detailsPreferenceKey = "foundry:items:details-column-open";
@@ -105,6 +107,19 @@ export function ItemConversation({
     () => window.localStorage.getItem(detailsPreferenceKey) !== "false",
   );
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [sourceMessage, setSourceMessage] = useState("");
+  const details = children((sessionId, messageId) => {
+    if (
+      !conversation.sessionIds.has(sessionId) ||
+      !conversation.lines.some(
+        (line) => line.id === messageId || line.clientId === messageId,
+      )
+    )
+      return false;
+    setSheetOpen(false);
+    setSourceMessage(messageId);
+    return true;
+  });
   const open = inline ? columnOpen : sheetOpen;
   const [turnOutlineHost, setTurnOutlineHost] = useState<HTMLDivElement | null>(
     null,
@@ -182,13 +197,15 @@ export function ItemConversation({
                 </>
               ) : null}
             </Alert>
-            {children}
+            {details}
           </div>
         ) : agent ? (
           <AssistantConversation
             agent={agent}
             conversation={conversation}
             devices={devices}
+            focusMessageId={sourceMessage}
+            onMessageFocused={() => setSourceMessage("")}
             itemId={item.id}
             knownItems={[item]}
             notify={notify}
@@ -212,7 +229,7 @@ export function ItemConversation({
             <h3 className="flex h-12 flex-none items-center border-b border-line px-4 text-sm font-semibold text-ink">
               {detailsLabel}
             </h3>
-            <div className="min-h-0 overflow-y-auto px-4 py-3">{children}</div>
+            <div className="min-h-0 overflow-y-auto px-4 py-3">{details}</div>
           </aside>
         ) : (
           <Dialog
@@ -223,7 +240,7 @@ export function ItemConversation({
             side="right"
             title={detailsLabel}
           >
-            {children}
+            {details}
           </Dialog>
         )
       ) : null}

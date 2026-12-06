@@ -69,6 +69,35 @@ func (s *Server) pendingInboxItemLink(ctx context.Context, entry store.PersonalA
 	return pendingItemLink{AssistantID: entry.AssistantID, ItemID: item.ID, Text: item.Text}
 }
 
+// resolvePendingItemLink is shared by the pending snapshot and item summaries.
+func (s *Server) resolvePendingItemLink(ctx context.Context, userID string, item store.PendingItem, links map[string]pendingItemLink) (pendingItemLink, string) {
+	if item.WaitItemID != "" {
+		target, err := s.store.GetPersonalAgentItemOfUser(ctx, userID, item.WaitItemID)
+		if err != nil || target.ArchivedAt != "" {
+			return pendingItemLink{}, ""
+		}
+		link := pendingItemLink{AssistantID: target.AssistantID, ItemID: target.ID, Text: target.Text}
+		if item.Source == store.PendingSourceItemWait && item.State == store.PendingOpen {
+			if !store.ItemWaitsOnPerson(target) || item.Key != store.ItemWaitKey(target.ID, target.Plan.WaitingFor) {
+				return pendingItemLink{}, ""
+			}
+			return link, target.Plan.WaitingFor
+		}
+		return link, ""
+	}
+	if item.Source == store.PendingSourceAssistantInbox {
+		if _, entry, err := s.inboxItemEntry(ctx, userID, item); err == nil && entry.ItemID != "" {
+			return s.pendingInboxItemLink(ctx, entry), ""
+		}
+	}
+	return links[item.SessionID], ""
+}
+
+func showsOnItem(item store.PendingItem) bool {
+	return item.State == store.PendingOpen && store.PendingHandledBy(item) == store.PendingHandlerPerson &&
+		item.Source != store.PendingSourceDigest
+}
+
 // waitsOnPerson is a request the person has to act on now: open and theirs to
 // handle, not their assistant's, and not a note that asks for nothing. Every
 // count of Needs you counts these.
@@ -81,7 +110,7 @@ func waitsOnPerson(item store.PendingItem) bool {
 // item id, newest first: the visible entries Needs you lists and counts.
 func (s *Server) needsYouByItem(ctx context.Context, userID string) (map[string][]store.PersonalAgentItemNeedsYou, error) {
 	s.reconcileItemWaits(ctx, userID)
-	pending, err := s.store.ListVisiblePendingItems(ctx, userID, []string{store.PendingOpen}, "", 500)
+	pending, err := s.store.ListVisibleOpenPendingItems(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list pending items: %w", err)
 	}
@@ -94,18 +123,11 @@ func (s *Server) needsYouByItem(ctx context.Context, userID string) (map[string]
 		return nil, err
 	}
 	for _, item := range pending {
-		if !waitsOnPerson(item) || item.Source == store.PendingSourceReminder || item.Source == store.PendingSourceDigest {
+		if !showsOnItem(item) {
 			continue
 		}
-		itemID := item.WaitItemID
-		if itemID == "" {
-			itemID = links[item.SessionID].ItemID
-			if item.Source == store.PendingSourceAssistantInbox {
-				if _, entry, err := s.inboxItemEntry(ctx, userID, item); err == nil && entry.ItemID != "" {
-					itemID = s.pendingInboxItemLink(ctx, entry).ItemID
-				}
-			}
-		}
+		link, _ := s.resolvePendingItemLink(ctx, userID, item, links)
+		itemID := link.ItemID
 		if itemID == "" {
 			continue
 		}

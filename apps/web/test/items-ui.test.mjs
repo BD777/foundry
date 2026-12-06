@@ -585,47 +585,68 @@ test("the detail shows its plan and its helper opens in a new tab", async () => 
   await page.unmount();
 });
 
-test("an item wait appears with its action and keeps the full reason", async () => {
+test("an exact item wait uses the full pending card and keeps a draft across remount", async () => {
+  const { ItemPendingCards } =
+    await import("../src/features/pending/item-pending-cards.tsx");
   const reason = "Can we run the comparison?\nUse the isolated workspace.";
-  for (const source of ["item_wait", "question"]) {
-    const page = await mount(
-      ItemDetail,
-      detailProps({
-        item: item("waiting", {
-          needsYou: [
-            {
-              id: "pending_wait",
-              source,
-              title: "Can we run…",
-              createdAt: nowIso,
-            },
-          ],
-          plan: {
-            mode: "record",
-            progress: "waiting",
-            waitingOn: "person",
-            waitingFor: reason,
-          },
-        }),
-        events: [],
-      }),
-    );
-    const { container } = page;
-    const link = container.querySelector('a[href="/pending"]');
-    assert.ok(link, "the entry still opens Needs you");
-    const hasWaitingField = [...container.querySelectorAll("dt")].some(
-      (field) => field.textContent === "Waiting for",
-    );
-    assert.equal(hasWaitingField, source === "question");
-    assert.equal(
-      [...container.querySelectorAll("[data-clamped]")].filter(
-        (prose) => prose.textContent === reason,
-      ).length,
-      1,
-      "the full reason appears once, even when the entry only has a title excerpt",
-    );
-    await page.unmount();
-  }
+  const waiting = item("waiting");
+  const wait = {
+    id: "pending_wait",
+    itemId: waiting.id,
+    source: "item_wait",
+    state: "open",
+    title: "Can we run…",
+    excerpt: "Can we run…",
+    itemWaitText: reason,
+    workspaceId: "ws_home",
+    occurrences: 1,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  const replies = [];
+  const props = {
+    drafts: new Map(),
+    item: waiting,
+    onChanged: noop,
+    onOpenSource: () => {},
+    pending: {
+      list: { items: [wait, { ...wait, id: "other", itemId: "other" }] },
+      reply: async (entry, text) => replies.push([entry.id, text]),
+    },
+  };
+  let page = await mount(ItemPendingCards, props);
+  assert.equal(page.container.querySelectorAll("article").length, 1);
+  assert.equal(
+    page.container.querySelector("[data-clamped]").textContent,
+    reason,
+  );
+  const link = page.container.querySelector(
+    'a[href="/pending?item=pending_wait"]',
+  );
+  assert.ok(link);
+  assert.equal(link.getAttribute("target"), null);
+  const reply = [...page.container.querySelectorAll("button")].find(
+    (button) => button.textContent.trim() === "Reply…",
+  );
+  assert.ok(reply);
+  await act(async () => reply.click());
+  const input = page.container.querySelector("textarea");
+  await act(async () => {
+    input.value = "Use the isolated workspace.";
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await page.unmount();
+
+  page = await mount(ItemPendingCards, props);
+  assert.equal(
+    page.container.querySelector("textarea").value,
+    "Use the isolated workspace.",
+  );
+  const send = page.container.querySelector('button[aria-label="Send"]');
+  assert.ok(send);
+  await act(async () => send.click());
+  assert.deepEqual(replies, [["pending_wait", "Use the isolated workspace."]]);
+  await page.unmount();
 });
 
 test("the timeline says what an item waited on the person for and their answer, in their words", async () => {
@@ -1358,13 +1379,6 @@ test("an item shows what waits on the person: a count on its row, the entries in
     page.container.textContent.match(/Waiting on you: 2/g)?.length,
     1,
   );
-  const links = [...page.container.querySelectorAll("a")].filter((link) =>
-    /Which photo|Not logged in/.test(link.textContent),
-  );
-  assert.equal(links.length, 2);
-  for (const link of links) {
-    assert.equal(link.getAttribute("href"), "/pending");
-    assert.equal(link.getAttribute("target"), "_blank");
-  }
+  assert.equal(page.container.querySelector('a[href="/pending"]'), null);
   await page.unmount();
 });

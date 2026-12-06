@@ -9,6 +9,7 @@ import { Button } from "../../components/ui/button";
 import { FieldHint } from "../../components/ui/field";
 import { toast, type ToastTone } from "../../components/ui/toast";
 import { cn } from "../../lib/cn";
+import type { PendingDrafts } from "./use-pending-draft";
 import { pendingReplyHintKey, pendingReplyRoute } from "./pending-model";
 
 /**
@@ -22,6 +23,7 @@ export function PendingReply({
   item,
   title,
   draft,
+  drafts,
   onDraftChange,
   sending,
   compact,
@@ -32,6 +34,7 @@ export function PendingReply({
   item: PendingItem;
   title: string;
   draft: string;
+  drafts?: PendingDrafts;
   onDraftChange: (value: string) => void;
   sending: boolean;
   compact: boolean;
@@ -51,8 +54,21 @@ export function PendingReply({
     notify,
     workspaceId: item.workspaceId,
   });
-  const { reset: resetAttachments } = attachments;
-  useEffect(() => resetAttachments(), [item.id, resetAttachments]);
+  const { reset: resetAttachments, restore } = attachments;
+  useEffect(() => {
+    resetAttachments();
+    const saved = drafts?.get(item.id)?.attachments;
+    if (saved?.length) restore(saved);
+  }, [drafts, item.id, resetAttachments, restore]);
+  useEffect(() => {
+    // An empty first render must not overwrite the restored attachments.
+    if (drafts && attachments.attachments.length) {
+      drafts.set(item.id, {
+        ...drafts.get(item.id),
+        attachments: attachments.attachments,
+      });
+    }
+  }, [attachments.attachments, drafts, item.id]);
   const slashItems = useWorkspaceSlashItems({
     workspaceId: item.workspaceId,
     sessionId: item.sessionId,
@@ -63,7 +79,10 @@ export function PendingReply({
   const send = async () => {
     if (!canSend) return;
     const files = asMessage ? attachments.attachments : [];
-    if (await onSend(draft, files)) attachments.removeSent(files);
+    if (await onSend(draft, files)) {
+      drafts?.set(item.id, { ...drafts.get(item.id), attachments: [] });
+      attachments.removeSent(files);
+    }
   };
   return (
     <div className="mt-1 grid min-w-0 gap-1.5">
@@ -96,7 +115,15 @@ export function PendingReply({
         onAttachmentsAdd={
           asMessage ? (files) => void attachments.add(files) : undefined
         }
-        onAttachmentRemove={attachments.remove}
+        onAttachmentRemove={(id) => {
+          drafts?.set(item.id, {
+            ...drafts.get(item.id),
+            attachments: attachments.attachments.filter(
+              (file) => file.id !== id,
+            ),
+          });
+          attachments.remove(id);
+        }}
         locked={sending}
         controlsDisabled={sending}
         actionLabel={sending ? t("item.sending") : t("item.send")}

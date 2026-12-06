@@ -50,7 +50,15 @@ export interface AssistantItemsPageProps {
   assistantId?: string;
   /** The item whose conversation is open; the URL names it. */
   selectedItemId?: string;
-  renderPendingQuestion?: (id: string) => ReactNode;
+  needsYouByItem?: ReadonlyMap<
+    string,
+    NonNullable<PersonalAgentItem["needsYou"]>
+  >;
+  renderNeedsYou?: (
+    item: PersonalAgentItem,
+    onChanged: () => Promise<void>,
+    openSource: (sessionId: string, messageId: string) => boolean,
+  ) => ReactNode;
   sidebarCollapsed?: boolean;
   devices?: DeviceProjection[];
   onSelectItem: (itemId: string | undefined) => void;
@@ -75,7 +83,8 @@ export function AssistantItemsPage({
   devices = [],
   sidebarCollapsed = false,
   selectedItemId,
-  renderPendingQuestion,
+  needsYouByItem,
+  renderNeedsYou,
   onSelectItem,
   onOpenAssistant,
   workspaces,
@@ -222,7 +231,16 @@ export function AssistantItemsPage({
   const backToList = () => onSelectItem(undefined);
   const reviewItems =
     review.value?.groups.flatMap((group) => group.items) ?? [];
-  const visibleItems = reviewing ? reviewItems : list.items;
+  const withNeedsYou = (item: PersonalAgentItem): PersonalAgentItem =>
+    needsYouByItem
+      ? { ...item, needsYou: needsYouByItem.get(item.id) ?? [] }
+      : item;
+  const listItems = needsYouByItem ? list.items.map(withNeedsYou) : list.items;
+  const visibleItems = reviewing ? reviewItems.map(withNeedsYou) : listItems;
+  const selectedDetail = detail.value && {
+    ...detail.value,
+    item: withNeedsYou(detail.value.item),
+  };
   const rowProps = {
     busyId,
     onOpen: onSelectItem,
@@ -318,7 +336,7 @@ export function AssistantItemsPage({
             <>
               <ItemsList
                 {...rowProps}
-                items={list.items}
+                items={listItems}
                 narrowed={
                   tab !== "open" || Boolean(workspaceFilter) || Boolean(query)
                 }
@@ -350,13 +368,13 @@ export function AssistantItemsPage({
         )}
       >
         {selectedItemId ? (
-          detail.value ? (
+          selectedDetail ? (
             <ItemConversation
-              assistantId={detail.value.assistantId}
+              assistantId={selectedDetail.assistantId}
               devices={devices}
-              item={detail.value.item}
+              item={selectedDetail.item}
               key={JSON.stringify([
-                detail.value.assistantId ?? "",
+                selectedDetail.assistantId ?? "",
                 selectedItemId,
               ])}
               onBack={backToList}
@@ -364,20 +382,28 @@ export function AssistantItemsPage({
               sidebarCollapsed={sidebarCollapsed}
               workspaces={workspaces}
             >
-              <ItemDetail
-                assistantId={assistantId}
-                detail={detail.value}
-                items={visibleItems.filter((entry) => entry.status === "open")}
-                onChanged={reloadAll}
-                onOpenAssistant={onOpenAssistant}
-                onDeleted={() => {
-                  backToList();
-                  void reloadList();
-                }}
-                operations={operations.value ?? []}
-                renderPendingQuestion={renderPendingQuestion}
-                workspaces={workspaces}
-              />
+              {(openSource) => (
+                <ItemDetail
+                  assistantId={assistantId}
+                  detail={selectedDetail}
+                  items={visibleItems.filter(
+                    (entry) => entry.status === "open",
+                  )}
+                  onChanged={reloadAll}
+                  onOpenAssistant={onOpenAssistant}
+                  onDeleted={() => {
+                    backToList();
+                    void reloadList();
+                  }}
+                  operations={operations.value ?? []}
+                  needsYou={renderNeedsYou?.(
+                    selectedDetail.item,
+                    reloadAll,
+                    openSource,
+                  )}
+                  workspaces={workspaces}
+                />
+              )}
             </ItemConversation>
           ) : (
             <>

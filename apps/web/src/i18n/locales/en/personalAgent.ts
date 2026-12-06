@@ -653,7 +653,8 @@ export const personalAgent = {
     },
     needsYou: {
       count: "Waiting on you: {{count}}",
-      open: "Open what needs you",
+      open: "View in Needs you",
+      loadFailed: "Could not load what needs you",
     },
     chat: {
       label: "Item conversation",
