@@ -23,7 +23,7 @@ var update = flag.Bool("update", false, "rewrite testdata/*.golden from the outp
 // system.md alone; from that version it covers system.md and every skill.
 // Changing any instruction fails here until it gets a new Version and line.
 var promptVersions = map[string]string{
-	"2026-12-07.3": "672828e38c14adb265b339aac5fa98f96b7e698e5ab111ff471886e42f61eee4", // DEV-365: same-turn first dispatch for clear work.
+	"2026-12-07.3": "2d9cad4887571bfd35a7f0dd41baffc0de6a97bbff791dbd10b430ad0cbb4f78", // DEV-365: same-turn first dispatch for clear work.
 	"2026-12-07.2": "61dd63c8ff00473d93744650201b09e2191a9650f6433f3885c8752f70263a27", // DEV-366: read the private routing index through the native agent.
 	"2026-12-07.1": "367e7cddf5357230f79a03251def5f822b4241ea51d51bf31b9b8f42edd7be3c", // DEV-364: describe the workspace-qualified skill reference.
 	"2026-12-05.1": "4f3fa472ff2f3fb7c3b62cfcbccca5a948402a3e71a585e570ee99b65da039a1", // DEV-357: one-way Assistant -> Item steering via update_list op steer; reminders and daily digests go to Needs you instead of Home

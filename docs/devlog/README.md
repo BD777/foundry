@@ -22,6 +22,8 @@
 
 2026-12-07 Server / Web：[DEV-365 第一批 · 工作区对话加入事项](DEV-365-1-workspace-chat-tracking.md)。dev Server `123914e1007e`、修订版 Web `61bc7cc5350d63f7` 已发布，复审更新事项详情、已有事项搜索和关联通知，待本人验收。
 
+2026-12-07 Server / Web：[DEV-365 第二批 · 从助理开工并跟进](DEV-365-2-assistant-workspace-dispatch.md)。独立 PR #356，正在验证和准备 dev 发布。
+
 2026-12-06 Server / Web：[DEV-363 事项详情内直接处理「等你处理」](DEV-363-item-needs-you-inline.md)。第一批已合入 PR #347。第二批来源对话浮层已部署 dev Web `ae43459d8b7126a6`，跨工作区发信、390px 和桌面焦点恢复已验证，待验收。
 
 2026-12-06 Server / Web / Worker：[DEV-362 Windows 工作区路径与 Platform 接口](DEV-362-platform-device-paths.md)。Add / Locate / Move 按目标设备解析路径，保留 Windows 盘根。dev 已发布，LG-GRAM 与 sg-chaos 已验证加载新宿主，待本人验收。
