@@ -77,6 +77,8 @@ type ProposalActions = {
 const noProposals: PersonalAgentProposal[] = [];
 
 export function AssistantConversation({
+  focusMessageId,
+  onMessageFocused,
   agent,
   answerCommand,
   conversation,
@@ -95,6 +97,8 @@ export function AssistantConversation({
   devices: DeviceProjection[];
   itemId?: string;
   knownItems: PersonalAgentItem[];
+  focusMessageId?: string;
+  onMessageFocused?: () => void;
   notify: (message: string, tone?: ToastTone) => Promise<void>;
   proposalActions?: ProposalActions;
   readOnly?: boolean;
@@ -390,7 +394,9 @@ export function AssistantConversation({
       canSendDuringExecution={() => true}
       composer={{ mode: "plain" }}
       disabled={Boolean(itemId && conversation.state !== "ready")}
+      focusMessageId={focusMessageId}
       history={history}
+      onMessageFocused={onMessageFocused}
       onAttachmentsAdd={(files) => void attachments.add(files)}
       onAttachmentsRestore={attachments.restore}
       onAttachmentRemove={attachments.remove}

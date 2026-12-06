@@ -62,6 +62,9 @@ export function usePendingItems(enabled = true): PendingItems {
   const [list, setList] = useState<PendingItemList>();
   const [failed, setFailed] = useState(false);
   const controller = useRef<AbortController | null>(null);
+  const answerRequests = useRef(
+    new Map<string, { text: string; requestId: string }>(),
+  );
 
   const refresh = useCallback(() => {
     if (!enabled) return;
@@ -111,7 +114,27 @@ export function usePendingItems(enabled = true): PendingItems {
       if (route === "issue" && item.issueId && item.eventId) {
         await answerIssueQuestion(item.issueId, item.eventId, text.trim());
       } else if (route === "answer") {
-        await answerPendingItem(item.id, text.trim(), crypto.randomUUID());
+        const answer = text.trim();
+        let submission = answerRequests.current.get(item.id);
+        if (!submission || submission.text !== answer) {
+          submission = { text: answer, requestId: crypto.randomUUID() };
+          answerRequests.current.set(item.id, submission);
+        }
+        try {
+          const changed = await answerPendingItem(
+            item.id,
+            answer,
+            submission.requestId,
+          );
+          if (changed?.state)
+            setList(
+              (shown) => shown && withItem(shown, { ...item, ...changed }),
+            );
+          answerRequests.current.delete(item.id);
+        } finally {
+          refresh();
+        }
+        return;
       } else if (route === "chat" && item.sessionId) {
         // As the composer answers an Agent's question: into a running turn
         // at once, or the chat's next message when nothing runs.
@@ -134,7 +157,9 @@ export function usePendingItems(enabled = true): PendingItems {
 
   const retry = useCallback<PendingItems["retry"]>(
     async (item) => {
-      await retryPendingItem(item.id, crypto.randomUUID());
+      const changed = await retryPendingItem(item.id, crypto.randomUUID());
+      if (changed?.state)
+        setList((shown) => shown && withItem(shown, { ...item, ...changed }));
       refresh();
     },
     [refresh],

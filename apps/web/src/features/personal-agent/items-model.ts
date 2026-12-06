@@ -31,7 +31,9 @@ export function itemMark(item: PersonalAgentItem): ItemMark {
   if (item.owner === "person") return { kind: "person" };
   const asking = item.helpers.filter((helper) => helper.status === "asking");
   // The Needs you entries can already include the helpers' questions.
-  const count = item.needsYou?.length || asking.length;
+  const count =
+    item.needsYou?.filter((entry) => entry.source !== "notice").length ??
+    asking.length;
   if (count > 0)
     return { kind: "assistant", state: "asking", count, helper: asking[0] };
   const running = item.helpers.find((helper) => helper.status === "running");

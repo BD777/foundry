@@ -178,7 +178,8 @@ func (s *Store) RecordPendingItem(ctx context.Context, item store.PendingItem) (
 		nowTime := time.Now().UTC()
 		now := formatTime(nowTime)
 		existing, err := latestPendingItem(ctx, tx.conn(), item.Key)
-		if err == nil && existing.State != store.PendingOpen && existing.EventID == item.EventID {
+		if err == nil && existing.State != store.PendingOpen &&
+			(existing.EventID == item.EventID || store.ItemWaitWasHandled(existing)) {
 			// An event reported again after its item was resolved stays resolved.
 			result = existing
 			return nil
@@ -521,7 +522,7 @@ func nativeMessageID(id string) string {
 }
 
 func (s *Store) ListPendingItems(ctx context.Context, userID string, states []string, resolvedSince string, limit int) ([]store.PendingItem, error) {
-	return s.listPendingItems(ctx, userID, states, resolvedSince, limit, false)
+	return s.listPendingItems(ctx, userID, states, resolvedSince, limit, false, "")
 }
 
 // ListVisiblePendingItems is ListPendingItems for the items the person may
@@ -530,11 +531,19 @@ func (s *Store) ListPendingItems(ctx context.Context, userID string, states []st
 // without a session (an account, a connector) stays. Every list of what "needs the person" reads this, so the
 // assistant's card and the Needs-you page never disagree.
 func (s *Store) ListVisiblePendingItems(ctx context.Context, userID string, states []string, resolvedSince string, limit int) ([]store.PendingItem, error) {
-	return s.listPendingItems(ctx, userID, states, resolvedSince, limit, true)
+	return s.listPendingItems(ctx, userID, states, resolvedSince, limit, true, "")
 }
 
-func (s *Store) listPendingItems(ctx context.Context, userID string, states []string, resolvedSince string, limit int, visible bool) ([]store.PendingItem, error) {
-	if limit <= 0 || limit > 500 {
+func (s *Store) ListVisibleOpenPendingItems(ctx context.Context, userID string) ([]store.PendingItem, error) {
+	return s.listPendingItems(ctx, userID, []string{store.PendingOpen}, "", -1, true, "")
+}
+
+func (s *Store) ListItemWaits(ctx context.Context, userID string) ([]store.PendingItem, error) {
+	return s.listPendingItems(ctx, userID, []string{store.PendingOpen, store.PendingDone, store.PendingDismissed, store.PendingAbandoned}, "", -1, false, store.PendingSourceItemWait)
+}
+
+func (s *Store) listPendingItems(ctx context.Context, userID string, states []string, resolvedSince string, limit int, visible bool, source string) ([]store.PendingItem, error) {
+	if limit == 0 || limit < -1 || limit > 500 {
 		limit = 500
 	}
 	var wanted []string
@@ -564,8 +573,15 @@ func (s *Store) listPendingItems(ctx context.Context, userID string, states []st
 		query += ` AND (session_id = '' OR EXISTS (SELECT 1 FROM agent_sessions
 			WHERE agent_sessions.id = pending_items.session_id AND ` + visibleAgentSessionSQL + ` AND NOT ` + archivedSessionSQL + `))`
 	}
-	query += ` ORDER BY updated_at DESC LIMIT ?`
-	args = append(args, limit)
+	if source != "" {
+		query += ` AND source = ?`
+		args = append(args, source)
+	}
+	query += ` ORDER BY updated_at DESC, id DESC`
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
 	rows, err := s.reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list pending items: %w", err)

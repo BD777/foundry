@@ -40,6 +40,7 @@ var errItemWaitGone = errors.New("the item no longer waits on the person for thi
 type itemWaitWatch struct {
 	mu      sync.Mutex
 	pending map[string]bool
+	actions sync.Mutex
 }
 
 // itemChangedForWaits notes an item change. The store calls it inside the
@@ -92,7 +93,7 @@ func (s *Server) reconcileItemWaits(ctx context.Context, userID string) {
 		}
 		filter.Offset = page.NextOffset
 	}
-	entries, err := s.store.ListPendingItems(ctx, userID, []string{store.PendingOpen, store.PendingDone}, "", 500)
+	entries, err := s.store.ListItemWaits(ctx, userID)
 	if err != nil {
 		log.Printf("item waits of %s: list entries: %v", userID, err)
 		return
@@ -109,7 +110,7 @@ func (s *Server) reconcileItemWaits(ctx context.Context, userID string) {
 				continue
 			}
 			open[entry.Key] = true
-		case entry.Outcome == store.PendingOutcomePersonAnswered:
+		case store.ItemWaitWasHandled(entry):
 			answered[entry.Key] = true
 		}
 	}
@@ -171,6 +172,8 @@ func (s *Server) closeItemWait(ctx context.Context, key, detail string) {
 // answered by the person. An item that no longer waits for it is refused and
 // its entry closed.
 func (s *Server) answerItemWait(ctx context.Context, entry store.PendingItem, answer string) (store.PendingItem, error) {
+	s.itemWaits.actions.Lock()
+	defer s.itemWaits.actions.Unlock()
 	current, err := s.store.GetPendingItem(ctx, entry.UserID, entry.ID)
 	if err != nil {
 		return store.PendingItem{}, err
@@ -203,7 +206,9 @@ func (s *Server) answerItemWait(ctx context.Context, entry store.PendingItem, an
 		if inbox.SenderSessionID == "" {
 			return store.PendingItem{}, fmt.Errorf("item %s has no session to send the answer as", item.ID)
 		}
-		s.queueItemSignal(ctx, target, inbox, "")
+		if err := s.queueItemSignal(ctx, target, inbox, ""); err != nil {
+			return store.PendingItem{}, fmt.Errorf("queue the answer on item %s: %w", item.ID, err)
+		}
 	} else {
 		admission, err := s.store.AdmitSessionInboxItem(ctx, inbox, store.SessionInboxRules{Now: time.Now().UTC(), DedupWindow: sessions.InboxDedupWindow})
 		if err != nil {

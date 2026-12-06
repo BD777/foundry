@@ -91,6 +91,19 @@ func ItemWaitKey(itemID, waitingFor string) string {
 	return "item_wait:" + itemID + ":" + hex.EncodeToString(sum[:8])
 }
 
+// ItemWaitWasHandled reports whether reconciliation must keep this wait closed.
+func ItemWaitWasHandled(item PendingItem) bool {
+	if item.Source != PendingSourceItemWait || item.State == PendingOpen {
+		return false
+	}
+	switch item.Outcome {
+	case PendingOutcomePersonAnswered, PendingOutcomePersonDismissedNotNeeded, PendingOutcomePersonAbandoned:
+		return true
+	default:
+		return false
+	}
+}
+
 // Who handles an open item (docs/assistant-orchestration.md §h): the
 // person, or their assistant, which answers or retries its own helpers'
 // items and hands the rest to the person with a note.
@@ -357,6 +370,10 @@ type PendingAnswer struct {
 
 // PendingItemStore keeps pending items.
 type PendingItemStore interface {
+	// ListVisibleOpenPendingItems is the complete active inbox, independent of recent history.
+	ListVisibleOpenPendingItems(ctx context.Context, userID string) ([]PendingItem, error)
+	// ListItemWaits reads this person's active and manually closed waits for reconciliation.
+	ListItemWaits(ctx context.Context, userID string) ([]PendingItem, error)
 	// RecordPendingItem adds an item, or adds an occurrence to the open item
 	// with its key; it reports whether anything changed.
 	RecordPendingItem(ctx context.Context, item PendingItem) (PendingItem, bool, error)

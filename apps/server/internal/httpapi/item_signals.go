@@ -89,18 +89,19 @@ func (s *Server) signalIdleItem(ctx context.Context, item store.IdlePersonalAgen
 
 // queueItemSignal keeps item (a signal for no session yet) on the item
 // target names; a newer one with the same mergeKey replaces it.
-func (s *Server) queueItemSignal(ctx context.Context, target assistant.SignalTarget, item store.SessionInboxItem, mergeKey string) {
+func (s *Server) queueItemSignal(ctx context.Context, target assistant.SignalTarget, item store.SessionInboxItem, mergeKey string) error {
 	created, err := s.store.QueuePersonalAgentItemSignal(ctx, store.PersonalAgentItemSignal{
 		ID: item.InputID, AssistantID: target.AssistantID, ItemID: target.ItemID, SenderSessionID: item.SenderSessionID,
 		Prompt: item.Prompt, Delivery: item.RequestedDelivery, Source: item.InputSource, MergeKey: mergeKey,
 	})
 	if err != nil {
 		log.Printf("signal of %s: keep on item %s: %v", item.SenderSessionID, target.ItemID, err)
-		return
+		return err
 	}
 	if created {
 		log.Printf("signal of %s waits on item %s: no session follows it (input=%s)", item.SenderSessionID, target.ItemID, item.InputID)
 	}
+	return nil
 }
 
 // sendWaitingItemSignals puts the signals waiting on target's item in the

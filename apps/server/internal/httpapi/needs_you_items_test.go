@@ -145,6 +145,16 @@ func TestAnItemWaitingOnThePersonIsARequestAnsweredToItsHolder(t *testing.T) {
 	if len(second) != 1 || second[0].ID == entry.ID || second[0].Title != "Rerun tonight or tomorrow?" {
 		t.Fatalf("a new question = %+v, want a new request", second)
 	}
+	if _, err := f.server.store.SetPendingItemState(ctx, f.aliceID, second[0].ID, store.PendingDismissed); err != nil {
+		t.Fatal(err)
+	}
+	f.server.reconcileItemWaits(ctx, f.aliceID)
+	if reopened := itemWaitEntries(t, f, store.PendingOpen); len(reopened) != 0 {
+		t.Fatalf("a dismissed request returned: %+v", reopened)
+	}
+	if _, err := f.server.store.SetPendingItemState(ctx, f.aliceID, second[0].ID, store.PendingOpen); err != nil {
+		t.Fatal(err)
+	}
 	if _, text, failed := update(map[string]any{"plan": map[string]any{"mode": "record", "progress": "working"}}); failed {
 		t.Fatalf("withdraw: %s", text)
 	}

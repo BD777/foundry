@@ -1,8 +1,8 @@
 import type { ToastTone } from "../components/ui/toast";
 import { ownedDeviceCandidates } from "../lib/devices";
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { AgentSession } from "@bd777/foundry-protocol";
+import type { AgentSession, PersonalAgentItem } from "@bd777/foundry-protocol";
 import type { PendingItem } from "../api";
 import { sessionTranscriptItems } from "../features/chat";
 import type {
@@ -31,11 +31,13 @@ import {
   type IssuesFeatureEvent,
 } from "../features/issues";
 import {
+  ItemPendingCards,
   openPendingItem,
   PendingFeature,
   PendingItemCard,
   pendingCards,
   type PendingItems,
+  type PendingDrafts,
 } from "../features/pending";
 import { ProfilesFeature } from "../features/profiles";
 import { ResourcesFeature } from "../features/resources";
@@ -115,6 +117,11 @@ export function ActiveView({
     workspaceData;
   const { activeView, selectedDeviceId } = location;
   const account = useAccountSession();
+  const selectedItemId = location.selectedItemId;
+  const pendingDrafts = useMemo<PendingDrafts>(
+    () => new Map(),
+    [selectedItemId],
+  );
 
   async function handleAssistantEvent(
     event: AssistantFeatureEvent,
@@ -172,6 +179,33 @@ export function ActiveView({
         return;
     }
   }
+
+  const needsYouByItem = useMemo(() => {
+    if (!pending.list) return undefined;
+    const entries = new Map<
+      string,
+      NonNullable<PersonalAgentItem["needsYou"]>
+    >();
+    for (const entry of pending.list.items) {
+      if (
+        !entry.itemId ||
+        entry.state !== "open" ||
+        entry.handler === "assistant" ||
+        entry.source === "digest"
+      )
+        continue;
+      const rows = entries.get(entry.itemId) ?? [];
+      rows.push({
+        id: entry.id,
+        source: entry.source,
+        title: entry.title,
+        sessionId: entry.sessionId,
+        createdAt: entry.createdAt,
+      });
+      entries.set(entry.itemId, rows);
+    }
+    return entries;
+  }, [pending.list]);
 
   const requestCards = pendingCards(
     pending.list?.items.filter(pendingRequest) ?? [],
@@ -248,16 +282,23 @@ export function ActiveView({
           onOpenAssistant={() => location.setActiveView("assistant")}
           devices={data.devices}
           onSelectItem={(itemId) => location.setSelectedItemId(itemId ?? "")}
-          renderPendingQuestion={(id) => {
-            const card = requestCards.find(
-              ({ item, questionSet }) =>
-                item.id === id ||
-                questionSet?.some((question) => question.id === id),
-            );
-            return card && card.item.id !== id
-              ? false
-              : renderPendingQuestion(card?.item, card?.questionSet);
-          }}
+          needsYouByItem={needsYouByItem}
+          renderNeedsYou={(item, onChanged, openSource) => (
+            <ItemPendingCards
+              drafts={pendingDrafts}
+              item={item}
+              onChanged={onChanged}
+              onOpenSource={(entry) => {
+                if (
+                  !entry.sessionId ||
+                  !entry.messageId ||
+                  !openSource(entry.sessionId, entry.messageId)
+                )
+                  openPendingItem(entry);
+              }}
+              pending={pending}
+            />
+          )}
           selectedItemId={location.selectedItemId || undefined}
           sidebarCollapsed={sidebarCollapsed}
           workspaces={data.workspaces}

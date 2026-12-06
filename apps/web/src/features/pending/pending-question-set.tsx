@@ -13,16 +13,18 @@ import { pendingOptionLabel } from "./pending-model";
 import { PendingQuestionChoices } from "./pending-question-card";
 import type { PendingItems } from "./use-pending-items";
 
-type Answer = { option: string } | { text: string };
+import type { PendingAnswer, PendingDrafts } from "./use-pending-draft";
 
 export function PendingQuestionSet({
   questions,
+  drafts,
   compact,
   readOnly,
   onOpenMessage,
   replySet,
 }: {
   questions: PendingItem[];
+  drafts?: PendingDrafts;
   compact: boolean;
   readOnly: boolean;
   onOpenMessage: (item: PendingItem) => void;
@@ -31,7 +33,13 @@ export function PendingQuestionSet({
   const { t } = useTranslation("pending");
   const titleId = useId();
   const hintId = useId();
-  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  const [answers, setAnswers] = useState<
+    Record<string, PendingAnswer | undefined>
+  >(() =>
+    Object.fromEntries(
+      questions.map(({ id }) => [id, drafts?.get(id)?.answer]),
+    ),
+  );
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
@@ -46,8 +54,10 @@ export function PendingQuestionSet({
   const count = questions.length;
   const first = questions[0]!;
   const title = t("item.questionSet", { count });
-  const setAnswer = (id: string, answer: Answer) =>
+  const setAnswer = (id: string, answer: PendingAnswer) => {
+    drafts?.set(id, { ...drafts.get(id), answer });
     setAnswers((current) => ({ ...current, [id]: answer }));
+  };
   const submit = async () => {
     if (!complete || disabled) return;
     setSending(true);

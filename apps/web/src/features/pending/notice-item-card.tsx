@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { ClampedText } from "../../components/ui/clamped-text";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
 import { cn } from "../../lib/cn";
@@ -22,11 +23,13 @@ export function NoticeItemCard({
   onOpenMessage,
   pending,
   showOrigin,
+  inItem,
 }: {
   item: PendingItem;
   onOpenMessage: (item: PendingItem) => void;
   pending: Pick<PendingItems, "changeState">;
   showOrigin: boolean;
+  inItem?: boolean;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
@@ -91,7 +94,7 @@ export function NoticeItemCard({
             {item.title}
           </p>
         ) : null}
-        <p
+        <div
           className={cn(
             "min-w-0 text-sm leading-[1.45] wrap-anywhere",
             isDigest ? "whitespace-pre-line text-ink-muted" : undefined,
@@ -103,9 +106,15 @@ export function NoticeItemCard({
               : titleId
           }
         >
-          {note}
-        </p>
-        <PendingItemRef item={item} />
+          {inItem ? (
+            <ClampedText clamp={3} tone="ink">
+              {note}
+            </ClampedText>
+          ) : (
+            note
+          )}
+        </div>
+        {inItem ? null : <PendingItemRef item={item} />}
         <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
           {showOrigin ? (
             <span className="text-ink">

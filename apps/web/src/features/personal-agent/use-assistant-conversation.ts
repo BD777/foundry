@@ -524,6 +524,7 @@ export function useAssistantConversation(
     : undefined;
 
   return {
+    sessionIds: conversationIds,
     state,
     error,
     lines,
