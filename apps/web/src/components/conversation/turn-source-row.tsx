@@ -8,7 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import type { AgentBackgroundTaskOutput } from "@bd777/foundry-protocol";
 import { CodeBlockCopyButton } from "streamdown";
 import { isAbortError, readBackgroundTaskOutput } from "../../api";
@@ -16,7 +16,7 @@ import { cn } from "../../lib/cn";
 import { chatHref } from "../../lib/in-app-navigation";
 import { clockTime, fullWhen } from "../../lib/time-format";
 import { AppLink } from "../ui/app-link";
-import { Button } from "../ui/button";
+import { Button, buttonVariants } from "../ui/button";
 import { CodeBlock, codeBlockActionClass } from "../ui/code-block";
 import { LoadingState } from "../ui/loading";
 import { AnnotatedText } from "./annotation-reference";
@@ -128,6 +128,13 @@ function SourceLabel({
         </span>
       );
     case "notice":
+      if (source.trackedChatNotice)
+        return (
+          <TrackedChatLabel
+            notice={source.trackedChatNotice}
+            status={source.status}
+          />
+        );
       return (
         <span>
           {source.relay
@@ -148,6 +155,73 @@ function SourceLabel({
     case "channel":
       return null;
   }
+}
+
+function TrackedChatLabel({
+  notice: { chat, ended },
+  status,
+}: {
+  notice: NonNullable<TurnSource["trackedChatNotice"]>;
+  status?: string;
+}) {
+  const { t } = useTranslation("conversation");
+  const label =
+    status === "queued" ||
+    status === "running" ||
+    status === "blocked" ||
+    status === "completed"
+      ? t(`turnSource.trackedChat.${status}`)
+      : reportStatus(status, t);
+  return (
+    <MetaLine as="span" separatorClassName="font-normal">
+      <span>
+        {chat ? (
+          <Trans
+            ns="conversation"
+            i18nKey={
+              ended
+                ? "turnSource.trackedChat.endedWith"
+                : "turnSource.trackedChat.linkedWith"
+            }
+            values={{ title: chat.title }}
+            components={{
+              chat: (
+                <AppLink
+                  className={buttonVariants({
+                    size: "inline",
+                    variant: "link",
+                  })}
+                  href={chat.href}
+                  onClick={(event) => {
+                    if (
+                      !chat.onOpen ||
+                      event.button !== 0 ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    )
+                      return;
+                    event.preventDefault();
+                    chat.onOpen(event.currentTarget);
+                  }}
+                />
+              ),
+            }}
+          />
+        ) : (
+          t(
+            ended
+              ? "turnSource.trackedChat.ended"
+              : "turnSource.trackedChat.linked",
+          )
+        )}
+      </span>
+      {label ? (
+        <span className="font-normal text-ink-muted">{label}</span>
+      ) : null}
+    </MetaLine>
+  );
 }
 
 /**

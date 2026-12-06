@@ -429,8 +429,9 @@ func PersonalAgentTaskStatusOf(sessionStatus string) string {
 // PersonalAgentTask is work the assistant handed off and follows up (table
 // pa_tasks).
 type PersonalAgentTask struct {
-	ID     string `json:"id"`
-	UserID string `json:"-"`
+	PersonTracked bool   `json:"-"`
+	ID            string `json:"id"`
+	UserID        string `json:"-"`
 	// AssistantID is the assistant the record belongs to (DEV-191).
 	AssistantID           string `json:"-"`
 	ConversationSessionID string `json:"conversationSessionId"`

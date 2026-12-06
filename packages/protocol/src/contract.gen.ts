@@ -3521,6 +3521,8 @@ interface components {
       | "owner_changed"
       | "status_changed"
       | "summary_updated"
+      | "session_tracked"
+      | "session_untracked"
       | "helper_started"
       | "helper_ended"
       | "needs_you_opened"
@@ -3563,6 +3565,8 @@ interface components {
       /** @description queued, running, asking, done, failed or cancelled. */
       status: string;
       readOnly: boolean;
+      /** @description The person linked a workspace chat they started. */
+      personTracked?: boolean;
       startedAt?: string;
       endedAt?: string;
       /** @description The helper's session is archived. */

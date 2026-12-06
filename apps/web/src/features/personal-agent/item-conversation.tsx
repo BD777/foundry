@@ -22,6 +22,7 @@ interface ItemConversationProps {
   devices: DeviceProjection[];
   item: PersonalAgentItem;
   onBack: () => void;
+  onOpenTrackedChat?: (sessionId: string, trigger: HTMLElement) => void;
   refreshItem: () => Promise<void>;
   sidebarCollapsed: boolean;
   workspaces: WorkspaceProjection[];
@@ -58,6 +59,7 @@ export function ItemConversation({
   devices,
   item,
   onBack,
+  onOpenTrackedChat,
   refreshItem,
   sidebarCollapsed,
   workspaces,
@@ -206,6 +208,7 @@ export function ItemConversation({
             devices={devices}
             focusMessageId={sourceMessage}
             onMessageFocused={() => setSourceMessage("")}
+            onOpenTrackedChat={onOpenTrackedChat}
             itemId={item.id}
             knownItems={[item]}
             notify={notify}

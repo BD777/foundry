@@ -57,6 +57,12 @@ func (s *Store) LinkPersonalAgentItemHelper(ctx context.Context, actor, assistan
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
+		if previous.PersonTracked {
+			if previous.AssistantID == assistantID && previous.ItemID == itemID {
+				return nil
+			}
+			return store.ErrIdempotencyConflict
+		}
 		next := store.PersonalAgentTask{AssistantID: assistantID, ItemID: itemID, SessionID: sessionID, Status: store.PersonalAgentTaskRunning}
 		var status string
 		err = tx.reader().QueryRowContext(ctx, `SELECT workspace_id, status, COALESCE(json_extract(payload_json, '$.title'), '') FROM agent_sessions WHERE id = ?`,
@@ -105,6 +111,14 @@ func (s *Store) SetPersonalAgentItemHelperStatus(ctx context.Context, sessionID,
 			next.Status, next.EndedAt, sessionID); err != nil {
 			return fmt.Errorf("set item helper status: %w", err)
 		}
+		if previous.PersonTracked {
+			item, err := tx.GetPersonalAgentItem(ctx, previous.AssistantID, previous.ItemID)
+			if err != nil {
+				return err
+			}
+			tx.itemChanged(item, item.HomeWorkspaceID)
+			return nil
+		}
 		return tx.recordHelperEvents(ctx, store.PersonalAgentActorFoundry, paNow(), previous, next)
 	})
 }
@@ -123,7 +137,7 @@ func (s *Store) ListPersonalAgentItemHelpers(ctx context.Context, assistantID, i
 // linkedHelperColumns read a pa_item_helpers row joined to its session (h, a)
 // as the task scanLinkedHelper makes of it.
 const linkedHelperColumns = `h.session_id, h.assistant_id, h.item_id, h.status, h.created_at, h.ended_at,
-	COALESCE(a.workspace_id, ''), COALESCE(json_extract(a.payload_json, '$.title'), '')`
+	COALESCE(a.workspace_id, ''), COALESCE(json_extract(a.payload_json, '$.title'), ''), h.person_tracked`
 
 const linkedHelperFrom = `pa_item_helpers h LEFT JOIN agent_sessions a ON a.id = h.session_id`
 
@@ -132,7 +146,7 @@ const linkedHelperFrom = `pa_item_helpers h LEFT JOIN agent_sessions a ON a.id =
 func scanLinkedHelper(row interface{ Scan(...any) error }) (store.PersonalAgentTask, error) {
 	var helper store.PersonalAgentTask
 	err := row.Scan(&helper.SessionID, &helper.AssistantID, &helper.ItemID, &helper.Status, &helper.CreatedAt, &helper.EndedAt,
-		&helper.WorkspaceID, &helper.Title)
+		&helper.WorkspaceID, &helper.Title, &helper.PersonTracked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return helper, store.ErrNotFound
 	}

@@ -27,6 +27,7 @@ const { values } = parseArgs({
     "web-dist": { type: "string", default: "apps/web/dist" },
     playwright: { type: "string" },
     keep: { type: "boolean" },
+    "only-workspace-chat-tracking": { type: "boolean" },
   },
 });
 
@@ -162,6 +163,10 @@ async function checkInlineItemWait(stack, page, assistant) {
     workspace,
     "the fixture needs the original project workspace beside the assistant workspace",
   );
+  if (values["only-workspace-chat-tracking"]) {
+    await checkWorkspaceChatTracking(stack, page, workspace);
+    return;
+  }
   const session = await stack
     .sessionClient(workspace.id)
     .start("Prepare the comparison.");
@@ -249,6 +254,123 @@ async function checkInlineItemWait(stack, page, assistant) {
     sourcePrompt,
     now,
   });
+  await checkWorkspaceChatTracking(stack, page, workspace);
+}
+
+async function checkWorkspaceChatTracking(stack, page, workspace) {
+  const workspaceId = workspace.id;
+  const prompt = "Verify the counts for the linked workspace chat.";
+  const title = "Counts from the workspace chat";
+  const session = await stack.ownerRequest("POST", "/api/agent-sessions", {
+    workspaceId,
+    provider: "claude",
+    profileId: stack.profile,
+    prompt,
+    source: "chat",
+    title,
+  });
+  await stack.sessionClient(workspaceId).settle(session.id);
+  await page.goto(
+    `${stack.base}/chats/${session.id}?workspace=${workspaceId}`,
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
+  await page
+    .getByRole("button", { name: "Ask Assistant to follow", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Ask Assistant to follow" });
+  const itemTitle = dialog.getByRole("textbox", { name: "Item title" });
+  check(
+    (await itemTitle.inputValue()).length > 0,
+    "tracking should prefill the chat title",
+  );
+  await itemTitle.fill("   ");
+  await dialog.getByText("Enter an item title to continue.").waitFor();
+  check(
+    await dialog
+      .getByRole("button", { name: "Confirm", exact: true })
+      .isDisabled(),
+    "a blank title should disable confirmation",
+  );
+  await itemTitle.fill(title);
+  await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
+  const link = page
+    .getByRole("dialog", { name: "Tracked as item" })
+    .getByRole("link", { name: "Open item" });
+  await link.waitFor();
+  const tracking = await stack.ownerRequest(
+    "GET",
+    `/api/agent-sessions/${session.id}/item-tracking`,
+  );
+  check(
+    tracking.itemId && tracking.text === title,
+    "the chat should link to the titled item",
+  );
+  await link.click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "Details" });
+  const sessionRow = details.getByRole("link", { name: /Workspace chat/ });
+  await details
+    .getByRole("heading", { name: "Sessions", exact: true })
+    .waitFor();
+  await details
+    .getByRole("link", { name: workspace.name, exact: true })
+    .waitFor();
+  check(
+    !(await details.getByText("A workspace you can't see").count()),
+    "item details should name the visible workspace",
+  );
+  await sessionRow.click();
+  const source = page.getByRole("dialog", { name: "Source conversation" });
+  await source.getByText(prompt, { exact: true }).waitFor();
+  check(
+    new URL(page.url()).pathname === `/items/${tracking.itemId}`,
+    "opening the linked chat should preserve the item URL",
+  );
+  await page.goto(
+    `${stack.base}/chats/${session.id}?workspace=${workspaceId}`,
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
+  await page
+    .getByRole("button", { name: "Tracked as item", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Stop following", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Ask Assistant to follow", exact: true })
+    .click();
+  await dialog
+    .getByRole("button", { name: "Follow in: New item", exact: true })
+    .click();
+  await page
+    .getByRole("menuitemradio", { name: "Existing item", exact: true })
+    .click();
+  const search = dialog.getByRole("combobox", { name: "Search open items" });
+  await search.fill("DEV-365 no matching item 8921");
+  await dialog.getByText("No open items match.").waitFor();
+  await search.fill(title);
+  const result = dialog.getByRole("option", { name: title, exact: true });
+  await result.waitFor();
+  const confirm = dialog.getByRole("button", { name: "Confirm", exact: true });
+  check(
+    await confirm.isDisabled(),
+    "filtering alone should not choose an item",
+  );
+  await search.press("ArrowDown");
+  await search.press("Enter");
+  await confirm.click();
+  await link.waitFor();
+  check(
+    (await link.getAttribute("href")) === `/items/${tracking.itemId}`,
+    "choosing an existing item should reuse its ID",
+  );
+  console.log(
+    "✔ workspace-chat-tracking: created an item, opened its source chat, and linked that chat back to the existing item",
+  );
 }
 
 async function checkItemSource(
@@ -460,6 +582,15 @@ async function runSuite(stack, playwright) {
       timezone: "Etc/UTC",
     });
     await checkAssistantSlashSkills(stack, page, assistant);
+    if (values["only-workspace-chat-tracking"]) {
+      await checkInlineItemWait(stack, page, assistant);
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
 
     // 3. Real end-to-end chat turn + native resume in browser DOM
     await page.goto(`${stack.base}/chats`, { waitUntil: "domcontentloaded" });

@@ -35,6 +35,10 @@ export interface TurnSource {
    * row names it in the person's language and shows only their words.
    */
   relay?: PersonWordsNoticeKind;
+  trackedChatNotice?: {
+    ended: boolean;
+    chat?: ChatMessageItem["trackedChat"];
+  };
   /** The raw kind, for a source this build does not know. */
   raw?: string;
   /** A child report's turn status: completed, failed or canceled. */
@@ -148,6 +152,33 @@ const reportPrefix = "Foundry report:";
 /** A legacy event's marker opening an input the server sent, not the person. */
 const noticePrefix = "[Foundry]";
 
+export function isTrackedChatNotice(
+  source: { kind: string; noticeKind?: string } | undefined,
+) {
+  return (
+    source?.kind === "foundry_notice" && source.noticeKind === "tracked_chat"
+  );
+}
+
+function trackedChatSource(message: ChatMessageItem): TurnSource {
+  // Older persisted tracked-chat notices carry the outcome in the fact.
+  // Only the known status vocabulary is used for the display label.
+  const fact = textOf(message).replace(/^\[Foundry\]\s*/, "");
+  const status = fact.match(
+    /^Status: (queued|running|blocked|completed|failed|canceled)\r?$/m,
+  )?.[1];
+  return {
+    kind: "notice",
+    status,
+    trackedChatNotice: {
+      ended: fact.startsWith(
+        "A chat the person linked to the item ended a turn.",
+      ),
+      chat: message.trackedChat,
+    },
+  };
+}
+
 function plainUserMessage(message: ChatMessageItem): boolean {
   return (
     message.role === "user" &&
@@ -198,6 +229,7 @@ function structuredSource(
     case "scheduled":
       return scheduledSource(message);
     case "foundry_notice": {
+      if (isTrackedChatNotice(source)) return trackedChatSource(message);
       const relay = personWordsNotice(message);
       return relay ? relaySource(relay) : { kind: "notice" };
     }
@@ -256,6 +288,7 @@ function inputSourceOf(message: ChatMessageItem): TurnSource | undefined {
  * person's words shows only those words.
  */
 export function sourceBody(message: ChatMessageItem): string {
+  if (isTrackedChatNotice(message.inputSource)) return "";
   if (message.inputSource?.kind === "child_report") {
     const answer = message.inputSource.response?.trim();
     if (answer) return answer;

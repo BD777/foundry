@@ -1,5 +1,21 @@
 /** Chats: the chat list, groups, thread, detail panel and context card. */
 export const chat = {
+  tracking: {
+    action: "Ask Assistant to follow",
+    tracked: "Tracked as item",
+    unlink: "Stop following",
+    openItem: "Open item",
+    destination: "Follow in",
+    newItem: "New item",
+    existingItem: "Existing item",
+    search: "Search open items",
+    searching: "Searching open items…",
+    selected: "Selected",
+    noItems: "No open items match.",
+    title: "Item title",
+    titleRequired: "Enter an item title to continue.",
+    confirm: "Confirm",
+  },
   archive: {
     listUnavailable: "Unavailable while this list is read-only or saving.",
     restored_one: "Restored {{count}} chat",

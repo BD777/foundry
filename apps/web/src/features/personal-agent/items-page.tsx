@@ -61,6 +61,11 @@ export interface AssistantItemsPageProps {
   ) => ReactNode;
   sidebarCollapsed?: boolean;
   devices?: DeviceProjection[];
+  onOpenTrackedChat?: (
+    itemId: string,
+    sessionId: string,
+    trigger: HTMLElement,
+  ) => void;
   onSelectItem: (itemId: string | undefined) => void;
   /** Back to the assistant's conversation, e.g. after asking for a summary. */
   onOpenAssistant: () => void;
@@ -86,6 +91,7 @@ export function AssistantItemsPage({
   needsYouByItem,
   renderNeedsYou,
   onSelectItem,
+  onOpenTrackedChat,
   onOpenAssistant,
   workspaces,
   workspacesLoaded = true,
@@ -229,6 +235,11 @@ export function AssistantItemsPage({
 
   const shown = list.items.length;
   const backToList = () => onSelectItem(undefined);
+  const openTrackedChat =
+    onOpenTrackedChat && selectedItemId
+      ? (sessionId: string, trigger: HTMLElement) =>
+          onOpenTrackedChat(selectedItemId, sessionId, trigger)
+      : undefined;
   const reviewItems =
     review.value?.groups.flatMap((group) => group.items) ?? [];
   const withNeedsYou = (item: PersonalAgentItem): PersonalAgentItem =>
@@ -378,6 +389,7 @@ export function AssistantItemsPage({
                 selectedItemId,
               ])}
               onBack={backToList}
+              onOpenTrackedChat={openTrackedChat}
               refreshItem={detail.reload}
               sidebarCollapsed={sidebarCollapsed}
               workspaces={workspaces}
@@ -390,6 +402,7 @@ export function AssistantItemsPage({
                     (entry) => entry.status === "open",
                   )}
                   onChanged={reloadAll}
+                  onOpenTrackedChat={openTrackedChat}
                   onOpenAssistant={onOpenAssistant}
                   onDeleted={() => {
                     backToList();
@@ -402,6 +415,7 @@ export function AssistantItemsPage({
                     openSource,
                   )}
                   workspaces={workspaces}
+                  workspacesLoaded={workspacesLoaded}
                 />
               )}
             </ItemConversation>

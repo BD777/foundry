@@ -532,7 +532,22 @@ func (s *Server) personalAgentItemWithHelpers(ctx context.Context, assistantID s
 // contract's PersonalAgentItem.
 func (s *Server) personalAgentItemView(ctx context.Context, item store.PersonalAgentListItem, tasks []store.PersonalAgentTask) (store.PersonalAgentItem, error) {
 	helpers := make([]store.PersonalAgentItemHelper, 0, len(tasks))
+	visibleTasks := make([]store.PersonalAgentTask, 0, len(tasks))
+	var roles map[string]string
 	for _, task := range tasks {
+		if task.PersonTracked {
+			if roles == nil {
+				var err error
+				roles, err = s.store.WorkspaceRolesForUser(ctx, item.UserID)
+				if err != nil {
+					return store.PersonalAgentItem{}, err
+				}
+			}
+			if roles[task.WorkspaceID] == "" {
+				continue
+			}
+		}
+		visibleTasks = append(visibleTasks, task)
 		helper, err := s.personalAgentHelperView(ctx, task)
 		if err != nil {
 			return store.PersonalAgentItem{}, err
@@ -554,7 +569,7 @@ func (s *Server) personalAgentItemView(ctx context.Context, item store.PersonalA
 		Origin:          item.Origin,
 		Plan:            item.Plan,
 		HomeWorkspaceID: item.HomeWorkspaceID,
-		Touches:         store.ItemTouches(item.HomeWorkspaceID, tasks),
+		Touches:         store.ItemTouches(item.HomeWorkspaceID, visibleTasks),
 		HolderSessionID: item.HolderSessionID,
 		ArchivedAt:      item.ArchivedAt,
 		RemindedAt:      item.RemindedAt,
@@ -569,13 +584,14 @@ func (s *Server) personalAgentItemView(ctx context.Context, item store.PersonalA
 // project while that still exists, and whether its session is archived.
 func (s *Server) personalAgentHelperView(ctx context.Context, task store.PersonalAgentTask) (store.PersonalAgentItemHelper, error) {
 	helper := store.PersonalAgentItemHelper{
-		SessionID:   task.SessionID,
-		Title:       task.Title,
-		WorkspaceID: task.WorkspaceID,
-		Status:      task.Status,
-		ReadOnly:    task.ReadOnly,
-		StartedAt:   task.CreatedAt,
-		EndedAt:     task.EndedAt,
+		PersonTracked: task.PersonTracked,
+		SessionID:     task.SessionID,
+		Title:         task.Title,
+		WorkspaceID:   task.WorkspaceID,
+		Status:        task.Status,
+		ReadOnly:      task.ReadOnly,
+		StartedAt:     task.CreatedAt,
+		EndedAt:       task.EndedAt,
 	}
 	workspace, err := s.store.GetWorkspace(ctx, task.WorkspaceID)
 	switch {
@@ -591,6 +607,9 @@ func (s *Server) personalAgentHelperView(ctx context.Context, task store.Persona
 	switch {
 	case err == nil:
 		helper.Archived = session.ArchivedAt != ""
+		if task.PersonTracked {
+			helper.StartedAt = session.StartedAt
+		}
 	case !errors.Is(err, store.ErrNotFound):
 		return helper, fmt.Errorf("read helper session: %w", err)
 	}

@@ -227,6 +227,7 @@ export function useChatFeature({
     active && ready && !archivedView && !embedded,
   );
   const threadSessions = selectedThread?.sessions ?? noSessions;
+  const chatForTracking = threadSessions.at(-1);
   const transcript = useChatTranscript({
     onLoaded: (loaded) => {
       selection.mergeLinkedDetails(loaded);
@@ -758,6 +759,21 @@ export function useChatFeature({
     <>
       <ChatSurface
         embedded={embedded}
+        tracking={
+          active &&
+          !embedded &&
+          !isArchived &&
+          !workspaceDenial(workspace, "member") &&
+          chatForTracking?.source === "chat" &&
+          !chatForTracking.parentSessionId &&
+          !chatForTracking.issueId &&
+          !chatForTracking.role
+            ? {
+                sessionId: chatForTracking.id,
+                title: chatForTracking.title ?? "",
+              }
+            : undefined
+        }
         archiveCount={archivedRows.length}
         onArchive={archiveChat}
         archiveToast={

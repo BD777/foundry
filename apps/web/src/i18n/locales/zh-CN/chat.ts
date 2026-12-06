@@ -2,6 +2,22 @@ import type { chat as en } from "../en/chat";
 import type { Translation } from "../../translation";
 
 export const chat: Translation<typeof en> = {
+  tracking: {
+    action: "让助理跟进",
+    tracked: "已关联事项",
+    unlink: "取消跟进",
+    openItem: "在事项中查看",
+    destination: "跟进到",
+    newItem: "新事项",
+    existingItem: "已有事项",
+    search: "搜索开放事项",
+    searching: "正在搜索开放事项…",
+    selected: "已选中",
+    noItems: "没有匹配的开放事项。",
+    title: "事项标题",
+    titleRequired: "请填写事项标题。",
+    confirm: "确认跟进",
+  },
   archive: {
     listUnavailable: "列表只读或正在保存，暂不可用。",
     restored_one: "已恢复 {{count}} 条对话",

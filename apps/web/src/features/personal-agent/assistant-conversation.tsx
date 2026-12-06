@@ -17,6 +17,8 @@ import { Conversation } from "../../components/conversation/conversation";
 import { conversationStoragePrefixes } from "../../components/conversation/conversation-storage";
 import { useChatAttachments } from "../../components/conversation/use-chat-attachments";
 import type { ChatMessageItem } from "../../components/conversation/conversation-types";
+import { isTrackedChatNotice } from "../../components/conversation/turn-source";
+import { chatHref } from "../../lib/in-app-navigation";
 import type { ConversationAnnotation } from "../../components/conversation/annotations";
 import {
   viewHandoff,
@@ -87,6 +89,7 @@ export function AssistantConversation({
   itemId,
   knownItems,
   notify,
+  onOpenTrackedChat,
   proposalActions,
   readOnly,
   turnOutlineHost,
@@ -101,6 +104,7 @@ export function AssistantConversation({
   focusMessageId?: string;
   onMessageFocused?: () => void;
   notify: (message: string, tone?: ToastTone) => Promise<void>;
+  onOpenTrackedChat?: (sessionId: string, trigger: HTMLElement) => void;
   proposalActions?: ProposalActions;
   readOnly?: boolean;
   /** Place the transcript outline in a host header. */
@@ -108,9 +112,8 @@ export function AssistantConversation({
   workspaces: WorkspaceProjection[];
 }) {
   const { t } = useTranslation("personalAgent");
-  const itemHome = itemId
-    ? knownItems.find((item) => item.id === itemId)?.homeWorkspaceId
-    : undefined;
+  const item = knownItems.find((item) => item.id === itemId);
+  const itemHome = item?.homeWorkspaceId;
   const slashPicker = useAssistantSkillPicker(
     agent,
     itemId,
@@ -292,6 +295,12 @@ export function AssistantConversation({
             t,
           ),
         });
+      const trackedChat = isTrackedChatNotice(line.inputSource)
+        ? item?.helpers.find(
+            ({ sessionId, personTracked }) =>
+              personTracked && sessionId === line.inputSource?.sessionId,
+          )
+        : undefined;
       items.push({
         id: line.id,
         clientId: line.clientId,
@@ -304,6 +313,18 @@ export function AssistantConversation({
         streaming: line.streaming,
         handoffs: line.handoffs?.map(handoffOf),
         inputSource: line.inputSource,
+        ...(trackedChat?.title
+          ? {
+              trackedChat: {
+                title: trackedChat.title,
+                href: chatHref(trackedChat.sessionId, trackedChat.workspaceId),
+                onOpen: onOpenTrackedChat
+                  ? (trigger: HTMLElement) =>
+                      onOpenTrackedChat(trackedChat.sessionId, trigger)
+                  : undefined,
+              },
+            }
+          : {}),
       });
     }
     const last = conversation.lines[conversation.lines.length - 1];
@@ -365,6 +386,8 @@ export function AssistantConversation({
     conversation.waitingInbox,
     conversation.inbox,
     devices,
+    item,
+    onOpenTrackedChat,
     handoffOf,
     retrySaved,
     proposals,

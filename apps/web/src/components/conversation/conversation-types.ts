@@ -317,6 +317,11 @@ export interface ChatMessageItem {
    * it, opened by `onOpen` (absent: the viewer cannot open it).
    */
   sentBy?: { sessionId: string; label: string; onOpen?: () => void };
+  trackedChat?: {
+    title: string;
+    href: string;
+    onOpen?: (trigger: HTMLElement) => void;
+  };
   /** Who or what started this input's turn, from the server (DEV-246). */
   inputSource?: AgentSessionInputSource;
   /** A user message steered into a running turn, not a turn's input. */

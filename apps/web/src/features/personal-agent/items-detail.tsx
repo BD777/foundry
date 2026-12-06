@@ -54,10 +54,12 @@ export interface ItemDetailProps {
   assistantId?: string;
   detail: PersonalAgentItemDetail;
   needsYou?: ReactNode;
+  onOpenTrackedChat?: (sessionId: string, trigger: HTMLElement) => void;
   /** The open items, for a plan's dependencies. */
   items: PersonalAgentItem[];
   operations: PersonalAgentOperation[];
   workspaces: WorkspaceProjection[];
+  workspacesLoaded: boolean;
   /** Back to the assistant's conversation, after asking it to continue. */
   onOpenAssistant: () => void;
   /** After a change: the lists and this item read again. */
@@ -76,9 +78,11 @@ export function ItemDetail({
   assistantId,
   detail,
   needsYou,
+  onOpenTrackedChat,
   items,
   operations,
   workspaces,
+  workspacesLoaded,
   onOpenAssistant,
   onChanged,
   onDeleted,
@@ -91,6 +95,10 @@ export function ItemDetail({
   const [choosingHome, setChoosingHome] = useState(false);
 
   const { item, events } = detail;
+  const touches = item.touches?.filter(
+    (id) =>
+      workspacesLoaded || workspaces.some((workspace) => workspace.id === id),
+  );
   const open = item.status === "open";
   const hasItemWait = item.needsYou?.some(
     ({ source }) => source === "item_wait",
@@ -205,6 +213,7 @@ export function ItemDetail({
         key="home"
         workspaceId={item.homeWorkspaceId}
         workspaces={workspaces}
+        loaded={workspacesLoaded}
       />
     ) : (
       ""
@@ -321,12 +330,12 @@ export function ItemDetail({
             </Button>
           </form>
         ) : null}
-        {item.touches?.length ? (
+        {touches?.length ? (
           <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs wrap-anywhere">
             <span className="text-ink-muted">{t("items.home.touches")}</span>
             <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
               {joinParts(
-                item.touches.map((workspaceId) => (
+                touches.map((workspaceId) => (
                   <WorkspaceName
                     key={workspaceId}
                     workspaceId={workspaceId}
@@ -375,18 +384,38 @@ export function ItemDetail({
         </DetailSection>
       ) : null}
       {item.helpers.length ? (
-        <DetailSection title={t("items.detail.progress")}>
+        <DetailSection title={t("items.detail.sessions")}>
           <ContextList className="list-none gap-1">
             {item.helpers.map((helper) => (
               <div key={helper.sessionId}>
                 <ContextLinkRow
                   href={chatHref(helper.sessionId, helper.workspaceId)}
                   rel="noopener"
-                  target="_blank"
+                  target={
+                    helper.personTracked && onOpenTrackedChat
+                      ? undefined
+                      : "_blank"
+                  }
                   title={helper.title}
+                  onClick={(event) => {
+                    if (
+                      !helper.personTracked ||
+                      !onOpenTrackedChat ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    )
+                      return;
+                    event.preventDefault();
+                    onOpenTrackedChat(helper.sessionId, event.currentTarget);
+                  }}
                 >
                   <ContextRowCopy
                     detail={[
+                      helper.personTracked
+                        ? t("items.helper.trackedChat")
+                        : undefined,
                       helper.project,
                       helperStatusLabel(helper.status, t),
                       relativeWhen(helper.startedAt),
@@ -433,6 +462,7 @@ export function ItemDetail({
                 language={language}
                 t={t}
                 workspaces={workspaces}
+                workspacesLoaded={workspacesLoaded}
               />
             ))}
           </ol>
@@ -769,11 +799,13 @@ function TimelineRow({
   language,
   t,
   workspaces,
+  workspacesLoaded,
 }: {
   event: PersonalAgentItemEvent;
   language: string;
   t: TFunction<"personalAgent">;
   workspaces: WorkspaceProjection[];
+  workspacesLoaded: boolean;
 }) {
   const detail = event.detail ?? {};
   const actor: Record<PersonalAgentItemEvent["actor"], string> = {
@@ -811,6 +843,12 @@ function TimelineRow({
       break;
     case "summary_updated":
       line = t("items.event.summaryUpdated");
+      break;
+    case "session_tracked":
+      line = t("items.event.sessionTracked");
+      break;
+    case "session_untracked":
+      line = t("items.event.sessionUntracked");
       break;
     case "helper_started":
       line = t("items.event.helperStarted", { title });
@@ -850,8 +888,12 @@ function TimelineRow({
       break;
     case "rehomed":
       line = t("items.event.rehomed", {
-        from: workspaceLabel(detail.from, workspaces, t),
-        to: workspaceLabel(detail.to, workspaces, t),
+        from:
+          workspaceLabel(detail.from, workspaces, t, workspacesLoaded) ||
+          t("loading"),
+        to:
+          workspaceLabel(detail.to, workspaces, t, workspacesLoaded) ||
+          t("loading"),
       });
       break;
   }

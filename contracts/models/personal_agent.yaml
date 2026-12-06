@@ -643,6 +643,8 @@ components:
         - owner_changed
         - status_changed
         - summary_updated
+        - session_tracked
+        - session_untracked
         - helper_started
         - helper_ended
         - needs_you_opened
@@ -737,6 +739,9 @@ components:
           description: queued, running, asking, done, failed or cancelled.
           type: string
         readOnly:
+          type: boolean
+        personTracked:
+          description: The person linked a workspace chat they started.
           type: boolean
         startedAt:
           type: string

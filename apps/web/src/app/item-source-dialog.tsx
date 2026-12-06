@@ -22,7 +22,7 @@ import { currentWorkspaceAgents } from "./workspace-selectors";
 
 export interface ItemSource {
   itemId: string;
-  entry: PendingItem;
+  entry?: PendingItem;
   sessionId: string;
   trigger: HTMLElement | null;
 }
@@ -86,7 +86,9 @@ export function ItemSourceDialog({
   return (
     <Dialog
       bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0 max-[700px]:p-0"
-      description={t("items.needsYou.sourceDescription")}
+      description={
+        source.entry ? t("items.needsYou.sourceDescription") : undefined
+      }
       onClose={onClose}
       returnFocusTo={source.trigger}
       size="preview"
@@ -97,7 +99,7 @@ export function ItemSourceDialog({
           data={
             loaded.workspaceData ? { ...data, ...loaded.workspaceData } : data
           }
-          messageId={source.entry.messageId}
+          messageId={source.entry?.messageId}
           notify={notify}
           pending={pending}
           session={loaded.session}

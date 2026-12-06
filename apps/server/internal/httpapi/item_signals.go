@@ -117,6 +117,24 @@ func (s *Server) sendWaitingItemSignals(ctx context.Context, target assistant.Si
 		log.Printf("item %s: list waiting signals: %v", target.ItemID, err)
 		return
 	}
+	eligible := signals[:0]
+	for _, signal := range signals {
+		if signal.Source != nil && signal.Source.NoticeKind == trackedChatNotice {
+			valid, err := s.trackedChatSignalAllowed(ctx, signal)
+			if err != nil {
+				log.Printf("item %s: check linked chat signal: %v", signal.ItemID, err)
+				return
+			}
+			if !valid {
+				if _, err := s.store.MarkPersonalAgentItemSignalSent(ctx, signal.ID, store.PersonalAgentItemSignalSystemSender, time.Now().UTC(), nil); err != nil {
+					log.Printf("item %s: discard linked chat signal: %v", signal.ItemID, err)
+				}
+				continue
+			}
+		}
+		eligible = append(eligible, signal)
+	}
+	signals = eligible
 	if len(signals) == 0 {
 		return
 	}
