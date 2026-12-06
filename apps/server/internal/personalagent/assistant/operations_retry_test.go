@@ -37,7 +37,7 @@ func TestOperationPreparationFailureReleasesClaim(t *testing.T) {
 	}
 	op, err := db.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{
 		ID: "op", UserID: item.UserID, AssistantID: item.AssistantID, ItemID: item.ID, IntentRevision: item.IntentRevision,
-		StepKey: "read", WorkspaceID: item.HomeWorkspaceID, InputID: "input", Prompt: "Read", RequestHash: "hash",
+		StepKey: "read", WorkspaceID: item.HomeWorkspaceID, SourceSessionID: "parent", InputID: "input", Prompt: "Read", RequestHash: "hash",
 	})
 	if err != nil {
 		t.Fatal(err)
