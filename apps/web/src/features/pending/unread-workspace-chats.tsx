@@ -111,8 +111,8 @@ export function UnreadWorkspaceChatsView({
             >
               <div className="grid min-w-0 gap-1">
                 <Button
-                  className="h-auto justify-start p-0 text-left whitespace-normal after:absolute after:inset-0 hover:bg-transparent"
-                  variant="ghost"
+                  className="static h-auto justify-start p-0 text-left whitespace-normal after:absolute after:inset-0 after:content-['']"
+                  variant="bare"
                   onClick={() => navigateToChat(chat.id, chat.workspaceId)}
                 >
                   <span className="min-w-0 wrap-anywhere">
