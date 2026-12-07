@@ -102,6 +102,16 @@ func TestWorkspaceChatReviewIsOptInAndDeduplicated(t *testing.T) {
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	conversation, err := f.server.store.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		CreatedByUserID: f.aliceID, WorkspaceID: agent.WorkspaceID, AgentID: "agent_" + agent.WorkspaceID,
+		Provider: "claude", Source: store.SessionSourceChat, Role: store.AgentSessionRolePersonalAgent, Prompt: "Start review fixture",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.server.store.CompleteAgentSession(ctx, conversation.ID, "Ready.", ""); err != nil {
+		t.Fatal(err)
+	}
 	chat := f.startSession(t, "ws_alice", "", "review fixture")
 	if _, err := f.server.store.CompleteAgentSession(ctx, chat.ID, "review answer", ""); err != nil {
 		t.Fatal(err)
@@ -130,8 +140,16 @@ func TestWorkspaceChatReviewIsOptInAndDeduplicated(t *testing.T) {
 				count++
 			}
 		}
-		if view.Open != 0 || count != expected {
-			t.Fatalf("expected %d notes and no requests: %s", expected, list.Body.String())
+		if view.Open != 0 || count != 0 {
+			t.Fatalf("review added a person-facing request or notice: %s", list.Body.String())
+		}
+		messages, err := f.server.store.SessionInboxItems(ctx, conversation.ID, time.Time{}, 10)
+		if err != nil || len(messages) != expected {
+			t.Fatalf("review conversation inbox: %+v (%v), wanted %d", messages, err, expected)
+		}
+		if expected > 0 && (messages[0].InputSource == nil || messages[0].InputSource.NoticeKind != store.NoticeKindWorkspaceChatReview ||
+			strings.Contains(messages[0].Prompt, chat.ID) || strings.Contains(messages[0].Prompt, "review answer")) {
+			t.Fatalf("expected a compact fact notice without the chat transcript: %+v", messages[0])
 		}
 	}
 	review(due, 0)
@@ -142,4 +160,9 @@ func TestWorkspaceChatReviewIsOptInAndDeduplicated(t *testing.T) {
 	review(due, 1)
 	review(due.Add(time.Minute), 1)
 	review(due.AddDate(0, 0, 1), 1)
+	f.server.sessionService.PumpInbox(ctx)
+	sent, err := f.server.store.GetAgentSessionSummary(ctx, conversation.ID)
+	if err != nil || sent.Input.InputSource == nil || sent.Input.InputSource.NoticeKind != store.NoticeKindWorkspaceChatReview {
+		t.Fatalf("expected a Foundry review input in the Assistant conversation: %+v (%v)", sent, err)
+	}
 }

@@ -73,7 +73,14 @@ func (s *Store) ListWorkspaceChatFacts(ctx context.Context, query store.Workspac
 	}
 	limit = min(limit, 50)
 	args = append(args, limit+1)
-	err := scanRows(ctx, s.reader(), `SELECT id, workspace_id, title, status, activity_at, person_input, opened_at, answer_revision, unread, read_known, waiting, item_id, review_revision
+	answer := `'' AS answer_at, '' AS answer_excerpt`
+	total := "0"
+	if query.PersonView {
+		answer = `COALESCE(json_extract(agent_sessions.payload_json, '$.completedAt'), '') AS answer_at,
+			substr(trim(COALESCE(json_extract(agent_sessions.payload_json, '$.response'), '')), 1, 240) AS answer_excerpt`
+		total = "count(*) OVER ()"
+	}
+	err := scanRows(ctx, s.reader(), `SELECT id, workspace_id, title, status, activity_at, person_input, opened_at, answer_revision, unread, read_known, waiting, item_id, review_revision, answer_at, answer_excerpt, `+total+`
 	FROM (
 		SELECT agent_sessions.id, agent_sessions.workspace_id,
 			COALESCE(NULLIF(title.title, ''), json_extract(agent_sessions.payload_json, '$.title'), '') AS title,
@@ -88,7 +95,7 @@ func (s *Store) ListWorkspaceChatFacts(ctx context.Context, query store.Workspac
 			(reads.revision IS NOT NULL AND reads.revision <> '') AS read_known,
 			(SELECT count(*) FROM pending_items p WHERE p.user_id = reads_user.user_id AND p.session_id = agent_sessions.id
 				AND p.state = 'open' AND p.handler = 'person' AND p.source NOT IN ('notice', 'digest')) AS waiting,
-			COALESCE(helper.item_id, '') AS item_id,
+			COALESCE(helper.item_id, '') AS item_id, `+answer+`,
 			`+chatAnswerRevision+` || ':' || COALESCE(reads.revision, '') || ':' || COALESCE(reads.forced, 0) || ':' ||
 				COALESCE((SELECT MAX(p.updated_at) FROM pending_items p WHERE p.user_id = reads_user.user_id
 					AND p.session_id = agent_sessions.id AND p.state = 'open' AND p.handler = 'person'
@@ -102,7 +109,7 @@ func (s *Store) ListWorkspaceChatFacts(ctx context.Context, query store.Workspac
 	) AS facts WHERE `+strings.Join(where, " AND ")+` ORDER BY activity_at DESC, id DESC LIMIT ?`, func(rows *sql.Rows) error {
 		fact := store.WorkspaceChatFact{Source: store.SessionSourceChat}
 		if err := rows.Scan(&fact.ID, &fact.WorkspaceID, &fact.Title, &fact.Status, &fact.ActivityAt, &fact.LastPersonInputAt, &fact.OpenedAt,
-			&fact.AnswerRevision, &fact.UnreadAnswer, &fact.ReadKnown, &fact.WaitingForPerson, &fact.ItemID, &fact.ReviewRevision); err != nil {
+			&fact.AnswerRevision, &fact.UnreadAnswer, &fact.ReadKnown, &fact.WaitingForPerson, &fact.ItemID, &fact.ReviewRevision, &fact.AnswerAt, &fact.AnswerExcerpt, &page.Total); err != nil {
 			return err
 		}
 		page.Sessions = append(page.Sessions, fact)
@@ -173,15 +180,15 @@ func revisionIfCurrent(answer, revision string, unread bool) string {
 	return revision
 }
 
-// RecordWorkspaceChatReview publishes the note and consumes that day's slot
+// RecordWorkspaceChatReview queues the notice and consumes that day's slot
 // and the exact reviewed revisions in one transaction.
-func (s *Store) RecordWorkspaceChatReview(ctx context.Context, note store.PendingItem, day string, facts []store.WorkspaceChatFact) error {
+func (s *Store) RecordWorkspaceChatReview(ctx context.Context, assistantID, day string, notice store.SessionInboxItem, facts []store.WorkspaceChatFact) error {
 	if len(facts) == 0 {
 		return nil
 	}
 	return s.withTx(ctx, func(tx *Store) error {
 		result, err := tx.conn().ExecContext(ctx, `INSERT INTO workspace_chat_review_days(assistant_id,day) VALUES(?,?)
-			ON CONFLICT(assistant_id) DO UPDATE SET day=excluded.day WHERE workspace_chat_review_days.day<excluded.day`, note.AssistantID, day)
+			ON CONFLICT(assistant_id) DO UPDATE SET day=excluded.day WHERE workspace_chat_review_days.day<excluded.day`, assistantID, day)
 		if err != nil {
 			return err
 		}
@@ -189,12 +196,12 @@ func (s *Store) RecordWorkspaceChatReview(ctx context.Context, note store.Pendin
 		if err != nil || rows == 0 {
 			return err
 		}
-		if _, _, err := tx.RecordPendingItem(ctx, note); err != nil {
+		if _, err := tx.AdmitSessionInboxItem(ctx, notice, store.SessionInboxRules{}); err != nil {
 			return err
 		}
 		for _, fact := range facts {
 			if _, err := tx.conn().ExecContext(ctx, `INSERT INTO workspace_chat_reviewed(assistant_id,session_id,revision) VALUES(?,?,?)
-				ON CONFLICT(assistant_id,session_id) DO UPDATE SET revision=excluded.revision`, note.AssistantID, fact.ID, fact.ReviewRevision); err != nil {
+				ON CONFLICT(assistant_id,session_id) DO UPDATE SET revision=excluded.revision`, assistantID, fact.ID, fact.ReviewRevision); err != nil {
 				return err
 			}
 		}

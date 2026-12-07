@@ -446,7 +446,9 @@ async function checkWorkspaceChatTracking(stack, page, workspace) {
 async function checkUnreadWorkspaceChats(stack, page, assistant) {
   const workspaces = await stack.request("GET", "/api/workspaces");
   const workspace = workspaces.find(({ id }) => id !== assistant.workspaceId);
-  const title = "Unread project answer fixture";
+  const title =
+    "Unread project answer fixture — check the counts for the prior synthetic workspace export before archiving";
+  await page.setViewportSize({ width: 390, height: 844 });
   const session = await stack.ownerRequest("POST", "/api/agent-sessions", {
     workspaceId: workspace.id,
     provider: "claude",
@@ -468,19 +470,16 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
   });
   const before = await stack.ownerRequest("GET", "/api/pending-items");
   const visitUnread = async () => {
-    await page.goto(`${stack.base}/pending`, { waitUntil: "domcontentloaded" });
     const [response] = await Promise.all([
       page.waitForResponse(
         (reply) =>
-          new URL(reply.url()).pathname === "/api/unread-workspace-chats",
+          new URL(reply.url()).pathname === "/api/unread-workspace-chats" &&
+          reply.ok(),
       ),
-      page.getByText("Unread chats", { exact: true }).click(),
+      page.goto(`${stack.base}/pending`, { waitUntil: "domcontentloaded" }),
     ]);
-    check(
-      response.ok(),
-      `unread chat list responded with ${response.status()}`,
-    );
     const list = await response.json();
+    await page.getByText(`Unread chats ${list.total}`, { exact: true }).click();
     return {
       region: page.getByRole("region", { name: "Unread chats", exact: true }),
       list,
@@ -496,6 +495,23 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     fixture.title === title,
     "the unread list should use the explicit title",
   );
+  check(
+    fixture.answerAt && fixture.answerExcerpt,
+    "the unread row should show when the answer arrived and a preview",
+  );
+  const row = unread.region.getByRole("listitem").filter({ hasText: title });
+  await row
+    .getByRole("button", { name: "Ask Assistant to follow", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Ask Assistant to follow" });
+  await dialog.getByRole("textbox", { name: "Item title" }).waitFor();
+  await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
+  await dialog
+    .getByRole("link", { name: "Open item", exact: true })
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await assertNoHorizontalOverflow(page, "mobile unread row");
   await unread.region.getByText(title, { exact: true }).click();
   await page.waitForURL((url) => url.pathname === `/chats/${session.id}`);
   await page.waitForFunction(
@@ -521,6 +537,7 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     after.open === before.open,
     "unread chat state must not affect Needs you",
   );
+  await page.setViewportSize({ width: 1280, height: 800 });
   console.log(
     "✔ unread-workspace-chats: opening a real answer shares read state without adding a Needs you request",
   );

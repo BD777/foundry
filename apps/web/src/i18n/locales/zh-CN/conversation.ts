@@ -275,6 +275,7 @@ export const conversation: Translation<typeof en> = {
       session_alert_model_quota_exhausted: "模型额度已用尽",
       relayed_question: "帮手提出了问题",
       relayed_approval: "帮手请求审批",
+      workspace_chat_review: "工作区会话回顾",
       tracked_chat: "关联对话已更新",
       tracked_chat_linked: "已关联对话以便跟进",
       tracked_chat_ended: "关联对话结束了一轮",

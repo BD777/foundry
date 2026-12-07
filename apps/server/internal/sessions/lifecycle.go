@@ -185,7 +185,7 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 	if session, _, err = s.policy.Reconcile(ctx, session); err != nil {
 		return store.AgentSession{}, err
 	}
-	if !takesControl(session) {
+	if !takesControl(session) && !session.AcceptsWorkspaceReview(input.SentBySessionID, input.InputSource) {
 		return store.AgentSession{}, &Refusal{http.StatusConflict, store.ErrSessionControlledByIssue}
 	}
 	message := strings.TrimSpace(input.Prompt)

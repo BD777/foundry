@@ -3,13 +3,14 @@ package store
 import "context"
 
 type WorkspaceChatFactsStore interface {
-	RecordWorkspaceChatReview(context.Context, PendingItem, string, []WorkspaceChatFact) error
+	RecordWorkspaceChatReview(context.Context, string, string, SessionInboxItem, []WorkspaceChatFact) error
 	ListWorkspaceChatFacts(context.Context, WorkspaceChatFactsQuery) (WorkspaceChatFactsPage, error)
 	WorkspaceChatReadStates(ctx context.Context, userID, workspaceID string) (map[string]WorkspaceChatReadState, error)
 	SetWorkspaceChatReadState(ctx context.Context, userID, sessionID, revision string, unread, open bool) (WorkspaceChatReadState, error)
 }
 
 type WorkspaceChatFactsQuery struct {
+	PersonView                              bool
 	ReviewOnly                              bool
 	UserID, AssistantID                     string
 	WorkspaceIDs                            []string
@@ -20,6 +21,8 @@ type WorkspaceChatFactsQuery struct {
 }
 
 type WorkspaceChatFact struct {
+	AnswerAt          string `json:"-"`
+	AnswerExcerpt     string `json:"-"`
 	ReviewRevision    string `json:"-"`
 	ID                string `json:"id"`
 	WorkspaceID       string `json:"workspaceId"`
@@ -37,6 +40,7 @@ type WorkspaceChatFact struct {
 }
 
 type WorkspaceChatFactsPage struct {
+	Total      int                 `json:"-"`
 	Sessions   []WorkspaceChatFact `json:"sessions"`
 	NextCursor string              `json:"nextCursor,omitempty"`
 }

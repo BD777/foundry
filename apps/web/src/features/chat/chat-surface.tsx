@@ -4,7 +4,7 @@ import { useOpenedWorkspaceChat } from "./list/use-workspace-chat-reads";
 import { Alert } from "../../components/ui/alert";
 import { ChatArchiveFeedback } from "./archive/chat-archive-feedback";
 import { sidebarWorkCounts } from "./context/chat-work-state";
-import { ChatItemTracking } from "./chat-item-tracking";
+import { ChatItemTracking } from "../../components/conversation/chat-item-tracking";
 import { ChatThreadHeader } from "./chat-thread-header";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

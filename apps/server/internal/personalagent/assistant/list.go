@@ -1186,7 +1186,7 @@ func (s *Service) latestConversation(ctx context.Context, agent store.PersonalAg
 var listNoticeTexts = map[string][2]string{
 	"reminder":                   {"到点提醒（%s）：“%s”（原定时间：%s）", "Reminder due (%s): %q (when: %s)"},
 	"workspaceChatReviewTitle":   {"工作区会话回顾", "Workspace chat review"},
-	"workspaceChatReviewSummary": {"本次回顾有 %d 条会话未读，%d 条会话有请求等你处理。", "In this review, %d chats are unread and %d chats have requests waiting for you."},
+	"workspaceChatReviewSummary": {"新增或变化的工作区会话：%d 条有未读答案，%d 条有请求等待本人处理。", "New or changed workspace chats: %d with unread answers, %d with requests waiting for the person."},
 	"digestTitle":                {"每日小结 · %s", "Daily digest · %s"},
 	"digest":                     {"每日小结时间到了（%s）。Foundry 记下的事实：\n%s", "Time for the daily digest (%s). What Foundry has on record:\n%s"},
 	"open":                       {"清单上还没做的：", "Open on the person's list:"},

@@ -37,17 +37,13 @@ export function NoticeItemCard({
   const [error, setError] = useState("");
   const resolved = pendingResolved(item);
   const note = (item.note || item.excerpt || item.title).trim();
-  const workspaceReview =
-    item.source === "notice" && item.rule === "workspace_chat_review";
-  const isDigest = item.source === "digest" || workspaceReview;
+  const isDigest = item.source === "digest";
   const isReminder = item.source === "reminder";
-  const sourceKey = workspaceReview
-    ? "page.workspaceReview"
-    : isReminder
-      ? "source.reminder"
-      : isDigest
-        ? "source.digest"
-        : "source.notice";
+  const sourceKey = isReminder
+    ? "source.reminder"
+    : isDigest
+      ? "source.digest"
+      : "source.notice";
   const Icon = isReminder ? Bell : isDigest ? ScrollText : Info;
   const origin = pendingOrigin(
     item,
@@ -141,9 +137,9 @@ export function NoticeItemCard({
         </MetaLine>
         {!resolved ? (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {item.sessionId || workspaceReview ? (
+            {item.sessionId ? (
               <Button onClick={() => onOpenMessage(item)} size="sm">
-                {t(workspaceReview ? "page.unreadChats" : "item.openMessage")}
+                {t("item.openMessage")}
                 <ArrowRight aria-hidden="true" size={14} />
               </Button>
             ) : null}

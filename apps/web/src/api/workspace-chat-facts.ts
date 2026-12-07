@@ -5,11 +5,15 @@ export interface UnreadWorkspaceChat {
   workspaceId: string;
   title: string;
   answerRevision?: string;
+  answerAt?: string;
+  answerExcerpt?: string;
+  canTrack: boolean;
   activityAt: string;
 }
 
 export interface UnreadWorkspaceChats {
   sessions: UnreadWorkspaceChat[];
+  total: number;
   nextCursor?: string;
 }
 

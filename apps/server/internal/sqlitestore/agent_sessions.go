@@ -781,7 +781,7 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 		if store.IsUtilitySessionSource(session.Source) {
 			return errors.New("utility sessions take no further input")
 		}
-		if session.Role != "" {
+		if session.Role != "" && !session.AcceptsWorkspaceReview(input.SentBySessionID, input.InputSource) {
 			return store.ErrSessionControlledByIssue
 		}
 		prompt := strings.TrimSpace(input.Prompt)

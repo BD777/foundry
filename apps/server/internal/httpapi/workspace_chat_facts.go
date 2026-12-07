@@ -40,13 +40,42 @@ func (s *Server) handleUnreadWorkspaceChats(w http.ResponseWriter, r *http.Reque
 	}
 	unread := true
 	page, err := s.store.ListWorkspaceChatFacts(ctx, store.WorkspaceChatFactsQuery{
-		UserID: userID, WorkspaceIDs: ids, UnreadAnswer: &unread, Cursor: r.URL.Query().Get("cursor"),
+		PersonView: true, UserID: userID, WorkspaceIDs: ids, UnreadAnswer: &unread, Cursor: r.URL.Query().Get("cursor"),
 	})
 	if errors.Is(err, store.ErrSessionListCursor) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeResult(w, page, err)
+	if err != nil {
+		writeResult(w, nil, err)
+		return
+	}
+	roles, err := s.store.WorkspaceRolesForUser(ctx, userID)
+	if err != nil {
+		writeResult(w, nil, err)
+		return
+	}
+	_, assistantErr := s.store.DefaultAssistant(ctx, userID)
+	if assistantErr != nil && !errors.Is(assistantErr, store.ErrNotFound) {
+		writeResult(w, nil, assistantErr)
+		return
+	}
+	type unreadChat struct {
+		store.WorkspaceChatFact
+		AnswerAt      string `json:"answerAt,omitempty"`
+		AnswerExcerpt string `json:"answerExcerpt,omitempty"`
+		CanTrack      bool   `json:"canTrack"`
+	}
+	chats := make([]unreadChat, 0, len(page.Sessions))
+	for _, chat := range page.Sessions {
+		chats = append(chats, unreadChat{chat, chat.AnswerAt, chat.AnswerExcerpt,
+			assistantErr == nil && store.WorkspaceRoleAtLeast(roles[chat.WorkspaceID], store.WorkspaceRoleMember)})
+	}
+	writeResult(w, struct {
+		Sessions   []unreadChat `json:"sessions"`
+		NextCursor string       `json:"nextCursor,omitempty"`
+		Total      int          `json:"total"`
+	}{chats, page.NextCursor, page.Total}, nil)
 }
 
 func (s *Server) handleWorkspaceChatReadStates(w http.ResponseWriter, r *http.Request) {

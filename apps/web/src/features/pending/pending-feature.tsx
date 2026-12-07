@@ -1,4 +1,7 @@
-import { UnreadWorkspaceChatsView } from "./unread-workspace-chats";
+import {
+  UnreadWorkspaceChatsView,
+  useUnreadWorkspaceChats,
+} from "./unread-workspace-chats";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -74,6 +77,7 @@ export function PendingFeature({
 }) {
   const { t } = useTranslation("pending");
   const [unread, setUnread] = useState(false);
+  const unreadChats = useUnreadWorkspaceChats();
   const [filter, setFilter] = useState<PendingFilter>("open");
   const [assistantFilter, setAssistantFilter] =
     useState<PendingAssistantFilter>("all");
@@ -136,20 +140,18 @@ export function PendingFeature({
     ],
     [list, t],
   );
-  const openSource = (item: PendingItem) => {
-    if (item.source === "notice" && item.rule === "workspace_chat_review") {
-      setUnread(true);
-      return;
-    }
-    openPendingItem(item);
-  };
   const viewPicker = (
     <SegmentedControl<"requests" | "unread">
       aria-label={t("page.filterLabel")}
       onValueChange={(value) => setUnread(value === "unread")}
       options={[
         { value: "requests", label: t("page.title") },
-        { value: "unread", label: t("page.unreadChats") },
+        {
+          value: "unread",
+          label: unreadChats.page
+            ? t("page.unreadChatsCount", { count: unreadChats.page.total })
+            : t("page.unreadChats"),
+        },
       ]}
       value={unread ? "unread" : "requests"}
     />
@@ -159,7 +161,10 @@ export function PendingFeature({
       <PageSurface variant="pending">
         <PageHeader title={t("page.title")} />
         {viewPicker}
-        <UnreadWorkspaceChatsView workspaceNames={workspaceNames} />
+        <UnreadWorkspaceChatsView
+          workspaceNames={workspaceNames}
+          state={unreadChats}
+        />
       </PageSurface>
     );
   }
@@ -276,7 +281,7 @@ export function PendingFeature({
                   >
                     <PendingItemCard
                       item={item}
-                      onOpenMessage={openSource}
+                      onOpenMessage={openPendingItem}
                       pending={pending}
                       questionSet={questionSet}
                       showOrigin
@@ -299,7 +304,7 @@ export function PendingFeature({
               <PendingItemCard
                 item={item}
                 key={item.id}
-                onOpenMessage={openSource}
+                onOpenMessage={openPendingItem}
                 pending={pending}
                 questionSet={questionSet}
                 readOnly

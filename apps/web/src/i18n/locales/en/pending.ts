@@ -5,7 +5,7 @@ export const pending = {
     intro:
       "Everything that waits for you, in one list: from your chats, the work your assistant handed off, your accounts and devices.",
     unreadChats: "Unread chats",
-    workspaceReview: "Workspace chat review",
+    unreadChatsCount: "Unread chats {{count}}",
     loadingUnread: "Reading unread chats…",
     unreadFailed: "Unread chats could not be loaded.",
     noUnreadChats: "No unread chats",

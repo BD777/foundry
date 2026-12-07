@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/permission"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -11,6 +13,10 @@ func (s *Service) sendWorkspaceChatReview(ctx context.Context, agent store.Perso
 	user, err := s.store.GetUser(ctx, agent.UserID)
 	if err != nil || !user.Active() {
 		return err
+	}
+	conversation := s.latestConversation(ctx, agent)
+	if conversation == "" {
+		return nil
 	}
 	roles, err := s.store.WorkspaceRolesForUser(ctx, agent.UserID)
 	if err != nil {
@@ -45,12 +51,18 @@ func (s *Service) sendWorkspaceChatReview(ctx context.Context, agent store.Perso
 			waiting++
 		}
 	}
-	note := store.PendingItem{
-		UserID: agent.UserID, AssistantID: agent.ID, WorkspaceID: agent.WorkspaceID,
-		Source: store.PendingSourceNotice, Handler: store.PendingHandlerPerson,
-		Key: "workspace-chat-review:" + agent.ID + ":" + day, Rule: "workspace_chat_review",
-		Title:   s.sayList(ctx, agent, "workspaceChatReviewTitle"),
-		Excerpt: s.sayList(ctx, agent, "workspaceChatReviewSummary", unread, waiting),
+	title := s.sayList(ctx, agent, "workspaceChatReviewTitle")
+	facts := s.sayList(ctx, agent, "workspaceChatReviewSummary", unread, waiting)
+	notice := store.SessionInboxItem{
+		SessionID:         conversation,
+		InputID:           flow.InputID("workspace-chat-review:" + agent.ID + ":" + day),
+		SenderSessionID:   store.PersonalAgentItemSignalSystemSender,
+		RequestedDelivery: store.DeliveryTurnEnd,
+		Prompt:            personalagent.Notice(title + "\n" + facts),
+		InputSource: &store.AgentSessionInputSource{
+			Kind: "foundry_notice", NoticeKind: store.NoticeKindWorkspaceChatReview,
+			Notices: []store.AgentSessionNotice{{Kind: store.NoticeKindWorkspaceChatReview, Body: facts}},
+		},
 	}
-	return s.store.RecordWorkspaceChatReview(ctx, note, day, page.Sessions)
+	return s.store.RecordWorkspaceChatReview(ctx, agent.ID, day, notice, page.Sessions)
 }

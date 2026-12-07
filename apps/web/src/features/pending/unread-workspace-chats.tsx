@@ -1,3 +1,6 @@
+import { ChatItemTracking } from "../../components/conversation/chat-item-tracking";
+import { ClampedText } from "../../components/ui/clamped-text";
+import { relativeWhen } from "../../lib/time-format";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -12,12 +15,7 @@ import { EmptyState } from "../../components/ui/empty-state";
 import { Skeleton } from "../../components/ui/loading";
 import { navigateToChat } from "../../lib/in-app-navigation";
 
-export function UnreadWorkspaceChatsView({
-  workspaceNames,
-}: {
-  workspaceNames: ReadonlyMap<string, string>;
-}) {
-  const { t } = useTranslation("pending");
+export function useUnreadWorkspaceChats() {
   const [page, setPage] = useState<UnreadWorkspaceChats>();
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,6 +33,7 @@ export function UnreadWorkspaceChatsView({
           cursor && previous
             ? {
                 ...next,
+                total: previous.total,
                 sessions: Array.from(
                   new Map(
                     [...previous.sessions, ...next.sessions].map((chat) => [
@@ -70,6 +69,17 @@ export function UnreadWorkspaceChatsView({
     };
   }, [load]);
 
+  return { page, busy, failed, setFailed, load };
+}
+
+export function UnreadWorkspaceChatsView({
+  workspaceNames,
+  state: { page, busy, failed, setFailed, load },
+}: {
+  workspaceNames: ReadonlyMap<string, string>;
+  state: ReturnType<typeof useUnreadWorkspaceChats>;
+}) {
+  const { t } = useTranslation("pending");
   return (
     <section
       className="flex min-w-0 flex-col gap-3"
@@ -97,33 +107,58 @@ export function UnreadWorkspaceChatsView({
           {page.sessions.map((chat) => (
             <li
               key={chat.id}
-              className="flex min-w-0 items-center gap-2 px-3 py-2"
+              className="relative grid min-w-0 gap-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
             >
-              <Button
-                className="h-auto min-w-0 flex-1 justify-start whitespace-normal text-left"
-                variant="ghost"
-                onClick={() => navigateToChat(chat.id, chat.workspaceId)}
-              >
-                <span className="grid min-w-0 gap-0.5 break-words">
-                  <span>{chat.title || t("page.untitled")}</span>
-                  <span className="text-xs text-ink-faint">
-                    {workspaceNames.get(chat.workspaceId)}
-                  </span>
-                </span>
-              </Button>
-              {chat.answerRevision ? (
+              <div className="grid min-w-0 gap-1">
                 <Button
-                  size="sm"
+                  className="h-auto justify-start p-0 text-left whitespace-normal after:absolute after:inset-0 hover:bg-transparent"
                   variant="ghost"
-                  onClick={() =>
-                    void updateWorkspaceChatRead(chat.id, {
-                      revision: chat.answerRevision,
-                    }).catch(() => setFailed(true))
-                  }
+                  onClick={() => navigateToChat(chat.id, chat.workspaceId)}
                 >
-                  {t("page.markChatRead")}
+                  <span className="min-w-0 wrap-anywhere">
+                    {chat.title || t("page.untitled")}
+                  </span>
                 </Button>
-              ) : null}
+                <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-ink-faint">
+                  <span>{workspaceNames.get(chat.workspaceId)}</span>
+                  {chat.answerAt ? (
+                    <time dateTime={chat.answerAt} title={chat.answerAt}>
+                      {relativeWhen(chat.answerAt)}
+                    </time>
+                  ) : null}
+                </div>
+                {chat.answerExcerpt ? (
+                  <ClampedText
+                    clamp={1}
+                    tone="muted"
+                    toggleClassName="relative z-1"
+                  >
+                    {chat.answerExcerpt}
+                  </ClampedText>
+                ) : null}
+              </div>
+              <div className="relative z-1 flex flex-wrap items-center justify-end gap-1">
+                {chat.canTrack ? (
+                  <ChatItemTracking
+                    sessionId={chat.id}
+                    title={chat.title}
+                    showLabel
+                  />
+                ) : null}
+                {chat.answerRevision ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      void updateWorkspaceChatRead(chat.id, {
+                        revision: chat.answerRevision,
+                      }).catch(() => setFailed(true))
+                    }
+                  >
+                    {t("page.markChatRead")}
+                  </Button>
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>

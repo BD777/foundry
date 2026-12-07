@@ -1,6 +1,7 @@
 /** Chats: the chat list, groups, thread, detail panel and context card. */
 export const chat = {
   tracking: {
+    loading: "Loading…",
     action: "Ask Assistant to follow",
     tracked: "Tracked as item",
     unlink: "Stop following",
