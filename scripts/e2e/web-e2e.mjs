@@ -786,6 +786,9 @@ async function runSuite(stack, playwright) {
     await page.goto(`${stack.base}/chats?workspace=${project.id}`, {
       waitUntil: "domcontentloaded",
     });
+    // The picker may have created a project chat that the list auto-selects.
+    // Start a fresh chat before expecting the create-session request.
+    await page.getByRole("button", { name: "New chat", exact: true }).click();
     const composer = page.locator("textarea:visible:not([readonly])").first();
     await composer.waitFor({ state: "visible", timeout: 15_000 });
     await composer.fill("Remember codeword QUARTZ-88.");
@@ -795,7 +798,7 @@ async function runSuite(stack, playwright) {
           response.request().method() === "POST" &&
           new URL(response.url()).pathname === "/api/agent-sessions",
       ),
-      composer.press("Enter"),
+      page.getByRole("button", { name: "Send", exact: true }).click(),
     ]);
     check(
       started.ok(),
