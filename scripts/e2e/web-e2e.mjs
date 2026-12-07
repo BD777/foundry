@@ -746,12 +746,34 @@ async function runSuite(stack, playwright) {
       return;
     }
 
-    // 3. Real end-to-end chat turn + native resume in browser DOM
-    await page.goto(`${stack.base}/chats`, { waitUntil: "domcontentloaded" });
-    const composer = page.locator("textarea").first();
+    // 3. Use the project workspace explicitly. The Assistant picker above
+    // may leave its private workspace selected in the browser.
+    const workspaces = await stack.request("GET", "/api/workspaces");
+    const project = workspaces.find(({ id }) => id !== assistant.workspaceId);
+    check(project, "chat roundtrip needs a project workspace");
+    await page.goto(`${stack.base}/chats?workspace=${project.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const composer = page.locator("textarea:visible:not([readonly])").first();
     await composer.waitFor({ state: "visible", timeout: 15_000 });
     await composer.fill("Remember codeword QUARTZ-88.");
-    await composer.press("Enter");
+    const [started] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/agent-sessions",
+      ),
+      composer.press("Enter"),
+    ]);
+    check(
+      started.ok(),
+      `chat roundtrip start responded with ${started.status()}`,
+    );
+    const chat = await started.json();
+    check(
+      chat.workspaceId === project.id,
+      "chat roundtrip should start in its project workspace",
+    );
 
     await page.waitForFunction(
       () => document.body.innerText.includes("OK"),
