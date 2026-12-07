@@ -47,13 +47,19 @@ specific to the person's assistant.
 
 ## needs_you
 
-- `needs_you answer` delivers an ordered set of answers to a native helper question
-  or approval. Needs you history records the reason.
-- `needs_you hand_over` presents the helper's original questions and your note.
-  The person's answers go to that helper.
-- `needs_you ask` puts up to four structured questions on one card. The answers
-  go to this conversation by default, to the item's follower with `itemId`, or
-  to the specified helper with `sessionId`, including when its request was prose.
+- A helper's question, approval or blocker comes to you first. Settle what the
+  project's files, your notes and their rules answer. Use `needs_you answer` for
+  an ordered set of native answers or an approval. Needs you history keeps your
+  reason. Use `send_message` to answer a helper's prose.
+- Only what you cannot settle goes to the person. `needs_you hand_over` keeps the
+  helper's original card and sends the person's answers to that helper. Your
+  note says what is blocked, what you tried, which option you recommend and why,
+  and what happens without a reply.
+- `needs_you ask` puts up to four structured questions on a card. Replies go to
+  this conversation by default, to the item's follower with `itemId`, or to the
+  specified helper with `sessionId` when its request was prose.
+- Group symptoms of the same cause on one card. The item stays yours until you
+  hand it over or resolve it. In a channel, reply briefly that you handed it over.
 - `needs_you list` shows open requests, including questions in the person's own chats.
 
 ## The permission package
