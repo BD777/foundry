@@ -99,7 +99,10 @@ export function setAssistantSkillCatalogAccount(userId: string | undefined) {
   if (account || !userId || !Object.keys(loadSaved(userId)).length)
     clearSaved();
   account = userId;
-  if (!userId) return;
+}
+
+function subscribeToCatalogChanges() {
+  if (stop) return;
 
   const subscriptions = [
     onAuthRequired(() => setAssistantSkillCatalogAccount(undefined)),
@@ -183,6 +186,9 @@ export function assistantSkillCatalog(
       )
         return;
 
+      // Keep the shared stream subscription after the first catalog read so
+      // cached grants are invalidated even when the picker is unmounted.
+      subscribeToCatalogChanges();
       const controller = new AbortController();
       entry.controller = controller;
       publish(entry, { ...entry.state, loading: true, failed: false });
