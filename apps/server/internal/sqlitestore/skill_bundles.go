@@ -2,9 +2,7 @@ package sqlitestore
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -29,8 +27,8 @@ func (s *Store) loadBundleVersions(ctx context.Context, repos []store.SkillRepos
 		if err := rows.Scan(&repoID, &version.Seq, &version.Tag, &version.Commit, &version.AppliedAt, &payload); err != nil {
 			return err
 		}
-		_ = json.Unmarshal([]byte(payload), &version)
 		if i, ok := index[repoID]; ok && len(repos[i].Versions) < bundleVersionsShown {
+			_ = json.Unmarshal([]byte(payload), &version)
 			repos[i].Versions = append(repos[i].Versions, version)
 		}
 	}
@@ -156,23 +154,32 @@ func (s *Store) SetBundleRollout(ctx context.Context, repositoryID string, rollo
 // skills, in the order asked; a revision that is gone is left out.
 func (s *Store) SkillRevisionRefs(ctx context.Context, members []store.SkillBundleMember) ([]store.SessionSkillRef, error) {
 	refs := []store.SessionSkillRef{}
-	for _, member := range members {
+	if len(members) == 0 {
+		return refs, nil
+	}
+	scope, err := json.Marshal(members)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.reader().QueryContext(ctx, `
+		SELECT ps.id, r.revision, ps.name, r.checksum, r.byte_size, COALESCE(i.source_digest, '')
+		FROM json_each(?) m
+		JOIN promoted_skills ps ON ps.id = json_extract(m.value, '$.skillId')
+		JOIN promoted_skill_revisions r ON r.skill_id = ps.id AND r.revision = json_extract(m.value, '$.revision')
+		LEFT JOIN skill_revision_index i ON i.skill_id = r.skill_id AND i.revision = r.revision AND i.error = ''
+		ORDER BY m.key`, string(scope))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
 		var ref store.SessionSkillRef
-		err := s.reader().QueryRowContext(ctx, `
-			SELECT ps.id, r.revision, ps.name, r.checksum, r.byte_size, COALESCE(i.source_digest, '')
-			FROM promoted_skills ps
-			JOIN promoted_skill_revisions r ON r.skill_id = ps.id AND r.revision = ?
-			LEFT JOIN skill_revision_index i ON i.skill_id = r.skill_id AND i.revision = r.revision AND i.error = ''
-			WHERE ps.id = ?`, member.Revision, member.SkillID).Scan(&ref.SkillID, &ref.Revision, &ref.Name, &ref.Checksum, &ref.ByteSize, &ref.SourceDigest)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
+		if err := rows.Scan(&ref.SkillID, &ref.Revision, &ref.Name, &ref.Checksum, &ref.ByteSize, &ref.SourceDigest); err != nil {
 			return nil, err
 		}
 		refs = append(refs, ref)
 	}
-	return refs, nil
+	return refs, rows.Err()
 }
 
 // SetSkillRepositoryMode switches how a repository is followed ("pick" or

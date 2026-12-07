@@ -195,6 +195,11 @@ func workspaceConnectorSkills(ctx context.Context, db Backend, ownerUserID, work
 	if err != nil {
 		return result, fmt.Errorf("merge connector package skills: %w", err)
 	}
+	return mergeConnectorSkills(result, extra, excluded, originOf), nil
+}
+
+func mergeConnectorSkills(result connectorSkillsResolution, extra []store.SessionSkillRef, excluded []string, originOf map[string]connectorSkillOrigin) connectorSkillsResolution {
+	base := result.Refs
 	off := map[string]bool{}
 	for _, id := range excluded {
 		off[id] = true
@@ -219,7 +224,7 @@ func workspaceConnectorSkills(ctx context.Context, db Backend, ownerUserID, work
 		refs = append(refs, ref)
 	}
 	result.Refs = refs
-	return result, nil
+	return result
 }
 
 func mergeToolPins(left, right []store.SessionToolPin) []store.SessionToolPin {

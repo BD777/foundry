@@ -1,3 +1,4 @@
+import { setAssistantSkillCatalogAccount } from "../lib/assistant-skill-catalog";
 import {
   Fragment,
   createContext,
@@ -95,6 +96,7 @@ export function AccountsGate({ children }: { children: ReactNode }) {
               setState({ status: "ready", auth: { ...auth, user } }),
             signOut: async () => {
               await logout();
+              setAssistantSkillCatalogAccount(undefined);
               // Unsent drafts and queued messages may hold sensitive text.
               clearConversationStorage();
               setState({ status: "ready", auth: { ...auth, user: undefined } });
@@ -103,6 +105,11 @@ export function AccountsGate({ children }: { children: ReactNode }) {
         : unavailableSession,
     [auth],
   );
+
+  const accountId = auth?.user?.id;
+  useEffect(() => {
+    if (auth) setAssistantSkillCatalogAccount(accountId);
+  }, [auth, accountId]);
 
   const signedOut = auth !== undefined && !auth.user;
   const locale = auth?.user?.locale;

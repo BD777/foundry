@@ -90,6 +90,10 @@ func (source connectorSkillSource) activeMembers(members []store.SkillBundleMemb
 // connectorToolBundles are the bundles of the device-held connectors the
 // session receives whose tools ship Skills.
 func connectorToolBundles(ctx context.Context, db Backend, devices *connectors.DeviceHeld, deviceID string, kinds map[string]bool) ([]connectorSkillSource, error) {
+	return connectorToolBundlesFrom(ctx, devices, deviceID, kinds, db.ListSkillRepositories)
+}
+
+func connectorToolBundlesFrom(ctx context.Context, devices *connectors.DeviceHeld, deviceID string, kinds map[string]bool, repositories func(context.Context) ([]store.SkillRepository, error)) ([]connectorSkillSource, error) {
 	if devices == nil || deviceID == "" || len(kinds) == 0 {
 		return nil, nil
 	}
@@ -109,7 +113,7 @@ func connectorToolBundles(ctx context.Context, db Backend, devices *connectors.D
 	if len(declaring) == 0 {
 		return nil, nil
 	}
-	repos, err := db.ListSkillRepositories(ctx)
+	repos, err := repositories(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -133,10 +137,14 @@ func deviceOwnSkillNames(ctx context.Context, db Backend, deviceID, workspacePat
 	if deviceID == "" {
 		return nil, nil
 	}
-	skills, err := db.ListDeviceSkills(ctx, deviceID)
+	skills, err := db.DeviceSkillNames(ctx, deviceID)
 	if err != nil {
 		return nil, err
 	}
+	return skillNamesInWorkspace(skills, workspacePath, provider), nil
+}
+
+func skillNamesInWorkspace(skills []store.DeviceSkill, workspacePath, provider string) map[string]bool {
 	workspacePath = strings.TrimRight(workspacePath, "/")
 	names := map[string]bool{}
 	for _, skill := range skills {
@@ -151,7 +159,7 @@ func deviceOwnSkillNames(ctx context.Context, db Backend, deviceID, workspacePat
 			names[strings.ToLower(skill.Name)] = true
 		}
 	}
-	return names, nil
+	return names
 }
 
 // workspaceDeviceOwnSkills is deviceOwnSkillNames for a session of provider

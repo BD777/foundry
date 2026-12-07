@@ -31,6 +31,7 @@ export interface SlashMatches {
 
 export interface ComposerSlashPicker {
   status?: string;
+  pending?: boolean;
   onOpen: () => void;
   onPick: (item: SlashSuggestion) => void;
   search: (query: string, browseLimit?: number) => SlashMatches;
@@ -103,6 +104,7 @@ export function SlashMenu({
   browse,
   more,
   status,
+  pending,
   onActiveOption,
 }: {
   items: SlashSuggestion[];
@@ -113,6 +115,7 @@ export function SlashMenu({
   browse?: boolean;
   more?: boolean;
   status?: string;
+  pending?: boolean;
   onActiveOption: (listId: string, optionId?: string) => void;
 }) {
   const { t } = useTranslation("ui");
@@ -154,7 +157,7 @@ export function SlashMenu({
             {status}
           </div>
         ) : null}
-        {!status || query ? (
+        {!pending && (!status || query) ? (
           <CommandEmpty>
             {query
               ? t("slashMenu.empty", { query })
@@ -220,11 +223,18 @@ export function SlashBrowse({
           }}
         />
         <CommandList className="max-h-[min(50dvh,420px)]">
-          <CommandEmpty>
-            {query
-              ? t("slashMenu.empty", { query })
-              : t("slashMenu.unavailable")}
-          </CommandEmpty>
+          {picker.status ? (
+            <div className="px-2.5 py-1.5 text-xs text-ink-faint" role="status">
+              {picker.status}
+            </div>
+          ) : null}
+          {!picker.pending ? (
+            <CommandEmpty>
+              {query
+                ? t("slashMenu.empty", { query })
+                : t("slashMenu.unavailable")}
+            </CommandEmpty>
+          ) : null}
           <SlashRows
             items={items}
             onSelect={(index) => onPick(items[index]!)}

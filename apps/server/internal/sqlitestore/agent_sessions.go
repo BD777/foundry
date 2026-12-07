@@ -52,6 +52,24 @@ func (s *Store) ListAgentSessionSummaries(ctx context.Context, workspaceID strin
 	return sessions, nil
 }
 
+// RecentAccountSessions keeps the same window as ListAgentSessionSummaries.
+// Account selection needs dates and profile IDs, without decoding transcripts
+// or loading archive metadata for every recent session.
+func (s *Store) RecentAccountSessions(ctx context.Context, workspaceID string) ([]store.AgentSession, error) {
+	return listJSON[store.AgentSession](ctx, s.reader(), `
+		SELECT json_object('status', json_extract(payload_json,'$.status'),
+			'source', json_extract(payload_json,'$.source'),
+			'profileId', json_extract(payload_json,'$.profileId'),
+			'createdByUserId', json_extract(payload_json,'$.createdByUserId'),
+			'activityAt', json_extract(payload_json,'$.activityAt'),
+			'completedAt', json_extract(payload_json,'$.completedAt'),
+			'startedAt', json_extract(payload_json,'$.startedAt'))
+		FROM agent_sessions WHERE workspace_id = ? AND `+visibleAgentSessionSQL+`
+			AND (COALESCE(json_extract(payload_json,'$.source'),'') NOT IN `+store.PromptOnlySessionSourcesSQL+`
+				OR status IN `+store.ActiveSessionStatusesSQL+`)
+			AND NOT `+archivedSessionSQL+` ORDER BY activity_at DESC,id DESC LIMIT 80`, workspaceID)
+}
+
 // ListAgentSessionThread returns one complete, ordered transcript snapshot.
 // The id may identify either the thread itself or any session within it.
 func (s *Store) ListAgentSessionThread(ctx context.Context, workspaceID string, id string) ([]store.AgentSession, error) {

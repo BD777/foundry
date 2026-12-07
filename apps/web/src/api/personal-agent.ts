@@ -53,7 +53,8 @@ import type {
   PersonalAgentTask,
   UpdateAssistantInput,
 } from "@bd777/foundry-protocol";
-import { request, type RequestOptions } from "./http";
+import { apiErrorOf, apiFetch, request, type RequestOptions } from "./http";
+import { apiBaseUrl } from "../lib/api-base-url";
 
 // The Personal Agent ("assistant", docs/personal-agent.md §10–§11). Every
 // call here is the signed-in person's own: the server refuses session tokens
@@ -743,15 +744,29 @@ export function startMessageChannelNewSession(
   });
 }
 
-export function getAssistantComposerSkills(
+export async function getAssistantComposerSkills(
   assistantId: string,
-  itemId?: string,
+  itemId: string | undefined,
+  saved: { catalog: AssistantComposerSkills; etag: string } | undefined,
+  signal: AbortSignal,
 ) {
   const query = itemId ? `?itemId=${id(itemId)}` : "";
-  return request<AssistantComposerSkills>(
-    "GET",
-    `${personalAgentApiBase(assistantId)}/composer-skills${query}`,
-  );
+  const path = `${personalAgentApiBase(assistantId)}/composer-skills${query}`;
+  const response = await apiFetch(`${apiBaseUrl}${path}`, {
+    headers: saved ? { "If-None-Match": saved.etag } : undefined,
+    signal,
+  });
+  if (response.status === 304 && saved) return saved;
+  if (!response.ok)
+    throw apiErrorOf(
+      await response.text().catch(() => ""),
+      path,
+      response.status,
+    );
+  return {
+    catalog: (await response.json()) as AssistantComposerSkills,
+    etag: response.headers.get("ETag"),
+  };
 }
 
 export interface SessionItemTracking {

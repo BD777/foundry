@@ -1107,6 +1107,7 @@ func (s *Service) CreateExtensionInstance(ctx context.Context, ownerUserID strin
 	}
 	app, _ = s.store.GetExternalProviderApp(ctx, app.ID)
 	s.event(ctx, store.ExternalAccountEvent{AccountID: account.ID, Kind: "extension_instance_added", ActorID: ownerUserID, Detail: descriptor.Kind})
+	s.changed(account.ID)
 	return extensionInstance(app, account, data, secrets), nil
 }
 
@@ -1150,7 +1151,9 @@ func (s *Service) CheckExtensionInstance(ctx context.Context, ownerUserID, kind,
 		_, _ = st.SaveExternalProviderAppExtensionData(ctx, app.ID, rawData)
 		if accountErr == nil {
 			account.Status, account.StatusDetail = store.ExternalAccountNeedsReauth, extensionProbeClass(err)
-			_, _ = s.store.SaveExternalAccount(ctx, account)
+			if _, saveErr := s.store.SaveExternalAccount(ctx, account); saveErr == nil {
+				s.changed(account.ID)
+			}
 		}
 		return store.ConnectorServerHeldInstance{}, err
 	}
@@ -1172,6 +1175,7 @@ func (s *Service) CheckExtensionInstance(ctx context.Context, ownerUserID, kind,
 		return store.ConnectorServerHeldInstance{}, accountErr
 	}
 	s.event(ctx, store.ExternalAccountEvent{AccountID: account.ID, Kind: "extension_instance_checked", ActorID: ownerUserID, Detail: descriptor.Kind})
+	s.changed(account.ID)
 	return extensionInstance(app, account, data, secrets), nil
 }
 
@@ -1236,6 +1240,7 @@ func (s *Service) ReplaceExtensionInstance(ctx context.Context, ownerUserID, kin
 		return store.ConnectorServerHeldInstance{}, err
 	}
 	s.event(ctx, store.ExternalAccountEvent{AccountID: account.ID, Kind: "extension_instance_replaced", ActorID: ownerUserID, Detail: kind})
+	s.changed(account.ID)
 	return extensionInstance(app, account, data, secrets), nil
 }
 
@@ -1273,6 +1278,7 @@ func (s *Service) RevokeExtensionInstance(ctx context.Context, ownerUserID, kind
 		return store.ConnectorServerHeldInstance{}, err
 	}
 	s.event(ctx, store.ExternalAccountEvent{AccountID: account.ID, Kind: "extension_instance_revoked", ActorID: actorID})
+	s.changed(account.ID)
 	return extensionInstance(app, account, data, nil), nil
 }
 
@@ -1309,6 +1315,7 @@ func (s *Service) DeleteExtensionInstance(ctx context.Context, ownerUserID, kind
 	s.event(ctx, store.ExternalAccountEvent{
 		AccountID: account.ID, Kind: "extension_instance_deleted", ActorID: actorID, Detail: kind,
 	})
+	s.changed(account.ID)
 	return nil
 }
 

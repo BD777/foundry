@@ -160,6 +160,7 @@ func (s *Server) handleSetDeviceExtensionAutoUpdate(w http.ResponseWriter, r *ht
 }
 
 func (s *Server) visibilityChanged(ctx context.Context, deviceID string) {
+	s.projectionsChanged("", fieldConnectorSkills)
 	if err := s.store.DeleteConnectorVisibilityChecks(context.WithoutCancel(ctx), deviceID, ""); err != nil {
 		s.connectors.ServerHeld.Logf("clear connector visibility for %s: %v", deviceID, err)
 	}

@@ -21,8 +21,9 @@ var foundryDataChangeInterval = time.Second
 // fields again. Cached snapshots are out of date at once; the announcements
 // of one workspace (or of every workspace's view) are throttled.
 type dataChanges struct {
-	stream   snapshotStream
-	throttle *eventstream.Throttle[string, changedFields]
+	stream          snapshotStream
+	composerCatalog *composerCatalogCache
+	throttle        *eventstream.Throttle[string, changedFields]
 }
 
 // snapshotStream is a stream that also puts cached snapshots out of date
@@ -47,7 +48,11 @@ func newDataChanges(stream snapshotStream) *dataChanges {
 // for workspaceID ("" for every workspace); no field names any.
 func (d *dataChanges) changed(workspaceID string, resources ...string) {
 	d.stream.Invalidate()
-	d.throttle.Add(workspaceID, fieldsOf(resources))
+	fields := fieldsOf(resources)
+	if d.composerCatalog != nil && composerCatalogChanged(fields) {
+		d.composerCatalog.invalidate()
+	}
+	d.throttle.Add(workspaceID, fields)
 }
 
 // publish sends one announcement. A global one carries no data, so it

@@ -220,6 +220,7 @@ var workspaceMembersUpdatedEvent = browserevent.Define[browserevent.WorkspaceMem
 // in the workspace its running sessions there are canceled. The
 // workspace's viewers are told its members changed.
 func (s *Server) afterMembershipChange(ctx context.Context, workspaceID, userID, role string) {
+	s.composerCatalog.invalidate()
 	s.stream.Reauthorize(userID)
 	if !roleAtLeast(role, store.WorkspaceRoleMember) {
 		s.cancelSessionsStartedBy(ctx, workspaceID, userID, "Canceled: the account that started it can no longer run in this workspace")

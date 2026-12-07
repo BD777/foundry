@@ -263,6 +263,7 @@ export function ComposerInput({
           browse={browse}
           more={slashState.more}
           status={slashPicker?.status}
+          pending={slashPicker?.pending}
           items={slashState.items}
           onActiveIndex={setSlashIndex}
           onActiveOption={syncActiveOption}
