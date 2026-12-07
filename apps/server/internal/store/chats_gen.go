@@ -18,6 +18,9 @@ type AgentQuestion struct {
 	// MultiSelect Several options may be chosen; the answer joins them with ", " (Claude).
 	MultiSelect bool `json:"multiSelect,omitempty"`
 
+	// Recommended Zero-based indexes of recommended options.
+	Recommended []int `json:"recommended,omitempty"`
+
 	// Unranked The order of the options recommends none (Claude, which names a recommendation in the option's own text).
 	Unranked bool `json:"unranked,omitempty"`
 

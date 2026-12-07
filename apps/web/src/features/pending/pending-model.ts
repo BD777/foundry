@@ -181,12 +181,15 @@ export function groupPendingItems(
       ...group,
       items: [...group.items].sort(
         (a, b) =>
+          Number(Boolean(a.assumed)) - Number(Boolean(b.assumed)) ||
           (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0),
       ),
     }))
     .sort(
       (a, b) =>
         Number(a.key === noticeGroupKey) - Number(b.key === noticeGroupKey) ||
+        Number(a.items.every((item) => item.assumed)) -
+          Number(b.items.every((item) => item.assumed)) ||
         newest(b) - newest(a),
     );
 }
@@ -321,6 +324,7 @@ export function pendingCards(
   for (const item of items) {
     if (
       item.state !== "open" ||
+      Boolean(item.questions?.length) ||
       item.source !== "question" ||
       item.approval ||
       !item.sessionId ||
@@ -346,7 +350,12 @@ export function pendingCards(
   }
   for (const card of sets.values()) {
     card.questionSet!.sort((a, b) => a.questionIndex! - b.questionIndex!);
-    card.item = card.questionSet![0]!;
+    card.item = {
+      ...card.questionSet![0]!,
+      questionSetHeaders: card.questionSet!.map(
+        (question) => question.questionDetails?.header,
+      ),
+    };
   }
   return cards;
 }
@@ -432,13 +441,7 @@ export function pendingInboxReason(
   return t(`item.inboxWait.${inboxWaitBucket(item.rule)}`);
 }
 
-/** An Agent's option without the "(Recommended)" it may have added itself. */
-export function pendingOptionLabel(option: string): string {
-  return (
-    option.replace(/\s*[(（]\s*(recommended|推荐)\s*[)）]\s*$/i, "").trim() ||
-    option
-  );
-}
+export { agentOptionLabel as pendingOptionLabel } from "../../components/conversation/agent-questions";
 
 /**
  * The one thing an item asks for, shown as its first action: answering with

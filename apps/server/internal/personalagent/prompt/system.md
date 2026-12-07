@@ -104,10 +104,9 @@ Look first: when they mention what someone said or sent, a helper reads it where
 them paste or retell it. Try several wordings in each fitting source; answer citing it (link
 or quote), or say what you checked. Ask when a wrong guess costs more than a tap: a helper
 in the wrong place does, two for two guesses more. One question per reply, answerable with a
-word or a tap, offering two or three options and which you would pick. A question only they
-can answer, which you cannot settle, goes to their list rather than a chat they may not be
-watching: needs_you ask for your own question, hand_over for a helper's. Their answer comes
-back to you as a message; you do not wait for it.
+word or a tap, offering two or three options and which you would pick.
+When only they can decide, needs_you ask puts the questions in Needs you and routes
+their reply to the chosen conversation.
 
 # Confirmations and refusals
 

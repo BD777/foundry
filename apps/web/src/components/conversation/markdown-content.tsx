@@ -450,7 +450,7 @@ const markdownRemarkPlugins = [
 
 // Text a person typed keeps its line breaks, as chat products do; agent
 // answers stay standard Markdown, where a single newline is a soft break.
-const typedTextRemarkPlugins = [...markdownRemarkPlugins, remarkBreaks];
+const hardBreakRemarkPlugins = [...markdownRemarkPlugins, remarkBreaks];
 
 // Foundry's table component owns expansion, so Streamdown's built-in
 // fullscreen action is disabled. Copy/download retain Streamdown's defaults.
@@ -482,14 +482,14 @@ function MarkdownText({
   controls = markdownControls,
   tableMaxHeight,
   streaming,
-  typedText,
+  preserveBreaks,
 }: {
   children: string;
   components?: Components;
   controls?: StreamdownProps["controls"];
   tableMaxHeight?: StreamdownProps["tableMaxHeight"];
   streaming: boolean;
-  typedText: boolean;
+  preserveBreaks: boolean;
 }) {
   const translations = useMarkdownTranslations();
   const mermaid = useMarkdownMermaid();
@@ -515,7 +515,7 @@ function MarkdownText({
         plugins={streaming ? undefined : markdownPlugins}
         rehypePlugins={markdownRehypePlugins}
         remarkPlugins={
-          typedText ? typedTextRemarkPlugins : markdownRemarkPlugins
+          preserveBreaks ? hardBreakRemarkPlugins : markdownRemarkPlugins
         }
         tableMaxHeight={tableMaxHeight}
         translations={translations}
@@ -552,6 +552,7 @@ export function MarkdownContent({
   streaming = false,
   tableMaxHeight,
   typedText = false,
+  preserveBreaks = false,
 }: {
   children: ReactNode;
   className?: string;
@@ -574,6 +575,8 @@ export function MarkdownContent({
   tableMaxHeight?: StreamdownProps["tableMaxHeight"];
   /** A person's own message: literal list markers and line breaks. */
   typedText?: boolean;
+  /** Render soft line breaks as written, including inside Markdown lists. */
+  preserveBreaks?: boolean;
 }) {
   const components = useMemo(
     () =>
@@ -632,7 +635,7 @@ export function MarkdownContent({
             key={`text-${index}:${linked}`}
             streaming={streaming}
             tableMaxHeight={tableMaxHeight}
-            typedText={typedText}
+            preserveBreaks={preserveBreaks || typedText}
           >
             {segment.text}
           </MarkdownText>

@@ -750,6 +750,43 @@ components:
         archived:
           description: The helper's session is archived.
           type: boolean
+    ItemWaitQuestion:
+      type: object
+      description: Legacy choices from item waits already stored.
+      required: [choices]
+      additionalProperties: false
+      properties:
+        choices:
+          type: array
+          minItems: 2
+          maxItems: 8
+          items:
+            $ref: "#/components/schemas/ItemWaitChoice"
+        recommended:
+          type: array
+          description: Zero-based indexes of recommended choices.
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 0
+        multiSelect:
+          type: boolean
+        allowOther:
+          type: boolean
+          description: Whether a custom answer is accepted. Defaults to true.
+          x-go-type-skip-optional-pointer: false
+    ItemWaitChoice:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 300
+        description:
+          type: string
+          maxLength: 1000
     PersonalAgentItemPlan:
       description: >-
         The assistant's plan for executing the item (plan_json), as it is
@@ -781,6 +818,9 @@ components:
           type: string
         waitingFor:
           type: string
+          description: The wait prompt in Markdown.
+        waitQuestion:
+          $ref: "#/components/schemas/ItemWaitQuestion"
         waitingOn:
           description: >-
             person when the item waits on the person: with progress waiting

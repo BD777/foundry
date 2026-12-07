@@ -106,6 +106,7 @@ test("a person's chat sees Claude's question and its answer settles the call", a
       header: "Greeting",
       options: ["Hello (Recommended)", "Bonjour"],
       descriptions: ["Plain English", "French"],
+      recommended: [0],
       unranked: true,
     },
     {

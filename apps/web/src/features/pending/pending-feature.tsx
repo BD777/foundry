@@ -20,6 +20,7 @@ import { Button } from "../../components/ui/button";
 import { EmptyState } from "../../components/ui/empty-state";
 import { Skeleton } from "../../components/ui/loading";
 import { PageSurface } from "../../components/ui/page-surface";
+import { SelectMenu } from "../../components/ui/select-menu";
 import { SegmentedControl } from "../../components/ui/segmented-control";
 import {
   navigateToAssistantSettings,
@@ -172,8 +173,9 @@ export function PendingFeature({
     <PageSurface variant="pending">
       <PageHeader title={t("page.title")} description={t("page.intro")} />
       {viewPicker}
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <SegmentedControl<PendingFilter>
+          className="shrink-0"
           aria-label={t("page.filterLabel")}
           onValueChange={setFilter}
           options={[
@@ -186,11 +188,14 @@ export function PendingFeature({
           value={filter}
         />
         {list ? (
-          <SegmentedControl<PendingAssistantFilter>
-            aria-label={t("page.assistantFilterLabel")}
-            onValueChange={setAssistantFilter}
+          <SelectMenu
+            ariaLabel={t("page.assistantFilterLabel")}
+            className="max-w-56"
+            onChange={(value) =>
+              setAssistantFilter(value as PendingAssistantFilter)
+            }
             options={assistantOptions}
-            tone="navigation"
+            tone="boxed"
             value={assistantFilter}
           />
         ) : null}

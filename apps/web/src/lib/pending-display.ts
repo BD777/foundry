@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type {
   PendingHandler,
+  PendingItem,
   PendingNoticeSkip,
   PendingNoticeStatus,
 } from "../api/pending";
@@ -246,10 +247,32 @@ export function pendingFailure(
  * The item's one-line headline: what it asks or what to do, never just the
  * name of what it concerns.
  */
-export function pendingTitle(
-  item: PendingDisplayItem,
+export function pendingQuestionSummary(
+  item: Pick<
+    PendingItem,
+    "source" | "questions" | "questionSetHeaders" | "questionDetails"
+  >,
   t: TFunction<"pending">,
 ): string {
+  const headers =
+    item.questions?.map((question) => question.header) ??
+    item.questionSetHeaders ??
+    (item.source === "question" || item.source === "assistant_question"
+      ? [item.questionDetails?.header]
+      : []);
+  if (!headers.length) return "";
+  return [
+    t("item.questionSet", { count: headers.length }),
+    ...headers.flatMap((header) => (header?.trim() ? [header.trim()] : [])),
+  ].join(" · ");
+}
+
+export function pendingTitle(
+  item: PendingDisplayItem & Pick<PendingItem, "questions">,
+  t: TFunction<"pending">,
+): string {
+  const firstQuestion = item.questions?.[0]?.title.trim();
+  if (firstQuestion) return firstQuestion;
   if (pendingScopeUpdate(item))
     return t("item.accountScopes", {
       title: item.title,

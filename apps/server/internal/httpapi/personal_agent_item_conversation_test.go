@@ -256,6 +256,25 @@ func TestItemConversationReadsAreScopedAndUncappedForSessionIDs(t *testing.T) {
 	}
 }
 
+func TestAssistantAskDefaultsToItsItemConversation(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	item := addConversationItem(t, f, agent, f.aliceID, "Draft a reply", store.PersonalAgentItemOwnerPerson)
+	run := s2ItemRun(t, f, agent, "ask-from-item", "Consider these options", item.ID)
+	fixture := assistantFixture{isolationFixture: isolationFixture{server: f.server, handler: f.server.Routes()}}
+	token := fixture.mint(t, run.ID)
+	reply, failed := fixture.tool(t, token, "needs_you", askArgs("Which reply?", "A", "B"))
+	if failed {
+		t.Fatalf("ask from item conversation: %s", reply)
+	}
+	entries, err := f.server.needsYouByItem(ctx, f.aliceID)
+	if err != nil || len(entries[item.ID]) != 1 || entries[item.ID][0].Title != "Which reply?" {
+		t.Fatalf("item questions = %+v (%v)", entries, err)
+	}
+}
+
 func TestItemConversationToolsAndDispatchKeepAManualHandoff(t *testing.T) {
 	t.Parallel()
 	f := newDigestFixture(t)

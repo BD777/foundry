@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -37,17 +38,23 @@ func TestAssistantSettlesItemsWithoutAQuote(t *testing.T) {
 			t.Fatalf("%v should fail with %q, got %s", refusal.fields, refusal.want, reply)
 		}
 	}
-	if _, reply, failed := update(map[string]any{"plan": waitingPlan("Which release?")}); failed {
+	if _, reply, failed := update(map[string]any{"plan": map[string]any{"mode": "record", "progress": "working"}}); failed {
 		t.Fatalf("write progress without a quote: %s", reply)
 	}
-	// Evidence can coexist with a wait. Keeping the wait in the proposed
-	// plan cannot close the item.
-	waiting := waitingPlan("Which release?")
-	waiting["evidence"] = evidence["evidence"]
-	if _, reply, failed := update(map[string]any{"status": "done", "plan": waiting}); !failed || !strings.Contains(reply, "1 unanswered request") {
+	args := askArgs("Which release?", "First release", "Second release")
+	args["itemId"] = item.ID
+	text, failed := f.tool(t, f.token, "needs_you", args)
+	var asked struct {
+		Asked needsYouLine `json:"asked"`
+	}
+	if failed || json.Unmarshal([]byte(text), &asked) != nil || asked.Asked.ID == "" {
+		t.Fatalf("open a decision for the item: %s", text)
+	}
+	// Completion evidence does not settle an unanswered request.
+	if _, reply, failed := update(map[string]any{"status": "done", "plan": evidence}); !failed || !strings.Contains(reply, "1 unanswered request") {
 		t.Fatalf("an unanswered request should block completion: %s", reply)
 	}
-	if _, reply, failed := update(map[string]any{"plan": map[string]any{"mode": "record", "progress": "working"}}); failed {
+	if reply, failed := f.tool(t, f.token, "needs_you", map[string]any{"op": "resolve", "itemId": asked.Asked.ID}); failed {
 		t.Fatalf("withdraw the request: %s", reply)
 	}
 	saved, reply, failed := update(map[string]any{"status": "done", "plan": evidence})

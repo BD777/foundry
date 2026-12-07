@@ -243,6 +243,8 @@ interface components {
       descriptions?: string[];
       /** @description Several options may be chosen; the answer joins them with ", " (Claude). */
       multiSelect?: boolean;
+      /** @description Zero-based indexes of recommended options. */
+      recommended?: number[];
       /** @description The order of the options recommends none (Claude, which names a recommendation in the option's own text). */
       unranked?: boolean;
       /** @description A permission prompt (Claude's ExitPlanMode or another tool needing approval), not a question; its options are "Approve" and "Deny", and any other answer denies with that answer as the reason. */
@@ -3271,10 +3273,24 @@ interface components {
       descriptions?: string[];
       /** @description Additional detail supplied by the question tool. */
       background?: string;
+      /** @description The runtime allows choosing several options. */
+      multiSelect?: boolean;
+      /** @description The runtime's option order does not indicate a recommendation. */
+      unranked?: boolean;
+    };
+    /** @description The person's selection from the exact item wait. */
+    ItemWaitSelection: {
+      /** @description Zero-based indexes in the order the choices were offered. */
+      indexes?: number[];
+      /** @description The person's additional or alternative answer. */
+      custom?: string;
     };
     PendingItemAnswerInput: {
       /** @description The person's answer as they typed it. Foundry trims it; an answer to an assistant's question goes to that conversation as the person's own words. */
       text: string;
+      /** @description One answer per question in original order. */
+      answers?: string[];
+      selection?: components["schemas"]["ItemWaitSelection"];
     };
     /**
      * @description What one assistant may do through one connector account.
@@ -3572,6 +3588,19 @@ interface components {
       /** @description The helper's session is archived. */
       archived?: boolean;
     };
+    /** @description Legacy choices from item waits already stored. */
+    ItemWaitQuestion: {
+      choices: components["schemas"]["ItemWaitChoice"][];
+      /** @description Zero-based indexes of recommended choices. */
+      recommended?: number[];
+      multiSelect?: boolean;
+      /** @description Whether a custom answer is accepted. Defaults to true. */
+      allowOther?: boolean;
+    };
+    ItemWaitChoice: {
+      label: string;
+      description?: string;
+    };
     /** @description The assistant's plan for executing the item (plan_json), as it is today: how it routes, its progress, the next action and what it waits for, the project it runs in, items it depends on, the work it references, what counts as done (acceptance) and the completion evidence. Operational state, not the person's intent (their decisions are decided events); absent on items with none. */
     PersonalAgentItemPlan: {
       route?: components["schemas"]["PersonalAgentItemRouteDecision"];
@@ -3580,7 +3609,9 @@ interface components {
       /** @enum {string} */
       progress: "inbox" | "ready" | "waiting" | "working" | "review";
       nextAction?: string;
+      /** @description The wait prompt in Markdown. */
       waitingFor?: string;
+      waitQuestion?: components["schemas"]["ItemWaitQuestion"];
       /**
        * @description person when the item waits on the person: with progress waiting and waitingFor saying what for, the item is a request in their Needs you until they answer it or a plan without it withdraws it. Absent when it waits on something else or nothing.
        * @enum {string}
@@ -5942,6 +5973,7 @@ export type ModelGuideUpsertInput =
   components["schemas"]["ModelGuideUpsertInput"];
 export type PendingQuestionDetails =
   components["schemas"]["PendingQuestionDetails"];
+export type ItemWaitSelection = components["schemas"]["ItemWaitSelection"];
 export type PendingItemAnswerInput =
   components["schemas"]["PendingItemAnswerInput"];
 export type ConnectorAccessLevel =
@@ -5997,6 +6029,8 @@ export type PersonalAgentItemEvent =
   components["schemas"]["PersonalAgentItemEvent"];
 export type PersonalAgentItemHelper =
   components["schemas"]["PersonalAgentItemHelper"];
+export type ItemWaitQuestion = components["schemas"]["ItemWaitQuestion"];
+export type ItemWaitChoice = components["schemas"]["ItemWaitChoice"];
 export type PersonalAgentItemPlan =
   components["schemas"]["PersonalAgentItemPlan"];
 export type PersonalAgentItemRouteDecision =

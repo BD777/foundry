@@ -117,11 +117,11 @@ func TestItemIdleSignalSweepAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	archiveSession(t, server, archived)
-	_, answer, failed := f.updateItem(t, f.token, "add", map[string]any{
-		"text": "Wait for the week", "owner": "assistant", "quote": "help me with my week", "plan": waitingPlan("Which week?"),
-	})
-	if failed {
-		t.Fatal(answer)
+	waitingItem := addItem(t, f, agent, "Wait for the week", store.PersonalAgentItemOwnerAssistant)
+	ask := askArgs("Which week?", "This week", "Next week")
+	ask["itemId"] = waitingItem.ID
+	if answer, failed := f.tool(t, f.token, "needs_you", ask); failed {
+		t.Fatalf("ask which week: %s", answer)
 	}
 	item, err := server.store.GetPersonalAgentItem(ctx, agent.ID, item.ID)
 	if err != nil {
@@ -137,6 +137,9 @@ func TestItemIdleSignalSweepAndRestart(t *testing.T) {
 	}
 	server.sweepIdleItems(ctx, updated.Add(itemIdleAfter))
 	server.sweepIdleItems(ctx, updated.Add(48*time.Hour))
+	if signals, err := server.store.WaitingPersonalAgentItemSignals(ctx, agent.ID, waitingItem.ID); err != nil || len(signals) != 0 {
+		t.Fatalf("sweep should skip an item with an unanswered decision: %v (%v)", signals, err)
+	}
 	// Archived holder never falls back to Assistant Home (DEV-357); without a
 	// connected worker to start an item conversation, the idle fact waits on
 	// the item once and delivers when a non-home holder claims it.

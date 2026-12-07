@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
@@ -239,7 +240,7 @@ func nativeQuestionID(messageID string) string {
 // on a question into the answer to it (the envelope a person's answer
 // card sends), so the child's runtime and chat read it as the answer. A
 // message already in that envelope, or to a child that waits on nothing,
-// stays as it is. With several questions the whole text answers the first.
+// stays as it is. A set requires an explicit reply envelope.
 func (s *Server) answerWaitingQuestion(ctx context.Context, sender string, child store.AgentSession, prompt string) string {
 	text := strings.TrimSpace(prompt)
 	if sender == "" || text == "" || strings.Contains(text, agentQuestionReplyOpen) {
@@ -251,7 +252,7 @@ func (s *Server) answerWaitingQuestion(ctx context.Context, sender string, child
 		return prompt
 	}
 	message, waiting := s.waitingQuestion(ctx, child)
-	if !waiting {
+	if !waiting || len(message.Questions) != 1 {
 		return prompt
 	}
 	return agentQuestionReplyText(message.ID, message.Questions[0].Title, text)
@@ -272,6 +273,26 @@ func agentQuestionReplyAt(itemID string, index int, question, answer string) str
 	target, _ := json.Marshal([]any{"request_user_input_async", nativeQuestionID(itemID), index})
 	entries, _ := json.Marshal([]map[string]string{{"questionItemId": string(target), "question": question, "answer": answer}})
 	return agentQuestionReplyOpen + "\n" + string(entries) + "\n" + agentQuestionReplyClose + "\n"
+}
+
+func questionSetReply(itemID string, questions []store.AgentQuestion, answers []string, offset int) (string, error) {
+	if len(questions) == 0 || len(answers) != len(questions) {
+		return "", fmt.Errorf("supply one answer per question in order (%d expected)", len(questions))
+	}
+	entries := make([]map[string]string, len(questions))
+	for i, q := range questions {
+		answer := strings.TrimSpace(answers[i])
+		if answer == "" || utf8.RuneCountInString(answer) > 2000 {
+			return "", fmt.Errorf("answers[%d] must have 1–2000 characters", i)
+		}
+		target, _ := json.Marshal([]any{"request_user_input_async", nativeQuestionID(itemID), offset + i})
+		entries[i] = map[string]string{"questionItemId": string(target), "question": q.Title, "answer": answer}
+	}
+	data, err := json.Marshal(entries)
+	if err != nil {
+		return "", err
+	}
+	return agentQuestionReplyOpen + "\n" + string(data) + "\n" + agentQuestionReplyClose + "\n", nil
 }
 
 // questionRef is one question of a helper's item: the item of its message and

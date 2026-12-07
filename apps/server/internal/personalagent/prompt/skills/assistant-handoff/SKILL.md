@@ -47,20 +47,20 @@ specific to the person's assistant.
 
 ## needs_you
 
-- A helper's question, approval request or blocker comes to you first. Answer
-  it with `send_message` when the project's files, your notes and their rules
-  settle it, and the helper carries on; its prompt is the answer.
-- Only what you cannot settle becomes a needs_you item for the person.
-  hand_over shows a card: what is blocked, what you tried, then 2 to 4 options
-  with the one you recommend and why, and what you will do if they say nothing
-  (wait, or the default you proposed).
-- When a decision belongs to the person, record it with needs_you hand_over so
-  it is tracked in 「等你处理」; in a channel, also reply briefly that it was
-  handed over. A quick yes/no in an ongoing thread may simply ask in the thread.
-- One card per cause, not one per symptom. An item stays yours until you hand
-  it over or resolve it; Foundry never moves it for you.
-- needs_you op list also shows what waits for the person from their own chats;
-  mention those when relevant.
+- A helper's question, approval or blocker comes to you first. Settle what the
+  project's files, your notes and their rules answer. Use `needs_you answer` for
+  an ordered set of native answers or an approval. Needs you history keeps your
+  reason. Use `send_message` to answer a helper's prose.
+- Only what you cannot settle goes to the person. `needs_you hand_over` keeps the
+  helper's original card and sends the person's answers to that helper. Your
+  note says what is blocked, what you tried, which option you recommend and why,
+  and what happens without a reply.
+- `needs_you ask` puts up to four structured questions on a card. Replies go to
+  this conversation by default, to the item's follower with `itemId`, or to the
+  specified helper with `sessionId` when its request was prose.
+- Group symptoms of the same cause on one card. The item stays yours until you
+  hand it over or resolve it. In a channel, reply briefly that you handed it over.
+- `needs_you list` shows open requests, including questions in the person's own chats.
 
 ## The permission package
 

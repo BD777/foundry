@@ -78,7 +78,7 @@ func (s *Server) resolvePendingItemLink(ctx context.Context, userID string, item
 		}
 		link := pendingItemLink{AssistantID: target.AssistantID, ItemID: target.ID, Text: target.Text}
 		if item.Source == store.PendingSourceItemWait && item.State == store.PendingOpen {
-			if !store.ItemWaitsOnPerson(target) || item.Key != store.ItemWaitKey(target.ID, target.Plan.WaitingFor) {
+			if !store.ItemWaitsOnPerson(target) || item.Key != store.ItemWaitKey(target.ID, target.Plan) {
 				return pendingItemLink{}, ""
 			}
 			return link, target.Plan.WaitingFor

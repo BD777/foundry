@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,7 @@ var itemWaitAnswerSpace = uuid.MustParse("5d2f9a61-0c4b-4e7a-b3f8-61a9c2e47d05")
 
 // errItemWaitGone refuses an answer to an item that no longer waits for it.
 var errItemWaitGone = errors.New("the item no longer waits on the person for this")
+var errItemWaitSelection = errors.New("the answer does not match the choices for this item wait")
 
 // itemWaitWatch gathers the assistants whose items changed, so each is
 // reconciled once after itemWaitDelay.
@@ -85,7 +87,7 @@ func (s *Server) reconcileItemWaits(ctx context.Context, userID string) {
 		}
 		for _, item := range page.Items {
 			if store.ItemWaitsOnPerson(item) {
-				wanted[store.ItemWaitKey(item.ID, item.Plan.WaitingFor)] = item
+				wanted[store.ItemWaitKey(item.ID, item.Plan)] = item
 			}
 		}
 		if page.NextOffset == 0 {
@@ -138,7 +140,7 @@ func (s *Server) openItemWait(ctx context.Context, key string, item store.Person
 	entry, changed, err := s.recordPendingItem(ctx, store.PendingItem{
 		UserID: item.UserID, AssistantID: item.AssistantID, WorkspaceID: workspaceID, WaitItemID: item.ID,
 		Source: store.PendingSourceItemWait, Key: key, EventID: key + "@" + item.UpdatedAt,
-		Title: pendingTitle(waitingFor), Excerpt: textcut.Excerpt(waitingFor, pendingExcerptLimit),
+		Title: pendingTitle(waitingFor), Excerpt: waitingFor, WaitQuestion: item.Plan.WaitQuestion,
 		Context: textcut.Excerpt(item.Text, pendingContextLimit), Handler: store.PendingHandlerPerson,
 	})
 	if err != nil {
@@ -171,7 +173,7 @@ func (s *Server) closeItemWait(ctx context.Context, key, detail string) {
 // one), records their words on the item's timeline, and closes the entry as
 // answered by the person. An item that no longer waits for it is refused and
 // its entry closed.
-func (s *Server) answerItemWait(ctx context.Context, entry store.PendingItem, answer string) (store.PendingItem, error) {
+func (s *Server) answerItemWait(ctx context.Context, entry store.PendingItem, input store.PendingItemAnswerInput) (store.PendingItem, error) {
 	s.itemWaits.actions.Lock()
 	defer s.itemWaits.actions.Unlock()
 	current, err := s.store.GetPendingItem(ctx, entry.UserID, entry.ID)
@@ -186,16 +188,20 @@ func (s *Server) answerItemWait(ctx context.Context, entry store.PendingItem, an
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return store.PendingItem{}, err
 	}
-	if err != nil || !store.ItemWaitsOnPerson(item) || store.ItemWaitKey(item.ID, item.Plan.WaitingFor) != entry.Key {
+	if err != nil || !store.ItemWaitsOnPerson(item) || store.ItemWaitKey(item.ID, item.Plan) != entry.Key {
 		s.closeItemWait(ctx, entry.Key, "item_no_longer_waits")
 		return store.PendingItem{}, errItemWaitGone
+	}
+	answer, indexes, err := itemWaitAnswer(item.Plan.WaitQuestion, input)
+	if err != nil {
+		return store.PendingItem{}, err
 	}
 	ref := store.PersonalAgentItemRef{AssistantID: item.AssistantID, ItemID: item.ID}
 	target := s.assistant.ItemSignalTarget(ctx, ref)
 	inbox := store.SessionInboxItem{
 		SessionID: target.SessionID, SenderSessionID: target.SessionID,
 		InputID:           uuid.NewSHA1(itemWaitAnswerSpace, []byte(entry.ID)).String(),
-		Prompt:            personalagent.ItemAnswerFrame(item.ID, item.Plan.WaitingFor, answer),
+		Prompt:            personalagent.ItemAnswerFrame(item.ID, item.Plan.WaitingFor, answer, indexes),
 		RequestedDelivery: store.DeliveryBoundary,
 		InputSource:       personalagent.RelaySource(store.NoticeKindQuestionAnswer, item.Plan.WaitingFor, answer),
 	}
@@ -224,4 +230,43 @@ func (s *Server) answerItemWait(ctx context.Context, entry store.PendingItem, an
 	}
 	return s.store.ResolvePendingItem(ctx, entry.UserID, entry.ID, store.PendingDone, store.PendingOutcomePersonAnswered,
 		store.PendingAnswer{Text: answer, By: store.PendingAnsweredByPerson})
+}
+
+func itemWaitAnswer(question *store.ItemWaitQuestion, input store.PendingItemAnswerInput) (string, []int, error) {
+	if input.Selection == nil {
+		if question != nil && !question.AllowsOther() {
+			return "", nil, errItemWaitSelection
+		}
+		return strings.TrimSpace(input.Text), nil, nil
+	}
+	answer, indexes, err := itemWaitChoiceAnswer(question, *input.Selection)
+	if err == nil && answer != strings.TrimSpace(input.Text) {
+		err = errItemWaitSelection
+	}
+	return answer, indexes, err
+}
+
+func itemWaitChoiceAnswer(question *store.ItemWaitQuestion, selection store.ItemWaitSelection) (string, []int, error) {
+	if question == nil || len(selection.Indexes) > len(question.Choices) {
+		return "", nil, errItemWaitSelection
+	}
+	indexes := slices.Clone(selection.Indexes)
+	slices.Sort(indexes)
+	parts := make([]string, 0, len(indexes)+1)
+	for i, index := range indexes {
+		if index < 0 || index >= len(question.Choices) || (i > 0 && index == indexes[i-1]) {
+			return "", nil, errItemWaitSelection
+		}
+		parts = append(parts, question.Choices[index].Label)
+	}
+	if custom := strings.TrimSpace(selection.Custom); custom != "" {
+		if !question.AllowsOther() {
+			return "", nil, errItemWaitSelection
+		}
+		parts = append(parts, custom)
+	}
+	if len(parts) == 0 || (!question.MultiSelect && len(parts) != 1) {
+		return "", nil, errItemWaitSelection
+	}
+	return strings.Join(parts, ", "), indexes, nil
 }

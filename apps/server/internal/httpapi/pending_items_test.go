@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,22 +117,33 @@ func TestPendingItemsFollowWhatSessionsRecord(t *testing.T) {
 		ID: "evt_answer", SessionID: sessionID, Label: "Response stream", Level: "info", At: time.Now().UTC().Format(time.RFC3339Nano),
 		Message: &store.TranscriptMessage{
 			ID: "turn/call_1", Kind: "assistant", Delivery: "async",
-			Text: "I checked the nine rows.\n\nThree are already closed.",
+			Text: "Keep the three closed rows blocked?\n- Keep them blocked\n- Run them too",
 			Questions: []store.AgentQuestion{{
 				Title: "Keep the three closed rows blocked?", Header: "Closed rows",
 				Options:      []string{"Keep them blocked (Recommended)", "Run them too"},
 				Descriptions: []string{"Keep their existing results.", "Replace their existing results."},
+				Recommended:  []int{0},
 				Detail:       "The prior run already passed.",
 			}},
 		},
+	}
+	prose := store.AgentSessionEvent{
+		ID: "evt_prose", SessionID: sessionID, At: question.At,
+		Message: &store.TranscriptMessage{ID: "turn/prose", Kind: "assistant", Text: "I checked the nine rows.\n\nThree are already closed."},
+	}
+	for _, event := range []store.AgentSessionEvent{prose, question} {
+		if _, err := f.server.store.RecordAgentSessionEvent(ctx, event); err != nil {
+			t.Fatal(err)
+		}
 	}
 	reactions.SessionEventRecorded(ctx, question)
 	// The same answer reported again counts once.
 	reactions.SessionEventRecorded(ctx, question)
 	asked := f.item(store.PendingSourceQuestion)
 	if asked.State != store.PendingOpen || asked.Occurrences != 1 || asked.Excerpt != "Keep the three closed rows blocked?" ||
-		asked.Recommendation != "Keep them blocked (Recommended)" || len(asked.Options) != 2 || asked.MessageID != "turn/call_1" ||
-		!strings.Contains(asked.Context, "Three are already closed.") || asked.SessionTitle == "" || asked.WorkspaceName != "Pending" {
+		len(asked.Questions) != 1 || len(asked.Questions[0].Options) != 2 ||
+		!slices.Equal(asked.Questions[0].Recommended, []int{0}) || asked.MessageID != "turn/call_1" ||
+		asked.Context != prose.Message.Text || asked.SessionTitle == "" || asked.WorkspaceName != "Pending" {
 		t.Fatalf("question item = %+v", asked)
 	}
 	if details := asked.QuestionDetails; details == nil || details.Header != "Closed rows" ||
@@ -398,25 +410,26 @@ func TestQueuedChannelTurnNeedsThePersonsOwnWords(t *testing.T) {
 	}
 }
 
-// An approval keeps what it asks about on its item, so the list shows the
-// command after the prompt is gone; an ordinary question keeps no detail.
+// One native set makes one pending item. The approval's command stays
+// attached to its own question within that set.
 func TestApprovalKeepsWhatItAsksAbout(t *testing.T) {
 	t.Parallel()
 	event := store.AgentSessionEvent{ID: "evt_approval", SessionID: "sess_approval", Message: &store.TranscriptMessage{
 		ID: "msg_approval",
 		Questions: []store.AgentQuestion{
 			{Title: "Allow this command?", Options: []string{"Approve", "Deny"}, Approval: true, Detail: "```sh\nrm -rf build\n```\nIn `/work`"},
-			{Title: "Which file?", Options: []string{"a.txt"}, Detail: "not kept"},
+			{Title: "Which file?", Options: []string{"a.txt"}, Detail: "Choose a fixture file"},
 		},
 	}}
 	items := pendingItemsFromEvent(event, false)
-	if len(items) != 2 {
-		t.Fatalf("items = %+v, want the approval and the question", items)
+	if len(items) != 1 || len(items[0].Questions) != 2 {
+		t.Fatalf("items = %+v, want one set with two questions", items)
 	}
-	if !items[0].Approval || !strings.Contains(items[0].Detail, "rm -rf build") {
-		t.Fatalf("approval item = %+v, want its command kept", items[0])
+	approval, question := items[0].Questions[0], items[0].Questions[1]
+	if !approval.Approval || !strings.Contains(approval.Detail, "rm -rf build") {
+		t.Fatalf("approval = %+v, want its command kept", approval)
 	}
-	if items[1].Detail != "" {
-		t.Fatalf("an ordinary question kept a detail: %q", items[1].Detail)
+	if question.Approval || question.Title != "Which file?" || question.Detail != "Choose a fixture file" {
+		t.Fatalf("ordinary question lost its own details: %+v", question)
 	}
 }

@@ -58,33 +58,31 @@ func TestPlainSteerAnswersEverySessionQuestion(t *testing.T) {
 	}
 }
 
-func TestAnswerEnvelopeKeepsUnansweredQuestionsInSameCallOpen(t *testing.T) {
+func TestAnswerEnvelopeKeepsIncompleteSetOpen(t *testing.T) {
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
+	questions := []store.AgentQuestion{{Title: "First?"}, {Title: "Second?"}, {Title: "Third?"}}
 	event := store.AgentSessionEvent{
 		ID: "evt_multi", SessionID: f.chat.ID, At: formatPendingTime(time.Now()),
-		Message: &store.TranscriptMessage{ID: "turn/item_multi", Questions: []store.AgentQuestion{
-			{Title: "First?"}, {Title: "Second?"}, {Title: "Third?"},
-		}},
+		Message: &store.TranscriptMessage{ID: "turn/item_multi", Questions: questions},
 	}
 	reactions := pendingReactions{f.server}
 	reactions.SessionEventRecorded(ctx, event)
-	if open := openItemsOf(t, f); len(open) != 3 || open["Second?"].QuestionIndex() != 1 {
+	if open := openItemsOf(t, f); len(open) != 1 || len(open["First?"].Questions) != 3 {
 		t.Fatalf("open before answer = %+v", open)
 	}
 	at := formatPendingTime(time.Now().Add(time.Second))
 	reactions.answeredBy(ctx, f.chat, "", at, agentQuestionReplyAt("item_multi", 1, "Second?", "two"))
-	if open := openItemsOf(t, f); len(open) != 2 || open["First?"].ID == "" || open["Third?"].ID == "" {
-		t.Fatalf("open after partial answer = %+v", open)
+	if open := openItemsOf(t, f); len(open) != 1 {
+		t.Fatalf("open after incomplete answer = %+v", open)
 	}
-	reply := agentQuestionReplyOpen + `[
-		{"questionItemId":"[\"request_user_input_async\",\"item_multi\",0]","answer":"one"},
-		{"questionItemId":"[\"request_user_input_async\",\"item_multi\",2]","answer":"three"}
-	]` + agentQuestionReplyClose
+	reply, err := questionSetReply("item_multi", questions, []string{"one", "two", "three"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	reactions.answeredBy(ctx, f.chat, "", at, reply)
 	answered := itemsInStates(t, f, store.PendingReplied)
-	if len(answered) != 3 || answered["First?"].Answer != "one" ||
-		answered["Second?"].Answer != "two" || answered["Third?"].Answer != "three" {
+	if len(answered) != 1 || answered["First?"].Answer != "one\ntwo\nthree" {
 		t.Fatalf("answers = %+v", answered)
 	}
 }

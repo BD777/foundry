@@ -1,4 +1,9 @@
-import type { PendingQuestionDetails } from "@bd777/foundry-protocol";
+import type {
+  AgentQuestion,
+  ItemWaitQuestion,
+  ItemWaitSelection,
+  PendingQuestionDetails,
+} from "@bd777/foundry-protocol";
 import { request, type RequestOptions } from "./http";
 
 /**
@@ -119,6 +124,7 @@ export interface PendingItem {
   itemText?: string;
   /** Full text of the exact current item wait, verified by the server. */
   itemWaitText?: string;
+  waitQuestion?: ItemWaitQuestion;
   /**
    * The assistant whose own conversation the entry's session is: the page
    * names it, not the conversation's title (its first message).
@@ -129,6 +135,7 @@ export interface PendingItem {
   eventId?: string;
   messageId?: string;
   questionIndex?: number;
+  assumed?: boolean;
   source: PendingSource;
   /**
    * "permission" on a needs_hands item; an Issue question's kind; the
@@ -139,6 +146,9 @@ export interface PendingItem {
   title: string;
   excerpt: string;
   context?: string;
+  questions?: AgentQuestion[];
+  /** Headers collected from legacy per-question rows by pendingCards. */
+  questionSetHeaders?: (string | undefined)[];
   options?: string[];
   recommendation?: string;
   questionDetails?: PendingQuestionDetails;
@@ -161,6 +171,7 @@ export interface PendingItem {
   outcome?: PendingOutcome;
   /** The answer the item got, at most 1,000 characters (DEV-291). */
   answer?: string;
+  answerReason?: string;
   /** Who gave the answer (DEV-291). */
   answeredBy?: "assistant" | "person";
   /** The reason the assistant gave when it closed the item (outcome assistant_closed). */
@@ -303,11 +314,13 @@ export function answerPendingItem(
   id: string,
   text: string,
   idempotencyKey: string,
+  selection?: ItemWaitSelection,
+  answers?: string[],
 ): Promise<PendingItem> {
   return request(
     "POST",
     `/api/pending-items/${encodeURIComponent(id)}/answer`,
-    { body: { text }, idempotencyKey },
+    { body: { text, selection, answers }, idempotencyKey },
   );
 }
 

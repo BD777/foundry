@@ -186,11 +186,12 @@ type PersonalAgentListItemInput struct {
 // PersonalAgentItemPlan supplements the person's short task without
 // duplicating execution state or changing what their original words meant.
 type PersonalAgentItemPlan struct {
-	Route      *PersonalAgentRouteDecision `json:"route,omitempty"`
-	Mode       string                      `json:"mode"`
-	Progress   string                      `json:"progress"`
-	NextAction string                      `json:"nextAction,omitempty"`
-	WaitingFor string                      `json:"waitingFor,omitempty"`
+	Route        *PersonalAgentRouteDecision `json:"route,omitempty"`
+	Mode         string                      `json:"mode"`
+	Progress     string                      `json:"progress"`
+	NextAction   string                      `json:"nextAction,omitempty"`
+	WaitingFor   string                      `json:"waitingFor,omitempty"`
+	WaitQuestion *ItemWaitQuestion           `json:"waitQuestion,omitempty"`
 	// WaitingOn is "person" when the item waits on the person
 	// (ItemWaitingOnPerson); empty when it waits on something else or nothing.
 	WaitingOn    string   `json:"waitingOn,omitempty"`

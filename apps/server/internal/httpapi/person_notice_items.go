@@ -60,7 +60,8 @@ func personNoticeKind(item store.PendingItem) (string, bool) {
 // from its answer) is answered by the assistant, so its notice takes no reply
 // and the reply goes to the assistant's inbox.
 func canAnswerFromNotice(item store.PendingItem) bool {
-	return item.Source != store.PendingSourceTurnFailed && (item.Source != store.PendingSourceQuestion || item.MessageID != "")
+	return (item.Source != store.PendingSourceAssistantQuestion || len(item.Questions) == 0) && len(item.Questions) <= 1 && (item.WaitQuestion == nil || item.WaitQuestion.AllowsOther()) &&
+		item.Source != store.PendingSourceTurnFailed && (item.Source != store.PendingSourceQuestion || item.MessageID != "")
 }
 
 // itemIsApproval reports whether the person's answer decides the item only
@@ -440,7 +441,7 @@ func (s *Server) settleItemByReply(ctx context.Context, item store.PendingItem, 
 		_, err := s.answerAssistantQuestion(ctx, item, answer)
 		return err
 	case item.Source == store.PendingSourceItemWait:
-		_, err := s.answerItemWait(ctx, item, answer)
+		_, err := s.answerItemWait(ctx, item, store.PendingItemAnswerInput{Text: answer})
 		return err
 	case item.Source == store.PendingSourceConnectorWrite && item.ConnectorWrite != nil:
 		agent, err := s.store.GetAssistant(ctx, item.AssistantID)

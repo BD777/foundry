@@ -348,7 +348,7 @@ func TestNeedsYouOneListWithTwoHandlers(t *testing.T) {
 	// What only the person can decide, it hands over with a note.
 	f.ask(t, f.helper, "h2", "Delete the old exports?")
 	// The helper's own question keeps its options.
-	if text, failed = f.needsYou(t, map[string]any{"op": "hand_over", "sessionId": f.helper.ID, "note": "Delete them?", "options": []any{"Yes", "No"}}); !failed || !strings.Contains(text, "keeps its options") {
+	if text, failed = f.needsYou(t, map[string]any{"op": "hand_over", "sessionId": f.helper.ID, "note": "Delete them?", "options": []any{"Yes", "No"}}); !failed || !strings.Contains(text, "preserves") {
 		t.Fatalf("options on the helper's own question: %s", text)
 	}
 	text, failed = f.needsYou(t, map[string]any{"op": "hand_over", "sessionId": f.helper.ID, "note": "The helper wants to delete last year's exports; is that fine?"})
@@ -363,20 +363,21 @@ func TestNeedsYouOneListWithTwoHandlers(t *testing.T) {
 	if handed.Outcome != store.PendingOutcomeHandedOver {
 		t.Fatalf("hand-over outcome = %q", handed.Outcome)
 	}
-	// A helper that asked in its answer gets an item from the note alone.
+	// An assistant can turn a helper's prose into a structured ask.
 	helper.Input = store.SessionInput{ID: "in_more", SentBySessionID: f.conversation.ID, At: formatPendingTime(time.Now().Add(2 * time.Second))}
 	pendingReactions{f.server}.SessionChanged(ctx, sessions.Queued, helper)
-	if text, failed = f.needsYou(t, map[string]any{"op": "hand_over", "sessionId": f.helper.ID, "note": "Pick a colour for the chart", "options": []any{"Blue"}}); !failed || !strings.Contains(text, "2 to 4") {
-		t.Fatalf("one option: %s", text)
+	if text, failed = f.needsYou(t, map[string]any{"op": "hand_over", "sessionId": f.helper.ID, "note": "Pick a colour for the chart"}); !failed || !strings.Contains(text, "ask") {
+		t.Fatalf("hand_over without an open question: %s", text)
 	}
-	// Its short choice comes as options, the recommended one marked.
-	if text, failed = f.needsYou(t, map[string]any{"op": "hand_over", "sessionId": f.helper.ID, "note": "Pick a colour for the chart", "options": []any{"Blue (推荐)", "Green"}}); failed {
-		t.Fatalf("hand_over without an item: %s", text)
+	args := askArgs("Pick a colour for the chart", "Blue", "Green")
+	args["sessionId"] = f.helper.ID
+	if text, failed = f.needsYou(t, args); failed {
+		t.Fatalf("ask for the helper: %s", text)
 	}
 	_, open = f.open(t)
-	made := open[f.helper.ID]
-	if made.Rule != store.PendingRuleHandedOver || made.Title != "Pick a colour for the chart" ||
-		!slices.Equal(made.Options, []string{"Blue (推荐)", "Green"}) || made.Recommendation != "Blue (推荐)" {
+	made := open[f.conversation.ID]
+	if made.Source != store.PendingSourceAssistantQuestion || made.AnswerSessionID != f.helper.ID || len(made.Questions) != 1 ||
+		!slices.Equal(made.Questions[0].Options, []string{"Blue", "Green"}) {
 		t.Fatalf("made item: %+v", made)
 	}
 	// The person's own chat is theirs alone.
