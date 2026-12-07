@@ -60,9 +60,13 @@ export function openPendingItem(item: PendingItem): void {
     navigateToItems("", item.itemId);
   else if (item.source === "assistant_inbox" && item.sessionId)
     // A saved message's attempt is the assistant's conversation itself.
-    navigateToChat(item.sessionId, item.workspaceId);
+    navigateToChat(item.sessionId, item.sessionWorkspaceId ?? item.workspaceId);
   else if (item.sessionId)
-    navigateToChatMessage(item.sessionId, item.workspaceId, item.messageId);
+    navigateToChatMessage(
+      item.sessionId,
+      item.sessionWorkspaceId ?? item.workspaceId,
+      item.messageId,
+    );
 }
 
 /**

@@ -111,6 +111,7 @@ export const pending = {
       assistant_timeout: "The assistant didn't handle it within 10 minutes",
     },
     itemRef: "Item: {{text}}",
+    chatRef: "Conversation: {{text}}",
     occurrences: "Seen {{count}} times",
     notice: {
       sending: "Sending to Feishu",

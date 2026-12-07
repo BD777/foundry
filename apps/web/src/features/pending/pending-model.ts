@@ -161,7 +161,9 @@ export function groupPendingItems(
               : own
                 ? personal
                 : (item.issueId ? item.title : item.sessionTitle) || untitled,
-        workspaceId: notice ? "" : item.workspaceId,
+        workspaceId: notice
+          ? ""
+          : (item.sessionWorkspaceId ?? item.workspaceId),
         workspaceName: notice ? "" : (item.workspaceName ?? ""),
         sessionId:
           notice || inbox || waitingItem || item.issueId

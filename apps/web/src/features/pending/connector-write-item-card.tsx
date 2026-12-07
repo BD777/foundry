@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, MessagesSquare, X } from "lucide-react";
 import type { PendingItem } from "../../api";
@@ -13,7 +13,7 @@ import {
   pendingOrigin,
   pendingResolved,
 } from "./pending-model";
-import { PendingItemRef } from "./pending-item-ref";
+
 import type { PendingItems } from "./use-pending-items";
 
 import {
@@ -30,14 +30,14 @@ export function ConnectorWriteItemCard({
   item,
   pending,
   showOrigin,
-  inItem,
   rowHeader,
+  sourceLine,
 }: {
   item: PendingItem;
   pending: Pick<PendingItems, "decide">;
   showOrigin: boolean;
-  inItem?: boolean;
   rowHeader?: PendingCardRowHeader;
+  sourceLine: ReactNode;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
@@ -146,6 +146,7 @@ export function ConnectorWriteItemCard({
             {t("item.connectorWrite.title")}
           </p>
         )}
+        {sourceLine}
         <p className="min-w-0 text-sm leading-[1.45] text-ink">{request}</p>
         {quote ? (
           <p className="min-w-0 whitespace-pre-wrap break-words border-l-2 border-line-soft pl-2 text-sm text-ink">
@@ -172,7 +173,6 @@ export function ConnectorWriteItemCard({
             </pre>
           </Disclosure>
         ) : null}
-        {inItem ? null : <PendingItemRef item={item} />}
         <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
           <span className="text-ink-muted">{from}</span>
           {showOrigin ? (

@@ -59,7 +59,7 @@ import {
 } from "./pending-model";
 import { usePendingDraft, type PendingDrafts } from "./use-pending-draft";
 import type { PendingItems } from "./use-pending-items";
-import { PendingItemRef } from "./pending-item-ref";
+import { PendingSourceLine } from "./pending-source-line";
 import { ConnectorWriteItemCard } from "./connector-write-item-card";
 import { PendingReply } from "./pending-reply";
 import { InboxItemCard } from "./inbox-item-card";
@@ -108,6 +108,7 @@ export function PendingItemCard({
   density = "comfortable",
   drafts,
   where = "page",
+  currentSessionId,
   readOnly = false,
   showOrigin = false,
   questionSet,
@@ -124,6 +125,7 @@ export function PendingItemCard({
   rowHeader?: PendingCardRowHeader;
   density?: "comfortable" | "compact";
   where?: "page" | "chat" | "item";
+  currentSessionId?: string;
   drafts?: PendingDrafts;
   /** Shown, not acted on: an item the person's assistant handles. */
   readOnly?: boolean;
@@ -158,6 +160,13 @@ export function PendingItemCard({
   const [busy, setBusy] = useState<"" | "send" | "state">("");
   const [sendingOption, setSendingOption] = useState("");
   const [error, setError] = useState("");
+  const sourceLine = (
+    <PendingSourceLine
+      currentSessionId={currentSessionId}
+      hideItem={where === "item"}
+      item={item}
+    />
+  );
   if (questionSet && questionSet.length > 1)
     return (
       <PendingQuestionSet
@@ -169,6 +178,7 @@ export function PendingItemCard({
         readOnly={readOnly}
         replySet={pending.replySet}
         rowHeader={rowHeader}
+        sourceLine={sourceLine}
       />
     );
   if (item.source === "assistant_inbox")
@@ -180,6 +190,7 @@ export function PendingItemCard({
         showOrigin={showOrigin}
         inItem={where === "item"}
         rowHeader={rowHeader}
+        sourceLine={sourceLine}
       />
     );
   if (item.source === "connector_write")
@@ -188,8 +199,8 @@ export function PendingItemCard({
         item={item}
         pending={pending}
         showOrigin={showOrigin}
-        inItem={where === "item"}
         rowHeader={rowHeader}
+        sourceLine={sourceLine}
       />
     );
   if (
@@ -205,6 +216,7 @@ export function PendingItemCard({
         showOrigin={showOrigin}
         inItem={where === "item"}
         rowHeader={rowHeader}
+        sourceLine={sourceLine}
       />
     );
   const resolved = pendingResolved(item);
@@ -610,9 +622,6 @@ export function PendingItemCard({
     handedReasonText ||
     item.occurrences > 1 ? (
       <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
-        {question && item.itemId && where !== "item" ? (
-          <PendingItemRef inline item={item} />
-        ) : null}
         {!question && showOrigin ? (
           <span className="text-ink">
             {t(`item.origin.${origin.kind}`, { name: origin.name })}
@@ -706,6 +715,7 @@ export function PendingItemCard({
           item={item}
           meta={meta}
           showTopic={!rowHeader}
+          sourceLine={sourceLine}
           titleId={titleId}
           topic={topic}
         >
@@ -805,10 +815,10 @@ export function PendingItemCard({
               {title}
             </strong>
           )}
+          {sourceLine}
           {item.origin && !resolved && where !== "item" ? (
             <PendingOriginLine origin={item.origin} />
           ) : null}
-          {where !== "item" ? <PendingItemRef item={item} /> : null}
           {meta}
           {hint ? (
             <p className="fdy-pending-item-fix text-xs leading-[1.5] text-ink-muted">

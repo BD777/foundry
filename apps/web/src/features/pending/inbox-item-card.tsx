@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { ArrowUpRight, Inbox, RotateCcw, X } from "lucide-react";
@@ -16,7 +16,7 @@ import {
   pendingOrigin,
   pendingResolved,
 } from "./pending-model";
-import { PendingItemRef } from "./pending-item-ref";
+
 import type { PendingItems } from "./use-pending-items";
 import {
   PendingCardFrame,
@@ -36,6 +36,7 @@ export function InboxItemCard({
   pending,
   showOrigin,
   rowHeader,
+  sourceLine,
 }: {
   item: PendingItem;
   inItem?: boolean;
@@ -43,6 +44,7 @@ export function InboxItemCard({
   pending: Pick<PendingItems, "changeState" | "retry">;
   showOrigin: boolean;
   rowHeader?: PendingCardRowHeader;
+  sourceLine: ReactNode;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
@@ -118,6 +120,7 @@ export function InboxItemCard({
             </span>
           </p>
         )}
+        {sourceLine}
         {inItem ? (
           !rowHeader ||
           (item.excerpt && item.excerpt.trim() !== item.title.trim()) ? (
@@ -125,9 +128,7 @@ export function InboxItemCard({
               {item.excerpt || item.title}
             </ClampedText>
           ) : null
-        ) : (
-          <PendingItemRef item={item} />
-        )}
+        ) : null}
         {rowHeader ? null : (
           <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
             {showOrigin ? (

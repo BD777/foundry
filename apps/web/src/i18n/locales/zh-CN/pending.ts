@@ -110,6 +110,7 @@ export const pending: Translation<typeof en> = {
       assistant_timeout: "助理 10 分钟内没有处理",
     },
     itemRef: "事项：{{text}}",
+    chatRef: "对话：{{text}}",
     occurrences: "出现 {{count}} 次",
     notice: {
       sending: "正在发到飞书",

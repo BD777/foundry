@@ -23,7 +23,8 @@ import {
 } from "../../lib/pending-display";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import { PendingItemCard, pendingKindIcon } from "./pending-item-card";
-import { pendingCards, pendingOrigin, pendingTitle } from "./pending-model";
+import { pendingCards, pendingTitle } from "./pending-model";
+import { PendingSourceLine } from "./pending-source-line";
 import type { PendingDrafts } from "./use-pending-draft";
 import type { PendingItems } from "./use-pending-items";
 
@@ -107,57 +108,61 @@ export function ItemPendingCards({
         <Skeleton label={t("loading")} rows={2} variant="rows" />
       ) : null}
       {cards.length ? (
-        <ContextList className="gap-0">
+        <ContextList className="min-w-0 gap-0">
           {cards.map(({ item: entry, questionSet }) => {
             const { icon: Icon, tone } = pendingKindIcon[entry.source];
-            const origin = pendingOrigin(entry, "", "", "");
             const source = translatePending(
               entry.source === "connector_write"
                 ? "source.connector"
                 : `source.${entry.source}`,
             );
-            const detail = [source, origin.name].filter(Boolean).join(" · ");
             const summary = pendingQuestionSummary(entry, translatePending);
             const title = pendingTitle(entry, translatePending);
 
             return (
-              <ContextRow
-                key={entry.id}
-                title={title}
-                aria-haspopup="dialog"
-                onClick={(event) =>
-                  setSelection({ id: entry.id, trigger: event.currentTarget })
-                }
-              >
-                <ContextRowIcon tone={tone}>
-                  <Icon aria-hidden="true" size={14} />
-                </ContextRowIcon>
-                <ContextRowCopy
-                  detail={
-                    <>
-                      {summary ? (
-                        <span className="block whitespace-normal">
-                          {summary}
-                        </span>
-                      ) : null}
-                      {detail}
-                    </>
-                  }
+              <div className="grid min-w-0" key={entry.id}>
+                <ContextRow
                   title={title}
-                />
-                <time
-                  className="shrink-0 text-2xs text-ink-faint tabular-nums"
-                  dateTime={entry.createdAt}
-                  title={fullWhen(entry.createdAt)}
+                  aria-haspopup="dialog"
+                  onClick={(event) =>
+                    setSelection({ id: entry.id, trigger: event.currentTarget })
+                  }
                 >
-                  {relativeWhen(entry.createdAt)}
-                </time>
-                <ChevronRight
-                  aria-hidden="true"
-                  className="text-ink-faint"
-                  size={14}
-                />
-              </ContextRow>
+                  <ContextRowIcon tone={tone}>
+                    <Icon aria-hidden="true" size={14} />
+                  </ContextRowIcon>
+                  <ContextRowCopy
+                    detail={
+                      <>
+                        {summary ? (
+                          <span className="block whitespace-normal">
+                            {summary}
+                          </span>
+                        ) : null}
+                        {source}
+                      </>
+                    }
+                    title={title}
+                  />
+                  <time
+                    className="shrink-0 text-2xs text-ink-faint tabular-nums"
+                    dateTime={entry.createdAt}
+                    title={fullWhen(entry.createdAt)}
+                  >
+                    {relativeWhen(entry.createdAt)}
+                  </time>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="text-ink-faint"
+                    size={14}
+                  />
+                </ContextRow>
+                {entry.sessionId ? (
+                  <div className="min-w-0 ps-11 pb-1">
+                    <PendingSourceLine hideItem item={entry} />
+                  </div>
+                ) : null}
+              </div>
             );
           })}
         </ContextList>

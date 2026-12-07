@@ -3266,6 +3266,12 @@ interface components {
       /** @description Why the guide changed: which sessions, what happened. */
       changeSummary: string;
     };
+    /** @description Display and routing data for the conversation a pending item came from. */
+    PendingSessionReference: {
+      sessionTitle?: string;
+      /** @description The source conversation's workspace, which can differ from the pending item's workspace. */
+      sessionWorkspaceId?: string;
+    };
     /** @description Presentation metadata retained from the runtime's structured question. */
     PendingQuestionDetails: {
       header?: string;
@@ -5971,6 +5977,8 @@ export type ModelGuideResolveBatchResult =
   components["schemas"]["ModelGuideResolveBatchResult"];
 export type ModelGuideUpsertInput =
   components["schemas"]["ModelGuideUpsertInput"];
+export type PendingSessionReference =
+  components["schemas"]["PendingSessionReference"];
 export type PendingQuestionDetails =
   components["schemas"]["PendingQuestionDetails"];
 export type ItemWaitSelection = components["schemas"]["ItemWaitSelection"];

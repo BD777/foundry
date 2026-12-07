@@ -497,17 +497,17 @@ test("the global page labels where every item came from and filters by assistant
     ],
   };
   const { host, root } = await render(list);
-  assert.match(
-    host.querySelector("#pending-item-a").textContent,
-    /Decision requestedQuarterly plan/,
+  assert.equal(
+    host.querySelector("#pending-item-a article a").textContent,
+    "Conversation: Quarterly plan",
   );
-  assert.match(
-    host.querySelector("#pending-item-b").textContent,
-    /Decision requestedTrip/,
+  assert.equal(
+    host.querySelector("#pending-item-b article a").textContent,
+    "Conversation: Trip",
   );
-  assert.match(
-    host.querySelector("#pending-item-none").textContent,
-    /Decision requestedPersonal project/,
+  assert.equal(
+    host.querySelector("#pending-item-none article a").textContent,
+    "Conversation: Personal project",
   );
   const selectAssistant = async (label) => {
     const trigger = host.querySelector(
@@ -1044,7 +1044,12 @@ test("the open chat pins what it waits for above its composer, and opens into th
       open: 2,
       bySession: { sess_1: 2 },
       items: [
-        item({ id: "a", title: "Keep the closed rows blocked?" }),
+        item({
+          id: "a",
+          title: "Keep the closed rows blocked?",
+          itemId: "pai_export",
+          itemText: "Review the export",
+        }),
         item({ id: "b", title: "Ship on Friday?", excerpt: "Ship on Friday?" }),
         item({ id: "c", sessionId: "sess_2", title: "Elsewhere?" }),
         item({ id: "d", state: "done", title: "Already done?" }),
@@ -1071,6 +1076,11 @@ test("the open chat pins what it waits for above its composer, and opens into th
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
   // Open, it shows one item at a time, compact, and steps to the next.
   assert.equal(bar.querySelectorAll("article").length, 1);
+  assert.equal(bar.querySelector('a[href^="/chats/"]'), null);
+  assert.equal(
+    bar.querySelector('a[href="/items/pai_export"]').textContent,
+    "Item: Review the export",
+  );
   assert.match(bar.textContent, /1 of 2/);
   assert.match(bar.textContent, /Keep the closed rows blocked\?/);
   assert.equal(
@@ -1321,40 +1331,97 @@ test("one list: what the assistant handles waits apart, what came to the person 
   host.remove();
 });
 
-test("an entry names the item it is stuck on and links to it", async () => {
+test("Needs you cards link to the item and the actual source conversation under the title", async () => {
+  const itemText = "Renew the passport before the October trip";
+  const sessionTitle = "Compare appointment dates at every nearby office";
+  const linked = {
+    itemId: "pai_passport",
+    itemText,
+    sessionTitle,
+    sessionWorkspaceId: "ws_source",
+  };
+  const ask = item({
+    id: "ask",
+    ...linked,
+    source: "assistant_question",
+    questions: [{ header: "Appointment", title: "Which office?" }],
+  });
+  const handover = item({
+    ...linked,
+    id: "handover",
+    sessionId: "sess_helper",
+    handedReason: "assistant",
+  });
   const { host, root } = await render({
-    open: 2,
-    bySession: { sess_1: 1, sess_2: 1 },
+    open: 8,
+    bySession: {},
     items: [
+      ask,
+      handover,
       item({
-        id: "pnd_linked",
-        itemId: "pai_passport",
-        itemAssistantId: "asst_1",
-        itemText: "Renew the passport",
-        notice: { state: "sent" },
+        id: "native",
+        sessionId: "sess_person",
+        sessionWorkspaceId: "ws_person",
       }),
-      item({ id: "pnd_free", sessionId: "sess_2", title: "Which day?" }),
+      item({
+        ...linked,
+        id: "with-target",
+        source: "assistant_question",
+        itemId: undefined,
+      }),
+      item({
+        ...linked,
+        id: "wait",
+        source: "item_wait",
+        sessionId: undefined,
+      }),
+      ...["notice", "assistant_inbox", "connector_write"].map((source) =>
+        item({ ...linked, id: source, source }),
+      ),
+      item({
+        ...linked,
+        id: "history",
+        state: "done",
+        resolvedAt: new Date().toISOString(),
+      }),
     ],
   });
+  const linksFor = (id) =>
+    [
+      ...host
+        .querySelector(`#${pendingItemDomId(id)} article`)
+        .querySelectorAll("a"),
+    ].map((link) => [link.textContent, link.getAttribute("href"), link.title]);
+  const itemLink = [`Item: ${itemText}`, "/items/pai_passport", itemText];
+  const chatLink = (sessionId) => [
+    `Conversation: ${sessionTitle}`,
+    `/chats/${sessionId}?workspace=ws_source`,
+    sessionTitle,
+  ];
   try {
-    const links = [...host.querySelectorAll("a")].filter((link) =>
-      link.textContent.startsWith("Item: "),
+    for (const id of ["ask", "notice", "assistant_inbox", "connector_write"]) {
+      assert.deepEqual(linksFor(id), [itemLink, chatLink("sess_1")], id);
+    }
+    assert.deepEqual(linksFor("handover"), [itemLink, chatLink("sess_helper")]);
+    assert.deepEqual(linksFor("with-target"), [chatLink("sess_1")]);
+    assert.deepEqual(linksFor("wait"), [itemLink]);
+    assert.deepEqual(linksFor("native"), [
+      [
+        "Conversation: Fix the export",
+        "/chats/sess_person?workspace=ws_person",
+        "Fix the export",
+      ],
+    ]);
+    const heading = host.querySelector(
+      `#${pendingItemDomId("ask")} .fdy-pending-item-title`,
     );
-    assert.equal(links.length, 1);
-    assert.equal(links[0].textContent, "Item: Renew the passport");
-    const meta = links[0].closest("p");
+    assert.equal(heading.textContent, "Appointment");
     assert.match(
-      meta.textContent,
-      /^·Item: Renew the passport·.*·Sent to Feishu$/,
+      heading.parentElement.nextElementSibling.textContent,
+      /Item: Renew the passport/,
     );
-    assert.ok(meta.querySelector("time"));
-    assert.equal(
-      links[0].getAttribute("href"),
-      pathForAppRoute({
-        view: "items",
-        selectedItemId: "pai_passport",
-      }),
-    );
+    await act(async () => buttonNamed(host, "Resolved · 7 days").click());
+    assert.deepEqual(linksFor("history"), [itemLink, chatLink("sess_1")]);
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -2255,9 +2322,9 @@ test("an assistant's question is answered through its item, one option at a time
     ],
   };
   const { host, root, calls } = await render(list);
-  assert.match(
-    host.querySelector("#pending-item-pnd_q1").textContent,
-    /Decision requestedAda/,
+  assert.equal(
+    host.querySelector("#pending-item-pnd_q1 article a").textContent,
+    "Conversation: Fix the export",
   );
   await act(async () => optionButton(host, "Travel").click());
   await act(async () => buttonNamed(host, "Send").click());

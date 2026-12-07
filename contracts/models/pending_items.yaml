@@ -13,6 +13,15 @@ x-oapi-codegen:
 paths: {}
 components:
   schemas:
+    PendingSessionReference:
+      type: object
+      description: Display and routing data for the conversation a pending item came from.
+      properties:
+        sessionTitle:
+          type: string
+        sessionWorkspaceId:
+          type: string
+          description: The source conversation's workspace, which can differ from the pending item's workspace.
     PendingQuestionDetails:
       type: object
       description: Presentation metadata retained from the runtime's structured question.

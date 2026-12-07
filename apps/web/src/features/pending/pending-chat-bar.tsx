@@ -119,6 +119,7 @@ export function PendingChatBar({
       {open ? (
         <div className="max-h-[40vh] min-w-0 overflow-y-auto">
           <PendingItemCard
+            currentSessionId={sessionId}
             density="compact"
             item={current.item}
             key={current.item.id}

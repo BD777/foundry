@@ -624,6 +624,10 @@ test("pending rows open a wide dialog and keep the exact reply draft across clos
             ...wait,
             id: "approval",
             source: "question",
+            sessionId: "sess_comparison",
+            sessionTitle: "Review the comparison",
+            sessionWorkspaceId: "ws_source",
+            itemText: waiting.text,
             approval: true,
             itemWaitText: undefined,
             title: "Allow the comparison?",
@@ -651,6 +655,13 @@ test("pending rows open a wide dialog and keep the exact reply draft across clos
     page.container.querySelectorAll('button[aria-haspopup="dialog"]').length,
     3,
   );
+  const source = page.container.querySelector(
+    'a[href="/chats/sess_comparison?workspace=ws_source"]',
+  );
+  assert.equal(source.textContent, "Conversation: Review the comparison");
+  assert.equal(source.title, "Review the comparison");
+  assert.equal(source.closest("button"), null);
+  assert.equal(page.container.querySelector('a[href^="/items/"]'), null);
   let dialog = await openDetailDialog(page.container, /^Can we run/);
   assert.equal(page.container.querySelectorAll("article").length, 0);
   assert.ok(dialog.querySelector('article button[aria-haspopup="menu"]'));
@@ -676,6 +687,12 @@ test("pending rows open a wide dialog and keep the exact reply draft across clos
     dialog.querySelector("article").textContent,
     /Allow the comparison/,
   );
+  assert.equal(
+    dialog.querySelector('a[href="/chats/sess_comparison?workspace=ws_source"]')
+      .textContent,
+    "Conversation: Review the comparison",
+  );
+  assert.equal(dialog.querySelector('a[href^="/items/"]'), null);
   await closeDetailDialog(dialog);
   dialog = await openDetailDialog(page.container, /^Can we run/);
   assert.equal(

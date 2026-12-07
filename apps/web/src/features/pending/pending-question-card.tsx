@@ -35,14 +35,6 @@ export function PendingQuestionHeader({
       >
         {heading}
       </strong>
-      {heading !== requester ? (
-        <span
-          className="fdy-pending-item-source min-w-0 truncate text-xs text-ink-muted"
-          title={requester}
-        >
-          {requester}
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -53,6 +45,7 @@ export function PendingQuestionContent({
   item,
   meta,
   showTopic = true,
+  sourceLine,
   titleId,
   topic,
 }: {
@@ -61,6 +54,7 @@ export function PendingQuestionContent({
   item: PendingItem;
   meta: ReactNode;
   showTopic?: boolean;
+  sourceLine: ReactNode;
   titleId: string;
   topic: string;
 }) {
@@ -102,6 +96,7 @@ export function PendingQuestionContent({
             titleId={titleId}
           />
         ) : null}
+        {sourceLine}
         {!item.questions?.length ? (
           <QuestionProse
             clamp={3}
