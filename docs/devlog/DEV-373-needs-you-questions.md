@@ -73,3 +73,5 @@ dev Web `62b95bd3a893de8b` 已发布。用 390px 深浅色和 1440px 桌面验�
 在 `d3223299` 上保留 DEV-370 的事项弹窗、连接器审批文案及 DEV-371 的技能目录。DEV-373 的运行代码与 dev 发布清单核对一致，翻译文件同时保留主分支新增的连接器审批文案。
 
 定向 Go 和 Web 通过。Linux Worker 28 项通过；Linux 全量 Web 1,462 项通过、4 项跳过。Web typecheck、15 项 UI audit 和生产构建通过。Mac 的全量 Web 在 `sidebar-scope.test.mjs` 失败，干净的 `d3223299` 在同一设备和 Node 26 上复现；Node 22 的 Linux 全量测试覆盖并通过了该文件。dev 保持已验收的版本。
+
+PR 的 Go 检查发现典型助理 AGENTS.md 超过 11,500 字节预算。主文件保留简要说明，答复去向放入已有的 assistant-handoff 技能。更新提示文件版本，典型样例实测 11,351 字节，预算与快照测试通过。

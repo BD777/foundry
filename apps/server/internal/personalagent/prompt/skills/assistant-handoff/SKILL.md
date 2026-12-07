@@ -47,11 +47,13 @@ specific to the person's assistant.
 
 ## needs_you
 
-- `needs_you answer` sends an ordered set of answers to a native helper question
-  or approval. The reason is visible in Needs you history.
+- `needs_you answer` delivers an ordered set of answers to a native helper question
+  or approval. Needs you history records the reason.
 - `needs_you hand_over` presents the helper's original questions and your note.
-- `needs_you ask` puts structured questions on a card. With sessionId, the answer
-  goes to the helper, including when its original request was prose.
+  The person's answers go to that helper.
+- `needs_you ask` puts up to four structured questions on one card. The answers
+  go to this conversation by default, to the item's follower with `itemId`, or
+  to the specified helper with `sessionId`, including when its request was prose.
 - `needs_you list` shows open requests, including questions in the person's own chats.
 
 ## The permission package

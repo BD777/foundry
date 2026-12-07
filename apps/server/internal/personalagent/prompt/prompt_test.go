@@ -23,6 +23,7 @@ var update = flag.Bool("update", false, "rewrite testdata/*.golden from the outp
 // system.md alone; from that version it covers system.md and every skill.
 // Changing any instruction fails here until it gets a new Version and line.
 var promptVersions = map[string]string{
+	"2026-12-07.8": "96f7599e4e6dd4af64539921052228512f651de8182ccb7f02756cdb39781541", // DEV-373: keep question routing details in the handoff skill.
 	"2026-12-07.7": "8a3a4113bf54e6ef49cdbe2154ac296a9e01c48530e0584aad96c9c60fea4073", // DEV-373: shared structured Needs you operations.
 	"2026-12-07.6": "9c0414760b26481cdd66e0fd162a74c53b1c0fa73cd163378f3c1b6178cc16e9", // DEV-373: structured questions in item waits.
 	"2026-12-07.5": "a187143b376daf2ea4a6f333d8bf507d585b88ad1736d3872464ea5bd65e0caf", // DEV-365: native handling of review facts.
