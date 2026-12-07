@@ -2739,7 +2739,7 @@
       "anthropic/searchHint": "person list & memory: needs-you list, ask, hand over, tell, close items",
       "anthropic/alwaysLoad": true
     },
-    "description": "Ask one to four decisions in one card. From main chat, pass the tracked item's id as itemId for decisions about that item, including one just added with update_list. In an item's own chat, itemId defaults to that item. Without a target, answers return to this conversation. itemId routes to its follower, sessionId to its helper. For more than four decisions use multiple asks on the same item. answer gives a helper's full set of native answers with a reason. hand_over preserves the helper's questions. resolve closes, tell posts news, list reads open requests.",
+    "description": "Ask one to four decisions in one card. From main chat, pass the tracked item's id as itemId for decisions about that item, including one just added with update_list. In an item's own chat, itemId defaults to that item. Without a target, answers return to this conversation. itemId routes to its follower, sessionId to its helper. For more than four decisions use multiple asks on the same item. answer gives a helper's full set of native answers with a reason. hand_over preserves the helper's questions. resolve closes, tell posts news, list reads open requests. Your items stay yours until you decide.",
     "summary": "Lists, asks, hands over, tells and closes the items in the person's \"needs you\" list.",
     "limits": [
       "Only the items of the assistant's own person; hand_over and resolve only items of its own helpers, and resolve the questions it asked.",

@@ -410,25 +410,26 @@ func TestQueuedChannelTurnNeedsThePersonsOwnWords(t *testing.T) {
 	}
 }
 
-// An approval keeps what it asks about on its item, so the list shows the
-// command after the prompt is gone; an ordinary question keeps no detail.
+// One native set makes one pending item. The approval's command stays
+// attached to its own question within that set.
 func TestApprovalKeepsWhatItAsksAbout(t *testing.T) {
 	t.Parallel()
 	event := store.AgentSessionEvent{ID: "evt_approval", SessionID: "sess_approval", Message: &store.TranscriptMessage{
 		ID: "msg_approval",
 		Questions: []store.AgentQuestion{
 			{Title: "Allow this command?", Options: []string{"Approve", "Deny"}, Approval: true, Detail: "```sh\nrm -rf build\n```\nIn `/work`"},
-			{Title: "Which file?", Options: []string{"a.txt"}, Detail: "not kept"},
+			{Title: "Which file?", Options: []string{"a.txt"}, Detail: "Choose a fixture file"},
 		},
 	}}
 	items := pendingItemsFromEvent(event, false)
-	if len(items) != 2 {
-		t.Fatalf("items = %+v, want the approval and the question", items)
+	if len(items) != 1 || len(items[0].Questions) != 2 {
+		t.Fatalf("items = %+v, want one set with two questions", items)
 	}
-	if !items[0].Approval || !strings.Contains(items[0].Detail, "rm -rf build") {
-		t.Fatalf("approval item = %+v, want its command kept", items[0])
+	approval, question := items[0].Questions[0], items[0].Questions[1]
+	if !approval.Approval || !strings.Contains(approval.Detail, "rm -rf build") {
+		t.Fatalf("approval = %+v, want its command kept", approval)
 	}
-	if items[1].Detail != "" {
-		t.Fatalf("an ordinary question kept a detail: %q", items[1].Detail)
+	if question.Approval || question.Title != "Which file?" || question.Detail != "Choose a fixture file" {
+		t.Fatalf("ordinary question lost its own details: %+v", question)
 	}
 }
