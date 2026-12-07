@@ -24,7 +24,7 @@
 
 2026-12-07 Server / Web：[DEV-365 第二批 · 从助理开工并跟进](DEV-365-2-assistant-workspace-dispatch.md)。PR #356 的功能提交 14 项 CI 通过，已部署 dev。四种布局确认了选择器和直接开工确认，三次同轮派工的目标 SDK 启动中位数为 64.97 秒。
 
-2026-12-07 Server / Web：[DEV-365 第三批 · 找回未读工作区会话](DEV-365-3-unread-workspace-chats.md)。复审版已发布至 dev Server `a931a3d7513f`、Web `9e5423bd7acb4e22`。未读列表补充答案时间、摘要和跟进入口，助理会话已验证实收每日回顾事实。
+2026-12-07 Server / Web：[DEV-365 第三批 · 找回未读工作区会话](DEV-365-3-unread-workspace-chats.md)。dev Server `a931a3d7513f`、Web `4ffc4a3f01d32c37` 已验证。未读摘要转为纯文本，390px 保留工作区和答案时间，助理会话已验证实收每日回顾事实。
 
 2026-12-06 Server / Web：[DEV-363 事项详情内直接处理「等你处理」](DEV-363-item-needs-you-inline.md)。第一批已合入 PR #347。第二批来源对话浮层已部署 dev Web `ae43459d8b7126a6`，跨工作区发信、390px 和桌面焦点恢复已验证，待验收。
 
