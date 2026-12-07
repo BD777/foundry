@@ -143,6 +143,30 @@ func takesConnectors(session store.AgentSession) bool {
 // that SessionConnectors then resolves. It lets the composer list what the
 // session will have.
 func (m *Module) BoundKinds(ctx context.Context, request SessionRequest) (map[string]bool, error) {
+	return m.boundKinds(ctx, request, m.Devices.SessionUses)
+}
+
+// ComposerBoundKinds reuses the device's connector inventory during a
+// single catalog build. Each workspace still resolves its own grants.
+func (m *Module) ComposerBoundKinds() func(context.Context, SessionRequest) (map[string]bool, error) {
+	devices := map[string]connectorSessionDevice{}
+	return func(ctx context.Context, request SessionRequest) (map[string]bool, error) {
+		return m.boundKinds(ctx, request, func(ctx context.Context, session store.AgentSession, owner string) ([]store.DeviceConnectorUse, error) {
+			device, ok := devices[session.DeviceID]
+			if !ok {
+				var err error
+				device, err = m.Devices.sessionDevice(ctx, session.DeviceID)
+				if err != nil {
+					return nil, err
+				}
+				devices[session.DeviceID] = device
+			}
+			return m.Devices.sessionUsesOn(ctx, session, owner, device)
+		})
+	}
+}
+
+func (m *Module) boundKinds(ctx context.Context, request SessionRequest, sessionUses func(context.Context, store.AgentSession, string) ([]store.DeviceConnectorUse, error)) (map[string]bool, error) {
 	kinds := map[string]bool{}
 	session := request.Session
 	if !takesConnectors(session) {
@@ -157,7 +181,7 @@ func (m *Module) BoundKinds(ctx context.Context, request SessionRequest) (map[st
 			kinds[account.Provider] = true
 		}
 	}
-	uses, err := m.Devices.SessionUses(ctx, session, request.DeviceOwner)
+	uses, err := sessionUses(ctx, session, request.DeviceOwner)
 	if err != nil {
 		return nil, err
 	}

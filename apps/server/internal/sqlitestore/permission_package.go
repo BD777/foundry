@@ -208,7 +208,7 @@ func (s *Store) createDefaultPermissionPackage(ctx context.Context, owner string
 func (s *Store) GetPermissionPackage(ctx context.Context, ownerUserID, id string) (store.PermissionPackage, error) {
 	var pkg store.PermissionPackage
 	var payload string
-	err := s.conn().QueryRowContext(ctx, `SELECT payload_json FROM permission_packages WHERE id = ? AND owner_user_id = ?`,
+	err := s.reader().QueryRowContext(ctx, `SELECT payload_json FROM permission_packages WHERE id = ? AND owner_user_id = ?`,
 		strings.TrimSpace(id), strings.TrimSpace(ownerUserID)).Scan(&payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return pkg, store.ErrNotFound

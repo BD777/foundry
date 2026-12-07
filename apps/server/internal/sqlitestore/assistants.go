@@ -270,7 +270,7 @@ func (s *Store) queryAssistants(ctx context.Context, where string, args ...any) 
 }
 
 func (s *Store) getAssistantWhere(ctx context.Context, where string, args ...any) (store.PersonalAgent, error) {
-	return scanPersonalAgent(s.conn().QueryRowContext(ctx, `SELECT `+assistantColumns+` FROM assistants WHERE `+where, args...))
+	return scanPersonalAgent(s.reader().QueryRowContext(ctx, `SELECT `+assistantColumns+` FROM assistants WHERE `+where, args...))
 }
 
 // GetPersonalAgent is the person's default assistant. Transitional

@@ -33,6 +33,8 @@ type DeviceHeld struct {
 	catalog *Catalog
 	// Now is the clock; tests move it.
 	Now func() time.Time
+	// OnAvailabilityChanged announces a login becoming usable or unusable.
+	OnAvailabilityChanged func()
 
 	authorizationMu sync.Mutex
 	authorizations  map[string]*authorizationSlot
@@ -178,7 +180,14 @@ func (d *DeviceHeld) Record(ctx context.Context, deviceID string, reading store.
 	if err := d.store.SaveDeviceConnectorState(ctx, reading); err != nil {
 		return store.DeviceConnectorState{}, err
 	}
+	if d.OnAvailabilityChanged != nil && holdsUsableLogin(previous) != holdsUsableLogin(reading) {
+		d.OnAvailabilityChanged()
+	}
 	return reading, nil
+}
+
+func holdsUsableLogin(state store.DeviceConnectorState) bool {
+	return state.SignedIn && (state.Status == store.DeviceConnectorReady || state.Status == store.DeviceConnectorExpiring)
 }
 
 func (d *DeviceHeld) state(ctx context.Context, deviceID, kind string) (store.DeviceConnectorState, bool) {
@@ -281,21 +290,38 @@ func (d *DeviceHeld) SessionUses(ctx context.Context, session store.AgentSession
 	if !takesConnectors(session) {
 		return nil, nil
 	}
-	on, err := d.connectorsOn(ctx, []string{session.DeviceID})
+	device, err := d.sessionDevice(ctx, session.DeviceID)
 	if err != nil {
 		return nil, err
 	}
-	connectors := on[session.DeviceID]
-	if len(connectors) == 0 {
+	return d.sessionUsesOn(ctx, session, deviceOwner, device)
+}
+
+type connectorSessionDevice struct {
+	connectors []store.ConnectorDescriptor
+	visible    map[string]bool
+	states     []store.DeviceConnectorState
+}
+
+func (d *DeviceHeld) sessionDevice(ctx context.Context, deviceID string) (connectorSessionDevice, error) {
+	var device connectorSessionDevice
+	ids := []string{deviceID}
+	on, err := d.connectorsOn(ctx, ids)
+	if err != nil || len(on[deviceID]) == 0 {
+		return device, err
+	}
+	device.connectors = on[deviceID]
+	device.visible, err = d.VisibleKinds(ctx, ids)
+	if err != nil {
+		return device, err
+	}
+	device.states, err = d.States(ctx, ids)
+	return device, err
+}
+
+func (d *DeviceHeld) sessionUsesOn(ctx context.Context, session store.AgentSession, deviceOwner string, device connectorSessionDevice) ([]store.DeviceConnectorUse, error) {
+	if len(device.connectors) == 0 {
 		return nil, nil
-	}
-	visible, err := d.VisibleKinds(ctx, []string{session.DeviceID})
-	if err != nil {
-		return nil, err
-	}
-	states, err := d.States(ctx, []string{session.DeviceID})
-	if err != nil {
-		return nil, err
 	}
 	bindings, err := d.store.ListWorkspaceDeviceConnectors(ctx, session.WorkspaceID)
 	if err != nil {
@@ -310,16 +336,16 @@ func (d *DeviceHeld) SessionUses(ctx context.Context, session store.AgentSession
 	// none of them, only their isolation (DEV-228).
 	readOnly := session.WorkspaceAccess == store.SessionWorkspaceAccessRead
 	var uses []store.DeviceConnectorUse
-	for _, descriptor := range connectors {
-		if connectorHasVisibilityGate(descriptor) && !visible[descriptor.Kind] {
+	for _, descriptor := range device.connectors {
+		if connectorHasVisibilityGate(descriptor) && !device.visible[descriptor.Kind] {
 			continue
 		}
 		use := store.DeviceConnectorUse{Kind: descriptor.Kind, Adapter: descriptor.Adapter, Label: descriptor.Label, Command: descriptor.Tool.Command}
 		accountID := externalaccounts.DeviceAccountID(session.DeviceID, descriptor.Kind)
 		assistantDisabled := policy.Assistant() && !policy.Allows(accountID)
 		var state *store.DeviceConnectorState
-		for _, reading := range states {
-			if reading.Kind == descriptor.Kind && reading.SignedIn && (reading.Status == store.DeviceConnectorReady || reading.Status == store.DeviceConnectorExpiring) {
+		for _, reading := range device.states {
+			if reading.Kind == descriptor.Kind && holdsUsableLogin(reading) {
 				state = &reading
 				break
 			}

@@ -190,5 +190,11 @@ type ComposerSkillInputs struct {
 }
 
 type ComposerSkillStore interface {
+	ComposerSkillRepositories(ctx context.Context) ([]SkillRepository, error)
+	RecentAccountSessions(ctx context.Context, workspaceID string) ([]AgentSession, error)
+	ComposerSkillMetadata(ctx context.Context) ([]PromotedSkill, error)
+	DeviceSkillNames(ctx context.Context, deviceID string) ([]DeviceSkill, error)
+	ComposerWorkspaces(ctx context.Context) ([]WorkspaceProjection, error)
+	ComposerDeviceLabels(ctx context.Context) (map[string]string, error)
 	ComposerSkillInputs(ctx context.Context, workspaceIDs []string) (map[string]ComposerSkillInputs, error)
 }

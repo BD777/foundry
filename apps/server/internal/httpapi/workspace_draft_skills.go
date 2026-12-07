@@ -87,6 +87,9 @@ func (s *Server) executionDraftView(ctx context.Context, id, issueID string, ref
 	if err = s.store.SaveWorkspaceDrafts(ctx, id, rootID, answer.WorkspaceDraftSkills); err != nil {
 		return view, err
 	}
+	if issueID == "" {
+		s.projectionsChanged(id, fieldWorkspaceSkills)
+	}
 	view, err = s.store.WorkspaceDrafts(ctx, id, rootID)
 	view.Supported = true
 	return view, err
@@ -110,6 +113,7 @@ func (s *Server) handleSetWorkspaceDraftSkills(w http.ResponseWriter, r *http.Re
 		writeResult(w, nil, err)
 		return
 	}
+	s.projectionsChanged(r.PathValue("id"), fieldWorkspaceSkills)
 	view, err := s.workspaceDraftView(r.Context(), r.PathValue("id"), false)
 	writeResult(w, view, err)
 }

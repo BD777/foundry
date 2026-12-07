@@ -3,8 +3,11 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -99,6 +102,39 @@ func TestAssistantComposerSkills(t *testing.T) {
 			t.Fatalf("out-of-scope item skills: %+v", project)
 		}
 	}
+	request := f.as(f.alice, http.MethodGet, path, "")
+	first := doAuthCall(t, f.handler, request)
+	etag := first.Header().Get("ETag")
+	if etag == "" || !strings.Contains(first.Header().Get("Server-Timing"), "desc=hit") {
+		t.Fatalf("expected a warm scoped catalog, headers: %v", first.Header())
+	}
+	conditional := func() authCall {
+		req := f.as(f.alice, http.MethodGet, path, "")
+		req.headers = map[string]string{"If-None-Match": etag}
+		return req
+	}
+	expectStatus(t, doAuthCall(t, f.handler, conditional()), http.StatusNotModified, "checked persisted catalog")
+
+	if err := f.server.store.SetWorkspaceSkills(ctx, store.SetWorkspaceSkillsInput{WorkspaceID: "ws_alice", SkillIDs: []string{unused.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	f.server.projectionsChanged("ws_alice", fieldWorkspaceSkillBindings)
+	changed := doAuthCall(t, f.handler, conditional())
+	expectStatus(t, changed, http.StatusOK, "stale ETag after skill update")
+	if !strings.Contains(changed.Body.String(), unused.ID) || !strings.Contains(changed.Header().Get("Server-Timing"), "desc=miss") {
+		t.Fatalf("skill mutation failed to invalidate the catalog: %v %s", changed.Header(), changed.Body)
+	}
+
+	if err := f.server.store.SetWorkspaceMember(ctx, "ws_alice", f.aliceID, store.WorkspaceRoleViewer, f.aliceID); err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(get("").Projects, func(project store.AssistantComposerProject) bool { return project.ID == "ws_alice" }) {
+		t.Fatal("revoked workspace membership leaked to the cached catalog")
+	}
+	if err := f.server.store.SetWorkspaceMember(ctx, "ws_alice", f.aliceID, store.WorkspaceRoleOwner, f.aliceID); err != nil {
+		t.Fatal(err)
+	}
+	get("") // Warm the fully authorized scope before revoking the Assistant's grant.
 	pkg, err := f.server.store.GetPermissionPackage(ctx, agent.UserID, agent.PermissionPackageID)
 	if err != nil {
 		t.Fatal(err)
@@ -112,4 +148,40 @@ func TestAssistantComposerSkills(t *testing.T) {
 	}
 	expectStatus(t, doAuthCall(t, f.handler, f.as(f.bob, http.MethodGet, path, "")), http.StatusNotFound, "another person's Assistant")
 	expectStatus(t, doAuthCall(t, f.handler, f.as(f.alice, http.MethodGet, path+"?itemId=missing", "")), http.StatusNotFound, "unknown item")
+}
+
+func TestAssistantComposerCatalogCoalescesAndInvalidatesFill(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var cache composerCatalogCache
+	key := composerCatalogKey{user: "alice", assistant: "assistant"}
+	version := cache.version()
+	entered, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	var calls atomic.Int32
+	build := func(context.Context) (store.AssistantComposerSkills, error) {
+		if calls.Add(1) == 1 {
+			close(entered)
+		}
+		<-release
+		return store.AssistantComposerSkills{WorkspaceID: "home"}, nil
+	}
+	go func() {
+		_, err := cache.fill(ctx, key, "scope", version, build)
+		finished <- err
+	}()
+	<-entered
+	waiter, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err := cache.fill(waiter, key, "scope", version, build)
+	if !errors.Is(err, context.Canceled) || calls.Load() != 1 {
+		t.Errorf("canceled waiter must share the fill, got %v and %d builds", err, calls.Load())
+	}
+	cache.invalidate()
+	close(release)
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.get(key, "scope", cache.version()); ok {
+		t.Fatal("invalidated fill repopulated the catalog")
+	}
 }

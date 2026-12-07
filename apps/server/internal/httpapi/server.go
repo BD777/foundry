@@ -191,12 +191,13 @@ type Server struct {
 	setupCode           string
 	// stream is GET /api/events; the notifiers tell browsers on it, by
 	// domain, what the server's handlers change.
-	stream      *eventstream.Hub
-	sessions    sessions.Notifier
-	issues      *issues.Events
-	chats       chatListNotifier
-	devices     deviceNotifier
-	dataChanges dataChangeNotifier
+	stream          *eventstream.Hub
+	sessions        sessions.Notifier
+	issues          *issues.Events
+	chats           chatListNotifier
+	devices         deviceNotifier
+	dataChanges     dataChangeNotifier
+	composerCatalog composerCatalogCache
 	// sessionService is the session lifecycle: start, dispatch, messages,
 	// stop and inboxes, over the ports in session_ports.go.
 	sessionService *sessions.Service
@@ -309,6 +310,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 		skillRepositoryFirstCheck: time.Minute,
 		toolResolver:              skilltools.Resolver{ReleaseAPI: "https://api.github.com", PyPIAPI: "https://pypi.org"},
 	}
+	data.composerCatalog = &server.composerCatalog
 	server.sessionService = newSessionService(server, sessionEvents)
 	server.sessionRetries = newSessionRetryService(server)
 	server.sessionAlerts = newSessionAlerts(server)
@@ -333,6 +335,9 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.chatQueueKicks = newWorkGroup(server.hub.work)
 	server.initAccounts()
 	server.connectors = connectors.New(store, store, options.Integrations, personalagent.ProposalTTL)
+	connectorCatalogChanged := func() { data.changed("", fieldConnectorSkills) }
+	server.connectors.Devices.OnAvailabilityChanged = connectorCatalogChanged
+	server.connectors.ServerHeld.OnChanged = func(string) { connectorCatalogChanged() }
 	server.connectors.Extensions.UseWriteFooter(server.messageChannelWriteFooter)
 	server.connectors.ServerHeld.ExtensionDeviceRequest = server.extensionDeviceRequest
 	server.connectors.ServerHeld.ExtensionDevices = server.extensionDevices

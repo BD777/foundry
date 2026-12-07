@@ -384,21 +384,11 @@ func (s *Store) ListDevices(ctx context.Context) ([]store.DeviceProjection, erro
 }
 
 func (s *Store) ListProviderHealth(ctx context.Context, deviceID string) ([]store.ProviderHealth, error) {
-	providers, err := listJSON[store.ProviderHealth](ctx, s.reader(), `SELECT payload_json FROM provider_health ORDER BY provider`)
-	if err != nil {
-		return nil, err
+	if deviceID = strings.TrimSpace(deviceID); deviceID != "" {
+		return listJSON[store.ProviderHealth](ctx, s.reader(),
+			`SELECT payload_json FROM provider_health WHERE json_extract(payload_json, '$.deviceId') = ? ORDER BY provider`, deviceID)
 	}
-	deviceID = strings.TrimSpace(deviceID)
-	if deviceID == "" {
-		return providers, nil
-	}
-	filtered := providers[:0]
-	for _, provider := range providers {
-		if provider.DeviceID == deviceID {
-			filtered = append(filtered, provider)
-		}
-	}
-	return filtered, nil
+	return listJSON[store.ProviderHealth](ctx, s.reader(), `SELECT payload_json FROM provider_health ORDER BY provider`)
 }
 
 func (s *Store) ListAgentProfiles(ctx context.Context, deviceID string) ([]store.AgentProfileProjection, error) {

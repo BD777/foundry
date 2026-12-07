@@ -109,7 +109,7 @@ func (s *Store) ListProfiles(ctx context.Context) ([]store.ProfileDefinition, er
 // GetProfile loads one server profile, reporting store.ErrProfileNotFound when
 // no row carries the id.
 func (s *Store) GetProfile(ctx context.Context, id string) (store.ProfileDefinition, error) {
-	row := s.conn().QueryRowContext(ctx, `SELECT `+profileColumns+` FROM profiles WHERE id = ?`, id)
+	row := s.reader().QueryRowContext(ctx, `SELECT `+profileColumns+` FROM profiles WHERE id = ?`, id)
 	profile, err := scanProfile(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.ProfileDefinition{}, fmt.Errorf("%w: %s", store.ErrProfileNotFound, id)
@@ -118,10 +118,10 @@ func (s *Store) GetProfile(ctx context.Context, id string) (store.ProfileDefinit
 		return store.ProfileDefinition{}, fmt.Errorf("load profile %s: %w", id, err)
 	}
 	profiles := []store.ProfileDefinition{profile}
-	if err := attachProfilePromotions(ctx, s.conn(), profiles); err != nil {
+	if err := attachProfilePromotions(ctx, s.reader(), profiles); err != nil {
 		return store.ProfileDefinition{}, err
 	}
-	if err := attachCodexTransports(ctx, s.conn(), profiles); err != nil {
+	if err := attachCodexTransports(ctx, s.reader(), profiles); err != nil {
 		return store.ProfileDefinition{}, err
 	}
 	return profiles[0], nil

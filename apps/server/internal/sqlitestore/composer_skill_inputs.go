@@ -111,3 +111,68 @@ func (s *Store) ComposerSkillInputs(ctx context.Context, ids []string) (map[stri
 	}
 	return result, drafts.Err()
 }
+
+// ComposerSkillMetadata omits revision digests, dependencies and bindings.
+// The picker needs only the label and description for each resolved ref.
+func (s *Store) ComposerSkillMetadata(ctx context.Context) ([]store.PromotedSkill, error) {
+	rows, err := s.reader().QueryContext(ctx, `SELECT id, name, description FROM promoted_skills ORDER BY name, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []store.PromotedSkill
+	for rows.Next() {
+		var skill store.PromotedSkill
+		if err := rows.Scan(&skill.ID, &skill.Name, &skill.Description); err != nil {
+			return nil, err
+		}
+		result = append(result, skill)
+	}
+	return result, rows.Err()
+}
+
+// DeviceSkillNames is the scan inventory used for name collision checks.
+func (s *Store) DeviceSkillNames(ctx context.Context, deviceID string) ([]store.DeviceSkill, error) {
+	rows, err := s.reader().QueryContext(ctx, `SELECT root, name FROM device_skills WHERE device_id = ?`, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []store.DeviceSkill
+	for rows.Next() {
+		var skill store.DeviceSkill
+		if err := rows.Scan(&skill.Root, &skill.Name); err != nil {
+			return nil, err
+		}
+		result = append(result, skill)
+	}
+	return result, rows.Err()
+}
+
+func (s *Store) ComposerWorkspaces(ctx context.Context) ([]store.WorkspaceProjection, error) {
+	return listJSON[store.WorkspaceProjection](ctx, s.reader(), `SELECT json_object(
+		'id', w.id, 'name', coalesce(d.name, json_extract(w.payload_json, '$.name')),
+		'deviceId', json_extract(w.payload_json, '$.deviceId'),
+		'localPath', json_extract(w.payload_json, '$.localPath'),
+		'channelId', json_extract(w.payload_json, '$.channelId'),
+		'kind', w.kind, 'archivedAt', nullif(w.archived_at, ''))
+		FROM workspaces w LEFT JOIN workspace_display_names d ON d.workspace_id = w.id
+		ORDER BY w.updated_at DESC, w.name`)
+}
+
+func (s *Store) ComposerDeviceLabels(ctx context.Context) (map[string]string, error) {
+	rows, err := s.reader().QueryContext(ctx, `SELECT id, label FROM devices WHERE id NOT IN (SELECT device_id FROM removed_devices)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	labels := map[string]string{}
+	for rows.Next() {
+		var id, label string
+		if err := rows.Scan(&id, &label); err != nil {
+			return nil, err
+		}
+		labels[id] = label
+	}
+	return labels, rows.Err()
+}

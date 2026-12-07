@@ -140,7 +140,7 @@ export function AssistantConversation({
     agent,
     itemId,
     itemHome,
-    !readOnly && conversation.state === "ready",
+    !readOnly && (!itemId || Boolean(item)),
     itemId ? undefined : pickWorkspace,
   );
   const proposals = proposalActions?.proposals ?? noProposals;

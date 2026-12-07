@@ -298,7 +298,7 @@ func (s *Store) CreateUserSession(ctx context.Context, userID, tokenHash string,
 
 func (s *Store) ResolveUserSession(ctx context.Context, tokenHash string, now, refreshBefore, extendTo time.Time) (store.User, bool, error) {
 	var expiresAt string
-	user, err := scanUser(s.conn().QueryRowContext(ctx, `SELECT u.id, u.username, u.display_name, u.role,
+	user, err := scanUser(s.reader().QueryRowContext(ctx, `SELECT u.id, u.username, u.display_name, u.role,
 			u.disabled_at, u.created_at, u.updated_at, u.locale, s.expires_at
 		FROM user_sessions AS s JOIN users AS u ON u.id = s.user_id
 		WHERE s.token_hash = ?`, tokenHash), &expiresAt)

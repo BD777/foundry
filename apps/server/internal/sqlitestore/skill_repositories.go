@@ -117,12 +117,12 @@ func (s *Store) CreateSkillRepository(ctx context.Context, repo store.SkillRepos
 // ListSkillRepositories lists every repository with its skills and recent
 // versions.
 func (s *Store) ListSkillRepositories(ctx context.Context) ([]store.SkillRepository, error) {
-	return s.querySkillRepositories(ctx, "")
+	return s.querySkillRepositories(ctx, "", true)
 }
 
 // GetSkillRepository loads one repository.
 func (s *Store) GetSkillRepository(ctx context.Context, id string) (store.SkillRepository, error) {
-	repos, err := s.querySkillRepositories(ctx, id)
+	repos, err := s.querySkillRepositories(ctx, id, true)
 	if err != nil {
 		return store.SkillRepository{}, err
 	}
@@ -132,7 +132,14 @@ func (s *Store) GetSkillRepository(ctx context.Context, id string) (store.SkillR
 	return repos[0], nil
 }
 
-func (s *Store) querySkillRepositories(ctx context.Context, id string) ([]store.SkillRepository, error) {
+// ComposerSkillRepositories returns the metadata used to choose a bundle
+// and its device version. Those reads do not use the repository's skill
+// list or recent version history embedded by the library pages.
+func (s *Store) ComposerSkillRepositories(ctx context.Context) ([]store.SkillRepository, error) {
+	return s.querySkillRepositories(ctx, "", false)
+}
+
+func (s *Store) querySkillRepositories(ctx context.Context, id string, details bool) ([]store.SkillRepository, error) {
 	query := `SELECT r.id, r.url, r.label, r.ref, r.subpath, r.commit_sha, r.checked_at, r.error, r.created_at, r.mode, r.name, r.version, r.paused,
 		r.tools_json, r.found_count, r.description, r.declared_tools_json, r.fetch_device_id, COALESCE(d.label, ''), r.registry, r.check_waiting,
 		r.update_policy, r.rollout_json, r.created_by
@@ -172,6 +179,9 @@ func (s *Store) querySkillRepositories(ctx context.Context, id string) ([]store.
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if !details || len(repos) == 0 {
+		return repos, nil
 	}
 	if err := s.loadBundleVersions(ctx, repos, index); err != nil {
 		return nil, err

@@ -120,12 +120,23 @@ func TestConnectorSkillsAreOnInTheWorkspaceSkillsPage(t *testing.T) {
 		t.Fatalf("session skills after turning off %+v %v", refs, err)
 	}
 
-	// Without the connector's login the workspace no longer receives it.
-	if _, err := f.server.connectors.Devices.Record(ctx, "dev_alice", store.DeviceConnectorState{Kind: "corpcli", Status: store.DeviceConnectorSignedOut}); err != nil {
-		t.Fatal(err)
-	}
 	workspace, err := f.server.store.GetWorkspace(ctx, "ws_alice")
 	if err != nil {
+		t.Fatal(err)
+	}
+	workspace.DeviceID = "dev_alice"
+	composer := f.server.composerConnectorRefs()
+	composerRefs, err := composer(ctx, workspace, f.aliceID, "", nil, []string{ids["corp-search"]})
+	if err != nil || len(composerRefs) != 1 || composerRefs[0].Name != "corp-deploy" {
+		t.Fatalf("composer skills after turning off %+v %v", composerRefs, err)
+	}
+	readOnlyRefs, err := composer(ctx, workspace, f.aliceID, store.SessionWorkspaceAccessRead, nil, nil)
+	if err != nil || len(readOnlyRefs) != 0 {
+		t.Fatalf("the cached device login leaked into read-only skills: %+v %v", readOnlyRefs, err)
+	}
+
+	// Without the connector's login the workspace no longer receives it.
+	if _, err := f.server.connectors.Devices.Record(ctx, "dev_alice", store.DeviceConnectorState{Kind: "corpcli", Status: store.DeviceConnectorSignedOut}); err != nil {
 		t.Fatal(err)
 	}
 	gone, err := f.server.workspaceConnectorSkillView(ctx, store.WorkspaceProjection{ID: workspace.ID, DeviceID: "dev_alice", LocalPath: workspace.LocalPath}, f.aliceID, nil)

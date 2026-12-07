@@ -131,7 +131,7 @@ func (s *Server) workspaceAccounts(ctx context.Context, workspace store.Workspac
 // the workspace that completed ("" userID: anyone's). Naming and digest
 // jobs are not the person's work.
 func (s *Server) accountsWorked(ctx context.Context, workspaceID, userID string) map[string]string {
-	sessions, err := s.store.ListAgentSessionSummaries(ctx, workspaceID)
+	sessions, err := s.store.RecentAccountSessions(ctx, workspaceID)
 	if err != nil {
 		return map[string]string{}
 	}
