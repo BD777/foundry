@@ -792,13 +792,18 @@ async function runSuite(stack, playwright) {
     const composer = page.locator("textarea:visible:not([readonly])").first();
     await composer.waitFor({ state: "visible", timeout: 15_000 });
     await composer.fill("Remember codeword QUARTZ-88.");
+    const send = page.getByRole("button", {
+      name: "Send chat message",
+      exact: true,
+    });
+    await send.click({ trial: true });
     const [started] = await Promise.all([
       page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
           new URL(response.url()).pathname === "/api/agent-sessions",
       ),
-      page.getByRole("button", { name: "Send", exact: true }).click(),
+      send.click(),
     ]);
     check(
       started.ok(),
