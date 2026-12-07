@@ -138,35 +138,36 @@ func TestMessageChannelSessionsAreNarrowedToTheChannelScope(t *testing.T) {
 	}
 }
 
-// A channel's session belongs to the assistant itself: what it hands over
-// goes straight to the person, with its note.
-func TestMessageChannelSessionHandsOverToThePerson(t *testing.T) {
+// A channel's session belongs to the assistant itself. Its structured ask
+// goes straight to the person and appears in the channel's action history.
+func TestMessageChannelSessionAsksThePerson(t *testing.T) {
 	t.Parallel()
 	f := newChannelSessionFixture(t)
 	f.needsYouFixture.token = f.token
-	text, failed := f.needsYou(t, map[string]any{"op": "hand_over", "sessionId": f.session.ID, "note": "张三问能否今天合并 MR；草稿：今天下午合并。"})
+	args := askArgs("要今天合并吗？", "今天下午", "明天")
+	args["context"] = "同事问能否今天合并。"
+	text, failed := f.needsYou(t, args)
 	if failed {
-		t.Fatalf("hand_over: %s", text)
+		t.Fatalf("ask: %s", text)
 	}
 	var answer struct {
-		HandedOver []needsYouLine `json:"handedOver"`
+		Asked needsYouLine `json:"asked"`
 	}
-	if err := json.Unmarshal([]byte(text), &answer); err != nil || len(answer.HandedOver) != 1 {
+	if err := json.Unmarshal([]byte(text), &answer); err != nil || answer.Asked.ID == "" {
 		t.Fatalf("answer: %s", text)
 	}
-	item, err := f.db.GetPendingItem(context.Background(), f.aliceID, answer.HandedOver[0].ID)
+	item, err := f.db.GetPendingItem(context.Background(), f.aliceID, answer.Asked.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if store.PendingHandledBy(item) != store.PendingHandlerPerson || item.SessionID != f.session.ID || !strings.Contains(item.Note, "草稿") {
+	if store.PendingHandledBy(item) != store.PendingHandlerPerson || item.SessionID != f.session.ID || item.Context != args["context"] {
 		t.Fatalf("item: %+v", item)
 	}
-	// Another session of the home is not a channel session.
-	f.needsYouFixture.token = f.token
-	if text, failed := f.needsYou(t, map[string]any{"op": "hand_over", "sessionId": f.chat.ID, "note": "x"}); !failed {
+	// A reply cannot be routed to a conversation outside the assistant's helpers.
+	args["sessionId"] = f.chat.ID
+	if text, failed := f.needsYou(t, args); !failed || !strings.Contains(text, "a helper of this assistant") {
 		t.Fatalf("a session outside the assistant's reach: %s", text)
 	}
-	// The deliveries list shows the hand-over as the session's action.
 	actions := f.server.messageChannelActions(context.Background(), f.agent, f.channel, f.mustDeliveries(t))
 	if got := actions["dlv_1"]; len(got) != 1 || got[0].Kind != "needs_you" {
 		t.Fatalf("actions: %+v", actions)
