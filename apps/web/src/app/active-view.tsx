@@ -9,7 +9,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { AgentSession, PersonalAgentItem } from "@bd777/foundry-protocol";
-import type { PendingItem } from "../api";
 import { sessionTranscriptItems } from "../features/chat";
 import type {
   AssistantSettingsSection,
@@ -18,10 +17,7 @@ import type {
 import type { ConnectorType } from "../lib/connector-types";
 import type { ProviderTab } from "../lib/provider-tabs";
 import { navigateToItems } from "../lib/in-app-navigation";
-import {
-  pendingDecisionQuestion,
-  pendingRequest,
-} from "../lib/pending-display";
+import { pendingRequest } from "../lib/pending-display";
 import {
   AssistantHome,
   AssistantItemsPage,
@@ -219,20 +215,6 @@ export function ActiveView({
   const requestCards = pendingCards(
     pending.list?.items.filter(pendingRequest) ?? [],
   );
-  const renderPendingQuestion = (
-    item: PendingItem | undefined,
-    questionSet?: PendingItem[],
-  ) =>
-    item && pendingRequest(item) && pendingDecisionQuestion(item) ? (
-      <PendingItemCard
-        density="compact"
-        item={item}
-        onOpenMessage={openPendingItem}
-        pending={pending}
-        questionSet={questionSet}
-      />
-    ) : null;
-
   switch (activeView) {
     case "assistants":
       return (
@@ -274,12 +256,33 @@ export function ActiveView({
               pending.list && {
                 count: pending.list.open,
                 items: requestCards.map(({ item }) => item),
-                renderQuestion: (item) =>
-                  renderPendingQuestion(
-                    item,
-                    requestCards.find((card) => card.item.id === item.id)
-                      ?.questionSet,
-                  ),
+                renderRequest: (item, trigger) => (
+                  <PendingItemCard
+                    drafts={pendingDrafts}
+                    item={item}
+                    onOpenMessage={(entry) => {
+                      if (entry.itemId && entry.sessionId) {
+                        const focused = document.activeElement;
+                        setSource({
+                          itemId: entry.itemId,
+                          sessionId: entry.sessionId,
+                          entry,
+                          trigger:
+                            focused instanceof HTMLElement &&
+                            focused.closest('[role="dialog"]')
+                              ? focused
+                              : trigger,
+                        });
+                      } else openPendingItem(entry);
+                    }}
+                    pending={pending}
+                    questionSet={
+                      requestCards.find((card) => card.item.id === item.id)
+                        ?.questionSet
+                    }
+                    showOrigin
+                  />
+                ),
               }
             }
             onEvent={handleAssistantEvent}

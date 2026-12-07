@@ -16,6 +16,11 @@ import {
 import { PendingItemRef } from "./pending-item-ref";
 import type { PendingItems } from "./use-pending-items";
 
+import {
+  PendingCardFrame,
+  type PendingCardRowHeader,
+} from "./pending-card-frame";
+
 /**
  * One connector write outside what the session was granted (DEV-265): what
  * would be written where, where the request came from, and the person's
@@ -26,11 +31,13 @@ export function ConnectorWriteItemCard({
   pending,
   showOrigin,
   inItem,
+  rowHeader,
 }: {
   item: PendingItem;
   pending: Pick<PendingItems, "decide">;
   showOrigin: boolean;
   inItem?: boolean;
+  rowHeader?: PendingCardRowHeader;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
@@ -115,24 +122,30 @@ export function ConnectorWriteItemCard({
     }
   };
   return (
-    <article
-      aria-labelledby={titleId}
-      className="fdy-pending-item fdy-pending-item-connector-write grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 px-4 py-3.5 not-first:border-t not-first:border-line-soft max-[640px]:px-3"
+    <PendingCardFrame
+      titleId={titleId}
+      rowHeader={rowHeader}
+      className="fdy-pending-item-connector-write"
+      standaloneClassName="grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 not-first:border-t not-first:border-line-soft max-[640px]:px-3"
       data-source={item.source}
       data-state={item.state}
+      icon={
+        <IconBox
+          aria-hidden="true"
+          className={resolved ? "opacity-60" : undefined}
+          size="chat"
+          tone={resolved ? "muted" : "warn"}
+        >
+          <MessagesSquare size={15} />
+        </IconBox>
+      }
     >
-      <IconBox
-        aria-hidden="true"
-        className={resolved ? "opacity-60" : undefined}
-        size="chat"
-        tone={resolved ? "muted" : "warn"}
-      >
-        <MessagesSquare size={15} />
-      </IconBox>
       <div className="grid min-w-0 gap-1.5">
-        <p className="text-sm font-semibold text-ink" id={titleId}>
-          {t("item.connectorWrite.title")}
-        </p>
+        {rowHeader ? null : (
+          <p className="text-sm font-semibold text-ink" id={titleId}>
+            {t("item.connectorWrite.title")}
+          </p>
+        )}
         <p className="min-w-0 text-sm leading-[1.45] text-ink">{request}</p>
         {quote ? (
           <p className="min-w-0 whitespace-pre-wrap break-words border-l-2 border-line-soft pl-2 text-sm text-ink">
@@ -221,6 +234,6 @@ export function ConnectorWriteItemCard({
           </p>
         ) : null}
       </div>
-    </article>
+    </PendingCardFrame>
   );
 }

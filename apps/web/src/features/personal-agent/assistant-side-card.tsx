@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Fragment, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import type { PendingItem } from "../../api";
 import {
@@ -10,6 +10,7 @@ import {
   ContextRowCopy,
   ContextSection,
 } from "../../components/ui/context-card";
+import { Dialog } from "../../components/ui/dialog";
 import { pendingHref } from "../../lib/in-app-navigation";
 import { pendingTitle } from "../../lib/pending-display";
 
@@ -20,7 +21,7 @@ import { pendingTitle } from "../../lib/pending-display";
 export interface NeedsYouRequests {
   count: number;
   items: readonly PendingItem[];
-  renderQuestion?: (item: PendingItem) => ReactNode;
+  renderRequest?: (item: PendingItem, trigger: HTMLElement | null) => ReactNode;
 }
 
 /** The titles the entry lists under its count: the newest three. */
@@ -38,15 +39,32 @@ export function NeedsYouSection({
   count,
   items = [],
   onOpenItem,
-  renderQuestion,
+  renderRequest,
+  workspaceName,
 }: {
+  workspaceName?: (id: string) => string | undefined;
   count: number;
   items?: readonly PendingItem[];
   onOpenItem: (itemId: string) => void;
-  renderQuestion?: NeedsYouRequests["renderQuestion"];
+  renderRequest?: NeedsYouRequests["renderRequest"];
 }) {
   const { t } = useTranslation("personalAgent");
   const { t: tPending } = useTranslation("pending");
+  const [selection, setSelection] = useState<{
+    id: string;
+    trigger: HTMLElement;
+  }>();
+  const selected = items.find((item) => item.id === selection?.id);
+  const displayName = (value?: string) => {
+    const name = value?.trim();
+    return name && !/^(?:sess_|ws_|pai_)[\w-]+$/u.test(name) ? name : undefined;
+  };
+  const context = (item: PendingItem) =>
+    [
+      displayName(item.itemText) ?? displayName(item.sessionTitle),
+      displayName(item.workspaceName) ??
+        displayName(workspaceName?.(item.workspaceId)),
+    ].filter((name): name is string => Boolean(name));
   if (count <= 0) return null;
   return (
     <ContextSection aria-label={t("home.needsYou.label")}>
@@ -66,16 +84,33 @@ export function NeedsYouSection({
       {items.length ? (
         <ContextList className="gap-0.5">
           {items.slice(0, LISTED_TITLES).map((item) => {
-            const question = renderQuestion?.(item);
-            if (question) return <Fragment key={item.id}>{question}</Fragment>;
-            const title = pendingTitle(item, tPending);
+            const title =
+              displayName(pendingTitle(item, tPending)) ??
+              tPending(`source.${item.source}`);
+            const names = context(item);
             return (
               <ContextRow
                 key={item.id}
-                onClick={() => onOpenItem(item.id)}
+                aria-haspopup={renderRequest ? "dialog" : undefined}
+                onClick={(event) => {
+                  if (renderRequest)
+                    setSelection({ id: item.id, trigger: event.currentTarget });
+                  else onOpenItem(item.id);
+                }}
                 title={title}
               >
-                <ContextRowCopy title={title} />
+                <ContextRowCopy
+                  title={title}
+                  detail={
+                    names.length
+                      ? names.map((name, index) => (
+                          <span className="block truncate" key={index}>
+                            {name}
+                          </span>
+                        ))
+                      : undefined
+                  }
+                />
                 <ChevronRight
                   aria-hidden="true"
                   className="flex-none text-ink-faint"
@@ -85,6 +120,17 @@ export function NeedsYouSection({
             );
           })}
         </ContextList>
+      ) : null}
+      {selected && renderRequest ? (
+        <Dialog
+          size="wide"
+          title={t("home.needsYou.title")}
+          description={context(selected).join(" · ") || undefined}
+          onClose={() => setSelection(undefined)}
+          returnFocusTo={selection?.trigger}
+        >
+          {renderRequest(selected, selection?.trigger ?? null)}
+        </Dialog>
       ) : null}
     </ContextSection>
   );

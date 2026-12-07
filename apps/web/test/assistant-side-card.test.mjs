@@ -161,3 +161,33 @@ test("the entry's rows are the sidebar's requests: no notice, no helper's item, 
     await page.unmount();
   }
 });
+
+test("a decision row names the item and workspace and opens its shared card in place", async () => {
+  const page = await render(NeedsYouSection, {
+    count: 1,
+    items: [
+      request({
+        id: "ask",
+        title: "Which batch?",
+        itemText: "Compare samples",
+        sessionTitle: "sess_private",
+      }),
+    ],
+    renderRequest: (entry) =>
+      createElement("p", null, `Options for ${entry.title}`),
+    workspaceName: () => "Sample project",
+  });
+  try {
+    const row = page.container.querySelector('button[aria-haspopup="dialog"]');
+    assert.ok(row);
+    assert.match(row.textContent, /Which batch\?Compare samplesSample project/);
+    assert.doesNotMatch(page.container.textContent, /sess_private|Options for/);
+    await act(async () => row.click());
+    const dialog = window.document.querySelector("[role=dialog]");
+    assert.ok(dialog);
+    assert.match(dialog.textContent, /Compare samples · Sample project/);
+    assert.match(dialog.textContent, /Options for Which batch\?/);
+  } finally {
+    await page.unmount();
+  }
+});

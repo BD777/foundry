@@ -560,32 +560,39 @@ test("the detail shows its plan and its helper opens in a new tab", async () => 
     onChanged: noop,
     onDeleted: () => {},
   });
-  const text = page.container.textContent;
+  assert.match(page.container.textContent, /Purposeship the items page/);
   assert.doesNotMatch(
-    text,
-    /ship the items page/,
-    "the title lives in the conversation header",
+    page.container.textContent,
+    /please ship it|the foundry project/,
   );
-  assert.match(text, /Assistant · OpenLark · Zhang|OpenLark · Zhang/);
-  assert.match(text, /please ship it/);
+  assert.ok(
+    ![...page.container.querySelectorAll("button")].some(
+      (node) => node.textContent === "Complete",
+    ),
+  );
   const fields = [...page.container.querySelectorAll("dt")].map((label) => [
     label.textContent,
     label.nextElementSibling?.textContent,
   ]);
-  assert.deepEqual(fields.slice(0, 2), [
+  assert.deepEqual(fields.slice(-2), [
     ["Progress", "In progress"],
     ["Next", "wait for review"],
   ]);
-  assert.match(text, /the foundry project/);
-  assert.match(text, /Started “items page”/);
-  const helperLink = page.container.querySelector('a[href*="sess_helper"]');
+  let dialog = await openDetailDialog(page.container, "Full item details");
+  assert.match(dialog.textContent, /OpenLark · Zhang|Assistant · OpenLark/);
+  assert.match(dialog.textContent, /please ship it/);
+  assert.match(dialog.textContent, /the foundry project/);
+  await closeDetailDialog(dialog);
+  dialog = await openDetailDialog(page.container, /^Sessions/);
+  const helperLink = dialog.querySelector('a[href*="sess_helper"]');
   assert.ok(helperLink, "the helper links to its chat");
   assert.equal(helperLink.getAttribute("target"), "_blank");
+  await closeDetailDialog(dialog);
 
   await page.unmount();
 });
 
-test("an exact item wait uses the full pending card and keeps a draft across remount", async () => {
+test("pending rows open a wide dialog and keep the exact reply draft across closing and remount", async () => {
   const { ItemPendingCards } =
     await import("../src/features/pending/item-pending-cards.tsx");
   const reason = "Can we run the comparison?\nUse the isolated workspace.";
@@ -610,39 +617,80 @@ test("an exact item wait uses the full pending card and keeps a draft across rem
     onChanged: noop,
     onOpenSource: () => {},
     pending: {
-      list: { items: [wait, { ...wait, id: "other", itemId: "other" }] },
+      list: {
+        items: [
+          wait,
+          {
+            ...wait,
+            id: "approval",
+            source: "question",
+            approval: true,
+            itemWaitText: undefined,
+            title: "Allow the comparison?",
+            excerpt: "Allow the comparison?",
+          },
+          {
+            ...wait,
+            id: "notice",
+            source: "notice",
+            title: "Ready to review",
+          },
+          { ...wait, id: "other", itemId: "other" },
+        ],
+      },
       reply: async (entry, text) => replies.push([entry.id, text]),
     },
   };
   let page = await mount(ItemPendingCards, props);
-  assert.equal(page.container.querySelectorAll("article").length, 1);
-  assert.equal(
-    page.container.querySelector("[data-clamped]").textContent,
-    reason,
+  assert.match(
+    page.container.querySelector("h3").textContent,
+    /Needs you \(2\)/,
   );
+  assert.equal(page.container.querySelectorAll("article").length, 0);
+  assert.equal(
+    page.container.querySelectorAll('button[aria-haspopup="dialog"]').length,
+    3,
+  );
+  let dialog = await openDetailDialog(page.container, /^Can we run/);
+  assert.equal(page.container.querySelectorAll("article").length, 0);
+  assert.ok(dialog.querySelector('article button[aria-haspopup="menu"]'));
+  assert.equal(dialog.querySelector("[data-clamped]").textContent, reason);
   const link = page.container.querySelector(
     'a[href="/pending?item=pending_wait"]',
   );
   assert.ok(link);
   assert.equal(link.getAttribute("target"), null);
-  const reply = [...page.container.querySelectorAll("button")].find(
+  const reply = [...dialog.querySelectorAll("button")].find(
     (button) => button.textContent.trim() === "Reply…",
   );
   assert.ok(reply);
   await act(async () => reply.click());
-  const input = page.container.querySelector("textarea");
+  const input = dialog.querySelector("textarea");
   await act(async () => {
     input.value = "Use the isolated workspace.";
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
+  await closeDetailDialog(dialog);
+  dialog = await openDetailDialog(page.container, /^Allow the comparison/);
+  assert.match(
+    dialog.querySelector("article").textContent,
+    /Allow the comparison/,
+  );
+  await closeDetailDialog(dialog);
+  dialog = await openDetailDialog(page.container, /^Can we run/);
+  assert.equal(
+    dialog.querySelector("textarea").value,
+    "Use the isolated workspace.",
+  );
   await page.unmount();
 
   page = await mount(ItemPendingCards, props);
+  dialog = await openDetailDialog(page.container, /^Can we run/);
   assert.equal(
-    page.container.querySelector("textarea").value,
+    dialog.querySelector("textarea").value,
     "Use the isolated workspace.",
   );
-  const send = page.container.querySelector('button[aria-label="Send"]');
+  const send = dialog.querySelector('button[aria-label="Send"]');
   assert.ok(send);
   await act(async () => send.click());
   assert.deepEqual(replies, [["pending_wait", "Use the isolated workspace."]]);
@@ -681,14 +729,11 @@ test("the timeline says what an item waited on the person for and their answer, 
     onChanged: noop,
     onDeleted: () => {},
   });
-  const text = page.container.textContent;
-  assert.match(text, /Waiting for you: Batch A or batch B\?/);
-  assert.match(text, /You answered: “Batch A”/);
-  // Each line is the whole line, clamped with a way to read all of it, not
-  // cut to one line behind a hover title.
-  const lines = page.container.querySelectorAll("li .fdy-clamped-text");
-  assert.ok(lines.length >= 2, page.container.innerHTML);
-  assert.equal(page.container.querySelector("li span.truncate[title]"), null);
+  assert.doesNotMatch(page.container.textContent, /Batch A/);
+  const dialog = await openDetailDialog(page.container, /^History/);
+  assert.match(dialog.textContent, /Waiting for you: Batch A or batch B\?/);
+  assert.match(dialog.textContent, /You answered: “Batch A”/);
+  assert.ok(dialog.querySelectorAll("ol > li").length >= 2);
   await page.unmount();
 });
 
@@ -726,6 +771,27 @@ test("a row names the workspace an item lives in; the inbox goes unsaid", async 
   assert.doesNotMatch(inbox.textContent, /Assistant's inbox/);
   await page.unmount();
 });
+
+async function openDetailDialog(container, title) {
+  const button = [
+    ...container.querySelectorAll('button[aria-haspopup="dialog"]'),
+  ].find((node) =>
+    typeof title === "string"
+      ? node.textContent.trim() === title
+      : title.test(node.textContent),
+  );
+  assert.ok(button, String(title));
+  await act(async () => button.click());
+  const dialog = window.document.querySelector("[role=dialog]");
+  assert.ok(dialog);
+  return dialog;
+}
+
+async function closeDetailDialog(dialog) {
+  const close = dialog.querySelector('button[aria-label^="Close "]');
+  assert.ok(close);
+  await act(async () => close.click());
+}
 
 function detailProps(detail) {
   return {
@@ -850,10 +916,12 @@ test("the status line says where the item lives and which chat follows it; its h
   );
   assert.ok(holder, "the chat that follows the item links to it");
   assert.equal(holder.textContent, "Following");
-  assert.match(text, /Workspace: Assistant's inbox → Foundry/);
-  assert.match(text, /A chat started following it/);
-  assert.match(text, /Another chat took it over/);
-  assert.match(text, /The chat stopped following it/);
+  const history = await openDetailDialog(page.container, /^History/);
+  assert.match(history.textContent, /Workspace: Assistant's inbox → Foundry/);
+  assert.match(history.textContent, /A chat started following it/);
+  assert.match(history.textContent, /Another chat took it over/);
+  assert.match(history.textContent, /The chat stopped following it/);
+  await closeDetailDialog(history);
   const menu = await openMenu(page.container, "item ledger");
   await selectMenuItem(
     menu,
@@ -930,12 +998,13 @@ test("the person's own item shows its words, not empty sections", async () => {
   );
   const text = page.container.textContent;
   assert.match(text, /Your to-do\W*今天下班前/);
+  assert.doesNotMatch(text, /去公司收拾工位上的东西/);
+  const dialog = await openDetailDialog(page.container, "Full item details");
   assert.equal(
-    page.container.querySelector("blockquote")?.textContent,
+    dialog.querySelector("blockquote")?.textContent,
     "去公司收拾工位上的东西",
   );
-  assert.doesNotMatch(text, /\bWeb\b|From|Times|Where it lives|Summary|Work/);
-  assert.equal(page.container.querySelector("details"), null);
+  assert.doesNotMatch(dialog.textContent, /\bWeb\b/);
   await page.unmount();
 });
 
@@ -971,10 +1040,8 @@ test("an assistant item nobody has started offers to start it; its history folds
     ),
     "the not-started item offers to ask the assistant",
   );
-  const history = page.container.querySelector("details");
-  assert.ok(history, "a history beyond Created folds away");
-  assert.equal(history.querySelector("summary").textContent, "History (2)");
-  assert.equal(history.open, false);
+  assert.match(text, /History \(2\)/);
+  assert.equal(window.document.querySelector("[role=dialog]") !== null, false);
   await page.unmount();
 });
 
