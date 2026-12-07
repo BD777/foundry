@@ -1184,16 +1184,18 @@ func (s *Service) latestConversation(ctx context.Context, agent store.PersonalAg
 // listNoticeTexts are the reminder's and the digest's notices, [Chinese,
 // English]: the conversation shows them too.
 var listNoticeTexts = map[string][2]string{
-	"reminder":    {"到点提醒（%s）：“%s”（原定时间：%s）", "Reminder due (%s): %q (when: %s)"},
-	"digestTitle": {"每日小结 · %s", "Daily digest · %s"},
-	"digest":      {"每日小结时间到了（%s）。Foundry 记下的事实：\n%s", "Time for the daily digest (%s). What Foundry has on record:\n%s"},
-	"open":        {"清单上还没做的：", "Open on the person's list:"},
-	"closed":      {"过去一天做完的：", "Done in the last day:"},
-	"dropped":     {"（不做了）", " (dropped)"},
-	"tasks":       {"你交出去、还在跟进的事：", "Work you handed off and follow up:"},
-	"tasksEnded":  {"你交出去、过去一天结束的事：", "Work you handed off that ended in the last day:"},
-	"noWhen":      {"没说", "not said"},
-	"when":        {"（%s）", " (%s)"},
+	"reminder":                   {"到点提醒（%s）：“%s”（原定时间：%s）", "Reminder due (%s): %q (when: %s)"},
+	"workspaceChatReviewTitle":   {"工作区会话回顾", "Workspace chat review"},
+	"workspaceChatReviewSummary": {"新增或变化的工作区会话：%d 条有未读答案，%d 条有请求等待本人处理。", "New or changed workspace chats: %d with unread answers, %d with requests waiting for the person."},
+	"digestTitle":                {"每日小结 · %s", "Daily digest · %s"},
+	"digest":                     {"每日小结时间到了（%s）。Foundry 记下的事实：\n%s", "Time for the daily digest (%s). What Foundry has on record:\n%s"},
+	"open":                       {"清单上还没做的：", "Open on the person's list:"},
+	"closed":                     {"过去一天做完的：", "Done in the last day:"},
+	"dropped":                    {"（不做了）", " (dropped)"},
+	"tasks":                      {"你交出去、还在跟进的事：", "Work you handed off and follow up:"},
+	"tasksEnded":                 {"你交出去、过去一天结束的事：", "Work you handed off that ended in the last day:"},
+	"noWhen":                     {"没说", "not said"},
+	"when":                       {"（%s）", " (%s)"},
 }
 
 func (s *Service) sayList(ctx context.Context, agent store.PersonalAgent, key string, args ...any) string {
@@ -1309,7 +1311,7 @@ func (s *Service) SendDigests(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, agent := range agents {
-		if !agent.Settings.DailyDigest || agent.State != store.PersonalAgentActive {
+		if (!agent.Settings.DailyDigest && !agent.Settings.WorkspaceChatReview) || agent.State != store.PersonalAgentActive {
 			continue
 		}
 		location := s.PersonLocation(ctx, agent)
@@ -1320,6 +1322,14 @@ func (s *Service) SendDigests(ctx context.Context, now time.Time) error {
 		}
 		due := time.Date(local.Year(), local.Month(), local.Day(), clock.Hour(), clock.Minute(), 0, 0, location)
 		if local.Before(due) || !local.Before(due.Add(digestWindow)) {
+			continue
+		}
+		if agent.Settings.WorkspaceChatReview {
+			if err := s.sendWorkspaceChatReview(ctx, agent, local.Format(time.DateOnly)); err != nil {
+				log.Printf("assistant %s: record workspace chat review: %v", agent.ID, err)
+			}
+		}
+		if !agent.Settings.DailyDigest {
 			continue
 		}
 		facts, err := s.DigestFacts(ctx, agent, now)

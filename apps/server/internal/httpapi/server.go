@@ -63,6 +63,7 @@ type Backend interface {
 	store.SessionStateStore
 	store.SessionEventCompactionStore
 	store.SessionInspectionStore
+	store.WorkspaceChatFactsStore
 	store.SessionTimerStore
 	store.ChatQueueStore
 	store.ChatDigestStore

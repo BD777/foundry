@@ -296,6 +296,7 @@ export function ActiveView({
               onClose={() => setSource(undefined)}
               pending={pending}
               source={source}
+              viewerId={account.user?.id}
             />
           ) : null}
         </>
@@ -346,6 +347,7 @@ export function ActiveView({
               onClose={() => setSource(undefined)}
               pending={pending}
               source={source}
+              viewerId={account.user?.id}
             />
           ) : null}
         </>
@@ -456,7 +458,19 @@ export function ActiveView({
         />
       );
     case "pending":
-      return <PendingFeature pending={pending} />;
+      return (
+        <PendingFeature
+          pending={pending}
+          workspaceNames={
+            new Map(
+              data.workspaces.map((workspace) => [
+                workspace.id,
+                workspace.name,
+              ]),
+            )
+          }
+        />
+      );
     case "connectors":
       return (
         <ConnectorsView

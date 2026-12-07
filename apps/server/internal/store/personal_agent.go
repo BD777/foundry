@@ -159,24 +159,25 @@ type PersonalAgentSettings struct {
 	// Responsibility is what the person put this assistant in charge of, in
 	// their words (D1, 2026-11-23): the assistants list shows it, and every
 	// assistant of the person reads each one's as a fact.
-	Responsibility     string                        `json:"responsibility"`
-	Policy             PersonalAgentPolicy           `json:"policy"`
-	Devices            []PersonalAgentDeviceSettings `json:"devices"`
-	PreferredDeviceID  string                        `json:"preferredDeviceId"`
-	AssistantProfileID string                        `json:"assistantProfileId"`
-	AssistantModel     string                        `json:"assistantModel"`
-	DelegateModel      string                        `json:"delegateModel"`
-	HomePage           bool                          `json:"homePage"`
-	SimpleInterface    bool                          `json:"simpleInterface"`
-	FeishuDirectChat   bool                          `json:"feishuDirectChat"`
-	FeishuAppID        string                        `json:"feishuAppId"`
-	DailyDigest        bool                          `json:"dailyDigest"`
-	DailyDigestTime    string                        `json:"dailyDigestTime"`
-	ActiveHoursStart   string                        `json:"activeHoursStart"`
-	ActiveHoursEnd     string                        `json:"activeHoursEnd"`
-	UrgentAnytime      bool                          `json:"urgentAnytime"`
-	Limits             PersonalAgentLimits           `json:"limits"`
-	Notify             PersonalAgentNotifySettings   `json:"notify"`
+	Responsibility      string                        `json:"responsibility"`
+	Policy              PersonalAgentPolicy           `json:"policy"`
+	Devices             []PersonalAgentDeviceSettings `json:"devices"`
+	PreferredDeviceID   string                        `json:"preferredDeviceId"`
+	AssistantProfileID  string                        `json:"assistantProfileId"`
+	AssistantModel      string                        `json:"assistantModel"`
+	DelegateModel       string                        `json:"delegateModel"`
+	HomePage            bool                          `json:"homePage"`
+	SimpleInterface     bool                          `json:"simpleInterface"`
+	FeishuDirectChat    bool                          `json:"feishuDirectChat"`
+	FeishuAppID         string                        `json:"feishuAppId"`
+	DailyDigest         bool                          `json:"dailyDigest"`
+	WorkspaceChatReview bool                          `json:"workspaceChatReview"`
+	DailyDigestTime     string                        `json:"dailyDigestTime"`
+	ActiveHoursStart    string                        `json:"activeHoursStart"`
+	ActiveHoursEnd      string                        `json:"activeHoursEnd"`
+	UrgentAnytime       bool                          `json:"urgentAnytime"`
+	Limits              PersonalAgentLimits           `json:"limits"`
+	Notify              PersonalAgentNotifySettings   `json:"notify"`
 	// Revision counts the saves of these settings (SavePersonalAgentSettings
 	// sets it; a caller's value is ignored). assistant_settings compares it
 	// with what the assistant read (DEV-298).

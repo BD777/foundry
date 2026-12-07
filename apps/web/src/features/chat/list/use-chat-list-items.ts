@@ -1,3 +1,5 @@
+import { updateWorkspaceChatRead } from "../../../api";
+import { useWorkspaceChatReads } from "./use-workspace-chat-reads";
 import type { ToastTone } from "../../../components/ui/toast";
 import { useEffect } from "react";
 import {
@@ -20,7 +22,11 @@ import {
   channelSessionTitle,
   type NamedSessions,
 } from "../session/chat-session-model";
-import { chatListStatus, threadAnswerRevision } from "./chat-list-state";
+import {
+  chatIsUnread,
+  chatListStatus,
+  threadAnswerRevision,
+} from "./chat-list-state";
 import type { ChatSessionThread } from "../chat-types";
 import type { ChatListItem } from "../chat-surface-types";
 import { useStableValue } from "../use-stable-value";
@@ -47,6 +53,7 @@ export function useChatListItems({
   selectedId,
   selectedThread,
   threads,
+  viewerId,
   workspaceId,
 }: {
   active: boolean;
@@ -62,6 +69,7 @@ export function useChatListItems({
   selectedId: string;
   selectedThread?: ChatSessionThread;
   threads: readonly ChatSessionThread[];
+  viewerId?: string;
   workspaceId: string;
 }): {
   chats: ChatListItem[];
@@ -79,10 +87,19 @@ export function useChatListItems({
     selectedId,
     selectedAnswer,
   );
-  const menuActions = (id: string) => ({
+  const sharedReads = useWorkspaceChatReads(workspaceId, active);
+  const menuActions = (id: string, sessionId?: string) => ({
     onRename: (title: string) => titleState.rename(id, title),
     onAutoRename: () => titleState.recap(id),
-    onMarkUnread: () => readState.markUnread(id),
+    onMarkUnread: () => {
+      if (!sessionId) {
+        readState.markUnread(id);
+        return;
+      }
+      void updateWorkspaceChatRead(sessionId, { unread: true }).catch(() => {
+        readState.markUnread(id);
+      });
+    },
     onNotify: notify,
     renaming: ["queued", "running"].includes(
       titleState.titles[id]?.generationStatus ?? "",
@@ -99,10 +116,23 @@ export function useChatListItems({
       ? agentSessionTerminalError(latest)
       : undefined;
     const answer = threadAnswerRevision(thread.sessions);
-    const unread = readState.unread(thread.id, answer);
+    const chat =
+      latest?.source === "chat" &&
+      viewerId &&
+      latest.createdByUserId === viewerId &&
+      !latest.channelOrigin &&
+      !latest.parentSessionId &&
+      !latest.role &&
+      !latest.issueId
+        ? latest
+        : undefined;
+    const unread =
+      chat && sharedReads
+        ? chatIsUnread(sharedReads[chat.id], chat.answerRevision ?? "")
+        : readState.unread(thread.id, answer);
     const awaitedDevice = deviceAwaitedBy(latest, devices);
     return {
-      ...menuActions(thread.id),
+      ...menuActions(thread.id, chat?.id),
       id: thread.id,
       archiveBlocked: thread.sessions.some(isSessionLive),
       issueOwned: thread.sessions.some(

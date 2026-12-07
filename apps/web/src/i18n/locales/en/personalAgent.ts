@@ -1425,6 +1425,7 @@ export const personalAgent = {
         ask: "Requests",
       },
       digestTitle: "Daily summary",
+      workspaceChatReview: "Daily workspace chat review",
       dailyDigest: "Send me a daily summary",
       dailyDigestTime: "At",
       hoursTitle: "Quiet hours",

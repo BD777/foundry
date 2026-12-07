@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -263,7 +264,17 @@ func (s *Service) placeInboxItems(ctx context.Context, sessionID string, items [
 		return s.failInboxItems(ctx, items, "the session is archived")
 	}
 	if session.Role != "" {
-		return s.failInboxItems(ctx, items, store.ErrSessionControlledByIssue.Error())
+		// A server-owned review is a notice to the Assistant itself.
+		// Ordinary session messages keep their existing role boundary.
+		for index, item := range items {
+			if !session.AcceptsWorkspaceReview(item.SenderSessionID, item.InputSource) {
+				items[index] = s.failInboxItems(ctx, []store.SessionInboxItem{item}, store.ErrSessionControlledByIssue.Error())[0]
+			}
+		}
+		items = slices.DeleteFunc(items, func(item store.SessionInboxItem) bool { return item.State == store.InboxFailed })
+		if len(items) == 0 {
+			return items
+		}
 	}
 	now := time.Now().UTC()
 	switch session.Status {
@@ -363,6 +374,7 @@ func inboxRetryDelay(attempts int) time.Duration {
 }
 
 // steerInboxItem steers one message into the session's running turn.
+
 func (s *Service) steerInboxItem(ctx context.Context, session store.AgentSession, item store.SessionInboxItem, delivery string) store.SessionInboxItem {
 	pending := []string{store.InboxHeld}
 	if s.WaitsForDevice(session) || !s.devices.Connected(session.DeviceID) {

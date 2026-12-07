@@ -1321,6 +1321,7 @@ export const personalAgent: Translation<typeof en> = {
         ask: "请示",
       },
       digestTitle: "每日摘要",
+      workspaceChatReview: "每日工作区会话回顾",
       dailyDigest: "每天给我发一份摘要",
       dailyDigestTime: "时间",
       hoursTitle: "活跃时段",

@@ -8,8 +8,8 @@ import {
   untrackSessionItem,
   type SessionItemTracking,
 } from "../../api";
-import { Alert } from "../../components/ui/alert";
-import { Button } from "../../components/ui/button";
+import { Alert } from "../ui/alert";
+import { Button } from "../ui/button";
 import {
   Command,
   CommandEmpty,
@@ -17,20 +17,22 @@ import {
   CommandItem,
   CommandList,
   CommandLoading,
-} from "../../components/ui/command";
-import { Dialog } from "../../components/ui/dialog";
-import { FieldHint, fieldVariants, TextInput } from "../../components/ui/field";
-import { FieldLabel, FormFieldGroup } from "../../components/ui/form-field";
-import { SelectMenu } from "../../components/ui/select-menu";
+} from "../ui/command";
+import { Dialog } from "../ui/dialog";
+import { FieldHint, fieldVariants, TextInput } from "../ui/field";
+import { FieldLabel, FormFieldGroup } from "../ui/form-field";
+import { SelectMenu } from "../ui/select-menu";
 import { itemHref } from "../../lib/in-app-navigation";
 import { serverErrorText } from "../../lib/errors";
 
 export function ChatItemTracking({
   sessionId,
   title,
+  showLabel = false,
 }: {
   sessionId: string;
   title: string;
+  showLabel?: boolean;
 }) {
   const { t } = useTranslation("chat");
   const [tracking, setTracking] = useState<SessionItemTracking>();
@@ -38,19 +40,24 @@ export function ChatItemTracking({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const shouldRead = !showLabel || (open && !tracking);
   useEffect(() => {
+    if (!shouldRead) return;
     const request = new AbortController();
     void getSessionItemTracking(sessionId, request.signal).then(
       (result) => {
         if (!request.signal.aborted) setTracking(result);
       },
-      () => undefined,
+      (reason) => {
+        if (!request.signal.aborted && showLabel)
+          setError(serverErrorText(reason));
+      },
     );
     return () => request.abort();
-  }, [sessionId]);
+  }, [sessionId, shouldRead, showLabel]);
 
-  if (!tracking) return null;
-  const linked = tracking.itemId;
+  if (!tracking && !showLabel) return null;
+  const linked = tracking?.itemId;
 
   return (
     <>
@@ -64,7 +71,7 @@ export function ChatItemTracking({
         variant="ghost"
       >
         <ClipboardList aria-hidden="true" size={14} />
-        <span className="max-[600px]:sr-only">
+        <span className={showLabel ? undefined : "max-[600px]:sr-only"}>
           {t(linked ? "tracking.tracked" : "tracking.action")}
         </span>
       </Button>
@@ -99,16 +106,24 @@ export function ChatItemTracking({
             </>
           }
         >
-          <p className="break-words">{tracking.text}</p>
+          <p className="break-words">{tracking?.text}</p>
           {error ? <Alert tone="error" title={error} /> : null}
         </Dialog>
-      ) : open ? (
+      ) : open && tracking ? (
         <TrackChatDialog
           onClose={() => setOpen(false)}
           onLinked={setTracking}
           sessionId={sessionId}
           title={title}
         />
+      ) : open ? (
+        <Dialog title={t("tracking.action")} onClose={() => setOpen(false)}>
+          {error ? (
+            <Alert tone="error" title={error} />
+          ) : (
+            <p>{t("tracking.loading")}</p>
+          )}
+        </Dialog>
       ) : null}
     </>
   );

@@ -283,6 +283,7 @@ export const conversation = {
       session_alert_model_quota_exhausted: "Model quota exhausted",
       relayed_question: "Helper asked a question",
       relayed_approval: "Helper requested approval",
+      workspace_chat_review: "Workspace chat review",
       tracked_chat: "Linked chat updated",
       tracked_chat_linked: "Chat linked for follow-up",
       tracked_chat_ended: "Linked chat finished a turn",

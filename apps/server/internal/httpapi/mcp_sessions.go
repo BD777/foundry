@@ -114,6 +114,9 @@ func sessionListItem(item store.SessionListItem, devices map[string]string) mcpS
 }
 
 func (s *Server) listSessionsForMCP(call mcpCall) (string, error) {
+	if usesWorkspaceChatFacts(call.args) {
+		return s.listWorkspaceChatFactsForMCP(call)
+	}
 	ctx, actor, args := call.r.Context(), call.actor, call.args
 	query := store.SessionListQuery{
 		Archived:    mcpArgString(args, "archived"),

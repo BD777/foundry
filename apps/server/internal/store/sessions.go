@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -104,14 +105,15 @@ func (input SendAgentSessionInput) InputSourceOf() *AgentSessionInputSource {
 // noticeKind, DEV-260). UpkeepNoticeKind is retired (DEV-252); the DEV-260
 // migration marks the turns it sent.
 const (
-	NoticeKindReminder        = "reminder"
-	NoticeKindDigest          = "digest"
-	NoticeKindProposalOutcome = "proposal_outcome"
-	NoticeKindHelperQuestion  = "helper_question"
-	NoticeKindChannelItem     = "channel_item"
-	NoticeKindDeviceBack      = "device_back"
-	NoticeKindOperation       = "operation"
-	NoticeKindSupervision     = "supervision"
+	NoticeKindReminder            = "reminder"
+	NoticeKindWorkspaceChatReview = "workspace_chat_review"
+	NoticeKindDigest              = "digest"
+	NoticeKindProposalOutcome     = "proposal_outcome"
+	NoticeKindHelperQuestion      = "helper_question"
+	NoticeKindChannelItem         = "channel_item"
+	NoticeKindDeviceBack          = "device_back"
+	NoticeKindOperation           = "operation"
+	NoticeKindSupervision         = "supervision"
 	// NoticeKindItemHandover: an item the session followed is now followed by
 	// another conversation (DEV-340).
 	NoticeKindItemHandover = "item_handover"
@@ -126,6 +128,22 @@ const (
 
 // SessionInputSourceOf is a stored input's structured source (DEV-246): what
 // the server set, else the kind its own fields already determine.
+// AcceptsWorkspaceReview is the narrow server-only exception for an Assistant
+// conversation with a persisted role. User and agent messages keep their role boundary.
+func (session AgentSession) AcceptsWorkspaceReview(sender string, source *AgentSessionInputSource) bool {
+	if session.Role != AgentSessionRolePersonalAgent || session.IssueID != "" ||
+		sender != PersonalAgentItemSignalSystemSender || source == nil || source.Kind != "foundry_notice" {
+		return false
+	}
+	if source.NoticeKind == NoticeKindWorkspaceChatReview {
+		return true
+	}
+	return source.NoticeKind == "inbox_batch" && len(source.Notices) > 0 &&
+		!slices.ContainsFunc(source.Notices, func(notice AgentSessionNotice) bool {
+			return notice.Kind != NoticeKindWorkspaceChatReview
+		})
+}
+
 func SessionInputSourceOf(input SessionInput) *AgentSessionInputSource {
 	if input.InputSource != nil {
 		return input.InputSource

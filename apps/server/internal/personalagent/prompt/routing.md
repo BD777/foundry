@@ -1,6 +1,6 @@
 # Routing work
 
-Resolve routes and @workspace IDs in .foundry/project-index.md. You decide
-what warrants dispatch. For clear work to track, reuse its item or use
-update_list add, then dispatch_item with the workspace and brief in the
-same turn. Ask for missing decisions when needed.
+Resolve @workspace in .foundry/project-index.md. For clear work, reuse
+its item or update_list add, then dispatch_item in the same turn. Ask
+for missing decisions. Use list_sessions for chat facts, including
+review notices. Offer follow-up; add an item only when asked.

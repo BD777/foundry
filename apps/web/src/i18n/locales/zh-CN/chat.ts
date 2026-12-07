@@ -3,6 +3,7 @@ import type { Translation } from "../../translation";
 
 export const chat: Translation<typeof en> = {
   tracking: {
+    loading: "加载中…",
     action: "让助理跟进",
     tracked: "已关联事项",
     unlink: "取消跟进",

@@ -443,6 +443,121 @@ async function checkWorkspaceChatTracking(stack, page, workspace) {
   );
 }
 
+async function checkUnreadWorkspaceChats(stack, page, assistant) {
+  const workspaces = await stack.request("GET", "/api/workspaces");
+  const workspace = workspaces.find(({ id }) => id !== assistant.workspaceId);
+  const title =
+    "Unread project answer fixture — check the counts for the prior synthetic workspace export before archiving";
+  await page.setViewportSize({ width: 390, height: 844 });
+  const session = await stack.ownerRequest("POST", "/api/agent-sessions", {
+    workspaceId: workspace.id,
+    provider: "claude",
+    profileId: stack.profile,
+    prompt: "Return the synthetic review answer.",
+    source: "chat",
+    title,
+  });
+  const completed = await stack.sessionClient(workspace.id).settle(session.id);
+  check(
+    completed.answerRevision,
+    `unread fixture needs a completed answer (${completed.status})`,
+  );
+  // Automatic naming can give multiple chats the fake model's "OK".
+  // Give this fixture an explicit title through the normal rename route.
+  await stack.ownerRequest("POST", `/api/chats/${session.id}/title`, {
+    workspaceId: workspace.id,
+    title,
+  });
+  const before = await stack.ownerRequest("GET", "/api/pending-items");
+  const visitUnread = async () => {
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (reply) =>
+          new URL(reply.url()).pathname === "/api/unread-workspace-chats" &&
+          reply.ok(),
+      ),
+      page.goto(`${stack.base}/pending`, { waitUntil: "domcontentloaded" }),
+    ]);
+    const list = await response.json();
+    await page.getByText(`Unread chats ${list.total}`, { exact: true }).click();
+    return {
+      region: page.getByRole("region", { name: "Unread chats", exact: true }),
+      list,
+    };
+  };
+  const unread = await visitUnread();
+  const fixture = unread.list.sessions.find(({ id }) => id === session.id);
+  check(
+    fixture,
+    `unread list is missing the completed fixture (returned: ${unread.list.sessions.map(({ title }) => title).join(", ")})`,
+  );
+  check(
+    fixture.title === title,
+    "the unread list should use the explicit title",
+  );
+  check(
+    fixture.answerAt && fixture.answerExcerpt,
+    "the unread row should show when the answer arrived and a preview",
+  );
+  const row = unread.region.getByRole("listitem").filter({ hasText: title });
+  await row.getByText(workspace.name, { exact: true }).waitFor();
+  await row.getByText("·", { exact: true }).waitFor();
+  await row.locator("time").waitFor();
+  await row
+    .getByRole("button", { name: "Ask Assistant to follow", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Ask Assistant to follow" });
+  await dialog.getByRole("textbox", { name: "Item title" }).waitFor();
+  const [tracked] = await Promise.all([
+    page.waitForResponse(
+      (reply) =>
+        reply.request().method() === "PUT" &&
+        new URL(reply.url()).pathname ===
+          `/api/agent-sessions/${session.id}/item-tracking`,
+    ),
+    dialog.getByRole("button", { name: "Confirm", exact: true }).click(),
+  ]);
+  check(tracked.ok(), `unread follow-up responded with ${tracked.status()}`);
+  const item = await tracked.json();
+  check(item.itemId, "an unread chat should link to the new item");
+  const linked = page.getByRole("dialog").filter({
+    has: page.getByRole("link", { name: "Open item", exact: true }),
+  });
+  await linked.waitFor();
+  await page.keyboard.press("Escape");
+  await linked.waitFor({ state: "hidden" });
+  await assertNoHorizontalOverflow(page, "mobile unread row");
+  await unread.region.getByText(title, { exact: true }).click();
+  await page.waitForURL((url) => url.pathname === `/chats/${session.id}`);
+  await page.waitForFunction(
+    async ({ workspaceId, sessionId }) => {
+      const response = await fetch(
+        `/api/workspace-chat-read-state?workspaceId=${workspaceId}`,
+      );
+      const states = await response.json();
+      return Boolean(states[sessionId]?.revision);
+    },
+    { workspaceId: workspace.id, sessionId: session.id },
+  );
+  const afterView = await visitUnread();
+  check(
+    !afterView.list.sessions.some(({ id }) => id === session.id),
+    "the opened chat should no longer be listed as unread",
+  );
+  await afterView.region
+    .getByText(title, { exact: true })
+    .waitFor({ state: "hidden" });
+  const after = await stack.ownerRequest("GET", "/api/pending-items");
+  check(
+    after.open === before.open,
+    "unread chat state must not affect Needs you",
+  );
+  await page.setViewportSize({ width: 1280, height: 800 });
+  console.log(
+    "✔ unread-workspace-chats: opening a real answer shares read state without adding a Needs you request",
+  );
+}
+
 async function checkItemSource(
   stack,
   page,
@@ -654,6 +769,7 @@ async function runSuite(stack, playwright) {
     await checkAssistantSlashSkills(stack, page, assistant);
     if (values["only-workspace-chat-tracking"]) {
       await checkInlineItemWait(stack, page, assistant);
+      await checkUnreadWorkspaceChats(stack, page, assistant);
       check(
         pageErrors.length === 0,
         `uncaught browser page errors: ${pageErrors.join("; ")}`,
@@ -662,12 +778,42 @@ async function runSuite(stack, playwright) {
       return;
     }
 
-    // 3. Real end-to-end chat turn + native resume in browser DOM
-    await page.goto(`${stack.base}/chats`, { waitUntil: "domcontentloaded" });
-    const composer = page.locator("textarea").first();
+    // 3. Use the project workspace explicitly. The Assistant picker above
+    // may leave its private workspace selected in the browser.
+    const workspaces = await stack.request("GET", "/api/workspaces");
+    const project = workspaces.find(({ id }) => id !== assistant.workspaceId);
+    check(project, "chat roundtrip needs a project workspace");
+    await page.goto(`${stack.base}/chats?workspace=${project.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    // The picker may have created a project chat that the list auto-selects.
+    // Start a fresh chat before expecting the create-session request.
+    await page.getByRole("button", { name: "New chat", exact: true }).click();
+    const composer = page.locator("textarea:visible:not([readonly])").first();
     await composer.waitFor({ state: "visible", timeout: 15_000 });
     await composer.fill("Remember codeword QUARTZ-88.");
-    await composer.press("Enter");
+    const send = page.getByRole("button", {
+      name: "Send chat message",
+      exact: true,
+    });
+    await send.click({ trial: true });
+    const [started] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/agent-sessions",
+      ),
+      send.click(),
+    ]);
+    check(
+      started.ok(),
+      `chat roundtrip start responded with ${started.status()}`,
+    );
+    const chat = await started.json();
+    check(
+      chat.workspaceId === project.id,
+      "chat roundtrip should start in its project workspace",
+    );
 
     await page.waitForFunction(
       () => document.body.innerText.includes("OK"),
@@ -687,6 +833,7 @@ async function runSuite(stack, playwright) {
     );
 
     await checkInlineItemWait(stack, page, assistant);
+    await checkUnreadWorkspaceChats(stack, page, assistant);
 
     check(
       pageErrors.length === 0,
