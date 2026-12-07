@@ -505,12 +505,24 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     .click();
   const dialog = page.getByRole("dialog", { name: "Ask Assistant to follow" });
   await dialog.getByRole("textbox", { name: "Item title" }).waitFor();
-  await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
-  await dialog
-    .getByRole("link", { name: "Open item", exact: true })
-    .waitFor();
+  const [tracked] = await Promise.all([
+    page.waitForResponse(
+      (reply) =>
+        reply.request().method() === "PUT" &&
+        new URL(reply.url()).pathname ===
+          `/api/agent-sessions/${session.id}/item-tracking`,
+    ),
+    dialog.getByRole("button", { name: "Confirm", exact: true }).click(),
+  ]);
+  check(tracked.ok(), `unread follow-up responded with ${tracked.status()}`);
+  const item = await tracked.json();
+  check(item.itemId, "an unread chat should link to the new item");
+  const linked = page.getByRole("dialog").filter({
+    has: page.getByRole("link", { name: "Open item", exact: true }),
+  });
+  await linked.waitFor();
   await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "hidden" });
+  await linked.waitFor({ state: "hidden" });
   await assertNoHorizontalOverflow(page, "mobile unread row");
   await unread.region.getByText(title, { exact: true }).click();
   await page.waitForURL((url) => url.pathname === `/chats/${session.id}`);
