@@ -104,7 +104,7 @@ func TestWorkspaceChatReviewIsOptInAndDeduplicated(t *testing.T) {
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	conversation, err := f.server.store.CreateAgentSession(ctx, store.CreateAgentSessionInput{
 		CreatedByUserID: f.aliceID, WorkspaceID: agent.WorkspaceID, AgentID: "agent_" + agent.WorkspaceID,
-		Provider: "claude", Source: store.SessionSourceChat, Role: store.AgentSessionRolePersonalAgent, Prompt: "Start review fixture",
+		Provider: "claude", Source: store.SessionSourceChat, Prompt: "Start review fixture",
 	})
 	if err != nil {
 		t.Fatal(err)
