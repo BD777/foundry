@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ArrowRight, Bell, Check, Info, ScrollText } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
@@ -9,7 +9,7 @@ import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
 import { cn } from "../../lib/cn";
 import { relativeWhen } from "../../lib/time-format";
-import { PendingItemRef } from "./pending-item-ref";
+
 import { pendingOrigin, pendingResolved } from "./pending-model";
 import type { PendingItems } from "./use-pending-items";
 
@@ -30,6 +30,7 @@ export function NoticeItemCard({
   showOrigin,
   inItem,
   rowHeader,
+  sourceLine,
 }: {
   item: PendingItem;
   onOpenMessage: (item: PendingItem) => void;
@@ -37,6 +38,7 @@ export function NoticeItemCard({
   showOrigin: boolean;
   inItem?: boolean;
   rowHeader?: PendingCardRowHeader;
+  sourceLine: ReactNode;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
@@ -126,7 +128,7 @@ export function NoticeItemCard({
             )}
           </div>
         )}
-        {inItem ? null : <PendingItemRef item={item} />}
+        {sourceLine}
         {rowHeader ? null : (
           <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
             {showOrigin ? (

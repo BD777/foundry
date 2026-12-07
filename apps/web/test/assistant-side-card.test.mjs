@@ -163,6 +163,8 @@ test("the entry's rows are the sidebar's requests: no notice, no helper's item, 
 });
 
 test("a decision row names the item and workspace and opens its shared card in place", async () => {
+  const { PendingItemCard } =
+    await import("../src/features/pending/pending-item-card.tsx");
   const page = await render(NeedsYouSection, {
     count: 1,
     items: [
@@ -173,12 +175,15 @@ test("a decision row names the item and workspace and opens its shared card in p
           { title: "Which batch?", header: "Batch" },
           { title: "Which window?", header: "Window" },
         ],
+        itemId: "pai_samples",
+        sessionId: "sess_private",
+        sessionWorkspaceId: "ws_assistant",
         itemText: "Compare samples",
         sessionTitle: "sess_private",
       }),
     ],
     renderRequest: (entry) =>
-      createElement("p", null, `Options for ${entry.title}`),
+      createElement(PendingItemCard, { item: entry, pending: {} }),
     workspaceName: () => "Sample project",
   });
   try {
@@ -193,7 +198,19 @@ test("a decision row names the item and workspace and opens its shared card in p
     const dialog = window.document.querySelector("[role=dialog]");
     assert.ok(dialog);
     assert.match(dialog.textContent, /Compare samples · Sample project/);
-    assert.match(dialog.textContent, /Options for Which batch\?/);
+    assert.deepEqual(
+      [...dialog.querySelectorAll("article a")].map((link) => [
+        link.textContent,
+        link.getAttribute("href"),
+      ]),
+      [
+        ["Item Compare samples", "/items/pai_samples"],
+        [
+          "Conversation sess_private",
+          "/chats/sess_private?workspace=ws_assistant",
+        ],
+      ],
+    );
   } finally {
     await page.unmount();
   }

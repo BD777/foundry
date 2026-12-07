@@ -463,7 +463,7 @@ func formatPendingTime(value time.Time) string {
 // session and the name of its workspace.
 type pendingItemView struct {
 	store.PendingItem
-	SessionTitle  string `json:"sessionTitle,omitempty"`
+	store.PendingSessionReference
 	WorkspaceName string `json:"workspaceName,omitempty"`
 	AssistantName string `json:"assistantName,omitempty"`
 	QuestionIndex *int   `json:"questionIndex,omitempty"`
@@ -572,6 +572,7 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	sessions := map[string]*store.AgentSession{}
+	chatTitles := map[string]map[string]string{}
 	conversations := map[string]*pendingAssistantView{}
 	workspaces := map[string]string{}
 	bot := s.cachedNoticeBot()
@@ -613,7 +614,24 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 			if session == nil || session.ArchivedAt != "" {
 				continue
 			}
-			view.SessionTitle = session.Title
+			titles, seen := chatTitles[session.WorkspaceID]
+			if !seen {
+				named, err := s.store.ListChatTitles(ctx, session.WorkspaceID)
+				if err != nil {
+					writeError(w, http.StatusInternalServerError, "read pending item chat titles")
+					return
+				}
+				titles = make(map[string]string, len(named))
+				for _, title := range named {
+					titles[title.ChatID] = title.Title
+				}
+				chatTitles[session.WorkspaceID] = titles
+			}
+			view.SessionTitle = titles[session.ID]
+			if view.SessionTitle == "" {
+				view.SessionTitle = session.Title
+			}
+			view.SessionWorkspaceID = session.WorkspaceID
 			view.Assumed = item.State == store.PendingOpen && item.Rule == store.PendingRuleHeld &&
 				(session.Status == "completed" || session.Status == "failed")
 			view.ConversationAssistant = conversations[item.SessionID]

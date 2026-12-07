@@ -394,10 +394,23 @@ func TestAssistantAskTargetsHelperAndUsesOneEnvelope(t *testing.T) {
 	if result, failed := f.needsYou(t, args); failed {
 		t.Fatalf("ask helper = %s", result)
 	}
+	const chatTitle = "退款对账演练：核对跨日差异与下一轮的工作范围"
+	if _, err := f.db.RenameChat(ctx, f.conversation.ID, store.RenameChatInput{
+		WorkspaceID: f.conversation.WorkspaceID, Title: chatTitle,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	list, _ := f.open(t)
 	if len(list.Items) != 1 || list.Items[0].AnswerSessionID != f.helper.ID {
 		t.Fatalf("question goes to helper: %+v", list.Items)
 	}
+	entry := list.Items[0]
+	if entry.WorkspaceID != f.helper.WorkspaceID || entry.SessionID != f.conversation.ID ||
+		entry.SessionWorkspaceID != f.conversation.WorkspaceID || entry.SessionTitle != chatTitle {
+		t.Fatalf("question must link to the asking conversation in its actual workspace: %+v", entry)
+	}
+
 	path := "/api/pending-items/" + list.Items[0].ID + "/answer"
 	if status, _ := f.personPost(t, path, map[string]any{"text": "Local", "answers": []string{"Local"}}, "partial"); status != http.StatusBadRequest {
 		t.Fatalf("partial answer status = %d", status)

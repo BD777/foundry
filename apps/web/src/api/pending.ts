@@ -3,6 +3,7 @@ import type {
   ItemWaitQuestion,
   ItemWaitSelection,
   PendingQuestionDetails,
+  PendingSessionReference,
 } from "@bd777/foundry-protocol";
 import { request, type RequestOptions } from "./http";
 
@@ -105,7 +106,7 @@ export type PendingFailureCategory =
  * words: a question an Agent asked, an Issue's question, a turn that failed,
  * a tool error only the person can clear.
  */
-export interface PendingItem {
+export interface PendingItem extends PendingSessionReference {
   id: string;
   /** The assistant this item belongs to, or absent when unassigned. */
   assistantId?: string;
@@ -114,7 +115,6 @@ export interface PendingItem {
   workspaceId: string;
   workspaceName?: string;
   sessionId?: string;
-  sessionTitle?: string;
   /**
    * The open item the entry is stuck on, when its session works on one: a
    * helper's item, or the one item its session holds.

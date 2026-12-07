@@ -41,6 +41,12 @@ export { subagentResponseFingerprint } from "./subagent-responses.js";
 
 export * from "./chat.js";
 export * from "./agent-question-reply.js";
+export type {
+  ItemWaitQuestion,
+  ItemWaitSelection,
+  PendingQuestionDetails,
+  PendingSessionReference,
+} from "./contract.gen.js";
 export * from "./device.js";
 export * from "./device-placement.js";
 export * from "./device-sharing.js";

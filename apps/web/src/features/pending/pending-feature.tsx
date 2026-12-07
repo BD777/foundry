@@ -4,16 +4,6 @@ import {
 } from "./unread-workspace-chats";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowRight,
-  Columns2,
-  Inbox,
-  ListChecks,
-  MessageSquareText,
-  Sparkles,
-  User,
-  type LucideIcon,
-} from "lucide-react";
 import type { PendingItem } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -31,6 +21,7 @@ import {
   navigateToIssue,
   navigateToItems,
 } from "../../lib/in-app-navigation";
+import { PendingGroupHeading } from "./pending-group-heading";
 import { PendingItemCard } from "./pending-item-card";
 import {
   groupPendingItems,
@@ -60,9 +51,13 @@ export function openPendingItem(item: PendingItem): void {
     navigateToItems("", item.itemId);
   else if (item.source === "assistant_inbox" && item.sessionId)
     // A saved message's attempt is the assistant's conversation itself.
-    navigateToChat(item.sessionId, item.workspaceId);
+    navigateToChat(item.sessionId, item.sessionWorkspaceId ?? item.workspaceId);
   else if (item.sessionId)
-    navigateToChatMessage(item.sessionId, item.workspaceId, item.messageId);
+    navigateToChatMessage(
+      item.sessionId,
+      item.sessionWorkspaceId ?? item.workspaceId,
+      item.messageId,
+    );
 }
 
 /**
@@ -244,36 +239,7 @@ export function PendingFeature({
               className="grid min-w-0 gap-1.5"
               key={group.key}
             >
-              <header className="flex min-h-7 min-w-0 items-center justify-between gap-3 pl-1">
-                <div className="flex min-w-0 items-center gap-2">
-                  <GroupIcon groupKey={group.key} />
-                  <h2 className="min-w-0 truncate text-xs font-semibold text-ink-muted">
-                    {group.title}
-                  </h2>
-                  {group.workspaceName &&
-                  group.workspaceName !== group.title ? (
-                    <span className="flex-none text-2xs text-ink-faint">
-                      {group.workspaceName}
-                    </span>
-                  ) : null}
-                </div>
-                {group.issueId || group.sessionId ? (
-                  <Button
-                    className="flex-none text-ink-muted"
-                    onClick={() =>
-                      group.issueId
-                        ? navigateToIssue(group.issueId)
-                        : group.sessionId &&
-                          navigateToChat(group.sessionId, group.workspaceId)
-                    }
-                    size="sm"
-                    variant="ghost"
-                  >
-                    {group.issueId ? t("page.openIssue") : t("page.openChat")}
-                    <ArrowRight aria-hidden="true" size={14} />
-                  </Button>
-                ) : null}
-              </header>
+              <PendingGroupHeading group={group} />
               <div className="grid min-w-0 rounded-xl bg-panel shadow-card">
                 {pendingCards(group.items).map(({ item, questionSet }) => (
                   <div
@@ -285,6 +251,8 @@ export function PendingFeature({
                     key={item.id}
                   >
                     <PendingItemCard
+                      currentSessionId={group.sessionId}
+                      hideItemSource={Boolean(group.itemId)}
                       item={item}
                       onOpenMessage={openPendingItem}
                       pending={pending}
@@ -321,22 +289,4 @@ export function PendingFeature({
       ) : null}
     </PageSurface>
   );
-}
-
-/** Where a group's items come from, by its key: a chat, an Issue, an item,
- * the assistant's own inbox, the person's account, or notices. */
-const groupIcons: Array<[string, LucideIcon]> = [
-  ["session:", MessageSquareText],
-  ["issue:", Columns2],
-  ["item:", ListChecks],
-  ["assistant:", Sparkles],
-  ["personal", User],
-  ["notices", Inbox],
-];
-
-function GroupIcon({ groupKey }: { groupKey: string }) {
-  const Icon = groupIcons.find(([prefix]) => groupKey.startsWith(prefix))?.[1];
-  return Icon ? (
-    <Icon aria-hidden="true" className="flex-none text-ink-faint" size={13} />
-  ) : null;
 }

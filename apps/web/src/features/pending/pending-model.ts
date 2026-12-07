@@ -26,6 +26,7 @@ export interface PendingGroup {
   title: string;
   workspaceId: string;
   workspaceName: string;
+  itemId?: string;
   sessionId?: string;
   issueId?: string;
   items: PendingItem[];
@@ -161,8 +162,11 @@ export function groupPendingItems(
               : own
                 ? personal
                 : (item.issueId ? item.title : item.sessionTitle) || untitled,
-        workspaceId: notice ? "" : item.workspaceId,
+        workspaceId: notice
+          ? ""
+          : (item.sessionWorkspaceId ?? item.workspaceId),
         workspaceName: notice ? "" : (item.workspaceName ?? ""),
+        itemId: waitingItem ? item.itemId : undefined,
         sessionId:
           notice || inbox || waitingItem || item.issueId
             ? undefined

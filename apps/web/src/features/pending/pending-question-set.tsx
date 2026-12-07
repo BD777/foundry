@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ArrowUpRight, MessageCircleQuestion } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
@@ -36,6 +36,7 @@ export function PendingQuestionSet({
   onOpenMessage,
   replySet,
   rowHeader,
+  sourceLine,
 }: {
   questions: PendingItem[];
   drafts?: PendingDrafts;
@@ -44,6 +45,7 @@ export function PendingQuestionSet({
   onOpenMessage: (item: PendingItem) => void;
   replySet: PendingItems["replySet"];
   rowHeader?: PendingCardRowHeader;
+  sourceLine: ReactNode;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
@@ -140,15 +142,18 @@ export function PendingQuestionSet({
           void submit();
         }}
       >
-        {rowHeader ? (
-          <span className="text-xs text-ink-muted">{summary}</span>
-        ) : (
-          <PendingQuestionHeader
-            item={first}
-            title={summary}
-            titleId={titleId}
-          />
-        )}
+        <div className="grid min-w-0 gap-0.5">
+          {rowHeader ? (
+            <span className="text-xs text-ink-muted">{summary}</span>
+          ) : (
+            <PendingQuestionHeader
+              item={first}
+              title={summary}
+              titleId={titleId}
+            />
+          )}
+          {sourceLine}
+        </div>
         {first.context?.trim() ? (
           <QuestionProse
             clamp={2}

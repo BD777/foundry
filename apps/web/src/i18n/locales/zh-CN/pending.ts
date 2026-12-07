@@ -35,7 +35,6 @@ export const pending: Translation<typeof en> = {
     emptyResolved: "本周没有已解决的事项",
     emptyResolvedBody: "已回复、标记完成或忽略的事项会在这里保留 7 天。",
     untitled: "未命名对话",
-    openChat: "打开对话",
     openIssue: "打开 Issue",
     groupLabel: "{{workspace}} 中的 {{title}}",
     notices: "知会",
@@ -109,7 +108,8 @@ export const pending: Translation<typeof en> = {
         "它所在的电脑离线，这件事先交给你。在你或助理处理之前会一直留在这里。",
       assistant_timeout: "助理 10 分钟内没有处理",
     },
-    itemRef: "事项：{{text}}",
+    itemRef: "事项",
+    chatRef: "对话",
     occurrences: "出现 {{count}} 次",
     notice: {
       sending: "正在发到飞书",

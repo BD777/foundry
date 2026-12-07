@@ -39,3 +39,11 @@ type PendingQuestionDetails struct {
 	// Unranked The runtime's option order does not indicate a recommendation.
 	Unranked bool `json:"unranked,omitempty"`
 }
+
+// PendingSessionReference Display and routing data for the conversation a pending item came from.
+type PendingSessionReference struct {
+	SessionTitle string `json:"sessionTitle,omitempty"`
+
+	// SessionWorkspaceID The source conversation's workspace, which can differ from the pending item's workspace.
+	SessionWorkspaceID string `json:"sessionWorkspaceId,omitempty"`
+}
