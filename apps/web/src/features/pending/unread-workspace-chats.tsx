@@ -1,7 +1,8 @@
 import { ChatItemTracking } from "../../components/conversation/chat-item-tracking";
+import { markdownPreview } from "../../components/conversation/markdown-preview";
 import { ClampedText } from "../../components/ui/clamped-text";
 import { relativeWhen } from "../../lib/time-format";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   listUnreadWorkspaceChats,
@@ -80,6 +81,14 @@ export function UnreadWorkspaceChatsView({
   state: ReturnType<typeof useUnreadWorkspaceChats>;
 }) {
   const { t } = useTranslation("pending");
+  const rows = useMemo(
+    () =>
+      page?.sessions.map((chat) => ({
+        chat,
+        preview: chat.answerExcerpt && markdownPreview(chat.answerExcerpt),
+      })),
+    [page?.sessions],
+  );
   return (
     <section
       className="flex min-w-0 flex-col gap-3"
@@ -102,9 +111,9 @@ export function UnreadWorkspaceChatsView({
       {page?.sessions.length === 0 && !busy ? (
         <EmptyState body={null} title={t("page.noUnreadChats")} />
       ) : null}
-      {page?.sessions.length ? (
+      {rows?.length ? (
         <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
-          {page.sessions.map((chat) => (
+          {rows.map(({ chat, preview }) => (
             <li
               key={chat.id}
               className="relative grid min-w-0 gap-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
@@ -119,21 +128,36 @@ export function UnreadWorkspaceChatsView({
                     {chat.title || t("page.untitled")}
                   </span>
                 </Button>
-                <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-ink-faint">
-                  <span>{workspaceNames.get(chat.workspaceId)}</span>
+                <div className="flex min-w-0 items-baseline gap-1 text-xs text-ink-faint">
+                  <span
+                    className="min-w-0 truncate"
+                    title={workspaceNames.get(chat.workspaceId)}
+                  >
+                    {workspaceNames.get(chat.workspaceId) ||
+                      t("page.workspace")}
+                  </span>
                   {chat.answerAt ? (
-                    <time dateTime={chat.answerAt} title={chat.answerAt}>
-                      {relativeWhen(chat.answerAt)}
-                    </time>
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <time
+                        className="shrink-0 whitespace-nowrap"
+                        dateTime={chat.answerAt}
+                        title={chat.answerAt}
+                      >
+                        {relativeWhen(chat.answerAt)}
+                      </time>
+                    </>
                   ) : null}
                 </div>
-                {chat.answerExcerpt ? (
+                {preview ? (
                   <ClampedText
                     clamp={1}
                     tone="muted"
                     toggleClassName="relative z-1"
                   >
-                    {chat.answerExcerpt}
+                    {preview.kind === "text"
+                      ? preview.text
+                      : t(`page.previewBlock.${preview.kind}`)}
                   </ClampedText>
                 ) : null}
               </div>

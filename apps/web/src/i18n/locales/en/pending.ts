@@ -9,6 +9,8 @@ export const pending = {
     loadingUnread: "Reading unread chats…",
     unreadFailed: "Unread chats could not be loaded.",
     noUnreadChats: "No unread chats",
+    workspace: "Workspace",
+    previewBlock: { code: "[Code]", diagram: "[Diagram]" },
     markChatRead: "Mark read",
     moreUnreadChats: "Load more",
     assistantHandling: "Your assistant is handling · {{count}}",

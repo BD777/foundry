@@ -11,6 +11,8 @@ export const pending: Translation<typeof en> = {
     loadingUnread: "正在读取未读会话…",
     unreadFailed: "无法读取未读会话。",
     noUnreadChats: "没有未读会话",
+    workspace: "工作区",
+    previewBlock: { code: "[代码]", diagram: "[图表]" },
     markChatRead: "标为已读",
     moreUnreadChats: "加载更多",
     assistantHandling: "助理在处理 · {{count}}",

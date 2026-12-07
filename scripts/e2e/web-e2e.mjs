@@ -500,6 +500,9 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     "the unread row should show when the answer arrived and a preview",
   );
   const row = unread.region.getByRole("listitem").filter({ hasText: title });
+  await row.getByText(workspace.name, { exact: true }).waitFor();
+  await row.getByText("·", { exact: true }).waitFor();
+  await row.locator("time").waitFor();
   await row
     .getByRole("button", { name: "Ask Assistant to follow", exact: true })
     .click();
