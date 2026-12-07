@@ -92,14 +92,19 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 		t.Fatalf("register multi-runtime daemon: %v", err)
 	}
 
-	createSession := func(provider, source string) string {
+	createSession := func(provider, source string, owners ...string) string {
+		owner := ""
+		if len(owners) > 0 {
+			owner = owners[0]
+		}
 		t.Helper()
 		session, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
-			WorkspaceID: claudeChat.WorkspaceID,
-			AgentID:     "agent_" + provider,
-			Provider:    provider,
-			Prompt:      "check progressive disclosure",
-			Source:      source,
+			WorkspaceID:     claudeChat.WorkspaceID,
+			AgentID:         "agent_" + provider,
+			Provider:        provider,
+			Prompt:          "check progressive disclosure",
+			Source:          source,
+			CreatedByUserID: owner,
 		})
 		if err != nil {
 			t.Fatalf("create %s session: %v", provider, err)
@@ -142,6 +147,50 @@ func TestMCPProgressiveDisclosureCompactsNonSearchRuntimes(t *testing.T) {
 			if !slices.Contains(names, core) {
 				t.Errorf("%s compact surface missing core tool %s", name, core)
 			}
+		}
+	}
+
+	owner, err := db.CreateUser(ctx, store.NewUser{Username: "compact_assistant_owner", PasswordHash: "h", Role: store.RoleMember})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{
+		UserID: owner.ID, Name: "Compact Assistant", WorkspaceID: claudeChat.WorkspaceID, HomeDeviceID: claudeChat.DeviceID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assistantToken := createSession("antigravity", "chat", owner.ID)
+	list := mcpCallRaw(t, handler, "/api/mcp", assistantToken, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	tools := map[string]map[string]any{}
+	for _, raw := range list["result"].(map[string]any)["tools"].([]any) {
+		tool := raw.(map[string]any)
+		tools[tool["name"].(string)] = tool
+	}
+	schema := func(name string) map[string]any {
+		t.Helper()
+		if tools[name] == nil {
+			t.Fatalf("Antigravity assistant compact list omitted %s", name)
+		}
+		return tools[name]["inputSchema"].(map[string]any)["properties"].(map[string]any)
+	}
+	properties := schema("needs_you")
+	questions := properties["questions"].(map[string]any)
+	fields := questions["items"].(map[string]any)["properties"].(map[string]any)
+	options := fields["options"].(map[string]any)
+	if questions["minItems"] != float64(1) || questions["maxItems"] != float64(4) ||
+		options["minItems"] != float64(2) || options["maxItems"] != float64(4) ||
+		fields["header"].(map[string]any)["maxLength"] != float64(12) || fields["recommended"] == nil ||
+		fields["multiSelect"] == nil || properties["answers"] == nil || properties["context"] == nil {
+		t.Fatalf("Antigravity assistant question constraints missing: %+v", properties)
+	}
+	if properties["question"] != nil || properties["options"] != nil {
+		t.Fatalf("Antigravity assistant still receives retired ask arguments: %+v", properties)
+	}
+	item := schema("update_list")["item"].(map[string]any)["properties"].(map[string]any)
+	plan := item["plan"].(map[string]any)["properties"].(map[string]any)
+	for _, field := range []string{"waitingFor", "waitingOn", "waitQuestion"} {
+		if plan[field] != nil {
+			t.Errorf("Antigravity assistant still receives update_list plan.%s", field)
 		}
 	}
 

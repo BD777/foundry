@@ -13,6 +13,14 @@ export {
   type AgentQuestionReply,
 } from "@bd777/foundry-protocol";
 
+/** The display label omits a recommendation suffix while the reply keeps the runtime value. */
+export function agentOptionLabel(option: string): string {
+  return (
+    option.replace(/\s*[(（]\s*(recommended|推荐)\s*[)）]\s*$/i, "").trim() ||
+    option
+  );
+}
+
 /** A question's native item id, without a Foundry turn prefix ("<input>/"). */
 const nativeItemId = (id: string) => id.split("/").at(-1) ?? id;
 

@@ -2522,7 +2522,7 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: add or update the person's items, plans, done things"
     },
-    "description": "Manage the person's items. add captures an item (intentKey deduplicates). update edits item.id at revision. steer sends an instruction from the assistant's main chat into an open item's own conversation without holding it in main chat. quote from this chat is required for add/decide or changing text/when/at/remind (optional on steer). done needs plan.evidence; dropped/reopen need reason. plan waiting+waitingOn=person surfaces waitingFor in Needs you. archive/restore/claim/release take item.id. decide records decision (optional supersedes). home sets workspace (\"\"=inbox).",
+    "description": "Manage the person's items. Update uses item.id and revision. Add and decide, or changes to text or timing, need their verbatim quote. Done requires plan.evidence. Drop or reopen requires reason. Use needs_you ask for a decision. Steer sends an instruction to the item's chat.",
     "summary": "Captures the person’s items and records their progress, status, ownership and reminders.",
     "limits": [
       "One item per call; text at most 200 characters, when at most 60, summary at most 1500.",
@@ -2634,13 +2634,6 @@
                 "nextAction": {
                   "type": "string"
                 },
-                "waitingFor": {
-                  "type": "string"
-                },
-                "waitingOn": {
-                  "type": "string",
-                  "enum": ["person"]
-                },
                 "workspaceId": {
                   "type": "string"
                 },
@@ -2746,7 +2739,7 @@
       "anthropic/searchHint": "person list & memory: needs-you list, ask, hand over, tell, close items",
       "anthropic/alwaysLoad": true
     },
-    "description": "Manage the person's Needs you list (questions, approvals, stuck helpers). Your items stay yours until you decide. op list: open items. op ask: non-blocking question (optional 2-4 options); answer returns as a message. op hand_over: hand an item (or sessionId) to the person with note (optional options); their answer reaches the helper. op tell: dismissible FYI note for sessionId (default this). op resolve: close your item (withdraws your own question; for waiting helper pass answer or reason; connector_write approval needs answer \"Approve\" + personQuote).",
+    "description": "Ask one to four decisions in one card. From main chat, pass the tracked item's id as itemId for decisions about that item, including one just added with update_list. In an item's own chat, itemId defaults to that item. Without a target, answers return to this conversation. itemId routes to its follower, sessionId to its helper. For more than four decisions use multiple asks on the same item. answer gives a helper's full set of native answers with a reason. hand_over preserves the helper's questions. resolve closes, tell posts news, list reads open requests.",
     "summary": "Lists, asks, hands over, tells and closes the items in the person's \"needs you\" list.",
     "limits": [
       "Only the items of the assistant's own person; hand_over and resolve only items of its own helpers, and resolve the questions it asked.",
@@ -2759,42 +2752,96 @@
       "properties": {
         "op": {
           "type": "string",
-          "enum": ["list", "ask", "hand_over", "tell", "resolve"]
+          "enum": ["list", "ask", "answer", "hand_over", "tell", "resolve"]
         },
         "itemId": {
           "type": "string",
-          "description": "Item id for hand_over/resolve (or use sessionId)."
+          "description": "ask: tracked item's id (from update_list or read_list). answer/hand_over/resolve: pending request."
         },
         "sessionId": {
           "type": "string",
-          "description": "Helper session (hand_over/resolve) or news source (tell)."
+          "description": "ask: helper. hand_over/resolve: helper. tell: news source."
         },
-        "question": {
-          "type": "string",
-          "description": "ask: one-sentence question (<=600 chars)."
-        },
-        "options": {
+        "questions": {
           "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
           "items": {
-            "type": "string"
+            "type": "object",
+            "required": ["question", "options"],
+            "properties": {
+              "header": {
+                "type": "string",
+                "maxLength": 12
+              },
+              "question": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "options": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "required": ["label"],
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "maxLength": 160
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 600
+                    }
+                  }
+                }
+              },
+              "multiSelect": {
+                "type": "boolean"
+              },
+              "recommended": {
+                "type": "array",
+                "uniqueItems": true,
+                "maxItems": 4,
+                "description": "Zero-based indexes. Single select allows at most one.",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                }
+              }
+            }
+          }
+        },
+        "answers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "maxLength": 2000
           },
-          "description": "ask/hand_over: 2-4 choices (<=80 chars each; suffix recommended with (推荐))."
+          "description": "answer: one per question in order. Join multiple selected labels with comma-space."
+        },
+        "context": {
+          "type": "string",
+          "maxLength": 2000
         },
         "note": {
           "type": "string",
-          "description": "hand_over/tell: 1-2 sentences for the person (<=600 chars)."
+          "maxLength": 600
         },
         "answer": {
           "type": "string",
-          "description": "resolve: reply to waiting helper (\"Approve\" approves)."
+          "description": "resolve: reply to a waiting helper."
         },
         "reason": {
           "type": "string",
-          "description": "resolve: why declined or unanswered (<=600 chars)."
+          "maxLength": 600
         },
         "personQuote": {
           "type": "string",
-          "description": "resolve Approve on connector_write: person's verbatim words (<=500 chars, … for omissions)."
+          "description": "resolve connector approval: person's verbatim words."
         }
       },
       "required": ["op"]

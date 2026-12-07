@@ -1,13 +1,14 @@
 import { useState } from "react";
 import type { ChatAttachment } from "@bd777/foundry-protocol";
 
-export type PendingAnswer = { option: string } | { text: string };
+import type { QuestionResponse } from "../../components/conversation/question-fields";
 
 interface PendingDraft {
   text?: string;
   replying?: boolean;
   attachments?: ChatAttachment[];
-  answer?: PendingAnswer;
+  answer?: QuestionResponse;
+  questionAnswers?: Record<number, QuestionResponse>;
 }
 
 export type PendingDrafts = Map<string, PendingDraft>;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
+import { flushRadixTimers } from "./radix-cleanup.mjs";
 import {
   agentQuestionReplyText,
   nativeQuestionItemId,
@@ -498,25 +499,48 @@ test("the global page labels where every item came from and filters by assistant
   const { host, root } = await render(list);
   assert.match(
     host.querySelector("#pending-item-a").textContent,
-    /Decision requested·Quarterly plan/,
+    /Decision requestedQuarterly plan/,
   );
   assert.match(
     host.querySelector("#pending-item-b").textContent,
-    /Decision requested·Trip/,
+    /Decision requestedTrip/,
   );
   assert.match(
     host.querySelector("#pending-item-none").textContent,
-    /Decision requested·Personal project/,
+    /Decision requestedPersonal project/,
   );
-  await act(async () => buttonNamed(host, "Work").click());
+  const selectAssistant = async (label) => {
+    const trigger = host.querySelector(
+      'button[aria-label^="Filter by assistant:"]',
+    );
+    assert.ok(trigger);
+    await act(() =>
+      trigger.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    const chosen = [
+      ...window.document.querySelectorAll("[role=menuitemradio]"),
+    ].find((option) => option.textContent.trim() === label);
+    assert.ok(chosen);
+    await act(() => chosen.click());
+    await flushRadixTimers(window);
+    assert.equal(
+      trigger.getAttribute("aria-label"),
+      "Filter by assistant: " + label,
+    );
+  };
+  await selectAssistant("Work");
   assert.match(host.textContent, /Work question/);
   assert.doesNotMatch(host.textContent, /Home question|Unassigned question/);
-  await act(async () =>
-    buttonNamed(host, "Not assigned to an assistant").click(),
-  );
+  await selectAssistant("Not assigned to an assistant");
   assert.match(host.textContent, /Unassigned question/);
   assert.doesNotMatch(host.textContent, /Work question|Home question/);
-  await act(async () => buttonNamed(host, "All").click());
+  await selectAssistant("All");
   assert.match(host.textContent, /Work question/);
   assert.match(host.textContent, /Home question/);
   assert.match(host.textContent, /Unassigned question/);
@@ -543,8 +567,12 @@ function accessibleName(element) {
 }
 
 const optionButton = (host, label) =>
-  [...host.querySelectorAll("button")].find(
-    (button) => accessibleName(button) === label,
+  [
+    ...host.querySelectorAll('input[type="radio"], input[type="checkbox"]'),
+  ].find(
+    (option) =>
+      accessibleName(option) === label ||
+      option.labels?.[0]?.textContent.trim() === label,
   );
 
 test("a three-question call selects locally and sends all indexes in one reply", async () => {
@@ -578,32 +606,26 @@ test("a three-question call selects locally and sends all indexes in one reply",
   try {
     const card = host.querySelector("article");
     assert.equal(host.querySelectorAll("article").length, 1);
-    assert.deepEqual(
-      [...card.querySelectorAll("legend")].map((node) => node.textContent),
-      ["1/3", "2/3", "3/3"],
-    );
+    assert.equal(card.querySelectorAll("fieldset").length, 3);
     const send = buttonNamed(card, "Send answers");
     const field = card.querySelector("textarea");
     assert.ok(field, "free-text question has an immediate textarea");
-    assert.equal(field.labels[0].textContent, "Answer to question 2");
+    assert.equal(field.getAttribute("aria-label"), "Answer to question 2");
     assert.ok(field.classList.contains("fdy-field-boxed"));
     assert.ok(field.classList.contains("field-sizing-content"));
-    const first = card.querySelector(
-      '[role="radio"][aria-label="First draft"]',
-    );
-    assert.ok(first.querySelector(".lucide-circle"));
-    assert.equal(first.querySelector(".lucide-chevron-right"), null);
+    const first = optionButton(card, "First draft");
+    assert.equal(first.type, "radio");
     const posted = () =>
       calls.filter(
         (call) => call.method === "POST" && call.path.endsWith("/queue"),
       );
     assert.ok(send.disabled);
     await act(async () => optionButton(card, "First draft").click());
-    assert.equal(first.getAttribute("aria-checked"), "true");
+    assert.equal(first.checked, true);
     assert.equal(posted().length, 0);
     assert.ok(send.disabled);
     await act(async () => optionButton(card, "Second draft").click());
-    assert.equal(first.getAttribute("aria-checked"), "false");
+    assert.equal(first.checked, false);
     await act(async () => optionButton(card, "Test route").click());
     assert.ok(send.disabled);
     await typeInto(field, "The weekend lead");
@@ -628,7 +650,7 @@ test("a three-question call selects locally and sends all indexes in one reply",
   }
 });
 
-test("a lone unanswered question still sends on one click with its original index", async () => {
+test("a lone unanswered question submits its original index", async () => {
   const { host, root, calls } = await render({
     open: 1,
     bySession: { sess_1: 1 },
@@ -643,8 +665,12 @@ test("a lone unanswered question still sends on one click with its original inde
   try {
     assert.equal(buttonNamed(host, "Send answers"), undefined);
     const option = optionButton(host, "Use test route");
-    assert.ok(option.querySelector(".lucide-chevron-right"));
     await act(async () => option.click());
+    assert.equal(
+      calls.some((call) => call.path.endsWith("/queue")),
+      false,
+    );
+    await act(async () => buttonNamed(host, "Send").click());
     const sent = calls.find(
       (call) => call.method === "POST" && call.path.endsWith("/queue"),
     );
@@ -658,7 +684,7 @@ test("a lone unanswered question still sends on one click with its original inde
   }
 });
 
-test("an option is a button named by its label; the recommended mark is described, not named (DEV-296)", async () => {
+test("the recommended radio uses its option label as the accessible name", async () => {
   const list = {
     open: 1,
     bySession: { sess_1: 1 },
@@ -678,8 +704,8 @@ test("an option is a button named by its label; the recommended mark is describe
   assert.ok(first, host.innerHTML);
   assert.ok(second, host.innerHTML);
   for (const option of [first, second]) {
-    assert.equal(option.tagName, "BUTTON");
-    assert.equal(option.type, "button");
+    assert.equal(option.tagName, "INPUT");
+    assert.equal(option.type, "radio");
     assert.ok(option.getAttribute("aria-label"));
     assert.equal(option.hasAttribute("tabindex"), false);
   }
@@ -690,9 +716,8 @@ test("an option is a button named by its label; the recommended mark is describe
   );
   assert.equal(described?.textContent, "Recommended");
   assert.match(first.parentElement.textContent, /Recommended/);
-  // A button is answered by its click, which the browser also fires for Enter
-  // on the focused button: the reply goes to the question's own answer route.
   await act(async () => second.click());
+  await act(async () => buttonNamed(host, "Send").click());
   const answered = calls.find((call) =>
     call.path.endsWith("/api/pending-items/pnd_1/answer"),
   );
@@ -730,7 +755,7 @@ test("the page shows an item in its own words and replies into its chat", async 
     "Closed rows",
   );
   const ask = host.querySelector(".fdy-pending-question-ask");
-  const choices = optionButton(host, "Alpha").closest('[role="group"]');
+  const choices = optionButton(host, "Alpha").closest("fieldset");
   const background = host.querySelector(".fdy-pending-question-background");
   assert.equal(ask.textContent, "Keep the closed rows blocked?");
   assert.ok(
@@ -755,14 +780,13 @@ test("the page shows an item in its own words and replies into its chat", async 
     .map((id) => host.ownerDocument.getElementById(id));
   assert.match(badge.parentElement.textContent, /^Alpha Recommended$/);
   assert.equal(description.textContent, "Preserve the earlier results.");
-  assert.ok(description.querySelector(".line-clamp-4"));
   assert.equal(buttonNamed(host, "Done"), undefined);
   assert.equal(buttonNamed(host, "Abandon"), undefined);
   assert.equal(buttonNamed(host, "Not for me"), undefined);
   assert.equal(buttonNamed(host, "Open message"), undefined);
-  assert.ok(buttonNamed(host, "Reply…"));
-  // An option is the answer: one click sends it into the chat.
+  assert.ok(host.querySelector('input[value="other"]'));
   await act(async () => optionButton(host, "Run them too").click());
+  await act(async () => buttonNamed(host, "Send").click());
   const sent = calls.find((call) =>
     call.path.includes("/api/chats/sess_1/queue"),
   );
@@ -1746,7 +1770,7 @@ test("a long hand-over whose title is its note cut short shows the note once", a
   assert.equal(card.textContent.split("找到两批候选").length - 1, 1);
   const ask = card.querySelector(".fdy-pending-question-ask");
   assert.equal(ask.textContent, note);
-  assert.ok(ask.classList.contains("line-clamp-2"));
+  assert.ok(ask.classList.contains("line-clamp-3"));
   assert.equal(host.querySelector(".fdy-pending-item-handed"), null);
   assert.ok(host.querySelector(".fdy-pending-item-handed-meta"));
   assert.equal(host.querySelectorAll(".fdy-pending-item-excerpt").length, 0);
@@ -2067,15 +2091,15 @@ test("an approval shows its command without the fence lines, open and resolved; 
   assert.ok(openCard, "the open approval card");
   const openDetail = openCard.querySelector(".fdy-pending-item-approval");
   assert.ok(openDetail, "the detail shows in the open card");
-  assert.ok(openDetail.querySelector(".font-mono"), "monospace");
-  assert.match(openDetail.textContent, /^git push origin main/);
+  assert.ok(openDetail.querySelector("code"), "code is rendered as Markdown");
+  assert.equal(openDetail.querySelector("code").textContent.trim(), command);
   assert.doesNotMatch(openDetail.textContent, /```/);
-  assert.ok(buttonNamed(openCard, "Approve"), "Approve stays");
-  assert.ok(buttonNamed(openCard, "Deny"), "Deny stays");
+  assert.ok(optionButton(openCard, "Approve"), "Approve stays");
+  assert.ok(optionButton(openCard, "Deny"), "Deny stays");
   const bareCard = cardTitled(host, "Allow this other command?", "open");
   assert.ok(bareCard, "the approval card without detail");
   assert.equal(bareCard.querySelector(".fdy-pending-item-approval"), null);
-  assert.ok(buttonNamed(bareCard, "Approve"));
+  assert.ok(optionButton(bareCard, "Approve"));
   await showResolvedItems(host);
   const resolvedCard = cardTitled(host, "Allow these file changes?", "replied");
   assert.ok(resolvedCard, "the resolved approval card");
@@ -2233,9 +2257,10 @@ test("an assistant's question is answered through its item, one option at a time
   const { host, root, calls } = await render(list);
   assert.match(
     host.querySelector("#pending-item-pnd_q1").textContent,
-    /Decision requested·Ada/,
+    /Decision requestedAda/,
   );
   await act(async () => optionButton(host, "Travel").click());
+  await act(async () => buttonNamed(host, "Send").click());
   const answered = calls.find((call) =>
     call.path.endsWith("/api/pending-items/pnd_q1/answer"),
   );
@@ -2593,4 +2618,97 @@ test("an answer that is not a chat message takes no files and offers no skills",
   );
   await act(async () => root.unmount());
   host.remove();
+});
+
+test("a structured item wait keeps prompt breaks and submits choice indexes with custom words", async () => {
+  const prompt =
+    "首轮盘点已完成。\n请选下一步。\n\n- 优先复用已有资源\n- 保留回滚路径";
+  const { host, root, calls } = await render({
+    open: 1,
+    bySession: {},
+    items: [
+      item({
+        source: "item_wait",
+        sessionId: undefined,
+        itemWaitText: prompt,
+        waitQuestion: {
+          choices: [
+            { label: "测试对账" },
+            { label: "准备测试数据" },
+            { label: "等待授权" },
+          ],
+          recommended: [1],
+          multiSelect: true,
+        },
+      }),
+    ],
+  });
+  try {
+    const question = host.querySelector(".fdy-pending-question-ask");
+    assert.ok(question.querySelector("br"), "soft line breaks remain visible");
+    assert.equal(question.querySelectorAll("li").length, 2);
+    const data = optionButton(host, "准备测试数据");
+    assert.equal(data.type, "checkbox");
+    assert.match(data.labels[0].textContent, /Recommended/);
+    await act(async () => data.click());
+    await act(async () => optionButton(host, "测试对账").click());
+    await act(async () => host.querySelector('input[value="other"]').click());
+    await typeInto(host.querySelector("textarea"), "保留原始数据");
+    await act(async () => sendButton(host).click());
+    const answer = calls.find((call) => call.path.endsWith("/pnd_1/answer"));
+    assert.deepEqual(answer?.body, {
+      text: "测试对账, 准备测试数据, 保留原始数据",
+      selection: { indexes: [0, 1], custom: "保留原始数据" },
+    });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("an assistant question set sends one complete ordered answer", async () => {
+  const { host, root, calls } = await render({
+    open: 1,
+    bySession: {},
+    items: [
+      item({
+        source: "assistant_question",
+        questions: [
+          {
+            title: "Which environment?",
+            header: "Environment",
+            options: ["PPE", "Local"],
+            recommended: [0],
+          },
+          {
+            title: "Which checks?",
+            header: "Checks",
+            options: ["Reconciliation", "Logs"],
+            multiSelect: true,
+          },
+        ],
+      }),
+    ],
+  });
+  try {
+    const card = host.querySelector(".fdy-pending-item");
+    assert.equal(
+      card.querySelector(".fdy-pending-item-title").textContent,
+      "2 questions · Environment · Checks",
+    );
+    assert.equal(card.textContent.match(/Which environment\?/g)?.length, 1);
+    const submit = buttonNamed(host, "Send answers");
+    assert.ok(submit?.disabled);
+    assert.ok(optionButton(host, "PPE")?.checked);
+    await act(async () => optionButton(host, "Logs").click());
+    await act(async () => submit.click());
+    const answer = calls.find((call) => call.path.endsWith("/pnd_1/answer"));
+    assert.deepEqual(answer?.body, {
+      text: "PPE\nLogs",
+      answers: ["PPE", "Logs"],
+    });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });

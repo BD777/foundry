@@ -2,10 +2,25 @@
 
 package store
 
+// ItemWaitSelection The person's selection from the exact item wait.
+type ItemWaitSelection struct {
+	// Indexes Zero-based indexes in the order the choices were offered.
+	Indexes []int `json:"indexes,omitempty"`
+
+	// Custom The person's additional or alternative answer.
+	Custom string `json:"custom,omitempty"`
+}
+
 // PendingItemAnswerInput defines model for PendingItemAnswerInput.
 type PendingItemAnswerInput struct {
 	// Text The person's answer as they typed it. Foundry trims it; an answer to an assistant's question goes to that conversation as the person's own words.
 	Text string `json:"text"`
+
+	// Answers One answer per question in original order.
+	Answers []string `json:"answers,omitempty"`
+
+	// Selection The person's selection from the exact item wait.
+	Selection *ItemWaitSelection `json:"selection,omitempty"`
 }
 
 // PendingQuestionDetails Presentation metadata retained from the runtime's structured question.
@@ -17,4 +32,10 @@ type PendingQuestionDetails struct {
 
 	// Background Additional detail supplied by the question tool.
 	Background string `json:"background,omitempty"`
+
+	// MultiSelect The runtime allows choosing several options.
+	MultiSelect bool `json:"multiSelect,omitempty"`
+
+	// Unranked The runtime's option order does not indicate a recommendation.
+	Unranked bool `json:"unranked,omitempty"`
 }

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -43,17 +42,25 @@ func conversationInbox(t *testing.T, f needsYouFixture) []store.SessionInboxItem
 	return items
 }
 
+func askArgs(question string, labels ...string) map[string]any {
+	options := make([]map[string]string, len(labels))
+	for i, label := range labels {
+		options[i] = map[string]string{"label": label}
+	}
+	return map[string]any{"op": "ask", "questions": []map[string]any{{"question": question, "options": options}}}
+}
+
 func TestAssistantAskRecordsOneItemForThePerson(t *testing.T) {
 	t.Parallel()
 	f := newNeedsYouFixture(t)
 	const question = "Save the receipt to the Q3 folder, or to Travel?"
 	options := []string{"Q3 folder", "Travel"}
 
-	text, failed := f.needsYou(t, map[string]any{"op": "ask", "question": question, "options": options})
+	text, failed := f.needsYou(t, askArgs(question, options...))
 	if failed || !strings.Contains(text, `"asked"`) || !strings.Contains(text, question) {
 		t.Fatalf("ask = %s (failed %v)", text, failed)
 	}
-	if _, failed := f.needsYou(t, map[string]any{"op": "ask", "question": question, "options": options}); failed {
+	if _, failed := f.needsYou(t, askArgs(question, options...)); failed {
 		t.Fatal("repeating a question failed")
 	}
 	list, _ := f.open(t)
@@ -63,20 +70,22 @@ func TestAssistantAskRecordsOneItemForThePerson(t *testing.T) {
 	item := list.Items[0]
 	if item.Source != store.PendingSourceAssistantQuestion || item.SessionID != f.conversation.ID ||
 		item.AssistantID == "" || store.PendingHandledBy(item.PendingItem) != store.PendingHandlerPerson ||
-		item.Title != question || strings.Join(item.Options, "|") != "Q3 folder|Travel" || item.Note != "" {
+		item.Title != question || strings.Join(item.Questions[0].Options, "|") != "Q3 folder|Travel" || item.Note != "" {
 		t.Fatalf("ask item = %+v", item.PendingItem)
 	}
 	if list.Open != 1 || list.AssistantOpen != 0 {
 		t.Fatalf("counts: open %d assistant %d", list.Open, list.AssistantOpen)
 	}
 
+	badTarget := askArgs(question, "a", "b")
+	badTarget["itemId"] = item.ID
 	refused := []map[string]any{
-		{"op": "ask", "question": ""},
-		{"op": "ask", "question": question, "options": []string{"only one"}},
-		{"op": "ask", "question": question, "options": []string{"a", "b", "c", "d", "e"}},
-		{"op": "ask", "question": question, "options": []string{"a", " "}},
-		{"op": "ask", "question": question, "itemId": item.ID},
-		{"op": "ask", "question": question, "sessionId": f.helper.ID},
+		askArgs("", "a", "b"),
+		askArgs(question, "only one"),
+		askArgs(question, "a", "b", "c", "d", "e"),
+		askArgs(question, "a", " "),
+		badTarget,
+		{"op": "ask", "question": question, "options": []string{"legacy", "shape"}},
 	}
 	for _, args := range refused {
 		if text, failed := f.needsYou(t, args); !failed {
@@ -95,7 +104,7 @@ func TestPendingEntriesOfAnAssistantConversationNameTheAssistant(t *testing.T) {
 	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
-	if _, failed := f.needsYou(t, map[string]any{"op": "ask", "question": "Cancel tomorrow's meeting?"}); failed {
+	if _, failed := f.needsYou(t, askArgs("Cancel tomorrow's meeting?", "Keep", "Cancel")); failed {
 		t.Fatal("ask failed")
 	}
 	for _, session := range []store.AgentSession{f.conversation, f.helper, f.chat} {
@@ -136,7 +145,7 @@ func TestHelperCannotAskThePerson(t *testing.T) {
 	}
 	asHelper := f
 	asHelper.token = token
-	if text, failed := asHelper.needsYou(t, map[string]any{"op": "ask", "question": "Which folder?"}); !failed {
+	if text, failed := asHelper.needsYou(t, askArgs("Which folder?", "Travel", "Q3")); !failed {
 		t.Fatalf("a helper asked the person: %s", text)
 	}
 	if list, _ := f.open(t); len(list.Items) != 0 {
@@ -154,14 +163,14 @@ func TestAnswerToAnAssistantQuestionReachesItsConversationAndIsRecorded(t *testi
 	ctx := context.Background()
 	const question = "Save the receipt to the Q3 folder, or to Travel?"
 	const answer = "Q3 folder, please."
-	if text, failed := f.needsYou(t, map[string]any{"op": "ask", "question": question, "options": []string{"Q3 folder", "Travel"}}); failed {
+	if text, failed := f.needsYou(t, askArgs(question, "Q3 folder", "Travel")); failed {
 		t.Fatalf("ask = %s", text)
 	}
 	list, _ := f.open(t)
 	item := list.Items[0]
 	path := "/api/pending-items/" + item.ID + "/answer"
 
-	if status, raw := f.personPost(t, path, map[string]any{"text": "  " + answer + "\n"}, "answer-1"); status != http.StatusOK {
+	if status, raw := f.personPost(t, path, map[string]any{"text": answer, "answers": []string{answer}}, "answer-1"); status != http.StatusOK {
 		t.Fatalf("answer = %d %s", status, raw)
 	}
 
@@ -175,7 +184,7 @@ func TestAnswerToAnAssistantQuestionReachesItsConversationAndIsRecorded(t *testi
 		t.Fatalf("the answer reached the conversation %d times: %+v", len(delivered), conversationInbox(t, f))
 	}
 	message := delivered[0]
-	if message.Prompt != personalagent.AnswerFrame(item.Title, answer) || !strings.HasPrefix(message.Prompt, personalagent.NoticePrefix) ||
+	if !strings.HasPrefix(message.Prompt, agentQuestionReplyOpen) ||
 		!strings.Contains(message.Prompt, question) || message.RequestedDelivery != store.DeliveryBoundary ||
 		message.InputSource == nil || message.InputSource.NoticeKind != store.NoticeKindQuestionAnswer {
 		t.Fatalf("answer message = %+v", message)
@@ -198,7 +207,7 @@ func TestAnswerToAnAssistantQuestionReachesItsConversationAndIsRecorded(t *testi
 	}
 
 	// The same request again replays the first answer: nothing more is delivered.
-	if status, raw := f.personPost(t, path, map[string]any{"text": "  " + answer + "\n"}, "answer-1"); status != http.StatusOK {
+	if status, raw := f.personPost(t, path, map[string]any{"text": answer, "answers": []string{answer}}, "answer-1"); status != http.StatusOK {
 		t.Fatalf("replayed answer = %d %s", status, raw)
 	}
 	// A new request about an answered item is refused.
@@ -252,7 +261,7 @@ func TestAssistantWithdrawsItsQuestionWithResolve(t *testing.T) {
 	t.Parallel()
 	f := newNeedsYouFixture(t)
 	ctx := context.Background()
-	if _, failed := f.needsYou(t, map[string]any{"op": "ask", "question": "Which computer?"}); failed {
+	if _, failed := f.needsYou(t, askArgs("Which computer?", "a", "b")); failed {
 		t.Fatal("ask failed")
 	}
 	list, _ := f.open(t)
@@ -371,5 +380,71 @@ func TestAssistantConversationQuestionWaitsForItsOwnAnswer(t *testing.T) {
 	queue(f.chat, "in_chat", "Yes, keep it", time.Now().Add(4*time.Second))
 	if got := stateOf(header.ID); got.State != store.PendingReplied || got.Answer != "Yes, keep it" {
 		t.Fatalf("person's chat question after their message = %s %+v", got.State, got.Answer)
+	}
+}
+
+func TestAssistantAskTargetsHelperAndUsesOneEnvelope(t *testing.T) {
+	t.Parallel()
+	f := newNeedsYouFixture(t)
+	ctx := context.Background()
+	args := askArgs("Which environment?", "PPE", "Local")
+	args["sessionId"] = f.helper.ID
+	args["questions"] = append(args["questions"].([]map[string]any),
+		map[string]any{"question": "Which check?", "options": []map[string]string{{"label": "Logs"}, {"label": "Counts"}}})
+	if result, failed := f.needsYou(t, args); failed {
+		t.Fatalf("ask helper = %s", result)
+	}
+	list, _ := f.open(t)
+	if len(list.Items) != 1 || list.Items[0].AnswerSessionID != f.helper.ID {
+		t.Fatalf("question goes to helper: %+v", list.Items)
+	}
+	path := "/api/pending-items/" + list.Items[0].ID + "/answer"
+	if status, _ := f.personPost(t, path, map[string]any{"text": "Local", "answers": []string{"Local"}}, "partial"); status != http.StatusBadRequest {
+		t.Fatalf("partial answer status = %d", status)
+	}
+	if status, raw := f.personPost(t, path, map[string]any{"text": "Local\nLogs", "answers": []string{"Local", "Logs"}}, "all"); status != http.StatusOK {
+		t.Fatalf("complete answer = %d %s", status, raw)
+	}
+	inbox, err := f.db.SessionInboxItems(ctx, f.helper.ID, time.Now().Add(-time.Hour), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, message := range inbox {
+		replies, named := answersByItem(message.Prompt)
+		if named && len(replies) == 2 && replies[0].index == 0 && replies[0].text == "Local" && replies[1].index == 1 && replies[1].text == "Logs" {
+			return
+		}
+	}
+	t.Fatalf("helper inbox = %+v", inbox)
+}
+
+func TestAssistantProxyAnswerKeepsReasonAndRejectsIncompleteSet(t *testing.T) {
+	t.Parallel()
+	f := newNeedsYouFixture(t)
+	ctx := context.Background()
+	event := store.AgentSessionEvent{
+		ID: "evt_proxy", SessionID: f.helper.ID, At: formatPendingTime(time.Now()),
+		Message: &store.TranscriptMessage{ID: "turn/tool_proxy", Questions: []store.AgentQuestion{
+			{Title: "Which environment?", Options: []string{"PPE", "Local"}},
+			{Title: "Approve this plan?", Options: []string{"Approve", "Deny"}, Approval: true},
+		}},
+	}
+	pendingReactions{f.server}.SessionEventRecorded(ctx, event)
+	list, _ := f.open(t)
+	if len(list.Items) != 1 || list.Items[0].Handler != store.PendingHandlerAssistant {
+		t.Fatalf("assistant's pending questions = %+v", list.Items)
+	}
+	id := list.Items[0].ID
+	args := map[string]any{"op": "answer", "itemId": id, "reason": "The test stays local.", "answers": []string{"Local"}}
+	if _, failed := f.needsYou(t, args); !failed {
+		t.Fatal("proxy accepted an incomplete set")
+	}
+	args["answers"] = []string{"Local", "Deny"}
+	if text, failed := f.needsYou(t, args); failed {
+		t.Fatalf("proxy answer = %s", text)
+	}
+	closed, err := f.db.GetPendingItem(ctx, f.aliceID, id)
+	if err != nil || closed.Outcome != store.PendingOutcomeAssistantAnswered || closed.AnswerReason != "The test stays local." || closed.Answer != "Local\nDeny" {
+		t.Fatalf("proxy history = %+v (%v)", closed, err)
 	}
 }

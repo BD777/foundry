@@ -72,6 +72,7 @@ export const pending: Translation<typeof en> = {
   },
   item: {
     questionSet: "{{count}} 个问题",
+    questionSet_one: "{{count}} 个问题",
     sendAnswers: "发送回答",
     answerEveryQuestion: "请回答所有问题后再发送。",
     answerFor: "第 {{number}} 个问题的回答",

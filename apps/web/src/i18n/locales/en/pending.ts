@@ -72,6 +72,7 @@ export const pending = {
   },
   item: {
     questionSet: "{{count}} questions",
+    questionSet_one: "{{count}} question",
     sendAnswers: "Send answers",
     answerEveryQuestion: "Answer every question to send.",
     answerFor: "Answer to question {{number}}",

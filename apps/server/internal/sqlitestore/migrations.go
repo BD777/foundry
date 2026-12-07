@@ -91,6 +91,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		s.setupWorkspaceMigrations,
 		// One-time data migrations are recorded, so each runs once (DEV-260).
 		s.setupDataMigrations,
+		s.migrateNativeQuestionContext,
 		s.migrateRetiredUpkeepNotices,
 		s.migrateItemAssistantHomes,
 		// After the person notices, which closing an item supersedes.

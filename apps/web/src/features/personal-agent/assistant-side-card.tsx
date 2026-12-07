@@ -12,7 +12,10 @@ import {
 } from "../../components/ui/context-card";
 import { Dialog } from "../../components/ui/dialog";
 import { pendingHref } from "../../lib/in-app-navigation";
-import { pendingTitle } from "../../lib/pending-display";
+import {
+  pendingQuestionSummary,
+  pendingTitle,
+} from "../../lib/pending-display";
 
 /**
  * The requests that need the person, as the sidebar counts them: its count
@@ -86,8 +89,13 @@ export function NeedsYouSection({
           {items.slice(0, LISTED_TITLES).map((item) => {
             const title =
               displayName(pendingTitle(item, tPending)) ??
-              tPending(`source.${item.source}`);
+              tPending(
+                item.source === "connector_write"
+                  ? "source.connector"
+                  : `source.${item.source}`,
+              );
             const names = context(item);
+            const summary = pendingQuestionSummary(item, tPending);
             return (
               <ContextRow
                 key={item.id}
@@ -102,13 +110,20 @@ export function NeedsYouSection({
                 <ContextRowCopy
                   title={title}
                   detail={
-                    names.length
-                      ? names.map((name, index) => (
+                    summary || names.length ? (
+                      <>
+                        {summary ? (
+                          <span className="block whitespace-normal">
+                            {summary}
+                          </span>
+                        ) : null}
+                        {names.map((name, index) => (
                           <span className="block truncate" key={index}>
                             {name}
                           </span>
-                        ))
-                      : undefined
+                        ))}
+                      </>
+                    ) : undefined
                   }
                 />
                 <ChevronRight

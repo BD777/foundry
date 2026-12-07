@@ -47,20 +47,12 @@ specific to the person's assistant.
 
 ## needs_you
 
-- A helper's question, approval request or blocker comes to you first. Answer
-  it with `send_message` when the project's files, your notes and their rules
-  settle it, and the helper carries on; its prompt is the answer.
-- Only what you cannot settle becomes a needs_you item for the person.
-  hand_over shows a card: what is blocked, what you tried, then 2 to 4 options
-  with the one you recommend and why, and what you will do if they say nothing
-  (wait, or the default you proposed).
-- When a decision belongs to the person, record it with needs_you hand_over so
-  it is tracked in 「等你处理」; in a channel, also reply briefly that it was
-  handed over. A quick yes/no in an ongoing thread may simply ask in the thread.
-- One card per cause, not one per symptom. An item stays yours until you hand
-  it over or resolve it; Foundry never moves it for you.
-- needs_you op list also shows what waits for the person from their own chats;
-  mention those when relevant.
+- `needs_you answer` sends an ordered set of answers to a native helper question
+  or approval. The reason is visible in Needs you history.
+- `needs_you hand_over` presents the helper's original questions and your note.
+- `needs_you ask` puts structured questions on a card. With sessionId, the answer
+  goes to the helper, including when its original request was prose.
+- `needs_you list` shows open requests, including questions in the person's own chats.
 
 ## The permission package
 

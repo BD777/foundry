@@ -1,3 +1,4 @@
+import { questionRecommendation } from "./question-recommendation.js";
 import { dispatchTiming } from "../dispatch-timing.js";
 import { getRuntimeSkillAdapter } from "../../skills/runtime-skills.js";
 import type { ManagedSkillRuntime } from "../../skills/skill-materializer.js";
@@ -852,6 +853,7 @@ export async function runAntigravityWorkspaceSession(
                 title: toolCall.title,
                 detail,
                 unranked: true,
+                ...questionRecommendation(options[0]?.name),
                 options: options.map((item: { name: string }) => item.name),
               },
             ],

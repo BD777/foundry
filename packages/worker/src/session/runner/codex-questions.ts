@@ -1,3 +1,4 @@
+import { questionRecommendation } from "./question-recommendation.js";
 import {
   parseAgentQuestionReply,
   type AgentQuestion,
@@ -253,6 +254,7 @@ function userInputPrompt(params: any): CodexPrompt | undefined {
                 }
               : {}),
             unranked: true,
+            ...questionRecommendation(text(options[0]?.label)),
           }
         : {}),
     };

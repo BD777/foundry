@@ -1,3 +1,4 @@
+import { questionRecommendation } from "./question-recommendation.js";
 import {
   parseAgentQuestionReply,
   sessionSources,
@@ -113,6 +114,7 @@ export function claudeQuestions(input: unknown): AgentQuestion[] {
                 : {}),
               ...(question.multiSelect === true ? { multiSelect: true } : {}),
               unranked: true,
+              ...questionRecommendation(text(options[0]?.label)),
             }
           : {}),
       },

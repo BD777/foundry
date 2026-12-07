@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,22 +117,33 @@ func TestPendingItemsFollowWhatSessionsRecord(t *testing.T) {
 		ID: "evt_answer", SessionID: sessionID, Label: "Response stream", Level: "info", At: time.Now().UTC().Format(time.RFC3339Nano),
 		Message: &store.TranscriptMessage{
 			ID: "turn/call_1", Kind: "assistant", Delivery: "async",
-			Text: "I checked the nine rows.\n\nThree are already closed.",
+			Text: "Keep the three closed rows blocked?\n- Keep them blocked\n- Run them too",
 			Questions: []store.AgentQuestion{{
 				Title: "Keep the three closed rows blocked?", Header: "Closed rows",
 				Options:      []string{"Keep them blocked (Recommended)", "Run them too"},
 				Descriptions: []string{"Keep their existing results.", "Replace their existing results."},
+				Recommended:  []int{0},
 				Detail:       "The prior run already passed.",
 			}},
 		},
+	}
+	prose := store.AgentSessionEvent{
+		ID: "evt_prose", SessionID: sessionID, At: question.At,
+		Message: &store.TranscriptMessage{ID: "turn/prose", Kind: "assistant", Text: "I checked the nine rows.\n\nThree are already closed."},
+	}
+	for _, event := range []store.AgentSessionEvent{prose, question} {
+		if _, err := f.server.store.RecordAgentSessionEvent(ctx, event); err != nil {
+			t.Fatal(err)
+		}
 	}
 	reactions.SessionEventRecorded(ctx, question)
 	// The same answer reported again counts once.
 	reactions.SessionEventRecorded(ctx, question)
 	asked := f.item(store.PendingSourceQuestion)
 	if asked.State != store.PendingOpen || asked.Occurrences != 1 || asked.Excerpt != "Keep the three closed rows blocked?" ||
-		asked.Recommendation != "Keep them blocked (Recommended)" || len(asked.Options) != 2 || asked.MessageID != "turn/call_1" ||
-		!strings.Contains(asked.Context, "Three are already closed.") || asked.SessionTitle == "" || asked.WorkspaceName != "Pending" {
+		len(asked.Questions) != 1 || len(asked.Questions[0].Options) != 2 ||
+		!slices.Equal(asked.Questions[0].Recommended, []int{0}) || asked.MessageID != "turn/call_1" ||
+		asked.Context != prose.Message.Text || asked.SessionTitle == "" || asked.WorkspaceName != "Pending" {
 		t.Fatalf("question item = %+v", asked)
 	}
 	if details := asked.QuestionDetails; details == nil || details.Header != "Closed rows" ||

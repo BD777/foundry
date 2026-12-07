@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -70,13 +71,15 @@ func (s *Store) setupPendingItems(ctx context.Context) error {
 			SELECT p.id, json_object(
 				'header', json_extract(q.value, '$.header'),
 				'descriptions', json_extract(q.value, '$.descriptions'),
-				'background', json_extract(q.value, '$.detail')
+				'background', json_extract(q.value, '$.detail'),
+				'multiSelect', json(CASE WHEN json_extract(q.value, '$.multiSelect') THEN 'true' ELSE 'false' END),
+				'unranked', json(CASE WHEN json_extract(q.value, '$.unranked') THEN 'true' ELSE 'false' END)
 			) AS details
 			FROM pending_items p
 			JOIN agent_session_events e ON e.id = json_extract(p.payload_json, '$.eventId') AND e.session_id = p.session_id
 			JOIN json_each(e.payload_json, '$.message.questions') q
 			WHERE p.source = 'question' AND p.state = 'open'
-				AND json_type(p.payload_json, '$.questionDetails') IS NULL
+				AND json_type(p.payload_json, '$.questionDetails.multiSelect') IS NULL
 				AND COALESCE(json_extract(p.payload_json, '$.approval'), 0) = 0
 				AND json_extract(e.payload_json, '$.message.id') = json_extract(p.payload_json, '$.messageId')
 				AND p.item_key = 'question:' || p.session_id || ':' || json_extract(p.payload_json, '$.messageId') || ':' || q.key
@@ -90,6 +93,42 @@ func (s *Store) setupPendingItems(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// A question message carries generated Markdown for transcript clients without
+// cards. Only a separate assistant text message may supply the background.
+// The nearest user message or question is a boundary, even if it has no text.
+const nativeQuestionContextSQL = `SELECT CASE
+	WHEN json_extract(previous.payload_json, '$.message.kind') = 'assistant'
+	AND COALESCE(json_array_length(previous.payload_json, '$.message.questions'), 0) = 0
+	THEN substr(trim(json_extract(previous.payload_json, '$.message.text')), -1200)
+	END
+	FROM agent_session_events previous
+	WHERE previous.session_id = question.session_id
+	AND previous.created_at <= question.created_at
+	AND (previous.created_at < question.created_at OR previous.rowid < question.rowid)
+	AND json_extract(previous.payload_json, '$.message.kind') IN ('user', 'assistant')
+	ORDER BY previous.created_at DESC, previous.rowid DESC LIMIT 1`
+
+func (s *Store) NativeQuestionContext(ctx context.Context, sessionID, eventID string) (string, error) {
+	var prose string
+	err := s.reader().QueryRowContext(ctx, `SELECT COALESCE((SELECT (`+nativeQuestionContextSQL+`)
+		FROM agent_session_events question WHERE question.id = ? AND question.session_id = ?), '')`,
+		eventID, sessionID).Scan(&prose)
+	return strings.TrimSpace(prose), err
+}
+
+func (s *Store) migrateNativeQuestionContext(ctx context.Context) error {
+	return s.runDataMigration(ctx, "native-question-context", 1, func(tx *Store) error {
+		_, err := tx.conn().ExecContext(ctx, `UPDATE pending_items AS pending
+			SET payload_json = json_set(payload_json, '$.context', COALESCE((SELECT (`+nativeQuestionContextSQL+`)
+				FROM agent_session_events question
+				WHERE question.id = json_extract(pending.payload_json, '$.eventId')
+				AND question.session_id = pending.session_id), ''))
+			WHERE source = 'question' AND COALESCE(json_extract(payload_json, '$.eventId'), '') <> ''
+			AND COALESCE(json_extract(payload_json, '$.context'), '') <> ''`)
+		return err
+	})
 }
 
 // pendingStates are the states an item may be in.
@@ -203,6 +242,7 @@ func (s *Store) RecordPendingItem(ctx context.Context, item store.PendingItem) (
 		next.Title, next.Excerpt, next.Context = item.Title, item.Excerpt, item.Context
 		next.Options, next.Recommendation, next.Rule = item.Options, item.Recommendation, item.Rule
 		next.QuestionDetails = item.QuestionDetails
+		next.Questions = item.Questions
 		next.Count = item.Count
 		if item.Source == store.PendingSourceTurnFailed {
 			next.SessionID, next.WorkspaceID = item.SessionID, item.WorkspaceID
@@ -236,7 +276,7 @@ func (s *Store) RecordPendingItem(ctx context.Context, item store.PendingItem) (
 func pendingSame(a, b store.PendingItem) bool {
 	return a.Title == b.Title && a.Excerpt == b.Excerpt && a.Context == b.Context &&
 		slices.Equal(a.Options, b.Options) && a.Recommendation == b.Recommendation && a.Rule == b.Rule &&
-		samePendingQuestionDetails(a.QuestionDetails, b.QuestionDetails) &&
+		samePendingQuestionDetails(a.QuestionDetails, b.QuestionDetails) && reflect.DeepEqual(a.Questions, b.Questions) &&
 		a.Occurrences == b.Occurrences && a.Count == b.Count && a.EventID == b.EventID && a.MessageID == b.MessageID &&
 		a.SessionID == b.SessionID && a.WorkspaceID == b.WorkspaceID && a.Handler == b.Handler &&
 		a.DeadlineAt == b.DeadlineAt && a.AcknowledgedAt == b.AcknowledgedAt &&
@@ -250,7 +290,8 @@ func samePendingQuestionDetails(a, b *store.PendingQuestionDetails) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Header == b.Header && a.Background == b.Background && slices.Equal(a.Descriptions, b.Descriptions)
+	return a.Header == b.Header && a.Background == b.Background && slices.Equal(a.Descriptions, b.Descriptions) &&
+		a.MultiSelect == b.MultiSelect && a.Unranked == b.Unranked
 }
 
 // mergeStrings appends values not already present, preserving their order.
@@ -462,10 +503,25 @@ func (s *Store) ResolvePendingItems(ctx context.Context, resolution store.Pendin
 			if resolution.Rule != "" && item.Rule != resolution.Rule {
 				continue
 			}
+			answer := resolution.Answer
+			if resolution.QuestionAnswers != nil {
+				values := make([]string, len(item.Questions))
+				if len(values) == 0 {
+					values = append(values, resolution.QuestionAnswers[item.QuestionIndex()])
+				} else {
+					for i := range values {
+						values[i] = resolution.QuestionAnswers[i]
+					}
+				}
+				if slices.Contains(values, "") {
+					continue
+				}
+				answer.Text = strings.Join(values, "\n")
+			}
 			item.State, item.UpdatedAt, item.ResolvedAt = resolution.State, now, now
 			item.ResolutionReason, item.ResolutionDetail = resolution.ResolutionReason, resolution.ResolutionDetail
 			item.Outcome = pendingResolutionOutcome(resolution, item)
-			setPendingAnswer(&item, resolution.Answer)
+			setPendingAnswer(&item, answer)
 			if resolution.AcknowledgedAt != "" && item.AcknowledgedAt == "" {
 				item.AcknowledgedAt = resolution.AcknowledgedAt
 			}
@@ -680,7 +736,7 @@ func (s *Store) resolvePendingItem(ctx context.Context, userID, id, state, outco
 // PendingAnswerLimit characters; an empty answer changes nothing.
 func setPendingAnswer(item *store.PendingItem, answer store.PendingAnswer) {
 	if text := cutPendingText(answer.Text); text != "" {
-		item.Answer, item.AnsweredBy = text, answer.By
+		item.Answer, item.AnsweredBy, item.AnswerReason = text, answer.By, cutPendingText(answer.Reason)
 	}
 }
 

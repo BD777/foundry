@@ -383,7 +383,14 @@ func (s *Server) sendMessageForMCP(call mcpCall) (string, error) {
 	defer s.discardHandedOver(ctx, attachments)
 	// A parent's message to a child waiting on its question answers it.
 	if prompt := mcpArgString(args, "prompt"); prompt != "" {
-		if answer := s.answerWaitingQuestion(ctx, messageSender(call.actor), target, withPersonQuoteFact(prompt, fact)); answer != prompt {
+		sender := messageSender(call.actor)
+		if sender != "" && !strings.Contains(prompt, agentQuestionReplyOpen) &&
+			(sender == target.ParentSessionID || sender == s.assistant.SignalTarget(ctx, target, target.ParentSessionID).SessionID) {
+			if question, waiting := s.waitingQuestion(ctx, target); waiting && len(question.Questions) > 1 {
+				return "", &statusError{http.StatusBadRequest, fmt.Errorf("this helper is waiting on a question set; use needs_you answer with all answers in order, or hand_over")}
+			}
+		}
+		if answer := s.answerWaitingQuestion(ctx, sender, target, withPersonQuoteFact(prompt, fact)); answer != prompt {
 			if raw, err := json.Marshal(answer); err == nil {
 				args["prompt"] = raw
 			}

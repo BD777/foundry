@@ -1,5 +1,12 @@
+import {
+  agentQuestionReplyText,
+  nativeQuestionItemId,
+} from "@bd777/foundry-protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChatAttachment } from "@bd777/foundry-protocol";
+import type {
+  ChatAttachment,
+  ItemWaitSelection,
+} from "@bd777/foundry-protocol";
 import {
   answerIssueQuestion,
   answerPendingItem,
@@ -41,6 +48,8 @@ export interface PendingItems {
     item: PendingItem,
     text: string,
     attachments?: ChatAttachment[],
+    selection?: ItemWaitSelection,
+    answers?: string[],
   ) => Promise<void>;
   replySet: (
     questions: readonly PendingItem[],
@@ -63,7 +72,7 @@ export function usePendingItems(enabled = true): PendingItems {
   const [failed, setFailed] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const answerRequests = useRef(
-    new Map<string, { text: string; requestId: string }>(),
+    new Map<string, { payload: string; requestId: string }>(),
   );
 
   const refresh = useCallback(() => {
@@ -109,15 +118,16 @@ export function usePendingItems(enabled = true): PendingItems {
   );
 
   const reply = useCallback<PendingItems["reply"]>(
-    async (item, text, attachments = []) => {
+    async (item, text, attachments = [], selection, answers) => {
       const route = pendingReplyRoute(item);
       if (route === "issue" && item.issueId && item.eventId) {
         await answerIssueQuestion(item.issueId, item.eventId, text.trim());
       } else if (route === "answer") {
         const answer = text.trim();
+        const payload = JSON.stringify({ answer, selection, answers });
         let submission = answerRequests.current.get(item.id);
-        if (!submission || submission.text !== answer) {
-          submission = { text: answer, requestId: crypto.randomUUID() };
+        if (!submission || submission.payload !== payload) {
+          submission = { payload, requestId: crypto.randomUUID() };
           answerRequests.current.set(item.id, submission);
         }
         try {
@@ -125,6 +135,8 @@ export function usePendingItems(enabled = true): PendingItems {
             item.id,
             answer,
             submission.requestId,
+            selection,
+            answers,
           );
           if (changed?.state)
             setList(
@@ -141,7 +153,14 @@ export function usePendingItems(enabled = true): PendingItems {
         const result = await enqueueChatMessage(
           item.sessionId,
           {
-            text: pendingReplyText(item, text),
+            text:
+              item.questions?.length && item.messageId && answers
+                ? agentQuestionReplyText(
+                    nativeQuestionItemId(item.messageId),
+                    item.questions,
+                    answers,
+                  )
+                : pendingReplyText(item, text),
             ...(attachments.length ? { attachments } : {}),
             runSettings: {},
             steer: true,

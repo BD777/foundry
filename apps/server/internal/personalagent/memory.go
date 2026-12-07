@@ -32,8 +32,12 @@ func AnswerFrame(question, answer string) string {
 // ItemAnswerFrame is the person's answer to what an item waits on them for, as
 // the session following the item reads it: a Foundry line naming the item and
 // what it waits for, then the person's own words (PersonWords takes them).
-func ItemAnswerFrame(itemID, waitingFor, answer string) string {
-	return Notice(fmt.Sprintf("the person answered what item %s waits on them for: %q.", itemID, strings.TrimSpace(waitingFor))) + AnswerSeparator + strings.TrimSpace(answer)
+func ItemAnswerFrame(itemID, waitingFor, answer string, indexes []int) string {
+	frame := fmt.Sprintf("the person answered what item %s waits on them for: %q.", itemID, strings.TrimSpace(waitingFor))
+	if len(indexes) > 0 {
+		frame += fmt.Sprintf(" Selected option indexes (zero-based): %v.", indexes)
+	}
+	return Notice(frame) + AnswerSeparator + strings.TrimSpace(answer)
 }
 
 // RelaySource is the structured source of a notice that relays the

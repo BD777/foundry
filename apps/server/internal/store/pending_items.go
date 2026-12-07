@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"strconv"
 	"strings"
 )
@@ -86,9 +87,23 @@ func ItemWaitsOnPerson(item PersonalAgentListItem) bool {
 // ItemWaitKey is the key of an item's wait on the person: the item and what it
 // waits for, so a changed question is a new request and the same question
 // answered once is not asked again.
-func ItemWaitKey(itemID, waitingFor string) string {
-	sum := sha256.Sum256([]byte(strings.TrimSpace(waitingFor)))
+func ItemWaitKey(itemID string, plan *PersonalAgentItemPlan) string {
+	prompt := []byte(strings.TrimSpace(plan.WaitingFor))
+	if question := plan.WaitQuestion; question != nil {
+		// Frame both fields to distinguish a structured wait from prose, including
+		// when an option changes and the prompt remains the same.
+		data, _ := json.Marshal(struct {
+			Prompt   string
+			Question *ItemWaitQuestion
+		}{string(prompt), question})
+		prompt = append([]byte{0}, data...)
+	}
+	sum := sha256.Sum256(prompt)
 	return "item_wait:" + itemID + ":" + hex.EncodeToString(sum[:8])
+}
+
+func (q *ItemWaitQuestion) AllowsOther() bool {
+	return q.AllowOther == nil || *q.AllowOther
 }
 
 // ItemWaitWasHandled reports whether reconciliation must keep this wait closed.
@@ -222,6 +237,7 @@ type PendingItem struct {
 	// around it (the answer that asked, the command that failed).
 	Excerpt         string                  `json:"excerpt"`
 	Context         string                  `json:"context,omitempty"`
+	Questions       []AgentQuestion         `json:"questions,omitempty"`
 	Options         []string                `json:"options,omitempty"`
 	Recommendation  string                  `json:"recommendation,omitempty"`
 	Occurrences     int                     `json:"occurrences"`
@@ -245,7 +261,9 @@ type PendingItem struct {
 	FailureResetAt   string   `json:"failureResetAt,omitempty"`
 	FailureSessions  []string `json:"failureSessions,omitempty"`
 	// WaitItemID is the list item an item_wait entry stands for.
-	WaitItemID string `json:"waitItemId,omitempty"`
+	AnswerSessionID string            `json:"answerSessionId,omitempty"`
+	WaitItemID      string            `json:"waitItemId,omitempty"`
+	WaitQuestion    *ItemWaitQuestion `json:"waitQuestion,omitempty"`
 	// ConnectorWrite is what a connector-write item asks the person to
 	// decide (DEV-265), in structured form so the page words it locally.
 	ConnectorWrite *PendingConnectorWriteDetail `json:"connectorWrite,omitempty"`
@@ -255,8 +273,9 @@ type PendingItem struct {
 	// Answer is the text an answered item was closed with, as the helper or
 	// the person received it (trimmed to PendingAnswerLimit characters), and
 	// AnsweredBy who gave it (PendingAnsweredBy*).
-	Answer     string `json:"answer,omitempty"`
-	AnsweredBy string `json:"answeredBy,omitempty"`
+	AnswerReason string `json:"answerReason,omitempty"`
+	Answer       string `json:"answer,omitempty"`
+	AnsweredBy   string `json:"answeredBy,omitempty"`
 	// CloseReason is why the assistant closed the item without an answer
 	// (outcome assistant_closed), trimmed to PendingAnswerLimit characters.
 	CloseReason string `json:"closeReason,omitempty"`
@@ -340,8 +359,10 @@ type PendingResolution struct {
 	ExceptKey string
 	// MessageID limits it to items found in this transcript message, named
 	// with or without a turn prefix ("<input>/").
-	MessageID     string
-	QuestionIndex *int
+	MessageID string
+	// QuestionAnswers carries the complete native envelope for one message.
+	QuestionAnswers map[int]string
+	QuestionIndex   *int
 	// Rule limits it to items with this rule.
 	Rule             string
 	State            string
@@ -364,12 +385,15 @@ const (
 // PendingAnswer is the text an item was answered with and who answered it. The
 // zero value answers nothing.
 type PendingAnswer struct {
-	Text string
-	By   string
+	Text   string
+	By     string
+	Reason string
 }
 
 // PendingItemStore keeps pending items.
 type PendingItemStore interface {
+	// NativeQuestionContext reads the last assistant prose before the recorded question, within that turn.
+	NativeQuestionContext(ctx context.Context, sessionID, eventID string) (string, error)
 	// ListVisibleOpenPendingItems is the complete active inbox, independent of recent history.
 	ListVisibleOpenPendingItems(ctx context.Context, userID string) ([]PendingItem, error)
 	// ListItemWaits reads this person's active and manually closed waits for reconciliation.

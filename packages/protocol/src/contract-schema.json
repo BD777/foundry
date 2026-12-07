@@ -453,6 +453,11 @@
           "description": "Several options may be chosen; the answer joins them with \", \" (Claude).",
           "type": "boolean"
         },
+        "recommended": {
+          "type": "array",
+          "description": "Zero-based indexes of recommended options.",
+          "items": { "type": "integer", "minimum": 0 }
+        },
         "unranked": {
           "description": "The order of the options recommends none (Claude, which names a recommendation in the option's own text).",
           "type": "boolean"
@@ -6293,6 +6298,31 @@
         "background": {
           "type": "string",
           "description": "Additional detail supplied by the question tool."
+        },
+        "multiSelect": {
+          "type": "boolean",
+          "description": "The runtime allows choosing several options."
+        },
+        "unranked": {
+          "type": "boolean",
+          "description": "The runtime's option order does not indicate a recommendation."
+        }
+      }
+    },
+    "ItemWaitSelection": {
+      "type": "object",
+      "description": "The person's selection from the exact item wait.",
+      "additionalProperties": false,
+      "properties": {
+        "indexes": {
+          "type": "array",
+          "description": "Zero-based indexes in the order the choices were offered.",
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "custom": {
+          "type": "string",
+          "description": "The person's additional or alternative answer."
         }
       }
     },
@@ -6303,7 +6333,13 @@
         "text": {
           "type": "string",
           "description": "The person's answer as they typed it. Foundry trims it; an answer to an assistant's question goes to that conversation as the person's own words."
-        }
+        },
+        "answers": {
+          "type": "array",
+          "description": "One answer per question in original order.",
+          "items": { "type": "string" }
+        },
+        "selection": { "$ref": "#/$defs/ItemWaitSelection" }
       }
     },
     "ConnectorAccessLevel": {
@@ -6841,6 +6877,40 @@
         }
       }
     },
+    "ItemWaitQuestion": {
+      "type": "object",
+      "description": "Legacy choices from item waits already stored.",
+      "required": ["choices"],
+      "additionalProperties": false,
+      "properties": {
+        "choices": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/ItemWaitChoice" }
+        },
+        "recommended": {
+          "type": "array",
+          "description": "Zero-based indexes of recommended choices.",
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "multiSelect": { "type": "boolean" },
+        "allowOther": {
+          "type": "boolean",
+          "description": "Whether a custom answer is accepted. Defaults to true."
+        }
+      }
+    },
+    "ItemWaitChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "description": { "type": "string", "maxLength": 1000 }
+      }
+    },
     "PersonalAgentItemPlan": {
       "description": "The assistant's plan for executing the item (plan_json), as it is today: how it routes, its progress, the next action and what it waits for, the project it runs in, items it depends on, the work it references, what counts as done (acceptance) and the completion evidence. Operational state, not the person's intent (their decisions are decided events); absent on items with none.",
       "type": "object",
@@ -6857,7 +6927,11 @@
           "enum": ["inbox", "ready", "waiting", "working", "review"]
         },
         "nextAction": { "type": "string" },
-        "waitingFor": { "type": "string" },
+        "waitingFor": {
+          "type": "string",
+          "description": "The wait prompt in Markdown."
+        },
+        "waitQuestion": { "$ref": "#/$defs/ItemWaitQuestion" },
         "waitingOn": {
           "description": "person when the item waits on the person: with progress waiting and waitingFor saying what for, the item is a request in their Needs you until they answer it or a plan without it withdraws it. Absent when it waits on something else or nothing.",
           "type": "string",

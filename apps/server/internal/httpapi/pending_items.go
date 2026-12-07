@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -209,6 +208,13 @@ func (r pendingReactions) SessionEventRecorded(ctx context.Context, event store.
 	for _, item := range pendingItemsFromEvent(event, holdsTurn) {
 		item.UserID, item.WorkspaceID, item.SessionID = session.CreatedByUserID, session.WorkspaceID, session.ID
 		item.Handler, item.AssistantID = handler, assistantID
+		if item.Source == store.PendingSourceQuestion {
+			prose, err := r.s.store.NativeQuestionContext(ctx, event.SessionID, event.ID)
+			if err != nil {
+				log.Printf("read native question context for %s: %v", event.ID, err)
+			}
+			item.Context = prose
+		}
 		if _, _, err := r.s.recordPendingItem(ctx, item); err != nil {
 			log.Printf("record pending item of %s: %v", event.ID, err)
 		}
@@ -275,10 +281,17 @@ func (r pendingReactions) answeredBy(ctx context.Context, session store.AgentSes
 	}
 	if answers, named := answersByItem(message); named {
 		resolution.Sources = []string{store.PendingSourceQuestion}
-		for _, answer := range answers {
-			resolution.MessageID = answer.itemID
-			resolution.QuestionIndex = &answer.index
-			resolution.Answer = store.PendingAnswer{Text: answer.text, By: by}
+		sets := map[string]map[int]string{}
+		for _, a := range answers {
+			if sets[a.itemID] == nil {
+				sets[a.itemID] = map[int]string{}
+			}
+			sets[a.itemID][a.index] = a.text
+		}
+		for id, replies := range sets {
+			resolution.MessageID = id
+			resolution.QuestionAnswers = replies
+			resolution.Answer = store.PendingAnswer{By: by}
 			r.resolve(ctx, resolution)
 		}
 		return
@@ -323,7 +336,7 @@ func (r pendingReactions) IssueUpdated(issue store.Issue) {
 			UserID: issue.CreatedByUserID, WorkspaceID: issue.WorkspaceID, SessionID: question.RunID, IssueID: issue.ID,
 			EventID: question.ID, Source: store.PendingSourceIssueQuestion, Rule: question.Kind, Key: key,
 			Title: pendingTitle(issue.Title), Excerpt: textcut.Excerpt(question.Text, pendingExcerptLimit),
-			Options: question.Options, Recommendation: pendingRecommendation(question.Options),
+			Options: question.Options,
 		}
 		if _, _, err := r.s.store.RecordPendingItem(ctx, item); err != nil {
 			log.Printf("record pending question of %s: %v", issue.ID, err)
@@ -368,26 +381,22 @@ func pendingCandidateEvent(event store.AgentSessionEvent) bool {
 func pendingItemsFromEvent(event store.AgentSessionEvent, holdsTurn bool) []store.PendingItem {
 	message := event.Message
 	if message != nil && len(message.Questions) > 0 {
-		items := make([]store.PendingItem, 0, len(message.Questions))
-		answer := pendingAnswerContext(message.Text)
-		for index, question := range message.Questions {
-			title := strings.TrimSpace(question.Title)
-			if title == "" {
-				continue
-			}
-			rule := ""
-			if holdsTurn && message.Delivery == "" {
-				rule = store.PendingRuleHeld
-			}
-			items = append(items, store.PendingItem{
-				EventID: event.ID, MessageID: message.ID, Source: store.PendingSourceQuestion, Rule: rule,
-				Key:   "question:" + event.SessionID + ":" + message.ID + ":" + strconv.Itoa(index),
-				Title: pendingTitle(title), Excerpt: textcut.Excerpt(title, pendingExcerptLimit), Context: answer,
-				Options: question.Options, Recommendation: pendingRecommendation(question.Options), Approval: question.Approval,
-				Detail: approvalDetail(question), QuestionDetails: pendingQuestionDetails(question),
-			})
+		first := message.Questions[0]
+		title := strings.TrimSpace(first.Title)
+		if title == "" {
+			return nil
 		}
-		return items
+		rule := ""
+		if holdsTurn && message.Delivery == "" {
+			rule = store.PendingRuleHeld
+		}
+		return []store.PendingItem{{
+			EventID: event.ID, MessageID: message.ID, Source: store.PendingSourceQuestion, Rule: rule,
+			Key:   "question:" + event.SessionID + ":" + message.ID + ":0",
+			Title: pendingTitle(title), Excerpt: title,
+			Questions: message.Questions, Options: first.Options, Approval: first.Approval,
+			Detail: approvalDetail(first), QuestionDetails: pendingQuestionDetails(first),
+		}}
 	}
 	// A permission its runtime refused is a structured fact (the native
 	// permission_denied event); a tool's output is never read for one.
@@ -410,6 +419,7 @@ func pendingQuestionDetails(question store.AgentQuestion) *store.PendingQuestion
 	}
 	return &store.PendingQuestionDetails{
 		Header: question.Header, Descriptions: question.Descriptions, Background: question.Detail,
+		MultiSelect: question.MultiSelect, Unranked: question.Unranked,
 	}
 }
 
@@ -436,17 +446,6 @@ func pendingAnswerContext(text string) string {
 	return strings.TrimSpace(tail)
 }
 
-// pendingRecommendation is the option its Agent marked recommended.
-func pendingRecommendation(options []string) string {
-	for _, option := range options {
-		lower := strings.ToLower(option)
-		if strings.Contains(lower, "(recommended)") || strings.Contains(option, "（推荐）") || strings.Contains(option, "(推荐)") {
-			return option
-		}
-	}
-	return ""
-}
-
 func pendingTitle(text string) string {
 	return textcut.Excerpt(firstLine(text), pendingTitleLimit)
 }
@@ -468,6 +467,7 @@ type pendingItemView struct {
 	WorkspaceName string `json:"workspaceName,omitempty"`
 	AssistantName string `json:"assistantName,omitempty"`
 	QuestionIndex *int   `json:"questionIndex,omitempty"`
+	Assumed       bool   `json:"assumed,omitempty"`
 	// MessageAt is when an unprocessed assistant message was sent: its inbox
 	// entry's time, which the item (recorded later) does not carry (DEV-254).
 	MessageAt string `json:"messageAt,omitempty"`
@@ -614,6 +614,8 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 				continue
 			}
 			view.SessionTitle = session.Title
+			view.Assumed = item.State == store.PendingOpen && item.Rule == store.PendingRuleHeld &&
+				(session.Status == "completed" || session.Status == "failed")
 			view.ConversationAssistant = conversations[item.SessionID]
 			if item.State == store.PendingOpen {
 				view.Origin = s.pendingOrigin(ctx, item, *session)
@@ -683,7 +685,7 @@ func (s *Server) handleSetPendingItemState(w http.ResponseWriter, r *http.Reques
 		if input.State == store.PendingOpen {
 			target, err := s.store.GetPersonalAgentItemOfUser(ctx, user, current.WaitItemID)
 			if err != nil || !store.ItemWaitsOnPerson(target) ||
-				current.Key != store.ItemWaitKey(target.ID, target.Plan.WaitingFor) {
+				current.Key != store.ItemWaitKey(target.ID, target.Plan) {
 				writeError(w, http.StatusConflict, "the item no longer waits for this")
 				return
 			}

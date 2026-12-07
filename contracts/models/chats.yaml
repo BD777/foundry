@@ -341,6 +341,12 @@ components:
             Several options may be chosen; the answer joins them with ", "
             (Claude).
           type: boolean
+        recommended:
+          type: array
+          description: Zero-based indexes of recommended options.
+          items:
+            type: integer
+            minimum: 0
         unranked:
           description:
             The order of the options recommends none (Claude, which names a

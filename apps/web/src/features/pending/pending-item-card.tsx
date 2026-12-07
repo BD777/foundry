@@ -21,17 +21,20 @@ import {
   ScrollText,
   X,
 } from "lucide-react";
-import type { ChatAttachment } from "@bd777/foundry-protocol";
+import type {
+  ChatAttachment,
+  ItemWaitSelection,
+} from "@bd777/foundry-protocol";
+import { type PendingItem, type PendingSettableState } from "../../api";
 import {
-  ApiError,
-  type PendingItem,
-  type PendingSettableState,
-} from "../../api";
+  emptyQuestionResponse,
+  questionAnswer,
+  QuestionFields,
+} from "../../components/conversation/question-fields";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { ClampedText } from "../../components/ui/clamped-text";
-import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
 import { RowMenu, type RowMenuItem } from "../../components/ui/row-menu";
@@ -43,7 +46,6 @@ import {
   pendingCanReply,
   pendingFailure,
   pendingHeadline,
-  pendingInboxReason,
   pendingNoticeText,
   pendingOptionLabel,
   pendingOrigin,
@@ -60,11 +62,16 @@ import type { PendingItems } from "./use-pending-items";
 import { PendingItemRef } from "./pending-item-ref";
 import { ConnectorWriteItemCard } from "./connector-write-item-card";
 import { PendingReply } from "./pending-reply";
+import { InboxItemCard } from "./inbox-item-card";
 import { NoticeItemCard } from "./notice-item-card";
+import {
+  QuestionForm,
+  initialQuestionResponse,
+} from "../../components/conversation/question-form";
 import { PendingQuestionSet } from "./pending-question-set";
 import {
   PendingOriginLine,
-  PendingQuestionChoices,
+  pendingQuestionChoices,
   PendingQuestionContent,
 } from "./pending-question-card";
 
@@ -124,6 +131,7 @@ export function PendingItemCard({
   showOrigin?: boolean;
 }) {
   const { t } = useTranslation("pending");
+  const { t: chat } = useTranslation("conversation");
   const titleId = useId();
   const recommendedId = useId();
   const replyRef = useRef<HTMLTextAreaElement>(null);
@@ -135,6 +143,18 @@ export function PendingItemCard({
     false,
   );
   const [draft, setDraft] = usePendingDraft(drafts, item.id, "text", "");
+  const [responses, setResponses] = usePendingDraft(
+    drafts,
+    item.id,
+    "questionAnswers",
+    {},
+  );
+  const [response, setResponse] = usePendingDraft(
+    drafts,
+    item.id,
+    "answer",
+    emptyQuestionResponse,
+  );
   const [busy, setBusy] = useState<"" | "send" | "state">("");
   const [sendingOption, setSendingOption] = useState("");
   const [error, setError] = useState("");
@@ -188,11 +208,15 @@ export function PendingItemCard({
       />
     );
   const resolved = pendingResolved(item);
-  const question = pendingDecisionQuestion(item);
+  const decision = pendingDecisionQuestion(item);
+  const question =
+    decision || item.source === "item_wait" || item.approval === true;
   const topic =
-    item.questionDetails?.header?.trim() ||
-    item.itemText ||
-    t("item.questionTopic");
+    item.source === "item_wait"
+      ? t("source.item_wait")
+      : item.questionDetails?.header?.trim() ||
+        item.itemText ||
+        (decision ? t("item.questionTopic") : t(`source.${item.source}`));
   const own = pendingPersonal(item);
   const failure = pendingFailure(item);
   const known = failure && failure.kind !== "other";
@@ -280,13 +304,18 @@ export function PendingItemCard({
     text: string,
     option = "",
     attachments: ChatAttachment[] = [],
+    selection?: ItemWaitSelection,
+    answers?: string[],
   ) => {
     if (!text.trim() || busy) return false;
     setBusy("send");
     setSendingOption(option);
     setError("");
     try {
-      await pending.reply(item, text, attachments);
+      if (selection || answers)
+        await pending.reply(item, text, attachments, selection, answers);
+      else await pending.reply(item, text, attachments);
+      setResponse(emptyQuestionResponse);
       setDraft("");
       setReplying(false);
       return true;
@@ -375,20 +404,20 @@ export function PendingItemCard({
     {
       state: "done",
       Icon: Check,
-      label: t(question ? "item.closeQuestionDone" : "item.done"),
+      label: t(decision ? "item.closeQuestionDone" : "item.done"),
     },
     {
       state: "abandoned",
       Icon: Ban,
-      label: t(question ? "item.closeQuestionAbandoned" : "item.abandon"),
+      label: t(decision ? "item.closeQuestionAbandoned" : "item.abandon"),
     },
     {
       state: "dismissed",
       Icon: X,
-      label: t(question ? "item.closeQuestionDismissed" : "item.notNeeded"),
+      label: t(decision ? "item.closeQuestionDismissed" : "item.notNeeded"),
     },
   ] as const;
-  if ((question || where === "item") && canClose)
+  if ((decision || item.approval || where === "item") && canClose)
     for (const { state, Icon, label } of closeActions)
       menu.push({
         key: state,
@@ -406,18 +435,37 @@ export function PendingItemCard({
       onSelect: () => void change("open"),
     });
 
-  let action: ReactNode = null;
-  if (readOnly) {
-    action = null;
-  } else if (primary === "options" && question)
-    action = (
-      <PendingQuestionChoices
-        item={item}
-        disabled={Boolean(busy)}
-        sendingOption={sendingOption}
-        onChoose={(option) => void send(pendingOptionLabel(option), option)}
-      />
+  const choices = question
+    ? pendingQuestionChoices(item, (option) =>
+        option === "Approve"
+          ? chat("question.approve")
+          : option === "Deny"
+            ? chat("question.deny")
+            : option,
+      )
+    : [];
+  const questions = item.questions;
+  const structured = Boolean(item.waitQuestion);
+  const customOpen = choices.length ? response.custom : replying;
+  const answer = questionAnswer(choices, response);
+  const submitQuestion = (custom?: string, attachments?: ChatAttachment[]) => {
+    const answer = questionAnswer(choices, { ...response, text: custom ?? "" });
+    return send(
+      answer.text,
+      "",
+      attachments,
+      structured
+        ? { indexes: answer.indexes, custom: answer.custom || undefined }
+        : undefined,
     );
+  };
+  const changeResponse = (next: typeof response) => {
+    setResponse(next);
+    if (next.custom && !response.custom) openReply();
+  };
+  let action: ReactNode = null;
+  if (readOnly || questions?.length || (question && choices.length))
+    action = null;
   else if (primary === "options")
     action = (
       <div
@@ -471,7 +519,7 @@ export function PendingItemCard({
       >
         <CornerDownLeft aria-hidden="true" size={14} />
         {t(
-          question || (where === "item" && item.source === "item_wait")
+          decision || (where === "item" && item.source === "item_wait")
             ? "item.questionReply"
             : "item.reply",
         )}
@@ -495,7 +543,7 @@ export function PendingItemCard({
     );
 
   const secondaryReply =
-    canReply && primary !== "reply" && !replying ? (
+    canReply && !question && primary !== "reply" && !replying ? (
       <Button
         className={question ? "justify-self-start" : undefined}
         disabled={Boolean(busy)}
@@ -508,7 +556,7 @@ export function PendingItemCard({
       </Button>
     ) : null;
   const closers =
-    !question && canClose && where !== "item"
+    !decision && canClose && where !== "item" && !item.approval
       ? closeActions.map(({ state, Icon, label }) => (
           <Button
             disabled={Boolean(busy)}
@@ -523,20 +571,29 @@ export function PendingItemCard({
         ))
       : null;
 
-  const replyArea = replying ? (
-    <PendingReply
-      compact={compact}
-      draft={draft}
-      drafts={drafts}
-      inputRef={replyRef}
-      item={item}
-      onCancel={() => setReplying(false)}
-      onDraftChange={setDraft}
-      onSend={(text, attachments) => send(text, "", attachments)}
-      sending={busy === "send"}
-      title={question ? topic : title}
-    />
-  ) : null;
+  const replyArea =
+    canReply && (question ? customOpen : replying) ? (
+      <PendingReply
+        compact={compact}
+        draft={draft}
+        drafts={drafts}
+        inputRef={replyRef}
+        item={item}
+        onCancel={() => {
+          setReplying(false);
+          if (question && response.custom)
+            setResponse({ ...response, custom: false });
+        }}
+        onDraftChange={setDraft}
+        onSend={(text, attachments) =>
+          question
+            ? submitQuestion(text, attachments)
+            : send(text, "", attachments)
+        }
+        sending={busy === "send"}
+        title={question ? topic : title}
+      />
+    ) : null;
   const sentFact = noticeText ? (
     <span className="fdy-pending-item-card-sent">{noticeText}</span>
   ) : null;
@@ -597,6 +654,7 @@ export function PendingItemCard({
       {assistantDecided && item.answer?.trim() ? (
         <ClampedText clamp={2} className="fdy-pending-item-answer" tone="ink">
           {item.answer.trim()}
+          {item.answerReason ? `\n${item.answerReason}` : ""}
         </ClampedText>
       ) : null}
       {assistantClosed && !closeReason ? (
@@ -638,7 +696,7 @@ export function PendingItemCard({
         <RowMenu
           disabled={Boolean(busy)}
           items={menu}
-          label={t("item.more", { title: question ? topic : title })}
+          label={t("item.more", { title: decision ? topic : title })}
         />
       }
     >
@@ -651,10 +709,63 @@ export function PendingItemCard({
           titleId={titleId}
           topic={topic}
         >
+          {item.assumed ? (
+            <Badge tone="warn">{chat("question.state.assumed")}</Badge>
+          ) : null}
           {resolution}
           {action}
-          {secondaryReply}
-          {replyArea}
+          {questions?.length ? (
+            <QuestionForm
+              busy={Boolean(busy)}
+              multiline
+              questions={questions}
+              responses={questions.map(
+                (q, i) => responses[i] ?? initialQuestionResponse(q),
+              )}
+              onChange={(i, response) =>
+                setResponses({ ...responses, [i]: response })
+              }
+              onSubmit={async (answers) => {
+                if (await send(answers.join("\n"), "", [], undefined, answers))
+                  setResponses({});
+              }}
+              readOnly={!canReply}
+              sendLabel={t("item.sendAnswers")}
+            />
+          ) : choices.length ? (
+            <QuestionFields
+              allowOther={item.waitQuestion?.allowOther}
+              approval={item.approval}
+              choices={choices}
+              customControl={replyArea}
+              disabled={Boolean(busy)}
+              labelledBy={rowHeader ? undefined : titleId}
+              multiSelect={
+                item.waitQuestion?.multiSelect ??
+                item.questionDetails?.multiSelect
+              }
+              onChange={changeResponse}
+              readOnly={!canReply}
+              response={response}
+            />
+          ) : (
+            replyArea
+          )}
+          {canReply && !questions?.length && choices.length && !customOpen ? (
+            <Button
+              busy={busy === "send"}
+              className="justify-self-start"
+              disabled={Boolean(busy) || !answer.text}
+              onClick={() => void submitQuestion()}
+              size="sm"
+              variant="primary"
+            >
+              {t("item.send")}
+            </Button>
+          ) : null}
+          {closers ? (
+            <div className="flex flex-wrap gap-1.5">{closers}</div>
+          ) : null}
           {error ? <Alert size="compact" title={error} tone="error" /> : null}
         </PendingQuestionContent>
       ) : (
@@ -779,189 +890,6 @@ export function PendingItemCard({
       )}
     </PendingCardFrame>
   );
-}
-
-/**
- * A saved message the assistant did not process: its words and why on one
- * line, then retry (the one thing to do), not-process (which closes it) and
- * its last attempt in one row of equal-size actions; the attempt's error
- * sits behind a disclosure on its own line, never among the buttons.
- */
-function InboxItemCard({
-  item,
-  onOpenMessage,
-  inItem,
-  pending,
-  showOrigin,
-  rowHeader,
-}: {
-  item: PendingItem;
-  inItem?: boolean;
-  onOpenMessage: (item: PendingItem) => void;
-  pending: Pick<PendingItems, "changeState" | "retry">;
-  showOrigin: boolean;
-  rowHeader?: PendingCardRowHeader;
-}) {
-  const { t } = useTranslation("pending");
-  const titleId = useId();
-  const [busy, setBusy] = useState<"" | "retry" | "dismiss">("");
-  const [error, setError] = useState("");
-  const resolved = pendingResolved(item);
-  const failed = Boolean(item.failureCategory) || item.rule === "canceled";
-  const reason = pendingInboxReason(item, t);
-  // The time the message was sent, not when its item was recorded (DEV-254).
-  const when = item.messageAt || item.createdAt;
-  const origin = pendingOrigin(
-    item,
-    t("page.untitled"),
-    t("page.personal"),
-    t("page.defaultAssistant"),
-  );
-  const run = async (action: "retry" | "dismiss") => {
-    if (busy) return;
-    setBusy(action);
-    setError("");
-    try {
-      if (action === "retry") await pending.retry(item);
-      else await pending.changeState(item, "dismissed");
-    } catch (reason) {
-      setError(
-        action === "retry"
-          ? inboxRetryMessage(reason, t)
-          : t("item.inboxDismissFailed"),
-      );
-    } finally {
-      setBusy("");
-    }
-  };
-  return (
-    <PendingCardFrame
-      titleId={titleId}
-      rowHeader={rowHeader}
-      className="fdy-pending-item-inbox"
-      standaloneClassName="grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 not-first:border-t not-first:border-line-soft max-[640px]:px-3"
-      data-source={item.source}
-      data-state={item.state}
-      icon={
-        <IconBox
-          aria-hidden="true"
-          className={resolved ? "opacity-60" : undefined}
-          size="chat"
-          tone={resolved ? "muted" : failed ? "error" : "warn"}
-        >
-          <Inbox size={15} />
-        </IconBox>
-      }
-    >
-      <div className="grid min-w-0 gap-1.5">
-        {rowHeader ? (
-          <p className="text-xs text-ink-muted">{reason}</p>
-        ) : (
-          <p
-            className="flex min-w-0 items-baseline text-sm leading-[1.45]"
-            id={titleId}
-          >
-            <span
-              className={cn(
-                "min-w-0 truncate font-semibold",
-                resolved ? "text-ink-muted" : "text-ink",
-              )}
-              title={item.title}
-            >
-              “{item.title}”
-            </span>
-            <span className="shrink-0 whitespace-nowrap text-ink-muted">
-              {" · "}
-              {reason}
-            </span>
-          </p>
-        )}
-        {inItem ? (
-          !rowHeader ||
-          (item.excerpt && item.excerpt.trim() !== item.title.trim()) ? (
-            <ClampedText clamp={3} size="xs">
-              {item.excerpt || item.title}
-            </ClampedText>
-          ) : null
-        ) : (
-          <PendingItemRef item={item} />
-        )}
-        {rowHeader ? null : (
-          <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
-            {showOrigin ? (
-              <span className="text-ink">
-                {t(`item.origin.${origin.kind}`, { name: origin.name })}
-              </span>
-            ) : null}
-            <time
-              className="tabular-nums"
-              dateTime={resolved ? item.resolvedAt : when}
-              title={resolved ? item.resolvedAt : when}
-            >
-              {resolved
-                ? t("item.resolved", {
-                    state: t(`state.${item.state}`),
-                    when: relativeWhen(item.resolvedAt || item.updatedAt),
-                  })
-                : relativeWhen(when)}
-            </time>
-          </MetaLine>
-        )}
-        {!resolved ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Button
-              data-busy={busy === "retry" ? "true" : undefined}
-              disabled={Boolean(busy)}
-              onClick={() => void run("retry")}
-              size="sm"
-            >
-              <RotateCcw aria-hidden="true" size={14} />
-              {t("item.inboxRetry")}
-            </Button>
-            <Button
-              disabled={Boolean(busy)}
-              onClick={() => void run("dismiss")}
-              size="sm"
-              variant="ghost"
-            >
-              <X aria-hidden="true" size={14} />
-              {t("item.inboxDismiss")}
-            </Button>
-            {item.sessionId ? (
-              <Button
-                disabled={Boolean(busy)}
-                onClick={() => onOpenMessage(item)}
-                size="sm"
-                variant="ghost"
-              >
-                <ArrowUpRight aria-hidden="true" size={14} />
-                {t("item.inboxOpenAttempt")}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-        {item.context ? (
-          <Disclosure>
-            <DisclosureSummary>{t("item.inboxDetail")}</DisclosureSummary>
-            <p className="max-h-[160px] overflow-auto text-2xs leading-[1.5] wrap-anywhere whitespace-pre-wrap text-ink-faint">
-              {item.context}
-            </p>
-          </Disclosure>
-        ) : null}
-        {error ? <Alert size="compact" title={error} tone="error" /> : null}
-      </div>
-    </PendingCardFrame>
-  );
-}
-
-/** A refused retry says why in the person's words, never the server's (DEV-254). */
-function inboxRetryMessage(reason: unknown, t: TFunction<"pending">): string {
-  const code = reason instanceof ApiError ? reason.code : undefined;
-  if (code === "inbox_retry_not_settled")
-    return t("item.inboxRetryRefusal.notSettled");
-  if (code === "inbox_retry_changed")
-    return t("item.inboxRetryRefusal.changed");
-  return t("item.inboxRetryRefusal.failed");
 }
 
 function failureHint(failure: PendingFailure, t: TFunction<"pending">): string {

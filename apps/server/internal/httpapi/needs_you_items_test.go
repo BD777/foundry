@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -45,6 +46,28 @@ func waitingPlan(what string) map[string]any {
 	return map[string]any{"mode": "record", "progress": "waiting", "waitingOn": "person", "waitingFor": what}
 }
 
+// Persist a historical plan without the current MCP write rules.
+func putLegacyWait(t *testing.T, f assistantFixture, assistantID, id string, plan map[string]any) {
+	t.Helper()
+	ctx := context.Background()
+	item, err := f.server.store.GetPersonalAgentItem(ctx, assistantID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored store.PersonalAgentItemPlan
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	item.Plan = &stored
+	if _, err := f.server.store.SavePersonalAgentItem(ctx, store.PersonalAgentActorFoundry, item); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // An item a workspace session keeps, marked as waiting on the person, is a
 // request in their Needs you, named by the item and recorded on its timeline.
 // The item cannot be closed while it is unanswered. The person's answer goes to
@@ -78,9 +101,14 @@ func TestAnItemWaitingOnThePersonIsARequestAnsweredToItsHolder(t *testing.T) {
 	if _, text, failed := update(map[string]any{"plan": map[string]any{"mode": "record", "progress": "waiting", "waitingOn": "someone"}}); !failed || !strings.Contains(text, "plan.waitingOn") {
 		t.Fatalf("an unknown waitingOn was accepted: %s", text)
 	}
-	if _, text, failed := update(map[string]any{"plan": waitingPlan("Batch A (17) or batch B (9)?")}); failed {
-		t.Fatalf("mark waiting: %s", text)
+	if _, _, failed := update(map[string]any{"plan": waitingPlan("Batch A (17) or batch B (9)?")}); !failed {
+		t.Fatal("accepted a retired update_list wait")
 	}
+	retired := map[string]any{"mode": "record", "progress": "waiting", "waitingFor": "Pick a batch"}
+	if _, text, failed := update(map[string]any{"plan": retired}); !failed || !strings.Contains(text, "needs_you ask") {
+		t.Fatalf("accepted waitingFor without waitingOn: %s", text)
+	}
+	putLegacyWait(t, f, agent.ID, id, waitingPlan("Batch A (17) or batch B (9)?"))
 
 	f.server.reconcileItemWaits(ctx, f.aliceID)
 	open := itemWaitEntries(t, f, store.PendingOpen)
@@ -104,7 +132,7 @@ func TestAnItemWaitingOnThePersonIsARequestAnsweredToItsHolder(t *testing.T) {
 		t.Fatalf("an item waiting on the person was closed: %s", text)
 	}
 
-	answered, err := f.server.answerItemWait(ctx, entry, "Batch A")
+	answered, err := f.server.answerItemWait(ctx, entry, store.PendingItemAnswerInput{Text: "Batch A"})
 	if err != nil || answered.State != store.PendingDone || answered.Outcome != store.PendingOutcomePersonAnswered || answered.Answer != "Batch A" {
 		t.Fatalf("answered = %+v (%v)", answered, err)
 	}
@@ -133,13 +161,11 @@ func TestAnItemWaitingOnThePersonIsARequestAnsweredToItsHolder(t *testing.T) {
 	if reopened := itemWaitEntries(t, f, store.PendingOpen); len(reopened) != 0 {
 		t.Fatalf("an answered request was asked again: %+v", reopened)
 	}
-	if _, err := f.server.answerItemWait(ctx, entry, "Batch B"); err == nil {
+	if _, err := f.server.answerItemWait(ctx, entry, store.PendingItemAnswerInput{Text: "Batch B"}); err == nil {
 		t.Fatal("a second answer to the same request was taken")
 	}
 
-	if _, text, failed := update(map[string]any{"plan": waitingPlan("Rerun tonight or tomorrow?")}); failed {
-		t.Fatalf("ask again: %s", text)
-	}
+	putLegacyWait(t, f, agent.ID, id, waitingPlan("Rerun tonight or tomorrow?"))
 	f.server.reconcileItemWaits(ctx, f.aliceID)
 	second := itemWaitEntries(t, f, store.PendingOpen)
 	if len(second) != 1 || second[0].ID == entry.ID || second[0].Title != "Rerun tonight or tomorrow?" {
@@ -179,11 +205,11 @@ func TestAnItemWaitAnswerWaitsForTheNextHolder(t *testing.T) {
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	session := f.startSession(t, "ws_alice", "", itemWaitWords)
 	token := f.mint(t, session.ID)
-	added, text, failed := f.updateItem(t, token, "add", map[string]any{"text": "Rerun the batch", "quote": "which batch before you rerun",
-		"plan": waitingPlan("Batch A or B?")})
+	added, text, failed := f.updateItem(t, token, "add", map[string]any{"text": "Rerun the batch", "quote": "which batch before you rerun"})
 	if failed {
 		t.Fatalf("add: %s", text)
 	}
+	putLegacyWait(t, f, agent.ID, added.Item.ID, waitingPlan("Batch A or B?"))
 	f.server.reconcileItemWaits(ctx, f.aliceID)
 	open := itemWaitEntries(t, f, store.PendingOpen)
 	if len(open) != 1 {
@@ -206,11 +232,82 @@ func TestAnItemWaitAnswerWaitsForTheNextHolder(t *testing.T) {
 	if target := f.server.assistant.ItemSignalTarget(ctx, ref); target.SessionID != "" || !target.Queued() {
 		t.Fatalf("the item still has a follower: %+v", target)
 	}
-	if _, err := f.server.answerItemWait(ctx, open[0], "Batch B"); err != nil {
+	if _, err := f.server.answerItemWait(ctx, open[0], store.PendingItemAnswerInput{Text: "Batch B"}); err != nil {
 		t.Fatalf("answer: %v", err)
 	}
 	waiting, err := f.server.store.WaitingPersonalAgentItemSignals(ctx, agent.ID, added.Item.ID)
 	if err != nil || len(waiting) != 1 || !strings.HasSuffix(waiting[0].Prompt, "Their answer:\nBatch B") {
 		t.Fatalf("signals waiting on the item = %+v (%v), want the answer", waiting, err)
+	}
+}
+
+func TestStructuredItemWaitAnswerBindsToCurrentChoices(t *testing.T) {
+	t.Parallel()
+	f := newAssistantFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	session := f.startSession(t, "ws_alice", "", itemWaitWords)
+	token := f.mint(t, session.ID)
+	const prompt = "Next batch?\nChoose the ones to rerun."
+	plan := waitingPlan(prompt)
+	choices := []map[string]any{{"label": "Batch A"}, {"label": "Batch B"}}
+	question := map[string]any{"choices": choices, "recommended": []int{1}, "multiSelect": true, "allowOther": false}
+	plan["waitQuestion"] = question
+	added, message, failed := f.updateItem(t, token, "add", map[string]any{
+		"text": "Rerun the batch", "quote": "which batch before you rerun",
+	})
+	if failed {
+		t.Fatalf("add structured wait: %s", message)
+	}
+	id := added.Item.ID
+	putLegacyWait(t, f, agent.ID, id, plan)
+	if _, message, failed := f.updateItem(t, token, "claim", map[string]any{"id": id}); failed {
+		t.Fatalf("claim: %s", message)
+	}
+	f.server.reconcileItemWaits(ctx, f.aliceID)
+	open := itemWaitEntries(t, f, store.PendingOpen)
+	if len(open) != 1 || open[0].WaitQuestion == nil || open[0].Excerpt != prompt {
+		t.Fatalf("open waits = %+v", open)
+	}
+	person := needsYouFixture{digestFixture: digestFixture{server: f.server, aliceID: f.aliceID}}
+	answerPath := func(entry store.PendingItem) string { return "/api/pending-items/" + entry.ID + "/answer" }
+	oldPath := answerPath(open[0])
+	if status, raw := person.personPost(t, oldPath, map[string]any{"text": "Anything else"}, "wait-custom-refused"); status != 400 {
+		t.Fatalf("custom answer = %d %s, want 400", status, raw)
+	}
+
+	choices[1]["label"] = "Revised batch"
+	putLegacyWait(t, f, agent.ID, id, plan)
+	if status, raw := person.personPost(t, oldPath, map[string]any{"text": "Batch B", "selection": map[string]any{"indexes": []int{1}}}, "wait-stale"); status != 409 {
+		t.Fatalf("stale choice = %d %s, want 409", status, raw)
+	}
+	f.server.reconcileItemWaits(ctx, f.aliceID)
+	open = itemWaitEntries(t, f, store.PendingOpen)
+	if len(open) != 1 || open[0].WaitQuestion == nil || open[0].WaitQuestion.Choices[1].Label != "Revised batch" || answerPath(open[0]) == oldPath {
+		t.Fatalf("revised wait = %+v", open)
+	}
+	path := answerPath(open[0])
+	if status, raw := person.personPost(t, path, map[string]any{"text": "Batch B", "selection": map[string]any{"indexes": []int{1}}}, "wait-mismatched"); status != 400 {
+		t.Fatalf("different choice text = %d %s, want 400", status, raw)
+	}
+	const text = "Batch A, Revised batch"
+	payload := map[string]any{"text": text, "selection": map[string]any{"indexes": []int{0, 1}}}
+	for range 2 {
+		if status, raw := person.personPost(t, path, payload, "wait-valid"); status != 200 {
+			t.Fatalf("answer = %d %s, want 200", status, raw)
+		}
+	}
+	messages, err := f.server.store.SessionInboxItems(ctx, session.ID, time.Now().Add(-time.Hour), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered := 0
+	for _, message := range messages {
+		if strings.HasSuffix(message.Prompt, "Their answer:\n"+text) && strings.Contains(message.Prompt, "indexes (zero-based): [0 1]") {
+			delivered++
+		}
+	}
+	if delivered != 1 {
+		t.Fatalf("delivered %d structured answers, want 1", delivered)
 	}
 }

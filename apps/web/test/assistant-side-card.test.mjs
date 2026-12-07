@@ -111,7 +111,7 @@ test("the entry lists the newest three titles, and each opens its item", async (
   });
   const rows = [...page.container.querySelectorAll("button")];
   assert.deepEqual(
-    rows.map((row) => row.textContent.trim()),
+    rows.map((row) => row.querySelector("strong").textContent.trim()),
     [longTitle, "Choose the report format", "Confirm the channel reply"],
   );
   assert.equal(rows[0].getAttribute("title"), longTitle);
@@ -153,7 +153,7 @@ test("the entry's rows are the sidebar's requests: no notice, no helper's item, 
     assert.match(page.container.querySelector("h3").textContent, /2$/);
     assert.deepEqual(
       [...page.container.querySelectorAll("button")].map((row) =>
-        row.textContent.trim(),
+        row.querySelector("strong").textContent.trim(),
       ),
       ["Which day?", "Authorize Work Feishu again"],
     );
@@ -169,6 +169,10 @@ test("a decision row names the item and workspace and opens its shared card in p
       request({
         id: "ask",
         title: "Which batch?",
+        questions: [
+          { title: "Which batch?", header: "Batch" },
+          { title: "Which window?", header: "Window" },
+        ],
         itemText: "Compare samples",
         sessionTitle: "sess_private",
       }),
@@ -180,7 +184,10 @@ test("a decision row names the item and workspace and opens its shared card in p
   try {
     const row = page.container.querySelector('button[aria-haspopup="dialog"]');
     assert.ok(row);
-    assert.match(row.textContent, /Which batch\?Compare samplesSample project/);
+    assert.match(
+      row.textContent,
+      /Which batch\?2 questions · Batch · WindowCompare samplesSample project/,
+    );
     assert.doesNotMatch(page.container.textContent, /sess_private|Options for/);
     await act(async () => row.click());
     const dialog = window.document.querySelector("[role=dialog]");

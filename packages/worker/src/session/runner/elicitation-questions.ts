@@ -1,3 +1,4 @@
+import { questionRecommendation } from "./question-recommendation.js";
 import type { AgentQuestion, TranscriptMessage } from "@bd777/foundry-protocol";
 
 function text(value: unknown): string {
@@ -219,6 +220,7 @@ export function parseElicitationForm(
       ? {
           options: field.options,
           unranked: true,
+          ...questionRecommendation(field.options[0]),
           ...(field.multiSelect ? { multiSelect: true } : {}),
         }
       : {}),

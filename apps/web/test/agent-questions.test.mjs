@@ -38,7 +38,11 @@ const { AgentQuestionCard } =
   await import("../src/components/conversation/agent-question-card.tsx");
 
 const questions = [
-  { title: "Which scope?", options: ["Q4 cumulative", "Created in Q4"] },
+  {
+    title: "Which scope?",
+    options: ["Q4 cumulative", "Created in Q4"],
+    recommended: [0],
+  },
   { title: "Anything else?" },
 ];
 
@@ -232,6 +236,7 @@ test("Claude's questions: header, option details, several choices, no implied re
       title: "Which greeting?",
       header: "Greeting",
       options: ["Hello (Recommended)", "Bonjour"],
+      recommended: [0],
       descriptions: ["Plain English", "French"],
       unranked: true,
     },
@@ -254,8 +259,13 @@ test("Claude's questions: header, option details, several choices, no implied re
   });
   assert.match(container.textContent, /Greeting/);
   assert.match(container.textContent, /Plain English/);
-  // Claude names its recommendation in the option; Foundry adds none.
-  assert.doesNotMatch(container.textContent, /Recommended(?!\))/);
+  // Claude names its recommendation in the option. An unranked list gets
+  // a badge only when its option supplies that recommendation.
+  assert.equal(
+    container.querySelectorAll(".fdy-pending-item-recommended").length,
+    1,
+  );
+  assert.doesNotMatch(container.textContent, /\(Recommended\)/);
   const boxes = [...container.querySelectorAll('input[type="checkbox"]')];
   // Two options and "Other", none chosen yet.
   assert.equal(boxes.length, 3);
@@ -312,9 +322,9 @@ test("a link in a question opens in a new tab, even right after CJK punctuation"
 test("Enter after typing an answer goes to the next question, never sends the rest unseen", async () => {
   const sent = [];
   const three = [
-    { title: "Q1?", options: ["A", "B"] },
-    { title: "Q2?", options: ["C", "D"] },
-    { title: "Q3?", options: ["E", "F"] },
+    { title: "Q1?", options: ["A", "B"], recommended: [0] },
+    { title: "Q2?", options: ["C", "D"], recommended: [0] },
+    { title: "Q3?", options: ["E", "F"], recommended: [0] },
   ];
   const { container, root } = await render({
     active: true,
@@ -372,8 +382,8 @@ test("from the last question, Enter first visits a question not yet seen", async
     active: true,
     itemId: "call_skip",
     questions: [
-      { title: "Q1?", options: ["A", "B"] },
-      { title: "Q2?", options: ["C", "D"] },
+      { title: "Q1?", options: ["A", "B"], recommended: [0] },
+      { title: "Q2?", options: ["C", "D"], recommended: [0] },
     ],
     state: "waiting",
     onAnswer: async (text) => {
@@ -444,6 +454,7 @@ test("an approval shows the plan and sends the canonical choice", async () => {
   assert.match(container.textContent, /was asked too/);
   const radios = [...container.querySelectorAll('input[type="radio"]')];
   assert.equal(radios.length, 3);
+  await act(async () => radios[0].click());
   await act(async () => radios[0].focus());
   await act(async () => key(radios[0], "Enter"));
   assert.equal(sent.length, 1);
@@ -452,4 +463,42 @@ test("an approval shows the plan and sends the canonical choice", async () => {
     ["Approve"],
   );
   await act(async () => root.unmount());
+});
+
+test("an explicit native recommendation renders a badge and keeps the exact submitted option", async () => {
+  const sent = [];
+  const { container, root } = await render({
+    active: true,
+    itemId: "call_recommended",
+    questions: [
+      {
+        title: "请选择下一步",
+        options: ["本地验证", "使用测试环境（推荐）"],
+        recommended: [1],
+        unranked: true,
+      },
+    ],
+    state: "waiting",
+    onAnswer: async (text) => {
+      sent.push(text);
+    },
+  });
+  try {
+    const option = container.querySelector('[aria-label="使用测试环境"]');
+    assert.equal(
+      option.labels[0].querySelector(".fdy-pending-item-recommended")
+        .textContent,
+      "Recommended",
+    );
+    await act(async () => option.click());
+    await act(async () =>
+      container.querySelector('button[type="submit"]').click(),
+    );
+    assert.equal(
+      parseAgentQuestionReply(sent[0])[0].answer,
+      "使用测试环境（推荐）",
+    );
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

@@ -189,6 +189,24 @@ type CreateAssistantInput struct {
 	HomeDeviceID string `json:"homeDeviceId"`
 }
 
+// ItemWaitChoice defines model for ItemWaitChoice.
+type ItemWaitChoice struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// ItemWaitQuestion Legacy choices from item waits already stored.
+type ItemWaitQuestion struct {
+	Choices jsonempty.List[ItemWaitChoice] `json:"choices"`
+
+	// Recommended Zero-based indexes of recommended choices.
+	Recommended []int `json:"recommended,omitempty"`
+	MultiSelect bool  `json:"multiSelect,omitempty"`
+
+	// AllowOther Whether a custom answer is accepted. Defaults to true.
+	AllowOther *bool `json:"allowOther,omitempty"`
+}
+
 // MemoryEntryMove A captured move: the body is written to targetEntryId in the target layer and the source entry forgotten, each applied by its device.
 type MemoryEntryMove struct {
 	// FromScope A layer of the person's memory (DEV-191). person is recalled by every assistant of theirs (how to address them, language, style, tools, general preferences); assistant only by that assistant (the people, projects and arrangements of its domain).

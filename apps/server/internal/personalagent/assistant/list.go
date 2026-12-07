@@ -138,6 +138,9 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	location := s.PersonLocation(ctx, scope.Agent)
 	personal := spec.Op == "add"
 	if spec.Item.Plan != nil {
+		if spec.Item.Plan.WaitingFor != "" || spec.Item.Plan.WaitingOn == store.ItemWaitingOnPerson || spec.Item.Plan.WaitQuestion != nil {
+			return write, invalid("use needs_you ask with questions to ask the person; plan.waitingFor, plan.waitingOn=person and plan.waitQuestion are retired")
+		}
 		if err := s.validateItemPlan(ctx, agent, item.ID, spec.Item.Plan, item.HomeWorkspaceID); err != nil {
 			return write, err
 		}
@@ -1469,25 +1472,36 @@ func (s *Service) MoveHelper(ctx context.Context, scope Scope, sessionID, itemID
 func (s *Service) unansweredItemWaits(ctx context.Context, item store.PersonalAgentListItem) (int, error) {
 	asked := item
 	asked.Status, asked.ArchivedAt = store.PersonalAgentItemOpen, ""
-	if !store.ItemWaitsOnPerson(asked) {
-		return 0, nil
+	legacy := store.ItemWaitsOnPerson(asked)
+	key := ""
+	if legacy {
+		key = store.ItemWaitKey(item.ID, item.Plan)
 	}
-	key := store.ItemWaitKey(item.ID, item.Plan.WaitingFor)
 	entries, err := s.store.ListPendingItems(ctx, item.UserID, []string{store.PendingOpen, store.PendingDone}, "", 500)
 	if err != nil {
 		return 0, err
 	}
-	open := 0
+	open, openLegacy := 0, 0
 	for _, entry := range entries {
-		if entry.Source != store.PendingSourceItemWait || entry.WaitItemID != item.ID {
+		if entry.WaitItemID != item.ID {
 			continue
 		}
-		if entry.Key == key && entry.State == store.PendingDone && entry.Outcome == store.PendingOutcomePersonAnswered {
-			return 0, nil
-		}
-		if entry.State == store.PendingOpen {
-			open++
+		switch entry.Source {
+		case store.PendingSourceAssistantQuestion:
+			if entry.State == store.PendingOpen && store.PendingHandledBy(entry) == store.PendingHandlerPerson {
+				open++
+			}
+		case store.PendingSourceItemWait:
+			if entry.Key == key && entry.State == store.PendingDone && entry.Outcome == store.PendingOutcomePersonAnswered {
+				legacy = false
+			}
+			if entry.State == store.PendingOpen {
+				openLegacy++
+			}
 		}
 	}
-	return max(open, 1), nil
+	if legacy {
+		open += max(openLegacy, 1)
+	}
+	return open, nil
 }

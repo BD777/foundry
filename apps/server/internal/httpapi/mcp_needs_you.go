@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -27,17 +29,18 @@ const needsYouNoteLimit = 600
 
 // needsYouLine is one item as the assistant reads it.
 type needsYouLine struct {
-	ID        string   `json:"id"`
-	Handler   string   `json:"handler"`
-	Source    string   `json:"source"`
-	Title     string   `json:"title"`
-	Excerpt   string   `json:"excerpt,omitempty"`
-	Options   []string `json:"options,omitempty"`
-	Note      string   `json:"note,omitempty"`
-	Project   string   `json:"project,omitempty"`
-	SessionID string   `json:"sessionId,omitempty"`
-	Link      string   `json:"link,omitempty"`
-	Since     string   `json:"since"`
+	ID        string                `json:"id"`
+	Handler   string                `json:"handler"`
+	Source    string                `json:"source"`
+	Title     string                `json:"title"`
+	Excerpt   string                `json:"excerpt,omitempty"`
+	Questions []store.AgentQuestion `json:"questions,omitempty"`
+	Options   []string              `json:"options,omitempty"`
+	Note      string                `json:"note,omitempty"`
+	Project   string                `json:"project,omitempty"`
+	SessionID string                `json:"sessionId,omitempty"`
+	Link      string                `json:"link,omitempty"`
+	Since     string                `json:"since"`
 }
 
 func (s *Server) needsYouForMCP(call mcpCall) (string, error) {
@@ -51,7 +54,6 @@ func (s *Server) needsYouForMCP(call mcpCall) (string, error) {
 	itemID := strings.TrimSpace(mcpArgString(call.args, "itemId"))
 	sessionID := strings.TrimSpace(mcpArgString(call.args, "sessionId"))
 	note := strings.TrimSpace(mcpArgString(call.args, "note"))
-	var options []string
 	switch op {
 	case "list":
 		return s.needsYouList(ctx, scope.Agent)
@@ -59,9 +61,11 @@ func (s *Server) needsYouForMCP(call mcpCall) (string, error) {
 		if note == "" || utf8.RuneCountInString(note) > needsYouNoteLimit {
 			return "", &statusError{http.StatusBadRequest, fmt.Errorf("hand_over needs a note for the person of 1 to %d characters", needsYouNoteLimit)}
 		}
-		if options, err = assistantQuestionOptions(mcpArgList(call.args, "options")); err != nil {
-			return "", &statusError{http.StatusBadRequest, err}
+		if _, supplied := call.args["options"]; supplied {
+			return "", &statusError{http.StatusBadRequest, fmt.Errorf("hand_over preserves the helper's options; use needs_you ask with sessionId for prose questions")}
 		}
+	case "answer":
+		return s.answerNeedsYou(call, scope, itemID)
 	case "tell":
 		if note == "" || utf8.RuneCountInString(note) > needsYouNoteLimit {
 			return "", &statusError{http.StatusBadRequest, fmt.Errorf("tell needs a note for the person of 1 to %d characters", needsYouNoteLimit)}
@@ -106,7 +110,7 @@ func (s *Server) needsYouForMCP(call mcpCall) (string, error) {
 		return s.askNeedsYou(call, scope)
 	case "resolve":
 	default:
-		return "", &statusError{http.StatusBadRequest, fmt.Errorf("op is list, hand_over, tell, ask or resolve")}
+		return "", &statusError{http.StatusBadRequest, fmt.Errorf("op is list, ask, answer, hand_over, tell or resolve")}
 	}
 	if itemID != "" && (op == "hand_over" || op == "resolve") {
 		if item, err := s.store.GetPendingItem(ctx, user, itemID); err == nil {
@@ -130,15 +134,7 @@ func (s *Server) needsYouForMCP(call mcpCall) (string, error) {
 	}
 	var changed []needsYouLine
 	if len(items) == 0 {
-		// A helper that asked in its answer, without a question card.
-		item, err := s.handOverWithoutCard(ctx, scope.Agent, helper, scope.Turn.ID, note, options, s.noticeBotReaches)
-		if err != nil {
-			return "", err
-		}
-		return encodeJSON(map[string]any{"handedOver": []needsYouLine{s.needsYouLineOf(ctx, item)}})
-	}
-	if len(options) > 0 {
-		return "", &statusError{http.StatusBadRequest, fmt.Errorf("options are for an item hand_over adds (a helper that asked in its answer); the helper's own question keeps its options")}
+		return "", &statusError{http.StatusBadRequest, fmt.Errorf("the helper has no open question card; use ask with sessionId to put a prose question into structured form")}
 	}
 	for _, item := range items {
 		handed, err := s.handPendingItem(ctx, user, item.ID, store.PendingHandlerPerson, note, store.PendingHandedByAssistant, store.PendingOutcomeHandedOver, scope.Turn.ID)
@@ -148,6 +144,51 @@ func (s *Server) needsYouForMCP(call mcpCall) (string, error) {
 		changed = append(changed, s.needsYouLineOf(ctx, handed))
 	}
 	return encodeJSON(map[string]any{"handedOver": changed})
+}
+
+func (s *Server) answerNeedsYou(call mcpCall, scope assistant.Scope, id string) (string, error) {
+	ctx := call.r.Context()
+	bad := func(err error) (string, error) { return "", &statusError{http.StatusBadRequest, err} }
+	reason := strings.TrimSpace(mcpArgString(call.args, "reason"))
+	if id == "" || mcpArgString(call.args, "sessionId") != "" || reason == "" || utf8.RuneCountInString(reason) > needsYouNoteLimit {
+		return bad(fmt.Errorf("answer takes a pending question itemId, answers in order, and a reason of 1 to %d characters", needsYouNoteLimit))
+	}
+	items, helper, err := s.needsYouTargets(ctx, scope.Agent, id, "")
+	if err != nil {
+		return "", err
+	}
+	item := items[0]
+	if item.Source != store.PendingSourceQuestion || item.MessageID == "" || store.PendingHandledBy(item) != store.PendingHandlerAssistant {
+		return bad(fmt.Errorf("answer needs a native question or approval assigned to this assistant"))
+	}
+	var answers []string
+	if err := json.Unmarshal(call.args["answers"], &answers); err != nil {
+		return bad(fmt.Errorf("answers must be an array of text, one answer per question"))
+	}
+	questions := item.Questions
+	if len(questions) == 0 {
+		questions = []store.AgentQuestion{{Title: s.questionOf(ctx, helper, item)}}
+	}
+	prompt, err := questionSetReply(item.MessageID, questions, answers, item.QuestionIndex())
+	if err != nil {
+		return bad(err)
+	}
+	args, err := mcpStringArgs(map[string]string{
+		"sessionId": helper.ID, "prompt": prompt,
+		"inputId": uuid.NewSHA1(assistantQuestionSpace, []byte("proxy:"+item.ID)).String(),
+	})
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.sendMessageForMCP(mcpCall{r: call.r, actor: call.actor, args: args}); err != nil {
+		return "", err
+	}
+	closed, err := s.store.ResolvePendingItem(ctx, scope.Agent.UserID, item.ID, store.PendingDone,
+		store.PendingOutcomeAssistantAnswered, store.PendingAnswer{Text: strings.Join(answers, "\n"), By: store.PendingAnsweredByAssistant, Reason: reason})
+	if err != nil {
+		return "", err
+	}
+	return encodeJSON(map[string]any{"answered": s.needsYouLineOf(ctx, closed)})
 }
 
 // handOverWithoutCard puts a helper's question, which it asked in its answer
@@ -162,7 +203,7 @@ func (s *Server) handOverWithoutCard(ctx context.Context, agent store.PersonalAg
 		Key:   "handover:" + helper.ID + ":" + helper.Input.ID,
 		Title: pendingTitle(note), Excerpt: textcut.Excerpt(note, pendingExcerptLimit),
 		Context: pendingAnswerContext(helper.Response),
-		Options: options, Recommendation: pendingRecommendation(options),
+		Options: options,
 		Handler: store.PendingHandlerPerson, Note: note, HandedReason: store.PendingHandedByAssistant, HandedAt: now,
 		HandedInputID: turnID, Outcome: store.PendingOutcomeHandedOver,
 	})
@@ -196,6 +237,11 @@ func (s *Server) resolveNeedsYou(call mcpCall, scope assistant.Scope, helper sto
 	}
 	switch {
 	case answer != "":
+		for _, item := range waiting {
+			if len(item.Questions) > 1 {
+				return "", &statusError{http.StatusBadRequest, fmt.Errorf("use needs_you answer with one answer per question in order")}
+			}
+		}
 		prompt := answer
 		if mcpArgString(call.args, "itemId") != "" {
 			prompt = s.answerToItem(ctx, helper, waiting[0], answer)
@@ -263,7 +309,13 @@ func (s *Server) questionOf(ctx context.Context, helper store.AgentSession, item
 func (s *Server) noAnswerPrompt(ctx context.Context, helper store.AgentSession, waiting []store.PendingItem, reason string) (string, error) {
 	questions := make([]questionRef, 0, len(waiting))
 	for _, item := range waiting {
-		questions = append(questions, questionRef{itemID: item.MessageID, index: item.QuestionIndex(), question: s.questionOf(ctx, helper, item)})
+		if len(item.Questions) == 0 {
+			questions = append(questions, questionRef{itemID: item.MessageID, index: item.QuestionIndex(), question: s.questionOf(ctx, helper, item)})
+			continue
+		}
+		for index, q := range item.Questions {
+			questions = append(questions, questionRef{itemID: item.MessageID, index: index, question: q.Title})
+		}
 	}
 	return agentQuestionNoAnswerText(reason, questions)
 }
@@ -371,7 +423,7 @@ func (s *Server) needsYouList(ctx context.Context, agent store.PersonalAgent) (s
 func (s *Server) needsYouLineOf(ctx context.Context, item store.PendingItem) needsYouLine {
 	line := needsYouLine{
 		ID: item.ID, Handler: store.PendingHandledBy(item), Source: item.Source, Title: item.Title,
-		Options: item.Options, Note: item.Note, SessionID: item.SessionID, Since: item.CreatedAt,
+		Options: item.Options, Questions: item.Questions, Note: item.Note, SessionID: item.SessionID, Since: item.CreatedAt,
 	}
 	if excerpt := strings.TrimSpace(item.Excerpt); excerpt != item.Title {
 		line.Excerpt = textcut.Excerpt(excerpt, 400)

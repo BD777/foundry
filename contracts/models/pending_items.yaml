@@ -27,6 +27,27 @@ components:
         background:
           type: string
           description: Additional detail supplied by the question tool.
+        multiSelect:
+          type: boolean
+          description: The runtime allows choosing several options.
+        unranked:
+          type: boolean
+          description: The runtime's option order does not indicate a recommendation.
+    ItemWaitSelection:
+      type: object
+      description: The person's selection from the exact item wait.
+      additionalProperties: false
+      properties:
+        indexes:
+          type: array
+          description: Zero-based indexes in the order the choices were offered.
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 0
+        custom:
+          type: string
+          description: The person's additional or alternative answer.
     PendingItemAnswerInput:
       type: object
       required:
@@ -37,3 +58,11 @@ components:
           description:
             The person's answer as they typed it. Foundry trims it; an answer to an
             assistant's question goes to that conversation as the person's own words.
+        answers:
+          type: array
+          description: One answer per question in original order.
+          items:
+            type: string
+        selection:
+          x-go-type-skip-optional-pointer: false
+          $ref: "#/components/schemas/ItemWaitSelection"

@@ -17,7 +17,10 @@ import {
 import { Dialog } from "../../components/ui/dialog";
 import { Skeleton } from "../../components/ui/loading";
 import { pendingHref } from "../../lib/in-app-navigation";
-import { pendingRequest } from "../../lib/pending-display";
+import {
+  pendingQuestionSummary,
+  pendingRequest,
+} from "../../lib/pending-display";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import { PendingItemCard, pendingKindIcon } from "./pending-item-card";
 import { pendingCards, pendingOrigin, pendingTitle } from "./pending-model";
@@ -108,13 +111,13 @@ export function ItemPendingCards({
           {cards.map(({ item: entry, questionSet }) => {
             const { icon: Icon, tone } = pendingKindIcon[entry.source];
             const origin = pendingOrigin(entry, "", "", "");
-            const source =
-              questionSet && questionSet.length > 1
-                ? translatePending("item.questionSet", {
-                    count: questionSet.length,
-                  })
-                : translatePending(`source.${entry.source}`);
+            const source = translatePending(
+              entry.source === "connector_write"
+                ? "source.connector"
+                : `source.${entry.source}`,
+            );
             const detail = [source, origin.name].filter(Boolean).join(" · ");
+            const summary = pendingQuestionSummary(entry, translatePending);
             const title = pendingTitle(entry, translatePending);
 
             return (
@@ -129,7 +132,19 @@ export function ItemPendingCards({
                 <ContextRowIcon tone={tone}>
                   <Icon aria-hidden="true" size={14} />
                 </ContextRowIcon>
-                <ContextRowCopy detail={detail} title={title} />
+                <ContextRowCopy
+                  detail={
+                    <>
+                      {summary ? (
+                        <span className="block whitespace-normal">
+                          {summary}
+                        </span>
+                      ) : null}
+                      {detail}
+                    </>
+                  }
+                  title={title}
+                />
                 <time
                   className="shrink-0 text-2xs text-ink-faint tabular-nums"
                   dateTime={entry.createdAt}

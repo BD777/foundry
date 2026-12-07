@@ -4,21 +4,29 @@ import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
-import { ClampedText } from "../../components/ui/clamped-text";
-import { Textarea } from "../../components/ui/field";
+import {
+  emptyQuestionResponse,
+  questionAnswer,
+  QuestionFields,
+  QuestionProse,
+  type QuestionResponse,
+} from "../../components/conversation/question-fields";
 import { IconBox } from "../../components/ui/icon-box";
 import { RowMenu } from "../../components/ui/row-menu";
+import { pendingQuestionSummary } from "../../lib/pending-display";
 import { cn } from "../../lib/cn";
-import { pendingOptionLabel } from "./pending-model";
-import { PendingQuestionChoices } from "./pending-question-card";
-import type { PendingItems } from "./use-pending-items";
-
-import type { PendingAnswer, PendingDrafts } from "./use-pending-draft";
-
+import {
+  PendingQuestionHeader,
+  pendingQuestionChoices,
+  pendingQuestionPrompt,
+} from "./pending-question-card";
 import {
   PendingCardFrame,
   type PendingCardRowHeader,
 } from "./pending-card-frame";
+import type { PendingItems } from "./use-pending-items";
+
+import type { PendingDrafts } from "./use-pending-draft";
 
 export function PendingQuestionSet({
   questions,
@@ -41,7 +49,7 @@ export function PendingQuestionSet({
   const titleId = useId();
   const hintId = useId();
   const [answers, setAnswers] = useState<
-    Record<string, PendingAnswer | undefined>
+    Record<string, QuestionResponse | undefined>
   >(() =>
     Object.fromEntries(
       questions.map(({ id }) => [id, drafts?.get(id)?.answer]),
@@ -50,18 +58,27 @@ export function PendingQuestionSet({
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
-  const replies = questions.map((question) => {
-    const answer = answers[question.id];
-    return answer && "option" in answer
-      ? pendingOptionLabel(answer.option)
-      : (answer?.text.trim() ?? "");
-  });
+  const choices = questions.map((item) =>
+    pendingQuestionChoices(item, (option) => option),
+  );
+  const replies = questions.map(
+    (question, index) =>
+      questionAnswer(
+        choices[index]!,
+        answers[question.id] ?? emptyQuestionResponse,
+      ).text,
+  );
   const complete = replies.every(Boolean);
   const disabled = readOnly || sending || sent;
-  const count = questions.length;
   const first = questions[0]!;
-  const title = t("item.questionSet", { count });
-  const setAnswer = (id: string, answer: PendingAnswer) => {
+  const summary = pendingQuestionSummary(
+    {
+      ...first,
+      questionSetHeaders: questions.map((item) => item.questionDetails?.header),
+    },
+    t,
+  );
+  const setAnswer = (id: string, answer: QuestionResponse) => {
     drafts?.set(id, { ...drafts.get(id), answer });
     setAnswers((current) => ({ ...current, [id]: answer }));
   };
@@ -86,9 +103,10 @@ export function PendingQuestionSet({
     <PendingCardFrame
       titleId={titleId}
       rowHeader={rowHeader}
+      className={cn("gap-x-3", compact ? "gap-x-2.5" : "")}
       standaloneClassName={cn(
-        "grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3",
-        compact ? "gap-x-2.5 px-1 py-2" : "px-4 py-3.5 max-[640px]:px-3",
+        "grid-cols-[auto_minmax(0,1fr)_auto]",
+        compact ? "px-1 py-2" : "px-4 py-3.5 max-[640px]:px-3",
       )}
       data-question="true"
       data-state="open"
@@ -111,7 +129,7 @@ export function PendingQuestionSet({
               onSelect: () => onOpenMessage(first),
             },
           ]}
-          label={t("item.more", { title })}
+          label={t("item.more", { title: summary })}
         />
       }
     >
@@ -122,84 +140,45 @@ export function PendingQuestionSet({
           void submit();
         }}
       >
-        {rowHeader ? null : (
-          <strong className="text-sm text-ink" id={titleId}>
-            {title}
-          </strong>
+        {rowHeader ? (
+          <span className="text-xs text-ink-muted">{summary}</span>
+        ) : (
+          <PendingQuestionHeader
+            item={first}
+            title={summary}
+            titleId={titleId}
+          />
         )}
-        {questions.map((question, index) => {
-          const answer = answers[question.id];
-          const options = Boolean(question.options?.length);
-          const typed = answer && "text" in answer ? answer.text : undefined;
-          const label = t("item.answerFor", { number: index + 1 });
-          const fieldId = `${titleId}-answer-${index}`;
-          return (
-            <fieldset className="grid min-w-0 gap-1.5" key={question.id}>
-              <legend className="w-full text-xs font-medium text-ink-muted">
-                {index + 1}/{count}
-                {question.questionDetails?.header
-                  ? ` · ${question.questionDetails.header}`
-                  : ""}
-              </legend>
-              <ClampedText
-                clamp={2}
-                className="font-semibold"
-                tone="ink"
-                size={compact ? "xs" : "sm"}
-              >
-                {question.excerpt.trim() || question.title}
-              </ClampedText>
-              {options ? (
-                <PendingQuestionChoices
-                  item={question}
-                  disabled={disabled}
-                  sendingOption=""
-                  selectedOption={
-                    answer && "option" in answer ? answer.option : ""
-                  }
-                  onChoose={(option) => setAnswer(question.id, { option })}
-                />
-              ) : null}
-              {!readOnly && (!options || typed !== undefined) ? (
-                <div className="grid gap-1">
-                  <label className="text-xs text-ink-muted" htmlFor={fieldId}>
-                    {label}
-                  </label>
-                  <Textarea
-                    autoGrow
-                    disabled={disabled}
-                    id={fieldId}
-                    onChange={(event) =>
-                      setAnswer(question.id, { text: event.target.value })
-                    }
-                    rows={2}
-                    tone="boxed"
-                    value={typed ?? ""}
-                  />
-                </div>
-              ) : !readOnly && options ? (
-                <Button
-                  className="justify-self-start"
-                  disabled={disabled}
-                  onClick={() => setAnswer(question.id, { text: "" })}
-                  size="sm"
-                  variant="ghost"
-                >
-                  {t("item.questionReply")}
-                </Button>
-              ) : null}
-              {question.questionDetails?.background ? (
-                <ClampedText
-                  clamp={2}
-                  previewLabel={t("item.questionBackground")}
-                  size="xs"
-                >
-                  {question.questionDetails.background}
-                </ClampedText>
-              ) : null}
-            </fieldset>
-          );
-        })}
+        {first.context?.trim() ? (
+          <QuestionProse
+            clamp={2}
+            previewLabel={t("item.questionBackground")}
+            size="xs"
+            tone="ink"
+          >
+            {first.context}
+          </QuestionProse>
+        ) : null}
+        {questions.map((question, index) => (
+          <QuestionFields
+            choices={choices[index]!}
+            customLabel={
+              !choices[index]!.length
+                ? t("item.answerFor", { number: index + 1 })
+                : undefined
+            }
+            detail={question.questionDetails?.background}
+            disabled={disabled}
+            header={question.questionDetails?.header}
+            key={question.id}
+            multiline
+            multiSelect={question.questionDetails?.multiSelect}
+            onChange={(response) => setAnswer(question.id, response)}
+            prompt={pendingQuestionPrompt(question)}
+            readOnly={readOnly}
+            response={answers[question.id] ?? emptyQuestionResponse}
+          />
+        ))}
         {!readOnly ? (
           <div className="grid gap-1 justify-items-start">
             <Button
