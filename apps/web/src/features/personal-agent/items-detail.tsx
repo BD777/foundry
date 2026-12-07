@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
   Bot,
+  ChevronRight,
   ExternalLink,
   FolderOpen,
   Pencil,
@@ -22,30 +23,33 @@ import type {
 } from "@bd777/foundry-protocol";
 import { capturePersonalAgentInbox } from "../../api";
 import { MarkdownContent } from "../../components/conversation/markdown-content";
+import { markdownPreview } from "../../components/conversation/markdown-preview";
 import { Alert } from "../../components/ui/alert";
 import { ClampedText } from "../../components/ui/clamped-text";
 import { Button } from "../../components/ui/button";
 import {
+  ContextCard,
+  ContextHeading,
   ContextLinkRow,
+  ContextRow,
+  ContextSection,
   ContextList,
   ContextRowCopy,
 } from "../../components/ui/context-card";
-import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
+import { Dialog } from "../../components/ui/dialog";
 import { TextInput } from "../../components/ui/field";
 import { RowMenu } from "../../components/ui/row-menu";
-import { Subheading } from "../../components/ui/subheading";
 import { serverErrorText } from "../../lib/errors";
 import { chatHref } from "../../lib/in-app-navigation";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import { ItemPlan } from "./person-list-plan";
+import { ItemHistory } from "./items-history";
 import { FollowingLink, HomeChooser, WorkspaceName } from "./items-home";
 import {
   helperStatusLabel,
-  itemStatusLabel,
   originLabel,
   statusWords,
   whenLabel,
-  workspaceLabel,
 } from "./items-marks";
 import { itemMark, shortWhen } from "./items-model";
 import { personalItemActions } from "./use-personal-items";
@@ -69,10 +73,8 @@ export interface ItemDetailProps {
 }
 
 /**
- * One item in full, its words first: the person's own words, then what is
- * happening now, the decisions they made, the helpers working on it, its plan,
- * and its history folded away. The status line says who has it, when, where
- * it lives and whether a chat follows it; the actions sit in the header menu.
+ * The item’s status and actions stay above the scrolling detail. Requests
+ * lead, followed by the current state, conversations, plan and history.
  */
 export function ItemDetail({
   assistantId,
@@ -94,6 +96,7 @@ export function ItemDetail({
   const [draft, setDraft] = useState("");
   const [choosingHome, setChoosingHome] = useState(false);
 
+  const [panel, setPanel] = useState<"details" | "history" | "sessions">();
   const { item, events } = detail;
   const touches = item.touches?.filter(
     (id) =>
@@ -205,19 +208,11 @@ export function ItemDetail({
     (a, b) => Date.parse(a.at) - Date.parse(b.at),
   );
   const decided = decisionsOf(sorted);
+  const hasHistory = sorted.some((event) => event.kind !== "created");
+  const acceptance = item.plan?.acceptance ?? [];
   const infoParts: ReactNode[] = [
     ...statusWords(item, t),
     whenLabel(item, language, t),
-    item.homeWorkspaceId ? (
-      <WorkspaceName
-        key="home"
-        workspaceId={item.homeWorkspaceId}
-        workspaces={workspaces}
-        loaded={workspacesLoaded}
-      />
-    ) : (
-      ""
-    ),
     open && item.holderSessionId ? (
       <FollowingLink key="holder" sessionId={item.holderSessionId} />
     ) : (
@@ -225,11 +220,8 @@ export function ItemDetail({
     ),
   ];
   return (
-    <article
-      aria-label={t("items.detail.label")}
-      className="grid min-w-0 content-start divide-y divide-line [&>*]:py-4 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0"
-    >
-      <header className="grid min-w-0 gap-3">
+    <article aria-label={t("items.detail.label")} className="min-w-0">
+      <header className="sticky top-0 z-1 grid min-w-0 gap-2 border-b border-line bg-surface pb-3">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-sm text-ink-muted [&>span:first-child]:font-semibold [&>span:first-child]:text-ink">
             {joinParts(infoParts)}
@@ -237,6 +229,12 @@ export function ItemDetail({
           <RowMenu
             disabled={pending}
             items={[
+              ...statusMenuItems(
+                item,
+                t,
+                (status) => void setStatus(status),
+                (archived) => void setArchived(archived),
+              ),
               {
                 key: "edit",
                 label: t("items.detail.edit"),
@@ -293,15 +291,6 @@ export function ItemDetail({
             label={t("items.detail.moreFor", { text: item.text })}
           />
         </div>
-        <div className="flex flex-wrap gap-2">
-          <StatusActions
-            item={item}
-            onArchive={() => void setArchived(true)}
-            onRestore={() => void setArchived(false)}
-            onStatus={(status) => void setStatus(status)}
-            pending={pending}
-          />
-        </div>
         {editing ? (
           <form
             className="flex min-w-0 flex-wrap justify-end gap-2"
@@ -355,145 +344,174 @@ export function ItemDetail({
             workspaces={workspaces}
           />
         ) : null}
-        {quoteShown ? (
-          <blockquote className="min-w-0 border-s-2 border-line ps-3">
-            <ClampedText>{item.quote}</ClampedText>
-          </blockquote>
-        ) : null}
-        {origin ? <p className="text-xs text-ink-muted">{origin}</p> : null}
         {actionError ? (
           <Alert title={t("items.detail.actionFailed")} tone="error">
             {actionError}
           </Alert>
         ) : null}
       </header>
-      {needsYou}
-      <ItemNow
-        item={item}
-        onAskContinue={() => void askToContinue()}
-        pending={pending}
-        waitingFor={
-          hasItemWait || (waitsOnPerson && needsYou !== undefined)
-            ? undefined
-            : item.plan?.waitingFor
-        }
-      />
-      {decided.length ? (
-        <DetailSection title={t("items.detail.decisions")}>
-          <ItemDecisions decided={decided} language={language} t={t} />
-        </DetailSection>
-      ) : null}
-      {item.helpers.length ? (
-        <DetailSection title={t("items.detail.sessions")}>
-          <ContextList className="list-none gap-1">
-            {item.helpers.map((helper) => (
-              <div key={helper.sessionId}>
-                <ContextLinkRow
-                  href={chatHref(helper.sessionId, helper.workspaceId)}
-                  rel="noopener"
-                  target={
-                    helper.personTracked && onOpenTrackedChat
-                      ? undefined
-                      : "_blank"
-                  }
-                  title={helper.title}
-                  onClick={(event) => {
-                    if (
-                      !helper.personTracked ||
-                      !onOpenTrackedChat ||
-                      event.metaKey ||
-                      event.ctrlKey ||
-                      event.shiftKey ||
-                      event.altKey
-                    )
-                      return;
-                    event.preventDefault();
-                    onOpenTrackedChat(helper.sessionId, event.currentTarget);
-                  }}
-                >
-                  <ContextRowCopy
-                    detail={[
-                      helper.personTracked
-                        ? t("items.helper.trackedChat")
-                        : undefined,
-                      helper.project,
-                      helperStatusLabel(helper.status, t),
-                      relativeWhen(helper.startedAt),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    title={helper.title || t("items.helper.unnamed")}
-                  />
-                  <ExternalLink
-                    aria-hidden="true"
-                    className="flex-none text-ink-faint"
-                    size={14}
-                  />
-                </ContextLinkRow>
-              </div>
-            ))}
-          </ContextList>
-        </DetailSection>
-      ) : null}
-      {item.plan ? (
-        <DetailSection title={t("items.plan.title")}>
-          <ItemPlan
-            className="ps-0 justify-items-start"
-            detailsOpen
-            assistantId={assistantId}
-            item={item}
-            items={items}
-            onRefresh={onChanged}
-            onSave={open ? savePlan : undefined}
-            operations={operations}
-          />
-        </DetailSection>
-      ) : null}
-      {sorted.some((event) => event.kind !== "created") ? (
-        <Disclosure>
-          <DisclosureSummary>
-            {t("items.detail.history", { count: sorted.length })}
-          </DisclosureSummary>
-          <ol className="grid gap-1.5 text-sm">
-            {sorted.map((event) => (
-              <TimelineRow
-                event={event}
-                key={event.id}
-                language={language}
-                t={t}
-                workspaces={workspaces}
-                workspacesLoaded={workspacesLoaded}
-              />
-            ))}
-          </ol>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-            <TimeRow
-              label={t("items.detail.created")}
-              language={language}
-              value={item.createdAt}
-            />
-            <TimeRow
-              label={t("items.detail.updated")}
-              language={language}
-              value={item.updatedAt}
-            />
-            {item.closedAt ? (
-              <TimeRow
-                label={t("items.detail.closed")}
-                language={language}
-                value={item.closedAt}
-              />
+      <ContextCard className="mt-3 shadow-none">
+        <ContextSection className="grid min-w-0 gap-2 px-3 py-3">
+          <ContextHeading className="mb-0">
+            {t("items.detail.overview")}
+          </ContextHeading>
+          <dl className="grid min-w-0 gap-2">
+            <DetailField label={t("items.detail.purpose")}>
+              <p className="line-clamp-2 text-sm text-ink wrap-anywhere">
+                {item.text}
+              </p>
+            </DetailField>
+            {item.homeWorkspaceId ? (
+              <DetailField label={t("items.detail.workspace")}>
+                <WorkspaceName
+                  workspaceId={item.homeWorkspaceId}
+                  workspaces={workspaces}
+                  loaded={workspacesLoaded}
+                />
+              </DetailField>
             ) : null}
-            {item.archivedAt ? (
-              <TimeRow
-                label={t("items.detail.archived")}
-                language={language}
-                value={item.archivedAt}
-              />
+            {acceptance.length ? (
+              <DetailField label={t("items.detail.deliverables")}>
+                <ul className="grid min-w-0 gap-1">
+                  {acceptance.slice(0, 3).map((criterion, index) => (
+                    <li
+                      className="line-clamp-1 text-sm text-ink wrap-anywhere"
+                      key={index}
+                    >
+                      {plainPreview(criterion) || criterion}
+                    </li>
+                  ))}
+                </ul>
+              </DetailField>
             ) : null}
           </dl>
-        </Disclosure>
-      ) : null}
+          <SidebarEntry
+            onClick={() => setPanel("details")}
+            title={t("items.detail.fullDetails")}
+            preview={plainPreview(item.summary)}
+          />
+        </ContextSection>
+        {needsYou}
+        <ItemOverview
+          item={item}
+          onAskContinue={() => void askToContinue()}
+          pending={pending}
+          waitingFor={
+            hasItemWait || (waitsOnPerson && needsYou !== undefined)
+              ? undefined
+              : item.plan?.waitingFor
+          }
+          onOpenDetails={() => setPanel("details")}
+          onOpenSessions={() => setPanel("sessions")}
+        />
+        {hasHistory ? (
+          <ContextSection className="grid min-w-0 gap-2 px-3 py-3">
+            <ContextHeading className="mb-0">
+              {t("items.detail.activity")}
+            </ContextHeading>
+            <SidebarEntry
+              onClick={() => setPanel("history")}
+              title={t("items.detail.history", { count: sorted.length })}
+            />
+          </ContextSection>
+        ) : null}
+      </ContextCard>
+      <Dialog
+        description={item.text}
+        onClose={() => setPanel(undefined)}
+        open={panel !== undefined}
+        size="wide"
+        title={t(
+          panel === "history"
+            ? "items.detail.activity"
+            : panel === "sessions"
+              ? "items.detail.sessions"
+              : "items.detail.fullDetails",
+        )}
+      >
+        {panel === "history" ? (
+          <ItemHistory
+            item={item}
+            sorted={sorted}
+            language={language}
+            t={t}
+            workspaces={workspaces}
+            workspacesLoaded={workspacesLoaded}
+          />
+        ) : panel === "sessions" ? (
+          <ItemSessions
+            helpers={item.helpers}
+            onOpenTrackedChat={onOpenTrackedChat}
+          />
+        ) : panel === "details" ? (
+          <div className="grid min-w-0 gap-5">
+            {acceptance.length ? (
+              <ReadingSection title={t("items.detail.deliverables")}>
+                <ul className="grid list-disc gap-1.5 ps-5 text-sm wrap-anywhere">
+                  {acceptance.map((criterion, index) => (
+                    <li key={index}>{criterion}</li>
+                  ))}
+                </ul>
+              </ReadingSection>
+            ) : null}
+            {item.summary ? (
+              <ReadingSection title={t("items.detail.context")}>
+                <MarkdownContent className="text-sm">
+                  {item.summary}
+                </MarkdownContent>
+              </ReadingSection>
+            ) : null}
+            {quoteShown || origin ? (
+              <ReadingSection title={t("items.detail.originalRequest")}>
+                {quoteShown ? (
+                  <blockquote className="whitespace-pre-wrap text-sm wrap-anywhere">
+                    {item.quote}
+                  </blockquote>
+                ) : null}
+                {origin ? (
+                  <p className="text-xs text-ink-muted">{origin}</p>
+                ) : null}
+              </ReadingSection>
+            ) : null}
+            {item.plan?.nextAction || item.plan?.waitingFor ? (
+              <ReadingSection title={t("items.detail.progress")}>
+                <dl className="grid min-w-0 gap-2 text-sm whitespace-pre-wrap wrap-anywhere">
+                  {item.plan.nextAction ? (
+                    <DetailField label={t("items.detail.next")}>
+                      {item.plan.nextAction}
+                    </DetailField>
+                  ) : null}
+                  {item.plan.waitingFor ? (
+                    <DetailField label={t("items.detail.waitingFor")}>
+                      {item.plan.waitingFor}
+                    </DetailField>
+                  ) : null}
+                </dl>
+              </ReadingSection>
+            ) : null}
+            {item.plan ? (
+              <ReadingSection title={t("items.detail.execution")}>
+                <ItemPlan
+                  className="ps-0 justify-items-start"
+                  detailsOpen
+                  itemChoice
+                  assistantId={assistantId}
+                  item={item}
+                  items={items}
+                  onRefresh={onChanged}
+                  onSave={open ? savePlan : undefined}
+                  operations={operations}
+                />
+              </ReadingSection>
+            ) : null}
+            {decided.length ? (
+              <ReadingSection title={t("items.detail.decisions")}>
+                <ItemDecisions decided={decided} language={language} t={t} />
+              </ReadingSection>
+            ) : null}
+          </div>
+        ) : null}
+      </Dialog>
     </article>
   );
 }
@@ -529,18 +547,66 @@ function joinParts(parts: ReactNode[]): ReactNode {
     ));
 }
 
-/**
- * What is happening now: the assistant's summary (Markdown, folded when long),
- * the plan's progress, next step and waiting; or, for an assistant item nobody
- * has started, the one line and the button that asks it to start. Nothing
- * when neither applies.
- */
-function ItemNow({
+function ItemSessions({
+  helpers,
+  onOpenTrackedChat,
+}: {
+  helpers: PersonalAgentItem["helpers"];
+  onOpenTrackedChat: ItemDetailProps["onOpenTrackedChat"];
+}) {
+  const { t } = useTranslation("personalAgent");
+  const rows = helpers.map((helper) => (
+    <ContextLinkRow
+      key={helper.sessionId}
+      href={chatHref(helper.sessionId, helper.workspaceId)}
+      rel="noopener"
+      target={helper.personTracked && onOpenTrackedChat ? undefined : "_blank"}
+      title={helper.title}
+      onClick={(event) => {
+        if (
+          !helper.personTracked ||
+          !onOpenTrackedChat ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        event.preventDefault();
+        onOpenTrackedChat(helper.sessionId, event.currentTarget);
+      }}
+    >
+      <ContextRowCopy
+        detail={[
+          helper.personTracked ? t("items.helper.trackedChat") : undefined,
+          helper.project,
+          helperStatusLabel(helper.status, t),
+          relativeWhen(helper.startedAt),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        title={helper.title || t("items.helper.unnamed")}
+      />
+      <ExternalLink
+        aria-hidden="true"
+        className="flex-none text-ink-faint"
+        size={14}
+      />
+    </ContextLinkRow>
+  ));
+  return <ContextList className="gap-1">{rows}</ContextList>;
+}
+
+function ItemOverview({
   item,
   onAskContinue,
   pending,
   waitingFor,
+  onOpenDetails,
+  onOpenSessions,
 }: {
+  onOpenDetails: () => void;
+  onOpenSessions: () => void;
   item: PersonalAgentItem;
   onAskContinue: () => void;
   pending: boolean;
@@ -564,23 +630,14 @@ function ItemNow({
     !item.summary &&
     !hasFields &&
     !item.plan?.waitingFor;
-  if (!item.summary && !hasFields && !notStarted) return null;
+  if (!hasFields && !notStarted && !item.helpers.length) return null;
   return (
-    <DetailSection title={t("items.detail.now")}>
-      {item.summary ? (
-        <ClampedText
-          as="div"
-          className="whitespace-normal text-ink"
-          clamp={6}
-          tone="ink"
-        >
-          <MarkdownContent className="[--md-list-indent:--spacing(4)]" compact>
-            {item.summary}
-          </MarkdownContent>
-        </ClampedText>
-      ) : null}
+    <ContextSection className="grid min-w-0 gap-2 px-3 py-3">
+      <ContextHeading className="mb-0">
+        {t("items.detail.currentProgress")}
+      </ContextHeading>
       {hasFields ? (
-        <dl className="grid min-w-0 gap-3">
+        <dl className="grid min-w-0 gap-2">
           {progress ? (
             <DetailField label={t("items.detail.progress")}>
               <p className="text-sm text-ink">{progress}</p>
@@ -588,12 +645,16 @@ function ItemNow({
           ) : null}
           {nextAction ? (
             <DetailField label={t("items.detail.next")}>
-              <ClampedText tone="ink">{nextAction}</ClampedText>
+              <p className="line-clamp-2 text-sm wrap-anywhere">
+                {plainPreview(nextAction) || nextAction}
+              </p>
             </DetailField>
           ) : null}
           {waitingFor ? (
             <DetailField label={t("items.detail.waitingFor")}>
-              <ClampedText tone="ink">{waitingFor}</ClampedText>
+              <p className="line-clamp-2 text-sm wrap-anywhere">
+                {plainPreview(waitingFor) || waitingFor}
+              </p>
             </DetailField>
           ) : null}
         </dl>
@@ -613,83 +674,101 @@ function ItemNow({
           </Button>
         </div>
       ) : null}
-    </DetailSection>
+      {nextAction || waitingFor ? (
+        <SidebarEntry
+          onClick={onOpenDetails}
+          title={t("items.detail.progressDetails")}
+        />
+      ) : null}
+      {item.helpers.length ? (
+        <SidebarEntry
+          onClick={onOpenSessions}
+          title={t("items.detail.sessions")}
+          preview={item.helpers[0]?.title}
+        />
+      ) : null}
+    </ContextSection>
   );
 }
 
-function StatusActions({
-  item,
-  onArchive,
-  onRestore,
-  onStatus,
-  pending,
-}: {
-  item: PersonalAgentItem;
-  onArchive: () => void;
-  onRestore: () => void;
-  onStatus: (status: PersonalAgentItemStatus) => void;
-  pending: boolean;
-}) {
-  const { t } = useTranslation("personalAgent");
+function statusMenuItems(
+  item: PersonalAgentItem,
+  t: TFunction<"personalAgent">,
+  onStatus: (status: PersonalAgentItemStatus) => void,
+  onArchive: (archived: boolean) => void,
+) {
   if (item.archivedAt)
-    return (
-      <Button
-        disabled={pending}
-        onClick={onRestore}
-        size="sm"
-        variant="secondary"
-      >
-        {t("items.detail.restore")}
-      </Button>
-    );
+    return [
+      {
+        key: "restore",
+        label: t("items.detail.restore"),
+        onSelect: () => onArchive(false),
+      },
+    ];
   if (item.status === "open")
-    return (
-      <>
-        <Button disabled={pending} onClick={() => onStatus("done")} size="sm">
-          {t("items.detail.complete")}
-        </Button>
-        <Button
-          disabled={pending}
-          onClick={() => onStatus("dropped")}
-          size="sm"
-          variant="secondary"
-        >
-          {t("items.detail.drop")}
-        </Button>
-      </>
-    );
+    return [
+      {
+        key: "done",
+        label: t("items.detail.complete"),
+        onSelect: () => onStatus("done"),
+      },
+      {
+        key: "drop",
+        label: t("items.detail.drop"),
+        onSelect: () => onStatus("dropped"),
+      },
+    ];
+  return [
+    {
+      key: "reopen",
+      label: t("items.detail.reopen"),
+      onSelect: () => onStatus("open"),
+    },
+    {
+      key: "archive",
+      label: t("items.detail.archive"),
+      onSelect: () => onArchive(true),
+    },
+  ];
+}
+
+function plainPreview(value?: string) {
+  if (!value) return undefined;
+  const preview = markdownPreview(value);
+  return preview?.kind === "text" ? preview.text : undefined;
+}
+
+function SidebarEntry({
+  onClick,
+  title,
+  preview,
+}: {
+  onClick: () => void;
+  title: string;
+  preview?: string;
+}) {
   return (
-    <>
-      <Button
-        disabled={pending}
-        onClick={() => onStatus("open")}
-        size="sm"
-        variant="secondary"
-      >
-        {t("items.detail.reopen")}
-      </Button>
-      <Button
-        disabled={pending}
-        onClick={onArchive}
-        size="sm"
-        variant="secondary"
-      >
-        {t("items.detail.archive")}
-      </Button>
-    </>
+    <ContextRow aria-haspopup="dialog" onClick={onClick}>
+      <ContextRowCopy title={title} detail={preview} />
+      <ChevronRight
+        aria-hidden="true"
+        className="shrink-0 text-ink-faint"
+        size={14}
+      />
+    </ContextRow>
   );
 }
 
-function DetailSection({
-  children,
+function ReadingSection({
   title,
+  children,
 }: {
-  children: ReactNode;
   title: string;
+  children: ReactNode;
 }) {
   return (
-    <section className="grid min-w-0 gap-3">
-      <Subheading size="group">{title}</Subheading>
+    <section className="grid min-w-0 gap-2 text-sm">
+      <ContextHeading className="mb-0">{title}</ContextHeading>
       {children}
     </section>
   );
@@ -703,33 +782,10 @@ function DetailField({
   label: string;
 }) {
   return (
-    <div className="grid min-w-0 gap-0.5">
+    <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-2">
       <dt className="text-xs font-semibold text-ink-muted">{label}</dt>
-      <dd className="min-w-0">{children}</dd>
+      <dd className="min-w-0 text-sm">{children}</dd>
     </div>
-  );
-}
-
-/** A time as the short date and clock, relative to now; the full time on hover. */
-function TimeRow({
-  label,
-  language,
-  value,
-}: {
-  label: string;
-  language: string;
-  value: string;
-}) {
-  return (
-    <>
-      <dt className="text-ink-muted">{label}</dt>
-      <dd className="text-ink">
-        <time dateTime={value} title={fullWhen(value)}>
-          {shortWhen(value, language)}
-        </time>
-        <span className="ms-2 text-ink-faint">{relativeWhen(value)}</span>
-      </dd>
-    </>
   );
 }
 
@@ -791,127 +847,5 @@ function ItemDecisions({
         );
       })}
     </ol>
-  );
-}
-
-function TimelineRow({
-  event,
-  language,
-  t,
-  workspaces,
-  workspacesLoaded,
-}: {
-  event: PersonalAgentItemEvent;
-  language: string;
-  t: TFunction<"personalAgent">;
-  workspaces: WorkspaceProjection[];
-  workspacesLoaded: boolean;
-}) {
-  const detail = event.detail ?? {};
-  const actor: Record<PersonalAgentItemEvent["actor"], string> = {
-    person: t("items.actor.person"),
-    assistant: t("items.actor.assistant"),
-    foundry: t("items.actor.foundry"),
-    session: t("items.actor.session"),
-  };
-  const owner = (value?: string) =>
-    value === "person"
-      ? t("items.card.you")
-      : value === "assistant"
-        ? t("items.owner.assistant")
-        : (value ?? "");
-  const title = detail.title || t("items.helper.unnamed");
-  let line: string;
-  switch (event.kind) {
-    case "created":
-      line = t("items.event.created");
-      break;
-    case "edited":
-      line = t("items.event.edited");
-      break;
-    case "owner_changed":
-      line = t("items.event.ownerChanged", {
-        from: owner(detail.from),
-        to: owner(detail.to),
-      });
-      break;
-    case "status_changed":
-      line = t("items.event.statusChanged", {
-        from: itemStatusLabel(detail.from, t),
-        to: itemStatusLabel(detail.to, t),
-      });
-      break;
-    case "summary_updated":
-      line = t("items.event.summaryUpdated");
-      break;
-    case "session_tracked":
-      line = t("items.event.sessionTracked");
-      break;
-    case "session_untracked":
-      line = t("items.event.sessionUntracked");
-      break;
-    case "helper_started":
-      line = t("items.event.helperStarted", { title });
-      break;
-    case "helper_ended":
-      line = t("items.event.helperEnded", {
-        title,
-        status: helperStatusLabel(detail.to ?? "done", t),
-      });
-      break;
-    case "needs_you_opened":
-      line = detail.title
-        ? t("items.event.needsYouOpenedFor", { what: detail.title })
-        : t("items.event.needsYouOpened");
-      break;
-    case "needs_you_answered":
-      line = detail.quote
-        ? t("items.event.needsYouAnsweredWith", { words: detail.quote })
-        : t("items.event.needsYouAnswered");
-      break;
-    case "archived":
-      line = t("items.event.archived");
-      break;
-    case "restored":
-      line = t("items.event.restored");
-      break;
-    case "claimed":
-      line = detail.from
-        ? t("items.event.claimedReplaced")
-        : t("items.event.claimed");
-      break;
-    case "released":
-      line = t("items.event.released");
-      break;
-    case "decided":
-      line = t("items.event.decided", { decision: detail.decision ?? "" });
-      break;
-    case "rehomed":
-      line = t("items.event.rehomed", {
-        from:
-          workspaceLabel(detail.from, workspaces, t, workspacesLoaded) ||
-          t("loading"),
-        to:
-          workspaceLabel(detail.to, workspaces, t, workspacesLoaded) ||
-          t("loading"),
-      });
-      break;
-  }
-  return (
-    <li className="flex min-w-0 items-baseline gap-2">
-      <time
-        className="flex-none text-xs text-ink-faint tabular-nums"
-        dateTime={event.at}
-        title={fullWhen(event.at)}
-      >
-        {shortWhen(event.at, language)}
-      </time>
-      <span className="flex-none text-xs text-ink-muted">
-        {actor[event.actor]}
-      </span>
-      <ClampedText className="min-w-0 flex-1" clamp={2} tone="ink">
-        {line}
-      </ClampedText>
-    </li>
   );
 }

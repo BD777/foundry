@@ -263,7 +263,10 @@ function AssistantHomeReady({
       <NeedsYouSection
         count={needsYou?.count ?? 0}
         items={needsYou?.items}
-        renderQuestion={needsYou?.renderQuestion}
+        renderRequest={needsYou?.renderRequest}
+        workspaceName={(id) =>
+          workspaces.find((workspace) => workspace.id === id)?.name
+        }
         onOpenItem={(itemId) => onEvent({ type: "pending.item", itemId })}
       />
       <ItemsCard

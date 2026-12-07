@@ -48,6 +48,7 @@ export const pending = {
     needs_hands: "Needs you",
     account: "Account",
     connector: "Sign-in",
+    connector_write: "Connector approval",
     helper_stuck: "Helper stuck",
     bundle_update: "Bundle update",
     message_channel: "Message channel",

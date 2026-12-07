@@ -48,6 +48,7 @@ export const pending: Translation<typeof en> = {
     needs_hands: "需要你操作",
     account: "账号",
     connector: "登录",
+    connector_write: "连接器审批",
     helper_stuck: "帮手卡住了",
     bundle_update: "Bundle 更新",
     message_channel: "消息通道",

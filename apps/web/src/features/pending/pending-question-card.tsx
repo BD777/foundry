@@ -15,6 +15,7 @@ export function PendingQuestionContent({
   compact,
   item,
   meta,
+  showTopic,
   titleId,
   topic,
 }: {
@@ -22,6 +23,7 @@ export function PendingQuestionContent({
   compact: boolean;
   item: PendingItem;
   meta: ReactNode;
+  showTopic: boolean;
   titleId: string;
   topic: string;
 }) {
@@ -42,21 +44,23 @@ export function PendingQuestionContent({
   return (
     <div className="grid min-w-0 gap-2.5">
       <div className="grid min-w-0 gap-0.5">
-        <div className="flex min-w-0 items-baseline gap-1.5 text-xs">
-          <strong
-            className="fdy-pending-item-title min-w-0 truncate font-semibold text-ink"
-            id={titleId}
-            title={topic}
-          >
-            {topic}
-          </strong>
-          <span aria-hidden="true" className="text-ink-faint">
-            ·
-          </span>
-          <span className="min-w-0 truncate text-ink-muted" title={requester}>
-            {requester}
-          </span>
-        </div>
+        {showTopic ? (
+          <div className="flex min-w-0 items-baseline gap-1.5 text-xs">
+            <strong
+              className="fdy-pending-item-title min-w-0 truncate font-semibold text-ink"
+              id={titleId}
+              title={topic}
+            >
+              {topic}
+            </strong>
+            <span aria-hidden="true" className="text-ink-faint">
+              ·
+            </span>
+            <span className="min-w-0 truncate text-ink-muted" title={requester}>
+              {requester}
+            </span>
+          </div>
+        ) : null}
         <ClampedText
           clamp={2}
           className="fdy-pending-question-ask font-semibold"
@@ -78,17 +82,19 @@ export function PendingQuestionContent({
           {background}
         </ClampedText>
       ) : null}
-      <div className="grid min-w-0 gap-1">
-        {item.origin ? (
-          <Disclosure>
-            <DisclosureSummary className="text-ink-muted">
-              {t("item.yourMessage")}
-            </DisclosureSummary>
-            <PendingOriginLine origin={item.origin} />
-          </Disclosure>
-        ) : null}
-        {meta}
-      </div>
+      {item.origin || meta ? (
+        <div className="grid min-w-0 gap-1">
+          {item.origin ? (
+            <Disclosure>
+              <DisclosureSummary className="text-ink-muted">
+                {t("item.yourMessage")}
+              </DisclosureSummary>
+              <PendingOriginLine origin={item.origin} />
+            </Disclosure>
+          ) : null}
+          {meta}
+        </div>
+      ) : null}
     </div>
   );
 }

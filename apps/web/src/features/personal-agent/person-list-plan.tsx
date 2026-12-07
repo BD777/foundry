@@ -28,6 +28,7 @@ export function ItemPlan({
   onRefresh,
   meta,
   detailsOpen = false,
+  itemChoice = false,
   detailsId,
   className,
 }: {
@@ -35,6 +36,8 @@ export function ItemPlan({
   meta?: ReactNode;
   /** Shows the plan's details and evidence; the row's menu toggles it. */
   detailsOpen?: boolean;
+  /** The item API saves a choice of routing and dependencies. */
+  itemChoice?: boolean;
   detailsId?: string;
   /** Where the plan sits: the detail pane sets its own inset and alignment. */
   className?: string;
@@ -247,7 +250,7 @@ export function ItemPlan({
             ) : null}
           </div>
         ) : null}
-        {(plan?.acceptance?.length ?? 0) > 0 ? (
+        {!itemChoice && (plan?.acceptance?.length ?? 0) > 0 ? (
           <div className="mt-2 grid gap-1">
             <Subheading as="h4" size="caption">
               {t("planning.acceptance")}
@@ -319,39 +322,45 @@ export function ItemPlan({
               }
             }}
           >
-            <SelectMenu
-              ariaLabel={t("planning.mode")}
-              disabled={busy}
-              value={draft.mode}
-              options={[
-                { value: "record", label: t("planning.record") },
-                { value: "execute", label: t("planning.execute") },
-              ]}
-              onChange={(mode) => setDraft({ ...draft, mode })}
-            />
-            <FieldHint>{t("planning.modeHint")}</FieldHint>
-            <label>
-              <FieldLabel as="span">{t("planning.nextLabel")}</FieldLabel>
-              <Textarea
-                value={draft.nextAction ?? ""}
-                disabled={busy}
-                maxLength={2000}
-                onChange={(e) =>
-                  setDraft({ ...draft, nextAction: e.target.value })
-                }
-              />
-            </label>
-            <label>
-              <FieldLabel as="span">{t("planning.waitingLabel")}</FieldLabel>
-              <Textarea
-                value={draft.waitingFor ?? ""}
-                disabled={busy}
-                maxLength={1000}
-                onChange={(e) =>
-                  setDraft({ ...draft, waitingFor: e.target.value })
-                }
-              />
-            </label>
+            {!itemChoice ? (
+              <>
+                <SelectMenu
+                  ariaLabel={t("planning.mode")}
+                  disabled={busy}
+                  value={draft.mode}
+                  options={[
+                    { value: "record", label: t("planning.record") },
+                    { value: "execute", label: t("planning.execute") },
+                  ]}
+                  onChange={(mode) => setDraft({ ...draft, mode })}
+                />
+                <FieldHint>{t("planning.modeHint")}</FieldHint>
+                <label>
+                  <FieldLabel as="span">{t("planning.nextLabel")}</FieldLabel>
+                  <Textarea
+                    value={draft.nextAction ?? ""}
+                    disabled={busy}
+                    maxLength={2000}
+                    onChange={(e) =>
+                      setDraft({ ...draft, nextAction: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  <FieldLabel as="span">
+                    {t("planning.waitingLabel")}
+                  </FieldLabel>
+                  <Textarea
+                    value={draft.waitingFor ?? ""}
+                    disabled={busy}
+                    maxLength={1000}
+                    onChange={(e) =>
+                      setDraft({ ...draft, waitingFor: e.target.value })
+                    }
+                  />
+                </label>
+              </>
+            ) : null}
             <fieldset className="min-w-0" disabled={busy}>
               <legend>{t("planning.dependencies")}</legend>
               {items

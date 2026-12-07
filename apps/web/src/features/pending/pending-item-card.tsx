@@ -68,9 +68,15 @@ import {
   PendingQuestionContent,
 } from "./pending-question-card";
 
+import {
+  PendingCardFrame,
+  type PendingCardRowHeader,
+} from "./pending-card-frame";
+
 /** What kind of thing waits, by shape and tone: never by color alone. */
-const kindIcon = {
+export const pendingKindIcon = {
   question: { icon: MessageCircleQuestion, tone: "brass" },
+  assistant_inbox: { icon: Inbox, tone: "warn" },
   issue_question: { icon: MessageCircleQuestion, tone: "brass" },
   turn_failed: { icon: CircleAlert, tone: "error" },
   needs_hands: { icon: Hand, tone: "warn" },
@@ -98,6 +104,7 @@ export function PendingItemCard({
   readOnly = false,
   showOrigin = false,
   questionSet,
+  rowHeader,
 }: {
   item: PendingItem;
   /** Opens the transcript at the item's message (or its Issue). */
@@ -107,6 +114,7 @@ export function PendingItemCard({
     "changeState" | "reply" | "replySet" | "retry" | "decide"
   >;
   questionSet?: PendingItem[];
+  rowHeader?: PendingCardRowHeader;
   density?: "comfortable" | "compact";
   where?: "page" | "chat" | "item";
   drafts?: PendingDrafts;
@@ -140,6 +148,7 @@ export function PendingItemCard({
         questions={questionSet}
         readOnly={readOnly}
         replySet={pending.replySet}
+        rowHeader={rowHeader}
       />
     );
   if (item.source === "assistant_inbox")
@@ -150,6 +159,7 @@ export function PendingItemCard({
         pending={pending}
         showOrigin={showOrigin}
         inItem={where === "item"}
+        rowHeader={rowHeader}
       />
     );
   if (item.source === "connector_write")
@@ -159,6 +169,7 @@ export function PendingItemCard({
         pending={pending}
         showOrigin={showOrigin}
         inItem={where === "item"}
+        rowHeader={rowHeader}
       />
     );
   if (
@@ -173,6 +184,7 @@ export function PendingItemCard({
         pending={pending}
         showOrigin={showOrigin}
         inItem={where === "item"}
+        rowHeader={rowHeader}
       />
     );
   const resolved = pendingResolved(item);
@@ -257,7 +269,7 @@ export function PendingItemCard({
       })
     : relativeWhen(item.createdAt);
   const compact = density === "compact";
-  const { icon: KindIcon, tone } = kindIcon[item.source];
+  const { icon: KindIcon, tone } = pendingKindIcon[item.source];
 
   const openReply = () => {
     setReplying(true);
@@ -534,38 +546,45 @@ export function PendingItemCard({
         {t("item.handedMeta")}
       </span>
     ) : null;
-  const meta = (
-    <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
-      {question && item.itemId && where !== "item" ? (
-        <PendingItemRef inline item={item} />
-      ) : null}
-      {!question && showOrigin ? (
-        <span className="text-ink">
-          {t(`item.origin.${origin.kind}`, { name: origin.name })}
-        </span>
-      ) : null}
-      {!question ? (
-        <span className="text-ink-muted">{t(`source.${item.source}`)}</span>
-      ) : null}
-      {!question && handedMeta}
-      <time
-        className="tabular-nums"
-        dateTime={resolved ? item.resolvedAt : item.createdAt}
-        title={resolved ? item.resolvedAt : item.createdAt}
-      >
-        {when}
-      </time>
-      {question && sentFact}
-      {question && handedMeta}
-      {question && handedReasonText ? (
-        <span className="fdy-pending-item-reason">{handedReasonText}</span>
-      ) : null}
-      {item.occurrences > 1 ? (
-        <span>{t("item.occurrences", { count: item.occurrences })}</span>
-      ) : null}
-      {!question && sentFact}
-    </MetaLine>
-  );
+  const meta =
+    !rowHeader ||
+    sentFact ||
+    handedMeta ||
+    handedReasonText ||
+    item.occurrences > 1 ? (
+      <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
+        {question && item.itemId && where !== "item" ? (
+          <PendingItemRef inline item={item} />
+        ) : null}
+        {!question && showOrigin ? (
+          <span className="text-ink">
+            {t(`item.origin.${origin.kind}`, { name: origin.name })}
+          </span>
+        ) : null}
+        {!question && !rowHeader ? (
+          <span className="text-ink-muted">{t(`source.${item.source}`)}</span>
+        ) : null}
+        {!question && handedMeta}
+        {rowHeader ? null : (
+          <time
+            className="tabular-nums"
+            dateTime={resolved ? item.resolvedAt : item.createdAt}
+            title={resolved ? item.resolvedAt : item.createdAt}
+          >
+            {when}
+          </time>
+        )}
+        {question && sentFact}
+        {question && handedMeta}
+        {question && handedReasonText ? (
+          <span className="fdy-pending-item-reason">{handedReasonText}</span>
+        ) : null}
+        {item.occurrences > 1 ? (
+          <span>{t("item.occurrences", { count: item.occurrences })}</span>
+        ) : null}
+        {!question && sentFact}
+      </MetaLine>
+    ) : null;
   const resolution = (
     <>
       {assistantDecided ? (
@@ -596,28 +615,39 @@ export function PendingItemCard({
   );
 
   return (
-    <article
-      aria-labelledby={titleId}
-      className={cn(
-        "fdy-pending-item grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 not-first:border-t not-first:border-line-soft",
+    <PendingCardFrame
+      titleId={titleId}
+      rowHeader={rowHeader}
+      standaloneClassName={cn(
+        "grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 not-first:border-t not-first:border-line-soft",
         compact ? "gap-x-2.5 px-1 py-2" : "px-4 py-3.5 max-[640px]:px-3",
       )}
       data-state={item.state}
       data-question={question || undefined}
+      icon={
+        <IconBox
+          aria-hidden="true"
+          className={resolved ? "opacity-60" : undefined}
+          size={compact ? "composer" : "chat"}
+          tone={resolved ? "muted" : tone}
+        >
+          <KindIcon size={compact ? 13 : 15} />
+        </IconBox>
+      }
+      menu={
+        <RowMenu
+          disabled={Boolean(busy)}
+          items={menu}
+          label={t("item.more", { title: question ? topic : title })}
+        />
+      }
     >
-      <IconBox
-        aria-hidden="true"
-        className={resolved ? "opacity-60" : undefined}
-        size={compact ? "composer" : "chat"}
-        tone={resolved ? "muted" : tone}
-      >
-        <KindIcon size={compact ? 13 : 15} />
-      </IconBox>
       {question ? (
         <PendingQuestionContent
           compact={compact}
           item={item}
           meta={meta}
+          showTopic={!rowHeader}
           titleId={titleId}
           topic={topic}
         >
@@ -649,7 +679,7 @@ export function PendingItemCard({
                 {lead}
               </ClampedText>
             </div>
-          ) : (
+          ) : rowHeader ? null : (
             <strong
               className={cn(
                 "fdy-pending-item-title min-w-0 leading-[1.45] font-semibold wrap-anywhere",
@@ -747,12 +777,7 @@ export function PendingItemCard({
           ) : null}
         </div>
       )}
-      <RowMenu
-        disabled={Boolean(busy)}
-        items={menu}
-        label={t("item.more", { title: question ? topic : title })}
-      />
-    </article>
+    </PendingCardFrame>
   );
 }
 
@@ -768,12 +793,14 @@ function InboxItemCard({
   inItem,
   pending,
   showOrigin,
+  rowHeader,
 }: {
   item: PendingItem;
   inItem?: boolean;
   onOpenMessage: (item: PendingItem) => void;
   pending: Pick<PendingItems, "changeState" | "retry">;
   showOrigin: boolean;
+  rowHeader?: PendingCardRowHeader;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
@@ -808,66 +835,78 @@ function InboxItemCard({
     }
   };
   return (
-    <article
-      aria-labelledby={titleId}
-      className="fdy-pending-item fdy-pending-item-inbox grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 px-4 py-3.5 not-first:border-t not-first:border-line-soft max-[640px]:px-3"
+    <PendingCardFrame
+      titleId={titleId}
+      rowHeader={rowHeader}
+      className="fdy-pending-item-inbox"
+      standaloneClassName="grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 not-first:border-t not-first:border-line-soft max-[640px]:px-3"
       data-source={item.source}
       data-state={item.state}
-    >
-      <IconBox
-        aria-hidden="true"
-        className={resolved ? "opacity-60" : undefined}
-        size="chat"
-        tone={resolved ? "muted" : failed ? "error" : "warn"}
-      >
-        <Inbox size={15} />
-      </IconBox>
-      <div className="grid min-w-0 gap-1.5">
-        {/* One line: the message is cut with an ellipsis, the reason stays whole. */}
-        <p
-          className="flex min-w-0 items-baseline text-sm leading-[1.45]"
-          id={titleId}
+      icon={
+        <IconBox
+          aria-hidden="true"
+          className={resolved ? "opacity-60" : undefined}
+          size="chat"
+          tone={resolved ? "muted" : failed ? "error" : "warn"}
         >
-          <span
-            className={cn(
-              "min-w-0 truncate font-semibold",
-              resolved ? "text-ink-muted" : "text-ink",
-            )}
-            title={item.title}
+          <Inbox size={15} />
+        </IconBox>
+      }
+    >
+      <div className="grid min-w-0 gap-1.5">
+        {rowHeader ? (
+          <p className="text-xs text-ink-muted">{reason}</p>
+        ) : (
+          <p
+            className="flex min-w-0 items-baseline text-sm leading-[1.45]"
+            id={titleId}
           >
-            “{item.title}”
-          </span>
-          <span className="shrink-0 whitespace-nowrap text-ink-muted">
-            {" · "}
-            {reason}
-          </span>
-        </p>
+            <span
+              className={cn(
+                "min-w-0 truncate font-semibold",
+                resolved ? "text-ink-muted" : "text-ink",
+              )}
+              title={item.title}
+            >
+              “{item.title}”
+            </span>
+            <span className="shrink-0 whitespace-nowrap text-ink-muted">
+              {" · "}
+              {reason}
+            </span>
+          </p>
+        )}
         {inItem ? (
-          <ClampedText clamp={3} size="xs">
-            {item.excerpt || item.title}
-          </ClampedText>
+          !rowHeader ||
+          (item.excerpt && item.excerpt.trim() !== item.title.trim()) ? (
+            <ClampedText clamp={3} size="xs">
+              {item.excerpt || item.title}
+            </ClampedText>
+          ) : null
         ) : (
           <PendingItemRef item={item} />
         )}
-        <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
-          {showOrigin ? (
-            <span className="text-ink">
-              {t(`item.origin.${origin.kind}`, { name: origin.name })}
-            </span>
-          ) : null}
-          <time
-            className="tabular-nums"
-            dateTime={resolved ? item.resolvedAt : when}
-            title={resolved ? item.resolvedAt : when}
-          >
-            {resolved
-              ? t("item.resolved", {
-                  state: t(`state.${item.state}`),
-                  when: relativeWhen(item.resolvedAt || item.updatedAt),
-                })
-              : relativeWhen(when)}
-          </time>
-        </MetaLine>
+        {rowHeader ? null : (
+          <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
+            {showOrigin ? (
+              <span className="text-ink">
+                {t(`item.origin.${origin.kind}`, { name: origin.name })}
+              </span>
+            ) : null}
+            <time
+              className="tabular-nums"
+              dateTime={resolved ? item.resolvedAt : when}
+              title={resolved ? item.resolvedAt : when}
+            >
+              {resolved
+                ? t("item.resolved", {
+                    state: t(`state.${item.state}`),
+                    when: relativeWhen(item.resolvedAt || item.updatedAt),
+                  })
+                : relativeWhen(when)}
+            </time>
+          </MetaLine>
+        )}
         {!resolved ? (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <Button
@@ -911,7 +950,7 @@ function InboxItemCard({
         ) : null}
         {error ? <Alert size="compact" title={error} tone="error" /> : null}
       </div>
-    </article>
+    </PendingCardFrame>
   );
 }
 

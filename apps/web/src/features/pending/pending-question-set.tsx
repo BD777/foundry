@@ -15,6 +15,11 @@ import type { PendingItems } from "./use-pending-items";
 
 import type { PendingAnswer, PendingDrafts } from "./use-pending-draft";
 
+import {
+  PendingCardFrame,
+  type PendingCardRowHeader,
+} from "./pending-card-frame";
+
 export function PendingQuestionSet({
   questions,
   drafts,
@@ -22,6 +27,7 @@ export function PendingQuestionSet({
   readOnly,
   onOpenMessage,
   replySet,
+  rowHeader,
 }: {
   questions: PendingItem[];
   drafts?: PendingDrafts;
@@ -29,6 +35,7 @@ export function PendingQuestionSet({
   readOnly: boolean;
   onOpenMessage: (item: PendingItem) => void;
   replySet: PendingItems["replySet"];
+  rowHeader?: PendingCardRowHeader;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
@@ -76,22 +83,38 @@ export function PendingQuestionSet({
     }
   };
   return (
-    <article
-      aria-labelledby={titleId}
-      className={cn(
-        "fdy-pending-item grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3",
+    <PendingCardFrame
+      titleId={titleId}
+      rowHeader={rowHeader}
+      standaloneClassName={cn(
+        "grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3",
         compact ? "gap-x-2.5 px-1 py-2" : "px-4 py-3.5 max-[640px]:px-3",
       )}
       data-question="true"
       data-state="open"
+      icon={
+        <IconBox
+          aria-hidden="true"
+          size={compact ? "composer" : "chat"}
+          tone="brass"
+        >
+          <MessageCircleQuestion size={compact ? 13 : 15} />
+        </IconBox>
+      }
+      menu={
+        <RowMenu
+          items={[
+            {
+              key: "open",
+              label: t("item.openMessage"),
+              icon: <ArrowUpRight aria-hidden="true" size={15} />,
+              onSelect: () => onOpenMessage(first),
+            },
+          ]}
+          label={t("item.more", { title })}
+        />
+      }
     >
-      <IconBox
-        aria-hidden="true"
-        size={compact ? "composer" : "chat"}
-        tone="brass"
-      >
-        <MessageCircleQuestion size={compact ? 13 : 15} />
-      </IconBox>
       <form
         className="grid min-w-0 gap-3"
         onSubmit={(event) => {
@@ -99,9 +122,11 @@ export function PendingQuestionSet({
           void submit();
         }}
       >
-        <strong className="text-sm text-ink" id={titleId}>
-          {title}
-        </strong>
+        {rowHeader ? null : (
+          <strong className="text-sm text-ink" id={titleId}>
+            {title}
+          </strong>
+        )}
         {questions.map((question, index) => {
           const answer = answers[question.id];
           const options = Boolean(question.options?.length);
@@ -196,17 +221,6 @@ export function PendingQuestionSet({
         ) : null}
         {error ? <Alert size="compact" title={error} tone="error" /> : null}
       </form>
-      <RowMenu
-        items={[
-          {
-            key: "open",
-            label: t("item.openMessage"),
-            icon: <ArrowUpRight aria-hidden="true" size={15} />,
-            onSelect: () => onOpenMessage(first),
-          },
-        ]}
-        label={t("item.more", { title })}
-      />
-    </article>
+    </PendingCardFrame>
   );
 }

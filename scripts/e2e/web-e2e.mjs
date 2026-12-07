@@ -286,15 +286,20 @@ async function checkInlineItemWait(stack, page, assistant) {
   });
   await page.getByRole("button", { name: "Details", exact: true }).click();
   const details = page.getByRole("dialog", { name: "Details" });
-  await details
-    .getByText(question, { exact: true })
-    .waitFor({ timeout: 15_000 });
-  await details.getByRole("button", { name: "Reply…", exact: true }).click();
-  await details.getByRole("textbox").fill("Please use the second batch.");
-  await details.getByRole("button", { name: "Send", exact: true }).click();
-  await details
-    .getByText(question, { exact: true })
-    .waitFor({ state: "hidden", timeout: 15_000 });
+  const request = details.getByRole("region", { name: "Needs you" });
+  const wait = request.getByRole("button").filter({
+    hasText: question.split("\n")[0],
+  });
+  await wait.press("Enter", { timeout: 15_000 });
+  const decision = page.getByRole("dialog", { name: "Needs you", exact: true });
+  const fullQuestion = decision
+    .locator("article")
+    .getByText(question, { exact: true });
+  await fullQuestion.waitFor();
+  await decision.getByRole("button", { name: "Reply…", exact: true }).click();
+  await decision.getByRole("textbox").fill("Please use the second batch.");
+  await decision.getByRole("button", { name: "Send", exact: true }).click();
+  await fullQuestion.waitFor({ state: "hidden", timeout: 15_000 });
   check(
     new URL(page.url()).pathname === `/items/${itemId}`,
     "answering should preserve item selection",
@@ -380,10 +385,6 @@ async function checkWorkspaceChatTracking(stack, page, workspace) {
   await link.click();
   await page.getByRole("button", { name: "Details", exact: true }).click();
   const details = page.getByRole("dialog", { name: "Details" });
-  const sessionRow = details.getByRole("link", { name: /Workspace chat/ });
-  await details
-    .getByRole("heading", { name: "Sessions", exact: true })
-    .waitFor();
   await details
     .getByRole("link", { name: workspace.name, exact: true })
     .waitFor();
@@ -391,7 +392,9 @@ async function checkWorkspaceChatTracking(stack, page, workspace) {
     !(await details.getByText("A workspace you can't see").count()),
     "item details should name the visible workspace",
   );
-  await sessionRow.click();
+  await details.getByRole("button", { name: /^Sessions/ }).click();
+  const sessions = page.getByRole("dialog", { name: "Sessions", exact: true });
+  await sessions.getByRole("link", { name: /Workspace chat/ }).click();
   const source = page.getByRole("dialog", { name: "Source conversation" });
   await source.getByText(prompt, { exact: true }).waitFor();
   check(
@@ -603,10 +606,16 @@ async function checkItemSource(
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Details", exact: true }).click();
   const details = page.getByRole("dialog", { name: "Details", exact: true });
-  const open = details.getByRole("button", {
-    name: "Fix in chat",
-    exact: true,
-  });
+  await details
+    .getByRole("region", { name: "Needs you" })
+    .getByRole("button", { name: /Comparison needs attention/ })
+    .click();
+  const open = page
+    .getByRole("dialog", { name: "Needs you", exact: true })
+    .getByRole("button", {
+      name: "Fix in chat",
+      exact: true,
+    });
   const itemURL = page.url();
   await open.click();
   const overlay = page.getByRole("dialog", {

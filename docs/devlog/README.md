@@ -5,6 +5,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-07 Web：[DEV-370 事项详情信息密度](DEV-370-item-details-density.md)。按最初反馈复审，事项锚点、宽窗历史和助理决策入口已部署至 dev Web `8d47e5684089d015`，待本人复核。
+
 2026-12-07 Server 测试：[DEV-368 Skills 页连接器用例偶发失败](DEV-368-connector-skills-page-flake.md)。用例直接注册设备描述并写入登录状态，避免测试 Worker 的后台刷新覆盖测试数据。byte-dev 的 race 压测从 76/200 次失败降到 0/500。
 
 2026-12-07 Server / Worker：[DEV-367 助理派工全链路计时](DEV-367-assistant-dispatch-timing.md)。定向 Go、42 项 Worker 测试及合约检查已通过。dev Server 与 Worker 已发布，sg-chaos 和 cottoncpp 已验证加载新宿主；e2e-alice 读回 67 个事件，收件到目标首条可见输出约 21.8 秒。

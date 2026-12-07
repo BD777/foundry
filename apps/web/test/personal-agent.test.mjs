@@ -2170,16 +2170,19 @@ test("item plan preserves routing, dependencies and an unknown execution without
     onChanged: async () => {},
     onDeleted: () => {},
   });
-  assert.match(
-    page.container.textContent,
-    /previous owner already has the sources/,
+  await act(async () => button(page.container, "Progress details").click());
+  const details = document.querySelector('[role="dialog"]');
+  assert.ok(details, "progress details opens the full item dialog");
+  assert.match(details.textContent, /Full item details/);
+  assert.match(details.textContent, /previous owner already has the sources/);
+  assert.match(details.textContent, /Waiting on: Agree on criteria/);
+  assert.match(details.textContent, /Outcome unknown/);
+  assert.match(details.textContent, /Reconcile its existing conversation/);
+  const close = details.querySelector(
+    'button[aria-label="Close Full item details"]',
   );
-  assert.match(page.container.textContent, /Waiting on: Agree on criteria/);
-  assert.match(page.container.textContent, /Outcome unknown/);
-  assert.match(
-    page.container.textContent,
-    /Reconcile its existing conversation/,
-  );
+  assert.ok(close);
+  await act(async () => close.click());
   // Asking the assistant to continue sits in the item's menu, not on a line.
   assert.equal(
     [...page.container.querySelectorAll("button")].some(
