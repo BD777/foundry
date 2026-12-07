@@ -35,7 +35,6 @@ export const pending = {
     emptyResolvedBody:
       "Items you answered, marked done or dismissed stay here for 7 days.",
     untitled: "Untitled chat",
-    openChat: "Open chat",
     openIssue: "Open Issue",
     groupLabel: "{{title}} in {{workspace}}",
     notices: "For your information",
@@ -110,8 +109,8 @@ export const pending = {
         "its computer is offline, so this came to you. It stays here until you or your assistant settle it.",
       assistant_timeout: "The assistant didn't handle it within 10 minutes",
     },
-    itemRef: "Item: {{text}}",
-    chatRef: "Conversation: {{text}}",
+    itemRef: "Item",
+    chatRef: "Conversation",
     occurrences: "Seen {{count}} times",
     notice: {
       sending: "Sending to Feishu",

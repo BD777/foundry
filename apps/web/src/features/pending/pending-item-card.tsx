@@ -109,6 +109,7 @@ export function PendingItemCard({
   drafts,
   where = "page",
   currentSessionId,
+  hideItemSource,
   readOnly = false,
   showOrigin = false,
   questionSet,
@@ -126,6 +127,7 @@ export function PendingItemCard({
   density?: "comfortable" | "compact";
   where?: "page" | "chat" | "item";
   currentSessionId?: string;
+  hideItemSource?: boolean;
   drafts?: PendingDrafts;
   /** Shown, not acted on: an item the person's assistant handles. */
   readOnly?: boolean;
@@ -163,7 +165,7 @@ export function PendingItemCard({
   const sourceLine = (
     <PendingSourceLine
       currentSessionId={currentSessionId}
-      hideItem={where === "item"}
+      hideItem={hideItemSource || where === "item"}
       item={item}
     />
   );
@@ -622,7 +624,9 @@ export function PendingItemCard({
     handedReasonText ||
     item.occurrences > 1 ? (
       <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
-        {!question && showOrigin ? (
+        {!question &&
+        showOrigin &&
+        (origin.kind !== "chat" || !item.sessionId) ? (
           <span className="text-ink">
             {t(`item.origin.${origin.kind}`, { name: origin.name })}
           </span>

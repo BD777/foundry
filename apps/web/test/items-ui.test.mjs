@@ -658,7 +658,7 @@ test("pending rows open a wide dialog and keep the exact reply draft across clos
   const source = page.container.querySelector(
     'a[href="/chats/sess_comparison?workspace=ws_source"]',
   );
-  assert.equal(source.textContent, "Conversation: Review the comparison");
+  assert.equal(source.textContent, "Conversation Review the comparison");
   assert.equal(source.title, "Review the comparison");
   assert.equal(source.closest("button"), null);
   assert.equal(page.container.querySelector('a[href^="/items/"]'), null);
@@ -690,7 +690,7 @@ test("pending rows open a wide dialog and keep the exact reply draft across clos
   assert.equal(
     dialog.querySelector('a[href="/chats/sess_comparison?workspace=ws_source"]')
       .textContent,
-    "Conversation: Review the comparison",
+    "Conversation Review the comparison",
   );
   assert.equal(dialog.querySelector('a[href^="/items/"]'), null);
   await closeDetailDialog(dialog);

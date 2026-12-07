@@ -1,11 +1,34 @@
+import { ArrowUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
 import { AppLink } from "../../components/ui/app-link";
-import { MetaLine } from "../../components/ui/meta-line";
 import { chatHref, itemHref } from "../../lib/in-app-navigation";
 
-const linkClass =
-  "min-w-0 truncate text-info-text underline underline-offset-2 hover:text-ink focus-visible:text-ink";
+function SourceLink({
+  href,
+  label,
+  title,
+}: {
+  href: string;
+  label: string;
+  title: string;
+}) {
+  return (
+    <AppLink
+      className="flex min-w-0 items-center gap-1 text-ink underline-offset-2 hover:underline focus-visible:underline @min-[36rem]:flex-1"
+      href={href}
+      title={title}
+    >
+      <span className="shrink-0 text-ink-muted">{label}</span>{" "}
+      <span className="truncate">{title}</span>
+      <ArrowUpRight
+        aria-hidden="true"
+        className="shrink-0 text-ink-muted"
+        size={12}
+      />
+    </AppLink>
+  );
+}
 
 export function PendingSourceLine({
   item,
@@ -21,28 +44,24 @@ export function PendingSourceLine({
   const sessionId =
     item.sessionId === currentSessionId ? undefined : item.sessionId;
   if (!itemId && !sessionId) return null;
-  const itemTitle = item.itemText || t("page.untitled");
-  const sessionTitle = item.sessionTitle || t("page.untitled");
   return (
-    <MetaLine className="text-xs leading-snug text-ink-muted">
-      {itemId ? (
-        <AppLink
-          className={linkClass}
-          href={itemHref(itemId)}
-          title={itemTitle}
-        >
-          {t("item.itemRef", { text: itemTitle })}
-        </AppLink>
-      ) : null}
-      {sessionId ? (
-        <AppLink
-          className={linkClass}
-          href={chatHref(sessionId, item.sessionWorkspaceId)}
-          title={sessionTitle}
-        >
-          {t("item.chatRef", { text: sessionTitle })}
-        </AppLink>
-      ) : null}
-    </MetaLine>
+    <div className="@container min-w-0 text-xs leading-snug">
+      <div className="flex min-w-0 flex-col gap-y-0.5 @min-[36rem]:flex-row @min-[36rem]:gap-x-4">
+        {itemId ? (
+          <SourceLink
+            href={itemHref(itemId)}
+            label={t("item.itemRef")}
+            title={item.itemText || t("page.untitled")}
+          />
+        ) : null}
+        {sessionId ? (
+          <SourceLink
+            href={chatHref(sessionId, item.sessionWorkspaceId)}
+            label={t("item.chatRef")}
+            title={item.sessionTitle || t("page.untitled")}
+          />
+        ) : null}
+      </div>
+    </div>
   );
 }

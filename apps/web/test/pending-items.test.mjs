@@ -498,16 +498,25 @@ test("the global page labels where every item came from and filters by assistant
   };
   const { host, root } = await render(list);
   assert.equal(
-    host.querySelector("#pending-item-a article a").textContent,
-    "Conversation: Quarterly plan",
+    host
+      .querySelector("#pending-item-a")
+      .closest("section")
+      .querySelector("header h2 a").textContent,
+    "Quarterly plan",
   );
   assert.equal(
-    host.querySelector("#pending-item-b article a").textContent,
-    "Conversation: Trip",
+    host
+      .querySelector("#pending-item-b")
+      .closest("section")
+      .querySelector("header h2 a").textContent,
+    "Trip",
   );
   assert.equal(
-    host.querySelector("#pending-item-none article a").textContent,
-    "Conversation: Personal project",
+    host
+      .querySelector("#pending-item-none")
+      .closest("section")
+      .querySelector("header h2 a").textContent,
+    "Personal project",
   );
   const selectAssistant = async (label) => {
     const trigger = host.querySelector(
@@ -1079,7 +1088,7 @@ test("the open chat pins what it waits for above its composer, and opens into th
   assert.equal(bar.querySelector('a[href^="/chats/"]'), null);
   assert.equal(
     bar.querySelector('a[href="/items/pai_export"]').textContent,
-    "Item: Review the export",
+    "Item Review the export",
   );
   assert.match(bar.textContent, /1 of 2/);
   assert.match(bar.textContent, /Keep the closed rows blocked\?/);
@@ -1331,7 +1340,7 @@ test("one list: what the assistant handles waits apart, what came to the person 
   host.remove();
 });
 
-test("Needs you cards link to the item and the actual source conversation under the title", async () => {
+test("Needs you groups link to the shared source and cards link to their other sources", async () => {
   const itemText = "Renew the passport before the October trip";
   const sessionTitle = "Compare appointment dates at every nearby office";
   const linked = {
@@ -1344,6 +1353,7 @@ test("Needs you cards link to the item and the actual source conversation under 
     id: "ask",
     ...linked,
     source: "assistant_question",
+    conversationAssistant: { id: "asst_1", name: "Ada", isDefault: true },
     questions: [{ header: "Appointment", title: "Which office?" }],
   });
   const handover = item({
@@ -1392,36 +1402,59 @@ test("Needs you cards link to the item and the actual source conversation under 
         .querySelector(`#${pendingItemDomId(id)} article`)
         .querySelectorAll("a"),
     ].map((link) => [link.textContent, link.getAttribute("href"), link.title]);
-  const itemLink = [`Item: ${itemText}`, "/items/pai_passport", itemText];
+  const groupLink = (id) => {
+    const link = host
+      .querySelector(`#${pendingItemDomId(id)}`)
+      .closest("section")
+      .querySelector("header h2 a");
+    return [link.textContent, link.getAttribute("href"), link.title];
+  };
+  const itemLink = [`Item ${itemText}`, "/items/pai_passport", itemText];
   const chatLink = (sessionId) => [
-    `Conversation: ${sessionTitle}`,
+    `Conversation ${sessionTitle}`,
     `/chats/${sessionId}?workspace=ws_source`,
     sessionTitle,
   ];
   try {
-    for (const id of ["ask", "notice", "assistant_inbox", "connector_write"]) {
+    for (const id of ["notice", "assistant_inbox", "connector_write"]) {
       assert.deepEqual(linksFor(id), [itemLink, chatLink("sess_1")], id);
     }
-    assert.deepEqual(linksFor("handover"), [itemLink, chatLink("sess_helper")]);
-    assert.deepEqual(linksFor("with-target"), [chatLink("sess_1")]);
-    assert.deepEqual(linksFor("wait"), [itemLink]);
-    assert.deepEqual(linksFor("native"), [
-      [
-        "Conversation: Fix the export",
-        "/chats/sess_person?workspace=ws_person",
-        "Fix the export",
-      ],
+    assert.deepEqual(groupLink("ask"), [
+      `Item: ${itemText}`,
+      "/items/pai_passport",
+      `Item: ${itemText}`,
     ]);
+    assert.deepEqual(groupLink("ask"), groupLink("wait"));
+    assert.deepEqual(linksFor("ask"), [chatLink("sess_1")]);
+    assert.deepEqual(linksFor("wait"), []);
+    assert.deepEqual(groupLink("handover"), [
+      sessionTitle,
+      "/chats/sess_helper?workspace=ws_source",
+      sessionTitle,
+    ]);
+    assert.deepEqual(linksFor("handover"), [itemLink]);
+    assert.deepEqual(groupLink("with-target"), [
+      sessionTitle,
+      "/chats/sess_1?workspace=ws_source",
+      sessionTitle,
+    ]);
+    assert.deepEqual(linksFor("with-target"), []);
+    assert.deepEqual(groupLink("native"), [
+      "Fix the export",
+      "/chats/sess_person?workspace=ws_person",
+      "Fix the export",
+    ]);
+    assert.deepEqual(linksFor("native"), []);
     const heading = host.querySelector(
       `#${pendingItemDomId("ask")} .fdy-pending-item-title`,
     );
     assert.equal(heading.textContent, "Appointment");
     assert.match(
       heading.parentElement.nextElementSibling.textContent,
-      /Item: Renew the passport/,
+      /Conversation Compare appointment dates/,
     );
     await act(async () => buttonNamed(host, "Resolved · 7 days").click());
-    assert.deepEqual(linksFor("history"), [itemLink, chatLink("sess_1")]);
+    assert.deepEqual(linksFor("history"), [itemLink]);
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -2324,7 +2357,7 @@ test("an assistant's question is answered through its item, one option at a time
   const { host, root, calls } = await render(list);
   assert.equal(
     host.querySelector("#pending-item-pnd_q1 article a").textContent,
-    "Conversation: Fix the export",
+    "Conversation Fix the export",
   );
   await act(async () => optionButton(host, "Travel").click());
   await act(async () => buttonNamed(host, "Send").click());
