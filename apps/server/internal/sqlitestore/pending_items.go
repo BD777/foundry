@@ -211,14 +211,28 @@ func (s *Store) RecordPendingItem(ctx context.Context, item store.PendingItem) (
 	if item.UserID == "" || (item.WorkspaceID == "") != store.PendingPersonal(item.Source) || item.Key == "" || item.Source == "" {
 		return store.PendingItem{}, false, fmt.Errorf("a pending item needs a person, a source, a key and a workspace unless it is the person's own")
 	}
+	// List reconciliation often reports the same episode again. A read
+	// that finds it unchanged can finish without joining the writer queue.
+	// Every actual change is still decided from a fresh read in the transaction.
+	if s.read != nil && s.exec == nil {
+		var current store.PendingItem
+		err := s.readSnapshot(ctx, func(db dbExecutor) error {
+			var err error
+			current, err = latestPendingItem(ctx, db, item.Key)
+			return err
+		})
+		if err == nil && (pendingAlreadyHandled(current, item) ||
+			(current.State == store.PendingOpen && pendingSame(current, pendingItemUpdate(current, item)))) {
+			return current, false, nil
+		}
+	}
 	var result store.PendingItem
 	changed := false
 	err := s.withTx(ctx, func(tx *Store) error {
 		nowTime := time.Now().UTC()
 		now := formatTime(nowTime)
 		existing, err := latestPendingItem(ctx, tx.conn(), item.Key)
-		if err == nil && existing.State != store.PendingOpen &&
-			(existing.EventID == item.EventID || store.ItemWaitWasHandled(existing)) {
+		if err == nil && pendingAlreadyHandled(existing, item) {
 			// An event reported again after its item was resolved stays resolved.
 			result = existing
 			return nil
@@ -236,32 +250,7 @@ func (s *Store) RecordPendingItem(ctx context.Context, item store.PendingItem) (
 		if err != nil {
 			return fmt.Errorf("read pending item: %w", err)
 		}
-		// The same event reported again (a growing answer keeps its id)
-		// takes its newest words without counting twice.
-		next := existing
-		next.Title, next.Excerpt, next.Context = item.Title, item.Excerpt, item.Context
-		next.Options, next.Recommendation, next.Rule = item.Options, item.Recommendation, item.Rule
-		next.QuestionDetails = item.QuestionDetails
-		next.Questions = item.Questions
-		next.Count = item.Count
-		if item.Source == store.PendingSourceTurnFailed {
-			next.SessionID, next.WorkspaceID = item.SessionID, item.WorkspaceID
-			next.Handler = item.Handler
-			if item.AssistantID != "" {
-				next.AssistantID = item.AssistantID
-			}
-			next.FailureCategory = item.FailureCategory
-			next.FailureProvider, next.FailureAccountID = item.FailureProvider, item.FailureAccountID
-			if item.FailureResetAt != "" || next.FailureResetAt == "" {
-				next.FailureResetAt = item.FailureResetAt
-			}
-			next.FailureSessions = mergeStrings(next.FailureSessions, item.FailureSessions...)
-			next.FailureSessions = mergeStrings(next.FailureSessions, item.SessionID)
-		}
-		if item.EventID != existing.EventID {
-			next.Occurrences++
-			next.EventID, next.MessageID = item.EventID, item.MessageID
-		}
+		next := pendingItemUpdate(existing, item)
 		if pendingSame(existing, next) {
 			result = existing
 			return nil
@@ -271,6 +260,41 @@ func (s *Store) RecordPendingItem(ctx context.Context, item store.PendingItem) (
 		return tx.savePendingItem(ctx, next)
 	})
 	return result, changed, err
+}
+
+func pendingAlreadyHandled(existing, item store.PendingItem) bool {
+	return existing.State != store.PendingOpen &&
+		(existing.EventID == item.EventID || store.ItemWaitWasHandled(existing))
+}
+
+func pendingItemUpdate(existing, item store.PendingItem) store.PendingItem {
+	// The same event reported again (a growing answer keeps its id)
+	// takes its newest words without counting twice.
+	next := existing
+	next.Title, next.Excerpt, next.Context = item.Title, item.Excerpt, item.Context
+	next.Options, next.Recommendation, next.Rule = item.Options, item.Recommendation, item.Rule
+	next.QuestionDetails = item.QuestionDetails
+	next.Questions = item.Questions
+	next.Count = item.Count
+	if item.Source == store.PendingSourceTurnFailed {
+		next.SessionID, next.WorkspaceID = item.SessionID, item.WorkspaceID
+		next.Handler = item.Handler
+		if item.AssistantID != "" {
+			next.AssistantID = item.AssistantID
+		}
+		next.FailureCategory = item.FailureCategory
+		next.FailureProvider, next.FailureAccountID = item.FailureProvider, item.FailureAccountID
+		if item.FailureResetAt != "" || next.FailureResetAt == "" {
+			next.FailureResetAt = item.FailureResetAt
+		}
+		next.FailureSessions = mergeStrings(next.FailureSessions, item.FailureSessions...)
+		next.FailureSessions = mergeStrings(next.FailureSessions, item.SessionID)
+	}
+	if item.EventID != existing.EventID {
+		next.Occurrences++
+		next.EventID, next.MessageID = item.EventID, item.MessageID
+	}
+	return next
 }
 
 func pendingSame(a, b store.PendingItem) bool {
