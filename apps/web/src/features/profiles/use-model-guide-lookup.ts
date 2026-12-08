@@ -31,15 +31,19 @@ export function useModelGuideLookup(targets: ModelGuideTarget[]): {
     const wanted = JSON.parse(key) as ModelGuideTarget[];
     if (!wanted.length) return;
     let active = true;
-    resolveModelGuides(wanted).then(
+    const batches = [];
+    for (let i = 0; i < wanted.length; i += 200)
+      batches.push(wanted.slice(i, i + 200));
+    Promise.all(batches.map(resolveModelGuides)).then(
       (result) => {
+        const resolutions = result.flatMap((batch) => batch.resolutions);
         if (!active) return;
         setResolved({
           key,
           byTarget: new Map(
             wanted.map((target, index) => [
               guideTargetKey(target),
-              result.resolutions[index]!,
+              resolutions[index]!,
             ]),
           ),
         });

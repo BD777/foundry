@@ -431,6 +431,13 @@ components:
         id:
           description: Stable native bucket/window id.
           type: string
+        scope:
+          type: string
+          enum: [account, model, unknown]
+          x-go-type: string
+        model:
+          description: An exact runtime model id, when the runtime supplies it.
+          type: string
         label:
           type: string
         usedPercent:

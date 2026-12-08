@@ -69,6 +69,8 @@ type Need struct {
 	// Body is the effective request body the provider would send, when it
 	// rewrote it (a channel footer); nil means the request's own body.
 	Body []byte
+	// Headers are the caller-supplied headers the provider forwards on a replayable write.
+	Headers http.Header
 	// Text is a message's own words when the write carries one, for the
 	// person's item; empty otherwise.
 	Text string

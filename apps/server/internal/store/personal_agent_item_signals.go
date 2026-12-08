@@ -66,6 +66,8 @@ type IdlePersonalAgentItem struct {
 // PersonalAgentItemSignalStore keeps the items the helpers of sessions other
 // than the assistant work on, and the signals waiting on items.
 type PersonalAgentItemSignalStore interface {
+	// PersonalAgentItemForVerifier resolves the item tracked for one helper session.
+	PersonalAgentItemForVerifier(ctx context.Context, userID, sessionID string) (PersonalAgentListItem, error)
 	TrackPersonalAgentSession(ctx context.Context, sessionID string, item PersonalAgentListItem, signal PersonalAgentItemSignal) (PersonalAgentListItem, error)
 	UntrackPersonalAgentSession(ctx context.Context, userID, sessionID, itemID string) error
 	PersonalAgentSessionTracking(ctx context.Context, sessionID string) (PersonalAgentItemRef, error)

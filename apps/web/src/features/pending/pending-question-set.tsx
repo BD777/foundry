@@ -3,17 +3,14 @@ import { ArrowUpRight, MessageCircleQuestion } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
 import { Alert } from "../../components/ui/alert";
-import { Button } from "../../components/ui/button";
 import {
   emptyQuestionResponse,
-  questionAnswer,
-  QuestionFields,
-  QuestionProse,
+  QuestionBackground,
   type QuestionResponse,
 } from "../../components/conversation/question-fields";
+import { QuestionForm } from "../../components/conversation/question-form";
 import { IconBox } from "../../components/ui/icon-box";
 import { RowMenu } from "../../components/ui/row-menu";
-import { pendingQuestionSummary } from "../../lib/pending-display";
 import { cn } from "../../lib/cn";
 import {
   PendingQuestionHeader,
@@ -49,7 +46,7 @@ export function PendingQuestionSet({
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
-  const hintId = useId();
+  const { t: chat } = useTranslation("conversation");
   const [answers, setAnswers] = useState<
     Record<string, QuestionResponse | undefined>
   >(() =>
@@ -63,29 +60,20 @@ export function PendingQuestionSet({
   const choices = questions.map((item) =>
     pendingQuestionChoices(item, (option) => option),
   );
-  const replies = questions.map(
-    (question, index) =>
-      questionAnswer(
-        choices[index]!,
-        answers[question.id] ?? emptyQuestionResponse,
-      ).text,
-  );
-  const complete = replies.every(Boolean);
-  const disabled = readOnly || sending || sent;
   const first = questions[0]!;
-  const summary = pendingQuestionSummary(
-    {
-      ...first,
-      questionSetHeaders: questions.map((item) => item.questionDetails?.header),
-    },
-    t,
-  );
+  const summary = chat("question.titleMany", { count: questions.length });
+  const formQuestions = questions.map((question) => ({
+    title: pendingQuestionPrompt(question),
+    header: question.questionDetails?.header,
+    detail: question.questionDetails?.background,
+    multiSelect: question.questionDetails?.multiSelect,
+  }));
   const setAnswer = (id: string, answer: QuestionResponse) => {
     drafts?.set(id, { ...drafts.get(id), answer });
     setAnswers((current) => ({ ...current, [id]: answer }));
   };
-  const submit = async () => {
-    if (!complete || disabled) return;
+  const submit = async (replies: string[]) => {
+    if (readOnly || sending || sent) return;
     setSending(true);
     setError("");
     try {
@@ -110,6 +98,18 @@ export function PendingQuestionSet({
         "grid-cols-[auto_minmax(0,1fr)_auto]",
         compact ? "px-1 py-2" : "px-4 py-3.5 max-[640px]:px-3",
       )}
+      questionHeading={
+        <div className="grid min-w-0 gap-0.5">
+          {rowHeader ? null : (
+            <PendingQuestionHeader
+              item={first}
+              title={summary}
+              titleId={titleId}
+            />
+          )}
+          {sourceLine}
+        </div>
+      }
       data-question="true"
       data-state="open"
       icon={
@@ -135,76 +135,27 @@ export function PendingQuestionSet({
         />
       }
     >
-      <form
-        className="grid min-w-0 gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        <div className="grid min-w-0 gap-0.5">
-          {rowHeader ? (
-            <span className="text-xs text-ink-muted">{summary}</span>
-          ) : (
-            <PendingQuestionHeader
-              item={first}
-              title={summary}
-              titleId={titleId}
-            />
-          )}
-          {sourceLine}
-        </div>
-        {first.context?.trim() ? (
-          <QuestionProse
-            clamp={2}
-            previewLabel={t("item.questionBackground")}
-            size="xs"
-            tone="ink"
-          >
-            {first.context}
-          </QuestionProse>
-        ) : null}
-        {questions.map((question, index) => (
-          <QuestionFields
-            choices={choices[index]!}
-            customLabel={
-              !choices[index]!.length
-                ? t("item.answerFor", { number: index + 1 })
-                : undefined
-            }
-            detail={question.questionDetails?.background}
-            disabled={disabled}
-            header={question.questionDetails?.header}
-            key={question.id}
-            multiline
-            multiSelect={question.questionDetails?.multiSelect}
-            onChange={(response) => setAnswer(question.id, response)}
-            prompt={pendingQuestionPrompt(question)}
-            readOnly={readOnly}
-            response={answers[question.id] ?? emptyQuestionResponse}
-          />
-        ))}
-        {!readOnly ? (
-          <div className="grid gap-1 justify-items-start">
-            <Button
-              aria-describedby={!complete ? hintId : undefined}
-              busy={sending}
-              disabled={disabled || !complete}
-              size="sm"
-              type="submit"
-              variant={complete ? "primary" : "secondary"}
-            >
-              {t("item.sendAnswers")}
-            </Button>
-            {!complete ? (
-              <span className="text-xs text-ink-muted" id={hintId}>
-                {t("item.answerEveryQuestion")}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-        {error ? <Alert size="compact" title={error} tone="error" /> : null}
-      </form>
+      {first.context?.trim() ? (
+        <QuestionBackground className="mx-3 mb-2 sm:mx-4">
+          {first.context}
+        </QuestionBackground>
+      ) : null}
+      <QuestionForm
+        busy={sending || sent}
+        choices={choices}
+        multiline
+        numberedFreeText
+        onChange={(index, response) =>
+          setAnswer(questions[index]!.id, response)
+        }
+        onSubmit={submit}
+        questions={formQuestions}
+        readOnly={readOnly}
+        responses={questions.map(
+          ({ id }) => answers[id] ?? emptyQuestionResponse,
+        )}
+      />
+      {error ? <Alert size="compact" title={error} tone="error" /> : null}
     </PendingCardFrame>
   );
 }

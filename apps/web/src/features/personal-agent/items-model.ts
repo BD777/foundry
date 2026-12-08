@@ -293,3 +293,12 @@ export function itemsFilterQuery(filter: string): {
   if (!filter) return {};
   return filter === inboxFilter ? { inbox: true } : { workspace: filter };
 }
+
+export function deliverableCount(item: PersonalAgentItem) {
+  const rows = item.plan?.deliverables;
+  if (!rows?.length) return undefined;
+  return {
+    delivered: rows.filter(({ state }) => state === "delivered").length,
+    total: rows.filter(({ state }) => state !== "dropped").length,
+  };
+}

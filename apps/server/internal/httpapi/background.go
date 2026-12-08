@@ -118,6 +118,12 @@ func (s *Server) backgroundJobs() []backgroundJob {
 // once each has returned, so nothing still uses the store after it.
 func (s *Server) StartBackground(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
+	if err := s.restoreModelAdmission(ctx); err != nil {
+		log.Printf("model admission: restore active attempts: %v", err)
+	}
+	if err := s.restoreAdmissionHealth(ctx); err != nil {
+		log.Printf("model admission: restore account health: %v", err)
+	}
 	if err := s.restoreMemberHealth(ctx, time.Now().UTC()); err != nil {
 		log.Printf("member health: restore rate-limit breakers: %v", err)
 	}

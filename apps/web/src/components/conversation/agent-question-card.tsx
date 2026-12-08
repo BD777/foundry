@@ -2,12 +2,17 @@ import { ChevronDown, ChevronUp, MessageCircleQuestion } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AgentQuestion } from "@bd777/foundry-protocol";
-import { cn } from "../../lib/cn";
-import { Badge, type BadgeProps } from "../ui/badge";
+import { relativeWhen } from "../../lib/time-format";
 import { Button } from "../ui/button";
 import { FieldHint } from "../ui/field";
+import { IconBox } from "../ui/icon-box";
+import { RowMenu } from "../ui/row-menu";
 import { agentQuestionReplyText } from "./agent-questions";
-import { QuestionProse, type QuestionResponse } from "./question-fields";
+import {
+  QuestionBackground,
+  QuestionProse,
+  type QuestionResponse,
+} from "./question-fields";
 import { initialQuestionResponse, QuestionForm } from "./question-form";
 import type { ConversationQuestionState } from "./conversation-types";
 
@@ -16,17 +21,6 @@ const answersClass = "m-0 grid gap-1.5";
 const answerLabelClass = "text-xs leading-[1.4] text-ink-muted";
 const answerValueClass =
   "m-0 text-sm leading-[1.45] font-[550] wrap-anywhere text-ink";
-
-const stateTones: Record<
-  ConversationQuestionState | "sent",
-  BadgeProps["tone"]
-> = {
-  waiting: "brass",
-  answered: "online",
-  sent: "online",
-  assumed: "warn",
-  unanswered: "neutral",
-};
 
 /**
  * The questions an Agent asked (Codex async questions, which do not wait;
@@ -39,6 +33,7 @@ const stateTones: Record<
 export function AgentQuestionCard({
   active,
   answers,
+  at,
   itemId,
   onAnswer,
   questions,
@@ -48,6 +43,7 @@ export function AgentQuestionCard({
   /** A turn runs: the answer goes into it, not into the next one. */
   active: boolean;
   answers?: string[];
+  at?: string;
   itemId: string;
   /** Sends the reply text once per `key`; why it failed, if it did. */
   onAnswer?: (text: string, key: string) => Promise<string | undefined>;
@@ -58,6 +54,18 @@ export function AgentQuestionCard({
 }) {
   const { t } = useTranslation("conversation");
   const approval = questions.some((question) => question.approval);
+  const title =
+    questions.length > 1
+      ? t("question.titleMany", { count: questions.length })
+      : questions[0]?.header?.trim() ||
+        t(approval ? "question.approvalTitle" : "question.title");
+  const detail = questions[0]?.detail?.trim();
+  const background =
+    !approval &&
+    detail &&
+    questions.every((question) => question.detail?.trim() === detail)
+      ? detail
+      : undefined;
   // An approval's choices are canonical ("Approve", "Deny"): the answer
   // keeps them, the card shows them in the reader's language.
   const choiceLabel = (question: AgentQuestion, option: string) =>
@@ -106,28 +114,59 @@ export function AgentQuestionCard({
   };
   return (
     <section
-      aria-label={approval ? t("question.approvalTitle") : t("question.title")}
-      className={cn(
-        "fdy-chat-question grid max-w-[640px] gap-2.5 rounded-xl bg-inset px-4 py-3.5",
-        shown === "waiting" &&
-          "bg-surface shadow-[0_0_0_1px_var(--fdy-accent-line),var(--shadow-md)]",
-      )}
+      aria-label={title}
+      className="fdy-chat-question grid min-w-0 max-w-[640px] overflow-hidden rounded-xl border border-line-soft bg-panel"
       ref={card}
       data-state={shown}
     >
-      <div className="flex flex-wrap items-center gap-[7px] text-xs leading-[1.3] text-ink">
-        <MessageCircleQuestion
-          aria-hidden="true"
-          className="flex-none text-brand-dark"
-          size={15}
-        />
-        <strong className="font-[650]">
-          {approval ? t("question.approvalTitle") : t("question.title")}
-        </strong>
-        <Badge tone={stateTones[shown]}>{t(`question.state.${shown}`)}</Badge>
-      </div>
+      <header className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 px-3 py-3 sm:px-4">
+        <IconBox aria-hidden="true" size="chat" tone="brass">
+          <MessageCircleQuestion size={15} />
+        </IconBox>
+        <div className="grid min-w-0 gap-0.5">
+          <strong className="text-md leading-snug font-[650] text-ink wrap-anywhere">
+            {title}
+          </strong>
+          <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs leading-snug text-ink-muted">
+            <span className="truncate" title={t(`question.state.${shown}`)}>
+              {t(`question.state.${shown}`)}
+            </span>
+            {at ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <time
+                  className="shrink-0 tabular-nums"
+                  dateTime={at}
+                  title={at}
+                >
+                  {relativeWhen(at)}
+                </time>
+              </>
+            ) : null}
+          </div>
+        </div>
+        {open && !given.length && onAnswer ? (
+          <RowMenu
+            disabled={busy}
+            items={[
+              {
+                key: "collapse",
+                icon: <ChevronUp aria-hidden="true" size={13} />,
+                label: t("question.collapse"),
+                onSelect: () => setOpen(false),
+              },
+            ]}
+            label={t("question.actions")}
+          />
+        ) : null}
+      </header>
+      {open && !given.length && background ? (
+        <QuestionBackground className="mx-3 mb-2 sm:mx-4">
+          {background}
+        </QuestionBackground>
+      ) : null}
       {given.length ? (
-        <dl className={answersClass}>
+        <dl className={`${answersClass} px-3 pb-3 sm:px-4`}>
           {questions.map((question, index) =>
             given[index] ? (
               <div className="grid min-w-0 gap-0.5" key={index}>
@@ -145,7 +184,14 @@ export function AgentQuestionCard({
         </dl>
       ) : open ? (
         <QuestionForm
-          questions={questions}
+          questions={
+            background
+              ? questions.map((question) => ({
+                  ...question,
+                  detail: undefined,
+                }))
+              : questions
+          }
           responses={responses}
           onChange={change}
           onSubmit={submit}
@@ -171,15 +217,9 @@ export function AgentQuestionCard({
               ) : null}
             </>
           }
-          actions={
-            <Button onClick={() => setOpen(false)} size="sm" variant="ghost">
-              <ChevronUp aria-hidden="true" size={13} />
-              {t("question.collapse")}
-            </Button>
-          }
         />
       ) : (
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5 px-3 pb-3 sm:px-4">
           <span className="min-w-0 flex-1 truncate text-xs leading-[1.4] text-ink-muted">
             {questions.map(questionTitle).join(" · ")}
           </span>

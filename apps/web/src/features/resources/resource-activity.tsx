@@ -11,7 +11,7 @@ import { MutedText } from "../../components/ui/text";
 import { EmptyState } from "../../components/ui/empty-state";
 import { WorkspaceDialog } from "../../components/workspace/workspace-dialog";
 import { navigateToChat } from "../../lib/in-app-navigation";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { CompactTime } from "../../components/ui/compact-time";
 import { Skeleton } from "../../components/ui/loading";
 import { instanceHolders } from "./resource-lease";
 
@@ -110,12 +110,7 @@ export function ResourceActivityDialog({
                 <span>
                   {t("activity.duration", { ms: operation.durationMs })}
                 </span>
-                <time
-                  dateTime={operation.startedAt}
-                  title={fullWhen(operation.startedAt)}
-                >
-                  {relativeWhen(operation.startedAt)}
-                </time>
+                <CompactTime at={operation.startedAt} />
                 <Button
                   size="inline"
                   title={operation.sessionId}

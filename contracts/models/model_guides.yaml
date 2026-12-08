@@ -97,6 +97,14 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ModelGuideAlias"
+        taskNotes:
+          description: Short notes keyed by the person's task type.
+          type: object
+          maxProperties: 64
+          additionalProperties:
+            type: array
+            maxItems: 2
+            items: { type: string, maxLength: 200 }
         sections:
           $ref: "#/components/schemas/ModelGuideSections"
         revision:
@@ -128,6 +136,11 @@ components:
           type: string
         family:
           type: string
+        taskType: { type: string, maxLength: 40 }
+        taskBullets:
+          type: array
+          maxItems: 2
+          items: { type: string, maxLength: 200 }
         aliasCount:
           type: integer
         summary:
@@ -191,6 +204,20 @@ components:
           type: array
           items:
             type: string
+        taskType: { type: string, maxLength: 40 }
+        runtime: { type: string }
+        effort: { type: string, maxLength: 64 }
+        outcome:
+          {
+            type: string,
+            enum: [completed, failed, switched_away, other],
+            x-go-type: string,
+          }
+        authorUserId: { type: string }
+        evidenceInputIds:
+          type: array
+          maxItems: 5
+          items: { type: string }
         authorSessionId:
           type: string
         createdAt:
@@ -263,6 +290,37 @@ components:
             $ref: "#/components/schemas/ModelGuideProviderFacts"
         usage:
           $ref: "#/components/schemas/ModelGuideUsageFacts"
+    ModelGuideTaskStats:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          runtime,
+          taskType,
+          sessions,
+          attempts,
+          completed,
+          failed,
+          switchedAway,
+          timedAttempts,
+          meteredAttempts,
+          durationMs,
+          tokens,
+          observed429s,
+        ]
+      properties:
+        runtime: { type: string }
+        taskType: { type: string }
+        sessions: { type: integer }
+        attempts: { type: integer }
+        completed: { type: integer }
+        failed: { type: integer }
+        switchedAway: { type: integer }
+        timedAttempts: { type: integer }
+        meteredAttempts: { type: integer }
+        durationMs: { type: integer }
+        tokens: { type: integer }
+        observed429s: { type: integer }
     ModelGuideDetail:
       type: object
       required: [guide, facts, observations, revisions]
@@ -272,6 +330,10 @@ components:
           $ref: "#/components/schemas/ModelGuide"
         facts:
           $ref: "#/components/schemas/ModelGuideFacts"
+        stats:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelGuideTaskStats"
         observations:
           description: The latest 20 observations; the MCP tool pages further.
           $ref: "#/components/schemas/ModelObservationPage"
@@ -339,6 +401,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ModelGuideAlias"
+        expectedRevision:
+          type: integer
+          minimum: 0
+          x-go-type-skip-optional-pointer: false
+        taskNotes:
+          description: Patch task notes by task type. A null value removes that entry.
+          type: object
+          maxProperties: 64
+          additionalProperties:
+            type: [array, "null"]
+            maxItems: 2
+            items: { type: string, maxLength: 200 }
         changeSummary:
           description: "Why the guide changed: which sessions, what happened."
           type: string

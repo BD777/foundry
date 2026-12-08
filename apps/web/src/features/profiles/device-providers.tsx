@@ -17,6 +17,7 @@ import { DeviceExternalConnections } from "./device-external-connections";
 import { PromoteProviderDialog } from "./promote-provider-dialog";
 import { ProviderProxyControl } from "./provider-proxy-dialog";
 import { LoadingState } from "../../components/ui/loading";
+import { ProviderLimitsButton } from "./provider-settings";
 import { SectionHeader } from "../../components/ui/page-header";
 import { SectionPanel } from "../../components/ui/section-panel";
 import {
@@ -161,6 +162,14 @@ export function DiscoveredProviders({
                               .join(" · ")}
                           </small>
                         </ManagementRowCopy>
+                        {!linkedId && device.owned !== false ? (
+                          <ProviderLimitsButton
+                            profileId={row.id}
+                            deviceId={device.id}
+                            name={row.label}
+                            models={[row.model ?? "", ...(row.models ?? [])]}
+                          />
+                        ) : null}
                         <ProviderProxyControl
                           device={device}
                           providerId={row.id}

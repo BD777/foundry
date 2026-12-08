@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -27,6 +28,7 @@ const settingsTool = "update_settings"
 type settingsArgs struct {
 	Patch            map[string]json.RawMessage `json:"patch"`
 	ExpectedRevision *int64                     `json:"expectedRevision"`
+	Before           map[string]json.RawMessage `json:"before"`
 	Undo             string                     `json:"undo"`
 }
 
@@ -59,7 +61,7 @@ func (s *Service) planSettings(ctx context.Context, scope Scope, args map[string
 	if in.Undo != "" {
 		return s.planSettingsUndo(ctx, scope, in.Undo)
 	}
-	return s.planSettingsPatch(ctx, scope, in.Patch, in.ExpectedRevision, "")
+	return s.planSettingsPatch(ctx, scope, in.Patch, in.ExpectedRevision, "", in.Before)
 }
 
 // planSettingsUndo reverts an applied immediate change to the values it
@@ -84,12 +86,12 @@ func (s *Service) planSettingsUndo(ctx context.Context, scope Scope, actionID st
 		return Write{ArgsSummary: "undo " + actionID}, personalagent.Refuse(store.PersonalAgentRefusalInvalid, http.StatusConflict,
 			"the settings changed after %s (revision %d now): read them with get; the undo is refused", actionID, scope.Agent.Settings.Revision)
 	}
-	return s.planSettingsPatch(ctx, scope, change.Before, nil, actionID)
+	return s.planSettingsPatch(ctx, scope, change.Before, nil, actionID, nil)
 }
 
 // planSettingsPatch checks a patch against the class table and the revision,
 // and builds the write that applies it or proposes it.
-func (s *Service) planSettingsPatch(ctx context.Context, scope Scope, patch map[string]json.RawMessage, expected *int64, undoOf string) (Write, error) {
+func (s *Service) planSettingsPatch(ctx context.Context, scope Scope, patch map[string]json.RawMessage, expected *int64, undoOf string, acceptedBefore map[string]json.RawMessage) (Write, error) {
 	fields := slices.Sorted(maps.Keys(patch))
 	summary := "settings: " + strings.Join(fields, ", ")
 	if undoOf != "" {
@@ -103,6 +105,12 @@ func (s *Service) planSettingsPatch(ctx context.Context, scope Scope, patch map[
 	if expected != nil && *expected != scope.Agent.Settings.Revision {
 		return write, personalagent.Refuse(store.PersonalAgentRefusalInvalid, http.StatusConflict,
 			"the settings changed: revision %d now, you read %d; read them with get, then decide again", scope.Agent.Settings.Revision, *expected)
+	}
+	if preference, ok := patch["preference"]; ok {
+		if len(fields) != 1 {
+			return write, invalid("send preference in a separate update because it belongs to the account")
+		}
+		return s.planModelPreference(ctx, scope, write, preference, acceptedBefore["preference"])
 	}
 	current, err := settingsFieldValues(scope.Agent.Settings)
 	if err != nil {
@@ -143,6 +151,53 @@ func (s *Service) planSettingsPatch(ctx context.Context, scope Scope, patch map[
 		return write, nil
 	}
 	write.Decisions = []Decision{{Action: settingsTool, Decision: store.PersonalAgentAuto}}
+	return write, nil
+}
+
+// planModelPreference uses the settings proposal flow for account-wide prose.
+func (s *Service) planModelPreference(ctx context.Context, scope Scope, write Write, value, approvedBefore json.RawMessage) (Write, error) {
+	var text *string
+	if err := json.Unmarshal(value, &text); err != nil || text == nil {
+		return write, invalid("preference must be a string")
+	}
+	preference, err := personalagent.NormalizeModelPreference(*text)
+	if err != nil {
+		return write, invalid("%s", err)
+	}
+	owner := scope.Agent.UserID
+	var before string
+	if approvedBefore != nil {
+		if err := json.Unmarshal(approvedBefore, &before); err != nil {
+			return write, err
+		}
+	} else {
+		before, err = s.store.GetModelPreference(ctx, owner)
+		if err != nil {
+			return write, err
+		}
+	}
+	previous, _ := json.Marshal(before)
+	write.Spec = settingsSpec{
+		Patch: map[string]json.RawMessage{"preference": value}, Before: map[string]json.RawMessage{"preference": previous},
+		Class: personalagent.SettingsProposal,
+	}
+	write.ProposalKind = store.PersonalAgentProposalSettings
+	language := personalagent.LanguageOf(scope.Agent.Settings, s.AccountLocale(ctx, owner))
+	write.ProposalSummary = fmt.Sprintf("Set your shared model preference to %q?", preference)
+	if language != "en" {
+		write.ProposalSummary = fmt.Sprintf("要把你的模型偏好改为 %q 吗？", preference)
+	}
+	write.Apply = func(ctx context.Context) (any, error) {
+		updated, err := s.store.UpdateModelPreferenceIfCurrent(ctx, owner, before, preference)
+		if err != nil {
+			return nil, err
+		}
+		if !updated {
+			return nil, personalagent.Refuse(store.PersonalAgentRefusalInvalid, http.StatusConflict,
+				"the model preference changed after this proposal; read it with get")
+		}
+		return settingsResult{Status: "applied", Fields: []string{"preference"}, Revision: scope.Agent.Settings.Revision}, nil
+	}
 	return write, nil
 }
 

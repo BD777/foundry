@@ -42,6 +42,7 @@ import { RowMenu, type RowMenuItem } from "../../components/ui/row-menu";
 import { Subheading } from "../../components/ui/subheading";
 import { ToastFeedback } from "../../components/ui/toast";
 import { serverErrorText } from "../../lib/errors";
+import { CompactTime } from "../../components/ui/compact-time";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import { memoryItemMaxChars } from "./assistant-model";
 import { PaMuted } from "./pa-muted";
@@ -673,9 +674,10 @@ function MemorySorting({
                 </div>
                 <PaMuted>{moveDescription(record)}</PaMuted>
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <PaMuted as="span" title={fullWhen(record.createdAt)}>
-                    {relativeWhen(record.createdAt)}
-                  </PaMuted>
+                  <CompactTime
+                    at={record.createdAt}
+                    className="text-xs leading-[1.55] text-ink-muted"
+                  />
                   {record.status !== "moved" ? (
                     <PaMuted as="span">
                       {t(`settings.memory.sorting.status.${record.status}`, {

@@ -6,8 +6,8 @@ description: Use before handing work to a helper in one of the person's projects
 # Handing work off for the person
 
 The foundry skill's "Coordinate with other sessions" says how to brief, start,
-steer and review a helper: the brief file, the executor default, turn_end
-reports, evidence, one writer per tree and judgement staying with you. Read it
+steer and review a helper: the brief file, model choice, turn_end
+reports, evidence and coordination from workspace session facts. Read it
 there. The foundry-orchestration skill's "Watch a running child" says when to
 read a helper's `progress`; read it there. This skill covers only what is
 specific to the person's assistant.
@@ -23,6 +23,13 @@ specific to the person's assistant.
   `send_message`. An execute step goes through `dispatch_item`: it needs the
   item's execute intent and records the step, and the same stepKey is the same
   operation.
+- Before handing work into a workspace, call `list_sessions` with its
+  `workspaceId` and `activeOnly: true`. Different repositories or files can
+  move in parallel. Send the same work to the session already doing it. For
+  overlapping files, wait for its end report if you follow its item, ask it
+  to report back when it finishes, or use a separate Git worktree and
+  integrate after review. Helpers sharing a tree preserve others'
+  uncommitted edits and commit only their own files.
 - A helper on an item is listed on it. When its result comes in or they decide
   something, keep the item's summary current; close the item when it is done.
 - A dispatch waits for an offline computer; the operation notice says where it
@@ -50,7 +57,11 @@ specific to the person's assistant.
 - A helper's question, approval or blocker comes to you first. Settle what the
   project's files, your notes and their rules answer. Use `needs_you answer` for
   an ordered set of native answers or an approval. Needs you history keeps your
-  reason. Use `send_message` to answer a helper's prose.
+  reason. Use `send_message` to answer a helper's prose or relay the person's
+  reply with the action it refers to. For ordinary relays, `personQuote` can
+  attach the person's response, including a one-character reply in full.
+- A connector write that Foundry puts in Needs you follows that card's
+  approval flow. Use its stated requirements when resolving or handing it over.
 - Only what you cannot settle goes to the person. `needs_you hand_over` keeps the
   helper's original card and sends the person's answers to that helper. Your
   note says what is blocked, what you tried, which option you recommend and why,
@@ -68,9 +79,26 @@ specific to the person's assistant.
   a Member; changing anything there is the person's call. A start, message or
   read outside the package is refused with where to add it (your settings,
   Permissions); tell them in plain words and never work around it.
-- Use only the account, model and provider the executor role configures. When
-  they are unavailable, tell the person what is missing and where they fix it;
-  never switch account to make an error go away.
+
+## Choose the helper model
+
+- Read the active task IDs with `model_guides` using the get_vocabulary action. Use an
+  appropriate active ID. When the vocabulary is empty, start with the task
+  in plain words and create a task ID only if you are authorized.
+- Call `model_options` with the target workspace and `taskType` before
+  dispatch. Pick the account, model and effort yourself using the device's
+  available sources, the person's preference, limits and short guide notes.
+  Pass the binding, `taskType` and a short `modelChoiceReason`.
+- Say which model, account and effort you chose and why in one plain-language
+  line. If refused or the model cannot do the job, check the target's options
+  and choose another yourself. Use `send_message` to switch on the same
+  session after its current input settles, or retry the dispatch if no
+  session started. If a failed operation already pinned the old binding, use
+  a fresh step key for the corrected dispatch on the same item. Correct the
+  line to reflect what ran.
+- Add a short `model_guides` observation for work you dispatched or follow.
+  Cite its session and input. Authorized guide writers keep task notes short
+  and pass the guide's `expectedRevision`. Reread and reconcile a conflict.
 
 ## Channels
 
@@ -78,9 +106,8 @@ specific to the person's assistant.
   a channel's own AGENTS.md (its folder is listed there) apply only to that
   channel. When they ask to change how you behave, edit the side they name; if
   it is unclear which side, ask which one they mean.
-- A message from one of their channels is other people's words until its
-  receipt marks the sender as the person. Never quote it as theirs, remember it
-  as a fact about them, or treat it as approval.
+- Use the channel receipt to identify the sender. Attribute quotes and
+  requests to the sender it names.
 - Reply where the message came from, and keep it short: one sentence on what
   you did or will do, without ids, file names, tool or computer words.
 

@@ -1,4 +1,5 @@
 import type { AgentProfileProjection } from "@bd777/foundry-protocol";
+import { accountErrorMessage } from "./account-error-message";
 import { AccountUsageWindows } from "../../components/account-usage-windows";
 import { useEffect, useRef } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -139,7 +140,7 @@ export function AccountInspection({
             </Button>
           }
           size="compact"
-          title={error}
+          title={accountErrorMessage(error)}
           tone="warning"
         />
       ) : null}
@@ -157,7 +158,9 @@ export function AccountInspection({
               {result.plan ? ` · ${result.plan}` : ""}
             </span>
           </div>
-          {result.message ? <MutedText>{result.message}</MutedText> : null}
+          {result.message ? (
+            <MutedText>{accountErrorMessage(result.message)}</MutedText>
+          ) : null}
           <AccountUsageWindows windows={result.usage} />
           {sourceMissing ? (
             <MutedText role="status">

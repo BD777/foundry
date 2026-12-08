@@ -136,7 +136,7 @@ func TestAssistantNoticesCoalesce(t *testing.T) {
 	now := time.Now()
 	notices.addLine("sess_c", "en", noticeLine{text: "first"}, now, send)
 	notices.addLine("sess_c", "en", noticeLine{text: "second", display: []store.AgentSessionNotice{{Kind: "helper_quiet"}}}, now, send)
-	notices.addLine("sess_c", "en", noticeLine{text: "third", display: []store.AgentSessionNotice{{Kind: "operation_started"}}}, now, send)
+	notices.addLine("sess_c", "en", noticeLine{text: "third", display: []store.AgentSessionNotice{{Kind: "helper_unreachable"}}}, now, send)
 	if result := <-sent; result.text != "first" {
 		t.Fatalf("first = %q", result.text)
 	}
@@ -146,7 +146,7 @@ func TestAssistantNoticesCoalesce(t *testing.T) {
 		if result.text != want {
 			t.Fatalf("coalesced = %q, want %q", result.text, want)
 		}
-		if len(result.display) != 2 || result.display[0].Kind != "helper_quiet" || result.display[1].Kind != "operation_started" {
+		if len(result.display) != 2 || result.display[0].Kind != "helper_quiet" || result.display[1].Kind != "helper_unreachable" {
 			t.Fatalf("coalesced metadata = %#v", result.display)
 		}
 	case <-time.After(2 * time.Second):

@@ -183,6 +183,9 @@ func (s *Store) ResolveSessionAlerts(ctx context.Context, childSessionID, code s
 	if code != "" {
 		query += ` AND code = ?`
 		args = append(args, code)
+	} else {
+		query += ` AND (code <> ? OR notified_at IS NOT NULL)`
+		args = append(args, store.SessionAlertAnswerDeliveryFailed)
 	}
 	result, err := s.conn().ExecContext(ctx, query, args...)
 	if err != nil {

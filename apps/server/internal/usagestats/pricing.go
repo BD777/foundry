@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -370,4 +371,41 @@ func costForTokens(price tokenPrices, tokens usageTokens) (float64, bool) {
 		total += float64(line.tokens) * *line.price / 1_000_000
 	}
 	return total, true
+}
+
+// AdmissionPrice prices an exact model using the selected profile and the
+// same token accounting as usage stats. Aliases and checkpoint guesses do
+// not establish spend for admission.
+func (r *Recorder) AdmissionPrice(profile *store.ProfileDefinition) modeladmission.Price {
+	return func(model string, explicit *store.ProfileModelPrice, tokens modeladmission.Tokens) (int64, bool) {
+		var price tokenPrices
+		var ok bool
+		if model == "" {
+			return 0, false
+		}
+		if explicit != nil {
+			price, ok = profilePriceToTokens(*explicit), true
+		} else if profile != nil {
+			if custom, exists := profile.ModelPrices[model]; exists {
+				price, ok = profilePriceToTokens(custom), true
+			}
+		}
+		if !ok && r.prices != nil {
+			if book := r.prices.current.Load(); book != nil {
+				price, ok = book.exact[modelKey(model)]
+			}
+		}
+		if !ok {
+			return 0, false
+		}
+		usage := usageTokens{input: tokens.Input, cacheRead: tokens.CacheRead, cacheWrite: tokens.CacheWrite, output: tokens.Output}
+		if usage.empty() {
+			return 0, true
+		}
+		cost, known := costForTokens(price, usage)
+		if !known {
+			return 0, false
+		}
+		return modeladmission.USDMicros(cost)
+	}
 }

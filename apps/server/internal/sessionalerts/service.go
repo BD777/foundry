@@ -262,7 +262,7 @@ func (s *Service) deliver(ctx context.Context, alert store.SessionAlert) {
 		}
 		return
 	}
-	if err != nil || recipient.ID == "" || recipient.ID == child.ID || recipient.ArchivedAt != "" ||
+	if err != nil || recipient.ID == "" || (recipient.ID == child.ID && alert.Code != store.SessionAlertAnswerDeliveryFailed) || recipient.ArchivedAt != "" ||
 		recipient.Status == "canceled" || recipient.Role != "" {
 		s.resolve(ctx, alert.ChildSessionID, alert.Code, s.options.Now().UTC())
 		return
@@ -293,6 +293,8 @@ func (s *Service) recipient(ctx context.Context, alert store.SessionAlert, child
 
 func stillCurrent(code, status string) bool {
 	switch code {
+	case store.SessionAlertAnswerDeliveryFailed:
+		return true
 	case CodeCanceled:
 		return status == "canceled"
 	case CodeBlocked:
@@ -312,6 +314,9 @@ func AlertText(alert store.SessionAlert, child store.AgentSession) string {
 	detail := textcut.Excerpt(oneLine(alert.Detail), 160)
 	if detail == "" {
 		detail = "No error text was reported."
+	}
+	if alert.Code == store.SessionAlertAnswerDeliveryFailed {
+		return fmt.Sprintf("%s A person's answer to your Needs you question was not delivered. The question is open again.\nCode: %s\nDetail: %s", Prefix, alert.Code, detail)
 	}
 	return fmt.Sprintf("%s session %s (%q) %s.\nCode: %s\nDetail: %s\nAutomatic retry: %s\nNext: %s\nOccurrences: %d",
 		Prefix, child.ID, child.Title, status, alert.Code, detail,

@@ -1,5 +1,6 @@
-import { useId, type ChangeEvent, type ReactNode } from "react";
+import { useId, useState, type ChangeEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { cn } from "../../lib/cn";
 import { Badge } from "../ui/badge";
 import { ClampedText, type ClampedTextProps } from "../ui/clamped-text";
 import { Checkbox, Radio, Textarea, TextInput } from "../ui/field";
@@ -50,41 +51,65 @@ export function QuestionProse({
   );
 }
 
+export function QuestionBackground({
+  children,
+  className,
+}: {
+  children: string;
+  className?: string;
+}) {
+  const { t } = useTranslation("conversation");
+  return (
+    <QuestionProse
+      clamp={2}
+      className="fdy-pending-question-background"
+      expandOnFocus
+      previewLabel={t("question.background")}
+      rootClassName={cn(
+        "gap-1 rounded-lg bg-panel-soft px-3 py-2.5",
+        className,
+      )}
+      size="xs"
+      toggleClassName="font-semibold no-underline"
+    >
+      {children}
+    </QuestionProse>
+  );
+}
+
 const optionClass =
   "flex min-w-0 cursor-pointer items-start gap-[9px] rounded-sm px-2 py-1.5 text-sm leading-[1.4] text-ink hover:bg-control-ghost-hover has-[:checked]:bg-accent-tint has-[:checked]:font-[550] has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-(--fdy-accent)";
 
 export function QuestionFields({
   approval,
+  bordered,
   choices,
   customControl,
   customLabel,
   detail,
   disabled,
-  header,
   index,
   labelledBy,
   multiline,
   multiSelect,
   onChange,
-  onFocus,
   prompt,
   readOnly,
   response,
   allowOther = true,
 }: {
   approval?: boolean;
+  bordered?: boolean;
   choices: readonly QuestionChoice[];
   customControl?: ReactNode;
   customLabel?: string;
   detail?: string;
   disabled?: boolean;
-  header?: string;
   index?: number;
   labelledBy?: string;
   multiline?: boolean;
   multiSelect?: boolean;
   onChange: (response: QuestionResponse) => void;
-  onFocus?: () => void;
   prompt?: string;
   readOnly?: boolean;
   response: QuestionResponse;
@@ -92,6 +117,12 @@ export function QuestionFields({
 }) {
   const { t } = useTranslation("conversation");
   const id = useId();
+  const [focusCustom, setFocusCustom] = useState(false);
+  const rowClass = cn(
+    optionClass,
+    bordered &&
+      "rounded-lg border border-line-soft px-3 py-2.5 has-[:checked]:border-accent-line",
+  );
   const Control = multiSelect ? Checkbox : Radio;
   const customName =
     customLabel ??
@@ -101,7 +132,7 @@ export function QuestionFields({
   const customInput = {
     "aria-label": customName,
     "data-question": index,
-    autoFocus: Boolean(choices.length),
+    autoFocus: focusCustom,
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       onChange({ ...response, text: event.target.value }),
     placeholder: t(
@@ -113,33 +144,40 @@ export function QuestionFields({
   return (
     <fieldset
       aria-labelledby={labelledBy ?? (prompt ? id : undefined)}
-      className="m-0 grid min-w-0 gap-1.5 border-0 p-0"
+      className={cn(
+        "m-0 grid min-w-0 gap-1.5 border-0 p-0",
+        bordered && "gap-3",
+      )}
       disabled={disabled || readOnly}
-      onFocus={onFocus}
     >
-      {header || prompt ? (
-        <div className="grid min-w-0 gap-0.5" id={id}>
-          {header ? (
-            <span className="text-xs text-ink-muted">{header}</span>
-          ) : null}
-          {prompt ? (
-            <QuestionProse clamp={3} className="font-semibold" tone="ink">
-              {prompt}
-            </QuestionProse>
-          ) : null}
+      {prompt ? (
+        <div className="min-w-0" id={id}>
+          <QuestionProse
+            clamp={3}
+            className={cn(
+              "font-semibold",
+              bordered && "text-md leading-normal font-[650]",
+            )}
+            tone="ink"
+          >
+            {prompt}
+          </QuestionProse>
         </div>
       ) : null}
-      {detail ? (
+      {detail && approval ? (
         <QuestionProse clamp={4} tone="ink">
           {detail}
         </QuestionProse>
       ) : null}
+      {detail && !approval ? (
+        <QuestionBackground>{detail}</QuestionBackground>
+      ) : null}
       {choices.length ? (
-        <div className="grid min-w-0 gap-0.5">
+        <div className={cn("grid min-w-0 gap-0.5", bordered && "gap-2")}>
           {choices.map((choice, at) => {
             const selected = response.indexes.includes(at);
             return (
-              <label className={optionClass} key={at}>
+              <label className={rowClass} key={at}>
                 <Control
                   aria-describedby={
                     [
@@ -168,7 +206,9 @@ export function QuestionFields({
                   value={String(at)}
                 />
                 <span className="grid min-w-0 gap-0.5 whitespace-pre-wrap wrap-anywhere">
-                  <span>
+                  <span
+                    className={bordered ? "text-sm font-semibold" : undefined}
+                  >
                     {choice.label}
                     {choice.recommended ? (
                       <>
@@ -187,7 +227,10 @@ export function QuestionFields({
                   </span>
                   {choice.description ? (
                     <span
-                      className="text-xs font-normal text-ink-muted"
+                      className={cn(
+                        "text-xs font-normal text-ink-muted",
+                        bordered && "text-xs",
+                      )}
                       id={`${id}-detail-${at}`}
                     >
                       {choice.description}
@@ -198,22 +241,30 @@ export function QuestionFields({
             );
           })}
           {allowOther && !readOnly ? (
-            <label className={optionClass}>
+            <label className={rowClass}>
               <Control
                 checked={response.custom}
                 className="mt-0.5 flex-none"
                 data-question={index}
                 name={id}
-                onChange={() =>
+                onChange={() => {
+                  setFocusCustom(true);
                   onChange({
                     ...response,
                     custom: multiSelect ? !response.custom : true,
                     indexes: multiSelect ? response.indexes : [],
-                  })
-                }
+                  });
+                }}
                 value="other"
               />
-              <span className="min-w-0 wrap-anywhere">{customName}</span>
+              <span
+                className={cn(
+                  "min-w-0 wrap-anywhere",
+                  bordered && "text-sm font-semibold",
+                )}
+              >
+                {customName}
+              </span>
             </label>
           ) : null}
         </div>

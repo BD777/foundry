@@ -305,6 +305,17 @@ func TestStructuredItemWaitAnswerBindsToCurrentChoices(t *testing.T) {
 	for _, message := range messages {
 		if strings.HasSuffix(message.Prompt, "Their answer:\n"+text) && strings.Contains(message.Prompt, "indexes (zero-based): [0 1]") {
 			delivered++
+			if !strings.Contains(message.Prompt, `Selected options: [0] "Batch A", [1] "Revised batch".`) {
+				t.Fatalf("model prompt lost the choice labels: %q", message.Prompt)
+			}
+			source := message.InputSource
+			if source == nil || source.PendingItemID != open[0].ID || source.PersonWords != text || len(source.Answers) != 1 {
+				t.Fatalf("answer source = %+v", source)
+			}
+			answer := source.Answers[0]
+			if answer.Question != prompt || answer.Answer != "" || strings.Join(answer.Options, ", ") != text {
+				t.Fatalf("structured wait answer = %+v", answer)
+			}
 		}
 	}
 	if delivered != 1 {

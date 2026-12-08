@@ -10,8 +10,13 @@ import {
 } from "../../components/ui/context-card";
 import { EmptyState } from "../../components/ui/empty-state";
 import { Subheading } from "../../components/ui/subheading";
-import { relativeWhen } from "../../lib/time-format";
-import { groupByDay, itemMark, type ItemDayGroup } from "./items-model";
+import { CompactTime } from "../../components/ui/compact-time";
+import {
+  deliverableCount,
+  groupByDay,
+  itemMark,
+  type ItemDayGroup,
+} from "./items-model";
 import {
   ItemLead,
   originLabel,
@@ -153,7 +158,9 @@ function ItemListRow({
   const origin = item.origin?.kind === "channel" ? originLabel(item, t) : "";
   const mark = itemMark(item);
   const waiting = mark.kind === "assistant" && mark.state === "asking";
+  const count = deliverableCount(item);
   const meta = [
+    count ? t("items.deliverables.listCount", count) : "",
     whenLabel(item, i18n.language, t),
     // The inbox is where an item lives by default; only a workspace is named.
     item.homeWorkspaceId
@@ -190,12 +197,10 @@ function ItemListRow({
           }
           title={item.text}
         />
-        <time
+        <CompactTime
+          at={item.updatedAt}
           className="flex-none text-2xs leading-tight text-ink-faint"
-          dateTime={item.updatedAt}
-        >
-          {relativeWhen(item.updatedAt)}
-        </time>
+        />
       </ContextRow>
     </div>
   );

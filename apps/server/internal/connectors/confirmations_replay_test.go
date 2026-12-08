@@ -1,16 +1,19 @@
 package connectors
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"sync"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/externalaccounts"
+	"github.com/foundry-dev/foundry/apps/server/internal/gateway"
 	"github.com/foundry-dev/foundry/apps/server/internal/permission"
 	"github.com/foundry-dev/foundry/apps/server/internal/sqlitestore"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -28,8 +31,12 @@ func TestReplayConfirmedWriteSendsTheRecordedRequest(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 
-	var mu sync.Mutex
-	var sent []string
+	type upstreamWrite struct {
+		Method, URI, Body string
+		Length            int64
+		Headers           http.Header
+	}
+	writes := make(chan upstreamWrite, 10)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -40,15 +47,17 @@ func TestReplayConfirmedWriteSendsTheRecordedRequest(t *testing.T) {
 		case "/agent/v1":
 			_, _ = w.Write([]byte(`{"routes":[{"method":"POST","path":"/agent/v1/conversations/:feedId/messages","access":"write","domain":"im"}]}`))
 		default:
-			body := ""
-			if r.Body != nil {
-				raw := make([]byte, 4096)
-				n, _ := r.Body.Read(raw)
-				body = string(raw[:n])
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
 			}
-			mu.Lock()
-			sent = append(sent, r.URL.Path+" "+body)
-			mu.Unlock()
+			writes <- upstreamWrite{r.Method, r.RequestURI, string(body), r.ContentLength, r.Header.Clone()}
+			if r.Header.Get("Content-Type") == "" {
+				w.WriteHeader(http.StatusUnsupportedMediaType)
+				return
+			}
 			_, _ = w.Write([]byte(`{"messageId":"om_created"}`))
 		}
 	}))
@@ -92,40 +101,114 @@ func TestReplayConfirmedWriteSendsTheRecordedRequest(t *testing.T) {
 	pkg.ConnectorAccounts = []store.ConnectorAccountPermission{{AccountID: instance.AccountID, Level: store.ConnectorAccessLevelWrite}}
 	permissionStore := &extensionPermissionStore{
 		cfGatewayStore: fake, workspaceID: "workspace-pa",
-		agent: store.PersonalAgent{UserID: "alice", WorkspaceID: "workspace-pa", HomeDeviceID: "device-alice", PermissionPackageID: pkg.ID},
+		agent: store.PersonalAgent{ID: "assistant-alice", UserID: "alice", WorkspaceID: "workspace-pa", HomeDeviceID: "device-alice", PermissionPackageID: pkg.ID},
 		pkg:   pkg,
 	}
 	extensionGateway := NewExtensionGateway(permissionStore, service, func(context.Context, string, string) (store.ConnectorDescriptor, error) {
 		return descriptor, nil
 	})
-	spec, err := json.Marshal(ConnectorConfirmationSpec{
-		AccountID: instance.AccountID, AccountName: "OpenLark channel", Connector: "openlark",
-		DeviceID: "device-alice", Method: http.MethodPost,
-		// The confirmation records the gateway request's path, as the pipeline does.
-		Path: ExtensionGatewayPath(descriptor.Kind) + "/agent/v1/conversations/oc_own/messages", Body: []byte(`{"text":"hello"}`),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	proposal := store.PersonalAgentProposal{
-		ID: "proposal-1", UserID: "alice", SessionID: session.ID, Spec: spec,
-		ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
-	}
-	detail, err := extensionGateway.ReplayConfirmedWrite(ctx, proposal)
-	if err != nil || detail != "message id om_created" {
-		t.Fatalf("replay = %q (%v)", detail, err)
-	}
-	mu.Lock()
-	if len(sent) != 1 || sent[0] != `/agent/v1/conversations/oc_own/messages {"text":"hello"}` {
-		t.Fatalf("sent = %+v", sent)
-	}
-	mu.Unlock()
-	// The message it created is recorded for the session, so the channel
-	// drops the echo as it does for a write the session forwarded itself.
 	account, err := st.GetExternalAccount(ctx, instance.AccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	handle, err := extensionGateway.IssueHandles(ctx, externalaccounts.HandleRequest{
+		SessionID: session.ID, DeviceID: session.DeviceID, WorkspaceID: session.WorkspaceID,
+		UserID: "alice", Account: account,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const body = `{"text":"hello"}`
+	const path = "/agent/v1/conversations/oc%3Fown/messages?z=two%2Bwords&a=first+part&a=second"
+	const contentType = "application/json; charset=utf-8"
+	send := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, ExtensionGatewayPath(descriptor.Kind)+path, bytes.NewBufferString(body))
+		r.Header.Set("Authorization", "Bearer "+handle.UserHandle)
+		r.Header.Set("Cookie", "session=private")
+		r.Header.Set("Content-Type", contentType)
+		r.Header.Add("Content-Language", "en")
+		r.Header.Add("Content-Language", "zh")
+		r.Header.Set("Connection", "Content-Disposition")
+		r.Header.Set("Content-Disposition", "inline")
+		r.Header.Set("Content-Length", "1")
+		recorder := httptest.NewRecorder()
+		extensionGateway.Serve(recorder, r, gateway.Device{ID: session.DeviceID, OwnerUserID: "alice"}, descriptor.Kind)
+		return recorder
+	}
+	readWrite := func() upstreamWrite {
+		t.Helper()
+		select {
+		case request := <-writes:
+			return request
+		default:
+			t.Fatal("no request reached the upstream")
+			return upstreamWrite{}
+		}
+	}
+
+	extensionGateway.UsePermission(permissionStore, &extensionRecordingConfirmer{decision: gateway.ConfirmationDecision{Approved: true}})
+	if response := send(); response.Code != http.StatusOK {
+		t.Fatalf("direct write: %d %s", response.Code, response.Body)
+	}
+	direct := readWrite()
+	if direct.Method != http.MethodPost || direct.URI != "/agent/v1/conversations/oc%3Fown/messages?a=first+part&a=second&z=two%2Bwords" ||
+		direct.Body != body || direct.Length != int64(len(body)) || direct.Headers.Get("Content-Type") != contentType ||
+		direct.Headers.Get("Authorization") != "Bearer fixture-secret" || direct.Headers.Get("Cookie") != "" ||
+		direct.Headers.Get("Content-Disposition") != "" {
+		t.Fatalf("direct request = %+v", direct)
+	}
+
+	var proposal store.PersonalAgentProposal
+	extensionGateway.UsePermission(permissionStore, &Confirmations{
+		Store: permissionStore, ProposalTTL: time.Hour,
+		OnCreated: func(p store.PersonalAgentProposal) { proposal = p },
+	})
+	if response := send(); response.Code != http.StatusForbidden || proposal.ID == "" || len(writes) != 0 {
+		t.Fatalf("held write: %d %s, proposal=%q, writes=%d", response.Code, response.Body, proposal.ID, len(writes))
+	}
+	var spec ConnectorConfirmationSpec
+	if err := json.Unmarshal(proposal.Spec, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(spec.Headers, http.Header{"Content-Type": {contentType}, "Content-Language": {"en", "zh"}}) {
+		t.Fatalf("stored request headers = %v", spec.Headers)
+	}
+	accepted, err := st.SetPersonalAgentProposalStatus(ctx, proposal.AssistantID, proposal.ID,
+		[]string{store.PersonalAgentProposalPending}, store.PersonalAgentProposalAccepted, store.PersonalAgentViaWeb, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response := send(); response.Code != http.StatusForbidden || len(writes) != 0 {
+		t.Fatalf("retry during approval: %d %s, writes=%d", response.Code, response.Body, len(writes))
+	}
+	detail, err := extensionGateway.ReplayConfirmedWrite(ctx, accepted)
+	if err != nil || detail != "message id om_created" {
+		t.Fatalf("replay = %q (%v)", detail, err)
+	}
+	if replayed := readWrite(); !reflect.DeepEqual(replayed, direct) {
+		t.Fatalf("replay = %+v, direct = %+v", replayed, direct)
+	}
+
+	// Old proposals have no headers field.
+	var legacySpec map[string]json.RawMessage
+	if err := json.Unmarshal(accepted.Spec, &legacySpec); err != nil {
+		t.Fatal(err)
+	}
+	delete(legacySpec, "headers")
+	accepted.Spec, err = json.Marshal(legacySpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted.ID = "proposal-legacy"
+	if _, err := extensionGateway.ReplayConfirmedWrite(ctx, accepted); err != nil {
+		t.Fatalf("legacy replay: %v", err)
+	}
+	if legacy := readWrite(); legacy.Headers.Get("Content-Type") != "application/json" ||
+		legacy.URI != direct.URI || legacy.Body != direct.Body || legacy.Length != direct.Length {
+		t.Fatalf("legacy replay = %+v", legacy)
+	}
+	// The message it created is recorded for the session, so the channel
+	// drops the echo as it does for a write the session forwarded itself.
 	events, err := st.ListExternalAccountEventsByKind(ctx, account.ID, ExtensionWriteCreatedMessage, "", 20)
 	if err != nil {
 		t.Fatal(err)
@@ -144,9 +227,7 @@ func TestReplayConfirmedWriteSendsTheRecordedRequest(t *testing.T) {
 	if _, err := extensionGateway.ReplayConfirmedWrite(ctx, proposal); err == nil {
 		t.Fatal("an expired proposal replayed")
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(sent) != 1 {
-		t.Fatalf("the expired proposal sent: %+v", sent)
+	if len(writes) != 0 {
+		t.Fatal("the expired proposal sent a request")
 	}
 }

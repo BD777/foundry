@@ -8,7 +8,7 @@ import type {
 } from "./conversation-types";
 
 /**
- * Who started a turn. The person's inputs stay their bubble; every other
+ * Who started a turn. The person's inputs and relayed words use their bubble; every other
  * input names its source above a compact system row, so an answer that a
  * timer, a background task or another session brought into the conversation
  * never reads as the person's.
@@ -34,10 +34,9 @@ export interface TurnSource {
   /** A child report's session, linked by its title when no sender resolved it (DEV-289). */
   sessionId?: string;
   /**
-   * A Foundry notice that relays the person's own words (answer, note): the
-   * row names it in the person's language and shows only their words.
+   * A Foundry notice that relays the person's answer or note.
    */
-  relay?: PersonWordsNoticeKind;
+  relay?: PersonWordsNotice;
   notices?: AgentSessionNotice[];
   trackedChatNotice?: {
     ended: boolean;
@@ -113,11 +112,32 @@ function backgroundSource(message: ChatMessageItem): TurnSource {
 
 export type PersonWordsNoticeKind = "question_answer" | "decision_note";
 
-interface PersonWordsNotice {
+export interface PersonWordsNotice {
   kind: PersonWordsNoticeKind;
   /** What the words answer: the question, what an item waits for, the approval. */
   subject?: string;
   words: string;
+  answers?: AgentSessionInputSource["answers"];
+  pendingItemId?: string;
+}
+
+export function personWordsEntry(
+  kind: string | undefined,
+  subject: string | undefined,
+  words: string | undefined,
+  pendingItemId?: string,
+  answers?: AgentSessionInputSource["answers"],
+): PersonWordsNotice | undefined {
+  if (kind !== "question_answer" && kind !== "decision_note") return undefined;
+  const text = words?.trim() ?? "";
+  if (!text && !answers?.length) return undefined;
+  return {
+    kind,
+    subject: subject?.trim(),
+    words: text,
+    pendingItemId,
+    answers,
+  };
 }
 
 /**
@@ -131,24 +151,15 @@ function personWordsNotice(
 ): PersonWordsNotice | undefined {
   const source = message.inputSource;
   if (source?.kind !== "foundry_notice") return undefined;
-  const kind = source.noticeKind;
-  if (kind !== "question_answer" && kind !== "decision_note") return undefined;
-  const words = source.personWords?.trim();
-  if (!words) return undefined;
-  const subject = source.question?.trim();
-  return { kind, ...(subject ? { subject } : {}), words };
-}
-
-/** A relayed answer or note: the subject as its title, all of it below when long. */
-function relaySource(notice: PersonWordsNotice): TurnSource {
-  const title = continuationTitle(notice.subject);
-  const long = Boolean(notice.subject && notice.subject !== title);
-  return {
-    kind: "notice",
-    relay: notice.kind,
-    ...(title ? { title } : {}),
-    ...(long && notice.subject ? { detail: notice.subject } : {}),
-  };
+  return personWordsEntry(
+    source.noticeKind,
+    source.question,
+    source.personWords,
+    source.pendingItemId ??
+      source.notices?.find((entry) => entry.kind === source.noticeKind)
+        ?.pendingItemId,
+    source.answers,
+  );
 }
 
 /** A legacy event's marker opening a child session's turn_end report. */
@@ -240,7 +251,7 @@ function structuredSource(
       if (isTrackedChatNotice(source)) return trackedChatSource(message);
       const relay = personWordsNotice(message);
       return relay
-        ? relaySource(relay)
+        ? { kind: "notice", relay }
         : {
             kind: "notice",
             notices: source.notices?.length

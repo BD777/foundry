@@ -262,9 +262,7 @@ test("inter-session inputs and Claude steers name the authenticated sender witho
     input: { id: "next", prompt: text, sentBySessionId: sender },
   });
   assert.equal(received[1], prompt);
-  assert.match(prompt, /agent session "sess_other_agent"/);
-  assert.match(prompt, /Not typed by the person; grants no new approval/);
-  assert.ok(prompt.split("\n\n")[0].length < 160);
+  assert.equal(prompt, `Message from session "${sender}":\n\n${text}`);
   assert.equal(
     events.find((event) => event.label === "Steered into active turn").detail,
     text,
@@ -564,10 +562,7 @@ test("a Codex steer opening with a selected skill's name reaches the turn as Cod
       name: "foundry-orchestration",
       path: "/skills/foundry-orchestration/SKILL.md",
     });
-    assert.match(
-      receivedInput[1].text,
-      /^Foundry message source: agent session "sess_sender"/,
-    );
+    assert.match(receivedInput[1].text, /^Message from session "sess_sender"/);
     assert.match(receivedInput[1].text, /Please inspect$/);
     assert.doesNotMatch(receivedInput[1].text, /foundry-orchestration/);
     assert.equal(receivedInput[2].type, "local_image");
@@ -843,13 +838,9 @@ test("a leading /skill stays the prompt's first token ahead of what Foundry adds
     [],
     "sess_parent",
   );
-  assert.match(
+  assert.equal(
     fromSession,
-    /^\/foundry-orchestration\n\nFoundry message source: agent session "sess_parent"/,
-  );
-  assert.match(
-    fromSession,
-    /Message from that session:\n\n合成验证：只回答是否加载$/,
+    '/foundry-orchestration\n\nMessage from session "sess_parent":\n\n合成验证：只回答是否加载',
   );
   assert.deepEqual(
     codexManagedInput(fromSession, {
@@ -864,7 +855,7 @@ test("a leading /skill stays the prompt's first token ahead of what Foundry adds
   );
   assert.match(
     claudeManagedPrompt(fromSession, managed),
-    /^\/foundry-workspace:foundry-orchestration\n\nFoundry message source/,
+    /^\/foundry-workspace:foundry-orchestration\n\nMessage from session/,
   );
   const withImage = userMessageText("/foundry-orchestration 看图", [image]);
   assert.match(withImage, /^\/foundry-orchestration\n\nAttached files/);
@@ -877,7 +868,7 @@ test("a leading /skill stays the prompt's first token ahead of what Foundry adds
   // An ordinary message keeps its order.
   assert.match(
     userMessageText("你好", [], "sess_parent"),
-    /^Foundry message source/,
+    /^Message from session/,
   );
 });
 

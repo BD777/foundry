@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -184,13 +185,14 @@ func TestAnswerToAnAssistantQuestionReachesItsConversationAndIsRecorded(t *testi
 		t.Fatalf("the answer reached the conversation %d times: %+v", len(delivered), conversationInbox(t, f))
 	}
 	message := delivered[0]
-	if !strings.HasPrefix(message.Prompt, agentQuestionReplyOpen) ||
+	if strings.Contains(message.Prompt, agentQuestionReplyOpen) ||
 		!strings.Contains(message.Prompt, question) || message.RequestedDelivery != store.DeliveryBoundary ||
 		message.InputSource == nil || message.InputSource.NoticeKind != store.NoticeKindQuestionAnswer {
 		t.Fatalf("answer message = %+v", message)
 	}
 	// Viewers read the question and the person's words from the source, never the frame.
-	if source := message.InputSource; source.Question != question || source.PersonWords != answer {
+	if source := message.InputSource; source.Question != question || source.PersonWords != answer || source.PendingItemID != item.ID ||
+		!reflect.DeepEqual(source.Answers, []store.AgentSessionQuestionAnswer{{Question: question, Answer: answer}}) {
 		t.Fatalf("answer source = %+v", source)
 	}
 
@@ -222,6 +224,99 @@ func TestAnswerToAnAssistantQuestionReachesItsConversationAndIsRecorded(t *testi
 	}
 	if count != 1 {
 		t.Fatalf("the answer was delivered %d times", count)
+	}
+	if _, err := f.db.StartAgentSession(ctx, f.conversation.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.CompleteAgentSession(ctx, f.conversation.ID, "I asked the person.", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.server.sessionService.PumpInbox(ctx)
+	next, err := f.db.GetAgentSessionRecord(ctx, f.conversation.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, found, err := f.db.SessionInboxItem(ctx, f.conversation.ID, message.InputID)
+	if err != nil || !found || receipt.State != store.InboxDelivered || receipt.DeliveredInputID != next.Input.ID ||
+		!strings.Contains(next.Input.Prompt, answer) || strings.Contains(next.Input.Prompt, agentQuestionReplyOpen) {
+		t.Fatalf("answer turn = %q, receipt = %+v (%v)", next.Input.Prompt, receipt, err)
+	}
+}
+
+func TestAssistantQuestionAnswerDisplayKeepsGroupOrderAndChoices(t *testing.T) {
+	t.Parallel()
+	f := newNeedsYouFixture(t)
+	if body, failed := f.needsYou(t, map[string]any{"op": "ask", "questions": []map[string]any{
+		{"question": "Which files?", "multiSelect": true, "options": []map[string]string{{"label": "Draft, v1"}, {"label": "Final"}}},
+		{"question": "What next?", "options": []map[string]string{{"label": "Publish"}, {"label": "Review"}}},
+		{"question": "When?", "options": []map[string]string{{"label": "Now"}, {"label": "Later"}}},
+	}}); failed {
+		t.Fatalf("ask failed: %s", body)
+	}
+	list, _ := f.open(t)
+	item := list.Items[0]
+	path := "/api/pending-items/" + item.ID + "/answer"
+	answers := []string{"Draft, v1, Including figures", "Review", "Later"}
+	payload := map[string]any{
+		"text": strings.Join(answers, "\n"), "answers": answers,
+		"questionSelections": []store.ItemWaitSelection{{Indexes: []int{1}, Custom: "Including figures"}, {Indexes: []int{1}}, {Custom: "Later"}},
+	}
+	if status, body := f.personPost(t, path, payload, "bad-selections"); status != http.StatusBadRequest {
+		t.Fatalf("mismatched selection = %d %s", status, body)
+	}
+	payload["questionSelections"] = []store.ItemWaitSelection{{Indexes: []int{0}, Custom: "Including figures"}, {Indexes: []int{1}}, {Custom: "Later"}}
+	if status, body := f.personPost(t, path, payload, "good-selections"); status != http.StatusOK {
+		t.Fatalf("answer = %d %s", status, body)
+	}
+	messages := conversationInbox(t, f)
+	if len(messages) != 1 || messages[0].InputSource == nil {
+		t.Fatalf("inbox = %+v", messages)
+	}
+	message := messages[0]
+	_, body, found := strings.Cut(message.Prompt, "\n")
+	var modelAnswers []struct{ Question, Answer string }
+	if !found || strings.Contains(message.Prompt, agentQuestionReplyOpen) || json.Unmarshal([]byte(body), &modelAnswers) != nil || len(modelAnswers) != len(answers) {
+		t.Fatalf("prompt is not a Foundry answer: %q", message.Prompt)
+	}
+	for i, reply := range modelAnswers {
+		if reply.Question != item.Questions[i].Title || reply.Answer != answers[i] {
+			t.Fatalf("model answer %d = %+v, want %q: %q", i, reply, item.Questions[i].Title, answers[i])
+		}
+	}
+	want := []store.AgentSessionQuestionAnswer{
+		{Question: "Which files?", Answer: "Including figures", Options: []string{"Draft, v1"}},
+		{Question: "What next?", Options: []string{"Review"}},
+		{Question: "When?", Answer: "Later"},
+	}
+	if source := message.InputSource; source.PendingItemID != item.ID || source.PersonWords != payload["text"] ||
+		!reflect.DeepEqual(source.Answers, want) {
+		t.Fatalf("source = %+v, want answers %+v", source, want)
+	}
+}
+
+func TestAssistantQuestionAnswerDisplayKeepsPlainQuestion(t *testing.T) {
+	t.Parallel()
+	f := newNeedsYouFixture(t)
+	ctx := context.Background()
+	const prompt = "What should I do next?"
+	item, _, err := f.server.recordPendingItem(ctx, store.PendingItem{
+		UserID: f.aliceID, WorkspaceID: f.conversation.WorkspaceID, SessionID: f.conversation.ID,
+		Source: store.PendingSourceAssistantQuestion, Key: "plain-question", Title: prompt, Handler: store.PendingHandlerPerson,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, body := f.personPost(t, "/api/pending-items/"+item.ID+"/answer", map[string]any{"text": "Draw a map."}, "plain-answer"); status != http.StatusOK {
+		t.Fatalf("answer = %d %s", status, body)
+	}
+	messages := conversationInbox(t, f)
+	if len(messages) != 1 || messages[0].InputSource == nil {
+		t.Fatalf("inbox = %+v", messages)
+	}
+	source := messages[0].InputSource
+	want := []store.AgentSessionQuestionAnswer{{Question: prompt, Answer: "Draw a map."}}
+	if source.PendingItemID != item.ID || !reflect.DeepEqual(source.Answers, want) {
+		t.Fatalf("source = %+v, want answers %+v", source, want)
 	}
 }
 
@@ -422,13 +517,17 @@ func TestAssistantAskTargetsHelperAndUsesOneEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, message := range inbox {
-		replies, named := answersByItem(message.Prompt)
-		if named && len(replies) == 2 && replies[0].index == 0 && replies[0].text == "Local" && replies[1].index == 1 && replies[1].text == "Logs" {
-			return
-		}
+	if len(inbox) != 1 || inbox[0].InputSource == nil || inbox[0].InputSource.PendingItemID != entry.ID {
+		t.Fatalf("helper inbox = %+v", inbox)
 	}
-	t.Fatalf("helper inbox = %+v", inbox)
+	_, body, ok := strings.Cut(inbox[0].Prompt, "\n")
+	var replies []struct{ Question, Answer string }
+	if !ok || strings.Contains(inbox[0].Prompt, agentQuestionReplyOpen) ||
+		json.Unmarshal([]byte(body), &replies) != nil || len(replies) != 2 ||
+		replies[0].Question != "Which environment?" || replies[0].Answer != "Local" ||
+		replies[1].Question != "Which check?" || replies[1].Answer != "Logs" {
+		t.Fatalf("one Foundry answer with both questions = %q", inbox[0].Prompt)
+	}
 }
 
 func TestAssistantProxyAnswerKeepsReasonAndRejectsIncompleteSet(t *testing.T) {

@@ -48,6 +48,11 @@ var unownedOwnerColumns = map[string]string{
 	"usage_requests.session_id":        "historical request detail",
 	"usage_requests.parent_session_id": "historical orchestration lineage",
 	"usage_daily.workspace_id":         "historical usage rollup",
+
+	// Provider admission keeps billed usage and recent account evidence.
+	"model_admission_attempts.session_id": "historical billing attribution; the delete trigger releases its slot",
+	"model_admission_meters.session_id":   "historical request and spend facts",
+	"model_admission_signals.session_id":  "time-bounded health evidence for the serving account",
 }
 
 // tableColumns lists every table with its columns.

@@ -204,6 +204,20 @@ func TestAssistantAllowsAHelpersWriteWithThePersonsWords(t *testing.T) {
 	if text, failed := call("needs_you", map[string]any{"op": "resolve", "itemId": item.ID, "answer": "Approve", "personQuote": "删掉这个文件"}); !failed || !strings.Contains(text, "personQuote is not in") {
 		t.Fatalf("approve with words the person did not write = %v %s", failed, text)
 	}
+	reply := store.AgentSessionEvent{
+		ID: "evt_short_write_reply", SessionID: f.conversation.ID, Level: "info", Label: store.EventLabelUserMessage,
+		At:      time.Now().UTC().Format(time.RFC3339Nano),
+		Message: &store.TranscriptMessage{ID: "msg_short_write_reply", Kind: "user", Text: "写"},
+	}
+	if err := f.db.AppendAgentSessionEvent(ctx, reply); err != nil {
+		t.Fatal(err)
+	}
+	if text, failed := call("needs_you", map[string]any{"op": "resolve", "itemId": item.ID, "answer": "Approve", "personQuote": "写"}); !failed || !strings.Contains(text, "personQuote is not in") {
+		t.Fatalf("the shorter relay quote changed the connector write gate: %v %s", failed, text)
+	}
+	if pending := itemOf(helperWrite); pending.State != store.PendingOpen {
+		t.Fatalf("the proposal did not stay open after a refused approval: %+v", pending)
+	}
 	text, failed := call("needs_you", map[string]any{"op": "resolve", "itemId": item.ID, "answer": "Approve", "personQuote": "没写的话补充一下"})
 	if failed || !strings.Contains(text, `"write": "accepted"`) {
 		t.Fatalf("approve with the person's words = %v %s", failed, text)

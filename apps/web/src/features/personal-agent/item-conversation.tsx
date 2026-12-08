@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, PanelRight } from "lucide-react";
 import type {
@@ -8,6 +15,8 @@ import type {
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
 import { getPersonalAgent } from "../../api";
+import { ChatDetailSplitPane } from "../../components/conversation/chat-detail-split-pane";
+import { itemDetailLabel, type ItemDetailTab } from "./items-detail-pane";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -28,13 +37,20 @@ interface ItemConversationProps {
   workspaces: WorkspaceProjection[];
   children: (
     openSource: (sessionId: string, messageId: string) => boolean,
+    openPanel: (tab: ItemDetailTab, trigger: HTMLElement) => void,
+  ) => ReactNode;
+  renderPanel: (
+    tab: ItemDetailTab,
+    onTab: (tab: ItemDetailTab) => void,
+    onClose: () => void,
+    insideDialog: boolean,
   ) => ReactNode;
 }
 
 const detailsPreferenceKey = "foundry:items:details-column-open";
 
 function useInlineDetails(sidebarCollapsed: boolean) {
-  // Allow 560px for the chat alongside the 312px list, 352px details
+  // Allow 560px for the chat alongside the 312px list, 340px details
   // column, and shell chrome (262px or 64px sidebar, plus the surface margin).
   const query = `(min-width: ${sidebarCollapsed ? 1298 : 1496}px)`;
   const [matches, setMatches] = useState(
@@ -64,6 +80,7 @@ export function ItemConversation({
   sidebarCollapsed,
   workspaces,
   children,
+  renderPanel,
 }: ItemConversationProps) {
   const { t } = useTranslation("personalAgent");
   const [attempt, setAttempt] = useState(0);
@@ -110,6 +127,25 @@ export function ItemConversation({
   );
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sourceMessage, setSourceMessage] = useState("");
+  const [tab, setTab] = useState<ItemDetailTab>();
+  const readingOpen = tab !== undefined;
+  const drawerBack = useRef<HTMLButtonElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const panelOpener = useRef<HTMLElement | null>(null);
+  const closePanel = () => setTab(undefined);
+  const openPanel = (tab: ItemDetailTab, trigger: HTMLElement) => {
+    panelOpener.current = trigger;
+    setTab(tab);
+  };
+  useLayoutEffect(() => {
+    if (readingOpen) {
+      drawerBack.current?.focus();
+    } else if (panelOpener.current) {
+      const trigger = panelOpener.current;
+      (trigger.isConnected ? trigger : toggle.current)?.focus();
+      panelOpener.current = null;
+    }
+  }, [readingOpen]);
   const details = children((sessionId, messageId) => {
     if (
       !conversation.sessionIds.has(sessionId) ||
@@ -119,19 +155,23 @@ export function ItemConversation({
     )
       return false;
     setSheetOpen(false);
+    closePanel();
     setSourceMessage(messageId);
     return true;
-  });
+  }, openPanel);
   const open = inline ? columnOpen : sheetOpen;
   const [turnOutlineHost, setTurnOutlineHost] = useState<HTMLDivElement | null>(
     null,
   );
 
   useEffect(() => {
-    if (inline) setSheetOpen(false);
+    setSheetOpen(false);
+    setTab(undefined);
+    panelOpener.current = null;
   }, [inline]);
 
   const toggleDetails = () => {
+    if (open) closePanel();
     if (inline) {
       setColumnOpen(!columnOpen);
       window.localStorage.setItem(detailsPreferenceKey, String(!columnOpen));
@@ -139,15 +179,24 @@ export function ItemConversation({
       setSheetOpen(!sheetOpen);
     }
   };
-  const toggle = useRef<HTMLButtonElement>(null);
   const detailsId = useId();
   const detailsLabel = t("items.detail.label");
   const unavailable =
     !assistantId || (load && !agent) || conversation.state === "failed";
   const error = load?.error ?? conversation.error;
 
+  const showInline = Boolean(!unavailable && inline && open);
+
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
+    <ChatDetailSplitPane
+      detail={
+        showInline && tab
+          ? renderPanel(tab, setTab, closePanel, false)
+          : undefined
+      }
+      detailLabel={detailsLabel}
+      detailSize="reading"
+    >
       <section
         aria-label={t("items.chat.label")}
         className="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -156,7 +205,7 @@ export function ItemConversation({
           <div className="contents" ref={setTurnOutlineHost} />
           {!unavailable ? (
             <Button
-              aria-controls={open ? detailsId : undefined}
+              aria-controls={open && (!inline || !tab) ? detailsId : undefined}
               aria-expanded={open}
               aria-haspopup={inline ? undefined : "dialog"}
               className="flex-none"
@@ -199,7 +248,8 @@ export function ItemConversation({
                 </>
               ) : null}
             </Alert>
-            {details}
+            <div hidden={Boolean(tab)}>{details}</div>
+            {tab ? renderPanel(tab, setTab, closePanel, false) : null}
           </div>
         ) : agent ? (
           <AssistantConversation
@@ -222,32 +272,62 @@ export function ItemConversation({
           </div>
         )}
       </section>
-      {!unavailable && open ? (
-        inline ? (
-          <aside
-            aria-label={detailsLabel}
-            className="flex w-[352px] min-h-0 flex-none flex-col border-s border-line"
-            id={detailsId}
-          >
-            <h3 className="flex h-12 flex-none items-center border-b border-line px-4 text-sm font-semibold text-ink">
-              {detailsLabel}
-            </h3>
-            <div className="min-h-0 overflow-y-auto px-4 py-3">{details}</div>
-          </aside>
-        ) : (
-          <Dialog
-            bodyClassName="px-4 py-3"
-            contentId={detailsId}
-            onClose={() => setSheetOpen(false)}
-            returnFocusTo={toggle.current}
-            side="right"
-            title={detailsLabel}
-          >
-            {details}
-          </Dialog>
-        )
+      {showInline ? (
+        <aside
+          aria-label={detailsLabel}
+          className={
+            tab
+              ? "hidden"
+              : "min-h-0 w-[340px] min-w-0 overflow-y-auto border-s border-line"
+          }
+          id={detailsId}
+        >
+          {details}
+        </aside>
       ) : null}
-    </div>
+      {!unavailable && !inline && sheetOpen ? (
+        <Dialog
+          bodyClassName={
+            tab
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden p-0 max-[700px]:p-0"
+              : "p-0 max-[700px]:p-0"
+          }
+          contentId={detailsId}
+          description={tab ? item.text : undefined}
+          headerLeading={
+            tab ? (
+              <Button
+                aria-label={t("items.detail.backToSidebar")}
+                onClick={closePanel}
+                ref={drawerBack}
+                size="icon"
+                variant="ghost"
+              >
+                <ChevronLeft aria-hidden="true" size={18} />
+              </Button>
+            ) : null
+          }
+          onClose={() => {
+            if (tab) closePanel();
+            else setSheetOpen(false);
+          }}
+          onEscapeKeyDown={(event) => {
+            if (
+              event.target instanceof Element &&
+              event.target.closest("[data-item-inline-form]")
+            ) {
+              event.preventDefault();
+            }
+          }}
+          returnFocusTo={toggle.current}
+          side="right"
+          title={tab ? itemDetailLabel(tab, t) : detailsLabel}
+        >
+          <div hidden={Boolean(tab)}>{details}</div>
+          {tab ? renderPanel(tab, setTab, closePanel, true) : null}
+        </Dialog>
+      ) : null}
+    </ChatDetailSplitPane>
   );
 }
 

@@ -244,6 +244,11 @@ func (s *Store) ChangeSessionInboxItem(ctx context.Context, sessionID, inputID s
 			optionalTime(next.DeliveredAt), optionalTime(next.ConsumedAt), sessionID, inputID); err != nil {
 			return fmt.Errorf("update inbox message: %w", err)
 		}
+		if next.State == store.InboxFailed && current.State != store.InboxFailed {
+			if err := tx.reopenUndeliveredQuestionAnswer(ctx, next); err != nil {
+				return err
+			}
+		}
 		item, changed = next, true
 		return nil
 	})

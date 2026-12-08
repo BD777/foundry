@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { test } from "node:test";
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setupDom } from "./harness/dom.mjs";
 
 register("./bundler-resolve.mjs", import.meta.url);
 
@@ -46,13 +47,13 @@ test("an answer the person gave shows as theirs, in their language, from the sou
     });
     const source = turnSource(answer);
     assert.equal(source.kind, "notice");
-    assert.equal(source.relay, "question_answer");
-    assert.equal(source.title, "明天下午的周会要不要取消？");
-    // The whole question under the expansion.
-    assert.equal(source.detail, question);
+    assert.equal(source.relay.kind, "question_answer");
+    assert.equal(source.relay.subject, question);
     assert.equal(sourceBody(answer), "照常");
     const markup = render(answer);
-    assert.match(markup, /你回答了：明天下午的周会要不要取消？/);
+    assert.match(markup, /data-relay="question_answer"/);
+    assert.match(markup, /你回答了 <span>明天下午的周会要不要取消？/);
+    assert.doesNotMatch(markup, /<ol|data-source=/);
     assert.match(markup, />照常</);
     assert.doesNotMatch(markup, /Foundry|whatever the frame says/);
   }));
@@ -64,9 +65,9 @@ test("a decision note relays only the person's words", () =>
       question: "Delete old-draft.txt?",
       personWords: "先确认没有别的引用",
     });
-    assert.equal(turnSource(note).relay, "decision_note");
+    assert.equal(turnSource(note).relay.kind, "decision_note");
     assert.equal(sourceBody(note), "先确认没有别的引用");
-    assert.match(render(note), /你补充了说明：Delete old-draft.txt\?/);
+    assert.match(render(note), /你补充了 <span>Delete old-draft.txt\?/);
     // Without a subject the label stands alone.
     const bare = notice("frame", {
       noticeKind: "decision_note",
@@ -74,6 +75,130 @@ test("a decision note relays only the person's words", () =>
     });
     assert.match(render(bare), /你补充了说明</);
   }));
+
+test("a relay links a Needs-you item referenced in notice metadata", () => {
+  const message = notice("frame", {
+    noticeKind: "question_answer",
+    question: "Next batch?",
+    personWords: "First batch.",
+    notices: [{ kind: "question_answer", pendingItemId: "pnd_batch" }],
+  });
+  assert.match(render(message), /href="\/pending\?item=pnd_batch"/);
+});
+
+test("structured answers pair each prompt with its own options, text and links", async (test) => {
+  const { window } = await setupDom({
+    url: "https://foundry.example/chats/chat",
+  });
+  const { createRoot } = await import("react-dom/client");
+  Object.defineProperty(window.HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get: () => 60,
+  });
+  Object.defineProperty(window.HTMLElement.prototype, "scrollHeight", {
+    configurable: true,
+    get() {
+      return this.textContent.includes("The last line") ? 100 : 60;
+    },
+  });
+  const links = [
+    "https://team.feishu.cn/wiki/TableIdentifier0123456789?sheet=abcdef",
+    "https://team.feishu.cn/docx/DocumentIdentifier9876543210",
+  ];
+  const message = notice("frame for the model", {
+    question: "Project questions",
+    noticeKind: "question_answer",
+    pendingItemId: "pnd_project",
+    personWords: "old joined words",
+    answers: [
+      {
+        question: "Which draft?",
+        options: ["First draft"],
+        answer: "Redraw it.",
+      },
+      {
+        question: "Which sources?",
+        answer: `See (${links[0]})，以及${links[1]}。`,
+      },
+      {
+        question: "Why?",
+        answer: "Line one\nLine two\nLine three\nThe last line",
+      },
+    ],
+  });
+  const container = window.document.createElement("div");
+  window.document.body.append(container);
+  const root = createRoot(container);
+  test.after(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+  await act(async () =>
+    root.render(
+      createElement(TurnSourceRow, { message, source: turnSource(message) }),
+    ),
+  );
+  assert.equal(
+    container.querySelector("header a")?.getAttribute("href"),
+    "/pending?item=pnd_project",
+  );
+  assert.equal(container.querySelector("time")?.dateTime, message.at);
+  const pairs = Array.from(container.querySelectorAll("ol > li"));
+  assert.deepEqual(
+    pairs.map((pair) => pair.querySelector("p").textContent),
+    ["Which draft?", "Which sources?", "Why?"],
+  );
+  assert.equal(
+    pairs[0].querySelector(".fdy-badge")?.textContent,
+    "First draft",
+  );
+  assert.match(pairs[0].textContent, /First draft Redraw it\./);
+  const chips = Array.from(pairs[1].querySelectorAll("a"));
+  assert.deepEqual(
+    chips.map((chip) => chip.href),
+    links,
+  );
+  for (const chip of chips) {
+    assert.equal(chip.target, "_blank");
+    assert.equal(chip.title, chip.href);
+    assert.match(chip.textContent, /^team\.feishu\.cn\/(wiki|docx)\/.+…$/);
+  }
+  const toggle = pairs[2].querySelector("button");
+  assert.equal(toggle?.getAttribute("aria-expanded"), "false");
+  assert.equal(
+    pairs[2].querySelector(".line-clamp-3")?.dataset.clamped,
+    "true",
+  );
+  await act(async () => toggle.click());
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.match(pairs[2].textContent, /The last line/);
+  assert.equal(pairs[2].querySelector(".line-clamp-3"), null);
+  assert.doesNotMatch(
+    container.textContent,
+    /frame for the model|old joined words/,
+  );
+});
+
+test("a note in an inbox batch keeps its bubble and item link", () => {
+  const message = notice("model-only batch", {
+    noticeKind: "inbox_batch",
+    notices: [
+      {
+        kind: "decision_note",
+        title: "Remove file?",
+        body: "Check references.",
+        pendingItemId: "pnd_decision",
+      },
+      { kind: "reminder", title: "Release checklist" },
+    ],
+  });
+  const markup = render(message);
+  assert.match(markup, /data-relay="decision_note"/);
+  assert.match(markup, /href="\/pending\?item=pnd_decision"/);
+  assert.match(markup, /Check references\./);
+  assert.match(markup, /Release checklist/);
+  assert.doesNotMatch(markup, /model-only batch/);
+});
 
 test("older typed notices get a localized label without rendering the historical frame", () => {
   const legacy = notice(
@@ -144,8 +269,6 @@ const notices = [
     "设备离线期间帮手执行失败",
   ],
   ["turn_interrupted", "Turn interrupted", "对话回合已中断"],
-  ["operation_queued", "Dispatch queued", "派发已排队"],
-  ["operation_started", "Dispatched", "已派发"],
   ["helper_question", "waiting for an answer", "帮手正在等候答复"],
   ["helper_approval", "requested approval", "帮手正在等候审批"],
   ["channel_item", "New request", "消息渠道有新请求"],

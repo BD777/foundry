@@ -2,6 +2,12 @@ import type { common as en } from "../en/common";
 import type { Translation } from "../../translation";
 
 export const common: Translation<typeof en> = {
+  compactTime: {
+    now: "刚刚",
+    minute: "{{count}}分钟",
+    hour: "{{count}}小时",
+    day: "{{count}}天",
+  },
   actions: {
     copyFailed: "无法复制到剪贴板",
     save: "保存",

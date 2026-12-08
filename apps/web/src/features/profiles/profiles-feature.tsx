@@ -47,8 +47,6 @@ import {
 import type { ProviderTab } from "../../lib/provider-tabs";
 import { EndpointsSection, ProviderNav } from "./provider-sections";
 import { ModelGuidesSection } from "./model-guides-section";
-import { WorkerGroupsSection } from "./worker-groups-section";
-import { GlobalExecutionDefault } from "./global-execution-default";
 
 export type ProfilesFeatureEvent =
   /** Resolves once the page shows the providers and device assignments. */
@@ -155,12 +153,6 @@ export function ProfilesFeature({
     onTabChange("endpoints");
     open(profileId);
   });
-  const notify = (message: string, tone?: ToastTone) =>
-    void onEvent({
-      type: "notice.requested",
-      message,
-      ...(tone ? { tone } : {}),
-    });
   return (
     <PageSurface variant="profiles">
       <PageHeader title={t("page.title")} description={t("page.intro")} />
@@ -169,20 +161,8 @@ export function ProfilesFeature({
           <ProviderNav tab={tab} onTabChange={onTabChange} />
         </div>
         <div className="grid min-w-0 content-start gap-6">
-          {tab === "default" ? (
-            <GlobalExecutionDefault
-              profiles={agentProfiles}
-              servers={connections}
-              onNotice={notify}
-            />
-          ) : tab === "groups" ? (
-            <WorkerGroupsSection
-              profiles={agentProfiles}
-              servers={connections}
-              onNotice={notify}
-            />
-          ) : tab === "guides" ? (
-            <ModelGuidesSection />
+          {tab === "guides" ? (
+            <ModelGuidesSection servers={connections} agents={agentProfiles} />
           ) : (
             <>
               <ProviderFilters

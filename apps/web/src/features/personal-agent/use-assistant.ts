@@ -209,11 +209,16 @@ export function useAssistant(assistantId?: string) {
       await readLists();
     },
     /** Ticks an 「事项」 done, or reopens it; both lists of items show the change. */
-    async setItemDone(item: PersonalAgentItem, done: boolean): Promise<void> {
+    async setItemDone(
+      item: PersonalAgentItem,
+      done: boolean,
+      reason?: string,
+    ): Promise<void> {
       await personalItemActions.setStatus(
         assistantId,
         item,
         done ? "done" : "open",
+        reason,
       );
       await Promise.all([openItems.reload(), todayItems.reload()]);
     },

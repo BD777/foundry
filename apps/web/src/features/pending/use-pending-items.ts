@@ -50,6 +50,7 @@ export interface PendingItems {
     attachments?: ChatAttachment[],
     selection?: ItemWaitSelection,
     answers?: string[],
+    questionSelections?: ItemWaitSelection[],
   ) => Promise<void>;
   replySet: (
     questions: readonly PendingItem[],
@@ -70,29 +71,52 @@ export interface PendingItems {
 export function usePendingItems(enabled = true): PendingItems {
   const [list, setList] = useState<PendingItemList>();
   const [failed, setFailed] = useState(false);
-  const controller = useRef<AbortController | null>(null);
+  const active = useRef(false);
+  const request = useRef<{
+    controller: AbortController;
+    refreshQueued: boolean;
+  } | null>(null);
   const answerRequests = useRef(
     new Map<string, { payload: string; requestId: string }>(),
   );
 
-  const refresh = useCallback(() => {
-    if (!enabled) return;
-    controller.current?.abort();
-    const current = new AbortController();
-    controller.current = current;
-    listPendingItems({ signal: current.signal })
+  const refresh = useCallback(function refreshPending(afterWrite = false) {
+    if (!active.current) return;
+    if (request.current) {
+      // A slow response still has to reach the page. Coalesce updates
+      // that arrive during this read into one subsequent request.
+      if (afterWrite !== true) {
+        request.current.refreshQueued = true;
+        return;
+      }
+      // A read issued before a successful write may return the old item.
+      request.current.controller.abort();
+    }
+    const current = {
+      controller: new AbortController(),
+      refreshQueued: false,
+    };
+    const { signal } = current.controller;
+    request.current = current;
+    listPendingItems({ signal })
       .then((value) => {
-        if (current.signal.aborted) return;
+        if (signal.aborted) return;
         setList(shownList(value));
         setFailed(false);
       })
       .catch((reason: unknown) => {
-        if (!current.signal.aborted && !isAbortError(reason)) setFailed(true);
+        if (!signal.aborted && !isAbortError(reason)) setFailed(true);
+      })
+      .finally(() => {
+        if (request.current !== current) return;
+        request.current = null;
+        if (current.refreshQueued) refreshPending();
       });
-  }, [enabled]);
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;
+    active.current = true;
     refresh();
     const poll = window.setInterval(() => {
       if (document.visibilityState === "visible") refresh();
@@ -102,9 +126,11 @@ export function usePendingItems(enabled = true): PendingItems {
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      active.current = false;
       window.clearInterval(poll);
       document.removeEventListener("visibilitychange", onVisible);
-      controller.current?.abort();
+      request.current?.controller.abort();
+      request.current = null;
     };
   }, [enabled, refresh]);
 
@@ -112,19 +138,31 @@ export function usePendingItems(enabled = true): PendingItems {
     async (item, state) => {
       const changed = await setPendingItemState(item.id, state);
       setList((shown) => shown && withItem(shown, { ...item, ...changed }));
-      refresh();
+      refresh(true);
     },
     [refresh],
   );
 
   const reply = useCallback<PendingItems["reply"]>(
-    async (item, text, attachments = [], selection, answers) => {
+    async (
+      item,
+      text,
+      attachments = [],
+      selection,
+      answers,
+      questionSelections,
+    ) => {
       const route = pendingReplyRoute(item);
       if (route === "issue" && item.issueId && item.eventId) {
         await answerIssueQuestion(item.issueId, item.eventId, text.trim());
       } else if (route === "answer") {
         const answer = text.trim();
-        const payload = JSON.stringify({ answer, selection, answers });
+        const payload = JSON.stringify({
+          answer,
+          selection,
+          answers,
+          questionSelections,
+        });
         let submission = answerRequests.current.get(item.id);
         if (!submission || submission.payload !== payload) {
           submission = { payload, requestId: crypto.randomUUID() };
@@ -137,15 +175,18 @@ export function usePendingItems(enabled = true): PendingItems {
             submission.requestId,
             selection,
             answers,
+            questionSelections,
           );
           if (changed?.state)
             setList(
               (shown) => shown && withItem(shown, { ...item, ...changed }),
             );
           answerRequests.current.delete(item.id);
-        } finally {
+        } catch (error) {
           refresh();
+          throw error;
         }
+        refresh(true);
         return;
       } else if (route === "chat" && item.sessionId) {
         // As the composer answers an Agent's question: into a running turn
@@ -169,7 +210,7 @@ export function usePendingItems(enabled = true): PendingItems {
         );
         if (!result.ok) throw new Error(result.error);
       }
-      refresh();
+      refresh(true);
     },
     [refresh],
   );
@@ -179,7 +220,7 @@ export function usePendingItems(enabled = true): PendingItems {
       const changed = await retryPendingItem(item.id, crypto.randomUUID());
       if (changed?.state)
         setList((shown) => shown && withItem(shown, { ...item, ...changed }));
-      refresh();
+      refresh(true);
     },
     [refresh],
   );
@@ -196,7 +237,7 @@ export function usePendingItems(enabled = true): PendingItems {
         crypto.randomUUID(),
       );
       if (!result.ok) throw new Error(result.error);
-      refresh();
+      refresh(true);
     },
     [refresh],
   );
@@ -204,7 +245,7 @@ export function usePendingItems(enabled = true): PendingItems {
   const decide = useCallback<PendingItems["decide"]>(
     async (item, allow) => {
       await decidePendingItem(item.id, allow);
-      refresh();
+      refresh(true);
     },
     [refresh],
   );

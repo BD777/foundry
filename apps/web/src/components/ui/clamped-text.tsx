@@ -63,6 +63,10 @@ export interface ClampedTextProps extends VariantProps<
   previewLabel?: string;
   /** Keeps the disclosure interactive inside a row with its own action. */
   toggleClassName?: string;
+  /** Surface styling around both the preview and its disclosure. */
+  rootClassName?: string;
+  /** Reveal inline links when keyboard focus enters the text. */
+  expandOnFocus?: boolean;
 }
 
 /**
@@ -82,6 +86,8 @@ export function ClampedText({
   lessLabel,
   previewLabel,
   toggleClassName,
+  rootClassName,
+  expandOnFocus = false,
 }: ClampedTextProps) {
   const { t } = useTranslation("ui");
   const text = useRef<HTMLElement>(null);
@@ -113,38 +119,40 @@ export function ClampedText({
       observer.disconnect();
     };
   }, [children, clamp, expanded]);
-  const toggle = overflows ? (
-    <Button
-      aria-controls={id}
-      aria-expanded={expanded}
-      className={cn("text-xs text-ink-muted hover:text-ink", toggleClassName)}
-      onClick={() => setExpanded((value) => !value)}
-      size="inline"
-      variant="link"
-    >
-      {previewLabel ? (
-        <>
-          <ChevronRight
-            aria-hidden="true"
-            className={expanded ? "rotate-90" : undefined}
-            size={12}
-          />
-          {previewLabel}
-        </>
-      ) : expanded ? (
-        (lessLabel ?? t("text.showLess"))
-      ) : (
-        (moreLabel ?? t("text.showMore"))
-      )}
-    </Button>
-  ) : null;
+  const toggle =
+    overflows || previewLabel ? (
+      <Button
+        aria-controls={id}
+        aria-expanded={expanded}
+        className={cn("text-xs text-ink-muted hover:text-ink", toggleClassName)}
+        onClick={() => setExpanded((value) => !value)}
+        size="inline"
+        variant="link"
+      >
+        {previewLabel ? (
+          <>
+            <ChevronRight
+              aria-hidden="true"
+              className={expanded ? "rotate-90" : undefined}
+              size={12}
+            />
+            {previewLabel}
+          </>
+        ) : expanded ? (
+          (lessLabel ?? t("text.showLess"))
+        ) : (
+          (moreLabel ?? t("text.showMore"))
+        )}
+      </Button>
+    ) : null;
   return (
-    <div className="fdy-clamped-text grid min-w-0 justify-items-start gap-0.5">
-      {previewLabel
-        ? (toggle ?? (
-            <span className="text-xs text-ink-muted">{previewLabel}</span>
-          ))
-        : null}
+    <div
+      className={cn(
+        "fdy-clamped-text grid min-w-0 justify-items-start gap-0.5",
+        rootClassName,
+      )}
+    >
+      {previewLabel ? toggle : null}
       {createElement(
         as,
         {
@@ -156,6 +164,8 @@ export function ClampedText({
           "data-clamped": !expanded && overflows ? "true" : "false",
           id,
           ref: text,
+          onFocus:
+            expandOnFocus && overflows ? () => setExpanded(true) : undefined,
         },
         children,
       )}

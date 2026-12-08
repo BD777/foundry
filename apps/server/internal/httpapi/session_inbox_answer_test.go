@@ -81,3 +81,79 @@ func TestAnswerIsItsOwnTurnNotMergedWithOtherHeldMessages(t *testing.T) {
 		t.Fatalf("the next turn = %s %q, want the other message", session.Input.ID, session.Input.Prompt)
 	}
 }
+
+func TestFoundryQuestionAnswerStartsIdleTurn(t *testing.T) {
+	t.Parallel()
+	for _, provider := range []string{"claude", "codex", "antigravity"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			f := newInboxFixtureForProvider(t, true, provider)
+			if _, err := f.backing.CompleteAgentSession(ctx, f.session.ID, "asked", ""); err != nil {
+				t.Fatal(err)
+			}
+			legacy := agentQuestionReplyText("pending_a", "Where?", "The west folder")
+			if provider == "antigravity" {
+				native := agentQuestionReplyText("expired_permission", "Allow?", "Approve")
+				if _, err := f.server.sessionService.Send(ctx, f.session.ID, store.SendAgentSessionInput{Prompt: native}, nil); err == nil || !strings.Contains(err.Error(), "no longer waiting") {
+					t.Fatalf("expired native permission answer = %v", err)
+				}
+			}
+			inputID := uuid.NewString()
+			if _, err := f.backing.AdmitSessionInboxItem(ctx, store.SessionInboxItem{
+				SessionID: f.session.ID, SenderSessionID: f.session.ID, InputID: inputID,
+				Prompt: legacy, RequestedDelivery: store.DeliveryBoundary,
+				InputSource: personalagent.RelaySource(store.NoticeKindQuestionAnswer, "", "Where?", "The west folder"),
+			}, store.SessionInboxRules{}); err != nil {
+				t.Fatal(err)
+			}
+			f.server.sessionService.PumpInbox(ctx)
+			receipt := f.item(inputID)
+			session := f.current()
+			if receipt.State != store.InboxDelivered || receipt.DeliveredInputID != session.Input.ID ||
+				strings.Contains(session.Input.Prompt, agentQuestionReplyOpen) || !strings.Contains(session.Input.Prompt, "The west folder") {
+				t.Fatalf("answer delivery = %+v, next prompt = %q", receipt, session.Input.Prompt)
+			}
+		})
+	}
+}
+
+func TestPermanentFoundryAnswerFailureReopensQuestion(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newNeedsYouFixture(t)
+	if text, failed := f.needsYou(t, askArgs("Which folder?", "West", "East")); failed {
+		t.Fatal(text)
+	}
+	list, _ := f.open(t)
+	item, err := f.db.GetPendingItem(ctx, f.aliceID, list.Items[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answered, err := f.server.answerAssistantQuestion(ctx, item, "West", []string{"West"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messageID := answered.ResolutionDetail
+	if answered.State != store.PendingDone || messageID == "" {
+		t.Fatalf("queued answer = %+v", answered)
+	}
+	message, changed, err := f.db.ChangeSessionInboxItem(ctx, f.conversation.ID, messageID, store.SessionInboxChange{
+		From: []string{store.InboxHeld}, State: store.InboxFailed, Reason: "the device rejected the delivery",
+	})
+	if err != nil || !changed {
+		t.Fatalf("permanent failure = %+v, %v, %v", message, changed, err)
+	}
+	reopened, err := f.db.GetPendingItem(ctx, f.aliceID, item.ID)
+	if err != nil || reopened.State != store.PendingOpen || reopened.Outcome != "" || reopened.Answer != "West" || reopened.ResolutionReason != store.PendingResolutionAnswerFailed {
+		t.Fatalf("reopened question = %+v, %v", reopened, err)
+	}
+	alerts, err := f.db.DueSessionAlerts(ctx, time.Now().Add(time.Minute), 100)
+	if err != nil || len(alerts) != 1 || alerts[0].Code != store.SessionAlertAnswerDeliveryFailed || alerts[0].RecipientSessionID != f.conversation.ID {
+		t.Fatalf("failure alerts = %+v, %v", alerts, err)
+	}
+	retried, err := f.server.answerAssistantQuestion(ctx, reopened, "West", []string{"West"}, nil)
+	if err != nil || retried.State != store.PendingDone || retried.ResolutionDetail == messageID {
+		t.Fatalf("retry = %+v, %v", retried, err)
+	}
+}

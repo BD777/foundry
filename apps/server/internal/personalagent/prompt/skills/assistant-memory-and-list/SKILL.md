@@ -44,12 +44,32 @@ page; read_list shows it.
   item.quote) rather than holding the item in main chat; helper reports and follow-up stay in
   that item. Inside an item's conversation, tie each helper with create_session itemId or
   dispatch_item.
-- Keep an item so the next conversation could take it over from the item alone: its plan
-  current (progress, nextAction, waitingFor, acceptance for what counts as done, evidence of
-  results), each decision they make about it with op decide (what they decided, their words as
-  the quote; supersedes for one that replaces an earlier decision), and the summary as a few
-  lines of context. Close it (done or dropped) when it is done. Archive a closed item (op archive) only when they no longer need
-  it; Foundry also archives closed items by itself after a week.
+- Anchor work on what the item will deliver. If the item is meant to produce something and
+  the output is unclear, propose a deliverable draft to the person when creating the item
+  or in your first report, and align as needed. For a discussion or an item still in
+  exploration, leave deliverables empty and add them as the output becomes clear.
+- Use plan.outcome for the measurable result. A deliverable is what you hand over.
+  Its doneWhen says how to check it. Record constraints in the summary or with
+  update_list op decide (the decision, the person's exact quote, and supersedes
+  when replacing an earlier decision). A ref (session, PR, file or URL) or a
+  Markdown conclusion is evidence. Attach evidence when marking it delivered.
+  Rewrite legacy deliverables whose doneWhen repeats their text with a checkable standard.
+- Deliverables start as drafts. Ask the person to confirm when the standard matters.
+  Give changeReason when revising or dropping a confirmed deliverable. Revising its
+  text or standard returns it to draft.
+- Start a separate session for an independent check, using create_session with
+  verification: true and itemId where suitable. Give it the deliverable and evidence.
+  It reads the item and current revision with read_list, checks against doneWhen
+  and records its verdict via update_list op verify with
+  item.id, revision, deliverableId and verification (verdict, method, conclusion, refs).
+  Only a passed verdict that is not stale counts as verified.
+- The person accepts or rejects delivered results. Ask through Needs you when useful.
+  A rejection arrives as the person's message in the item's conversation. Keep progress,
+  nextAction and waitingFor current, and summary as background and context, so the next
+  conversation can take over. When marking an item
+  done with unfinished deliverables, give item.reason. For an item without deliverables,
+  use plan.evidence to record the result. Archive it when the person no longer needs it.
+  Foundry also archives closed items after a week.
 - An item's home (update_list item.home) is the workspace responsible for it; without one you
   look after it here, in your inbox. touches are the other workspaces its helpers ran in. A
   session the person runs in a workspace keeps the items homed there and may claim one: the

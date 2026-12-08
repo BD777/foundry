@@ -63,6 +63,114 @@ func (e MemorySortRecordKind) Valid() bool {
 	}
 }
 
+// Defines values for PersonalAgentItemDeliverableState.
+const (
+	PersonalAgentItemDeliverableStateDelivered  PersonalAgentItemDeliverableState = "delivered"
+	PersonalAgentItemDeliverableStateDropped    PersonalAgentItemDeliverableState = "dropped"
+	PersonalAgentItemDeliverableStateInProgress PersonalAgentItemDeliverableState = "in_progress"
+	PersonalAgentItemDeliverableStatePlanned    PersonalAgentItemDeliverableState = "planned"
+)
+
+// Valid indicates whether the value is a known member of the PersonalAgentItemDeliverableState enum.
+func (e PersonalAgentItemDeliverableState) Valid() bool {
+	switch e {
+	case PersonalAgentItemDeliverableStateDelivered:
+		return true
+	case PersonalAgentItemDeliverableStateDropped:
+		return true
+	case PersonalAgentItemDeliverableStateInProgress:
+		return true
+	case PersonalAgentItemDeliverableStatePlanned:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PersonalAgentItemDeliverableChangeKind.
+const (
+	PersonalAgentItemDeliverableChangeKindAdded   PersonalAgentItemDeliverableChangeKind = "added"
+	PersonalAgentItemDeliverableChangeKindRemoved PersonalAgentItemDeliverableChangeKind = "removed"
+	PersonalAgentItemDeliverableChangeKindUpdated PersonalAgentItemDeliverableChangeKind = "updated"
+)
+
+// Valid indicates whether the value is a known member of the PersonalAgentItemDeliverableChangeKind enum.
+func (e PersonalAgentItemDeliverableChangeKind) Valid() bool {
+	switch e {
+	case PersonalAgentItemDeliverableChangeKindAdded:
+		return true
+	case PersonalAgentItemDeliverableChangeKindRemoved:
+		return true
+	case PersonalAgentItemDeliverableChangeKindUpdated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PersonalAgentItemDeliverableCreatorKind.
+const (
+	PersonalAgentItemDeliverableCreatorKindPerson  PersonalAgentItemDeliverableCreatorKind = "person"
+	PersonalAgentItemDeliverableCreatorKindSession PersonalAgentItemDeliverableCreatorKind = "session"
+)
+
+// Valid indicates whether the value is a known member of the PersonalAgentItemDeliverableCreatorKind enum.
+func (e PersonalAgentItemDeliverableCreatorKind) Valid() bool {
+	switch e {
+	case PersonalAgentItemDeliverableCreatorKindPerson:
+		return true
+	case PersonalAgentItemDeliverableCreatorKindSession:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PersonalAgentItemDeliverableRefKind.
+const (
+	PersonalAgentItemDeliverableRefKindFile    PersonalAgentItemDeliverableRefKind = "file"
+	PersonalAgentItemDeliverableRefKindPr      PersonalAgentItemDeliverableRefKind = "pr"
+	PersonalAgentItemDeliverableRefKindSession PersonalAgentItemDeliverableRefKind = "session"
+	PersonalAgentItemDeliverableRefKindURL     PersonalAgentItemDeliverableRefKind = "url"
+)
+
+// Valid indicates whether the value is a known member of the PersonalAgentItemDeliverableRefKind enum.
+func (e PersonalAgentItemDeliverableRefKind) Valid() bool {
+	switch e {
+	case PersonalAgentItemDeliverableRefKindFile:
+		return true
+	case PersonalAgentItemDeliverableRefKindPr:
+		return true
+	case PersonalAgentItemDeliverableRefKindSession:
+		return true
+	case PersonalAgentItemDeliverableRefKindURL:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PersonalAgentItemDeliverableVerdict.
+const (
+	PersonalAgentItemDeliverableVerdictFailed    PersonalAgentItemDeliverableVerdict = "failed"
+	PersonalAgentItemDeliverableVerdictPassed    PersonalAgentItemDeliverableVerdict = "passed"
+	PersonalAgentItemDeliverableVerdictUncertain PersonalAgentItemDeliverableVerdict = "uncertain"
+)
+
+// Valid indicates whether the value is a known member of the PersonalAgentItemDeliverableVerdict enum.
+func (e PersonalAgentItemDeliverableVerdict) Valid() bool {
+	switch e {
+	case PersonalAgentItemDeliverableVerdictFailed:
+		return true
+	case PersonalAgentItemDeliverableVerdictPassed:
+		return true
+	case PersonalAgentItemDeliverableVerdictUncertain:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PersonalAgentItemPlanChoiceRoute.
 const (
 	PersonalAgentItemPlanChoiceRouteClarify  PersonalAgentItemPlanChoiceRoute = "clarify"
@@ -187,6 +295,14 @@ type ContextPatchReply struct {
 type CreateAssistantInput struct {
 	Name         string `json:"name"`
 	HomeDeviceID string `json:"homeDeviceId"`
+}
+
+// ItemSessionModelHistory defines model for ItemSessionModelHistory.
+type ItemSessionModelHistory struct {
+	SessionID  string                             `json:"sessionId"`
+	Current    SessionModelBindingFacts           `json:"current"`
+	Switches   jsonempty.List[SessionModelSwitch] `json:"switches"`
+	NextOffset int                                `json:"nextOffset,omitempty"`
 }
 
 // ItemWaitChoice defines model for ItemWaitChoice.
@@ -401,7 +517,7 @@ type PersonalAgentItem struct {
 	// Origin Where the item started and the message it rests on. Foundry records this mechanically; the assistant never writes it. A channel item names the channel and the requester whose message asked for it.
 	Origin *PersonalAgentItemOrigin `json:"origin,omitempty"`
 
-	// Plan The assistant's plan for executing the item (plan_json), as it is today: how it routes, its progress, the next action and what it waits for, the project it runs in, items it depends on, the work it references, what counts as done (acceptance) and the completion evidence. Operational state, not the person's intent (their decisions are decided events); absent on items with none.
+	// Plan The assistant's plan for executing the item (plan_json), as it is today: how it routes, its progress, the next action and what it waits for, the project it runs in, items it depends on, the work it references, what it hands over (outcome and deliverables) and the completion evidence. Operational state, not the person's intent (their decisions are decided events); absent on items with none.
 	Plan *PersonalAgentItemPlan `json:"plan,omitempty"`
 
 	// HomeWorkspaceID The workspace responsible for the item; absent when the assistant looks after it in its own home (the inbox).
@@ -423,14 +539,152 @@ type PersonalAgentItem struct {
 	NeedsYou []PersonalAgentItemNeedsYou `json:"needsYou,omitempty"`
 }
 
+// PersonalAgentItemDeliverable One thing the item hands over: what it is, the checkable standard it is done by, where it stands and what it produced.
+type PersonalAgentItemDeliverable struct {
+	// ID Stable within the item (d1, d2...). Foundry assigns it to a deliverable written without one; a write keeps the ids it names.
+	ID string `json:"id"`
+
+	// Text What is handed over, at most 200 characters.
+	Text string `json:"text"`
+
+	// DoneWhen The standard it is checked by, one checkable line of at most 300 characters. Required: a deliverable without one is refused.
+	DoneWhen string                            `json:"doneWhen"`
+	State    PersonalAgentItemDeliverableState `json:"state"`
+
+	// Note Where it stands in one line of at most 200 characters: what it waits on, or what it saves or produced.
+	Note string `json:"note,omitempty"`
+
+	// Refs What it produced or rests on, at most 8.
+	Refs []PersonalAgentItemDeliverableRef `json:"refs,omitempty"`
+
+	// DeliveredAt When it became delivered (RFC 3339); Foundry sets it on that change and clears it when the deliverable leaves delivered.
+	DeliveredAt string `json:"deliveredAt,omitempty"`
+
+	// ConfirmedAt When the person confirmed the current contract.
+	ConfirmedAt string `json:"confirmedAt,omitempty"`
+
+	// Conclusion The result in Markdown, at most 1000 characters. A delivered result needs this or a reference.
+	Conclusion string `json:"conclusion,omitempty"`
+
+	// ChangeReason Reason for revising or dropping a confirmed deliverable, at most 300 characters.
+	ChangeReason string `json:"changeReason,omitempty"`
+
+	// DeliveredBySessionID Session that last set the deliverable to delivered, when known.
+	DeliveredBySessionID string                                    `json:"deliveredBySessionId,omitempty"`
+	Verification         *PersonalAgentItemDeliverableVerification `json:"verification,omitempty"`
+
+	// EvidenceUpdatedAt When text, doneWhen, refs or conclusion last changed.
+	EvidenceUpdatedAt string `json:"evidenceUpdatedAt,omitempty"`
+
+	// VerificationStale The recorded verdict predates a change in the contract or evidence.
+	VerificationStale bool `json:"verificationStale,omitempty"`
+
+	// AcceptedAt When the person accepted the current result.
+	AcceptedAt string `json:"acceptedAt,omitempty"`
+
+	// RejectedAt When the person last returned the deliverable for more work.
+	RejectedAt string `json:"rejectedAt,omitempty"`
+
+	// Rejection The person's last rejection message.
+	Rejection string `json:"rejection,omitempty"`
+
+	// CreatedAt When this deliverable first appeared (RFC 3339).
+	CreatedAt string `json:"createdAt,omitempty"`
+
+	// CreatedBy Foundry records the person or writing session that first added the deliverable.
+	CreatedBy *PersonalAgentItemDeliverableCreator `json:"createdBy,omitempty"`
+
+	// UpdatedAt When this deliverable last changed.
+	UpdatedAt string `json:"updatedAt,omitempty"`
+}
+
+// PersonalAgentItemDeliverableState defines model for PersonalAgentItemDeliverable.State.
+type PersonalAgentItemDeliverableState string
+
+// PersonalAgentItemDeliverableActionInput A person's revision-guarded confirm, accept or reject request. Confirm can omit deliverableId to confirm all drafts.
+type PersonalAgentItemDeliverableActionInput struct {
+	Revision      int    `json:"revision"`
+	DeliverableID string `json:"deliverableId,omitempty"`
+
+	// Text The person's rejection message, 1 to 500 characters.
+	Text string `json:"text,omitempty"`
+}
+
+// PersonalAgentItemDeliverableChange defines model for PersonalAgentItemDeliverableChange.
+type PersonalAgentItemDeliverableChange struct {
+	ID             string                                 `json:"id"`
+	Kind           PersonalAgentItemDeliverableChangeKind `json:"kind"`
+	From           string                                 `json:"from,omitempty"`
+	To             string                                 `json:"to,omitempty"`
+	BeforeText     string                                 `json:"beforeText,omitempty"`
+	AfterText      string                                 `json:"afterText,omitempty"`
+	BeforeDoneWhen string                                 `json:"beforeDoneWhen,omitempty"`
+	AfterDoneWhen  string                                 `json:"afterDoneWhen,omitempty"`
+	ChangeReason   string                                 `json:"changeReason,omitempty"`
+}
+
+// PersonalAgentItemDeliverableChangeKind defines model for PersonalAgentItemDeliverableChange.Kind.
+type PersonalAgentItemDeliverableChangeKind string
+
+// PersonalAgentItemDeliverableCreator Foundry records the person or writing session that first added the deliverable.
+type PersonalAgentItemDeliverableCreator struct {
+	Kind      PersonalAgentItemDeliverableCreatorKind `json:"kind"`
+	SessionID string                                  `json:"sessionId,omitempty"`
+}
+
+// PersonalAgentItemDeliverableCreatorKind defines model for PersonalAgentItemDeliverableCreator.Kind.
+type PersonalAgentItemDeliverableCreatorKind string
+
+// PersonalAgentItemDeliverableRef A session, pull request, file or link a deliverable produced or rests on.
+type PersonalAgentItemDeliverableRef struct {
+	Kind PersonalAgentItemDeliverableRefKind `json:"kind"`
+
+	// Ref The session id, pull request URL, workspace-relative file path or URL.
+	Ref string `json:"ref"`
+
+	// Label A short name to show instead of ref, at most 80 characters.
+	Label string `json:"label,omitempty"`
+}
+
+// PersonalAgentItemDeliverableRefKind defines model for PersonalAgentItemDeliverableRef.Kind.
+type PersonalAgentItemDeliverableRefKind string
+
+// PersonalAgentItemDeliverableVerdict defines model for PersonalAgentItemDeliverableVerdict.
+type PersonalAgentItemDeliverableVerdict string
+
+// PersonalAgentItemDeliverableVerification defines model for PersonalAgentItemDeliverableVerification.
+type PersonalAgentItemDeliverableVerification struct {
+	Verdict           PersonalAgentItemDeliverableVerdict `json:"verdict"`
+	Method            string                              `json:"method"`
+	Conclusion        string                              `json:"conclusion"`
+	Refs              []PersonalAgentItemDeliverableRef   `json:"refs,omitempty"`
+	VerifierSessionID string                              `json:"verifierSessionId"`
+	At                string                              `json:"at"`
+}
+
+// PersonalAgentItemDeliverableVerificationInput An independent session's judgement of the deliverable against doneWhen.
+type PersonalAgentItemDeliverableVerificationInput struct {
+	Verdict PersonalAgentItemDeliverableVerdict `json:"verdict"`
+
+	// Method How the check was done, at most 300 characters.
+	Method string `json:"method"`
+
+	// Conclusion What the check found, at most 1000 characters.
+	Conclusion string `json:"conclusion"`
+
+	// Refs Up to eight references used in the check.
+	Refs []PersonalAgentItemDeliverableRef `json:"refs,omitempty"`
+}
+
 // PersonalAgentItemDetail GET /api/personal-agent/items/{id}: the item, its timeline and its helpers.
 type PersonalAgentItemDetail struct {
 	// AssistantID The assistant whose ledger owns the item.
 	AssistantID string `json:"assistantId,omitempty"`
 
 	// Item One thing someone wants done or plans, in their words, as the side card and the items page show it. The assistant's list owns the content; Foundry fills times, derived helper state and archive.
-	Item   PersonalAgentItem                      `json:"item"`
-	Events jsonempty.List[PersonalAgentItemEvent] `json:"events"`
+	Item         PersonalAgentItem                      `json:"item"`
+	ModelHistory []ItemSessionModelHistory              `json:"modelHistory,omitempty"`
+	Events       jsonempty.List[PersonalAgentItemEvent] `json:"events"`
 }
 
 // PersonalAgentItemEditInput PUT /api/personal-agent/items/{id} (the older /api/personal-agent/list/{id} is the same route during the Web transition). The person's own edit of their item; absent fields stay. Changing when clears at and the reminder. archived true archives the item (only when closed and no helper runs; otherwise 409), false restores it. DELETE on the same path removes the item, as before.
@@ -439,6 +693,9 @@ type PersonalAgentItemEditInput struct {
 	Text     string `json:"text,omitempty"`
 	When     string `json:"when,omitempty"`
 
+	// Reason Reason for closing with unfinished deliverables, at most 300 characters.
+	Reason string `json:"reason,omitempty"`
+
 	// Status An item is open, done or dropped; "in progress" and "waiting" are derived from its helpers and needs_you items, never stored.
 	Status PersonalAgentItemStatus `json:"status,omitempty"`
 
@@ -446,7 +703,7 @@ type PersonalAgentItemEditInput struct {
 	Owner    PersonalAgentItemOwner `json:"owner,omitempty"`
 	Archived *bool                  `json:"archived,omitempty"`
 
-	// Plan The person's choice of how an open item runs, sent as part of the edit. Only what the person can choose: the route, the project (workspaceId) and the items it depends on. Foundry merges it over the assistant's plan and keeps the rest (progress, next action, waiting, work refs, evidence). Absent fields stay. Dependencies are checked for cycles; a cycle is refused with 400.
+	// Plan The person's choice of how an open item runs, sent as part of the edit. Only what the person can choose: the route, the project (workspaceId), the items it depends on, the outcome and the deliverables. Foundry merges it over the assistant's plan and keeps the rest (progress, next action, waiting, work refs, evidence). Absent fields stay. Dependencies are checked for cycles; a cycle is refused with 400.
 	Plan *PersonalAgentItemPlanChoice `json:"plan,omitempty"`
 }
 
@@ -471,16 +728,20 @@ type PersonalAgentItemEventActor = string
 
 // PersonalAgentItemEventDetail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes).
 type PersonalAgentItemEventDetail struct {
-	Decision    string `json:"decision,omitempty"`
-	Quote       string `json:"quote,omitempty"`
-	Supersedes  string `json:"supersedes,omitempty"`
-	From        string `json:"from,omitempty"`
-	To          string `json:"to,omitempty"`
-	SessionID   string `json:"sessionId,omitempty"`
-	WorkspaceID string `json:"workspaceId,omitempty"`
-	Title       string `json:"title,omitempty"`
-	NeedsYouID  string `json:"needsYouId,omitempty"`
-	Reason      string `json:"reason,omitempty"`
+	Decision           string                               `json:"decision,omitempty"`
+	Quote              string                               `json:"quote,omitempty"`
+	Supersedes         string                               `json:"supersedes,omitempty"`
+	From               string                               `json:"from,omitempty"`
+	To                 string                               `json:"to,omitempty"`
+	SessionID          string                               `json:"sessionId,omitempty"`
+	WorkspaceID        string                               `json:"workspaceId,omitempty"`
+	Title              string                               `json:"title,omitempty"`
+	NeedsYouID         string                               `json:"needsYouId,omitempty"`
+	Reason             string                               `json:"reason,omitempty"`
+	DeliverableID      string                               `json:"deliverableId,omitempty"`
+	Verdict            PersonalAgentItemDeliverableVerdict  `json:"verdict,omitempty"`
+	VerificationStale  bool                                 `json:"verificationStale,omitempty"`
+	DeliverableChanges []PersonalAgentItemDeliverableChange `json:"deliverableChanges,omitempty"`
 }
 
 // PersonalAgentItemEventKind The mechanical fact an event records.
@@ -557,7 +818,7 @@ type PersonalAgentItemOriginKind = string
 // PersonalAgentItemOwner Who is to do the item (pa_items.owner).
 type PersonalAgentItemOwner = string
 
-// PersonalAgentItemPlanChoice The person's choice of how an open item runs, sent as part of the edit. Only what the person can choose: the route, the project (workspaceId) and the items it depends on. Foundry merges it over the assistant's plan and keeps the rest (progress, next action, waiting, work refs, evidence). Absent fields stay. Dependencies are checked for cycles; a cycle is refused with 400.
+// PersonalAgentItemPlanChoice The person's choice of how an open item runs, sent as part of the edit. Only what the person can choose: the route, the project (workspaceId), the items it depends on, the outcome and the deliverables. Foundry merges it over the assistant's plan and keeps the rest (progress, next action, waiting, work refs, evidence). Absent fields stay. Dependencies are checked for cycles; a cycle is refused with 400.
 type PersonalAgentItemPlanChoice struct {
 	// Route The route the person picked; Foundry records it as given.
 	Route PersonalAgentItemPlanChoiceRoute `json:"route,omitempty"`
@@ -565,6 +826,12 @@ type PersonalAgentItemPlanChoice struct {
 	// WorkspaceID The project the item runs in, its new home (homeWorkspaceId); empty moves the item back to the assistant's inbox.
 	WorkspaceID  *string  `json:"workspaceId,omitempty"`
 	Dependencies []string `json:"dependencies,omitempty"`
+
+	// Outcome The person's edit of the plan's outcome; empty clears it.
+	Outcome *string `json:"outcome,omitempty"`
+
+	// Deliverables The person's edit of the whole deliverable list, validated as the assistant's; an empty list clears it.
+	Deliverables []PersonalAgentItemDeliverable `json:"deliverables,omitempty"`
 }
 
 // PersonalAgentItemPlanChoiceRoute The route the person picked; Foundry records it as given.
@@ -600,6 +867,23 @@ type PersonalAgentItemRouteDecision = PersonalAgentRouteDecision
 
 // PersonalAgentItemStatus An item is open, done or dropped; "in progress" and "waiting" are derived from its helpers and needs_you items, never stored.
 type PersonalAgentItemStatus = string
+
+// SessionModelBindingFacts defines model for SessionModelBindingFacts.
+type SessionModelBindingFacts struct {
+	Runtime   string `json:"runtime"`
+	ProfileID string `json:"profileId,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+}
+
+// SessionModelSwitch defines model for SessionModelSwitch.
+type SessionModelSwitch struct {
+	InputID string                   `json:"inputId"`
+	At      string                   `json:"at"`
+	Reason  string                   `json:"reason,omitempty"`
+	From    SessionModelBindingFacts `json:"from"`
+	To      SessionModelBindingFacts `json:"to"`
+}
 
 // SetPersonalAgentConnectorLevelsInput Replace the connector-account levels in the assistant's permission package. Omitted accounts return to the package's connectorDefault.
 type SetPersonalAgentConnectorLevelsInput struct {

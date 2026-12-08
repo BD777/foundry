@@ -28,8 +28,11 @@ func TestAgentReachesItsPersonsWorkspaces(t *testing.T) {
 		if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
 			Device:    store.DeviceProjection{ID: register.device, Label: "Device", Status: "connected", LastSeenLabel: "online"},
 			Workspace: store.WorkspaceProjection{ID: register.workspace, Name: "W", LocalPath: "/tmp/w"},
+			AgentProfiles: []store.AgentProfileProjection{
+				{ID: register.device + "_claude", DeviceID: register.device, Runtime: "claude", ConnectionType: "local_login", Status: "healthy"},
+			},
 			Agents: []store.AgentProjection{{
-				ID: register.agent, WorkspaceID: register.workspace, DeviceID: register.device, Provider: "claude", Status: "healthy",
+				ID: register.agent, WorkspaceID: register.workspace, DeviceID: register.device, ProfileID: register.device + "_claude", Provider: "claude", Status: "healthy",
 				AuthMode: "local_config", SecretStored: "local", ConfigScope: "workspace", ConfigLabel: "local", LastSeenLabel: "online",
 			}},
 		}); err != nil {
@@ -55,7 +58,7 @@ func TestAgentReachesItsPersonsWorkspaces(t *testing.T) {
 		return doAuthCall(t, f.handler, authCall{method: http.MethodPost, path: "/api/mcp", body: body,
 			headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"}}).Body.String()
 	}
-	createInAlice := `{"workspaceId":"ws_alice","provider":"claude","prompt":"help alice"}`
+	createInAlice := `{"workspaceId":"ws_alice","profileId":"dev_alice_claude","provider":"claude","prompt":"help alice"}`
 
 	if got := agent(http.MethodGet, "/api/agent-sessions?workspaceId=ws_alice", ""); got != http.StatusNotFound {
 		t.Fatalf("agent reads a workspace its person is not in: %d, want 404", got)
@@ -89,12 +92,12 @@ func TestAgentReachesItsPersonsWorkspaces(t *testing.T) {
 		t.Fatalf("agent of a Member starts a session in the shared workspace: %d %s", created.Code, created.Body.String())
 	}
 
-	// Without a runtime choice, a child in another workspace runs under an
-	// account of that workspace's device that works there.
+	// The agent can reach the workspace but must choose one of its accounts.
+	// It cannot inherit the other device's local login.
 	mcpCreate := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_session","arguments":{"workspaceId":"ws_alice","prompt":"help alice"}}}`
 	if body := doAuthCall(t, f.handler, authCall{method: http.MethodPost, path: "/api/mcp", body: mcpCreate,
-		headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"}}).Body.String(); !strings.Contains(body, "waitingForDevice") {
-		t.Fatalf("MCP create in the shared workspace without a runtime = %s, want it to wait for the device", body)
+		headers: map[string]string{"Authorization": "Bearer " + token, "Content-Type": "application/json"}}).Body.String(); !strings.Contains(body, "model_selection_required") {
+		t.Fatalf("MCP create across devices without an account = %s, want model selection", body)
 	}
 
 	expectStatus(t, doAuthCall(t, f.handler, f.as(f.alice, http.MethodDelete, "/api/workspaces/ws_alice/members/"+f.bobID, "")),

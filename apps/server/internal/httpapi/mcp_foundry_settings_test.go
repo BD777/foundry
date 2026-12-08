@@ -231,26 +231,11 @@ func TestFoundrySettingsRenamesADeviceAuditsItAndUndoesIt(t *testing.T) {
 
 // Labels and worker group labels are immediate fields too: each update is
 // undoable and the undo restores the value the change replaced.
-func TestFoundrySettingsLabelsAndWorkerGroupLabelAreImmediate(t *testing.T) {
+func TestFoundrySettingsDeviceLabelsAreImmediate(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
-	groupID := f.seedWorkerGroup(t)
-	answer, text, failed := f.foundryCall(t, token, map[string]any{"op": "update", "area": "worker_groups", "id": groupID,
-		"patch": map[string]any{"label": "Quick"}})
-	if failed {
-		t.Fatalf("group label: %s", text)
-	}
-	if got := f.workerGroupLabel(t, groupID); got != "Quick" {
-		t.Fatalf("group label = %q", got)
-	}
-	if _, text, failed := f.foundryCall(t, token, map[string]any{"op": "undo", "actionId": answer["actionId"]}); failed {
-		t.Fatalf("undo group label: %s", text)
-	}
-	if got := f.workerGroupLabel(t, groupID); got != "Fast" {
-		t.Fatalf("group label = %q after undo, want Fast", got)
-	}
-	answer, text, failed = f.foundryCall(t, token, map[string]any{"op": "update", "area": "devices", "id": "dev_alice",
+	answer, text, failed := f.foundryCall(t, token, map[string]any{"op": "update", "area": "devices", "id": "dev_alice",
 		"patch": map[string]any{"labels": []any{map[string]any{"key": "site", "value": "lab"}}}})
 	if failed {
 		t.Fatalf("labels: %s", text)
@@ -280,7 +265,7 @@ func TestFoundrySettingsRefusesThePersonsOwnFields(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{map[string]any{"op": "update", "area": "execution", "patch": map[string]any{"model": "gpt-x"}}, "changing execution.model"},
+		{map[string]any{"op": "update", "area": "execution", "patch": map[string]any{"model": "gpt-x"}}, "legacy_model_selection_retired"},
 		{map[string]any{"op": "update", "area": "workspace_defaults", "workspaceId": "ws_alice", "id": "ws_alice", "patch": map[string]any{"model": "gpt-x"}}, "changing workspace_defaults.model"},
 		{map[string]any{"op": "delete", "area": "worker_groups", "id": groupID}, "deleting is the person's to do"},
 	}
@@ -298,36 +283,15 @@ func TestFoundrySettingsRefusesThePersonsOwnFields(t *testing.T) {
 	}
 }
 
-// Worker group members are changed by worker_groups, which the person's
-// sessions already use: update answers with that call and changes nothing.
-// Running the answered call saves the members, so the pointer is right.
-func TestFoundrySettingsPointsMembersAtWorkerGroups(t *testing.T) {
+func TestFoundrySettingsRefusesRetiredWorkerGroupWrites(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
 	token := f.foundryChatToken(t)
 	groupID := f.seedWorkerGroup(t)
-	members := []any{map[string]any{"providerKind": "api", "providerId": "provider_fast", "runtime": "claude", "model": "cheap"}}
-	answer, text, failed := f.foundryCall(t, token, map[string]any{"op": "update", "area": "worker_groups", "id": groupID,
-		"patch": map[string]any{"members": members}})
-	if failed {
-		t.Fatalf("members update: %s", text)
-	}
-	use, _ := answer["use"].(map[string]any)
-	if answer["status"] != "not_applied" || use["tool"] != "worker_groups" {
-		t.Fatalf("members update answered %s, want a not_applied pointer to worker_groups", text)
-	}
-	arguments, _ := use["arguments"].(map[string]any)
-	if arguments["action"] != "save" || arguments["id"] != groupID {
-		t.Fatalf("pointer arguments = %v", arguments)
-	}
-	if n := len(f.foundryActions(t)); n != 0 {
-		t.Errorf("%d audit rows for a pointer that changed nothing", n)
-	}
-	if text, failed := f.tool(t, token, "worker_groups", arguments); failed {
-		t.Fatalf("the pointed-at worker_groups call failed: %s", text)
-	}
-	if got := len(f.workerGroupMembers(t, groupID)); got != 1 {
-		t.Errorf("group has %d members after the pointed-at call, want 1", got)
+	_, text, failed := f.foundryCall(t, token, map[string]any{"op": "update", "area": "worker_groups", "id": groupID,
+		"patch": map[string]any{"label": "Changed"}})
+	if !failed || !strings.Contains(text, "legacy_model_selection_retired") || f.workerGroupLabel(t, groupID) != "Fast" {
+		t.Fatalf("retired group write: failed=%v, %s", failed, text)
 	}
 }
 

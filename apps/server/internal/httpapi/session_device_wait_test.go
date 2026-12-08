@@ -169,11 +169,15 @@ func TestAssistantHelperForAnOfflineComputerWaits(t *testing.T) {
 	}
 	arguments := map[string]any{"itemId": item.ID, "intentRevision": item.IntentRevision, "stepKey": "tidy", "workspaceId": "ws_alice", "prompt": "tidy the synthetic photos"}
 	text, failed := f.tool(t, f.token, "dispatch_item", arguments)
-	var op store.PersonalAgentOperation
-	if failed || json.Unmarshal([]byte(text), &op) != nil {
+	var received struct {
+		store.PersonalAgentOperation
+		Helper helperPreview `json:"helper"`
+	}
+	if failed || json.Unmarshal([]byte(text), &received) != nil || received.Binding == nil ||
+		received.Binding.Reason != "inherited" || received.Helper.Runtime != f.conversation.Provider || received.Helper.Reason != "inherited" {
 		t.Fatalf("capture: %s", text)
 	}
-	op, err = f.server.store.GetPersonalAgentOperation(ctx, agent.ID, op.ID)
+	op, err := f.server.store.GetPersonalAgentOperation(ctx, agent.ID, received.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +188,7 @@ func TestAssistantHelperForAnOfflineComputerWaits(t *testing.T) {
 	}
 	text, failed = f.tool(t, f.token, "dispatch_item", arguments)
 	var replay store.PersonalAgentOperation
-	if failed || json.Unmarshal([]byte(text), &replay) != nil || replay.ID != op.ID {
+	if failed || json.Unmarshal([]byte(text), &replay) != nil || replay.ID != op.ID || replay.Binding == nil || *replay.Binding != *op.Binding {
 		t.Fatalf("duplicate dispatch: %s", text)
 	}
 	recorder := doAuthCall(t, f.handler, f.as(f.alice, http.MethodGet, "/api/personal-agent/operations", ""))

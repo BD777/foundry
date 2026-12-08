@@ -20,8 +20,8 @@ func TestArrearsFailureOpensBreakerAndFailsOver(t *testing.T) {
 		t.Fatal("the arrears turn did not fail over")
 	}
 	retry := retryRowFor(t, f)
-	if retry.NextProfileID != "profile_fallback" || retry.NextModel != "model-b" {
-		t.Fatalf("arrears retry moved to %q/%q, want profile_fallback/model-b", retry.NextProfileID, retry.NextModel)
+	if retry.NextProfileID != "profile_fallback" || retry.NextModel != "model-a" {
+		t.Fatalf("arrears retry moved to %q/%q, want profile_fallback/model-a", retry.NextProfileID, retry.NextModel)
 	}
 	status := f.server.hub.health.snapshot(memberDomain("profile_lineage", "claude"), time.Now().UTC(), 0)
 	if status.State != modelpool.Limited || status.Reason != "402" {
@@ -31,7 +31,7 @@ func TestArrearsFailureOpensBreakerAndFailsOver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasMemberEvent(events, "Fallback model-b") {
+	if !hasMemberEvent(events, "Fallback model-a") {
 		t.Fatalf("no failover note in events: %+v", events)
 	}
 }
@@ -144,7 +144,7 @@ func TestSettledSessionNeverReturnsToAnUnusablePrimary(t *testing.T) {
 	ctx := context.Background()
 	onFallback, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
 		WorkspaceID: "ws_lineage", AgentID: "agent_fallback", Provider: "claude",
-		ProfileID: "profile_fallback", Model: "model-b", WorkerGroupID: f.child.WorkerGroupID,
+		ProfileID: "profile_fallback", Model: "model-a", WorkerGroupID: f.child.WorkerGroupID,
 		Prompt: "settled task", Source: "agent", ParentSessionID: f.parent.ID,
 	})
 	if err != nil {
@@ -153,8 +153,8 @@ func TestSettledSessionNeverReturnsToAnUnusablePrimary(t *testing.T) {
 	if onFallback, err = f.db.StartAgentSession(ctx, onFallback.ID); err != nil {
 		t.Fatal(err)
 	}
-	if onFallback.ProfileID != "profile_fallback" || onFallback.Model != "model-b" {
-		t.Fatalf("setup: session runs on %s/%s, want profile_fallback/model-b", onFallback.ProfileID, onFallback.Model)
+	if onFallback.ProfileID != "profile_fallback" || onFallback.Model != "model-a" {
+		t.Fatalf("setup: session runs on %s/%s, want profile_fallback/model-a", onFallback.ProfileID, onFallback.Model)
 	}
 	f.server.hub.observeAccountUnusable(ctx, f.child, arrearsFailure, "402")
 	member, moved, err := f.server.settledTurnMember(ctx, onFallback)

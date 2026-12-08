@@ -140,7 +140,8 @@ func TestCreateSessionProfileIDWinsOverProvider(t *testing.T) {
 		t.Fatalf("create_session %v ran profile %s, want %s", arguments, child.ProfileID, f.gateway)
 	}
 	text, isError := f.call("create_session", map[string]any{"workspaceId": profileResolutionWorkspace, "profileId": f.server.ID, "provider": "codex", "prompt": "go"})
-	if !isError || !strings.Contains(text, "profile "+f.server.ID+" runs claude, not codex") {
+	if !isError || !strings.Contains(text, `"code":"model_selection_required"`) ||
+		!strings.Contains(text, "the selected account or runtime is unavailable") {
 		t.Fatalf("contradictory provider/profile = %q, want it refused", text)
 	}
 }
@@ -183,7 +184,8 @@ func TestSendMessageProfileIDWinsOverProvider(t *testing.T) {
 		}
 	}
 	text, isError := f.call("send_message", map[string]any{"sessionId": child.ID, "prompt": "continue", "profileId": f.gateway, "provider": "claude"})
-	if !isError || !strings.Contains(text, "profile "+f.gateway+" runs codex, not claude") {
+	if !isError || !strings.Contains(text, `"code":"model_selection_required"`) ||
+		!strings.Contains(text, "the selected account or runtime is unavailable") {
 		t.Fatalf("contradictory provider/profile = %q, want it refused", text)
 	}
 }

@@ -14,14 +14,12 @@ function sources(dir) {
   });
 }
 
-test("only the execution default fields read worker groups, so chat model pickers never offer one", () => {
-  const readers = sources(new URL("../src", import.meta.url).pathname).filter(
-    (file) => /listWorkerGroups\(/.test(readFileSync(file, "utf8")),
+test("the Web has no callers for retired model selection routes", () => {
+  const callers = sources(new URL("../src", import.meta.url).pathname).filter(
+    (file) =>
+      /\/api\/(?:worker-groups|(?:workspaces\/[^\n]*\/)?execution-default)/.test(
+        readFileSync(file, "utf8"),
+      ),
   );
-  assert.deepEqual(readers.map((file) => file.split("/src/")[1]).sort(), [
-    "api/worker-groups.ts",
-    "components/workspace/execution-default-fields.tsx",
-    "features/profiles/unlinked-models.tsx",
-    "features/profiles/worker-groups-section.tsx",
-  ]);
+  assert.deepEqual(callers, []);
 });

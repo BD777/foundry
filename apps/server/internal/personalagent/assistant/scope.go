@@ -24,6 +24,8 @@ type Scope struct {
 	Turn      store.SessionInput
 	// ItemID binds item actions to this conversation's item.
 	ItemID string
+	// VerifyOnly gives a linked verifier access to record a verdict on its item.
+	VerifyOnly bool
 	// Workspace, when set, makes this the scope of a session the person
 	// started in that workspace, not of their assistant (WorkspaceScopeFor):
 	// it reads all the person's items, narrowed to any workspace the person

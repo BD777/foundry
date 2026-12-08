@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -390,8 +391,17 @@ type PendingAnswer struct {
 	Reason string
 }
 
+var ErrPendingQuestionNotOpen = errors.New("this question is no longer open")
+
+const (
+	PendingResolutionAnswerQueued = "answer_queued"
+	PendingResolutionAnswerFailed = "answer_delivery_failed"
+)
+
 // PendingItemStore keeps pending items.
 type PendingItemStore interface {
+	// QueuePendingQuestionAnswer closes a Foundry question with its durable answer in one transaction.
+	QueuePendingQuestionAnswer(ctx context.Context, item PendingItem, message SessionInboxItem, signal *PersonalAgentItemSignal, answer string) (PendingItem, error)
 	// NativeQuestionContext reads the last assistant prose before the recorded question, within that turn.
 	NativeQuestionContext(ctx context.Context, sessionID, eventID string) (string, error)
 	// ListVisibleOpenPendingItems is the complete active inbox, independent of recent history.

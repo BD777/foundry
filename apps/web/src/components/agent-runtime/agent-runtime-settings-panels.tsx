@@ -1,5 +1,5 @@
 import { Check, ChevronRight, RotateCcw } from "lucide-react";
-import type { AgentModelOption, CodexSpeed } from "@bd777/foundry-protocol";
+import type { CodexSpeed } from "@bd777/foundry-protocol";
 import { useTranslation } from "react-i18next";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -20,6 +20,11 @@ import {
   type ControlledRuntime,
   type ModelAndEffortView,
 } from "./agent-runtime-labels";
+
+import {
+  modelAdmissionDetail,
+  type PickerModelOption,
+} from "../../lib/model-admission";
 
 export type SettingsPanel = "main" | "model" | "effort" | "speed";
 
@@ -49,7 +54,7 @@ export function AgentSettingsPanels({
 }: {
   codexSpeed: CodexSpeed;
   modelLoading: boolean;
-  modelOptions: AgentModelOption[];
+  modelOptions: PickerModelOption[];
   modelValue: string;
   onCodexSpeedChange: (value: CodexSpeed) => void;
   onDone: () => void;
@@ -202,7 +207,7 @@ function ModelOptions({
 }: {
   choose: (id: string) => () => void;
   modelLoading: boolean;
-  modelOptions: AgentModelOption[];
+  modelOptions: PickerModelOption[];
   modelValue: string;
   onRetryModels?: () => void;
   view: ModelAndEffortView;
@@ -238,16 +243,28 @@ function ModelOptions({
         />
       ) : null}
       {modelPanel.showOptions ? (
-        modelOptions.map((model) => (
-          <SubmenuOption
-            checkIcon={submenuCheck}
-            key={model.id}
-            onClick={choose(model.id)}
-            selected={model.id === modelValue}
-          >
-            {compactModelLabel(model, model.id)}
-          </SubmenuOption>
-        ))
+        modelOptions.map((model) => {
+          const detail = modelAdmissionDetail(model.admission);
+          return (
+            <SubmenuOption
+              checkIcon={submenuCheck}
+              key={model.id}
+              onClick={choose(model.id)}
+              selected={model.id === modelValue}
+              disabled={
+                model.admission
+                  ? model.admission.status !== "available"
+                  : undefined
+              }
+              stacked={Boolean(detail)}
+            >
+              {compactModelLabel(model, model.id)}
+              {detail ? (
+                <SubmenuStackedSummary>{detail}</SubmenuStackedSummary>
+              ) : null}
+            </SubmenuOption>
+          );
+        })
       ) : (
         <div className="p-3 text-md font-[650] text-ink-faint">
           {modelPanel.emptyLabel}

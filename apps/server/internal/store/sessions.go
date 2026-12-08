@@ -44,6 +44,8 @@ type NativeSessionRef struct {
 // SendAgentSessionInput is a new message for an idle session. Setting the
 // agent, provider or profile switches the runtime the session continues on.
 type SendAgentSessionInput struct {
+	TaskType                       string                   `json:"-"`
+	ModelChoiceReason              string                   `json:"modelChoiceReason,omitempty"`
 	ExecutionBudget                *SessionExecutionBudget  `json:"-"`
 	PersonalAgentOperationID       string                   `json:"-"`
 	PersonalAgentOperationRevision int64                    `json:"-"`
@@ -112,7 +114,6 @@ const (
 	NoticeKindHelperQuestion      = "helper_question"
 	NoticeKindChannelItem         = "channel_item"
 	NoticeKindDeviceBack          = "device_back"
-	NoticeKindOperation           = "operation"
 	NoticeKindSupervision         = "supervision"
 	// NoticeKindItemHandover: an item the session followed is now followed by
 	// another conversation (DEV-340).
@@ -189,6 +190,8 @@ func (input CreateAgentSessionInput) FirstInputSource() *AgentSessionInputSource
 }
 
 type CreateAgentSessionInput struct {
+	TaskType                       string                  `json:"taskType,omitempty"`
+	ModelChoiceReason              string                  `json:"modelChoiceReason,omitempty"`
 	ExecutionBudget                *SessionExecutionBudget `json:"-"`
 	PersonalAgentOperationID       string                  `json:"-"`
 	PersonalAgentOperationRevision int64                   `json:"-"`

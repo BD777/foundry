@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -89,6 +90,11 @@ func (r *Recorder) Record(ctx context.Context, session store.AgentSession, event
 		return nil
 	}
 	r.applyCost(ctx, record.Turn)
+	if st, ok := r.store.(interface {
+		RecordAttemptUsage(context.Context, modeladmission.Attempt, store.UsageRecord) error
+	}); ok {
+		return st.RecordAttemptUsage(ctx, modeladmission.SessionAttempt(session), record)
+	}
 	return r.store.RecordUsage(ctx, record)
 }
 

@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"context"
+
 	"errors"
+	"github.com/foundry-dev/foundry/apps/server/internal/keylock"
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"log"
 	"net/http"
 	"strings"
@@ -19,6 +22,7 @@ import (
 )
 
 type DaemonHub struct {
+	dispatchLocks  keylock.Locks
 	dispatchTiming *dispatchtiming.Recorder
 	// What the hub tells browsers of what devices report.
 	daemonNotifiers
@@ -66,7 +70,8 @@ type DaemonHub struct {
 	claims *sessionClaims
 	store  Backend
 	// usageStats records usage facts from session events and terminal turns.
-	usageStats usageRecorder
+	usageStats          usageRecorder
+	modelAdmissionQuery func(context.Context, store.AgentSession, *store.ProfileDefinition) (modeladmission.Query, error)
 	// health is the rate-limit breaker of each account worker group members use.
 	health *memberHealth
 	// connectors decides what a session may use of each connector (connectors.go).

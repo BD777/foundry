@@ -32,10 +32,15 @@ func AnswerFrame(question, answer string) string {
 // ItemAnswerFrame is the person's answer to what an item waits on them for, as
 // the session following the item reads it: a Foundry line naming the item and
 // what it waits for, then the person's own words (PersonWords takes them).
-func ItemAnswerFrame(itemID, waitingFor, answer string, indexes []int) string {
+func ItemAnswerFrame(itemID, waitingFor, answer string, indexes []int, labels []string) string {
 	frame := fmt.Sprintf("the person answered what item %s waits on them for: %q.", itemID, strings.TrimSpace(waitingFor))
 	if len(indexes) > 0 {
 		frame += fmt.Sprintf(" Selected option indexes (zero-based): %v.", indexes)
+		options := make([]string, len(indexes))
+		for i, index := range indexes {
+			options[i] = fmt.Sprintf("[%d] %q", index, labels[i])
+		}
+		frame += " Selected options: " + strings.Join(options, ", ") + "."
 	}
 	return Notice(frame) + AnswerSeparator + strings.TrimSpace(answer)
 }
@@ -43,10 +48,11 @@ func ItemAnswerFrame(itemID, waitingFor, answer string, indexes []int) string {
 // RelaySource is the structured source of a notice that relays the
 // person's words (question_answer, decision_note): viewers show the question
 // and the words from it, never from the frame, which is written for the model.
-func RelaySource(noticeKind, question, words string) *store.AgentSessionInputSource {
+func RelaySource(noticeKind, pendingItemID, question, words string, answers ...store.AgentSessionQuestionAnswer) *store.AgentSessionInputSource {
 	return &store.AgentSessionInputSource{
 		Kind: "foundry_notice", NoticeKind: noticeKind,
 		Question: strings.TrimSpace(question), PersonWords: strings.TrimSpace(words),
+		PendingItemID: pendingItemID, Answers: answers,
 	}
 }
 
@@ -206,6 +212,17 @@ func QuoteGrounded(quote string, said []string) bool {
 		found = true
 	}
 	return found && letters >= QuoteMinChars
+}
+
+// RelayQuoteGrounded also accepts a single letter or digit when it is the
+// person's entire message. A character cut from a longer message still
+// needs the surrounding words to be quoted.
+func RelayQuoteGrounded(quote, said string) bool {
+	quote = strings.TrimSpace(quote)
+	if r, size := utf8.DecodeRuneInString(quote); size == len(quote) && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+		return quote == strings.TrimSpace(said)
+	}
+	return QuoteGrounded(quote, []string{said})
 }
 
 // quoteWords is text as QuoteGrounded compares it: lower-case letters and

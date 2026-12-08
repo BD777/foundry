@@ -160,6 +160,8 @@ test("official defaults save only the selected device preset, never a server pro
   const calls = [];
   globalThis.fetch = async (url, options) => {
     if (String(url).endsWith("/model-guides/resolve")) return unguided(options);
+    if (new URL(String(url)).pathname.endsWith("/facts"))
+      return Response.json({ settings: {}, quotaStatus: "unsupported" });
     calls.push({ url: String(url), body: JSON.parse(options.body) });
     if (String(url).endsWith("/models"))
       return new Response(JSON.stringify([{ id: "saved-model" }]));
@@ -229,24 +231,26 @@ test("official defaults save only the selected device preset, never a server pro
 test("official account defaults reject saved models absent from the native catalog", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) =>
-    String(url).endsWith("/model-guides/resolve")
-      ? unguided(options)
-      : new Response(
-          JSON.stringify(
-            String(url).endsWith("/models")
-              ? [{ id: "official-model" }]
-              : {
-                  runtime: "codex",
-                  source: "/native",
-                  executionSource: "/native",
-                  sources: ["/native"],
-                  checkedAt: new Date().toISOString(),
-                  status: "local_login",
-                  message: "Local only",
-                  usage: [],
-                },
-          ),
-        );
+    new URL(String(url)).pathname.endsWith("/facts")
+      ? Response.json({ settings: {}, quotaStatus: "unsupported" })
+      : String(url).endsWith("/model-guides/resolve")
+        ? unguided(options)
+        : new Response(
+            JSON.stringify(
+              String(url).endsWith("/models")
+                ? [{ id: "official-model" }]
+                : {
+                    runtime: "codex",
+                    source: "/native",
+                    executionSource: "/native",
+                    sources: ["/native"],
+                    checkedAt: new Date().toISOString(),
+                    status: "local_login",
+                    message: "Local only",
+                    usage: [],
+                  },
+            ),
+          );
   const view = await setup({
     devices: [devices[0]],
     runtimes: ["codex"],

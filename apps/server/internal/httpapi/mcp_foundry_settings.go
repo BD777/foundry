@@ -97,6 +97,9 @@ func (s *Server) foundrySettingsForMCP(call mcpCall) (string, error) {
 		if op == "get" {
 			return s.foundrySettingsGet(call, area)
 		}
+		if area == "execution" || area == "worker_groups" {
+			return "", retiredModelSelection()
+		}
 		return s.foundrySettingsUpdate(call, area)
 	default:
 		return "", invalid("op is get, update, undo or pair_code, not %q", op)
@@ -250,6 +253,9 @@ func (s *Server) foundrySettingsUndo(call mcpCall) (string, error) {
 	}
 	if change.Class != foundryImmediate {
 		return "", invalid("%s is a %s change, which an agent does not undo", actionID, change.Class)
+	}
+	if change.Area == "execution" || change.Area == "worker_groups" {
+		return "", retiredModelSelection()
 	}
 	current, err := s.foundryFieldValue(ctx, call.actor, change.Area, change.ID, change.Field)
 	if err != nil {

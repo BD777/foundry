@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -78,18 +79,16 @@ func TestAssistantCreateSessionRefusesOutOfScopeWorkspace(t *testing.T) {
 		t.Fatalf("create_session outside the package = %q, want it refused", text)
 	}
 	helper, text, failed := f.createHelper(t, map[string]any{"workspaceId": "ws_bob", "prompt": "work there"})
-	if failed || helper.WorkspaceID != "ws_bob" {
-		t.Fatalf("create_session inside the package = %q", text)
+	if !failed || helper.ID != "" || !strings.Contains(text, "model_selection_required") {
+		t.Fatalf("different device inside the package should request a concrete binding: %q", text)
 	}
 }
 
-// A helper that names no account runs on the assistant's executor role
-// (its configured default), not on the workspace's first account.
-func TestAssistantCreateSessionAppliesExecutorDefault(t *testing.T) {
+// The caller's active binding and explicit choices drive helper launches.
+func TestAssistantCreateSessionInheritsCallerAndHonorsExplicitChoice(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
-	registerHelperAccounts(t, f)
 	agent := mustAgent(t, f)
 	agent.Settings.RoleOverrides = map[string]store.PersonalAgentRunPreference{
 		"executor": {ProfileID: "codex_local", Runtime: "codex", Model: "cheap-model", Effort: "low"},
@@ -101,9 +100,17 @@ func TestAssistantCreateSessionAppliesExecutorDefault(t *testing.T) {
 	if failed {
 		t.Fatalf("create_session: %s", text)
 	}
-	if helper.Provider != "codex" || helper.ProfileID != "codex_local" || helper.Model != "cheap-model" || helper.CodexReasoningEffort != "low" {
-		t.Fatalf("helper ran on %s/%s %s (%s), want the executor default codex_local/cheap-model (low)",
-			helper.Provider, helper.ProfileID, helper.Model, helper.CodexReasoningEffort)
+	if helper.Provider != f.conversation.Provider || helper.ProfileID != f.conversation.ProfileID || helper.Input.ModelChoiceReason != "inherited" {
+		t.Fatalf("helper did not inherit the caller: %+v", helper)
+	}
+	registerHelperAccounts(t, f)
+	helper, text, failed = f.createHelper(t, map[string]any{
+		"workspaceId": "ws_alice", "prompt": "sort other photos", "profileId": "codex_local",
+		"model": "pick-outside-the-old-list", "codexReasoningEffort": "high", "modelChoiceReason": "fits the task",
+	})
+	if failed || helper.ProfileID != "codex_local" || helper.Model != "pick-outside-the-old-list" ||
+		helper.CodexReasoningEffort != "high" || helper.Input.ModelChoiceReason != "fits the task" {
+		t.Fatalf("explicit selection: %s %+v", text, helper)
 	}
 }
 
@@ -125,19 +132,12 @@ func TestLegacyInFlightOperationDrainsThroughTheGenericPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	const prompt = "Tidy the synthetic photos; report the files you changed."
-	text, failed := f.tool(t, f.token, "dispatch_item", map[string]any{
-		"itemId": item.ID, "intentRevision": item.IntentRevision, "stepKey": "legacy", "workspaceId": "ws_alice", "prompt": prompt,
+	op, err := f.server.store.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{
+		ID: "legacy-dispatch", UserID: f.aliceID, AssistantID: agent.ID, ItemID: item.ID, IntentRevision: item.IntentRevision,
+		StepKey: "legacy", WorkspaceID: "ws_alice", SourceSessionID: f.conversation.ID,
+		ExecutionChoice: "default", InputID: flow.InputID("legacy-dispatch"),
+		Prompt: prompt, RequestHash: "legacy-request",
 	})
-	if failed {
-		t.Fatalf("capture: %s", text)
-	}
-	var captured store.PersonalAgentOperation
-	if err := json.Unmarshal([]byte(text), &captured); err != nil || captured.ID == "" {
-		t.Fatalf("capture answer = %q (%v)", text, err)
-	}
-	// As an operation captured before DEV-239 waits between capture and
-	// delivery: it is already claiming its dispatch.
-	op, err := f.server.store.GetPersonalAgentOperation(ctx, agent.ID, captured.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

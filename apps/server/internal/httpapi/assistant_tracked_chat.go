@@ -17,6 +17,10 @@ import (
 )
 
 type startTrackedChatInput struct {
+	Provider    string                         `json:"provider,omitempty"`
+	ProfileID   string                         `json:"profileId,omitempty"`
+	Model       string                         `json:"model,omitempty"`
+	Effort      string                         `json:"effort,omitempty"`
 	WorkspaceID string                         `json:"workspaceId"`
 	InputID     string                         `json:"inputId"`
 	Prompt      string                         `json:"prompt"`
@@ -91,25 +95,25 @@ func (s *Server) handleStartTrackedChat(w http.ResponseWriter, r *http.Request) 
 		WorkspaceID: request.WorkspaceID, InputID: request.InputID, Prompt: request.Prompt,
 		Title: title, Source: store.SessionSourceChat, Annotations: request.Annotations, TrackNewChat: &item,
 	}
-	models, err := s.runs.ResolveExecutionModels(ctx, agent.UserID, nil, request.WorkspaceID)
-	if err != nil {
-		writeResult(w, nil, err)
-		return
+	input.Provider, input.ProfileID, input.Model = request.Provider, request.ProfileID, request.Model
+	if request.ProfileID != "" {
+		input.CreatedByUserID = agent.UserID
+		if err := s.chooseLaunchedModel(ctx, actor, &input); err != nil {
+			writeResult(w, nil, err)
+			return
+		}
 	}
-	defaultRoute, err := s.startOnExecutionDefault(ctx, actor, &input, models)
-	if err != nil {
-		writeResult(w, nil, err)
-		return
-	}
-	// The workspace default has already resolved its worker-group member.
-	// resolveNewSession applies the normal account and target selection too.
-	workerGroupID := input.WorkerGroupID
-	input.WorkerGroupID = ""
 	start, err := s.resolveNewSession(ctx, actor, &input, true)
-	input.WorkerGroupID = workerGroupID
 	if err != nil {
 		writeResult(w, nil, err)
 		return
+	}
+	if request.Effort != "" {
+		if !store.ValidRuntimeEffort(input.Provider, request.Effort) {
+			writeResult(w, nil, invalid("invalid effort for %s", input.Provider))
+			return
+		}
+		input.SetEffort(input.Provider, request.Effort)
 	}
 	input.Attachments, err = s.copyTrackedChatAttachments(ctx, agent.WorkspaceID, request.WorkspaceID, request.Attachments)
 	if err != nil {
@@ -124,7 +128,6 @@ func (s *Server) handleStartTrackedChat(w http.ResponseWriter, r *http.Request) 
 		}
 	} else if session.ID != "" {
 		// A dispatch refusal after creation still has a real linked chat.
-		s.noteMemberRouting(ctx, session, defaultRoute.note)
 		s.noteMemberRouting(ctx, session, start.note)
 		sessionID, err = session.ID, nil
 	}

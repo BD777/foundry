@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -90,6 +91,24 @@ func writeResultWithStatus(w http.ResponseWriter, status int, payload any, err e
 		}
 		if errors.Is(err, store.ErrArchiveBlocked) {
 			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		var retired *modelSelectionRetired
+		if errors.As(err, &retired) {
+			writeJSON(w, retired.HTTPStatus(), retired)
+			return
+		}
+		var selection *modelSelectionRequired
+		if errors.As(err, &selection) {
+			writeJSON(w, http.StatusConflict, selection)
+			return
+		}
+		var admission *modeladmission.Refusal
+		if errors.As(err, &admission) {
+			writeJSON(w, admission.HTTPStatus(), struct {
+				*modeladmission.Refusal
+				Error string `json:"error"`
+			}{admission, admission.Error()})
 			return
 		}
 		if status := errorStatus(err); status != 0 {

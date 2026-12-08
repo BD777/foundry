@@ -123,6 +123,19 @@ func (s *Store) SetPersonalAgentItemHelperStatus(ctx context.Context, sessionID,
 	})
 }
 
+func (s *Store) PersonalAgentItemForVerifier(ctx context.Context, userID, sessionID string) (store.PersonalAgentListItem, error) {
+	return scanItem(s.reader().QueryRowContext(ctx, `SELECT `+itemColumns+` FROM pa_items
+		WHERE user_id = ? AND text != '' AND (
+			EXISTS (
+				SELECT 1 FROM pa_item_helpers h WHERE h.session_id = ? AND h.item_id = pa_items.id
+				AND h.assistant_id = pa_items.assistant_id AND h.person_tracked = 0
+			) OR EXISTS (
+				SELECT 1 FROM pa_tasks t WHERE t.session_id = ? AND t.item_id = pa_items.id
+				AND t.assistant_id = pa_items.assistant_id
+			)
+		) ORDER BY id LIMIT 1`, userID, sessionID, sessionID))
+}
+
 func (s *Store) ListPersonalAgentItemHelpers(ctx context.Context, assistantID, itemID string) ([]store.PersonalAgentTask, error) {
 	if assistantID == "" || itemID == "" {
 		return []store.PersonalAgentTask{}, nil
@@ -356,6 +369,9 @@ func (s *Store) MarkPersonalAgentItemSignalSent(ctx context.Context, signalID, r
 			if err := tx.handoffItemSignal(ctx, *handoff, recipientID); err != nil {
 				return err
 			}
+		}
+		if err := tx.trackBootstrappedQuestionAnswer(ctx, signalID, recipientID, at); err != nil {
+			return err
 		}
 		marked = true
 		return nil

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/modelpool"
 	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
@@ -33,12 +34,18 @@ func newSessionRetryService(server *Server) *sessionRetryService {
 
 func (r *sessionRetryService) Failed(ctx context.Context, session store.AgentSession, failure string) (bool, error) {
 	code := r.server.sessionAlertFailureCode(ctx, session)
+	unusable := modelpool.AccountUnusableReason(code, failure)
+	var cooldownUntil time.Time
+	if unusable != "" || modelpool.RateLimited(code, failure) {
+		eventID := "terminal:" + modeladmission.SessionAttempt(session).ID
+		cooldownUntil = r.server.hub.observeAdmissionHealth(ctx, session, eventID, unusable, failure, false, time.Now().UTC())
+	}
 	if !runtimes.Caps(session.Provider).AllowServerRetry {
 		pendingReactions{r.server}.recordTurnFailure(ctx, session, failure, code)
 		return false, nil
 	}
-	if reason := modelpool.AccountUnusableReason(code, failure); reason != "" {
-		return r.accountUnusable(ctx, session, failure, code, reason)
+	if unusable != "" {
+		return r.accountUnusable(ctx, session, failure, code, unusable)
 	}
 	if !r.deviceCanRetry(session) {
 		_ = r.server.store.UpdateSessionRetry(ctx, session.ID, session.Input.ID,
@@ -64,7 +71,7 @@ func (r *sessionRetryService) Failed(ctx context.Context, session store.AgentSes
 		return false, nil
 	}
 	now := time.Now().UTC()
-	delay := modelpool.Backoff(attempt, retryJitter(attempt))
+	delay := max(modelpool.Backoff(attempt, retryJitter(attempt)), cooldownUntil.Sub(now))
 	retry := store.SessionRetry{
 		SessionID: session.ID, InputID: session.Input.ID, Attempt: attempt,
 		MaxAttempts: maxSameModelRetries, PreviousModel: session.Model, NextModel: session.Model,
@@ -233,6 +240,18 @@ func (r *sessionRetryService) Pump(ctx context.Context, now time.Time) {
 		if err != nil || session.Input.ID != retry.InputID || !store.IsActiveSessionStatus(session.Status) {
 			_ = r.server.store.UpdateSessionRetry(ctx, retry.SessionID, retry.InputID,
 				store.SessionRetryCanceled, "session input moved on", now.UTC())
+			continue
+		}
+		equivalent := retry.NextModel == session.Model
+		if equivalent && retry.NextProfileID != "" && retry.NextProfileID != session.ProfileID {
+			group, groupErr := r.server.store.GetWorkerGroup(ctx, session.WorkerGroupID)
+			_, member := groupMemberNamed(group, session.Provider, retry.NextProfileID, session.Model)
+			equivalent = groupErr == nil && member && equivalentAccountMembers(group, session)
+		}
+		if !equivalent {
+			const reason = "The scheduled retry no longer has an equivalent account. Choose a model explicitly to continue."
+			_ = r.server.store.UpdateSessionRetry(ctx, retry.SessionID, retry.InputID, store.SessionRetryExhausted, reason, now.UTC())
+			r.server.sessionService.FailUndelivered(ctx, session, reason)
 			continue
 		}
 		claimed, err := r.server.store.ClaimAgentSessionRetry(ctx, retry, now.UTC().Add(sessionRetryLease))

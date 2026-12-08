@@ -23,6 +23,9 @@ type SessionInspectionStore interface {
 type SessionListQuery struct {
 	Archived    string
 	WorkspaceID string
+	// ActiveOnly selects active turns and includes their compact coordination facts.
+	ActiveOnly bool
+	ItemUserID string
 	// ParentSessionID keeps only the sessions that session created.
 	ParentSessionID string
 	// IDs keeps only these sessions; the page then holds all of them.
@@ -40,6 +43,17 @@ type SessionListItem struct {
 	ProfileID, ProfileLabel                 string
 	Status, Title, ParentSessionID, IssueID string
 	Role, Source, ActivityAt                string
+	ActiveTurn                              *SessionActiveTurn
+}
+
+// SessionActiveTurn describes the current input and the paths recorded so far.
+type SessionActiveTurn struct {
+	StartedAt    string   `json:"startedAt"`
+	InputID      string   `json:"inputId"`
+	ItemID       string   `json:"itemId,omitempty"`
+	ItemTitle    string   `json:"itemTitle,omitempty"`
+	FilesWritten []string `json:"filesWritten"`
+	MoreFiles    bool     `json:"moreFiles,omitempty"`
 }
 
 type SessionListPage struct {

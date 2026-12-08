@@ -17,6 +17,9 @@ type ModelGuide struct {
 	Family      string                          `json:"family,omitempty"`
 	Aliases     jsonempty.List[ModelGuideAlias] `json:"aliases"`
 
+	// TaskNotes Short notes keyed by the person's task type.
+	TaskNotes map[string][]string `json:"taskNotes,omitempty"`
+
 	// Sections Short Markdown sections (at most 8 bullet points each) of what handing work to the model takes.
 	Sections  ModelGuideSections `json:"sections"`
 	Revision  int                `json:"revision"`
@@ -37,8 +40,9 @@ type ModelGuideAlias struct {
 // ModelGuideDetail defines model for ModelGuideDetail.
 type ModelGuideDetail struct {
 	// Guide One revision of a guide, the whole snapshot.
-	Guide ModelGuide      `json:"guide"`
-	Facts ModelGuideFacts `json:"facts"`
+	Guide ModelGuide            `json:"guide"`
+	Facts ModelGuideFacts       `json:"facts"`
+	Stats []ModelGuideTaskStats `json:"stats,omitempty"`
 
 	// Observations The latest 20 observations; the MCP tool pages further.
 	Observations ModelObservationPage `json:"observations"`
@@ -143,11 +147,29 @@ type ModelGuideSummary struct {
 	Owner       string            `json:"owner"`
 	DisplayName string            `json:"displayName"`
 	Family      string            `json:"family,omitempty"`
+	TaskType    string            `json:"taskType,omitempty"`
+	TaskBullets []string          `json:"taskBullets,omitempty"`
 	AliasCount  int               `json:"aliasCount"`
 	Summary     string            `json:"summary"`
 	Revision    int               `json:"revision"`
 	UpdatedAt   string            `json:"updatedAt"`
 	UpdatedBy   ModelGuideUpdater `json:"updatedBy"`
+}
+
+// ModelGuideTaskStats defines model for ModelGuideTaskStats.
+type ModelGuideTaskStats struct {
+	Runtime         string `json:"runtime"`
+	TaskType        string `json:"taskType"`
+	Sessions        int    `json:"sessions"`
+	Attempts        int    `json:"attempts"`
+	Completed       int    `json:"completed"`
+	Failed          int    `json:"failed"`
+	SwitchedAway    int    `json:"switchedAway"`
+	TimedAttempts   int    `json:"timedAttempts"`
+	MeteredAttempts int    `json:"meteredAttempts"`
+	DurationMs      int    `json:"durationMs"`
+	Tokens          int    `json:"tokens"`
+	Observed429S    int    `json:"observed429s"`
 }
 
 // ModelGuideUpdater defines model for ModelGuideUpdater.
@@ -170,7 +192,11 @@ type ModelGuideUpsertInput struct {
 	Sections ModelGuideSections `json:"sections,omitempty"`
 
 	// Aliases Replaces the whole alias set when given.
-	Aliases []ModelGuideAlias `json:"aliases,omitempty"`
+	Aliases          []ModelGuideAlias `json:"aliases,omitempty"`
+	ExpectedRevision *int              `json:"expectedRevision,omitempty"`
+
+	// TaskNotes Patch task notes by task type. A null value removes that entry.
+	TaskNotes map[string]*[]string `json:"taskNotes,omitempty"`
 
 	// ChangeSummary Why the guide changed: which sessions, what happened.
 	ChangeSummary string `json:"changeSummary"`
@@ -193,12 +219,18 @@ type ModelGuideUsageFacts struct {
 
 // ModelObservation One append-only observation about a guide's model, with the sessions that show it.
 type ModelObservation struct {
-	ID              string                 `json:"id"`
-	GuideID         string                 `json:"guideId"`
-	Body            string                 `json:"body"`
-	SessionIDs      jsonempty.List[string] `json:"sessionIds"`
-	AuthorSessionID string                 `json:"authorSessionId,omitempty"`
-	CreatedAt       string                 `json:"createdAt"`
+	ID               string                 `json:"id"`
+	GuideID          string                 `json:"guideId"`
+	Body             string                 `json:"body"`
+	SessionIDs       jsonempty.List[string] `json:"sessionIds"`
+	TaskType         string                 `json:"taskType,omitempty"`
+	Runtime          string                 `json:"runtime,omitempty"`
+	Effort           string                 `json:"effort,omitempty"`
+	Outcome          string                 `json:"outcome,omitempty"`
+	AuthorUserID     string                 `json:"authorUserId,omitempty"`
+	EvidenceInputIDs []string               `json:"evidenceInputIds,omitempty"`
+	AuthorSessionID  string                 `json:"authorSessionId,omitempty"`
+	CreatedAt        string                 `json:"createdAt"`
 }
 
 // ModelObservationPage One page of observations, newest first.

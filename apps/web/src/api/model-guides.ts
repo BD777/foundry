@@ -1,11 +1,14 @@
 import type {
+  ModelGuide,
+  ModelGuideUpsertInput,
+  ModelTaskVocabulary,
   ModelGuideDetail,
   ModelGuideList,
   ModelGuideResolution,
   ModelGuideRevision,
   ModelObservationPage,
 } from "@bd777/foundry-protocol";
-import { request } from "./http";
+import { ApiError, request } from "./http";
 
 export interface ModelGuideTarget {
   providerKind: string;
@@ -16,8 +19,37 @@ export interface ModelGuideTarget {
 
 const guidePath = (id: string) => `/api/model-guides/${encodeURIComponent(id)}`;
 
-export function listModelGuides(): Promise<ModelGuideList> {
-  return request("GET", "/api/model-guides");
+export function listModelGuides(taskType?: string): Promise<ModelGuideList> {
+  const query = taskType ? `?${new URLSearchParams({ taskType })}` : "";
+  return request("GET", `/api/model-guides${query}`);
+}
+
+export function getModelTaskVocabulary() {
+  return request<ModelTaskVocabulary>("GET", "/api/model-guides/vocabulary");
+}
+
+export async function saveModelGuide(input: ModelGuideUpsertInput) {
+  try {
+    const result = await request<{ guide: ModelGuide }>(
+      "PUT",
+      guidePath(input.id),
+      { body: input },
+    );
+    return { guide: result.guide, conflict: false as const };
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.status === 409 &&
+      error.code === "revision_conflict" &&
+      error.details?.guide
+    ) {
+      return {
+        guide: error.details.guide as ModelGuide,
+        conflict: true as const,
+      };
+    }
+    throw error;
+  }
 }
 
 export function getModelGuide(id: string): Promise<ModelGuideDetail> {

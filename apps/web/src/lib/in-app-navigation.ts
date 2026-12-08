@@ -425,11 +425,6 @@ export function navigateToModelGuide(guideId: string): void {
   });
 }
 
-/** Opens the Worker groups section of Model providers. */
-export function navigateToWorkerGroups(): void {
-  navigateAppRoute({ view: "profiles", providerTab: "groups" });
-}
-
 /** Opens Model providers, filtered to one device when one is named. */
 export function navigateToModelProviders({
   deviceId,

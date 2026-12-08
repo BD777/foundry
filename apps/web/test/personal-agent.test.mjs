@@ -323,17 +323,12 @@ globalThis.fetch = async (input, init = {}) => {
       return json({ ...assistantSession, id: "sess_new" }, 201);
     case "GET /api/profiles":
       return json([]);
-    case "GET /api/worker-groups":
-      return json([]);
-    case "GET /api/execution-default":
+    case "GET /api/model-preference":
       return json({
-        effective: {
-          providerId: "",
-          runtime: "claude",
-          model: "",
-          scope: "none",
-        },
+        preference: "Pick a model with enough context for large reviews.",
       });
+    case "PUT /api/model-preference":
+      return json(body);
     case "PUT /api/personal-agent/settings":
       return json({ ...agent, settings: body });
     case "POST /api/personal-agent/timezone":
@@ -510,7 +505,7 @@ test("settings problems name the field", () => {
         alternatives: [],
       },
     }),
-    [{ kind: "executionModels" }],
+    [],
   );
 });
 
@@ -1306,29 +1301,8 @@ test("settings: another assistant's Feishu app is disabled and a free app is sav
   }
 });
 
-test("settings: an assistant helper override is saved with its alternatives", async () => {
-  const executionModels = {
-    providerKind: "subscription",
-    providerId: "prof_claude",
-    runtime: "claude",
-    model: "smart-model",
-    workerGroupId: "",
-    effort: "",
-    alternatives: [],
-  };
-  overview = {
-    agent: {
-      ...agent,
-      settings: { ...settings, executionModels },
-    },
-    homeDeviceOnline: true,
-  };
+test("settings: model preference saves separately from Assistant flow settings", async () => {
   calls = [];
-  const profile = agentProfiles[0];
-  const previousModel = profile.model;
-  const previousModels = profile.models;
-  profile.model = "smart-model";
-  profile.models = ["smart-model", "stronger-model"];
   const page = await render(AssistantSettings, {
     section: "models",
     onSectionChange: () => {},
@@ -1336,24 +1310,42 @@ test("settings: an assistant helper override is saved with its alternatives", as
     agentProfiles,
     onEvent: () => {},
   });
-  assert.match(
-    page.container.textContent,
-    /Helpers are the workers that do the work/,
-  );
-  await act(async () => button(page.container, "Add").click());
-  await act(async () => button(page.container, "Save changes").click());
-  await settle();
-  const put = calls.find(
-    (call) =>
-      call.method === "PUT" && call.path === "/api/personal-agent/settings",
-  );
-  assert.equal(put?.body.executionModels.providerId, "prof_claude");
-  assert.equal(put?.body.executionModels.model, "smart-model");
-  assert.equal(put?.body.executionModels.alternatives.length, 1);
-  assert.equal(put?.body.executionModels.alternatives[0].model, "smart-model");
-  await page.unmount();
-  profile.model = previousModel;
-  profile.models = previousModels;
+  try {
+    await settle();
+    const preference = page.container.querySelector(
+      '[aria-label="Your model preference"]',
+    );
+    assert.match(preference.value, /enough context/);
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        "value",
+      ).set;
+      setter.call(preference, "Prefer short reviews on a responsive model.");
+      preference.dispatchEvent(new window.Event("input", { bubbles: true }));
+      preference.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    await act(async () => button(page.container, "Save preference").click());
+    await settle();
+    assert.deepEqual(
+      calls.find(
+        (call) =>
+          call.method === "PUT" && call.path === "/api/model-preference",
+      )?.body,
+      {
+        preference: "Prefer short reviews on a responsive model.",
+      },
+    );
+    assert.equal(
+      calls.some(
+        (call) =>
+          call.method === "PUT" && call.path === "/api/personal-agent/settings",
+      ),
+      false,
+    );
+  } finally {
+    await page.unmount();
+  }
 });
 
 test("settings: moving the assistant sends the chosen computer and reads it again", async () => {
@@ -1606,8 +1598,8 @@ test("the flows' topology draws as a Mermaid flowchart: flows are boxes, events 
   assert.equal(lines.filter((line) => /^ {2}digest\[/.test(line)).length, 1);
   assert.ok(lines.includes('  you("Your #quot;messages#quot;"):::event'));
   assert.ok(lines.includes('  coordinator["<coordinator>"]:::flow'));
-  assert.ok(lines.includes('  coordinator -->|"<dispatch>"| executor'));
-  assert.ok(lines.includes('  executor -->|"<report>"| notices'));
+  assert.ok(lines.includes('  coordinator -->|"<dispatch>"| helper'));
+  assert.ok(lines.includes('  helper -->|"<report>"| notices'));
   assert.ok(lines.includes("  notices --> coordinator"));
   assert.ok(lines.includes('  governance -->|"<patch>"| digest'));
   assert.ok(lines.includes("  entries --> memory"));
@@ -1679,7 +1671,6 @@ test("each of the assistant's flows chooses its model, with its trigger and the 
   // Every flow, with when it runs.
   for (const title of [
     "Conversation and planning",
-    "Work it hands off",
     "Project summaries",
     "Memory upkeep",
     "Project upkeep",
@@ -1699,13 +1690,6 @@ test("each of the assistant's flows chooses its model, with its trigger and the 
     "Conversation and planning Reasoning effort",
   ])
     assert.equal(select(name)?.disabled, false, name);
-  assert.match(text, /Follows the workspace or global execution model/);
-  assert.ok(
-    [...page.container.querySelectorAll("button")].some(
-      (node) =>
-        node.textContent.trim() === "Set an execution model for this assistant",
-    ),
-  );
   // Judgement-heavy upkeep flows follow the assistant by default.
   for (const group of ["Project summaries", "Memory upkeep", "Project upkeep"])
     assert.equal(
@@ -1714,25 +1698,6 @@ test("each of the assistant's flows chooses its model, with its trigger and the 
       group,
     );
 
-  await act(async () =>
-    [...page.container.querySelectorAll("button")]
-      .find(
-        (node) =>
-          node.textContent.trim() ===
-          "Set an execution model for this assistant",
-      )
-      .click(),
-  );
-  assert.deepEqual(draft.executionModels, {
-    providerKind: "",
-    providerId: "",
-    runtime: "",
-    model: "",
-    workerGroupId: "",
-    effort: "",
-    alternatives: [],
-  });
-  await rerender();
   await act(async () => radio("Memory upkeep", "Choose one").click());
   // Nothing saved until a provider is chosen; the choice stays shown.
   assert.equal(draft.roleOverrides.memory, undefined);
@@ -2106,6 +2071,8 @@ test("completion evidence opens its owner workspace instead of the workspace cur
 test("item plan preserves routing, dependencies and an unknown execution without claiming completion", async () => {
   const { ItemDetail } =
     await import("../src/features/personal-agent/items-detail.tsx");
+  const { ItemDetailPane } =
+    await import("../src/features/personal-agent/items-detail-pane.tsx");
   const item = {
     id: "item-plan",
     text: "Compare synthetic options",
@@ -2149,7 +2116,7 @@ test("item plan preserves routing, dependencies and an unknown execution without
     updatedAt: iso(0),
     helpers: [],
   };
-  const page = await render(ItemDetail, {
+  const props = {
     assistantId: undefined,
     detail: { item, events: [] },
     error: "",
@@ -2169,20 +2136,22 @@ test("item plan preserves routing, dependencies and an unknown execution without
     onOpenAssistant: () => {},
     onChanged: async () => {},
     onDeleted: () => {},
+  };
+  const pane = await render(ItemDetailPane, {
+    ...props,
+    tab: "execution",
+    onClose() {},
+    onTab() {},
+    insideDialog: false,
   });
-  await act(async () => button(page.container, "Progress details").click());
-  const details = document.querySelector('[role="dialog"]');
-  assert.ok(details, "progress details opens the full item dialog");
-  assert.match(details.textContent, /Full item details/);
+  const details = pane.container;
+  assert.match(details.textContent, /Execution plan/);
   assert.match(details.textContent, /previous owner already has the sources/);
   assert.match(details.textContent, /Waiting on: Agree on criteria/);
   assert.match(details.textContent, /Outcome unknown/);
   assert.match(details.textContent, /Reconcile its existing conversation/);
-  const close = details.querySelector(
-    'button[aria-label="Close Full item details"]',
-  );
-  assert.ok(close);
-  await act(async () => close.click());
+  await pane.unmount();
+  const page = await render(ItemDetail, { ...props, onOpenPanel() {} });
   // Asking the assistant to continue sits in the item's menu, not on a line.
   assert.equal(
     [...page.container.querySelectorAll("button")].some(

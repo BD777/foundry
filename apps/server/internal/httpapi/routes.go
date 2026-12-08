@@ -475,8 +475,16 @@ func (s *Server) routeTable() []route {
 		fn("POST /api/profiles/{id}/credential/clear", s.handleClearProfileCredential, connectionOwner("id")),
 		// And who owns the device it checks on (in handler).
 		fn("POST /api/profiles/{id}/check", s.handleCheckProfile, connectionOwner("id")),
-		// Model guides (model_guides.go): the person reads them; sessions write through the model_guides tool.
+		// Model guides: account reads and edits, plus session-scoped MCP access.
+		fn("GET /api/model-providers/{id}/facts", s.handleModelProviderFacts, accountOnly()),
+		fn("PUT /api/model-providers/{id}/facts", s.handleModelProviderFacts, accountOnly()),
+		fn("GET /api/workspaces/{id}/model-options", s.handleWorkspaceModelOptions, accountOnly()),
+		fn("GET /api/model-preference", s.handleModelPreference, accountOnly()),
+		fn("PUT /api/model-preference", s.handleModelPreference, accountOnly()),
 		fn("GET /api/model-guides", s.handleListModelGuides, accountOnly()),
+		fn("GET /api/model-guides/vocabulary", s.handleGetModelTaskVocabulary, accountOnly()),
+		fn("PUT /api/model-guides/vocabulary", s.handlePutModelTaskVocabulary, accountOnly()),
+		fn("PUT /api/model-guides/{id}", s.handlePutModelGuide, accountOnly()),
 		fn("GET /api/model-guides/resolve", s.handleResolveModelGuide, accountOnly()),
 		fn("POST /api/model-guides/resolve", s.handleResolveModelGuides, accountOnly()),
 		fn("GET /api/model-guides/{id}", s.handleGetModelGuide, accountOnly()),
@@ -723,6 +731,9 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/personal-agent/items/report", s.handleReportPersonalAgentItems, personOnly()),
 		fn("GET /api/personal-agent/items/{id}", s.handleGetPersonalAgentItem, personOnly()),
 		fn("PUT /api/personal-agent/items/{id}", s.handleEditPersonalAgentItem, personOnly()),
+		fn("POST /api/personal-agent/items/{id}/deliverables/confirm", s.handlePersonalAgentDeliverableAction("confirm"), personOnly()),
+		fn("POST /api/personal-agent/items/{id}/deliverables/accept", s.handlePersonalAgentDeliverableAction("accept"), personOnly()),
+		fn("POST /api/personal-agent/items/{id}/deliverables/reject", s.handlePersonalAgentDeliverableAction("reject"), personOnly()),
 		fn("DELETE /api/personal-agent/items/{id}", s.handleDeletePersonalAgentItem, personOnly()),
 
 		agent(fn("POST /api/chats/archive", s.handleArchiveChats, inHandler())),

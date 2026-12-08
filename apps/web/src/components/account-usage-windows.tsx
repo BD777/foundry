@@ -8,6 +8,7 @@ export function AccountUsageWindows({
   windows,
   compact = false,
   footer,
+  windowFooter,
   resetAsOf,
 }: {
   windows: readonly NativeAccountUsage[];
@@ -15,6 +16,7 @@ export function AccountUsageWindows({
   compact?: boolean;
   /** Observation-level detail beside the last visible window’s reset time. */
   footer?: ReactNode;
+  windowFooter?: (window: NativeAccountUsage, index: number) => ReactNode;
   /** Expired observations lose their percentage and show the reset state. */
   resetAsOf?: number;
 }) {
@@ -81,7 +83,8 @@ export function AccountUsageWindows({
               />
             ) : null}
             {(!expired && reset && Number.isFinite(reset.getTime())) ||
-            (footer && index === windows.length - 1) ? (
+            (footer && index === windows.length - 1) ||
+            windowFooter ? (
               <div className="flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-0.5 [&>small]:text-2xs [&>small]:text-ink-muted">
                 {!expired && reset && Number.isFinite(reset.getTime()) ? (
                   <small>
@@ -95,6 +98,7 @@ export function AccountUsageWindows({
                     })}
                   </small>
                 ) : null}
+                {windowFooter?.(window, index)}
                 {index === windows.length - 1 ? footer : null}
               </div>
             ) : null}

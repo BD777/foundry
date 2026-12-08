@@ -33,6 +33,7 @@ export function ItemHistory({
         {sorted.map((event) => (
           <TimelineRow
             event={event}
+            item={item}
             key={event.id}
             language={language}
             t={t}
@@ -41,7 +42,7 @@ export function ItemHistory({
           />
         ))}
       </ol>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+      <dl className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
         <TimeRow
           label={t("items.detail.created")}
           language={language}
@@ -82,38 +83,118 @@ function TimeRow({
   value: string;
 }) {
   return (
-    <>
-      <dt className="text-ink-muted">{label}</dt>
+    <div className="grid gap-0.5">
+      <dt className="text-xs text-ink-muted">{label}</dt>
       <dd className="text-ink">
         <time dateTime={value} title={fullWhen(value)}>
           {shortWhen(value, language)}
         </time>
         <span className="ms-2 text-ink-faint">{relativeWhen(value)}</span>
       </dd>
-    </>
+    </div>
   );
 }
 
 function TimelineRow({
   event,
+  item,
   language,
   t,
   workspaces,
   workspacesLoaded,
 }: {
   event: PersonalAgentItemEvent;
+  item: PersonalAgentItem;
   language: string;
   t: TFunction<"personalAgent">;
   workspaces: WorkspaceProjection[];
   workspacesLoaded: boolean;
 }) {
-  const detail = event.detail ?? {};
   const actor: Record<PersonalAgentItemEvent["actor"], string> = {
     person: t("items.actor.person"),
     assistant: t("items.actor.assistant"),
     foundry: t("items.actor.foundry"),
     session: t("items.actor.session"),
   };
+  const detail = event.detail;
+  const deliverableTitle = (id: string) =>
+    item.plan?.deliverables?.find((entry) => entry.id === id)?.text ?? id;
+  return (
+    <li className="grid min-w-0 gap-1 border-b border-line-soft py-2">
+      <div className="flex flex-wrap gap-x-2">
+        <time
+          className="text-xs text-ink-faint tabular-nums"
+          dateTime={event.at}
+          title={fullWhen(event.at)}
+        >
+          {shortWhen(event.at, language)}
+        </time>
+        <span className="flex-none text-xs text-ink-muted">
+          {actor[event.actor]}
+        </span>
+      </div>
+      <p className="min-w-0 text-sm text-ink wrap-anywhere">
+        {itemEventLabel(event, t, workspaces, workspacesLoaded)}
+      </p>
+      {detail?.deliverableId ? (
+        <p className="text-sm text-ink-muted wrap-anywhere">
+          {deliverableTitle(detail.deliverableId)}
+        </p>
+      ) : null}
+      {detail?.reason && event.kind === "status_changed" ? (
+        <p className="text-sm text-ink-muted wrap-anywhere">{detail.reason}</p>
+      ) : null}
+      {detail?.quote && event.kind === "deliverable_rejected" ? (
+        <p className="text-sm whitespace-pre-wrap text-ink-muted wrap-anywhere">
+          {detail.quote}
+        </p>
+      ) : null}
+      {detail?.deliverableChanges?.length ? (
+        <ul className="grid min-w-0 gap-1 text-sm text-ink-muted">
+          {detail.deliverableChanges.map((change) => (
+            <li key={change.id} className="wrap-anywhere">
+              <p>
+                {change.afterText ??
+                  change.beforeText ??
+                  deliverableTitle(change.id)}
+              </p>
+              {change.beforeText &&
+              change.afterText &&
+              change.beforeText !== change.afterText ? (
+                <p>
+                  {t("items.event.deliverableChange", {
+                    from: change.beforeText,
+                    to: change.afterText,
+                  })}
+                </p>
+              ) : null}
+              {change.beforeDoneWhen &&
+              change.afterDoneWhen &&
+              change.beforeDoneWhen !== change.afterDoneWhen ? (
+                <p>
+                  {t("items.event.deliverableChange", {
+                    from: change.beforeDoneWhen,
+                    to: change.afterDoneWhen,
+                  })}
+                </p>
+              ) : null}
+              {change.changeReason ? <p>{change.changeReason}</p> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+export function itemEventLabel(
+  event: PersonalAgentItemEvent,
+  t: TFunction<"personalAgent">,
+  workspaces: WorkspaceProjection[],
+  workspacesLoaded: boolean,
+  { compact = false } = {},
+) {
+  const detail = event.detail ?? {};
   const owner = (value?: string) =>
     value === "person"
       ? t("items.card.you")
@@ -121,73 +202,80 @@ function TimelineRow({
         ? t("items.owner.assistant")
         : (value ?? "");
   const title = detail.title || t("items.helper.unnamed");
-  let line: string;
   switch (event.kind) {
     case "created":
-      line = t("items.event.created");
-      break;
+      return t("items.event.created");
     case "edited":
-      line = t("items.event.edited");
-      break;
+      return t("items.event.edited");
     case "owner_changed":
-      line = t("items.event.ownerChanged", {
+      return t("items.event.ownerChanged", {
         from: owner(detail.from),
         to: owner(detail.to),
       });
-      break;
     case "status_changed":
-      line = t("items.event.statusChanged", {
+      return t("items.event.statusChanged", {
         from: itemStatusLabel(detail.from, t),
         to: itemStatusLabel(detail.to, t),
       });
-      break;
     case "summary_updated":
-      line = t("items.event.summaryUpdated");
-      break;
+      return t("items.event.summaryUpdated");
     case "session_tracked":
-      line = t("items.event.sessionTracked");
-      break;
+      return t("items.event.sessionTracked");
     case "session_untracked":
-      line = t("items.event.sessionUntracked");
-      break;
+      return t("items.event.sessionUntracked");
     case "helper_started":
-      line = t("items.event.helperStarted", { title });
-      break;
+      return t("items.event.helperStarted", { title });
     case "helper_ended":
-      line = t("items.event.helperEnded", {
+      return t("items.event.helperEnded", {
         title,
         status: helperStatusLabel(detail.to ?? "done", t),
       });
-      break;
     case "needs_you_opened":
-      line = detail.title
+      return !compact && detail.title
         ? t("items.event.needsYouOpenedFor", { what: detail.title })
         : t("items.event.needsYouOpened");
-      break;
     case "needs_you_answered":
-      line = detail.quote
+      return !compact && detail.quote
         ? t("items.event.needsYouAnsweredWith", { words: detail.quote })
         : t("items.event.needsYouAnswered");
-      break;
     case "archived":
-      line = t("items.event.archived");
-      break;
+      return t("items.event.archived");
     case "restored":
-      line = t("items.event.restored");
-      break;
+      return t("items.event.restored");
     case "claimed":
-      line = detail.from
+      return detail.from
         ? t("items.event.claimedReplaced")
         : t("items.event.claimed");
-      break;
     case "released":
-      line = t("items.event.released");
-      break;
+      return t("items.event.released");
     case "decided":
-      line = t("items.event.decided", { decision: detail.decision ?? "" });
-      break;
+      return compact
+        ? t("items.event.decisionRecorded")
+        : t("items.event.decided", { decision: detail.decision ?? "" });
+    case "deliverables_updated":
+      return t("items.event.deliverablesUpdated");
+    case "deliverable_confirmed":
+      return t("items.event.deliverableConfirmed");
+    case "deliverable_verified":
+      return detail.verdict
+        ? t(`items.deliverables.review.${detail.verdict}`)
+        : t("items.event.deliverableVerified");
+    case "deliverable_accepted": {
+      const verification = detail.verificationStale
+        ? t("items.deliverables.review.stale")
+        : detail.verdict
+          ? t(`items.deliverables.review.${detail.verdict}`)
+          : t("items.event.noVerification");
+      return compact
+        ? t("items.event.deliverableAccepted")
+        : t("items.event.deliverableAcceptedWithVerification", {
+            verification,
+          });
+    }
+    case "deliverable_rejected":
+      return t("items.event.deliverableRejected");
     case "rehomed":
-      line = t("items.event.rehomed", {
+      return t("items.event.rehomed", {
         from:
           workspaceLabel(detail.from, workspaces, t, workspacesLoaded) ||
           t("loading"),
@@ -195,23 +283,5 @@ function TimelineRow({
           workspaceLabel(detail.to, workspaces, t, workspacesLoaded) ||
           t("loading"),
       });
-      break;
   }
-  return (
-    <li className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-b border-line-soft py-2">
-      <time
-        className="flex-none text-xs text-ink-faint tabular-nums"
-        dateTime={event.at}
-        title={fullWhen(event.at)}
-      >
-        {shortWhen(event.at, language)}
-      </time>
-      <span className="flex-none text-xs text-ink-muted">
-        {actor[event.actor]}
-      </span>
-      <p className="col-span-full min-w-0 text-sm text-ink wrap-anywhere">
-        {line}
-      </p>
-    </li>
-  );
 }

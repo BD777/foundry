@@ -282,11 +282,64 @@ func ItemFile(item store.PersonalAgentListItem, helpers []store.PersonalAgentTas
 	if plan == nil {
 		plan = &store.PersonalAgentItemPlan{}
 	}
-	section("完成标准")
-	for _, criterion := range plan.Acceptance {
-		out.WriteString("- " + itemFileLine(criterion) + "\n")
+	section("交付")
+	if plan.Outcome != nil && *plan.Outcome != "" {
+		fmt.Fprintf(&out, "完成即：%s\n\n", itemFileLine(*plan.Outcome))
 	}
-	if len(plan.Acceptance) == 0 {
+	for _, d := range plan.Deliverables {
+		contract := "草案 (draft)"
+		if d.ConfirmedAt != "" {
+			contract = "已确认 (confirmed) · " + zonedTime(d.ConfirmedAt, location)
+		}
+		fmt.Fprintf(&out, "- %s [%s] %s · %s\n", itemFileLine(d.ID), d.State, itemFileLine(d.Text), contract)
+		if strings.TrimSpace(d.Text) == strings.TrimSpace(d.DoneWhen) {
+			out.WriteString("  - 完成标准待补 (done-when still to write)\n")
+		} else {
+			fmt.Fprintf(&out, "  - 完成标准：%s\n", itemFileLine(d.DoneWhen))
+		}
+		if d.Note != "" {
+			fmt.Fprintf(&out, "  - 备注：%s\n", itemFileLine(d.Note))
+		}
+		if d.Conclusion != "" {
+			out.WriteString("  - 交付结论\n\n")
+			for _, line := range strings.Split(d.Conclusion, "\n") {
+				fmt.Fprintf(&out, "    %s\n", line)
+			}
+			out.WriteByte('\n')
+		}
+		for _, ref := range d.Refs {
+			fmt.Fprintf(&out, "  - %s\n", itemDeliverableRefLine(ref))
+		}
+		if v := d.Verification; v != nil {
+			verdict := string(v.Verdict)
+			if store.DeliverableVerificationStale(d) {
+				verdict += " (stale)"
+			}
+			fmt.Fprintf(&out, "  - 核验：%s · %s · %s\n", verdict, v.VerifierSessionID, zonedTime(v.At, location))
+			fmt.Fprintf(&out, "    - 方法：%s\n    - 结论：%s\n", itemFileLine(v.Method), itemFileLine(v.Conclusion))
+			for _, ref := range v.Refs {
+				fmt.Fprintf(&out, "    - %s\n", itemDeliverableRefLine(ref))
+			}
+		}
+		if d.RejectedAt != "" {
+			fmt.Fprintf(&out, "  - 上次打回：%s · %s\n", zonedTime(d.RejectedAt, location), itemFileLine(d.Rejection))
+		}
+		if d.AcceptedAt != "" {
+			fmt.Fprintf(&out, "  - 已验收：%s\n", zonedTime(d.AcceptedAt, location))
+		}
+		if d.CreatedBy != nil && d.CreatedAt != "" {
+			creator := string(d.CreatedBy.Kind)
+			if d.CreatedBy.SessionID != "" {
+				creator += " " + d.CreatedBy.SessionID
+			}
+			fmt.Fprintf(&out, "  - 提出：%s · %s\n", creator, zonedTime(d.CreatedAt, location))
+		}
+		if d.UpdatedAt != "" {
+			fmt.Fprintf(&out, "  - 最近更新：%s\n", zonedTime(d.UpdatedAt, location))
+		}
+		fmt.Fprintf(&out, "  - Helpers ended since this deliverable last changed: %d\n", store.DeliverableHelpersEndedSince(d, item.CreatedAt, helpers))
+	}
+	if len(plan.Deliverables) == 0 {
 		none()
 	}
 
@@ -377,6 +430,13 @@ func itemDecisions(events []store.PersonalAgentItemEvent, location *time.Locatio
 }
 
 // itemEventLine is one timeline event: when, who, what, and its detail.
+func itemDeliverableRefLine(ref store.PersonalAgentItemDeliverableRef) string {
+	if ref.Label != "" {
+		return fmt.Sprintf("[%s] %s (%s)", ref.Kind, itemFileLine(ref.Label), itemFileLine(ref.Ref))
+	}
+	return fmt.Sprintf("[%s] %s", ref.Kind, itemFileLine(ref.Ref))
+}
+
 func itemEventLine(event store.PersonalAgentItemEvent, location *time.Location) string {
 	line := "- " + zonedTime(event.At, location) + " · " + event.Actor + " · " + event.Kind
 	detail := event.Detail
@@ -384,6 +444,31 @@ func itemEventLine(event store.PersonalAgentItemEvent, location *time.Location) 
 		return line
 	}
 	var parts []string
+	if detail.DeliverableID != "" {
+		parts = append(parts, detail.DeliverableID)
+	}
+	if detail.Verdict != "" {
+		verdict := string(detail.Verdict)
+		if detail.VerificationStale {
+			verdict += " (stale)"
+		}
+		parts = append(parts, verdict)
+	}
+	for _, change := range detail.DeliverableChanges {
+		text := change.ID + " " + string(change.Kind)
+		if change.From != "" || change.To != "" {
+			text += fmt.Sprintf(" [%s → %s]", change.From, change.To)
+		}
+		if change.BeforeText != "" {
+			text += fmt.Sprintf(" · text %q → %q · doneWhen %q → %q",
+				itemFileLine(change.BeforeText), itemFileLine(change.AfterText),
+				itemFileLine(change.BeforeDoneWhen), itemFileLine(change.AfterDoneWhen))
+		}
+		if change.ChangeReason != "" {
+			text += " · " + itemFileLine(change.ChangeReason)
+		}
+		parts = append(parts, text)
+	}
 	if detail.From != "" || detail.To != "" {
 		from, to := detail.From, detail.To
 		if event.Kind == store.PersonalAgentItemEventRehomed {
@@ -413,7 +498,7 @@ func itemEventLine(event store.PersonalAgentItemEvent, location *time.Location) 
 	if decision := itemFileLine(detail.Decision); decision != "" {
 		parts = append(parts, decision)
 	}
-	if quote := itemFileLine(detail.Quote); quote != "" && event.Kind == store.PersonalAgentItemEventNeedsYouAnswered {
+	if quote := itemFileLine(detail.Quote); quote != "" && (event.Kind == store.PersonalAgentItemEventNeedsYouAnswered || event.Kind == store.PersonalAgentItemEventDeliverableRejected) {
 		parts = append(parts, "「"+quote+"」")
 	}
 	if len(parts) > 0 {

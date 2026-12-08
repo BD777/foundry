@@ -11,6 +11,7 @@ import (
 
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
+	"github.com/foundry-dev/foundry/apps/server/internal/textcut"
 )
 
 // Sessions as the Foundry tools name and list them: a tool that acts on a
@@ -84,10 +85,15 @@ type mcpSessionItem struct {
 	// Progress is the cheap glance for a running session: its last event and
 	// deterministic flags. get_session adds the plan step, question, tasks
 	// and budget.
-	Progress *listSessionProgress `json:"progress,omitempty"`
+	Progress   *listSessionProgress     `json:"progress,omitempty"`
+	ActiveTurn *store.SessionActiveTurn `json:"activeTurn,omitempty"`
 }
 
-const defaultMCPSessionListLimit = 20
+const (
+	defaultMCPSessionListLimit = 20
+	activeMCPSessionListLimit  = 8
+	activeFilePathBudget       = 640
+)
 
 func (s *Server) deviceLabels(ctx context.Context) map[string]string {
 	labels := map[string]string{}
@@ -114,7 +120,11 @@ func sessionListItem(item store.SessionListItem, devices map[string]string) mcpS
 }
 
 func (s *Server) listSessionsForMCP(call mcpCall) (string, error) {
+	activeOnly := mcpArgBool(call.args, "activeOnly")
 	if usesWorkspaceChatFacts(call.args) {
+		if activeOnly {
+			return "", invalid("activeOnly lists workspace sessions and cannot be combined with Assistant chat filters")
+		}
 		return s.listWorkspaceChatFactsForMCP(call)
 	}
 	ctx, actor, args := call.r.Context(), call.actor, call.args
@@ -123,6 +133,18 @@ func (s *Server) listSessionsForMCP(call mcpCall) (string, error) {
 		WorkspaceID: call.workspace,
 		Cursor:      mcpArgString(args, "cursor"),
 		Limit:       mcpArgNumber(args, "limit", defaultMCPSessionListLimit),
+	}
+	if activeOnly {
+		query.ActiveOnly = true
+		scope, err := s.contextScope(ctx, actor)
+		if err != nil {
+			return "", err
+		}
+		query.ItemUserID = cmp.Or(actor.AccountID(), scope.agentFor)
+		query.Limit = min(query.Limit, activeMCPSessionListLimit)
+		if query.Limit <= 0 {
+			query.Limit = activeMCPSessionListLimit
+		}
 	}
 	if query.Archived != "" && query.Archived != "exclude" && query.Archived != "include" && query.Archived != "only" {
 		return "", invalid("archived must be exclude, only or include")
@@ -152,12 +174,33 @@ func (s *Server) listSessionsForMCP(call mcpCall) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	devices := s.deviceLabels(ctx)
 	items := make([]mcpSessionItem, len(page.Sessions))
-	for index, item := range page.Sessions {
-		items[index] = sessionListItem(item, devices)
+	if activeOnly {
+		for index, item := range page.Sessions {
+			turn := item.ActiveTurn
+			if turn != nil {
+				left := activeFilePathBudget
+				paths := turn.FilesWritten[:0]
+				for _, path := range turn.FilesWritten {
+					quoted, _ := json.Marshal(path)
+					left -= len(quoted) + 1
+					if left < 0 {
+						turn.MoreFiles = true
+						break
+					}
+					paths = append(paths, path)
+				}
+				turn.FilesWritten = paths
+			}
+			items[index] = mcpSessionItem{ID: item.ID, Title: textcut.Excerpt(item.Title, 160), Status: item.Status, WorkspaceID: item.WorkspaceID, ActiveTurn: turn}
+		}
+	} else {
+		devices := s.deviceLabels(ctx)
+		for index, item := range page.Sessions {
+			items[index] = sessionListItem(item, devices)
+		}
+		s.attachListProgress(ctx, items)
 	}
-	s.attachListProgress(ctx, items)
 	fields := []string{`"sessions": ` + encodeLines(items)}
 	if page.NextCursor != "" {
 		cursor, _ := json.Marshal(page.NextCursor)
@@ -237,6 +280,8 @@ func (s *Server) createSessionForMCP(call mcpCall) (string, error) {
 		return "", &statusError{http.StatusBadRequest, errors.New("nativeSessionId is not accepted: continue a Foundry session with send_message, start from a copy of its transcript with forkSessionId, or read a native chat with read_context")}
 	}
 	input := store.CreateAgentSessionInput{
+		TaskType:                  mcpArgString(args, "taskType"),
+		ModelChoiceReason:         mcpArgString(args, "modelChoiceReason"),
 		WorkspaceID:               call.workspace,
 		Provider:                  mcpArgString(args, "provider"),
 		ProfileID:                 mcpArgString(args, "profileId"),
@@ -261,7 +306,7 @@ func (s *Server) createSessionForMCP(call mcpCall) (string, error) {
 	if !actor.Agent() && input.WorkspaceID == "" && input.ForkSessionID == "" {
 		return "", &statusError{http.StatusBadRequest, errors.New("workspaceId is required")}
 	}
-	fact, err := s.personQuoteFact(ctx, actor, args)
+	fact, err := s.relayPersonQuoteFact(ctx, actor, args)
 	if err != nil {
 		return "", err
 	}
@@ -360,7 +405,7 @@ func (s *Server) sendMessageForMCP(call mcpCall) (string, error) {
 	if target.ArchivedAt != "" {
 		return "", store.ErrSessionArchived
 	}
-	fact, err := s.personQuoteFact(ctx, call.actor, args)
+	fact, err := s.relayPersonQuoteFact(ctx, call.actor, args)
 	if err != nil {
 		return "", err
 	}
@@ -401,20 +446,44 @@ func (s *Server) sendMessageForMCP(call mcpCall) (string, error) {
 	if call.actor.Agent() {
 		s.assistant.AdoptTask(ctx, call.actor.Identity.SessionID, target)
 	}
-	if sender := messageSender(call.actor); sender != "" && mcpArgString(args, "profileId") == "" &&
-		mcpArgString(args, "provider") == "" && mcpArgString(args, "model") == "" {
-		return s.sendInboxMessageForMCP(call, target, sender, attachments)
-	}
 	profileID, provider, model := mcpArgString(args, "profileId"),
 		mcpArgString(args, "provider"), mcpArgString(args, "model")
-	session, err := s.sessionService.Send(ctx, target.ID, store.SendAgentSessionInput{
-		Prompt:          mcpArgString(args, "prompt"),
-		Attachments:     attachments.list(),
-		ProfileID:       profileID,
-		Provider:        provider,
-		Model:           model,
-		SentBySessionID: messageSender(call.actor),
-	}, s.publishHandedOver(attachments))
+	claudeEffort, codexEffort, antigravityEffort := mcpArgString(args, "claudeEffort"),
+		mcpArgString(args, "codexReasoningEffort"), mcpArgString(args, "antigravityEffort")
+	switchBinding := profileID != "" || provider != "" || model != "" || claudeEffort != "" || codexEffort != "" || antigravityEffort != ""
+	if sender := messageSender(call.actor); sender != "" && !switchBinding {
+		return s.sendInboxMessageForMCP(call, target, sender, attachments)
+	}
+	reason := mcpArgString(args, "modelChoiceReason")
+	if err := s.validateSessionModelMetadata(ctx, target.CreatedByUserID, "", reason); err != nil {
+		return "", err
+	}
+	input := store.SendAgentSessionInput{
+		Prompt: mcpArgString(args, "prompt"), Attachments: attachments.list(),
+		ProfileID: profileID, Provider: provider, Model: model, ModelChoiceReason: reason,
+		InputID: mcpArgString(args, "inputId"), SentBySessionID: messageSender(call.actor),
+	}
+	if switchBinding {
+		if _, err := s.controlledSession(ctx, call.actor, target.ID, "switch model"); err != nil {
+			return "", err
+		}
+		if store.IsActiveSessionStatus(target.Status) {
+			return "", &statusError{http.StatusConflict, errors.New("cancel the active turn or let it finish before switching the model")}
+		}
+		input.RequireIdle = true
+		selected := store.CreateAgentSessionInput{
+			WorkspaceID: target.WorkspaceID, ParentSessionID: target.ID, CreatedByUserID: target.CreatedByUserID,
+			Provider: provider, ProfileID: profileID, Model: model, TaskType: target.Input.TaskType, ModelChoiceReason: reason,
+			ClaudeEffort: claudeEffort, CodexReasoningEffort: codexEffort, AntigravityEffort: antigravityEffort,
+		}
+		if err := s.chooseLaunchedModel(ctx, call.actor, &selected); err != nil {
+			return "", err
+		}
+		input.AgentID, input.ProfileID, input.Provider, input.Model = selected.AgentID, selected.ProfileID, selected.Provider, selected.Model
+		input.ModelChoiceReason = selected.ModelChoiceReason
+		input.ClaudeEffort, input.CodexReasoningEffort, input.AntigravityEffort = selected.ClaudeEffort, selected.CodexReasoningEffort, selected.AntigravityEffort
+	}
+	session, err := s.sessionService.Send(ctx, target.ID, input, s.publishHandedOver(attachments))
 	if err != nil {
 		return "", err
 	}

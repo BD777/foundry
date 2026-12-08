@@ -177,7 +177,7 @@ func (s *Server) mcpToolsForRequest(ctx context.Context, r *http.Request, actor 
 	categories := []string{}
 	deferredCount := 0
 	for _, tool := range remoteMCPTools {
-		if available(tool.name) != nil {
+		if legacyModelTool(tool.name) || available(tool.name) != nil {
 			continue
 		}
 		if isMCPCoreToolForRole(role, tool.name) {
@@ -246,7 +246,7 @@ func (s *Server) searchFoundryToolsForMCP(ctx context.Context, actor Actor, args
 
 	matches := []mcpTool{}
 	for _, tool := range remoteMCPTools {
-		if available(tool.name) != nil {
+		if legacyModelTool(tool.name) || available(tool.name) != nil {
 			continue
 		}
 		if exactName != "" {

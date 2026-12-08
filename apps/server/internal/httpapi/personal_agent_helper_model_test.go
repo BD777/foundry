@@ -62,18 +62,12 @@ func TestHelperModelIsTheAssistantsSecondChoice(t *testing.T) {
 	if err != nil || helper.ProfileID != "codex_local" || helper.Model != "cheap-model" || helper.Effort != "low" || helper.SelectionReason != "configured" {
 		t.Fatalf("helper: %+v %v", helper, err)
 	}
-	if preview := f.server.previewHelper(ctx, agent, "ws_alice", "default"); preview.Model != "cheap-model" || preview.Unavailable != "" || preview.Note != "" {
-		t.Fatalf("preview: %+v", preview)
-	}
 
 	// The chosen model is not on that computer: the step waits and the
 	// assistant is told why at once.
 	agent.Settings.RoleOverrides["executor"] = store.PersonalAgentRunPreference{ProfileID: "codex_local", Runtime: "codex", Model: "absent-model"}
 	if _, err := f.server.runs.Resolve(ctx, agent, "executor", "ws_alice"); err == nil || !strings.Contains(err.Error(), "model_unavailable") {
 		t.Fatalf("missing model silently replaced: %v", err)
-	}
-	if preview := f.server.previewHelper(ctx, agent, "ws_alice", "default"); !strings.Contains(preview.Unavailable, "model_unavailable") || preview.Note == "" {
-		t.Fatalf("unavailable preview: %+v", preview)
 	}
 	agent.Settings.RoleOverrides["executor"] = store.PersonalAgentRunPreference{ProfileID: "prof_absent", Runtime: "claude", Model: "x"}
 	if _, err := f.server.runs.Resolve(ctx, agent, "executor", "ws_alice"); err == nil || !strings.Contains(err.Error(), "account_unavailable") {
@@ -89,9 +83,6 @@ func TestHelperModelIsTheAssistantsSecondChoice(t *testing.T) {
 		helper, err = f.server.runs.Resolve(ctx, agent, "executor", "ws_alice")
 		if err != nil || helper.SelectionReason != run.ReasonUsedDeviceDefault || helper.Model == "absent-model" || helper.Model == "x" {
 			t.Fatalf("fallback for %+v: %+v %v", override, helper, err)
-		}
-		if preview := f.server.previewHelper(ctx, agent, "ws_alice", "default"); preview.Reason != run.ReasonUsedDeviceDefault || preview.Note == "" {
-			t.Fatalf("fallback preview: %+v", preview)
 		}
 	}
 
@@ -232,7 +223,7 @@ func TestExecutorWorkerGroupAndAlternatives(t *testing.T) {
 	}
 }
 
-func TestDispatchItemRejectsExecutionChoiceOutsideTheList(t *testing.T) {
+func TestDispatchItemRejectsRetiredExecutionChoice(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
@@ -258,8 +249,8 @@ func TestDispatchItemRejectsExecutionChoiceOutsideTheList(t *testing.T) {
 		"stepKey": "reject-choice", "workspaceId": "ws_alice",
 		"prompt": "Do not run with an unlisted model.", "executionChoice": "not-listed",
 	})
-	if !failed || !strings.Contains(text, "executionChoice") {
-		t.Fatalf("unlisted executionChoice was accepted: %s", text)
+	if !failed || !strings.Contains(text, "legacy_model_selection_retired") {
+		t.Fatalf("dispatch_item with a retired executionChoice = %s, failed = %v", text, failed)
 	}
 }
 

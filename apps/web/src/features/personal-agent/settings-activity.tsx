@@ -6,7 +6,7 @@ import { Alert } from "../../components/ui/alert";
 import { Badge, type BadgeProps } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { serverErrorText } from "../../lib/errors";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { CompactTime } from "../../components/ui/compact-time";
 import { Skeleton } from "../../components/ui/loading";
 import { PaMuted } from "./pa-muted";
 import { DividedList } from "../../components/ui/divided-list";
@@ -114,9 +114,10 @@ export function ActivitySection({
                 className="grid grid-cols-[110px_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 py-2.25 text-sm max-sidebar:grid-cols-[minmax(0,1fr)]"
                 key={record.id}
               >
-                <PaMuted as="span" title={fullWhen(record.createdAt)}>
-                  {relativeWhen(record.createdAt)}
-                </PaMuted>
+                <CompactTime
+                  at={record.createdAt}
+                  className="text-xs leading-[1.55] text-ink-muted"
+                />
                 <span className="grid min-w-0 gap-0.5 wrap-anywhere text-ink">
                   <strong>
                     {knownTools.has(record.tool)

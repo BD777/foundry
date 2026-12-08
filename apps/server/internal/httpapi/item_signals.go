@@ -148,7 +148,7 @@ func (s *Server) sendWaitingItemSignals(ctx context.Context, target assistant.Si
 		}
 	}
 	formatPrompt := func(signal store.PersonalAgentItemSignal, bootstrapped bool) string {
-		prompt := signal.Prompt
+		prompt := sessions.FoundryAnswerPrompt(signal.Prompt, signal.Source)
 		if signal.Source != nil && signal.Source.NoticeKind == itemIdleNoticeKind {
 			switch {
 			case handoff != nil:

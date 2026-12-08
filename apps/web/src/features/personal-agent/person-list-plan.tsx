@@ -29,6 +29,7 @@ export function ItemPlan({
   meta,
   detailsOpen = false,
   itemChoice = false,
+  insideDialog = false,
   detailsId,
   className,
 }: {
@@ -38,6 +39,7 @@ export function ItemPlan({
   detailsOpen?: boolean;
   /** The item API saves a choice of routing and dependencies. */
   itemChoice?: boolean;
+  insideDialog?: boolean;
   detailsId?: string;
   /** Where the plan sits: the detail pane sets its own inset and alignment. */
   className?: string;
@@ -95,7 +97,6 @@ export function ItemPlan({
       "existing_owner_conflict",
       "owner_permission_required",
       "dispatch_unavailable",
-      "workspace_writer_busy",
       "execution_completed_requires_evidence",
       "execution_failed",
       "execution_cancelled",
@@ -217,48 +218,52 @@ export function ItemPlan({
                 )}
               </FieldHint>
             ) : null}
-            {["pending", "waiting"].includes(latest.status) &&
-            !latest.sessionId ? (
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  setBusy(true);
-                  setError("");
-                  void cancelPendingPersonalAgentOperation(
-                    assistantId,
-                    latest.id,
-                    latest.revision,
-                  )
-                    .then(() => onRefresh?.())
-                    .catch((e) => setError(serverErrorText(e)))
-                    .finally(() => setBusy(false));
-                }}
-              >
-                {t("planning.cancelPending")}
-              </Button>
-            ) : null}
-            {latest.sessionId ? (
-              <Button
-                size="sm"
-                onClick={() =>
-                  navigateToChat(latest.sessionId!, latest.workspaceId)
-                }
-              >
-                {t("planning.inspectRun")}
-              </Button>
-            ) : null}
+            <ButtonRow>
+              {["pending", "waiting"].includes(latest.status) &&
+              !latest.sessionId ? (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    setError("");
+                    void cancelPendingPersonalAgentOperation(
+                      assistantId,
+                      latest.id,
+                      latest.revision,
+                    )
+                      .then(() => onRefresh?.())
+                      .catch((e) => setError(serverErrorText(e)))
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  {t("planning.cancelPending")}
+                </Button>
+              ) : null}
+              {latest.sessionId ? (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    navigateToChat(latest.sessionId!, latest.workspaceId)
+                  }
+                >
+                  {t("planning.inspectRun")}
+                </Button>
+              ) : null}
+            </ButtonRow>
           </div>
         ) : null}
-        {!itemChoice && (plan?.acceptance?.length ?? 0) > 0 ? (
+        {!itemChoice && (plan?.deliverables?.length ?? 0) > 0 ? (
           <div className="mt-2 grid gap-1">
             <Subheading as="h4" size="caption">
-              {t("planning.acceptance")}
+              {t("items.detail.deliverables")}
             </Subheading>
             <ul className="grid list-disc gap-1 ps-4.5">
-              {plan!.acceptance!.map((criterion, i) => (
-                <li key={i}>
-                  <ClampedText clamp={3}>{criterion}</ClampedText>
+              {plan!.deliverables!.map((deliverable) => (
+                <li key={deliverable.id}>
+                  <ClampedText clamp={3}>
+                    {deliverable.text} · {deliverable.doneWhen}
+                  </ClampedText>
                 </li>
               ))}
             </ul>
@@ -326,6 +331,7 @@ export function ItemPlan({
               <>
                 <SelectMenu
                   ariaLabel={t("planning.mode")}
+                  insideDialog={insideDialog}
                   disabled={busy}
                   value={draft.mode}
                   options={[
@@ -411,6 +417,7 @@ export function ItemPlan({
                   : { mode: "record", progress: "inbox" },
               );
             }}
+            size="sm"
             variant="secondary"
           >
             {t("planning.edit")}

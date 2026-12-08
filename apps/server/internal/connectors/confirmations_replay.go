@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -64,8 +65,13 @@ func (g *ExtensionGateway) ReplayConfirmedWrite(ctx context.Context, proposal st
 	if err != nil {
 		return "", errors.New("the proposal holds no connector request")
 	}
-	upstreamPath := extensionUpstreamPath(account.Provider, gatewayPath)
-	route, ok := externalaccounts.ExtensionRouteFor(data.Routes, spec.Method, upstreamPath)
+	call, denial := parseExtensionCall(&http.Request{
+		Method: spec.Method, URL: &url.URL{Path: gatewayPath, RawQuery: spec.Query},
+	}, account.Provider, data.Descriptor.ServerHeld.Upstream.PathPrefix)
+	if denial != nil {
+		return "", errors.New("the route is no longer in the instance's write directory")
+	}
+	route, ok := externalaccounts.ExtensionRouteFor(data.Routes, call.Method, call.Path)
 	if !ok || strings.ToLower(strings.TrimSpace(route.Access)) != extensionGatewayWrite {
 		return "", errors.New("the route is no longer in the instance's write directory")
 	}
@@ -87,12 +93,18 @@ func (g *ExtensionGateway) ReplayConfirmedWrite(ctx context.Context, proposal st
 	if !externalaccounts.EligibleFor(account, account.WorkspaceIDs, session.WorkspaceID, session.CreatedByUserID, deviceOwner, policy) {
 		return "", errors.New("the account may no longer be used by this session")
 	}
-	query, _ := url.ParseQuery(spec.Query)
-	response, err := g.accounts.DoExtensionRequest(ctx, app, deviceID, spec.Method, upstreamPath, query, http.Header{}, bytes.NewReader(spec.Body))
+	headers := extensionWriteHeaders(spec.Headers, data.Descriptor.ServerHeld.Upstream.Headers)
+	if spec.Headers == nil && json.Valid(spec.Body) {
+		// Legacy proposals did not save request headers. Any type declared
+		// by the connector still takes precedence in DoExtensionRequest.
+		headers.Set("Content-Type", "application/json")
+	}
+	response, err := g.accounts.DoExtensionRequest(ctx, app, deviceID, call.Method, extensionEscapedPath(call.Path), call.Query, headers, bytes.NewReader(spec.Body))
 	if err != nil {
 		return "", errors.New("the connector could not be reached")
 	}
 	defer response.Body.Close()
+	log.Printf("connector replay proposal=%s upstream_status=%d", proposal.ID, response.StatusCode)
 	payload, readErr := io.ReadAll(io.LimitReader(response.Body, extensionDefaultResponseMax))
 	if readErr != nil {
 		return "", errors.New("the connector response could not be read")

@@ -1,5 +1,7 @@
 # Model providers：模型来源的唯一入口
 
+> DEV-375 · 当前的模型选择、来源限额和指南见 [模型选择设计](design/model-choice.md)。本页记录模型来源的早期设计。
+
 状态：P1 已部署（DEV-116）；2026-11-04 本人纠正模型后，P2 按本文实现中。实现与验证流水见 [DEV-116](devlog/DEV-116-model-access-connectors.md)。
 
 ## 问题

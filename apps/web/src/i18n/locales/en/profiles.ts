@@ -1,5 +1,47 @@
 /** Model providers, device accounts and account inspection. */
 export const profiles = {
+  providerLimits: {
+    title: "Limits and pricing",
+    forProvider: "Limits and pricing · {{name}}",
+    threshold: "Admission threshold (%)",
+    thresholdHint:
+      "Foundry refuses new runs when a known account window exceeds this percentage. Default: 95%.",
+    scope: "Settings scope",
+    allModels: "Provider-wide settings",
+    modelId: "Another model ID",
+    modelPlaceholder: "e.g. gpt-5.4-mini",
+    addModel: "Add model",
+    price: "Optional unit prices",
+    priceHint:
+      "USD per million tokens. Leave the entire group empty to use existing price data. Enter 0 for a free token category.",
+    admissionHint:
+      "Foundry refuses new runs at a limit it can verify. Runs already admitted may exceed the monthly budget between usage reports. Provider and model limits both apply. Blank limits leave that limit unset.",
+    save: "Save",
+    cancel: "Cancel",
+    loading: "Loading provider settings…",
+    readFailed: "Could not load provider settings",
+    saveFailed: "Could not save provider settings",
+    invalid:
+      "Check the limits and complete all four prices or leave all four blank.",
+    usageUnknown: "Usage is unknown for this account.",
+    scopeUnknown: "Scope unknown",
+    noObservedTime: "Observation time unavailable",
+    resetUnknown: "Reset time unavailable",
+    fields: {
+      qpm: "Requests per minute (QPM)",
+      tpm: "Tokens per minute (TPM)",
+      maxConcurrency: "Maximum concurrent runs",
+      monthlyBudgetUsdMicros: "Monthly budget (USD)",
+      inputPerMillion: "Input",
+      outputPerMillion: "Output",
+      cacheReadPerMillion: "Cache read",
+      cacheWritePerMillion: "Cache write",
+    },
+    sources: {
+      native_inspection: "Native account reading",
+      session_observation: "Session report",
+    },
+  },
   quota: {
     sessionObservation:
       "Latest usage reported in this session’s model responses · {{time}}.",
@@ -110,10 +152,37 @@ export const profiles = {
     saveFirst: "Save this provider first, then assign devices here.",
   },
   modelGuides: {
+    taskType: "Task type",
+    allTasks: "All task types",
+    archivedTask: "{{label}} (archived)",
+    vocabularyFailed:
+      "Could not load task types. General guides are still available.",
+    emptyTask: "No guide has notes for this task type yet.",
+    editGuide: "Edit guide",
+    taskNotes: "Task notes",
+    bulletLabel: "Task note {{index}}",
+    changeSummary: "Reason for this edit",
+    saveFailed: "Could not save the guide",
+    editConflict: "This guide is now at revision {{revision}}",
+    conflictHint:
+      "Review the current values below. You can keep your draft and choose whether to save it on this revision.",
+    reapply: "Use this revision with my draft",
+    taskStats: "Task statistics",
+    noTaskStats: "No activity with a recorded task type yet.",
+    statOutcomes:
+      "{{sessions}} sessions · {{attempts}} attempts · {{completed}} completed · {{failed}} failed · {{switchedAway}} switched away",
+    statCoverage:
+      "Time {{time}} ({{timed}} measured) · {{tokens}} tokens ({{metered}} metered) · {{rateLimited}} observed 429s",
+    outcomes: {
+      completed: "Completed",
+      failed: "Failed",
+      switched_away: "Switched away",
+      other: "Other",
+    },
     loading: "Loading…",
     title: "Model guides",
     intro:
-      "What your orchestrator knows about handing work to each model. Read-only here: the orchestrator writes them.",
+      "Browse the notes your agents maintain about handing work to each model.",
     empty:
       "No guides yet. Your orchestrator creates one the first time it hands work to a model, or you can ask it to write one now.",
     loadFailed: "Could not read the model guides.",
@@ -131,7 +200,7 @@ export const profiles = {
     copiedExample: "Example copied",
     unlinkedTitle: "Models without a guide",
     unlinkedIntro:
-      "These models run as the default or in a worker group, but no guide covers them. Ask your orchestrator to write one.",
+      "These models are configured without a guide. Ask your orchestrator to add notes when it has evidence.",
     unlinkedSuggested: "Suggested id: {{id}}",
     unlinkedUsedBy: "Used in {{places}}",
     unlinkedCreateExample:
@@ -178,74 +247,6 @@ export const profiles = {
     compareNone: "Pick a revision to compare it with the current guide.",
     compareFailed: "Could not read this revision.",
     compareSame: "Identical to the current guide.",
-  },
-  workerGroups: {
-    title: "Worker groups",
-    intro:
-      "A named set of models, each from any provider. A new worker starts on one member. If that member's account is rate limited, the session moves to a fallback and moves back once the account has recovered.",
-    pairingHint:
-      "Put models that can replace each other in one group: quotas and weights only spread load; they do not indicate capability or cost.",
-    new: "New worker group",
-    empty: "No worker groups yet.",
-    edit: "Edit worker group {{name}}",
-    memberCount_one: "{{count}} model",
-    memberCount_other: "{{count}} models",
-    name: "Group name",
-    namePlaceholder: "Fast and cheap",
-    members: "Models",
-    addMember: "Add model",
-    provider: "Model provider",
-    providerLabel: "Provider of model {{index}}",
-    providerPlaceholder: "Choose a provider",
-    model: "Model",
-    modelLabel: "Model {{index}}",
-    modelPlaceholder: "Choose a model",
-    effort: "Effort",
-    effortLabel: "Effort of model {{index}}",
-    runtimeDefault: "Runtime default",
-    tpm: "Tokens / minute",
-    tpmLabel: "Tokens per minute for model {{index}}",
-    tpmPlaceholder: "Optional",
-    weight: "Weight",
-    weightLabel: "Rotation weight for model {{index}}",
-    removeMember: "Remove model {{index}}",
-    memberHintByQuota:
-      "Picks by remaining quota: each new worker gets the model with the most tokens left in the last minute. Weights are not used. Members a device cannot use are skipped.",
-    memberHintByWeight:
-      "No quotas set: new workers rotate through the models by weight. Members a device cannot use are skipped.",
-    memberWithoutQuota:
-      "Other models have quotas set, so this model will not be selected. Add Tokens / minute, or clear every quota to use weights.",
-    tier: "Role",
-    tierLabel: "Role of model {{index}}",
-    tierPrimary: "Primary",
-    tierFallback: "Fallback",
-    tierHint:
-      "A fallback takes over while its primary's account is rate limited, then the session goes back to the primary. A fallback only takes over from a model of the same runtime.",
-    domain: {
-      healthy: "Healthy · {{active}}/{{limit}} sessions",
-      limited: "Rate limited · back in about {{minutes}} min",
-      limitedNoEta: "Rate limited",
-      probing: "Probing",
-      recovering: "Recovering",
-      withFailovers:
-        "{{text}} · switched to a fallback {{count}} times in the last hour",
-      unusableArrears: "Account unusable: billing arrears (402)",
-      unusableQuota: "Account unusable: quota exhausted",
-      unusableDisabled: "Account unusable: account disabled",
-      unusableOther: "Account unusable ({{reason}})",
-    },
-    modeByQuota: "By quota",
-    modeByWeight: "By weight",
-    missingProvider: "{{name}} (no longer available)",
-    save: "Save group",
-    cancel: "Cancel",
-    saved: "{{name}} saved.",
-    deleted: "{{name}} deleted.",
-    loadFailed: "Could not read the worker groups.",
-    saveFailed: "Could not save this worker group.",
-    deleteFailed: "Could not delete this worker group.",
-    delete: "Delete group",
-    deleteConfirm: "Delete this group?",
   },
   list: {
     title: "On this server",
@@ -544,6 +545,10 @@ export const profiles = {
     saveFailed: "Could not update this device's model providers. Try again.",
   },
   accounts: {
+    deviceMissing:
+      "This device is offline or has been removed. Check the device and try again.",
+    profileMissing:
+      "This model account is no longer available. Refresh its catalog and check the device login.",
     signedInAs: "Signed in as {{account}} · online validity not verified",
     signIn: "Sign in",
     signInLabel: "Sign in to {{name}} on {{device}}",

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -267,7 +268,10 @@ func (s *Server) handleCreateAgentSession(w http.ResponseWriter, r *http.Request
 	}
 	session, err := s.sessionService.DispatchNew(r.Context(), input, sessions.StartOptions{Reconcile: true})
 	if err != nil {
+		var admission *modeladmission.Refusal
 		switch {
+		case errors.As(err, &admission):
+			writeResult(w, nil, err)
 		case errors.Is(err, store.ErrSessionInputExists) && s.replaySentInput(w, r, sent, idempotent):
 		case session.ID != "":
 			// Created, but its device could not take it: the failed session.

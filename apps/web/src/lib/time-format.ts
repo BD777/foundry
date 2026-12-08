@@ -1,10 +1,10 @@
 import { i18n } from "../i18n";
 
-const relativeUnits: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+const relativeUnits = [
   ["day", 86_400_000],
   ["hour", 3_600_000],
   ["minute", 60_000],
-];
+] as const;
 
 /** "3 hours ago", "in 6 days": a timestamp relative to now. */
 export function relativeWhen(
@@ -21,6 +21,36 @@ export function relativeWhen(
     if (Math.abs(delta) >= size)
       return format.format(Math.round(delta / size), unit);
   return format.format(0, "minute");
+}
+
+/** A compact age for a list row, with a calendar date after one week. */
+export function compactWhen(iso: string | undefined, now = Date.now()): string {
+  if (!iso) return "";
+  const at = new Date(iso);
+  const age = now - at.getTime();
+  if (!Number.isFinite(age)) return "";
+
+  const minute = 60_000;
+  const week = 7 * 86_400_000;
+  // Future activity timestamps beyond slight clock skew read as dates.
+  if (age >= week || age <= -minute) {
+    return at.toLocaleDateString(i18n.language, {
+      month: "numeric",
+      day: "numeric",
+      year:
+        at.getFullYear() === new Date(now).getFullYear()
+          ? undefined
+          : "numeric",
+    });
+  }
+  for (const [unit, size] of relativeUnits) {
+    if (age >= size) {
+      return i18n.t(`common:compactTime.${unit}`, {
+        count: Math.floor(age / size),
+      });
+    }
+  }
+  return i18n.t("common:compactTime.now");
 }
 
 /** The full date and time, in the reader's locale (for a tooltip). */

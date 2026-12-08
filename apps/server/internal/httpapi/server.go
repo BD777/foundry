@@ -70,6 +70,8 @@ type Backend interface {
 	store.ProfilePromotionStore
 	store.CodexTransportStore
 	store.ProfileCheckStore
+	store.ModelChoiceStore
+	UpdateModelPreferenceIfCurrent(context.Context, string, string, string) (bool, error)
 	store.IssueExecutionStore
 	store.EvidenceStore
 	store.ResourceStore
@@ -83,6 +85,7 @@ type Backend interface {
 	store.PersonalAgentStore
 	store.PermissionPackageStore
 	store.PersonalAgentListStore
+	SessionModelSwitches(context.Context, string, int, int) ([]store.SessionModelSwitch, error)
 	store.WorkspaceDigestStore
 	store.WorkspaceTermStore
 	store.DevicePlacementStore
@@ -160,6 +163,7 @@ type Server struct {
 	store            Backend
 	// modelCatalogs keeps the catalogs devices answered (agent_model_catalog.go).
 	modelCatalogs modelCatalogCache
+	modelQuotas   modelQuotaCache
 	// connectors is the Connectors module: people's third-party logins
 	// held here, device-held connectors' metadata, the catalog
 	// (connectors.go, external_accounts.go).
@@ -330,6 +334,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.hub.dispatchTiming = server.dispatchTiming
 	server.hub.usageStats = newUsageRecorder(store, server.assistant.SessionRole)
 	server.hub.health = newMemberHealth()
+	server.hub.modelAdmissionQuery = server.modelAdmissionQuery
 	server.wire = openWireRecording(options.WireRecordDir)
 	server.hub.wire = server.wire
 	server.chatQueueKicks = newWorkGroup(server.hub.work)

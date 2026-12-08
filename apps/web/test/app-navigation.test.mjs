@@ -72,8 +72,6 @@ const routes = [
   },
   { view: "locations", selectedDeviceId: "dev2" },
   { view: "devices", selectedDeviceId: "dev2", deviceSection: "resources" },
-  { view: "profiles", providerTab: "default" },
-  { view: "profiles", providerTab: "groups" },
   { view: "profiles", providerTab: "guides" },
   { view: "profiles", providerTab: "subscriptions" },
   { view: "profiles", providerTab: "endpoints" },
@@ -85,20 +83,20 @@ const routes = [
 
 test("workspace sections have canonical URLs while legacy links still resolve", () => {
   // Model providers was "Server connections" at /connections (and /profiles).
-  // Its sections are in the path; the bare page, an unknown section and the
-  // old names open the default execution model.
+  // The bare page, unknown sections, and retired model settings open subscriptions.
   for (const path of [
     "/model-providers",
+    "/model-providers/default",
+    "/model-providers/groups",
     "/model-providers/nope",
     "/connections",
     "/profiles",
   ])
     assert.deepEqual(parseAppRoute(path), {
       view: "profiles",
-      providerTab: "default",
+      providerTab: "subscriptions",
     });
   for (const section of [
-    "groups",
     "guides",
     "subscriptions",
     "endpoints",
@@ -115,7 +113,7 @@ test("workspace sections have canonical URLs while legacy links still resolve", 
   }
   assert.equal(
     pathForAppRoute({ view: "profiles" }),
-    "/model-providers/default",
+    "/model-providers/subscriptions",
   );
   // Connectors has one tab per connector in its path; the bare page and the
   // old External accounts page open the first tab. Which kinds exist is the

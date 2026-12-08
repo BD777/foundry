@@ -1,3 +1,4 @@
+import { accountErrorMessage } from "./account-error-message";
 import { ToastFeedback } from "../../components/ui/toast";
 import { AgentRuntimeUpdateNotice } from "./agent-runtime-update-notice";
 import { AgentRuntimeStatus } from "./agent-runtime-status";
@@ -26,6 +27,7 @@ import { MutedText } from "../../components/ui/text";
 import { cn } from "../../lib/cn";
 import { runtimeMeta } from "../../components/agent-runtime/runtime-mark";
 import { DeviceAccountDefaults } from "./device-account-defaults";
+import { SubscriptionProviderSettings } from "./provider-settings";
 import { AccountInspection } from "./account-inspection";
 import { ProviderProxyDialog } from "./provider-proxy-dialog";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -220,7 +222,7 @@ export function RuntimeAccountRow({
               as="span"
               className="text-xs leading-normal font-normal text-ink-muted"
             >
-              {summary}
+              {accountErrorMessage(summary)}
               {currentProxy
                 ? t("providerProxy.summaryInline", { proxy: currentProxy })
                 : null}
@@ -441,7 +443,9 @@ export function RuntimeAccountRow({
           onUpdate={() => void installCli()}
         />
       ) : null}
-      {error ? <ToastFeedback tone="error" title={error} /> : null}
+      {error ? (
+        <ToastFeedback tone="error" title={accountErrorMessage(error)} />
+      ) : null}
       {proxyDone ? <ToastFeedback tone="success" title={proxyDone} /> : null}
       {device.owned !== false ? (
         <ProviderProxyDialog
@@ -473,6 +477,14 @@ export function RuntimeAccountRow({
               online={online}
               onChecked={onRefresh}
             />
+            {local && device.owned !== false && !local.baseUrl ? (
+              <SubscriptionProviderSettings
+                key={`${local.id}:${local.runtimeGeneration ?? ""}`}
+                profileId={local.id}
+                deviceId={device.id}
+                runtime={runtime}
+              />
+            ) : null}
             {device.owned !== false ? (
               <section className="grid min-w-0 content-start gap-2 border-t border-line-soft pt-4">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">

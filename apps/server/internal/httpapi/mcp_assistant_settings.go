@@ -62,7 +62,7 @@ var assistantSettingSections = []struct {
 	{"quietHours", []string{"activeHoursStart", "activeHoursEnd", "urgentAnytime"}},
 	{"digest", []string{"dailyDigest", "dailyDigestTime"}},
 	{"interface", []string{"homePage", "simpleInterface"}},
-	{"models", []string{"assistantModel", "delegateModel", "assistantProfileId"}},
+	{"models", []string{"assistantModel", "assistantProfileId", "runDefault", "roleOverrides", "preference"}},
 	{"feishu", []string{"feishuDirectChat", "feishuAppId"}},
 }
 
@@ -76,8 +76,26 @@ func (s *Server) assistantSettingsForMCP(call mcpCall) (string, error) {
 	}
 	switch op := mcpArgString(call.args, "op"); op {
 	case "get":
-		return assistantSettingsGet(scope.Agent, mcpArgList(call.args, "sections"))
+		sections := mcpArgList(call.args, "sections")
+		var preference string
+		if len(sections) == 0 || slices.Contains(sections, "models") {
+			preference, err = s.store.GetModelPreference(ctx, scope.Agent.UserID)
+			if err != nil {
+				return "", err
+			}
+		}
+		return assistantSettingsGet(scope.Agent, sections, preference)
 	case "update":
+		var patch map[string]json.RawMessage
+		if json.Unmarshal(call.args["patch"], &patch) == nil {
+			var roles map[string]json.RawMessage
+			_ = json.Unmarshal(patch["roleOverrides"], &roles)
+			if patch["delegateModel"] != nil || patch["executionModels"] != nil || roles["executor"] != nil {
+				return "", retiredModelSelection()
+			}
+		}
+		// The proposal planner captures the current value. Only replay uses the saved baseline.
+		delete(call.args, "before")
 		answer, err := s.assistant.RunTool(ctx, scope, "update_settings", call.args)
 		if err != nil {
 			return "", err
@@ -107,7 +125,7 @@ func (s *Server) assistantSettingsForMCP(call mcpCall) (string, error) {
 
 // assistantSettingsGet answers the chosen sections (all by default), the
 // settings revision and which fields apply at once.
-func assistantSettingsGet(agent store.PersonalAgent, requested []string) (string, error) {
+func assistantSettingsGet(agent store.PersonalAgent, requested []string, preference string) (string, error) {
 	for _, name := range requested {
 		if !slices.Contains(assistantSettingSectionNames(), name) {
 			return "", invalid("sections are %s", strings.Join(assistantSettingSectionNames(), ", "))
@@ -117,6 +135,7 @@ func assistantSettingsGet(agent store.PersonalAgent, requested []string) (string
 	if err != nil {
 		return "", err
 	}
+	values["preference"], _ = json.Marshal(preference)
 	sections := map[string]map[string]json.RawMessage{}
 	for _, section := range assistantSettingSections {
 		if len(requested) > 0 && !slices.Contains(requested, section.name) {
@@ -125,6 +144,15 @@ func assistantSettingsGet(agent store.PersonalAgent, requested []string) (string
 		fields := map[string]json.RawMessage{}
 		for _, field := range section.fields {
 			fields[field] = values[field]
+		}
+		if section.name == "models" {
+			flows := map[string]store.PersonalAgentRunPreference{}
+			for _, role := range []string{"coordinator", "digest", "memory", "governance"} {
+				if value, ok := agent.Settings.RoleOverrides[role]; ok {
+					flows[role] = value
+				}
+			}
+			fields["roleOverrides"], _ = json.Marshal(flows)
 		}
 		sections[section.name] = fields
 	}

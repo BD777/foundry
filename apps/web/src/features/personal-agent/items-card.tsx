@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { ChevronRight } from "lucide-react";
@@ -18,9 +18,9 @@ import {
   ContextSection,
 } from "../../components/ui/context-card";
 import { FinishedFold } from "../../components/finished-fold";
-import { serverErrorText } from "../../lib/errors";
 import { navigateToChat } from "../../lib/in-app-navigation";
-import { relativeWhen } from "../../lib/time-format";
+import { CompactTime } from "../../components/ui/compact-time";
+import { useItemCompletion } from "./item-completion";
 import { visibleTasks } from "./assistant-model";
 import {
   AssistantMark,
@@ -29,7 +29,7 @@ import {
   ItemLead,
   stateLabel,
 } from "./items-marks";
-import { itemMark, linkedSessionIds } from "./items-model";
+import { deliverableCount, itemMark, linkedSessionIds } from "./items-model";
 
 /** The rows the card shows; the rest sit behind 「全部」. */
 const shownRows = 6;
@@ -43,7 +43,11 @@ export interface ItemsCardProps {
   /** The assistant's helpers; those of an item are shown on the item's row. */
   tasks: PersonalAgentTask[];
   projectName: (workspaceId: string) => string | undefined;
-  onTick: (item: PersonalAgentItem, done: boolean) => Promise<void>;
+  onTick: (
+    item: PersonalAgentItem,
+    done: boolean,
+    reason?: string,
+  ) => Promise<void>;
   onOpenAll: () => void;
   onOpenItem: (itemId: string) => void;
 }
@@ -65,7 +69,6 @@ export function ItemsCard({
   onOpenItem,
 }: ItemsCardProps) {
   const { t } = useTranslation("personalAgent");
-  const [busyId, setBusyId] = useState("");
   const [tickError, setTickError] = useState("");
   const openItems = open?.items ?? [];
   const openCount = open?.total ?? 0;
@@ -74,17 +77,10 @@ export function ItemsCard({
     tasks.filter((task) => !linked.has(task.sessionId ?? "")),
   );
 
-  const tick = async (item: PersonalAgentItem) => {
-    setBusyId(item.id);
-    setTickError("");
-    try {
-      await onTick(item, true);
-    } catch (reason) {
-      setTickError(serverErrorText(reason));
-    } finally {
-      setBusyId("");
-    }
-  };
+  const completion = useItemCompletion(
+    (item, reason) => onTick(item, true, reason),
+    setTickError,
+  );
 
   const all = (
     <ContextHeadingAction
@@ -97,6 +93,7 @@ export function ItemsCard({
 
   return (
     <ContextSection aria-label={t("items.card.label")}>
+      {completion.dialog}
       <ContextHeading action={all} count={openCount}>
         {t("items.card.title")}
       </ContextHeading>
@@ -127,11 +124,11 @@ export function ItemsCard({
         <ContextList className="gap-1">
           {openItems.slice(0, shownRows).map((item) => (
             <ItemRow
-              busy={busyId === item.id}
+              busy={completion.busyId === item.id}
               item={item}
               key={item.id}
               onOpen={onOpenItem}
-              onTick={tick}
+              onTick={completion.request}
             />
           ))}
         </ContextList>
@@ -183,31 +180,48 @@ export function ItemsCard({
 function detailLine(
   item: PersonalAgentItem,
   t: TFunction<"personalAgent">,
-): string {
+): ReactNode {
   const mark = itemMark(item);
   const status = stateLabel(item, t);
+  const count = deliverableCount(item);
+  const progress = count ? t("items.deliverables.listCount", count) : "";
   const origin = item.origin;
   if (origin?.kind === "channel" && origin.requester)
     return [
       status,
+      progress,
       t("items.card.fromChannel", {
         source: origin.name || origin.source || "",
         requester: origin.requester,
       }),
-    ].join(" · ");
+    ]
+      .filter(Boolean)
+      .join(" · ");
   if (mark.kind === "person")
-    return [status, item.when].filter(Boolean).join(" · ");
+    return [status, progress, item.when].filter(Boolean).join(" · ");
   const helper =
     mark.kind === "assistant" && mark.state !== "idle"
       ? mark.helper
       : undefined;
-  return [
-    status,
-    helper ? helper.title || helper.project || t("items.helper.unnamed") : "",
-    relativeWhen(item.updatedAt),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  return (
+    <>
+      {[
+        status,
+        progress,
+        helper
+          ? helper.title || helper.project || t("items.helper.unnamed")
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      {item.updatedAt ? (
+        <>
+          {" · "}
+          <CompactTime at={item.updatedAt} />
+        </>
+      ) : null}
+    </>
+  );
 }
 
 function ItemRow({
@@ -219,7 +233,7 @@ function ItemRow({
   busy: boolean;
   item: PersonalAgentItem;
   onOpen: (itemId: string) => void;
-  onTick: (item: PersonalAgentItem) => Promise<void>;
+  onTick: (item: PersonalAgentItem) => void;
 }) {
   const { t } = useTranslation("personalAgent");
   return (
@@ -253,6 +267,7 @@ function ClosedRow({
   onOpen: (itemId: string) => void;
 }) {
   const { t } = useTranslation("personalAgent");
+  const count = deliverableCount(item);
   return (
     <div className="flex min-w-0 items-center gap-1">
       <ItemLead item={item} />
@@ -262,7 +277,18 @@ function ClosedRow({
         title={item.text}
       >
         <ContextRowCopy
-          detail={`${stateLabel(item, t)} · ${relativeWhen(item.closedAt)}`}
+          detail={
+            <>
+              {stateLabel(item, t)}
+              {count ? ` · ${t("items.deliverables.listCount", count)}` : ""}
+              {item.closedAt ? (
+                <>
+                  {" · "}
+                  <CompactTime at={item.closedAt} />
+                </>
+              ) : null}
+            </>
+          }
           title={item.text}
         />
       </ContextRow>

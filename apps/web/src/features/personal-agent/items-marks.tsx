@@ -24,14 +24,6 @@ export function ownerLabel(
   return t(owner === "person" ? "items.card.you" : "items.owner.assistant");
 }
 
-/** The item's single state label, ready to lead a line of metadata. */
-export function statusWords(
-  item: PersonalAgentItem,
-  t: TFunction<"personalAgent">,
-): string[] {
-  return [stateLabel(item, t)];
-}
-
 /** When the person said the item happens: their words, with the local time when it is known. */
 export function whenLabel(
   item: PersonalAgentItem,
@@ -96,6 +88,8 @@ export function helperStatusLabel(
       return t("items.helper.status.running");
     case "asking":
       return t("items.helper.status.asking");
+    case "blocked":
+      return t("items.helper.status.blocked");
     case "done":
       return t("items.helper.status.done");
     case "failed":
@@ -150,18 +144,20 @@ function markLabel(mark: ItemMark, t: TFunction<"personalAgent">): string {
 /** A question for waiting, a spinner for active or queued work, or a pause for idle. */
 export function AssistantMark({
   state,
+  bare = false,
 }: {
+  bare?: boolean;
   state: Extract<ItemMark, { kind: "assistant" }>["state"];
 }) {
   if (state === "asking")
     return (
-      <ContextRowIcon tone="warn">
+      <ContextRowIcon bare={bare} tone="warn">
         <CircleHelp aria-hidden="true" size={15} />
       </ContextRowIcon>
     );
   if (state === "running" || state === "queued")
     return (
-      <ContextRowIcon tone="neutral">
+      <ContextRowIcon bare={bare} tone="neutral">
         <LoaderCircle
           aria-hidden="true"
           className="animate-spin-slow motion-reduce:animate-none"
@@ -170,20 +166,26 @@ export function AssistantMark({
       </ContextRowIcon>
     );
   return (
-    <ContextRowIcon tone="muted">
+    <ContextRowIcon bare={bare} tone="muted">
       <CirclePause aria-hidden="true" size={15} />
     </ContextRowIcon>
   );
 }
 
 /** A closed item's mark: done is a tick, dropped a dash. */
-export function ClosedMark({ done }: { done: boolean }) {
+export function ClosedMark({
+  done,
+  bare = false,
+}: {
+  done: boolean;
+  bare?: boolean;
+}) {
   return done ? (
-    <ContextRowIcon tone="green">
+    <ContextRowIcon bare={bare} tone="green">
       <Check aria-hidden="true" size={15} />
     </ContextRowIcon>
   ) : (
-    <ContextRowIcon tone="muted">
+    <ContextRowIcon bare={bare} tone="muted">
       <Minus aria-hidden="true" size={15} />
     </ContextRowIcon>
   );

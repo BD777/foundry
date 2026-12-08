@@ -521,6 +521,46 @@ func (s *Resolver) PinSession(ctx context.Context, agent store.PersonalAgent, op
 	})
 }
 
+// PinLaunch binds a new durable operation to the model its dispatcher chose.
+func (s *Resolver) PinLaunch(ctx context.Context, agent store.PersonalAgent, operationID, workspaceID string, binding store.ModelLaunchBinding) (store.PersonalAgentRunSnapshot, error) {
+	const role = "executor" // Legacy budget identity; it no longer chooses the model.
+	return s.pin(ctx, agent, operationID, role, workspaceID, func() (store.PersonalAgentRunSnapshot, error) {
+		workspace, err := s.store.GetWorkspace(ctx, workspaceID)
+		if err != nil {
+			return store.PersonalAgentRunSnapshot{}, err
+		}
+		if workspace.DeviceID != binding.DeviceID {
+			return store.PersonalAgentRunSnapshot{}, fmt.Errorf("execution location changed")
+		}
+		accounts, err := s.accounts.WorkspaceAccounts(ctx, workspace, agent.UserID)
+		if err != nil {
+			return store.PersonalAgentRunSnapshot{}, err
+		}
+		for _, account := range accounts {
+			if !account.Usable || account.ProfileID != binding.ProfileID || account.Runtime != binding.Runtime ||
+				(binding.ProfileID == "" && account.Agent.ID != binding.AgentID) ||
+				(binding.ProfileFingerprint != "" && account.Agent.ProfileFingerprint != binding.ProfileFingerprint) {
+				continue
+			}
+			config, err := s.AccountConfiguration(ctx, workspace, account)
+			if err != nil {
+				return store.PersonalAgentRunSnapshot{}, err
+			}
+			hash, err := flow.Fingerprint(binding)
+			if err != nil {
+				return store.PersonalAgentRunSnapshot{}, err
+			}
+			return store.PersonalAgentRunSnapshot{
+				UserID: agent.UserID, AssistantID: agent.ID, Role: role, WorkspaceID: workspace.ID, DeviceID: workspace.DeviceID,
+				Runtime: binding.Runtime, ProfileID: binding.ProfileID, AgentID: account.Agent.ID, Model: binding.Model,
+				Effort: binding.Effort, SelectionReason: binding.Reason, ProviderConfigHash: config, ConfigHash: hash,
+				ProfileFingerprint: account.Agent.ProfileFingerprint,
+			}, nil
+		}
+		return store.PersonalAgentRunSnapshot{}, fmt.Errorf("selected account is unavailable")
+	})
+}
+
 // SessionInput is the session a pinned run starts with prompt.
 func SessionInput(snapshot store.PersonalAgentRunSnapshot, prompt, inputID string) store.CreateAgentSessionInput {
 	input := store.CreateAgentSessionInput{

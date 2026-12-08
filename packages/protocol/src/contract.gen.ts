@@ -3114,6 +3114,97 @@ interface components {
       sessionId: string;
       turns: components["schemas"]["MessageChannelOrigin"][];
     };
+    ModelTaskType: {
+      id: string;
+      label: string;
+      description?: string;
+      archived?: boolean;
+    };
+    ModelTaskVocabulary: {
+      revision: number;
+      taskTypes: components["schemas"]["ModelTaskType"][];
+    };
+    ModelProviderLimits: {
+      /** Format: int64 */
+      qpm?: number;
+      /** Format: int64 */
+      tpm?: number;
+      maxConcurrency?: number;
+      /** Format: int64 */
+      monthlyBudgetUsdMicros?: number;
+    };
+    ModelProviderModelSettings: {
+      limits?: components["schemas"]["ModelProviderLimits"];
+      price?: components["schemas"]["ProfileModelPrice"];
+    };
+    ModelProviderSettings: {
+      /** Format: double */
+      subscriptionThresholdPercent?: number;
+      limits?: components["schemas"]["ModelProviderLimits"];
+      price?: components["schemas"]["ProfileModelPrice"];
+      models?: {
+        [key: string]: components["schemas"]["ModelProviderModelSettings"];
+      };
+    };
+    ModelQuotaWindow: {
+      limitId: string;
+      /** @enum {string} */
+      scope: "account" | "model" | "unknown";
+      model?: string;
+      /** Format: double */
+      usedPercent?: number;
+      /** Format: double */
+      windowMinutes?: number;
+      /**
+       * Format: double
+       * @description Unix seconds, when supplied by the runtime.
+       */
+      resetsAt?: number;
+      /** @enum {string} */
+      source: "native_inspection" | "session_observation";
+      /** @description RFC3339. Omitted when the source cannot attest observation time. */
+      observedAt?: string;
+    };
+    ModelAdmissionRefusal: {
+      code: string;
+      scope?: string;
+      model?: string;
+      /** Format: double */
+      limit?: number;
+      /** Format: double */
+      used?: number;
+      /**
+       * Format: double
+       * @description Unix seconds.
+       */
+      resetsAt?: number;
+      window?: components["schemas"]["ModelQuotaWindow"];
+    };
+    ModelProviderFacts: {
+      settings: components["schemas"]["ModelProviderSettings"];
+      quotaStatus?: string;
+      windows?: components["schemas"]["ModelQuotaWindow"][];
+      nextCursor?: string;
+    };
+    ModelOption: {
+      profileId: string;
+      model?: string;
+      account: string;
+      runtime: string;
+      status: string;
+      costClass: string;
+      /** Format: double */
+      usedPercent?: number;
+      /** Format: double */
+      resetsAt?: number;
+      guideId?: string;
+      note?: string;
+    };
+    ModelOptionsPage: {
+      options: components["schemas"]["ModelOption"][];
+      preference?: string;
+      nextCursor?: string;
+    };
     /** @description Maps one provider's model id to a guide. An absent `providerId` or `runtime` matches any; the most specific alias wins on resolve. */
     ModelGuideAlias: {
       /** @enum {string} */
@@ -3152,6 +3243,10 @@ interface components {
       displayName: string;
       family?: string;
       aliases: components["schemas"]["ModelGuideAlias"][];
+      /** @description Short notes keyed by the person's task type. */
+      taskNotes?: {
+        [key: string]: string[];
+      };
       sections: components["schemas"]["ModelGuideSections"];
       revision: number;
       updatedAt: string;
@@ -3162,6 +3257,8 @@ interface components {
       owner: string;
       displayName: string;
       family?: string;
+      taskType?: string;
+      taskBullets?: string[];
       aliasCount: number;
       summary: string;
       revision: number;
@@ -3190,6 +3287,13 @@ interface components {
       guideId: string;
       body: string;
       sessionIds: string[];
+      taskType?: string;
+      runtime?: string;
+      effort?: string;
+      /** @enum {string} */
+      outcome?: "completed" | "failed" | "switched_away" | "other";
+      authorUserId?: string;
+      evidenceInputIds?: string[];
       authorSessionId?: string;
       createdAt: string;
     };
@@ -3230,9 +3334,24 @@ interface components {
       providers: components["schemas"]["ModelGuideProviderFacts"][];
       usage: components["schemas"]["ModelGuideUsageFacts"];
     };
+    ModelGuideTaskStats: {
+      runtime: string;
+      taskType: string;
+      sessions: number;
+      attempts: number;
+      completed: number;
+      failed: number;
+      switchedAway: number;
+      timedAttempts: number;
+      meteredAttempts: number;
+      durationMs: number;
+      tokens: number;
+      observed429s: number;
+    };
     ModelGuideDetail: {
       guide: components["schemas"]["ModelGuide"];
       facts: components["schemas"]["ModelGuideFacts"];
+      stats?: components["schemas"]["ModelGuideTaskStats"][];
       /** @description The latest 20 observations; the MCP tool pages further. */
       observations: components["schemas"]["ModelObservationPage"];
       /** @description Every revision, newest first. */
@@ -3263,6 +3382,11 @@ interface components {
       sections?: components["schemas"]["ModelGuideSections"];
       /** @description Replaces the whole alias set when given. */
       aliases?: components["schemas"]["ModelGuideAlias"][];
+      expectedRevision?: number;
+      /** @description Patch task notes by task type. A null value removes that entry. */
+      taskNotes?: {
+        [key: string]: string[] | null;
+      };
       /** @description Why the guide changed: which sessions, what happened. */
       changeSummary: string;
     };
@@ -3296,6 +3420,8 @@ interface components {
       text: string;
       /** @description One answer per question in original order. */
       answers?: string[];
+      /** @description Optional choice indexes and free text for each answer in original order. */
+      questionSelections?: components["schemas"]["ItemWaitSelection"][];
       selection?: components["schemas"]["ItemWaitSelection"];
     };
     /**
@@ -3554,7 +3680,12 @@ interface components {
       | "claimed"
       | "released"
       | "rehomed"
-      | "decided";
+      | "decided"
+      | "deliverables_updated"
+      | "deliverable_confirmed"
+      | "deliverable_verified"
+      | "deliverable_accepted"
+      | "deliverable_rejected";
     /** @description The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes). */
     PersonalAgentItemEventDetail: {
       decision?: string;
@@ -3567,6 +3698,22 @@ interface components {
       title?: string;
       needsYouId?: string;
       reason?: string;
+      deliverableId?: string;
+      verdict?: components["schemas"]["PersonalAgentItemDeliverableVerdict"];
+      verificationStale?: boolean;
+      deliverableChanges?: components["schemas"]["PersonalAgentItemDeliverableChange"][];
+    };
+    PersonalAgentItemDeliverableChange: {
+      id: string;
+      /** @enum {string} */
+      kind: "added" | "removed" | "updated";
+      from?: string;
+      to?: string;
+      beforeText?: string;
+      afterText?: string;
+      beforeDoneWhen?: string;
+      afterDoneWhen?: string;
+      changeReason?: string;
     };
     /** @description One append-only fact in an item's timeline (pa_item_events). */
     PersonalAgentItemEvent: {
@@ -3607,7 +3754,7 @@ interface components {
       label: string;
       description?: string;
     };
-    /** @description The assistant's plan for executing the item (plan_json), as it is today: how it routes, its progress, the next action and what it waits for, the project it runs in, items it depends on, the work it references, what counts as done (acceptance) and the completion evidence. Operational state, not the person's intent (their decisions are decided events); absent on items with none. */
+    /** @description The assistant's plan for executing the item (plan_json), as it is today: how it routes, its progress, the next action and what it waits for, the project it runs in, items it depends on, the work it references, what it hands over (outcome and deliverables) and the completion evidence. Operational state, not the person's intent (their decisions are decided events); absent on items with none. */
     PersonalAgentItemPlan: {
       route?: components["schemas"]["PersonalAgentItemRouteDecision"];
       /** @description record unless the person asked the assistant to execute. */
@@ -3626,10 +3773,95 @@ interface components {
       /** @description The item's homeWorkspaceId, repeated for older readers. Not stored in the plan; a write of it moves the item's home. */
       workspaceId?: string;
       dependencies?: string[];
-      /** @description What counts as done, one checkable criterion each, at most 12 of at most 300 characters. A plan written without it keeps the criteria it had; an empty list clears them. */
-      acceptance?: string[];
+      /** @description The measurable result that makes the item done, one line of at most 200 characters ("monthly bill about $2.3k"). A plan written without it keeps it; an empty string clears it. */
+      outcome?: string;
+      /** @description What the item hands over, at most 12, in the order the person reads them. Each has the standard it is checked by. A plan written without the list keeps it; an empty list clears it. Read plans carry what older items kept as acceptance criteria as planned deliverables. */
+      deliverables?: components["schemas"]["PersonalAgentItemDeliverable"][];
       workRefs?: components["schemas"]["PersonalAgentWorkReference"][];
       evidence?: components["schemas"]["PersonalAgentCompletionEvidence"][];
+    };
+    /** @description One thing the item hands over: what it is, the checkable standard it is done by, where it stands and what it produced. */
+    PersonalAgentItemDeliverable: {
+      /** @description Stable within the item (d1, d2...). Foundry assigns it to a deliverable written without one; a write keeps the ids it names. */
+      id: string;
+      /** @description What is handed over, at most 200 characters. */
+      text: string;
+      /** @description The standard it is checked by, one checkable line of at most 300 characters. Required: a deliverable without one is refused. */
+      doneWhen: string;
+      /** @enum {string} */
+      state: "planned" | "in_progress" | "delivered" | "dropped";
+      /** @description Where it stands in one line of at most 200 characters: what it waits on, or what it saves or produced. */
+      note?: string;
+      /** @description What it produced or rests on, at most 8. */
+      refs?: components["schemas"]["PersonalAgentItemDeliverableRef"][];
+      /** @description When it became delivered (RFC 3339); Foundry sets it on that change and clears it when the deliverable leaves delivered. */
+      deliveredAt?: string;
+      /** @description When the person confirmed the current contract. */
+      readonly confirmedAt?: string;
+      /** @description The result in Markdown, at most 1000 characters. A delivered result needs this or a reference. */
+      conclusion?: string;
+      /** @description Reason for revising or dropping a confirmed deliverable, at most 300 characters. */
+      changeReason?: string;
+      /** @description Session that last set the deliverable to delivered, when known. */
+      readonly deliveredBySessionId?: string;
+      verification?: components["schemas"]["PersonalAgentItemDeliverableVerification"];
+      /** @description When text, doneWhen, refs or conclusion last changed. */
+      readonly evidenceUpdatedAt?: string;
+      /** @description The recorded verdict predates a change in the contract or evidence. */
+      readonly verificationStale?: boolean;
+      /** @description When the person accepted the current result. */
+      readonly acceptedAt?: string;
+      /** @description When the person last returned the deliverable for more work. */
+      readonly rejectedAt?: string;
+      /** @description The person's last rejection message. */
+      readonly rejection?: string;
+      /** @description When this deliverable first appeared (RFC 3339). */
+      readonly createdAt?: string;
+      readonly createdBy?: components["schemas"]["PersonalAgentItemDeliverableCreator"];
+      /** @description When this deliverable last changed. */
+      readonly updatedAt?: string;
+    };
+    /** @description Foundry records the person or writing session that first added the deliverable. */
+    PersonalAgentItemDeliverableCreator: {
+      /** @enum {string} */
+      kind: "person" | "session";
+      sessionId?: string;
+    };
+    /** @enum {string} */
+    PersonalAgentItemDeliverableVerdict: "passed" | "failed" | "uncertain";
+    /** @description An independent session's judgement of the deliverable against doneWhen. */
+    PersonalAgentItemDeliverableVerificationInput: {
+      verdict: components["schemas"]["PersonalAgentItemDeliverableVerdict"];
+      /** @description How the check was done, at most 300 characters. */
+      method: string;
+      /** @description What the check found, at most 1000 characters. */
+      conclusion: string;
+      /** @description Up to eight references used in the check. */
+      refs?: components["schemas"]["PersonalAgentItemDeliverableRef"][];
+    };
+    PersonalAgentItemDeliverableVerification: {
+      verdict: components["schemas"]["PersonalAgentItemDeliverableVerdict"];
+      method: string;
+      conclusion: string;
+      refs?: components["schemas"]["PersonalAgentItemDeliverableRef"][];
+      verifierSessionId: string;
+      at: string;
+    };
+    /** @description A person's revision-guarded confirm, accept or reject request. Confirm can omit deliverableId to confirm all drafts. */
+    PersonalAgentItemDeliverableActionInput: {
+      revision: number;
+      deliverableId?: string;
+      /** @description The person's rejection message, 1 to 500 characters. */
+      text?: string;
+    };
+    /** @description A session, pull request, file or link a deliverable produced or rests on. */
+    PersonalAgentItemDeliverableRef: {
+      /** @enum {string} */
+      kind: "session" | "pr" | "file" | "url";
+      /** @description The session id, pull request URL, workspace-relative file path or URL. */
+      ref: string;
+      /** @description A short name to show instead of ref, at most 80 characters. */
+      label?: string;
     };
     /** @description The assistant's explainable routing decision for an item. */
     PersonalAgentItemRouteDecision: {
@@ -3697,11 +3929,31 @@ interface components {
       sessionId?: string;
       createdAt: string;
     };
+    SessionModelBindingFacts: {
+      runtime: string;
+      profileId?: string;
+      model?: string;
+      effort?: string;
+    };
+    SessionModelSwitch: {
+      inputId: string;
+      at: string;
+      reason?: string;
+      from: components["schemas"]["SessionModelBindingFacts"];
+      to: components["schemas"]["SessionModelBindingFacts"];
+    };
+    ItemSessionModelHistory: {
+      sessionId: string;
+      current: components["schemas"]["SessionModelBindingFacts"];
+      switches: components["schemas"]["SessionModelSwitch"][];
+      nextOffset?: number;
+    };
     /** @description GET /api/personal-agent/items/{id}: the item, its timeline and its helpers. */
     PersonalAgentItemDetail: {
       /** @description The assistant whose ledger owns the item. */
       assistantId?: string;
       item: components["schemas"]["PersonalAgentItem"];
+      modelHistory?: components["schemas"]["ItemSessionModelHistory"][];
       events: components["schemas"]["PersonalAgentItemEvent"][];
     };
     /** @description GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); limit (default 50, max 200) and offset. Newest-updated first. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report. */
@@ -3713,7 +3965,7 @@ interface components {
       /** @description Pass as offset for the next page; absent on the last one. */
       nextOffset?: number;
     };
-    /** @description The person's choice of how an open item runs, sent as part of the edit. Only what the person can choose: the route, the project (workspaceId) and the items it depends on. Foundry merges it over the assistant's plan and keeps the rest (progress, next action, waiting, work refs, evidence). Absent fields stay. Dependencies are checked for cycles; a cycle is refused with 400. */
+    /** @description The person's choice of how an open item runs, sent as part of the edit. Only what the person can choose: the route, the project (workspaceId), the items it depends on, the outcome and the deliverables. Foundry merges it over the assistant's plan and keeps the rest (progress, next action, waiting, work refs, evidence). Absent fields stay. Dependencies are checked for cycles; a cycle is refused with 400. */
     PersonalAgentItemPlanChoice: {
       /**
        * @description The route the person picked; Foundry records it as given.
@@ -3724,12 +3976,18 @@ interface components {
       /** @description The project the item runs in, its new home (homeWorkspaceId); empty moves the item back to the assistant's inbox. */
       workspaceId?: string;
       dependencies?: string[];
+      /** @description The person's edit of the plan's outcome; empty clears it. */
+      outcome?: string;
+      /** @description The person's edit of the whole deliverable list, validated as the assistant's; an empty list clears it. */
+      deliverables?: components["schemas"]["PersonalAgentItemDeliverable"][];
     };
     /** @description PUT /api/personal-agent/items/{id} (the older /api/personal-agent/list/{id} is the same route during the Web transition). The person's own edit of their item; absent fields stay. Changing when clears at and the reminder. archived true archives the item (only when closed and no helper runs; otherwise 409), false restores it. DELETE on the same path removes the item, as before. */
     PersonalAgentItemEditInput: {
       revision?: number;
       text?: string;
       when?: string;
+      /** @description Reason for closing with unfinished deliverables, at most 300 characters. */
+      reason?: string;
       status?: components["schemas"]["PersonalAgentItemStatus"];
       owner?: components["schemas"]["PersonalAgentItemOwner"];
       archived?: boolean;
@@ -3925,6 +4183,10 @@ interface components {
     NativeAccountUsage: {
       /** @description Stable native bucket/window id. */
       id?: string;
+      /** @enum {string} */
+      scope?: "account" | "model" | "unknown";
+      /** @description An exact runtime model id, when the runtime supplies it. */
+      model?: string;
       label?: string;
       /**
        * Format: double
@@ -4838,8 +5100,19 @@ interface components {
       question?: string;
       /** @description The person's own words a question_answer or decision_note relays, as the prompt carries them after its frame. */
       personWords?: string;
+      /** @description The Needs-you entry that received the answer or note. */
+      pendingItemId?: string;
+      /** @description The person's answers in the order the questions were asked. */
+      answers?: components["schemas"]["AgentSessionQuestionAnswer"][];
       /** @description Display entries for a single notice or a combined automatic input. */
       notices?: components["schemas"]["AgentSessionNotice"][];
+    };
+    AgentSessionQuestionAnswer: {
+      question: string;
+      /** @description The person's free text. */
+      answer?: string;
+      /** @description Labels of the selected options. */
+      options?: string[];
     };
     AgentSessionEventMetadata: {
       workerFailure?: components["schemas"]["WorkerFailure"];
@@ -4922,6 +5195,9 @@ interface components {
       messageAt?: string;
     };
     SessionInput: {
+      /** @description Optional task vocabulary id selected by the dispatching agent. */
+      taskType?: string;
+      modelChoiceReason?: string;
       executionBudget?: components["schemas"]["SessionExecutionBudget"];
       id: string;
       prompt: string;
@@ -5951,6 +6227,19 @@ export type MessageChannelConversationSession =
 export type MessageChannelConversationList =
   components["schemas"]["MessageChannelConversationList"];
 export type SessionChannel = components["schemas"]["SessionChannel"];
+export type ModelTaskType = components["schemas"]["ModelTaskType"];
+export type ModelTaskVocabulary = components["schemas"]["ModelTaskVocabulary"];
+export type ModelProviderLimits = components["schemas"]["ModelProviderLimits"];
+export type ModelProviderModelSettings =
+  components["schemas"]["ModelProviderModelSettings"];
+export type ModelProviderSettings =
+  components["schemas"]["ModelProviderSettings"];
+export type ModelQuotaWindow = components["schemas"]["ModelQuotaWindow"];
+export type ModelAdmissionRefusal =
+  components["schemas"]["ModelAdmissionRefusal"];
+export type ModelProviderFacts = components["schemas"]["ModelProviderFacts"];
+export type ModelOption = components["schemas"]["ModelOption"];
+export type ModelOptionsPage = components["schemas"]["ModelOptionsPage"];
 export type ModelGuideAlias = components["schemas"]["ModelGuideAlias"];
 export type ModelGuideSections = components["schemas"]["ModelGuideSections"];
 export type ModelGuideUpdater = components["schemas"]["ModelGuideUpdater"];
@@ -5968,6 +6257,7 @@ export type ModelGuideProviderFacts =
 export type ModelGuideUsageFacts =
   components["schemas"]["ModelGuideUsageFacts"];
 export type ModelGuideFacts = components["schemas"]["ModelGuideFacts"];
+export type ModelGuideTaskStats = components["schemas"]["ModelGuideTaskStats"];
 export type ModelGuideDetail = components["schemas"]["ModelGuideDetail"];
 export type ModelGuideResolution =
   components["schemas"]["ModelGuideResolution"];
@@ -6033,6 +6323,8 @@ export type PersonalAgentItemEventKind =
   components["schemas"]["PersonalAgentItemEventKind"];
 export type PersonalAgentItemEventDetail =
   components["schemas"]["PersonalAgentItemEventDetail"];
+export type PersonalAgentItemDeliverableChange =
+  components["schemas"]["PersonalAgentItemDeliverableChange"];
 export type PersonalAgentItemEvent =
   components["schemas"]["PersonalAgentItemEvent"];
 export type PersonalAgentItemHelper =
@@ -6041,6 +6333,20 @@ export type ItemWaitQuestion = components["schemas"]["ItemWaitQuestion"];
 export type ItemWaitChoice = components["schemas"]["ItemWaitChoice"];
 export type PersonalAgentItemPlan =
   components["schemas"]["PersonalAgentItemPlan"];
+export type PersonalAgentItemDeliverable =
+  components["schemas"]["PersonalAgentItemDeliverable"];
+export type PersonalAgentItemDeliverableCreator =
+  components["schemas"]["PersonalAgentItemDeliverableCreator"];
+export type PersonalAgentItemDeliverableVerdict =
+  components["schemas"]["PersonalAgentItemDeliverableVerdict"];
+export type PersonalAgentItemDeliverableVerificationInput =
+  components["schemas"]["PersonalAgentItemDeliverableVerificationInput"];
+export type PersonalAgentItemDeliverableVerification =
+  components["schemas"]["PersonalAgentItemDeliverableVerification"];
+export type PersonalAgentItemDeliverableActionInput =
+  components["schemas"]["PersonalAgentItemDeliverableActionInput"];
+export type PersonalAgentItemDeliverableRef =
+  components["schemas"]["PersonalAgentItemDeliverableRef"];
 export type PersonalAgentItemRouteDecision =
   components["schemas"]["PersonalAgentItemRouteDecision"];
 export type PersonalAgentWorkReference =
@@ -6050,6 +6356,11 @@ export type PersonalAgentCompletionEvidence =
 export type PersonalAgentItem = components["schemas"]["PersonalAgentItem"];
 export type PersonalAgentItemNeedsYou =
   components["schemas"]["PersonalAgentItemNeedsYou"];
+export type SessionModelBindingFacts =
+  components["schemas"]["SessionModelBindingFacts"];
+export type SessionModelSwitch = components["schemas"]["SessionModelSwitch"];
+export type ItemSessionModelHistory =
+  components["schemas"]["ItemSessionModelHistory"];
 export type PersonalAgentItemDetail =
   components["schemas"]["PersonalAgentItemDetail"];
 export type PersonalAgentItemList =
@@ -6184,6 +6495,8 @@ export type WorkerFailure = components["schemas"]["WorkerFailure"];
 export type AgentSessionNotice = components["schemas"]["AgentSessionNotice"];
 export type AgentSessionInputSource =
   components["schemas"]["AgentSessionInputSource"];
+export type AgentSessionQuestionAnswer =
+  components["schemas"]["AgentSessionQuestionAnswer"];
 export type AgentSessionEventMetadata =
   components["schemas"]["AgentSessionEventMetadata"];
 export type SessionExecutionBudget =

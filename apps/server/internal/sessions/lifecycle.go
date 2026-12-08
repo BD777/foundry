@@ -197,6 +197,7 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 	if !takesControl(session) && !session.AcceptsWorkspaceReview(input.SentBySessionID, input.InputSource) {
 		return store.AgentSession{}, &Refusal{http.StatusConflict, store.ErrSessionControlledByIssue}
 	}
+	input.Prompt = FoundryAnswerPrompt(input.Prompt, input.InputSource)
 	message := strings.TrimSpace(input.Prompt)
 	if store.IsActiveSessionStatus(session.Status) {
 		if input.RequireIdle {
@@ -247,7 +248,7 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 		session, err = s.store.GetAgentSessionRecord(ctx, session.ID)
 		return session, err
 	}
-	if session.Provider == "antigravity" && strings.HasPrefix(message, QuestionReplyOpen) {
+	if session.Provider == "antigravity" && nativeQuestionReply(message) {
 		return store.AgentSession{}, &Refusal{http.StatusConflict, errors.New("this permission request is no longer waiting for an answer")}
 	}
 	if refusal := s.policy.UnservedWorkspace(ctx, session.WorkspaceID); refusal != nil {

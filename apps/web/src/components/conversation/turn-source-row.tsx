@@ -24,7 +24,13 @@ import { CodeBlock, codeBlockActionClass } from "../ui/code-block";
 import { LoadingState } from "../ui/loading";
 import { AnnotatedText } from "./annotation-reference";
 import { MarkdownContent } from "./markdown-content";
-import { continuationTitle, sourceBody, type TurnSource } from "./turn-source";
+import { RelayedMessage } from "./relayed-message";
+import {
+  continuationTitle,
+  personWordsEntry,
+  sourceBody,
+  type TurnSource,
+} from "./turn-source";
 import type {
   ChatMessageItem,
   ConversationBackgroundTask,
@@ -149,15 +155,7 @@ function SourceLabel({
         );
       if (source.notices && source.notices.length > 1)
         return <span>{t("turnSource.notices.inbox_batch")}</span>;
-      return (
-        <span>
-          {source.relay
-            ? title
-              ? t(`turnSource.relay.${source.relay}With`, { title })
-              : t(`turnSource.relay.${source.relay}`)
-            : t("turnSource.notice")}
-        </span>
-      );
+      return <span>{t("turnSource.notice")}</span>;
     case "automatic":
       return (
         <span>
@@ -576,6 +574,45 @@ export function TurnSourceRow({
   message: ChatMessageItem;
   source: TurnSource;
 }) {
+  if (source.relay)
+    return <RelayedMessage at={message.at} relay={source.relay} />;
+
+  const notices = source.notices?.map((entry) => ({
+    entry,
+    relay: personWordsEntry(
+      entry.kind,
+      entry.title,
+      entry.body,
+      entry.pendingItemId,
+    ),
+  }));
+  if (notices?.some(({ relay }) => relay))
+    return (
+      <div className="grid min-w-0 gap-2">
+        {notices.map(({ entry, relay }, index) =>
+          relay ? (
+            <RelayedMessage at={message.at} key={index} relay={relay} />
+          ) : (
+            <SystemSourceRow
+              key={index}
+              message={message}
+              source={{ ...source, notices: [entry] }}
+            />
+          ),
+        )}
+      </div>
+    );
+
+  return <SystemSourceRow message={message} source={source} />;
+}
+
+function SystemSourceRow({
+  message,
+  source,
+}: {
+  message: ChatMessageItem;
+  source: TurnSource;
+}) {
   const { t } = useTranslation("conversation");
   const Icon = sourceIcons[source.kind];
   const title = source.title;
@@ -586,12 +623,11 @@ export function TurnSourceRow({
   const continuation =
     source.kind === "background" || source.kind === "scheduled";
   // A helper's report, another session's message or a Foundry notice arrives
-  // as Markdown; the person's words (also relayed by a notice) and a
-  // channel's text keep their own rendering.
+  // as Markdown. Channel text keeps its own rendering.
   const markdownBody =
     source.kind === "report" ||
     source.kind === "session" ||
-    (source.kind === "notice" && !source.relay);
+    source.kind === "notice";
   const detailText = source.detail?.trim();
   const hasDetails = Boolean(source.tasks?.length || detailText);
   const [open, setOpen] = useState(false);

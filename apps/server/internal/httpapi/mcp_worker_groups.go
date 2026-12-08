@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -32,28 +31,7 @@ func (s *Server) workerGroupsForMCP(call mcpCall) (string, error) {
 		}
 		return encodeJSON(map[string]any{"groups": result})
 	case "save":
-		var input store.WorkerGroupInput
-		if raw, ok := call.args["members"]; ok {
-			if err := json.Unmarshal(raw, &input.Members); err != nil {
-				return "", &statusError{http.StatusBadRequest, errors.New("members: " + err.Error())}
-			}
-		}
-		input.Label = mcpArgString(call.args, "label")
-		id := mcpArgString(call.args, "id")
-		if id == "" && input.Label == "" {
-			return "", &statusError{http.StatusBadRequest, errors.New("label is required to create a worker group")}
-		}
-		if id != "" && input.Label == "" {
-			current, err := s.store.GetWorkerGroup(ctx, id)
-			if err == nil && current.OwnerUserID == m.userID {
-				input.Label = current.Label
-			}
-		}
-		saved, err := s.saveWorkerGroup(ctx, m, id, input)
-		if err != nil {
-			return "", err
-		}
-		return encodeJSON(saved)
+		return "", retiredModelSelection()
 	default:
 		return "", &statusError{http.StatusBadRequest, errors.New("action must be list or save")}
 	}

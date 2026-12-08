@@ -97,6 +97,9 @@ func (s *Server) foundryStartedTurn(ctx context.Context, session store.AgentSess
 // alert waiting on the item while no one does; otherwise the recorded
 // initiator.
 func (s *Server) sessionAlertRecipient(ctx context.Context, alert store.SessionAlert, child store.AgentSession) (store.AgentSession, error) {
+	if alert.Code == store.SessionAlertAnswerDeliveryFailed {
+		return s.store.GetAgentSessionSummary(ctx, alert.RecipientSessionID)
+	}
 	// A wait observed as the turn started may be told only later, once the
 	// messages that started it say whose they were.
 	if s.foundryStartedTurn(ctx, child) {

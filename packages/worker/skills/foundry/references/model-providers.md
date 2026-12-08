@@ -19,10 +19,6 @@ their assistant manage them; an Issue's sessions and verifiers do not.
   and effort on one device, and/or sets or clears a per-device outbound proxy
   (`http://`, `https://`, `socks5://` or `socks5h://`) for any model provider
   on that device (independent of `foundry-worker proxy`).
-- `worker_groups` lists the person's worker groups (`list`) or saves one
-  (`save`): `members` is the whole list, each one model on one provider with
-  its effort and `tokensPerMinute`. `get_execution_default` shows which group
-  or provider delegated work uses.
 - `delete_model_provider` removes an API endpoint and its stored key. Say
   what will stop working and confirm with the person first.
 

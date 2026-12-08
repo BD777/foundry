@@ -167,6 +167,7 @@ export const serverPackages = {
   wirerecord: ["redact"],
   browserevent: ["store", "eventstream"],
   sqlitestore: [
+    "modeladmission",
     "store",
     "runtimes",
     "secretstore",
@@ -210,6 +211,7 @@ export const serverPackages = {
   // Pure worker group member choice and retry timing; callers own storage,
   // transport and inference.
   modelpool: [],
+  modeladmission: ["store"],
   resources: ["store", "textcut"],
   // The assistant's rules (personalagent) use the centralized permission
   // decision, store, the session lifecycle and workspace digests. Its flows
@@ -218,6 +220,7 @@ export const serverPackages = {
   // workspacedigest importing the rules is no cycle.
   personalagent: [
     "store",
+    "modeladmission",
     "dispatchtiming",
     "runtimes",
     "sessions",
@@ -228,7 +231,7 @@ export const serverPackages = {
     "permission",
   ],
   sessionwork: ["store"],
-  usagestats: ["store", "jsonempty"],
+  usagestats: ["store", "jsonempty", "modeladmission"],
   // Session system alerts: failed, canceled or stuck children, told to the
   // session that started the turn.
   sessionalerts: ["store", "sessions", "textcut"],
@@ -238,7 +241,7 @@ export const serverPackages = {
   sessionprogress: ["store", "textcut"],
   // The session lifecycle; httpapi implements its ports and never the
   // reverse.
-  sessions: ["store", "eventstream", "browserevent"],
+  sessions: ["store", "eventstream", "browserevent", "modeladmission"],
   // An Issue's lifecycle, whichever entry asks; httpapi implements its
   // port and never the reverse.
   issues: [

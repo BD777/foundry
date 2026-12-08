@@ -1,8 +1,10 @@
 import { ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ModelGuideSummary } from "@bd777/foundry-protocol";
-import { listModelGuides } from "../../api";
+import type { ModelGuideSummary, ModelTaskType } from "@bd777/foundry-protocol";
+import { getModelTaskVocabulary, listModelGuides } from "../../api";
+import { ClampedText } from "../../components/ui/clamped-text";
+import { SelectMenu } from "../../components/ui/select-menu";
 import { ActionRow } from "../../components/ui/action-row";
 import { Alert } from "../../components/ui/alert";
 import { EmptyState } from "../../components/ui/empty-state";
@@ -15,19 +17,48 @@ import { relativeWhen } from "../../lib/time-format";
 import { UnlinkedModels } from "./unlinked-models";
 import { ModelGuideDialog } from "./model-guide-dialog";
 
-/** The orchestrator's guides to each model, read-only; a row opens its details. */
-export function ModelGuidesSection() {
+/** The orchestrator's guides to each model, with a task-specific preview and details on demand. */
+export function ModelGuidesSection({
+  servers,
+  agents,
+}: ComponentProps<typeof UnlinkedModels>["catalog"]) {
   const { t } = useTranslation("profiles");
   const [guides, setGuides] = useState<ModelGuideSummary[]>();
   const [error, setError] = useState(false);
+  const [vocabularyFailed, setVocabularyFailed] = useState(false);
+  const [taskTypes, setTaskTypes] = useState<ModelTaskType[]>([]);
+  const [taskType, setTaskType] = useState("");
+  const [revision, setRevision] = useState(0);
   const requested = useRef(readPageQuery("guide"));
   const [openId, setOpenId] = useState(requested.current);
 
   useEffect(() => {
     let active = true;
-    listModelGuides().then(
+    getModelTaskVocabulary().then(
+      (vocabulary) => {
+        if (active) setTaskTypes(vocabulary.taskTypes);
+      },
+      () => {
+        if (active) setVocabularyFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setGuides(undefined);
+    setError(false);
+    listModelGuides(taskType).then(
       (list) => {
-        if (active) setGuides(list.guides);
+        if (active)
+          setGuides(
+            taskType
+              ? list.guides.filter((guide) => guide.taskBullets?.length)
+              : list.guides,
+          );
       },
       () => {
         if (active) setError(true);
@@ -36,7 +67,7 @@ export function ModelGuidesSection() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [taskType, revision]);
 
   function show(id: string) {
     setOpenId(id);
@@ -50,7 +81,28 @@ export function ModelGuidesSection() {
         title={t("modelGuides.title")}
         description={t("modelGuides.intro")}
       />
-      <UnlinkedModels />
+      <div className="flex flex-wrap items-center gap-2">
+        <SelectMenu
+          ariaLabel={t("modelGuides.taskType")}
+          value={taskType ? `task:${taskType}` : "all"}
+          options={[
+            { value: "all", label: t("modelGuides.allTasks") },
+            ...taskTypes.map((task) => ({
+              value: `task:${task.id}`,
+              label: task.archived
+                ? t("modelGuides.archivedTask", { label: task.label })
+                : task.label,
+            })),
+          ]}
+          onChange={(value) =>
+            setTaskType(value === "all" ? "" : value.slice(5))
+          }
+        />
+      </div>
+      {vocabularyFailed ? (
+        <MutedText>{t("modelGuides.vocabularyFailed")}</MutedText>
+      ) : null}
+      <UnlinkedModels catalog={{ servers, agents }} />
       {error ? (
         <Alert
           size="compact"
@@ -62,7 +114,7 @@ export function ModelGuidesSection() {
       ) : guides.length === 0 ? (
         <EmptyState
           title={t("modelGuides.title")}
-          body={t("modelGuides.empty")}
+          body={t(taskType ? "modelGuides.emptyTask" : "modelGuides.empty")}
         />
       ) : (
         <ul className="m-0 grid min-w-0 list-none p-0">
@@ -87,9 +139,6 @@ export function ModelGuidesSection() {
                       {t("modelGuides.aliasCount", { count: guide.aliasCount })}
                     </MutedText>
                   </span>
-                  <MutedText as="span">
-                    {guide.summary || t("modelGuides.noSummary")}
-                  </MutedText>
                   <MutedText as="small" tone="faint">
                     {t("modelGuides.updated", {
                       name: guide.updatedBy.name,
@@ -103,6 +152,22 @@ export function ModelGuidesSection() {
                   size={16}
                 />
               </ActionRow>
+              <div className="grid min-w-0 gap-1 px-2.5 pb-3">
+                <ClampedText clamp={2} size="xs">
+                  {guide.summary || t("modelGuides.noSummary")}
+                </ClampedText>
+                {guide.taskBullets?.length ? (
+                  <ul className="m-0 grid min-w-0 list-outside list-disc gap-1 p-0 marker:text-ink-faint">
+                    {guide.taskBullets.map((bullet, index) => (
+                      <li className="min-w-0" key={index}>
+                        <ClampedText clamp={2} size="xs">
+                          {bullet}
+                        </ClampedText>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>
@@ -110,6 +175,9 @@ export function ModelGuidesSection() {
       {openId ? (
         <ModelGuideDialog
           guideId={openId}
+          taskTypes={taskTypes}
+          taskType={taskType}
+          onSaved={() => setRevision((value) => value + 1)}
           onClose={() => {
             setOpenId("");
             replacePageQuery({ guide: "" });

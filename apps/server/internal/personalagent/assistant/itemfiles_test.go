@@ -69,11 +69,18 @@ func TestItemFileRendersFactsAndSections(t *testing.T) {
 
 // The file lists every decision of the item with its id and the person's
 // words, oldest first, a superseded one struck through with the id that
-// replaced it, however long the timeline grows; then the acceptance criteria.
-func TestItemFileListsDecisionsAndAcceptance(t *testing.T) {
+// replaced it, however long the timeline grows; then the outcome and deliverables.
+func TestItemFileListsDecisionsAndDeliverables(t *testing.T) {
 	t.Parallel()
+	outcome := "Group replies stay quiet"
 	item := store.PersonalAgentListItem{ID: "pai_1", Text: "Channel replies", Status: store.PersonalAgentItemOpen, Owner: "assistant",
-		Plan: &store.PersonalAgentItemPlan{Progress: "working", Acceptance: []string{"No text in a chat with others when blocked", "The person gets a Feishu card"}}}
+		Plan: &store.PersonalAgentItemPlan{Progress: "working", Outcome: &outcome, Deliverables: []store.PersonalAgentItemDeliverable{
+			{ID: "d1", Text: "Emoji reply", DoneWhen: "No text in a chat with others when blocked", State: "in_progress", Note: "Waiting for a review"},
+			{ID: "d2", Text: "Feishu card", DoneWhen: "The person gets a Feishu card", State: "delivered", Refs: []store.PersonalAgentItemDeliverableRef{
+				{Kind: "pr", Ref: "https://example.test/pull/3", Label: "Card PR"},
+				{Kind: "file", Ref: "docs/card.md"},
+			}},
+		}}}
 	events := []store.PersonalAgentItemEvent{
 		{ID: "pie_a", At: "2026-11-19T06:00:00Z", Actor: "assistant", Kind: store.PersonalAgentItemEventDecided,
 			Detail: &store.PersonalAgentItemEventDetail{Decision: "Post a short text line", Quote: "回一句"}},
@@ -87,14 +94,16 @@ func TestItemFileListsDecisionsAndAcceptance(t *testing.T) {
 	for _, want := range []string{
 		"## 决定\n\n- ~~2026-11-19 06:00 UTC · `pie_a` · Post a short text line~~（已被 `pie_b` 取代）\n  > 回一句\n" +
 			"- 2026-11-19 07:00 UTC · `pie_b` · React with an emoji only\n  > 用表情\n",
-		"## 完成标准\n\n- No text in a chat with others when blocked\n- The person gets a Feishu card\n",
+		"## 交付\n\n完成即：Group replies stay quiet\n\n" +
+			"- d1 [in_progress] Emoji reply · 草案 (draft)\n  - 完成标准：No text in a chat with others when blocked\n  - 备注：Waiting for a review\n  - Helpers ended since this deliverable last changed: 0\n" +
+			"- d2 [delivered] Feishu card · 草案 (draft)\n  - 完成标准：The person gets a Feishu card\n  - [pr] Card PR (https://example.test/pull/3)\n  - [file] docs/card.md\n",
 	} {
 		if !strings.Contains(file, want) {
 			t.Fatalf("missing %q in:\n%s", want, file)
 		}
 	}
 	bare := ItemFile(store.PersonalAgentListItem{ID: "pai_2", Text: "Call mum", Status: store.PersonalAgentItemOpen, Owner: "person"}, nil, nil, time.UTC)
-	for _, want := range []string{"## 决定\n\n（暂无）\n", "## 完成标准\n\n（暂无）\n"} {
+	for _, want := range []string{"## 决定\n\n（暂无）\n", "## 交付\n\n（暂无）\n"} {
 		if !strings.Contains(bare, want) {
 			t.Fatalf("missing %q in:\n%s", want, bare)
 		}
@@ -145,5 +154,36 @@ func TestItemFileTimesInPersonZone(t *testing.T) {
 	}
 	if got := zonedTime("yesterday  noon", zone("Asia/Shanghai")); got != "yesterday noon" {
 		t.Fatalf("unparsed time = %q", got)
+	}
+}
+
+func TestItemFileShowsDeliverableTrustFacts(t *testing.T) {
+	t.Parallel()
+	const first = "2026-12-07T12:00:00Z"
+	const check = "2026-12-07T13:00:00Z"
+	const edit = "2026-12-07T14:00:00Z"
+	helpers := []store.PersonalAgentTask{{EndedAt: first}, {EndedAt: edit}, {EndedAt: "2026-12-07T14:05:00Z"}, {}}
+	item := store.PersonalAgentListItem{CreatedAt: first, Plan: &store.PersonalAgentItemPlan{
+		Deliverables: []store.PersonalAgentItemDeliverable{
+			{ID: "d1", Text: "Totals", DoneWhen: "All four are listed", State: "delivered",
+				Conclusion: "**Q4** is 34.", ConfirmedAt: first, EvidenceUpdatedAt: edit, UpdatedAt: edit,
+				CreatedAt: first, CreatedBy: &store.PersonalAgentItemDeliverableCreator{Kind: "session", SessionID: "sess_writer"},
+				AcceptedAt: edit, RejectedAt: first, Rejection: "Please add Q4.",
+				Verification: &store.PersonalAgentItemDeliverableVerification{
+					Verdict: "passed", Method: "Recomputed", Conclusion: "Totals match", At: check, VerifierSessionID: "sess_verifier",
+					Refs: []store.PersonalAgentItemDeliverableRef{{Kind: "file", Ref: "check.txt"}},
+				}},
+			{ID: "d2", Text: "Appendix", DoneWhen: "Appendix", State: "planned"},
+		},
+	}}
+	file := ItemFile(item, helpers, nil, time.UTC)
+	for _, want := range []string{
+		"已确认 (confirmed)", "**Q4** is 34.", "passed (stale) · sess_verifier", "方法：Recomputed", "结论：Totals match",
+		"[file] check.txt", "提出：session sess_writer · 2026-12-07 12:00 UTC", "已验收", "Please add Q4.", "最近更新", "Helpers ended since this deliverable last changed: 1",
+		"done-when still to write", "Helpers ended since this deliverable last changed: 2",
+	} {
+		if !strings.Contains(file, want) {
+			t.Errorf("missing %q in:\n%s", want, file)
+		}
 	}
 }

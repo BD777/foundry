@@ -451,7 +451,7 @@ func (s *Service) steerInboxItem(ctx context.Context, session store.AgentSession
 	steerCtx, cancel := context.WithTimeout(ctx, ControlTimeout)
 	defer cancel()
 	err := s.devices.Steer(steerCtx, session, Steer{
-		SentBySessionID: item.SenderSessionID, SessionID: session.ID, Message: item.Prompt,
+		SentBySessionID: item.SenderSessionID, SessionID: session.ID, Message: FoundryAnswerPrompt(item.Prompt, item.InputSource),
 		Attachments: item.Attachments, InputID: item.InputID, Delivery: delivery, BoundaryLimitMs: InboxBoundaryLimitMs,
 	})
 	switch {
@@ -547,6 +547,7 @@ func inboxNoticeEntries(items []store.SessionInboxItem) []store.AgentSessionNoti
 		switch {
 		case source != nil && source.Kind == "foundry_notice":
 			entry.Kind, entry.Title, entry.Body = source.NoticeKind, source.Question, source.PersonWords
+			entry.PendingItemID = source.PendingItemID
 		case source != nil && source.Kind == "child_report":
 			entry.Kind, entry.Title, entry.Body = "report_"+source.Status, source.Title, source.Response
 		case strings.HasPrefix(item.Prompt, ChildReportPrefix):

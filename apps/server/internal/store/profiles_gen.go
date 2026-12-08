@@ -495,6 +495,10 @@ type NativeAccountInspection struct {
 type NativeAccountUsage struct {
 	// ID Stable native bucket/window id.
 	ID    string `json:"id,omitempty"`
+	Scope string `json:"scope,omitempty"`
+
+	// Model An exact runtime model id, when the runtime supplies it.
+	Model string `json:"model,omitempty"`
 	Label string `json:"label,omitempty"`
 
 	// UsedPercent Percentage USED, never remaining. Missing means unknown, not zero.

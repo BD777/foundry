@@ -88,7 +88,7 @@ export function useAppRouteSync({
           `${pathForAppRoute(route)}${window.location.search}${window.location.hash}`,
         );
       }
-      if (route.view === "items") {
+      if (route.view === "items" || route.view === "profiles") {
         const path = pathForAppRoute(route);
         if (path !== window.location.pathname) {
           window.history.replaceState(

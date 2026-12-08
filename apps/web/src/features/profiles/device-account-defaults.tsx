@@ -1,3 +1,4 @@
+import { accountErrorMessage } from "./account-error-message";
 import { ToastFeedback } from "../../components/ui/toast";
 import {
   officialContextWindow,
@@ -163,7 +164,21 @@ export function DeviceAccountDefaults({
             }
           />
         ) : loadError ? (
-          <Alert tone="error" size="compact" title={loadError} />
+          <Alert
+            tone="error"
+            size="compact"
+            title={accountErrorMessage(loadError)}
+            actions={
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={device.status !== "connected"}
+                onClick={() => void load(true)}
+              >
+                {t("inspection.retry")}
+              </Button>
+            }
+          />
         ) : catalogHint ? (
           <FieldHint as="small" className="mt-0">
             {catalogHint}
@@ -279,7 +294,12 @@ export function DeviceAccountDefaults({
         >
           {busy ? t("common:actions.saving") : t("accountDefaults.save")}
         </Button>
-        {message ? <ToastFeedback tone={messageTone} title={message} /> : null}
+        {message ? (
+          <ToastFeedback
+            tone={messageTone}
+            title={accountErrorMessage(message)}
+          />
+        ) : null}
       </div>
     </section>
   );

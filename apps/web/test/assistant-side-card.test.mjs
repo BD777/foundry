@@ -203,13 +203,7 @@ test("a decision row names the item and workspace and opens its shared card in p
         link.textContent,
         link.getAttribute("href"),
       ]),
-      [
-        ["Item Compare samples", "/items/pai_samples"],
-        [
-          "Conversation sess_private",
-          "/chats/sess_private?workspace=ws_assistant",
-        ],
-      ],
+      [["From sess_private", "/chats/sess_private?workspace=ws_assistant"]],
     );
   } finally {
     await page.unmount();

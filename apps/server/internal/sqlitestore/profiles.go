@@ -213,6 +213,9 @@ func (s *Store) DeleteProfile(ctx context.Context, id string) error {
 		if _, err := tx.conn().ExecContext(ctx, `DELETE FROM device_profiles WHERE profile_id = ?`, id); err != nil {
 			return fmt.Errorf("delete profile %s bindings: %w", id, err)
 		}
+		if _, err := tx.conn().ExecContext(ctx, `DELETE FROM model_provider_settings WHERE device_id = '' AND profile_id = ?`, id); err != nil {
+			return err
+		}
 		if err := forgetProfileChecks(ctx, tx.conn(), id); err != nil {
 			return err
 		}

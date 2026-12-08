@@ -39,6 +39,7 @@ import type {
   PersonalAgentNotifyTestResult,
   PersonalAgentItem,
   PersonalAgentItemDetail,
+  PersonalAgentItemDeliverableActionInput,
   PersonalAgentItemEditInput,
   PersonalAgentItemList,
   PersonalAgentItemOwner,
@@ -425,10 +426,17 @@ export function listPersonalAgentItems(
 export function getPersonalAgentItem(
   assistantId: string | undefined,
   itemId: string,
+  history?: { sessionId: string; offset: number },
 ): Promise<PersonalAgentItemDetail> {
+  const query = history
+    ? `?${new URLSearchParams({
+        modelHistorySessionId: history.sessionId,
+        modelHistoryOffset: String(history.offset),
+      })}`
+    : "";
   return request(
     "GET",
-    `${personalAgentApiBase(assistantId)}/items/${id(itemId)}`,
+    `${personalAgentApiBase(assistantId)}/items/${id(itemId)}${query}`,
   );
 }
 
@@ -444,6 +452,22 @@ export function updatePersonalAgentItem(
   return request(
     "PUT",
     `${personalAgentApiBase(assistantId)}/items/${id(itemId)}`,
+    { body: input },
+  );
+}
+
+export type DeliverableAction = "confirm" | "accept" | "reject";
+
+/** Review the exact item revision the person saw. */
+export function reviewPersonalAgentDeliverable(
+  assistantId: string | undefined,
+  itemId: string,
+  action: DeliverableAction,
+  input: PersonalAgentItemDeliverableActionInput,
+): Promise<PersonalAgentItem> {
+  return request(
+    "POST",
+    `${personalAgentApiBase(assistantId)}/items/${id(itemId)}/deliverables/${action}`,
     { body: input },
   );
 }

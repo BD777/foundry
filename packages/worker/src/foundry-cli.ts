@@ -101,6 +101,16 @@ function toolArguments(
         target[key] = number;
         break;
       }
+      case "nonnegative": {
+        const raw = value();
+        const number = Number(raw);
+        if (!/^\d+$/.test(raw) || !Number.isSafeInteger(number))
+          throw new FoundryClientError(
+            `${word} needs a nonnegative whole number`,
+          );
+        target[key] = number;
+        break;
+      }
       case "list":
         appendList(target, key, value().split(","));
         break;

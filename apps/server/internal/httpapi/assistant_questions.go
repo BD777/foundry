@@ -177,12 +177,9 @@ func (s *Server) askedInConversation(ctx context.Context, agent store.PersonalAg
 // asked. The answer goes in as the person's own words, framed by Foundry as
 // a message that names the question (personalagent.AnswerFrame). It starts a
 // turn when the conversation is idle and is delivered at the next boundary when
-// it runs, waiting for the device like any queued message. The inbox needs a
-// sending session: the conversation itself sends it, and InputSource says it is
-// the person's answer relayed by Foundry. The inbox id is fixed by the item, so
-// a repeated answer delivers nothing twice. The item then closes as answered by
-// the person.
-func (s *Server) answerAssistantQuestion(ctx context.Context, item store.PendingItem, answer string, answers ...string) (store.PendingItem, error) {
+// it runs, waiting for the device like any queued message. The question closes in the
+// same transaction that queues the answer, and reopens if delivery fails.
+func (s *Server) answerAssistantQuestion(ctx context.Context, item store.PendingItem, answer string, answers []string, selections []store.ItemWaitSelection) (store.PendingItem, error) {
 	prompt := personalagent.AnswerFrame(item.Title, answer)
 	if len(item.Questions) > 0 {
 		var err error
@@ -192,6 +189,11 @@ func (s *Server) answerAssistantQuestion(ctx context.Context, item store.Pending
 		}
 		answer = strings.Join(answers, "\n")
 	}
+	display, err := questionAnswersForDisplay(item.Title, item.Questions, answer, answers, selections)
+	if err != nil {
+		return store.PendingItem{}, &statusError{http.StatusBadRequest, err}
+	}
+	source := personalagent.RelaySource(store.NoticeKindQuestionAnswer, item.ID, item.Title, answer, display...)
 	ref := store.PersonalAgentItemRef{AssistantID: item.AssistantID, ItemID: item.WaitItemID}
 	target := assistant.SignalTarget{SessionID: s.assistant.CurrentPart(ctx, item.SessionID)}
 	if item.AnswerSessionID != "" {
@@ -200,29 +202,26 @@ func (s *Server) answerAssistantQuestion(ctx context.Context, item store.Pending
 	if ref.ItemID != "" {
 		target = s.assistant.ItemSignalTarget(ctx, ref)
 	}
-	if target.SessionID == "" {
-		err := s.queueItemSignal(ctx, target, store.SessionInboxItem{
-			SenderSessionID: item.SessionID, InputID: uuid.NewSHA1(assistantQuestionSpace, []byte(item.ID)).String(),
-			Prompt: prompt, RequestedDelivery: store.DeliveryBoundary,
-			InputSource: personalagent.RelaySource(store.NoticeKindQuestionAnswer, item.Title, answer),
-		}, "")
-		if err != nil {
-			return store.PendingItem{}, err
-		}
-		return s.store.ResolvePendingItem(ctx, item.UserID, item.ID, store.PendingDone, store.PendingOutcomePersonAnswered,
-			store.PendingAnswer{Text: answer, By: store.PendingAnsweredByPerson})
+	message := store.SessionInboxItem{
+		SessionID: target.SessionID, SenderSessionID: item.SessionID, InputID: uuid.NewString(),
+		Prompt: sessions.FoundryAnswerPrompt(prompt, source), RequestedDelivery: store.DeliveryBoundary, InputSource: source,
 	}
-
-	admission, err := s.store.AdmitSessionInboxItem(ctx, store.SessionInboxItem{
-		SessionID:         target.SessionID,
-		SenderSessionID:   item.SessionID,
-		InputID:           uuid.NewSHA1(assistantQuestionSpace, []byte(item.ID)).String(),
-		Prompt:            prompt,
-		RequestedDelivery: store.DeliveryBoundary,
-		InputSource:       personalagent.RelaySource(store.NoticeKindQuestionAnswer, item.Title, answer),
-	}, store.SessionInboxRules{Now: time.Now().UTC(), DedupWindow: sessions.InboxDedupWindow})
+	var signal *store.PersonalAgentItemSignal
+	if target.SessionID == "" {
+		signal = &store.PersonalAgentItemSignal{
+			ID: message.InputID, AssistantID: target.AssistantID, ItemID: target.ItemID,
+			SenderSessionID: message.SenderSessionID, Prompt: message.Prompt, Delivery: message.RequestedDelivery, Source: source,
+		}
+	}
+	answered, err := s.store.QueuePendingQuestionAnswer(ctx, item, message, signal, answer)
+	if errors.Is(err, store.ErrPendingQuestionNotOpen) {
+		return store.PendingItem{}, &statusError{http.StatusConflict, err}
+	}
 	if err != nil {
-		return store.PendingItem{}, fmt.Errorf("deliver the answer to session %s: %w", item.SessionID, err)
+		return store.PendingItem{}, fmt.Errorf("queue the answer to question %s: %w", item.ID, err)
+	}
+	if signal != nil {
+		return answered, nil
 	}
 	if item.AnswerSessionID != "" && target.SessionID != item.SessionID {
 		origin := s.assistant.CurrentPart(ctx, item.SessionID)
@@ -230,20 +229,17 @@ func (s *Server) answerAssistantQuestion(ctx context.Context, item store.Pending
 			_, err := s.store.AdmitSessionInboxItem(ctx, store.SessionInboxItem{
 				SessionID: origin, SenderSessionID: origin,
 				InputID:           uuid.NewSHA1(assistantQuestionSpace, []byte("notice:"+item.ID)).String(),
-				Prompt:            personalagent.Notice("the person's answer was sent directly to your helper.") + "\n" + prompt,
+				Prompt:            personalagent.Notice("the person's answer was sent directly to your helper.") + "\n" + message.Prompt,
 				RequestedDelivery: store.DeliveryBoundary,
-				InputSource:       personalagent.RelaySource(store.NoticeKindQuestionAnswer, item.Title, answer),
+				InputSource:       source,
 			}, store.SessionInboxRules{Now: time.Now().UTC(), DedupWindow: sessions.InboxDedupWindow})
 			if err != nil {
 				log.Printf("notify assistant of answer to %s: %v", item.ID, err)
 			}
 		}
 	}
-	if !admission.Duplicate || item.AnswerSessionID != "" {
-		s.sessionService.WakeInbox()
-	}
-	return s.store.ResolvePendingItem(ctx, item.UserID, item.ID, store.PendingDone, store.PendingOutcomePersonAnswered,
-		store.PendingAnswer{Text: answer, By: store.PendingAnsweredByPerson})
+	s.sessionService.WakeInbox()
+	return answered, nil
 }
 
 // handleAnswerPendingItem is the person's answer to one of their items, the
@@ -292,8 +288,12 @@ func (s *Server) handleAnswerPendingItem(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusBadRequest, "selection applies only to item waits")
 			return
 		}
-		answered, err = s.answerAssistantQuestion(ctx, item, text, input.Answers...)
+		answered, err = s.answerAssistantQuestion(ctx, item, text, input.Answers, input.QuestionSelections)
 	case store.PendingSourceItemWait:
+		if len(input.QuestionSelections) != 0 {
+			writeError(w, http.StatusBadRequest, "questionSelections applies only to assistant questions")
+			return
+		}
 		answered, err = s.answerItemWait(ctx, item, input)
 		if errors.Is(err, errItemWaitSelection) {
 			writeError(w, http.StatusBadRequest, err.Error())

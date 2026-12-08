@@ -615,31 +615,32 @@ test("a three-question call selects locally and sends all indexes in one reply",
   try {
     const card = host.querySelector("article");
     assert.equal(host.querySelectorAll("article").length, 1);
-    assert.equal(card.querySelectorAll("fieldset").length, 3);
-    const send = buttonNamed(card, "Send answers");
-    const field = card.querySelector("textarea");
-    assert.ok(field, "free-text question has an immediate textarea");
-    assert.equal(field.getAttribute("aria-label"), "Answer to question 2");
-    assert.ok(field.classList.contains("fdy-field-boxed"));
-    assert.ok(field.classList.contains("field-sizing-content"));
-    const first = optionButton(card, "First draft");
-    assert.equal(first.type, "radio");
+    assert.equal(card.querySelectorAll("fieldset").length, 1);
+    const steps = [...card.querySelectorAll('[role="tab"]')];
+    assert.equal(steps.length, 3);
     const posted = () =>
       calls.filter(
         (call) => call.method === "POST" && call.path.endsWith("/queue"),
       );
-    assert.ok(send.disabled);
-    await act(async () => optionButton(card, "First draft").click());
+    assert.equal(buttonNamed(card, "Submit 3 answers"), undefined);
+    const first = optionButton(card, "First draft");
+    assert.equal(first.type, "radio");
+    await act(async () => first.click());
     assert.equal(first.checked, true);
-    assert.equal(posted().length, 0);
-    assert.ok(send.disabled);
+    assert.match(steps[0].textContent, /Answered/);
     await act(async () => optionButton(card, "Second draft").click());
     assert.equal(first.checked, false);
-    await act(async () => optionButton(card, "Test route").click());
-    assert.ok(send.disabled);
+    await act(async () => buttonNamed(card, "Next question").click());
+    const field = card.querySelector("textarea");
+    assert.equal(field.getAttribute("aria-label"), "Answer to question 2");
+    assert.ok(field.classList.contains("fdy-field-boxed"));
+    assert.ok(field.classList.contains("field-sizing-content"));
     await typeInto(field, "The weekend lead");
+    await act(async () => steps[2].click());
+    const send = buttonNamed(card, "Submit 3 answers");
+    assert.ok(send.disabled);
+    await act(async () => optionButton(card, "Test route").click());
     assert.equal(send.disabled, false);
-    assert.ok(send.classList.contains("fdy-button-primary"));
     assert.equal(posted().length, 0);
     await act(async () => send.click());
     assert.equal(posted().length, 1);
@@ -672,7 +673,7 @@ test("a lone unanswered question submits its original index", async () => {
     ],
   });
   try {
-    assert.equal(buttonNamed(host, "Send answers"), undefined);
+    assert.equal(host.querySelector('[role="tablist"]'), null);
     const option = optionButton(host, "Use test route");
     await act(async () => option.click());
     assert.equal(
@@ -1378,6 +1379,7 @@ test("Needs you groups link to the shared source and cards link to their other s
         id: "with-target",
         source: "assistant_question",
         itemId: undefined,
+        questions: [{ title: "Which office?" }],
       }),
       item({
         ...linked,
@@ -1425,7 +1427,13 @@ test("Needs you groups link to the shared source and cards link to their other s
       `Item: ${itemText}`,
     ]);
     assert.deepEqual(groupLink("ask"), groupLink("wait"));
-    assert.deepEqual(linksFor("ask"), [chatLink("sess_1")]);
+    assert.deepEqual(linksFor("ask"), [
+      [
+        `From ${sessionTitle}`,
+        "/chats/sess_1?workspace=ws_source",
+        sessionTitle,
+      ],
+    ]);
     assert.deepEqual(linksFor("wait"), []);
     assert.deepEqual(groupLink("handover"), [
       sessionTitle,
@@ -1439,6 +1447,10 @@ test("Needs you groups link to the shared source and cards link to their other s
       sessionTitle,
     ]);
     assert.deepEqual(linksFor("with-target"), []);
+    assert.ok(
+      host.querySelector(`#${pendingItemDomId("with-target")} article time`),
+      "a question grouped under its conversation still shows its age",
+    );
     assert.deepEqual(groupLink("native"), [
       "Fix the export",
       "/chats/sess_person?workspace=ws_person",
@@ -1449,9 +1461,12 @@ test("Needs you groups link to the shared source and cards link to their other s
       `#${pendingItemDomId("ask")} .fdy-pending-item-title`,
     );
     assert.equal(heading.textContent, "Appointment");
+    const card = heading.closest("article");
+    assert.equal(card.textContent.match(/Appointment/g)?.length, 1);
+    assert.match(card.querySelector("fieldset").textContent, /Which office\?/);
     assert.match(
       heading.parentElement.nextElementSibling.textContent,
-      /Conversation Compare appointment dates/,
+      /From Compare appointment dates/,
     );
     await act(async () => buttonNamed(host, "Resolved · 7 days").click());
     assert.deepEqual(linksFor("history"), [itemLink]);
@@ -2435,6 +2450,80 @@ test("notices form their own group after the requests and count nowhere", async 
   }
 });
 
+test("refresh bursts let a slow pending list render and queue one follow-up", async () => {
+  let pending;
+  function Probe() {
+    pending = usePendingItems();
+    return null;
+  }
+  const reads = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (_, { signal }) =>
+    new Promise((resolve) => reads.push({ resolve, signal }));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    for (let count = 0; count < 5; count++) pending.refresh();
+    assert.equal(reads.length, 1);
+    assert.equal(reads[0].signal.aborted, false);
+
+    await act(async () =>
+      reads[0].resolve(answer({ items: [item({ id: "initial" })] })),
+    );
+    assert.equal(pending.list.items[0].id, "initial");
+    assert.equal(reads.length, 2);
+    await act(async () =>
+      reads[1].resolve(answer({ items: [item({ id: "refreshed" })] })),
+    );
+    assert.equal(pending.list.items[0].id, "refreshed");
+    assert.equal(reads.length, 2);
+
+    pending.refresh();
+    pending.refresh();
+    await act(async () => root.unmount());
+    assert.equal(reads[2].signal.aborted, true);
+    await act(async () => reads[2].resolve(answer({ items: [] })));
+    assert.equal(reads.length, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a completed write supersedes an in-flight pending list read", async () => {
+  let pending;
+  function Probe() {
+    pending = usePendingItems();
+    return null;
+  }
+  const open = item({ id: "answered", state: "open" });
+  const done = { ...open, state: "done" };
+  const reads = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (_, { method, signal }) =>
+    method === "POST"
+      ? Promise.resolve(answer(done))
+      : new Promise((resolve) => reads.push({ resolve, signal }));
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    await act(async () => reads[0].resolve(answer({ items: [open] })));
+    pending.refresh();
+
+    await act(async () => pending.changeState(open, "done"));
+    assert.equal(pending.list.items[0].state, "done");
+    assert.equal(reads[1].signal.aborted, true);
+    assert.equal(reads.length, 3);
+
+    await act(async () => reads[1].resolve(answer({ items: [open] })));
+    assert.equal(pending.list.items[0].state, "done");
+    await act(async () => reads[2].resolve(answer({ items: [done] })));
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("the list's own counts leave notices out: open, per chat and apart", async () => {
   let seen;
   function Probe() {
@@ -2773,6 +2862,7 @@ test("an assistant question set sends one complete ordered answer", async () => 
     items: [
       item({
         source: "assistant_question",
+        context: "Before deciding:\n\n- Check PPE\n- Check the logs",
         questions: [
           {
             title: "Which environment?",
@@ -2794,18 +2884,45 @@ test("an assistant question set sends one complete ordered answer", async () => 
     const card = host.querySelector(".fdy-pending-item");
     assert.equal(
       card.querySelector(".fdy-pending-item-title").textContent,
-      "2 questions · Environment · Checks",
+      "2 questions for you",
     );
     assert.equal(card.textContent.match(/Which environment\?/g)?.length, 1);
-    const submit = buttonNamed(host, "Send answers");
-    assert.ok(submit?.disabled);
+    const background = buttonNamed(card, "Background");
+    const prose = document.getElementById(
+      background.getAttribute("aria-controls"),
+    );
+    assert.equal(background.parentElement, prose.parentElement);
+    assert.ok(background.parentElement.classList.contains("bg-panel-soft"));
+    assert.equal(background.getAttribute("aria-expanded"), "false");
+    assert.ok(prose.classList.contains("line-clamp-2"));
+    assert.equal(prose.querySelectorAll("li").length, 2);
+    await act(async () => background.click());
+    assert.equal(background.getAttribute("aria-expanded"), "true");
+    assert.ok(!prose.classList.contains("line-clamp-2"));
+    await act(async () => background.click());
+    assert.equal(background.getAttribute("aria-expanded"), "false");
     assert.ok(optionButton(host, "PPE")?.checked);
+    await act(async () => buttonNamed(card, "Next question").click());
+    const submit = buttonNamed(card, "Submit 2 answers");
+    assert.ok(submit?.disabled);
     await act(async () => optionButton(host, "Logs").click());
-    await act(async () => submit.click());
+    await act(async () =>
+      card.querySelector('fieldset input[value="other"]').click(),
+    );
+    await typeInto(card.querySelector("textarea"), "Keep the logs");
+    await act(async () => buttonNamed(card, "Previous").click());
+    assert.ok(optionButton(host, "PPE")?.checked);
+    await act(async () => buttonNamed(card, "Next question").click());
+    assert.equal(card.querySelector("textarea").value, "Keep the logs");
+    await act(async () => buttonNamed(card, "Submit 2 answers").click());
     const answer = calls.find((call) => call.path.endsWith("/pnd_1/answer"));
     assert.deepEqual(answer?.body, {
-      text: "PPE\nLogs",
-      answers: ["PPE", "Logs"],
+      text: "PPE\nLogs, Keep the logs",
+      answers: ["PPE", "Logs, Keep the logs"],
+      questionSelections: [
+        { indexes: [0], custom: "" },
+        { indexes: [1], custom: "Keep the logs" },
+      ],
     });
   } finally {
     await act(async () => root.unmount());
