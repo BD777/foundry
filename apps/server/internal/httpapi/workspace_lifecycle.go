@@ -327,6 +327,11 @@ func (s *Server) UpdateWorkspaceDetails(ctx context.Context, actor WorkspaceActo
 		changes = append(changes, fmt.Sprintf("purpose %q", strings.TrimSpace(*details.Purpose)))
 	}
 	workspace, err := s.updateWorkspaceDetails(ctx, workspaceID, details)
+	if err == nil {
+		// Its digests carry the name and purpose; the assistants' project
+		// files follow their refresh (DEV-395).
+		s.refreshWorkspaceDigests(ctx, workspaceID)
+	}
 	s.auditWorkspaceLifecycle(ctx, actor, WorkspaceLifecycleRecord{
 		Operation: WorkspaceOpRename, WorkspaceID: workspaceID, Err: err,
 		Summary: "set " + strings.Join(changes, " and "),

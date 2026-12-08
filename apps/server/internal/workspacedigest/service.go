@@ -110,6 +110,35 @@ func (s *Service) Devices(ctx context.Context, userID string, allows func(accoun
 	return devices, nil
 }
 
+// Stored is the person's digests as stored, for the workspaces they can
+// still read; one never computed is computed now. A digest is refreshed when
+// its workspace changes (Refresh), so a reader that follows those changes,
+// like the assistants' project files, need not collect every workspace's
+// sources again (Sync) each time one of them changed (DEV-395).
+func (s *Service) Stored(ctx context.Context, userID string) ([]store.WorkspaceDigestRecord, error) {
+	accesses, err := s.sources.Readable(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.store.ListWorkspaceDigests(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	records := make([]store.WorkspaceDigestRecord, 0, len(accesses))
+	for _, access := range accesses {
+		if stored := find(existing, access.WorkspaceID); stored != nil {
+			records = append(records, *stored)
+			continue
+		}
+		record, err := s.refresh(ctx, access, nil)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, record)
+	}
+	return records, nil
+}
+
 // Sync brings every digest of the person up to date with its sources and
 // deletes those of workspaces they can no longer read.
 func (s *Service) Sync(ctx context.Context, userID string) ([]store.WorkspaceDigestRecord, error) {

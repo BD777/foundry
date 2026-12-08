@@ -348,6 +348,10 @@ func (d assistantDigests) Sync(ctx context.Context, userID string) ([]store.Work
 	return d.s.workspaceDigests().Sync(ctx, userID)
 }
 
+func (d assistantDigests) Stored(ctx context.Context, userID string) ([]store.WorkspaceDigestRecord, error) {
+	return d.s.workspaceDigests().Stored(ctx, userID)
+}
+
 func (d assistantDigests) Devices(ctx context.Context, userID string, allows func(accountID string) bool) ([]store.DeviceDigest, error) {
 	return d.s.workspaceDigests().Devices(ctx, userID, allows)
 }

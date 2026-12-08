@@ -212,7 +212,11 @@ func (s *Service) WriteProjectFiles(ctx context.Context, agent store.PersonalAge
 	// just made, and the last write must be the freshest.
 	s.projectFileWrites.Lock(agent.ID)
 	defer s.projectFileWrites.Unlock(agent.ID)
-	input, err := s.PromptInput(ctx, agent, time.Now())
+	// The digests as last refreshed: a rewrite follows their refreshes
+	// (httpapi's queueAssistantProjectFiles), and collecting every
+	// workspace's sources again for each one was most of a restart's CPU
+	// (DEV-395).
+	input, err := s.promptInput(ctx, agent, time.Now(), s.storedWorkspaceCandidates)
 	if err != nil {
 		return err
 	}
@@ -350,6 +354,12 @@ func WithTurnContext(input store.SessionInput, turnContext string) store.Session
 // PromptInput is everything the assistant's prompt is filled
 // from, as of now.
 func (s *Service) PromptInput(ctx context.Context, agent store.PersonalAgent, now time.Time) (prompt.Input, error) {
+	return s.promptInput(ctx, agent, now, s.workspaceCandidates)
+}
+
+// promptInput is PromptInput over the workspace digests candidates reads.
+func (s *Service) promptInput(ctx context.Context, agent store.PersonalAgent, now time.Time,
+	candidates func(context.Context, store.PersonalAgent) ([]store.WorkspaceDigestRecord, error)) (prompt.Input, error) {
 	user, err := s.store.GetUser(ctx, agent.UserID)
 	if err != nil {
 		return prompt.Input{}, err
@@ -365,7 +375,7 @@ func (s *Service) PromptInput(ctx context.Context, agent store.PersonalAgent, no
 	if err != nil {
 		return prompt.Input{}, err
 	}
-	records, err := s.workspaceCandidates(ctx, agent)
+	records, err := candidates(ctx, agent)
 	if err != nil {
 		return prompt.Input{}, err
 	}
@@ -516,6 +526,16 @@ func (s *Service) directChatPrior(ctx context.Context, agent store.PersonalAgent
 // workspaces its permission package allows.
 func (s *Service) workspaceCandidates(ctx context.Context, agent store.PersonalAgent) ([]store.WorkspaceDigestRecord, error) {
 	records, err := s.digests.Sync(ctx, agent.UserID)
+	if err != nil {
+		return nil, err
+	}
+	return s.filterWorkspaceCandidates(ctx, agent, records)
+}
+
+// storedWorkspaceCandidates are workspaceCandidates from the digests as
+// last refreshed (Digests.Stored).
+func (s *Service) storedWorkspaceCandidates(ctx context.Context, agent store.PersonalAgent) ([]store.WorkspaceDigestRecord, error) {
+	records, err := s.digests.Stored(ctx, agent.UserID)
 	if err != nil {
 		return nil, err
 	}

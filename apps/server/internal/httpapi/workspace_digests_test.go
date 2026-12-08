@@ -351,6 +351,11 @@ func TestAssistantProjectFilesFollowTheDigest(t *testing.T) {
 	if _, err := f.db.SetWorkspaceArchived(ctx, "ws_budget", time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	// Archiving refreshes the workspace's digests (workspace_lifecycle.go);
+	// a rewrite reads them as refreshed (DEV-395).
+	if err := f.server.workspaceDigests().Refresh(ctx, "ws_budget"); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.server.assistant.WriteProjectFiles(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +412,10 @@ func TestAssistantProjectFilesReachAChannelWorkspace(t *testing.T) {
 		t.Fatalf("the channel's index names no project: %q", channel[prompt.ProjectIndexPath])
 	}
 	// A digest change refreshes the index where the channel's sessions read it.
-	if _, err := f.db.RenameWorkspace(ctx, "ws_budget", "Household budget"); err != nil {
+	// A rename refreshes the workspace's digests; the rewrite reads them as
+	// refreshed (DEV-395).
+	name := "Household budget"
+	if _, err := f.server.UpdateWorkspaceDetails(ctx, WorkspaceActor{}, "ws_budget", WorkspaceDetails{Name: &name}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.server.assistant.WriteProjectFiles(ctx, agent); err != nil {
@@ -619,5 +627,49 @@ func pairDigestDevice(t *testing.T, f digestFixture, deviceID string) {
 		Now: time.Now().UTC(), WorkerFingerprint: "fingerprint-" + deviceID,
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// countingSources counts the source collections a digest read makes.
+type countingSources struct {
+	digestSources
+	collected *atomic.Int64
+}
+
+func (c countingSources) Collect(ctx context.Context, access workspacedigest.Access) (workspacedigest.Source, error) {
+	c.collected.Add(1)
+	return c.digestSources.Collect(ctx, access)
+}
+
+// The project-file rewrite reads the digests as last refreshed: it collects
+// a workspace's sources only for a digest never computed, never again for
+// stored ones, and keeps none the person can no longer read (DEV-395; each
+// rewrite collected every workspace, 62% of the Server's CPU after a restart).
+func TestStoredDigestsCollectOnlyWhatIsMissing(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	var collected atomic.Int64
+	digests := workspacedigest.New(f.server.store, countingSources{digestSources{f.server}, &collected})
+	if err := f.db.DeleteWorkspaceDigests(ctx, f.aliceID, nil); err != nil {
+		t.Fatal(err)
+	}
+	first, err := digests.Stored(ctx, f.aliceID)
+	if err != nil || len(first) != 1 || first[0].Digest.WorkspaceID != "ws_budget" {
+		t.Fatalf("first read = %+v, %v", first, err)
+	}
+	stored := collected.Load()
+	if stored != 1 {
+		t.Fatalf("a digest never computed was collected %d times, want 1", stored)
+	}
+	again, err := digests.Stored(ctx, f.aliceID)
+	if err != nil || len(again) != 1 || collected.Load() != stored {
+		t.Fatalf("a stored digest was collected again: %d collections, %+v, %v", collected.Load(), again, err)
+	}
+	if err := f.db.RemoveWorkspaceMember(ctx, "ws_budget", f.aliceID); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := digests.Stored(ctx, f.aliceID); err != nil || len(gone) != 0 {
+		t.Fatalf("a digest of a workspace the person no longer reads = %+v, %v", gone, err)
 	}
 }
