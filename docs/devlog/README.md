@@ -9,6 +9,8 @@
 
 2026-12-08 Server：[DEV-395 切换事项慢与 Server 常驻 CPU](DEV-395-item-switch-latency.md)。perf 剖析显示 dev Server 约 55% 单核：设备每次轮询都重新结算 262 个已结束的定时任务（每个读全部运行和执行会话），每次读会话又全表扫描归档目标。补丁 1–4（结算跳过、索引查找、孤儿清理每日一次、会话链接批量、两条轮询查询）已发布 dev Server `87d296b28c97` / Web `fb6be67d56cafe96`：设备轮询从 42% CPU 降到 7%，启动后第 6–19 分钟的慢请求总时长从 2769 s 降到 1630 s，e2e-alice 切换事项的请求都在 200 ms 内。补丁 1–4 已随 main `4e699d80` 合入（含 `store.ChatTitleStore` 门禁修复）。稳态下本人的切换事项路由不再超过 1 s。新的头号热点是助理项目文件重写（40% CPU），补丁 5–7（重写合并、切换只读一次事项、慢 MCP 调用记录工具名）进下一批。
 
+2026-12-08 Server / Web：[DEV-396 结项时清理该事项的等你处理卡片](DEV-396-item-close-settles-needs-you.md)。事项结项（done / dropped，无论谁关）后，Server 一秒内结算只为它而存在的卡片：持有会话与帮手会话的卡（包括已转交本人的）、事项自己的等待，以及这些会话提出的连接器写入（拒绝，不执行）；同时服务另一个未结事项的会话不动。结果记为 `item_closed`。只结算结项前产生的卡，结项后会话里新产生的卡不动；Server 每次启动对最近 7 天结项的事项再跑一遍同一规则（幂等）。目标用例与相关包回归通过，待合并发布。
+
 2026-12-08 Server：[DEV-381 连接器审批重放返回 415](DEV-381-connector-replay-415.md)。重放保留原请求的内容头，旧 JSON 提案有兼容回退。已盘点 6 次历史失败，dev 合成审批重放实测一次写入，两张真实提案待本人审批。
 
 2026-12-08 Server / Worker：[DEV-379 精简 Foundry 内置技能](DEV-379-foundry-skill-trim.md)。两份技能正文压缩约四分之三。dev Server 与 Worker 已发布，DEV-148 执行宿主版本已核实，e2e-alice 的 Claude 与 Antigravity Assistant 实测通过，待本人验收。

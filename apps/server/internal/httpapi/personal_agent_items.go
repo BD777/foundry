@@ -138,7 +138,7 @@ func (s *Server) observeItemChanges() {
 	if source, ok := s.store.(store.PersonalAgentItemChangeSource); ok {
 		source.ObservePersonalAgentItemChanges(func(change store.PersonalAgentItemChange) {
 			s.assistant.ItemChanged(change)
-			if len(change.Workspaces) > 0 {
+			if len(change.Workspaces) > 0 || change.Closed {
 				s.itemChangedForWaits(change)
 			}
 		})

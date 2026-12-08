@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -38,10 +39,10 @@ var errItemWaitGone = errors.New("the item no longer waits on the person for thi
 var errItemWaitSelection = errors.New("the answer does not match the choices for this item wait")
 
 // itemWaitWatch gathers the assistants whose items changed, so each is
-// reconciled once after itemWaitDelay.
+// reconciled once after itemWaitDelay, with the items that closed meanwhile.
 type itemWaitWatch struct {
 	mu      sync.Mutex
-	pending map[string]bool
+	pending map[string]map[string]bool
 	actions sync.Mutex
 }
 
@@ -52,15 +53,23 @@ func (s *Server) itemChangedForWaits(change store.PersonalAgentItemChange) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.pending == nil {
-		w.pending = map[string]bool{}
+		w.pending = map[string]map[string]bool{}
 	}
-	if w.pending[change.AssistantID] {
+	closed, scheduled := w.pending[change.AssistantID]
+	if !scheduled {
+		closed = map[string]bool{}
+		w.pending[change.AssistantID] = closed
+	}
+	if change.Closed {
+		closed[change.ItemID] = true
+	}
+	if scheduled {
 		return
 	}
-	w.pending[change.AssistantID] = true
 	assistantID := change.AssistantID
 	time.AfterFunc(itemWaitDelay, func() {
 		w.mu.Lock()
+		closedItems := slices.Sorted(maps.Keys(w.pending[assistantID]))
 		delete(w.pending, assistantID)
 		w.mu.Unlock()
 		ctx := context.Background()
@@ -69,6 +78,7 @@ func (s *Server) itemChangedForWaits(change store.PersonalAgentItemChange) {
 			log.Printf("item waits of assistant %s: %v", assistantID, err)
 			return
 		}
+		s.settleClosedItemCards(ctx, assistantID, closedItems)
 		s.reconcileItemWaits(ctx, agent.UserID)
 	})
 }

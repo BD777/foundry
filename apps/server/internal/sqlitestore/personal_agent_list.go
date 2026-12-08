@@ -413,7 +413,11 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 			}
 		}
 		item.StatusReason, item.WritingSessionID, item.DeliverableAction = "", "", nil
-		tx.itemChanged(item, previous.HomeWorkspaceID, item.HomeWorkspaceID)
+		if item.Status != store.PersonalAgentItemOpen && item.Status != previous.Status {
+			tx.itemClosed(item, previous.HomeWorkspaceID, item.HomeWorkspaceID)
+		} else {
+			tx.itemChanged(item, previous.HomeWorkspaceID, item.HomeWorkspaceID)
+		}
 		if item.Plan != nil {
 			item.Plan.WorkspaceID = item.HomeWorkspaceID
 			for i := range item.Plan.Deliverables {

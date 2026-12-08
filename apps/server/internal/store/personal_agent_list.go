@@ -420,6 +420,25 @@ type PersonalAgentListStore interface {
 	// has or had the workspace as its home: one is there now (archived ones
 	// too), or one was rehomed away from it.
 	PersonalAgentItemsWereHomedIn(ctx context.Context, workspaceID string) (bool, error)
+	// ListClosedPersonalAgentItemSessions lists the closed (done or dropped)
+	// items of the assistant ("" for every assistant's), or only those named
+	// by itemIDs, each with the sessions that exist for it: its holder and its
+	// helpers' sessions. A session that also holds or helps an open item is
+	// left out, as it still serves that item. closedSince ("" for none) leaves
+	// out the items closed before it.
+	ListClosedPersonalAgentItemSessions(ctx context.Context, assistantID string, itemIDs []string, closedSince string) ([]PersonalAgentClosedItem, error)
+}
+
+// PersonalAgentClosedItem is a closed item and the sessions kept for it
+// alone (ListClosedPersonalAgentItemSessions).
+type PersonalAgentClosedItem struct {
+	UserID      string
+	AssistantID string
+	ItemID      string
+	// ClosedAt is when the item was closed: a card of its sessions raised
+	// later is not the item's.
+	ClosedAt   string
+	SessionIDs []string
 }
 
 // PersonalAgentItemChange says an item's timeline grew or the item was
@@ -429,6 +448,9 @@ type PersonalAgentItemChange struct {
 	AssistantID string
 	ItemID      string
 	Workspaces  []string
+	// Closed is set when this save moved the item from open to done or
+	// dropped, or between those two.
+	Closed bool
 }
 
 // PersonalAgentItemChangeSource tells one observer of every item change, set

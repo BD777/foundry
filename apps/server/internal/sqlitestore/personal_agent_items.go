@@ -55,10 +55,19 @@ func (s *Store) ObservePersonalAgentItemChanges(observer func(store.PersonalAgen
 
 // itemChanged tells the observer that the item changed in the given homes.
 func (s *Store) itemChanged(item store.PersonalAgentListItem, homes ...string) {
+	s.notifyItemChange(item, false, homes...)
+}
+
+// itemClosed is itemChanged for the save that closed the item.
+func (s *Store) itemClosed(item store.PersonalAgentListItem, homes ...string) {
+	s.notifyItemChange(item, true, homes...)
+}
+
+func (s *Store) notifyItemChange(item store.PersonalAgentListItem, closed bool, homes ...string) {
 	if s.itemChanges == nil {
 		return
 	}
-	change := store.PersonalAgentItemChange{AssistantID: item.AssistantID, ItemID: item.ID}
+	change := store.PersonalAgentItemChange{AssistantID: item.AssistantID, ItemID: item.ID, Closed: closed}
 	for _, home := range homes {
 		if home != "" && !slices.Contains(change.Workspaces, home) {
 			change.Workspaces = append(change.Workspaces, home)
@@ -267,6 +276,62 @@ func (s *Store) helperSessionIDs(ctx context.Context, assistantID, itemID string
 		sessions = append(sessions, sessionID)
 	}
 	return sessions, rows.Err()
+}
+
+// ListClosedPersonalAgentItemSessions: see store.PersonalAgentListStore.
+func (s *Store) ListClosedPersonalAgentItemSessions(ctx context.Context, assistantID string, itemIDs []string, closedSince string) ([]store.PersonalAgentClosedItem, error) {
+	where, args := `text <> '' AND status IN (?, ?)`, []any{store.PersonalAgentItemDone, store.PersonalAgentItemDropped}
+	if assistantID != "" {
+		where += ` AND assistant_id = ?`
+		args = append(args, assistantID)
+	}
+	if closedSince != "" {
+		where += ` AND closed_at <> '' AND julianday(closed_at) >= julianday(?)`
+		args = append(args, closedSince)
+	}
+	if len(itemIDs) > 0 {
+		where += ` AND id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(itemIDs)), ",") + `)`
+		for _, id := range itemIDs {
+			args = append(args, id)
+		}
+	}
+	closed, err := s.queryItems(ctx, where+` ORDER BY rowid`, args...)
+	if err != nil || len(closed) == 0 {
+		return nil, err
+	}
+	serving := map[string]bool{}
+	rows, err := s.reader().QueryContext(ctx, `SELECT holder_session_id FROM pa_items WHERE status = ? AND holder_session_id <> ''
+		UNION SELECT pa_tasks.session_id FROM pa_tasks JOIN pa_items ON pa_items.assistant_id = pa_tasks.assistant_id AND pa_items.id = pa_tasks.item_id
+		WHERE pa_items.status = ? AND pa_tasks.session_id <> ''`, store.PersonalAgentItemOpen, store.PersonalAgentItemOpen)
+	if err != nil {
+		return nil, fmt.Errorf("list sessions serving open personal agent items: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sessionID string
+		if err := rows.Scan(&sessionID); err != nil {
+			return nil, fmt.Errorf("read session serving an open personal agent item: %w", err)
+		}
+		serving[sessionID] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	result := make([]store.PersonalAgentClosedItem, 0, len(closed))
+	for _, item := range closed {
+		helpers, err := s.helperSessionIDs(ctx, item.AssistantID, item.ID)
+		if err != nil {
+			return nil, err
+		}
+		entry := store.PersonalAgentClosedItem{UserID: item.UserID, AssistantID: item.AssistantID, ItemID: item.ID, ClosedAt: item.ClosedAt}
+		for _, sessionID := range append([]string{item.HolderSessionID}, helpers...) {
+			if sessionID != "" && !serving[sessionID] && !slices.Contains(entry.SessionIDs, sessionID) {
+				entry.SessionIDs = append(entry.SessionIDs, sessionID)
+			}
+		}
+		result = append(result, entry)
+	}
+	return result, nil
 }
 
 // SweepArchiveFinishedItems is the time rule: an item closed at least after
