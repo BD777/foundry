@@ -64,3 +64,17 @@ Worker 的可靠发件箱（`packages/worker/src/transport/transport.ts`，DEV-0
 - 上限 1 MiB 是保守值：真正的带宽时延积更大的链路还可以更快，需要时调 `pacedWindowMaxBytes`。
 - 事件与回复仍然轮流写；窗口变大后，一个长回复期间事件排队的字节数也可以更多，但受同一套排队时延检测约束（排队时延超过 base 的两倍加 100 ms 就减半）。
 - 没有改的：base64 + JSON 的 1.37 倍开销，以及不经 JSON 的二进制传输（不是瓶颈，改动大）。
+
+## dev 发布与复测（2026-12-09）
+
+Worker 包 `0.5.7-dev.712.g3f355f77`（PR #388，合并前先发 dev）。先只更新 CanWendeMac-mini，同一租约、同一 16 MiB 测试文件，经 dev.foundryapp.app 用 `scripts/measure-compute-transfer.mjs` 计时；同时让该设备上一个 Claude 会话连续执行 20 条命令产生事件流，事件延迟按事件 id 内 Worker 时间戳到服务器写入时间计算（含两机时钟差）。
+
+| 项                   | 更新前（694）                           | 更新后（712）                            |
+| -------------------- | --------------------------------------- | ---------------------------------------- |
+| 1 MiB × 1            | 2.96 s                                  | 0.91 s                                   |
+| 4 MiB × 1            | 11.91 s                                 | 2.57 s                                   |
+| 1 MiB × 2 并发       | 5.49 / 5.68 s，合计 361 KiB/s           | 0.94 / 1.06 s，合计 1931 KiB/s           |
+| 4 MiB × 2 并发       | 21.38 / 23.00 s，合计 356 KiB/s         | 4.73 / 9.38 s，合计 873 KiB/s            |
+| 事件延迟（传输期间） | 89 条，p50 48 ms，p95 85 ms，最大 89 ms | 47 条，p50 39 ms，p95 80 ms，最大 117 ms |
+
+事件延迟没有退化，随后更新其余在线设备（sg-chaos、byte-dev、byte-dev-sg、cottoncpp、limen-canada、lg-gram）；macbook 离线，仍为 659，重新上线后更新。
