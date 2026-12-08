@@ -170,6 +170,9 @@ type Accounts interface {
 // (workspacedigest.Service, built per call).
 type Digests interface {
 	Sync(ctx context.Context, userID string) ([]store.WorkspaceDigestRecord, error)
+	// Stored are the person's digests as last refreshed, for the
+	// workspaces they can read (workspacedigest.Service.Stored).
+	Stored(ctx context.Context, userID string) ([]store.WorkspaceDigestRecord, error)
 	// Devices are the person's computers, with the logins allows lets their
 	// sessions use.
 	Devices(ctx context.Context, userID string, allows func(accountID string) bool) ([]store.DeviceDigest, error)
