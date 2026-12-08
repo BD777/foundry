@@ -8,7 +8,7 @@ import type {
 import type { BadgeProps } from "../../components/ui/badge";
 import { i18n } from "../../i18n";
 import { formatBytes } from "../../lib/format";
-import { relativeWhen } from "../../lib/time-format";
+import { compactCountdown, compactWhen } from "../../lib/time-format";
 
 /** A device-held connector's state on a device, if the device read it. */
 export function stateOf(
@@ -63,14 +63,7 @@ export function signedInText(state: DeviceConnectorState): string {
           sites: state.sites.join(", "),
         })
       : "",
-    state.expiresAt
-      ? i18n.t(
-          state.status === "expired"
-            ? "externalAccounts:deviceHeld.expired"
-            : "externalAccounts:deviceHeld.expires",
-          { when: relativeWhen(state.expiresAt) },
-        )
-      : "",
+    state.expiresAt ? expiryText(state.status, state.expiresAt) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -124,7 +117,7 @@ export function toolText(
         )
       : "",
     i18n.t("externalAccounts:deviceHeld.checked", {
-      when: relativeWhen(state.checkedAt),
+      when: compactWhen(state.checkedAt),
     }),
   ]
     .filter(Boolean)
@@ -216,4 +209,17 @@ export function installProgressText(
     value: total ? received : undefined,
     max: total || undefined,
   };
+}
+
+/** An expiry ahead reads as a countdown, one that has passed as an age. */
+function expiryText(status: string, expiresAt: string): string {
+  const remaining =
+    status === "expired"
+      ? undefined
+      : compactCountdown(Date.parse(expiresAt) - Date.now());
+  return remaining
+    ? i18n.t("externalAccounts:deviceHeld.expires", { when: remaining })
+    : i18n.t("externalAccounts:deviceHeld.expired", {
+        when: compactWhen(expiresAt),
+      });
 }

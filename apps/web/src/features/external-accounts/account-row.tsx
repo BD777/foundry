@@ -7,13 +7,14 @@ import { ButtonRow } from "../../components/ui/button-row";
 import { CheckLabel } from "../../components/ui/check-label";
 import { Checkbox } from "../../components/ui/field";
 import { Identity } from "../../components/ui/identity";
+import { compactCountdown } from "../../lib/time-format";
 import { RowMain } from "../../components/ui/row-main";
 import { MutedText } from "../../components/ui/text";
 import {
   accountUsable,
   customLabel,
+  compactWhen,
   personName,
-  relativeWhen,
   statusDetailText,
   statusLabel,
   statusTone,
@@ -61,18 +62,25 @@ export function AccountRow({
   const name = personName(account);
   const label = customLabel(account);
   const bound = account.workspaceIds?.length ?? 0;
+  const lapsesIn = account.refreshExpiresAt
+    ? compactCountdown(Date.parse(account.refreshExpiresAt) - Date.now())
+    : undefined;
   const lifetime = !usable
     ? account.lastRefreshedAt
       ? t("keepAlive.lastRefreshed", {
-          when: relativeWhen(account.lastRefreshedAt),
+          when: compactWhen(account.lastRefreshedAt),
         })
       : ""
     : account.keepAlive
       ? account.lastRefreshedAt
-        ? t("keepAlive.on", { when: relativeWhen(account.lastRefreshedAt) })
+        ? t("keepAlive.on", { when: compactWhen(account.lastRefreshedAt) })
         : t("keepAlive.onNever")
       : account.refreshExpiresAt
-        ? t("keepAlive.off", { when: relativeWhen(account.refreshExpiresAt) })
+        ? lapsesIn
+          ? t("keepAlive.off", { when: lapsesIn })
+          : t("keepAlive.offLapsed", {
+              when: compactWhen(account.refreshExpiresAt),
+            })
         : t("keepAlive.offUnknown");
   const detail = statusDetailText(account);
   const items: RowMenuItem[] = [

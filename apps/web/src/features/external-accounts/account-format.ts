@@ -66,7 +66,7 @@ export function statusDetailText(account: ExternalAccount): string {
 }
 
 export { errorText } from "../../lib/errors";
-export { relativeWhen } from "../../lib/time-format";
+export { compactWhen } from "../../lib/time-format";
 
 /** m:ss left until an expiry. */
 export function countdown(iso: string | undefined, now = Date.now()): string {

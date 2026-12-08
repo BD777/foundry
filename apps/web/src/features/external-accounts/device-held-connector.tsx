@@ -20,7 +20,8 @@ import {
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { EmptyState } from "../../components/ui/empty-state";
-import { errorText, relativeWhen } from "./account-format";
+import { relativeWhen } from "../../lib/time-format";
+import { errorText } from "./account-format";
 import { useConnectorInstalls } from "./connector-installs";
 import { DeviceConnectorRow } from "./device-connector-row";
 import { DeviceConnectorConfiguration } from "./device-connector-configuration";

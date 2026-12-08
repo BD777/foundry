@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/button";
 import { ButtonRow } from "../../components/ui/button-row";
 import { MutedText } from "../../components/ui/text";
 import { navigateToChat } from "../../lib/in-app-navigation";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { fullWhen, compactWhen } from "../../lib/time-format";
 import { useResourceAction } from "../../components/resources/resource-action";
 import { ResourceConfirmDialog } from "../../components/resources/resource-confirm-dialog";
 import { clockTime } from "./resource-groups";
@@ -80,7 +80,7 @@ export function ResourceLease({
               dateTime={holder.since}
               title={fullWhen(holder.since)}
             >
-              {t("holder.since", { when: relativeWhen(holder.since) })}
+              {t("holder.since", { when: compactWhen(holder.since) })}
             </time>
             <Button
               aria-label={t("holder.openLabel", { name: instance.name })}

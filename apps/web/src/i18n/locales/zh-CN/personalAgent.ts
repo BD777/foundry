@@ -1064,7 +1064,7 @@ export const personalAgent: Translation<typeof en> = {
     status: {
       state: "状态",
       running: "运行中",
-      stoppedSince: "{{when}}停下",
+      stoppedSince: "停下 {{when}}",
       home: "家在",
       online: "在线",
       offline: "不在线",
@@ -1129,7 +1129,7 @@ export const personalAgent: Translation<typeof en> = {
       addedPending: "已保存。所在层的电脑处理后会显示出来。",
       actionsFor: "“{{title}}”的操作",
       empty: "这一层还没有内容。",
-      updated: "{{when}}更新",
+      updated: "更新 {{when}}",
       layerPending: "正在等这一层所在的电脑。",
       legacyCopying_one: "还有 {{count}} 条旧记忆正在复制到共享层。",
       legacyCopying_other: "还有 {{count}} 条旧记忆正在复制到共享层。",

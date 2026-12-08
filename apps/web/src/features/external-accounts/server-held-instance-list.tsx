@@ -12,7 +12,7 @@ import { ButtonRow } from "../../components/ui/button-row";
 import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import { DividedList } from "../../components/ui/divided-list";
 import type { ToastTone } from "../../components/ui/toast";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { fullWhen, compactWhen } from "../../lib/time-format";
 import { statusLabel, statusTone } from "./account-format";
 import {
   DeviceAvailability,
@@ -103,7 +103,7 @@ export function ServerHeldInstanceList({
               title={fullWhen(instance.updatedAt)}
             >
               {t("serverHeld.checkedAt", {
-                when: relativeWhen(instance.updatedAt),
+                when: compactWhen(instance.updatedAt),
               })}
             </time>
           ) : null}

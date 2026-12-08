@@ -13,7 +13,7 @@ import { SectionHeader } from "../../components/ui/page-header";
 import { SectionPanel } from "../../components/ui/section-panel";
 import { MutedText } from "../../components/ui/text";
 import { readPageQuery, replacePageQuery } from "../../lib/page-query";
-import { relativeWhen } from "../../lib/time-format";
+import { compactWhen, fullWhen } from "../../lib/time-format";
 import { UnlinkedModels } from "./unlinked-models";
 import { ModelGuideDialog } from "./model-guide-dialog";
 
@@ -114,10 +114,14 @@ export function ModelGuidesSection({
                       {t("modelGuides.aliasCount", { count: guide.aliasCount })}
                     </MutedText>
                   </span>
-                  <MutedText as="small" tone="faint">
+                  <MutedText
+                    as="small"
+                    title={fullWhen(guide.updatedAt)}
+                    tone="faint"
+                  >
                     {t("modelGuides.updated", {
                       name: guide.updatedBy.name,
-                      time: relativeWhen(guide.updatedAt),
+                      time: compactWhen(guide.updatedAt),
                     })}
                   </MutedText>
                 </span>

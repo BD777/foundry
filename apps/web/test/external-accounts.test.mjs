@@ -255,11 +255,11 @@ test("the page shows each account's state and what keeps it alive", async () => 
   assert.match(ready, /^AdaWork FeishuBound to 1 workspace/);
   assert.match(
     ready,
-    /Bound to 1 workspace · Kept alive by Foundry · last refreshed 3 hours ago/,
+    /Bound to 1 workspace · Kept alive by Foundry · last refreshed 3h/,
   );
   assert.doesNotMatch(ready, /used by feishu-cli|tenant acme/);
   assert.match(idle, /Expires soon/);
-  assert.match(idle, /Not kept alive · lapses in 20 hours/);
+  assert.match(idle, /Not kept alive · lapses in (?:19h 59m|20h 0m)/);
   assert.match(dead, /Needs re-authorization/);
   assert.match(dead, /lapsed after a week without use/);
   assert.match(dead, /Not bound to a workspace/);

@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { RowMenu, type RowMenuItem } from "../../components/ui/row-menu";
-import { relativeWhen } from "./account-format";
+import { compactWhen } from "./account-format";
 import {
   connectorInstallKey,
   installConnector,
@@ -126,14 +126,14 @@ export function DeviceConnectorRow({
               : t("deviceHeld.notSignedIn");
   const where = !device.online
     ? t(state ? "deviceHeld.offline" : "deviceHeld.offlineUnknown", {
-        when: state ? relativeWhen(state.checkedAt) : "",
+        when: state ? compactWhen(state.checkedAt) : "",
       })
     : state && checking
-      ? t("deviceHeld.checkingSince", { when: relativeWhen(state.checkedAt) })
+      ? t("deviceHeld.checkingSince", { when: compactWhen(state.checkedAt) })
       : state && state.installed
         ? toolText(connector, state)
         : state
-          ? t("deviceHeld.checkedAt", { when: relativeWhen(state.checkedAt) })
+          ? t("deviceHeld.checkedAt", { when: compactWhen(state.checkedAt) })
           : "";
   const install = () =>
     void installConnector(device.deviceId, connector.kind).then((next) => {

@@ -1,7 +1,7 @@
 import type { FeishuBotStatus } from "@bd777/foundry-protocol";
 
 export { errorText } from "../../lib/errors";
-export { clockTime, relativeWhen } from "../../lib/time-format";
+export { clockTime, compactWhen } from "../../lib/time-format";
 
 export function statusTone(
   status: FeishuBotStatus | undefined,

@@ -250,7 +250,7 @@ test("the corpcli tab lists the person's devices with their sign-in, and names t
   const [mac, soon, out, none] = rows;
   assert.match(
     mac.textContent,
-    /Signed in as someone · site cn · expires in 29 days/,
+    /Signed in as someone · site cn · expires in (?:28d 23h|29d 0h)/,
   );
   assert.match(
     mac.textContent,
@@ -1108,7 +1108,7 @@ test("a device still being read shows its last reading as checking, then the ans
   };
   const page = await render(ConnectorsFeature, { ...props, tab: "aws" });
   const row = () => page.container.querySelector(".fdy-xacc-device-row");
-  assert.match(row().textContent, /Checking now · last read 9 minutes ago/);
+  assert.match(row().textContent, /Checking now · last read 9min/);
   assert.equal(
     row().querySelector("small[aria-busy]").getAttribute("aria-busy"),
     "true",
@@ -2436,7 +2436,7 @@ test("a device-held tab draws the stored reading at once and marks stale devices
   const row = () => page.container.querySelector(".fdy-xacc-row");
   // The last reading shows, said to be checked again, not as verified now.
   assert.match(row().textContent, /mac-laptop/);
-  assert.match(row().textContent, /Checking now · last read 10 minutes ago/);
+  assert.match(row().textContent, /Checking now · last read 10min/);
   const check = page.button("Checking…");
   assert.equal(check.getAttribute("aria-busy"), "true");
   assert.equal(

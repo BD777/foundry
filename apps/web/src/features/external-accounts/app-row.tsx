@@ -16,7 +16,7 @@ import { Identity } from "../../components/ui/identity";
 import { RowMain } from "../../components/ui/row-main";
 import { SectionPanel } from "../../components/ui/section-panel";
 import { FieldHint, TextInput } from "../../components/ui/field";
-import { appName, errorText, relativeWhen } from "./account-format";
+import { appName, errorText, compactWhen } from "./account-format";
 import { RowMenu, type RowMenuItem } from "../../components/ui/row-menu";
 
 /** The app's credentials page in the Feishu / Lark developer console. */
@@ -271,7 +271,7 @@ function AppUses({ use }: { use: FeishuAppUse }) {
       ? [
           t(`apps.uses.${use.status}`),
           use.lastEventAt
-            ? t("apps.uses.lastEvent", { when: relativeWhen(use.lastEventAt) })
+            ? t("apps.uses.lastEvent", { when: compactWhen(use.lastEventAt) })
             : "",
         ]
           .filter(Boolean)

@@ -18,7 +18,7 @@ import {
   removeServiceTunnel,
   saveServiceTunnel,
 } from "../../api";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { fullWhen, compactWhen } from "../../lib/time-format";
 import { Button } from "../ui/button";
 import { TextInput } from "../ui/field";
 import { SelectMenu } from "../ui/select-menu";
@@ -398,7 +398,7 @@ export function WorkspaceServiceTunnels({
       {inventory?.items.map((item) => {
         const tone = statusTone(item);
         const seen = item.lastSeenAt
-          ? t("tunnels.lastSeen", { when: relativeWhen(item.lastSeenAt) })
+          ? t("tunnels.lastSeen", { when: compactWhen(item.lastSeenAt) })
           : "";
         return (
           <TunnelRow

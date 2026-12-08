@@ -9,7 +9,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { HelpHint } from "../../components/ui/help-hint";
 import { MutedText } from "../../components/ui/text";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { fullWhen, compactWhen } from "../../lib/time-format";
 import { ResourceActivityDialog } from "./resource-activity";
 import {
   cuaDriverCheckDetailKeys,
@@ -81,11 +81,11 @@ export function ResourceRow({
     instance.state === "gone" && instance.goneAt
       ? {
           at: instance.goneAt,
-          text: t("goneSince", { when: relativeWhen(instance.goneAt) }),
+          text: t("goneSince", { when: compactWhen(instance.goneAt) }),
         }
       : {
           at: instance.lastSeenAt,
-          text: t("lastSeen", { when: relativeWhen(instance.lastSeenAt) }),
+          text: t("lastSeen", { when: compactWhen(instance.lastSeenAt) }),
         };
   return (
     <li

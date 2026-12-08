@@ -25,6 +25,7 @@ const audits = [
   ["style-invariants", "scripts/audit-style-invariants.mjs"],
   ["component-system", "scripts/audit-component-system.mjs"],
   ["hints", "scripts/audit-hints.mjs"],
+  ["relative-time", "scripts/audit-relative-time.mjs"],
 ];
 
 function runAudit([name, script]) {

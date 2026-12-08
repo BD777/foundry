@@ -22,7 +22,8 @@ import {
   organisationLabel,
   shortAppId,
 } from "../../lib/feishu-app-names";
-import { relativeWhen, statusTone } from "./feishu-format";
+import { fullWhen } from "../../lib/time-format";
+import { compactWhen, statusTone } from "./feishu-format";
 
 const guideSteps = ["step1", "step2", "step3", "step4"] as const;
 
@@ -102,9 +103,12 @@ export function FeishuAppPanel({
                 .join(" · ")}
             </small>
           </Identity>
-          <MutedText as="small">
+          <MutedText
+            as="small"
+            title={bot?.lastEventAt ? fullWhen(bot.lastEventAt) : undefined}
+          >
             {bot?.lastEventAt
-              ? t("app.lastEvent", { when: relativeWhen(bot.lastEventAt) })
+              ? t("app.lastEvent", { when: compactWhen(bot.lastEventAt) })
               : t("app.noEvent")}
           </MutedText>
           {onOpenConnectors ? (

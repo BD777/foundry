@@ -179,7 +179,7 @@ export const profiles: Translation<typeof en> = {
     loadFailed: "无法读取模型说明书。",
     aliasCount_one: "{{count}} 个别名",
     aliasCount_other: "{{count}} 个别名",
-    updated: "{{name}} 更新于 {{time}}",
+    updated: "{{name}} 更新 {{time}}",
     open: "打开说明书 {{name}}",
     detailDescription: "第 {{revision}} 版 · {{id}}",
     detailLoadFailed: "无法读取这份说明书。",
