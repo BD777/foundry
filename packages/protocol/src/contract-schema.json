@@ -5971,6 +5971,160 @@
         }
       }
     },
+    "ModelTaskType": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 120 },
+        "archived": { "type": "boolean" }
+      }
+    },
+    "ModelTaskVocabulary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "taskTypes"],
+      "properties": {
+        "revision": { "type": "integer", "minimum": 0 },
+        "taskTypes": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/ModelTaskType" }
+        }
+      }
+    },
+    "ModelProviderLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "qpm": { "type": "integer", "minimum": 1, "maximum": 1000000000 },
+        "tpm": { "type": "integer", "minimum": 1, "maximum": 1000000000 },
+        "maxConcurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "monthlyBudgetUsdMicros": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "ModelProviderModelSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limits": { "$ref": "#/$defs/ModelProviderLimits" },
+        "price": { "$ref": "#/$defs/ProfileModelPrice" }
+      }
+    },
+    "ModelProviderSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subscriptionThresholdPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "limits": { "$ref": "#/$defs/ModelProviderLimits" },
+        "price": { "$ref": "#/$defs/ProfileModelPrice" },
+        "models": {
+          "type": "object",
+          "maxProperties": 100,
+          "propertyNames": { "minLength": 1, "maxLength": 200 },
+          "additionalProperties": {
+            "$ref": "#/$defs/ModelProviderModelSettings"
+          }
+        }
+      }
+    },
+    "ModelQuotaWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limitId", "scope", "source"],
+      "properties": {
+        "limitId": { "type": "string" },
+        "scope": { "type": "string", "enum": ["account", "model", "unknown"] },
+        "model": { "type": "string" },
+        "usedPercent": { "type": "number" },
+        "windowMinutes": { "type": "number" },
+        "resetsAt": {
+          "description": "Unix seconds, when supplied by the runtime.",
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["native_inspection", "session_observation"]
+        },
+        "observedAt": {
+          "description": "RFC3339. Omitted when the source cannot attest observation time.",
+          "type": "string"
+        }
+      }
+    },
+    "ModelAdmissionRefusal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code"],
+      "properties": {
+        "code": { "type": "string" },
+        "scope": { "type": "string" },
+        "model": { "type": "string" },
+        "limit": { "type": "number" },
+        "used": { "type": "number" },
+        "resetsAt": { "description": "Unix seconds.", "type": "number" },
+        "window": { "$ref": "#/$defs/ModelQuotaWindow" }
+      }
+    },
+    "ModelProviderFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["settings"],
+      "properties": {
+        "settings": { "$ref": "#/$defs/ModelProviderSettings" },
+        "quotaStatus": { "type": "string" },
+        "windows": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ModelQuotaWindow" }
+        },
+        "nextCursor": { "type": "string" }
+      }
+    },
+    "ModelOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profileId", "account", "runtime", "status", "costClass"],
+      "properties": {
+        "profileId": { "type": "string" },
+        "model": { "type": "string" },
+        "account": { "type": "string" },
+        "runtime": { "type": "string" },
+        "status": { "type": "string" },
+        "costClass": { "type": "string" },
+        "usedPercent": { "type": "number" },
+        "resetsAt": { "type": "number" },
+        "guideId": { "type": "string" },
+        "note": { "type": "string" }
+      }
+    },
+    "ModelOptionsPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["options"],
+      "properties": {
+        "options": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "$ref": "#/$defs/ModelOption" }
+        },
+        "preference": { "type": "string", "maxLength": 500 },
+        "nextCursor": { "type": "string" }
+      }
+    },
     "ModelGuideAlias": {
       "description": "Maps one provider's model id to a guide. An absent `providerId` or `runtime` matches any; the most specific alias wins on resolve.",
       "type": "object",
@@ -6054,6 +6208,16 @@
           "type": "array",
           "items": { "$ref": "#/$defs/ModelGuideAlias" }
         },
+        "taskNotes": {
+          "description": "Short notes keyed by the person's task type.",
+          "type": "object",
+          "maxProperties": 64,
+          "additionalProperties": {
+            "type": "array",
+            "maxItems": 2,
+            "items": { "type": "string", "maxLength": 200 }
+          }
+        },
         "sections": { "$ref": "#/$defs/ModelGuideSections" },
         "revision": { "type": "integer" },
         "updatedAt": { "type": "string" },
@@ -6078,6 +6242,12 @@
         "owner": { "type": "string" },
         "displayName": { "type": "string" },
         "family": { "type": "string" },
+        "taskType": { "type": "string", "maxLength": 40 },
+        "taskBullets": {
+          "type": "array",
+          "maxItems": 2,
+          "items": { "type": "string", "maxLength": 200 }
+        },
         "aliasCount": { "type": "integer" },
         "summary": { "type": "string" },
         "revision": { "type": "integer" },
@@ -6129,6 +6299,19 @@
         "guideId": { "type": "string" },
         "body": { "type": "string", "maxLength": 12000 },
         "sessionIds": { "type": "array", "items": { "type": "string" } },
+        "taskType": { "type": "string", "maxLength": 40 },
+        "runtime": { "type": "string" },
+        "effort": { "type": "string", "maxLength": 64 },
+        "outcome": {
+          "type": "string",
+          "enum": ["completed", "failed", "switched_away", "other"]
+        },
+        "authorUserId": { "type": "string" },
+        "evidenceInputIds": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "type": "string" }
+        },
         "authorSessionId": { "type": "string" },
         "createdAt": { "type": "string" }
       }
@@ -6205,6 +6388,38 @@
         "usage": { "$ref": "#/$defs/ModelGuideUsageFacts" }
       }
     },
+    "ModelGuideTaskStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime",
+        "taskType",
+        "sessions",
+        "attempts",
+        "completed",
+        "failed",
+        "switchedAway",
+        "timedAttempts",
+        "meteredAttempts",
+        "durationMs",
+        "tokens",
+        "observed429s"
+      ],
+      "properties": {
+        "runtime": { "type": "string" },
+        "taskType": { "type": "string" },
+        "sessions": { "type": "integer" },
+        "attempts": { "type": "integer" },
+        "completed": { "type": "integer" },
+        "failed": { "type": "integer" },
+        "switchedAway": { "type": "integer" },
+        "timedAttempts": { "type": "integer" },
+        "meteredAttempts": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "tokens": { "type": "integer" },
+        "observed429s": { "type": "integer" }
+      }
+    },
     "ModelGuideDetail": {
       "type": "object",
       "required": ["guide", "facts", "observations", "revisions"],
@@ -6212,6 +6427,10 @@
       "properties": {
         "guide": { "$ref": "#/$defs/ModelGuide" },
         "facts": { "$ref": "#/$defs/ModelGuideFacts" },
+        "stats": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ModelGuideTaskStats" }
+        },
         "observations": {
           "description": "The latest 20 observations; the MCP tool pages further.",
           "$ref": "#/$defs/ModelObservationPage"
@@ -6278,6 +6497,17 @@
           "description": "Replaces the whole alias set when given.",
           "type": "array",
           "items": { "$ref": "#/$defs/ModelGuideAlias" }
+        },
+        "expectedRevision": { "type": "integer", "minimum": 0 },
+        "taskNotes": {
+          "description": "Patch task notes by task type. A null value removes that entry.",
+          "type": "object",
+          "maxProperties": 64,
+          "additionalProperties": {
+            "type": ["array", "null"],
+            "maxItems": 2,
+            "items": { "type": "string", "maxLength": 200 }
+          }
         },
         "changeSummary": {
           "description": "Why the guide changed: which sessions, what happened.",
@@ -6349,6 +6579,11 @@
           "type": "array",
           "description": "One answer per question in original order.",
           "items": { "type": "string" }
+        },
+        "questionSelections": {
+          "description": "Optional choice indexes and free text for each answer in original order.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ItemWaitSelection" }
         },
         "selection": { "$ref": "#/$defs/ItemWaitSelection" }
       }
@@ -6824,7 +7059,12 @@
         "claimed",
         "released",
         "rehomed",
-        "decided"
+        "decided",
+        "deliverables_updated",
+        "deliverable_confirmed",
+        "deliverable_verified",
+        "deliverable_accepted",
+        "deliverable_rejected"
       ]
     },
     "PersonalAgentItemEventDetail": {
@@ -6841,7 +7081,30 @@
         "workspaceId": { "type": "string" },
         "title": { "type": "string" },
         "needsYouId": { "type": "string" },
-        "reason": { "type": "string" }
+        "reason": { "type": "string" },
+        "deliverableId": { "type": "string" },
+        "verdict": { "$ref": "#/$defs/PersonalAgentItemDeliverableVerdict" },
+        "verificationStale": { "type": "boolean" },
+        "deliverableChanges": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PersonalAgentItemDeliverableChange" }
+        }
+      }
+    },
+    "PersonalAgentItemDeliverableChange": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "type": "string", "enum": ["added", "removed", "updated"] },
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "beforeText": { "type": "string" },
+        "afterText": { "type": "string" },
+        "beforeDoneWhen": { "type": "string" },
+        "afterDoneWhen": { "type": "string" },
+        "changeReason": { "type": "string" }
       }
     },
     "PersonalAgentItemEvent": {
@@ -6923,7 +7186,7 @@
       }
     },
     "PersonalAgentItemPlan": {
-      "description": "The assistant's plan for executing the item (plan_json), as it is today: how it routes, its progress, the next action and what it waits for, the project it runs in, items it depends on, the work it references, what counts as done (acceptance) and the completion evidence. Operational state, not the person's intent (their decisions are decided events); absent on items with none.",
+      "description": "The assistant's plan for executing the item (plan_json), as it is today: how it routes, its progress, the next action and what it waits for, the project it runs in, items it depends on, the work it references, what it hands over (outcome and deliverables) and the completion evidence. Operational state, not the person's intent (their decisions are decided events); absent on items with none.",
       "type": "object",
       "required": ["mode", "progress"],
       "additionalProperties": false,
@@ -6953,10 +7216,14 @@
           "type": "string"
         },
         "dependencies": { "type": "array", "items": { "type": "string" } },
-        "acceptance": {
-          "description": "What counts as done, one checkable criterion each, at most 12 of at most 300 characters. A plan written without it keeps the criteria it had; an empty list clears them.",
+        "outcome": {
+          "description": "The measurable result that makes the item done, one line of at most 200 characters (\"monthly bill about $2.3k\"). A plan written without it keeps it; an empty string clears it.",
+          "type": "string"
+        },
+        "deliverables": {
+          "description": "What the item hands over, at most 12, in the order the person reads them. Each has the standard it is checked by. A plan written without the list keeps it; an empty list clears it. Read plans carry what older items kept as acceptance criteria as planned deliverables.",
           "type": "array",
-          "items": { "type": "string" }
+          "items": { "$ref": "#/$defs/PersonalAgentItemDeliverable" }
         },
         "workRefs": {
           "type": "array",
@@ -6965,6 +7232,193 @@
         "evidence": {
           "type": "array",
           "items": { "$ref": "#/$defs/PersonalAgentCompletionEvidence" }
+        }
+      }
+    },
+    "PersonalAgentItemDeliverable": {
+      "description": "One thing the item hands over: what it is, the checkable standard it is done by, where it stands and what it produced.",
+      "type": "object",
+      "required": ["id", "text", "doneWhen", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Stable within the item (d1, d2...). Foundry assigns it to a deliverable written without one; a write keeps the ids it names.",
+          "type": "string"
+        },
+        "text": {
+          "description": "What is handed over, at most 200 characters.",
+          "type": "string"
+        },
+        "doneWhen": {
+          "description": "The standard it is checked by, one checkable line of at most 300 characters. Required: a deliverable without one is refused.",
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["planned", "in_progress", "delivered", "dropped"]
+        },
+        "note": {
+          "description": "Where it stands in one line of at most 200 characters: what it waits on, or what it saves or produced.",
+          "type": "string"
+        },
+        "refs": {
+          "description": "What it produced or rests on, at most 8.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/PersonalAgentItemDeliverableRef" }
+        },
+        "deliveredAt": {
+          "description": "When it became delivered (RFC 3339); Foundry sets it on that change and clears it when the deliverable leaves delivered.",
+          "type": "string"
+        },
+        "confirmedAt": {
+          "description": "When the person confirmed the current contract.",
+          "type": "string",
+          "readOnly": true
+        },
+        "conclusion": {
+          "description": "The result in Markdown, at most 1000 characters. A delivered result needs this or a reference.",
+          "type": "string"
+        },
+        "changeReason": {
+          "description": "Reason for revising or dropping a confirmed deliverable, at most 300 characters.",
+          "type": "string",
+          "writeOnly": true
+        },
+        "deliveredBySessionId": {
+          "description": "Session that last set the deliverable to delivered, when known.",
+          "type": "string",
+          "readOnly": true
+        },
+        "verification": {
+          "$ref": "#/$defs/PersonalAgentItemDeliverableVerification"
+        },
+        "evidenceUpdatedAt": {
+          "description": "When text, doneWhen, refs or conclusion last changed.",
+          "type": "string",
+          "readOnly": true
+        },
+        "verificationStale": {
+          "description": "The recorded verdict predates a change in the contract or evidence.",
+          "type": "boolean",
+          "readOnly": true
+        },
+        "acceptedAt": {
+          "description": "When the person accepted the current result.",
+          "type": "string",
+          "readOnly": true
+        },
+        "rejectedAt": {
+          "description": "When the person last returned the deliverable for more work.",
+          "type": "string",
+          "readOnly": true
+        },
+        "rejection": {
+          "description": "The person's last rejection message.",
+          "type": "string",
+          "readOnly": true
+        },
+        "createdAt": {
+          "description": "When this deliverable first appeared (RFC 3339).",
+          "type": "string",
+          "readOnly": true
+        },
+        "createdBy": {
+          "$ref": "#/$defs/PersonalAgentItemDeliverableCreator",
+          "readOnly": true
+        },
+        "updatedAt": {
+          "description": "When this deliverable last changed.",
+          "type": "string",
+          "readOnly": true
+        }
+      }
+    },
+    "PersonalAgentItemDeliverableCreator": {
+      "description": "Foundry records the person or writing session that first added the deliverable.",
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string", "enum": ["person", "session"] },
+        "sessionId": { "type": "string" }
+      }
+    },
+    "PersonalAgentItemDeliverableVerdict": {
+      "type": "string",
+      "enum": ["passed", "failed", "uncertain"]
+    },
+    "PersonalAgentItemDeliverableVerificationInput": {
+      "description": "An independent session's judgement of the deliverable against doneWhen.",
+      "type": "object",
+      "required": ["verdict", "method", "conclusion"],
+      "additionalProperties": false,
+      "properties": {
+        "verdict": { "$ref": "#/$defs/PersonalAgentItemDeliverableVerdict" },
+        "method": {
+          "description": "How the check was done, at most 300 characters.",
+          "type": "string"
+        },
+        "conclusion": {
+          "description": "What the check found, at most 1000 characters.",
+          "type": "string"
+        },
+        "refs": {
+          "description": "Up to eight references used in the check.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/PersonalAgentItemDeliverableRef" }
+        }
+      }
+    },
+    "PersonalAgentItemDeliverableVerification": {
+      "type": "object",
+      "required": [
+        "verdict",
+        "method",
+        "conclusion",
+        "verifierSessionId",
+        "at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "verdict": { "$ref": "#/$defs/PersonalAgentItemDeliverableVerdict" },
+        "method": { "type": "string" },
+        "conclusion": { "type": "string" },
+        "refs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PersonalAgentItemDeliverableRef" }
+        },
+        "verifierSessionId": { "type": "string" },
+        "at": { "type": "string" }
+      }
+    },
+    "PersonalAgentItemDeliverableActionInput": {
+      "description": "A person's revision-guarded confirm, accept or reject request. Confirm can omit deliverableId to confirm all drafts.",
+      "type": "object",
+      "required": ["revision"],
+      "additionalProperties": false,
+      "properties": {
+        "revision": { "type": "integer" },
+        "deliverableId": { "type": "string" },
+        "text": {
+          "description": "The person's rejection message, 1 to 500 characters.",
+          "type": "string"
+        }
+      }
+    },
+    "PersonalAgentItemDeliverableRef": {
+      "description": "A session, pull request, file or link a deliverable produced or rests on.",
+      "type": "object",
+      "required": ["kind", "ref"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string", "enum": ["session", "pr", "file", "url"] },
+        "ref": {
+          "description": "The session id, pull request URL, workspace-relative file path or URL.",
+          "type": "string"
+        },
+        "label": {
+          "description": "A short name to show instead of ref, at most 80 characters.",
+          "type": "string"
         }
       }
     },
@@ -7098,6 +7552,43 @@
         "createdAt": { "type": "string" }
       }
     },
+    "SessionModelBindingFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtime"],
+      "properties": {
+        "runtime": { "type": "string" },
+        "profileId": { "type": "string" },
+        "model": { "type": "string" },
+        "effort": { "type": "string" }
+      }
+    },
+    "SessionModelSwitch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inputId", "at", "from", "to"],
+      "properties": {
+        "inputId": { "type": "string" },
+        "at": { "type": "string" },
+        "reason": { "type": "string" },
+        "from": { "$ref": "#/$defs/SessionModelBindingFacts" },
+        "to": { "$ref": "#/$defs/SessionModelBindingFacts" }
+      }
+    },
+    "ItemSessionModelHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sessionId", "current", "switches"],
+      "properties": {
+        "sessionId": { "type": "string" },
+        "current": { "$ref": "#/$defs/SessionModelBindingFacts" },
+        "switches": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SessionModelSwitch" }
+        },
+        "nextOffset": { "type": "integer", "minimum": 1 }
+      }
+    },
     "PersonalAgentItemDetail": {
       "description": "GET /api/personal-agent/items/{id}: the item, its timeline and its helpers.",
       "type": "object",
@@ -7109,6 +7600,10 @@
           "type": "string"
         },
         "item": { "$ref": "#/$defs/PersonalAgentItem" },
+        "modelHistory": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ItemSessionModelHistory" }
+        },
         "events": {
           "type": "array",
           "items": { "$ref": "#/$defs/PersonalAgentItemEvent" }
@@ -7137,7 +7632,7 @@
       }
     },
     "PersonalAgentItemPlanChoice": {
-      "description": "The person's choice of how an open item runs, sent as part of the edit. Only what the person can choose: the route, the project (workspaceId) and the items it depends on. Foundry merges it over the assistant's plan and keeps the rest (progress, next action, waiting, work refs, evidence). Absent fields stay. Dependencies are checked for cycles; a cycle is refused with 400.",
+      "description": "The person's choice of how an open item runs, sent as part of the edit. Only what the person can choose: the route, the project (workspaceId), the items it depends on, the outcome and the deliverables. Foundry merges it over the assistant's plan and keeps the rest (progress, next action, waiting, work refs, evidence). Absent fields stay. Dependencies are checked for cycles; a cycle is refused with 400.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -7157,7 +7652,16 @@
           "description": "The project the item runs in, its new home (homeWorkspaceId); empty moves the item back to the assistant's inbox.",
           "type": "string"
         },
-        "dependencies": { "type": "array", "items": { "type": "string" } }
+        "dependencies": { "type": "array", "items": { "type": "string" } },
+        "outcome": {
+          "description": "The person's edit of the plan's outcome; empty clears it.",
+          "type": "string"
+        },
+        "deliverables": {
+          "description": "The person's edit of the whole deliverable list, validated as the assistant's; an empty list clears it.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/PersonalAgentItemDeliverable" }
+        }
       }
     },
     "PersonalAgentItemEditInput": {
@@ -7168,6 +7672,10 @@
         "revision": { "type": "integer" },
         "text": { "type": "string" },
         "when": { "type": "string" },
+        "reason": {
+          "description": "Reason for closing with unfinished deliverables, at most 300 characters.",
+          "type": "string"
+        },
         "status": { "$ref": "#/$defs/PersonalAgentItemStatus" },
         "owner": { "$ref": "#/$defs/PersonalAgentItemOwner" },
         "archived": { "type": "boolean" },
@@ -7505,6 +8013,11 @@
       "properties": {
         "id": {
           "description": "Stable native bucket/window id.",
+          "type": "string"
+        },
+        "scope": { "type": "string", "enum": ["account", "model", "unknown"] },
+        "model": {
+          "description": "An exact runtime model id, when the runtime supplies it.",
           "type": "string"
         },
         "label": { "type": "string" },
@@ -8949,10 +9462,36 @@
           "description": "The person's own words a question_answer or decision_note relays, as the prompt carries them after its frame.",
           "type": "string"
         },
+        "pendingItemId": {
+          "description": "The Needs-you entry that received the answer or note.",
+          "type": "string"
+        },
+        "answers": {
+          "description": "The person's answers in the order the questions were asked.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/AgentSessionQuestionAnswer" }
+        },
         "notices": {
           "description": "Display entries for a single notice or a combined automatic input.",
           "type": "array",
           "items": { "$ref": "#/$defs/AgentSessionNotice" }
+        }
+      }
+    },
+    "AgentSessionQuestionAnswer": {
+      "type": "object",
+      "required": ["question"],
+      "additionalProperties": false,
+      "properties": {
+        "question": { "type": "string" },
+        "answer": {
+          "description": "The person's free text.",
+          "type": "string"
+        },
+        "options": {
+          "description": "Labels of the selected options.",
+          "type": "array",
+          "items": { "type": "string" }
         }
       }
     },
@@ -9091,6 +9630,12 @@
       "required": ["id", "prompt"],
       "additionalProperties": false,
       "properties": {
+        "taskType": {
+          "description": "Optional task vocabulary id selected by the dispatching agent.",
+          "type": "string",
+          "maxLength": 40
+        },
+        "modelChoiceReason": { "type": "string", "maxLength": 300 },
         "executionBudget": { "$ref": "#/$defs/SessionExecutionBudget" },
         "id": { "type": "string" },
         "prompt": { "type": "string" },

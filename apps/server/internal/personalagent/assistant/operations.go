@@ -1,20 +1,19 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
-	"net/http"
 	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/permission"
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
@@ -34,18 +33,23 @@ const (
 // drainOperations hands to a session. It is the item-tied path; a helper
 // that needs no item starts through the generic create_session. control
 // resolves a session the caller names, refusing one it may not control.
-func (s *Service) DispatchItem(ctx context.Context, scope Scope, args map[string]json.RawMessage, control func(sessionID string) (store.AgentSession, error)) (store.PersonalAgentOperation, error) {
+func (s *Service) DispatchItem(ctx context.Context, scope Scope, args map[string]json.RawMessage, control func(sessionID string) (store.AgentSession, error), choose func(store.CreateAgentSessionInput) (*store.ModelLaunchBinding, error)) (store.PersonalAgentOperation, error) {
 	received := time.Now()
 	var spec struct {
-		ReplaceOwner    bool   `json:"replaceOwner"`
-		ReadOnly        bool   `json:"readOnly,omitempty"`
-		ItemID          string `json:"itemId"`
-		IntentRevision  int64  `json:"intentRevision"`
-		StepKey         string `json:"stepKey"`
-		WorkspaceID     string `json:"workspaceId"`
-		SessionID       string `json:"sessionId"`
-		ExecutionChoice string `json:"executionChoice"`
-		Prompt          string `json:"prompt"`
+		ReplaceOwner      bool   `json:"replaceOwner"`
+		ItemID            string `json:"itemId"`
+		IntentRevision    int64  `json:"intentRevision"`
+		StepKey           string `json:"stepKey"`
+		WorkspaceID       string `json:"workspaceId"`
+		SessionID         string `json:"sessionId"`
+		ExecutionChoice   string `json:"executionChoice"`
+		Provider          string `json:"provider,omitempty"`
+		ProfileID         string `json:"profileId,omitempty"`
+		Model             string `json:"model,omitempty"`
+		Effort            string `json:"effort,omitempty"`
+		TaskType          string `json:"taskType,omitempty"`
+		ModelChoiceReason string `json:"modelChoiceReason,omitempty"`
+		Prompt            string `json:"prompt"`
 	}
 	if err := DecodeArgs(args, &spec); err != nil {
 		return store.PersonalAgentOperation{}, err
@@ -60,32 +64,79 @@ func (s *Service) DispatchItem(ctx context.Context, scope Scope, args map[string
 	if spec.ExecutionChoice == "" {
 		spec.ExecutionChoice = "default"
 	}
-	if !scope.reaches(spec.WorkspaceID) {
-		return store.PersonalAgentOperation{}, refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden,
-			"not allowed: this assistant's permissions do not include project %s; the person adds it in the assistant's settings → Permissions.", spec.WorkspaceID)
-	}
-	if err := s.runs.ValidateExecutorChoice(ctx, scope.Agent, spec.WorkspaceID, spec.ExecutionChoice); err != nil {
+	if err := scope.StartRefusal(spec.WorkspaceID); err != nil {
 		return store.PersonalAgentOperation{}, err
 	}
+	var continued *store.ModelLaunchBinding
 	// Explicit continuation must reference a session the caller may control.
 	if spec.ReplaceOwner && spec.SessionID == "" {
 		return store.PersonalAgentOperation{}, invalid("replaceOwner requires the previous owner sessionId")
-	}
-	if spec.SessionID != "" {
-		target, err := control(spec.SessionID)
-		if err != nil {
-			return store.PersonalAgentOperation{}, err
-		}
-		if target.WorkspaceID != spec.WorkspaceID {
-			return store.PersonalAgentOperation{}, invalid("session belongs to a different workspace")
-		}
 	}
 	hash, err := flow.Fingerprint(spec)
 	if err != nil {
 		return store.PersonalAgentOperation{}, err
 	}
 	id := flow.Key("paop", scope.Agent.UserID, spec.ItemID, strconv.FormatInt(spec.IntentRevision, 10), spec.StepKey)
-	op, err := s.store.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{ID: id, UserID: scope.Agent.UserID, AssistantID: scope.Agent.ID, ItemID: spec.ItemID, IntentRevision: spec.IntentRevision, StepKey: spec.StepKey, WorkspaceID: spec.WorkspaceID, SourceSessionID: scope.SessionID, SourceInputID: scope.Turn.ID, TargetSessionID: spec.SessionID, ExecutionChoice: spec.ExecutionChoice, ReplaceOwner: spec.ReplaceOwner, ReadOnly: spec.ReadOnly, InputID: flow.InputID(id), Prompt: spec.Prompt, RequestHash: hash})
+	if existing, err := s.store.GetPersonalAgentOperation(ctx, scope.Agent.ID, id); err == nil {
+		if existing.RequestHash != hash {
+			return store.PersonalAgentOperation{}, store.ErrIdempotencyConflict
+		}
+		return existing, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return store.PersonalAgentOperation{}, err
+	}
+	if spec.ExecutionChoice != "default" {
+		return store.PersonalAgentOperation{}, invalid("executionChoice was retired; pass profileId and model from model_options")
+	}
+	targetID := spec.SessionID
+	if targetID == "" {
+		item, err := s.store.GetPersonalAgentItem(ctx, scope.Agent.ID, spec.ItemID)
+		if err != nil {
+			return store.PersonalAgentOperation{}, err
+		}
+		if item.Plan != nil {
+			for _, ref := range item.Plan.WorkRefs {
+				if ref.Kind == "session" && ref.Relation == "executing" && ref.WorkspaceID == spec.WorkspaceID {
+					targetID = ref.ID
+					break
+				}
+			}
+		}
+	}
+	if targetID != "" {
+		target, err := control(targetID)
+		if err != nil {
+			return store.PersonalAgentOperation{}, err
+		}
+		if target.WorkspaceID != spec.WorkspaceID {
+			return store.PersonalAgentOperation{}, invalid("session belongs to a different workspace")
+		}
+		if !spec.ReplaceOwner {
+			if (spec.Provider != "" && spec.Provider != target.Provider) ||
+				(spec.ProfileID != "" && spec.ProfileID != target.ProfileID) ||
+				(spec.Model != "" && spec.Model != target.Model) ||
+				(spec.Effort != "" && spec.Effort != target.Effort()) {
+				return store.PersonalAgentOperation{}, invalid("send_message switches the model of an existing session before continuing it")
+			}
+			continued = &store.ModelLaunchBinding{DeviceID: target.DeviceID, AgentID: target.AgentID,
+				ProfileID: target.ProfileID, ProfileFingerprint: target.ProfileFingerprint, Runtime: target.Provider, Model: target.Model, Effort: target.Effort(),
+				Reason: cmp.Or(spec.ModelChoiceReason, run.ReasonContinuedSession)}
+		}
+	}
+	binding := continued
+	if binding == nil {
+		input := store.CreateAgentSessionInput{CreatedByUserID: scope.Agent.UserID, ParentSessionID: scope.SessionID,
+			WorkspaceID: spec.WorkspaceID, Provider: spec.Provider, ProfileID: spec.ProfileID,
+			Model: spec.Model, TaskType: spec.TaskType, ModelChoiceReason: spec.ModelChoiceReason}
+		if spec.Effort != "" {
+			input.ClaudeEffort, input.CodexReasoningEffort, input.AntigravityEffort = spec.Effort, spec.Effort, spec.Effort
+		}
+		binding, err = choose(input)
+		if err != nil {
+			return store.PersonalAgentOperation{}, err
+		}
+	}
+	op, err := s.store.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{ID: id, UserID: scope.Agent.UserID, AssistantID: scope.Agent.ID, ItemID: spec.ItemID, IntentRevision: spec.IntentRevision, StepKey: spec.StepKey, WorkspaceID: spec.WorkspaceID, SourceSessionID: scope.SessionID, SourceInputID: scope.Turn.ID, TargetSessionID: targetID, Binding: binding, TaskType: spec.TaskType, ReplaceOwner: spec.ReplaceOwner, InputID: flow.InputID(id), Prompt: spec.Prompt, RequestHash: hash})
 	if err == nil {
 		s.timeOperation(op, dispatchtiming.Elapsed("operation.receipt", received), true)
 	}
@@ -217,18 +268,17 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 		save("waiting", "workspace_not_permitted", "")
 		return
 	}
-	// Avoid adding a competing writer when an existing task already owns it.
+	// Reuse the session already executing this item.
 	item, err := s.store.GetPersonalAgentItem(ctx, op.AssistantID, op.ItemID)
 	if err != nil {
 		retry(err)
 		return
 	}
 	targetID := op.TargetSessionID
-	// A read-only step is no competing writer: it goes where it was sent.
-	if item.Plan != nil && !op.ReadOnly {
+	if item.Plan != nil {
 		for _, ref := range item.Plan.WorkRefs {
 			if ref.Kind == "session" && ref.Relation == "executing" && ref.WorkspaceID == op.WorkspaceID {
-				if targetID != "" && targetID != ref.ID {
+				if (targetID != "" && targetID != ref.ID) || (targetID == "" && op.Binding != nil) {
 					save("waiting", "existing_owner_conflict", "")
 					return
 				}
@@ -248,14 +298,23 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 			return
 		}
 	}
-	// A session continued keeps its own account and model (§f-4); only a
-	// new helper runs on the executor's choice.
+	// Continue on the captured session binding, or launch the captured choice.
 	var snapshot store.PersonalAgentRunSnapshot
 	endDefaults := sessions.StartPreparation(ctx, "prep.execution_defaults")
 	if targetID != "" && !op.ReplaceOwner {
+		if op.Binding != nil && (op.Binding.ProfileID != target.ProfileID || op.Binding.Runtime != target.Provider ||
+			op.Binding.Model != target.Model || op.Binding.Effort != target.Effort() ||
+			op.Binding.ProfileFingerprint != target.ProfileFingerprint) {
+			save("failed", "continued_model_changed", "")
+			return
+		}
 		snapshot, err = s.runs.PinSession(ctx, agent, op.ID, "executor", target)
 	} else {
-		snapshot, err = s.runs.PinExecutor(ctx, agent, op.ID, "executor", op.WorkspaceID, op.ExecutionChoice)
+		if op.Binding != nil {
+			snapshot, err = s.runs.PinLaunch(ctx, agent, op.ID, op.WorkspaceID, *op.Binding)
+		} else {
+			snapshot, err = s.runs.PinExecutor(ctx, agent, op.ID, "executor", op.WorkspaceID, op.ExecutionChoice)
+		}
 		if err == nil {
 			err = s.runs.CheckPinned(ctx, snapshot)
 		}
@@ -266,7 +325,11 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 			retry(err)
 			return
 		}
-		save("waiting", "execution_configuration_unavailable", "")
+		status := "waiting"
+		if op.Binding != nil {
+			status = "failed"
+		}
+		save(status, "execution_configuration_unavailable", "")
 		return
 	}
 	op.SnapshotID = snapshot.ID
@@ -285,10 +348,11 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 	// The assistant's own prompt is the brief. Foundry adds no item,
 	// approval or goal preamble of its own.
 	prompt := op.Prompt
-	if op.ReadOnly {
-		prompt += "\n\nThe assistant dispatched this step as read-only; it started without waiting for other sessions that may be changing this workspace."
-	}
 	s.timeOperation(op, dispatchtiming.Mark("operation.target_start"), false)
+	reason := snapshot.SelectionReason
+	if op.Binding != nil {
+		reason = cmp.Or(op.Binding.Reason, reason)
+	}
 	var session store.AgentSession
 	if targetID != "" && !op.ReplaceOwner {
 		if _, _, err = s.AdmitSession(ctx, store.CreateAgentSessionInput{CreatedByUserID: op.UserID, WorkspaceID: op.WorkspaceID, ParentSessionID: op.SourceSessionID, Source: store.SessionSourceAgent}); err != nil {
@@ -298,17 +362,17 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 		if target, e := s.store.GetAgentSessionSummary(ctx, targetID); e == nil {
 			s.RecordTask(ctx, agent, op.SourceSessionID, target, "")
 		}
-		session, err = s.sessions.Send(ctx, targetID, store.SendAgentSessionInput{ExecutionBudget: run.ExecutionBudget(snapshot), Prompt: prompt, InputID: op.InputID, SentBySessionID: op.SourceSessionID, RequireIdle: true, PersonalAgentOperationID: op.ID, PersonalAgentOperationRevision: op.Revision}, nil)
+		session, err = s.sessions.Send(ctx, targetID, store.SendAgentSessionInput{ExecutionBudget: run.ExecutionBudget(snapshot), Prompt: prompt, InputID: op.InputID, SentBySessionID: op.SourceSessionID, RequireIdle: true, TaskType: op.TaskType, ModelChoiceReason: reason, PersonalAgentOperationID: op.ID, PersonalAgentOperationRevision: op.Revision}, nil)
 	} else {
 		// A new helper starts exactly as create_session starts one: the
-		// generic admission, scope and executor default, with the
-		// operation's durable run pinned for its budget and receipt.
+		// generic admission and scope with the operation's binding
+		// pinned for idempotent delivery.
 		input := store.CreateAgentSessionInput{
 			CreatedByUserID: op.UserID, WorkspaceID: op.WorkspaceID,
 			Prompt: prompt, InputID: op.InputID, Title: textcut.Prefix(item.Text, 160),
 			Source: store.SessionSourceAgent, ParentSessionID: op.SourceSessionID,
 			PersonalAgentOperationID: op.ID, PersonalAgentOperationRevision: op.Revision,
-			ExecutionBudget: run.ExecutionBudget(snapshot),
+			ExecutionBudget: run.ExecutionBudget(snapshot), TaskType: op.TaskType, ModelChoiceReason: reason,
 		}
 		endHelper := sessions.StartPreparation(ctx, "prep.helper_defaults")
 		_, err = s.ApplyHelperDefaults(ctx, &input, &snapshot)
@@ -325,98 +389,24 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 			}})
 		}
 	}
+	var admission *modeladmission.Refusal
+	if errors.As(err, &admission) {
+		fact := store.ModelAdmissionRefusal(*admission)
+		op.AdmissionRefusal = &fact
+		save("failed", admission.Code, session.ID)
+		return
+	}
 	if session.ID != "" {
 		if session.Status == "failed" {
 			save("failed", "execution_failed", session.ID)
 			return
 		}
-		queued := op.QueuedNoticeAt != ""
 		save("delivered", "", session.ID)
-		if queued {
-			s.noticeOperation(ctx, agent, op, s.sayTask(ctx, agent, "opStarted", op.StepKey, s.personTime(ctx, agent, op.WaitingSince), session.ID),
-				store.AgentSessionNotice{Kind: "operation_started", SessionID: session.ID, WorkspaceID: session.WorkspaceID, Title: session.Title})
-		}
 	} else if err != nil {
-		var busy *store.WorkspaceWriterBusyError
-		if errors.As(err, &busy) || strings.Contains(err.Error(), "workspace_writer_busy") {
-			s.writerBusy(ctx, agent, &op, busy, time.Now())
-			save("waiting", "workspace_writer_busy", "")
-			return
-		}
 		if !errors.Is(err, store.ErrPersonalAgentRevision) {
 			retry(err)
 		}
 	}
-}
-
-// OperationQueuedNoticeAfter is how long a write step waits for its
-// workspace's writer before its dispatching session is told.
-var OperationQueuedNoticeAfter = 5 * time.Minute
-
-// writerBusy records on op that it waits for busy (nil when unknown), and
-// tells its dispatching session once it has waited
-// OperationQueuedNoticeAfter.
-func (s *Service) writerBusy(ctx context.Context, agent store.PersonalAgent, op *store.PersonalAgentOperation, busy *store.WorkspaceWriterBusyError, now time.Time) {
-	if op.WaitingSince == "" {
-		op.WaitingSince = now.UTC().Format(time.RFC3339Nano)
-	}
-	if busy != nil {
-		op.BusySessionID, op.BusySince = busy.SessionID, busy.Since
-	}
-	since, err := time.Parse(time.RFC3339Nano, op.WaitingSince)
-	if op.QueuedNoticeAt != "" || err != nil || now.Sub(since) < OperationQueuedNoticeAfter {
-		return
-	}
-	project := op.WorkspaceID
-	if workspace, err := s.store.GetWorkspace(ctx, op.WorkspaceID); err == nil && workspace.Name != "" {
-		project = fmt.Sprintf("%q (%s)", workspace.Name, workspace.ID)
-	}
-	var line string
-	if op.BusySessionID != "" {
-		line = s.sayTask(ctx, agent, "opQueued", op.StepKey, s.personTime(ctx, agent, op.WaitingSince), project, op.BusySessionID, s.personTime(ctx, agent, op.BusySince))
-	} else {
-		line = s.sayTask(ctx, agent, "opQueuedUnsettled", op.StepKey, s.personTime(ctx, agent, op.WaitingSince), project)
-	}
-	op.QueuedNoticeAt = now.UTC().Format(time.RFC3339Nano)
-	notice := store.AgentSessionNotice{Kind: "operation_queued", ItemID: op.ItemID}
-	if item, err := s.store.GetPersonalAgentItem(ctx, agent.ID, op.ItemID); err == nil {
-		notice.Title = item.Text
-	}
-	s.noticeOperation(ctx, agent, *op, line, notice)
-}
-
-// noticeOperation tells the conversation following op's item one fact about it,
-// gathered with the task notices of that conversation. Item notices never wake
-// the assistant's home conversation (DEV-357).
-func (s *Service) noticeOperation(ctx context.Context, agent store.PersonalAgent, op store.PersonalAgentOperation, line string, notice store.AgentSessionNotice) {
-	if agent.State != store.PersonalAgentActive {
-		return
-	}
-	recipient := op.SourceSessionID
-	if op.ItemID != "" {
-		target := s.ItemSignalTarget(ctx, store.PersonalAgentItemRef{AssistantID: agent.ID, ItemID: op.ItemID})
-		if target.Queued() {
-			s.queueNotice(ctx, target, op.SourceSessionID, store.NoticeKindOperation, line, "op:"+op.ID, notice)
-			return
-		}
-		recipient = target.SessionID
-	}
-	if recipient == "" {
-		return
-	}
-	language := personalagent.LanguageOf(agent.Settings, s.AccountLocale(ctx, agent.UserID))
-	s.notices.addLine(recipient, language, noticeLine{text: line, display: []store.AgentSessionNotice{notice}}, time.Now(), func(text string, entries []store.AgentSessionNotice) {
-		current, err := s.store.GetAssistant(context.Background(), agent.ID)
-		if err != nil || current.State != store.PersonalAgentActive {
-			return
-		}
-		s.tell(context.Background(), recipient, store.NoticeKindOperation, text, entries...)
-	})
-}
-
-// personTime is an RFC 3339 time in the person's zone.
-func (s *Service) personTime(ctx context.Context, agent store.PersonalAgent, at string) string {
-	return zonedTime(at, s.PersonLocation(ctx, agent))
 }
 
 func (s *Service) linkOperation(ctx context.Context, op store.PersonalAgentOperation, sessionID string) {

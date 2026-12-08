@@ -123,17 +123,8 @@ func (s *Service) ApplyHelperDefaults(ctx context.Context, input *store.CreateAg
 	// The session is the person's, as the store would fill in for an agent's
 	// child; the budget check needs it named before the input is dispatched.
 	input.CreatedByUserID = agent.UserID
-	// An account the caller named is its choice, not the role's default.
-	if input.Provider == "" && input.ProfileID == "" && input.AgentID == "" && input.Model == "" && input.WorkerGroupID == "" {
-		snapshot := pinned
-		if snapshot == nil {
-			resolved, err := s.runs.ResolveExecutor(ctx, agent, input.WorkspaceID, "default")
-			if err != nil {
-				return true, err
-			}
-			snapshot = &resolved
-		}
-		fillHelperRun(input, *snapshot)
+	if pinned != nil {
+		fillHelperRun(input, *pinned)
 	}
 	if input.ExecutionBudget == nil {
 		if pinned != nil {

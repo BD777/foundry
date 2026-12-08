@@ -655,6 +655,11 @@ components:
         - released
         - rehomed
         - decided
+        - deliverables_updated
+        - deliverable_confirmed
+        - deliverable_verified
+        - deliverable_accepted
+        - deliverable_rejected
       x-go-type: string
     PersonalAgentItemEventDetail:
       description: >-
@@ -688,6 +693,40 @@ components:
         needsYouId:
           type: string
         reason:
+          type: string
+        deliverableId:
+          type: string
+        verdict:
+          $ref: "#/components/schemas/PersonalAgentItemDeliverableVerdict"
+        verificationStale:
+          type: boolean
+        deliverableChanges:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentItemDeliverableChange"
+    PersonalAgentItemDeliverableChange:
+      type: object
+      required: [id, kind]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [added, removed, updated]
+        from:
+          type: string
+        to:
+          type: string
+        beforeText:
+          type: string
+        afterText:
+          type: string
+        beforeDoneWhen:
+          type: string
+        afterDoneWhen:
+          type: string
+        changeReason:
           type: string
     PersonalAgentItemEvent:
       description: One append-only fact in an item's timeline (pa_item_events).
@@ -792,8 +831,8 @@ components:
         The assistant's plan for executing the item (plan_json), as it is
         today: how it routes, its progress, the next action and what it waits
         for, the project it runs in, items it depends on, the work it
-        references, what counts as done (acceptance) and the completion
-        evidence. Operational state, not the person's intent (their decisions
+        references, what it hands over (outcome and deliverables) and the
+        completion evidence. Operational state, not the person's intent (their decisions
         are decided events); absent on items with none.
       type: object
       required:
@@ -839,14 +878,22 @@ components:
           type: array
           items:
             type: string
-        acceptance:
+        outcome:
           description: >-
-            What counts as done, one checkable criterion each, at most 12 of
-            at most 300 characters. A plan written without it keeps the
-            criteria it had; an empty list clears them.
+            The measurable result that makes the item done, one line of at
+            most 200 characters ("monthly bill about $2.3k"). A plan written
+            without it keeps it; an empty string clears it.
+          type: string
+        deliverables:
+          description: >-
+            What the item hands over, at most 12, in the order the person reads
+            them. Each has the standard it is checked by. A plan written
+            without the list keeps it; an empty list clears it. Read plans
+            carry what older items kept as acceptance criteria as planned
+            deliverables.
           type: array
           items:
-            type: string
+            $ref: "#/components/schemas/PersonalAgentItemDeliverable"
         workRefs:
           type: array
           items:
@@ -855,6 +902,191 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PersonalAgentCompletionEvidence"
+    PersonalAgentItemDeliverable:
+      description: >-
+        One thing the item hands over: what it is, the checkable standard it
+        is done by, where it stands and what it produced.
+      type: object
+      required:
+        - id
+        - text
+        - doneWhen
+        - state
+      additionalProperties: false
+      properties:
+        id:
+          description: >-
+            Stable within the item (d1, d2...). Foundry assigns it to a
+            deliverable written without one; a write keeps the ids it names.
+          type: string
+        text:
+          description: What is handed over, at most 200 characters.
+          type: string
+        doneWhen:
+          description: >-
+            The standard it is checked by, one checkable line of at most 300
+            characters. Required: a deliverable without one is refused.
+          type: string
+        state:
+          type: string
+          enum:
+            - planned
+            - in_progress
+            - delivered
+            - dropped
+        note:
+          description: >-
+            Where it stands in one line of at most 200 characters: what it
+            waits on, or what it saves or produced.
+          type: string
+        refs:
+          description: What it produced or rests on, at most 8.
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentItemDeliverableRef"
+        deliveredAt:
+          description: >-
+            When it became delivered (RFC 3339); Foundry sets it on that
+            change and clears it when the deliverable leaves delivered.
+          type: string
+        confirmedAt:
+          description: When the person confirmed the current contract.
+          type: string
+          readOnly: true
+        conclusion:
+          description: The result in Markdown, at most 1000 characters. A delivered result needs this or a reference.
+          type: string
+        changeReason:
+          description: Reason for revising or dropping a confirmed deliverable, at most 300 characters.
+          type: string
+          writeOnly: true
+        deliveredBySessionId:
+          description: Session that last set the deliverable to delivered, when known.
+          type: string
+          readOnly: true
+        verification:
+          $ref: "#/components/schemas/PersonalAgentItemDeliverableVerification"
+          x-go-type-skip-optional-pointer: false
+        evidenceUpdatedAt:
+          description: When text, doneWhen, refs or conclusion last changed.
+          type: string
+          readOnly: true
+        verificationStale:
+          description: The recorded verdict predates a change in the contract or evidence.
+          type: boolean
+          readOnly: true
+        acceptedAt:
+          description: When the person accepted the current result.
+          type: string
+          readOnly: true
+        rejectedAt:
+          description: When the person last returned the deliverable for more work.
+          type: string
+          readOnly: true
+        rejection:
+          description: The person's last rejection message.
+          type: string
+          readOnly: true
+        createdAt:
+          description: When this deliverable first appeared (RFC 3339).
+          type: string
+          readOnly: true
+        createdBy:
+          $ref: "#/components/schemas/PersonalAgentItemDeliverableCreator"
+          x-go-type-skip-optional-pointer: false
+          readOnly: true
+        updatedAt:
+          description: When this deliverable last changed.
+          type: string
+          readOnly: true
+    PersonalAgentItemDeliverableCreator:
+      description: Foundry records the person or writing session that first added the deliverable.
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [person, session]
+        sessionId:
+          type: string
+    PersonalAgentItemDeliverableVerdict:
+      type: string
+      enum: [passed, failed, uncertain]
+    PersonalAgentItemDeliverableVerificationInput:
+      description: An independent session's judgement of the deliverable against doneWhen.
+      type: object
+      required: [verdict, method, conclusion]
+      additionalProperties: false
+      properties:
+        verdict:
+          $ref: "#/components/schemas/PersonalAgentItemDeliverableVerdict"
+        method:
+          description: How the check was done, at most 300 characters.
+          type: string
+        conclusion:
+          description: What the check found, at most 1000 characters.
+          type: string
+        refs:
+          description: Up to eight references used in the check.
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentItemDeliverableRef"
+    PersonalAgentItemDeliverableVerification:
+      type: object
+      required: [verdict, method, conclusion, verifierSessionId, at]
+      additionalProperties: false
+      properties:
+        verdict:
+          $ref: "#/components/schemas/PersonalAgentItemDeliverableVerdict"
+        method:
+          type: string
+        conclusion:
+          type: string
+        refs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentItemDeliverableRef"
+        verifierSessionId:
+          type: string
+        at:
+          type: string
+    PersonalAgentItemDeliverableActionInput:
+      description: A person's revision-guarded confirm, accept or reject request. Confirm can omit deliverableId to confirm all drafts.
+      type: object
+      required: [revision]
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+        deliverableId:
+          type: string
+        text:
+          description: The person's rejection message, 1 to 500 characters.
+          type: string
+    PersonalAgentItemDeliverableRef:
+      description: A session, pull request, file or link a deliverable produced or rests on.
+      type: object
+      required:
+        - kind
+        - ref
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum:
+            - session
+            - pr
+            - file
+            - url
+        ref:
+          description: >-
+            The session id, pull request URL, workspace-relative file path or
+            URL.
+          type: string
+        label:
+          description: A short name to show instead of ref, at most 80 characters.
+          type: string
     PersonalAgentItemRouteDecision:
       description: The assistant's explainable routing decision for an item.
       type: object
@@ -1047,6 +1279,42 @@ components:
           type: string
         createdAt:
           type: string
+    SessionModelBindingFacts:
+      type: object
+      additionalProperties: false
+      required: [runtime]
+      properties:
+        runtime: { type: string }
+        profileId: { type: string }
+        model: { type: string }
+        effort: { type: string }
+    SessionModelSwitch:
+      type: object
+      additionalProperties: false
+      required: [inputId, at, from, to]
+      properties:
+        inputId: { type: string }
+        at: { type: string }
+        reason: { type: string }
+        from:
+          $ref: "#/components/schemas/SessionModelBindingFacts"
+        to:
+          $ref: "#/components/schemas/SessionModelBindingFacts"
+    ItemSessionModelHistory:
+      type: object
+      additionalProperties: false
+      required: [sessionId, current, switches]
+      properties:
+        sessionId: { type: string }
+        current:
+          $ref: "#/components/schemas/SessionModelBindingFacts"
+        switches:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionModelSwitch"
+        nextOffset:
+          type: integer
+          minimum: 1
     PersonalAgentItemDetail:
       description: >-
         GET /api/personal-agent/items/{id}: the item, its timeline and its
@@ -1062,6 +1330,10 @@ components:
           type: string
         item:
           $ref: "#/components/schemas/PersonalAgentItem"
+        modelHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/ItemSessionModelHistory"
         events:
           type: array
           items:
@@ -1102,8 +1374,8 @@ components:
     PersonalAgentItemPlanChoice:
       description: >-
         The person's choice of how an open item runs, sent as part of the edit.
-        Only what the person can choose: the route, the project (workspaceId)
-        and the items it depends on. Foundry merges it over the assistant's
+        Only what the person can choose: the route, the project (workspaceId),
+        the items it depends on, the outcome and the deliverables. Foundry merges it over the assistant's
         plan and keeps the rest (progress, next action, waiting, work refs,
         evidence). Absent fields stay. Dependencies are checked for cycles;
         a cycle is refused with 400.
@@ -1130,6 +1402,17 @@ components:
           type: array
           items:
             type: string
+        outcome:
+          description: The person's edit of the plan's outcome; empty clears it.
+          type: string
+          x-go-type-skip-optional-pointer: false
+        deliverables:
+          description: >-
+            The person's edit of the whole deliverable list, validated as the
+            assistant's; an empty list clears it.
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentItemDeliverable"
     PersonalAgentItemEditInput:
       description: >-
         PUT /api/personal-agent/items/{id} (the older /api/personal-agent/list/{id}
@@ -1146,6 +1429,9 @@ components:
         text:
           type: string
         when:
+          type: string
+        reason:
+          description: Reason for closing with unfinished deliverables, at most 300 characters.
           type: string
         status:
           $ref: "#/components/schemas/PersonalAgentItemStatus"

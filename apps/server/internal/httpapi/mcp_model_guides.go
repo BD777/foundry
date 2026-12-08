@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +29,8 @@ func mcpModelGuideAlias(call mcpCall) store.ModelGuideAlias {
 type modelGuideSave struct {
 	Guide store.ModelGuide `json:"guide"`
 	// Saved is false when the request changed nothing, so no revision was made.
-	Saved bool `json:"saved"`
+	Saved bool   `json:"saved"`
+	Code  string `json:"code,omitempty"`
 }
 
 func (s *Server) modelGuidesForMCP(call mcpCall) (string, error) {
@@ -44,15 +46,30 @@ func (s *Server) modelGuidesForMCP(call mcpCall) (string, error) {
 		}
 		return nil
 	}
-	switch action := mcpArgString(call.args, "action"); action {
+	action := mcpArgString(call.args, "action")
+	taskType := mcpArgString(call.args, "taskType")
+	switch action {
+	case "upsert", "add_alias", "remove_alias", "edit_vocabulary", "observe":
+		evidence, err := s.modelGuideEvidence(call, owner, action == "observe")
+		if err != nil {
+			return "", err
+		}
+		if action == "observe" {
+			if err := needID(); err != nil {
+				return "", err
+			}
+			return s.observeModelGuide(call, owner, id, evidence)
+		}
+	}
+	switch action {
 	case "list":
-		list, err := s.listModelGuides(ctx, owner)
+		list, err := s.listModelGuides(ctx, owner, taskType)
 		if err != nil {
 			return "", err
 		}
 		return encodeJSON(list)
 	case "resolve":
-		resolution, err := s.resolveModelGuide(ctx, owner, mcpModelGuideAlias(call))
+		resolution, err := s.resolveModelGuide(ctx, owner, mcpModelGuideAlias(call), taskType)
 		if err != nil {
 			return "", err
 		}
@@ -68,10 +85,8 @@ func (s *Server) modelGuidesForMCP(call mcpCall) (string, error) {
 			}
 			return encodeJSON(revision)
 		}
-		if _, ok := call.args["offset"]; ok {
-			return s.modelObservationsForMCP(call, owner, id)
-		}
-		detail, err := s.modelGuideDetail(ctx, owner, id)
+		offset, limit := modelObservationArgs(call)
+		detail, err := s.modelGuideDetail(ctx, owner, id, offset, limit)
 		if err != nil {
 			return "", err
 		}
@@ -88,23 +103,27 @@ func (s *Server) modelGuidesForMCP(call mcpCall) (string, error) {
 			return "", err
 		}
 		return s.editModelGuideAliasForMCP(call, owner, id, action == "add_alias")
-	case "observe":
-		if err := needID(); err != nil {
+	case "get_vocabulary":
+		vocabulary, err := s.store.GetModelTaskVocabulary(ctx, owner)
+		if err != nil {
 			return "", err
 		}
-		observation := store.ModelObservation{
-			GuideID: id, Body: mcpArgString(call.args, "body"), SessionIDs: mcpArgList(call.args, "sessionIds"),
-		}
-		if call.actor.Agent() {
-			observation.AuthorSessionID = call.actor.Identity.SessionID
-		}
-		saved, err := s.store.AppendModelObservation(ctx, owner, observation)
+		return encodeJSON(vocabulary)
+	case "edit_vocabulary":
+		input, err := decodeModelVocabularyEdit(call.args)
 		if err != nil {
-			return "", modelGuideWriteError(modelGuideNotFound(err))
+			return "", err
 		}
-		return encodeJSON(saved)
+		result, err := s.editModelVocabulary(ctx, owner, input)
+		if errors.Is(err, store.ErrModelGuideConflict) {
+			return encodeJSON(modelVocabularyConflict{Code: "revision_conflict", Current: result})
+		}
+		if err != nil {
+			return "", modelGuideWriteError(err)
+		}
+		return encodeJSON(result)
 	default:
-		return "", modelGuideInvalid("action must be list, get, observations, resolve, upsert, add_alias, remove_alias or observe")
+		return "", modelGuideInvalid("action must be list, get, observations, resolve, upsert, add_alias, remove_alias, observe, get_vocabulary or edit_vocabulary")
 	}
 }
 
@@ -112,13 +131,24 @@ func (s *Server) modelObservationsForMCP(call mcpCall, owner, id string) (string
 	if _, err := s.store.GetModelGuide(call.r.Context(), owner, id); err != nil {
 		return "", modelGuideNotFound(err)
 	}
-	offset := max(mcpArgNumber(call.args, "offset", 0), 0)
-	limit := min(max(mcpArgNumber(call.args, "limit", defaultModelObservations), 1), maxModelObservations)
+	offset, limit := modelObservationArgs(call)
 	page, err := s.modelObservationPage(call.r.Context(), owner, id, offset, limit)
 	if err != nil {
 		return "", err
 	}
 	return encodeJSON(page)
+}
+
+func modelObservationArgs(call mcpCall) (int, int) {
+	return mcpArgNumber(call.args, "offset", 0), min(mcpArgNumber(call.args, "limit", defaultModelObservations), maxModelObservations)
+}
+
+func modelGuideExpectedRevision(raw json.RawMessage) (int, error) {
+	var revision *int
+	if json.Unmarshal(raw, &revision) != nil || revision == nil || *revision < 0 {
+		return 0, modelGuideInvalid("expectedRevision must be a nonnegative integer (0 on create)")
+	}
+	return *revision, nil
 }
 
 // applyModelGuideSections sets the sections the call names and keeps the rest.
@@ -141,60 +171,96 @@ func applyModelGuideSections(sections *store.ModelGuideSections, given map[strin
 }
 
 func (s *Server) upsertModelGuideForMCP(call mcpCall, owner string) (string, error) {
-	ctx := call.r.Context()
-	id := mcpArgString(call.args, "id")
-	summary := mcpArgString(call.args, "changeSummary")
-	if id == "" || summary == "" {
-		return "", modelGuideInvalid("upsert needs id and changeSummary (why the guide changes: which sessions, what happened)")
+	result, err := s.upsertModelGuide(call.r.Context(), call.actor, owner, mcpArgString(call.args, "id"), call.args)
+	if err != nil && !errors.Is(err, store.ErrModelGuideConflict) {
+		return "", modelGuideWriteError(err)
 	}
+	return encodeJSON(result)
+}
+
+func (s *Server) upsertModelGuide(ctx context.Context, actor Actor, owner, id string, args map[string]json.RawMessage) (modelGuideSave, error) {
+	summary := mcpArgString(args, "changeSummary")
+	if id == "" || summary == "" {
+		return modelGuideSave{}, modelGuideInvalid("upsert needs id and changeSummary")
+	}
+	expected, err := modelGuideExpectedRevision(args["expectedRevision"])
+	if err != nil {
+		return modelGuideSave{}, err
+	}
+
 	var sections map[string]*string
-	if raw, ok := call.args["sections"]; ok {
+	if raw, ok := args["sections"]; ok {
 		if err := json.Unmarshal(raw, &sections); err != nil {
-			return "", modelGuideInvalid("sections must be an object of section name to Markdown text")
+			return modelGuideSave{}, modelGuideInvalid("sections must be an object of section name to Markdown text")
+		}
+	}
+	var notes map[string][]string
+	if raw, ok := args["taskNotes"]; ok {
+		if err := json.Unmarshal(raw, &notes); err != nil {
+			return modelGuideSave{}, modelGuideInvalid("taskNotes must map task type IDs to bullet lists or null")
+		}
+		if err := store.ValidateModelTaskNotes(notes); err != nil {
+			return modelGuideSave{}, err
 		}
 	}
 	var aliases []store.ModelGuideAlias
-	replaceAliases := false
-	if raw, ok := call.args["aliases"]; ok {
-		if err := json.Unmarshal(raw, &aliases); err != nil {
-			return "", modelGuideInvalid("aliases must be a list of {providerKind?, providerId?, runtime?, model}")
-		}
-		replaceAliases = true
+	rawAliases, replaceAliases := args["aliases"]
+	if replaceAliases && json.Unmarshal(rawAliases, &aliases) != nil {
+		return modelGuideSave{}, modelGuideInvalid("aliases must be a list of {providerKind?, providerId?, runtime?, model}")
 	}
-	_, hasOwner := call.args["owner"]
-	_, hasFamily := call.args["family"]
-	updater, err := s.modelGuideUpdater(ctx, call.actor, owner)
+	_, hasOwner := args["owner"]
+	_, hasFamily := args["family"]
+	updater, err := s.modelGuideUpdater(ctx, actor, owner)
 	if err != nil {
-		return "", err
+		return modelGuideSave{}, err
 	}
 	guide, saved, err := s.store.EditModelGuide(ctx, owner, id, store.ModelGuideEdit{
-		ChangeSummary: summary, UpdatedBy: updater,
+		ExpectedRevision: expected, ChangeSummary: summary, UpdatedBy: updater,
 		Apply: func(guide *store.ModelGuide) error {
-			if displayName := mcpArgString(call.args, "displayName"); displayName != "" {
+			if displayName := mcpArgString(args, "displayName"); displayName != "" {
 				guide.DisplayName = displayName
 			} else if guide.DisplayName == "" {
 				guide.DisplayName = id
 			}
 			if hasOwner {
-				guide.Owner = mcpArgString(call.args, "owner")
+				guide.Owner = mcpArgString(args, "owner")
 			}
 			if hasFamily {
-				guide.Family = mcpArgString(call.args, "family")
+				guide.Family = mcpArgString(args, "family")
 			}
 			if replaceAliases {
 				guide.Aliases = aliases
 			}
+			if len(notes) > 0 && guide.TaskNotes == nil {
+				guide.TaskNotes = make(map[string][]string)
+			}
+			for key, bullets := range notes {
+				if len(bullets) == 0 {
+					delete(guide.TaskNotes, key)
+				} else {
+					guide.TaskNotes[key] = bullets
+				}
+			}
 			return applyModelGuideSections(&guide.Sections, sections)
 		},
 	})
-	if err != nil {
-		return "", modelGuideWriteError(err)
+	return guideSaveResult(guide, saved, err), err
+}
+
+func guideSaveResult(guide store.ModelGuide, saved bool, err error) modelGuideSave {
+	result := modelGuideSave{Guide: guide, Saved: saved}
+	if errors.Is(err, store.ErrModelGuideConflict) {
+		result.Code = "revision_conflict"
 	}
-	return encodeJSON(modelGuideSave{Guide: guide, Saved: saved})
+	return result
 }
 
 func (s *Server) editModelGuideAliasForMCP(call mcpCall, owner, id string, add bool) (string, error) {
 	ctx := call.r.Context()
+	expected, err := modelGuideExpectedRevision(call.args["expectedRevision"])
+	if err != nil {
+		return "", err
+	}
 	alias, err := normalizeModelGuideTarget(mcpModelGuideAlias(call))
 	if err != nil {
 		return "", err
@@ -213,7 +279,7 @@ func (s *Server) editModelGuideAliasForMCP(call mcpCall, owner, id string, add b
 	}
 	removed := false
 	guide, saved, err := s.store.EditModelGuide(ctx, owner, id, store.ModelGuideEdit{
-		ChangeSummary: summary, UpdatedBy: updater,
+		ExpectedRevision: expected, ChangeSummary: summary, UpdatedBy: updater,
 		Apply: func(guide *store.ModelGuide) error {
 			if guide.Revision == 0 {
 				return store.ErrModelGuideNotFound
@@ -234,6 +300,9 @@ func (s *Server) editModelGuideAliasForMCP(call mcpCall, owner, id string, add b
 			return nil
 		},
 	})
+	if errors.Is(err, store.ErrModelGuideConflict) {
+		return encodeJSON(guideSaveResult(guide, saved, err))
+	}
 	if err != nil {
 		return "", modelGuideWriteError(modelGuideNotFound(err))
 	}

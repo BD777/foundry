@@ -78,6 +78,8 @@ export const pending = {
     questionTopic: "Decision requested",
     questionReply: "Reply…",
     questionBackground: "Background",
+    answerDeliveryFailed: "Answer wasn’t delivered. You can answer again.",
+    questionFrom: "From",
     showQuestion: "Show full question",
     yourMessage: "Your message",
     closeQuestionDone: "Mark handled without answering",

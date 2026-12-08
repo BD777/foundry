@@ -5,6 +5,8 @@ import (
 	"time"
 )
 
+const SessionAlertAnswerDeliveryFailed = "answer_delivery_failed"
+
 // SessionAlert is one system incident Foundry noticed in a session that
 // another session started. It is separate from the session's result report:
 // resolving a report as superseded never resolves or deduplicates an alert.

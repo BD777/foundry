@@ -65,6 +65,8 @@ type Store interface {
 	store.SessionRecordStore
 	store.WorkStore
 	store.PersonalAgentStore
+	GetModelPreference(context.Context, string) (string, error)
+	UpdateModelPreferenceIfCurrent(context.Context, string, string, string) (bool, error)
 	store.PermissionPackageStore
 	store.SessionConnectorGrantStore
 	store.PersonalAgentListStore

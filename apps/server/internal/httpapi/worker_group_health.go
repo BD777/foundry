@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/modelpool"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -20,8 +21,9 @@ import (
 // domain) that worker group members run on. It is in memory: a restart starts
 // closed, and the breaker learns again from the next signals.
 type memberHealth struct {
-	mu      sync.Mutex
-	tracker *modelpool.HealthTracker
+	mu               sync.Mutex
+	admissionSignals bool
+	tracker          *modelpool.HealthTracker
 }
 
 func newMemberHealth() *memberHealth {
@@ -170,6 +172,15 @@ func (h *DaemonHub) observeMemberSignal(ctx context.Context, event store.AgentSe
 	if err != nil || session.ProfileID == "" {
 		return
 	}
+	at, err := time.Parse(time.RFC3339Nano, event.At)
+	if err != nil {
+		at = time.Now().UTC()
+	}
+	if isLimit {
+		h.observeAdmissionHealth(ctx, session, event.ID, "", event.Detail, false, at)
+	} else if h.health.needsAdmissionSuccess() {
+		h.observeAdmissionHealth(ctx, session, "success:"+modeladmission.SessionAttempt(session).ID, "", "", true, at)
+	}
 	if !isLimit {
 		h.health.observeSuccess(memberDomain(session.ProfileID, session.Provider), time.Now().UTC())
 		return
@@ -225,11 +236,23 @@ func retryAfterHint(text string, now time.Time) time.Duration {
 	return reset.Sub(now)
 }
 
-// fallbackMember is the member a rate-limited session moves to when its
-// account's breaker is open: a same-runtime member of a higher tier with
-// headroom that the session's device can run. current is the member it moves
-// off. ok is false when the session is not in a group, its account is not
-// limited, or no member fits.
+// equivalentAccountMembers checks the compatibility consent boundary.
+// Only a homogeneous, explicitly selected group can authorize failover.
+func equivalentAccountMembers(group store.StoredWorkerGroup, session store.AgentSession) bool {
+	if group.ID != session.WorkerGroupID || group.OwnerUserID != session.CreatedByUserID {
+		return false
+	}
+	bound := false
+	for _, member := range group.Members {
+		if member.Runtime != session.Provider || member.Model != session.Model || member.Effort != session.Effort() {
+			return false
+		}
+		bound = bound || member.ProviderID == session.ProfileID
+	}
+	return bound
+}
+
+// fallbackMember finds another equivalent account with numeric headroom.
 func (s *Server) fallbackMember(ctx context.Context, session store.AgentSession) (fallback, current store.WorkerGroupMember, ok bool, err error) {
 	if session.WorkerGroupID == "" {
 		return fallback, current, false, nil
@@ -237,6 +260,9 @@ func (s *Server) fallbackMember(ctx context.Context, session store.AgentSession)
 	group, err := s.store.GetWorkerGroup(ctx, session.WorkerGroupID)
 	if err != nil {
 		return fallback, current, false, err
+	}
+	if !equivalentAccountMembers(group, session) {
+		return fallback, current, false, nil
 	}
 	workspace, err := s.store.GetWorkspace(ctx, session.WorkspaceID)
 	if err != nil {
@@ -258,7 +284,9 @@ func (s *Server) fallbackMember(ctx context.Context, session store.AgentSession)
 		if member.ProviderID == session.ProfileID && member.Model == session.Model {
 			current, found = member, true
 		}
-		runnable = append(runnable, member)
+		if member.ProviderID != session.ProfileID {
+			runnable = append(runnable, member)
+		}
 	}
 	if !found {
 		return fallback, current, false, nil
@@ -271,7 +299,7 @@ func (s *Server) fallbackMember(ctx context.Context, session store.AgentSession)
 	if err != nil {
 		return fallback, current, false, err
 	}
-	indexes := modelpool.Fallback(candidates, max(current.Tier, 1))
+	indexes := modelpool.EquivalentAccounts(candidates)
 	if len(indexes) == 0 {
 		return fallback, current, false, nil
 	}
@@ -399,61 +427,11 @@ func (s *Server) failoverNote(ctx context.Context, session store.AgentSession, f
 	return memberNote(s.sessionPrefersChinese(ctx, session.CreatedByUserID), fallback.Model, current.Model, status, now, false), nil
 }
 
-// settledTurnMember is the member a settled session's next turn runs on. A
-// pending manual switch wins; otherwise the session moves when admission
-// prefers another member of its runtime (back to a healthy primary, or off a
-// limited account). It returns false when the session keeps its member.
+// settledTurnMember keeps the current account unless its breaker is open
+// and another member of the explicit equivalence set has headroom.
 func (s *Server) settledTurnMember(ctx context.Context, session store.AgentSession) (store.WorkerGroupMember, bool, error) {
-	group, err := s.store.GetWorkerGroup(ctx, session.WorkerGroupID)
-	if err != nil {
-		return store.WorkerGroupMember{}, false, err
-	}
-	workspace, err := s.store.GetWorkspace(ctx, session.WorkspaceID)
-	if err != nil {
-		return store.WorkerGroupMember{}, false, err
-	}
-	accounts, err := s.workspaceAccounts(ctx, workspace, group.OwnerUserID)
-	if err != nil {
-		return store.WorkerGroupMember{}, false, err
-	}
-	var runnable []store.WorkerGroupMember
-	current, currentFound := -1, false
-	for _, member := range group.Members {
-		if string(member.Runtime) != session.Provider {
-			continue
-		}
-		if ok, _ := memberAvailability(accounts, member); !ok {
-			continue
-		}
-		if member.ProviderID == session.ProfileID && member.Model == session.Model {
-			current, currentFound = len(runnable), true
-		}
-		runnable = append(runnable, member)
-	}
-	if len(runnable) == 0 {
-		return store.WorkerGroupMember{}, false, nil
-	}
-	candidates, err := s.admissionCandidates(ctx, runnable, "")
-	if err != nil {
-		return store.WorkerGroupMember{}, false, err
-	}
-	if currentFound && candidates[current].Health == modelpool.Healthy &&
-		candidates[current].Active < candidates[current].Limit && candidates[current].Tier <= 1 {
-		return store.WorkerGroupMember{}, false, nil
-	}
-	member, _, err := s.admitMember(ctx, runnable, "")
-	if err != nil {
-		return store.WorkerGroupMember{}, false, err
-	}
-	if currentFound && member.ProviderID == session.ProfileID && member.Model == session.Model {
-		return store.WorkerGroupMember{}, false, nil
-	}
-	// Admission queues on a primary when nothing has headroom; a settled
-	// session never moves onto an account whose breaker is open.
-	if s.hub.health.snapshot(memberDomain(member.ProviderID, string(member.Runtime)), time.Now().UTC(), 0).State == modelpool.Limited {
-		return store.WorkerGroupMember{}, false, nil
-	}
-	return member, true, nil
+	member, _, ok, err := s.fallbackMember(ctx, session)
+	return member, ok, err
 }
 
 // chooseSettledMember sets the member a settled group session's next turn
@@ -463,9 +441,16 @@ func (s *Server) chooseSettledMember(ctx context.Context, session store.AgentSes
 	if err != nil {
 		return err
 	}
-	if ok {
-		input.ProfileID, input.Model = pending.ProfileID, pending.Model
-		return nil
+	if ok && pending.Model == session.Model {
+		group, err := s.store.GetWorkerGroup(ctx, session.WorkerGroupID)
+		if err != nil {
+			return err
+		}
+		_, member := groupMemberNamed(group, session.Provider, pending.ProfileID, session.Model)
+		if member && equivalentAccountMembers(group, session) {
+			input.ProfileID, input.Model = pending.ProfileID, pending.Model
+			return nil
+		}
 	}
 	member, moved, err := s.settledTurnMember(ctx, session)
 	if err != nil || !moved {
@@ -491,6 +476,9 @@ func (s *Server) applyRunningMemberSwitch(ctx context.Context, session store.Age
 	group, err := s.store.GetWorkerGroup(ctx, session.WorkerGroupID)
 	if err != nil {
 		return false, err
+	}
+	if !equivalentAccountMembers(group, session) {
+		return false, nil
 	}
 	member, ok := groupMemberNamed(group, session.Provider, input.ProfileID, input.Model)
 	if !ok {
@@ -625,3 +613,9 @@ const (
 	// observations. An observation still in its cooldown is replayed whatever its age.
 	accountUnusableRestoreWindow = 24 * time.Hour
 )
+
+func (h *memberHealth) needsAdmissionSuccess() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.admissionSignals
+}

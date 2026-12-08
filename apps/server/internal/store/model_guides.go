@@ -7,17 +7,25 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var (
 	ErrModelGuideNotFound         = errors.New("model guide not found")
 	ErrModelGuideRevisionNotFound = errors.New("model guide revision not found")
+	ErrModelGuideConflict         = errors.New("model guide revision conflict")
 	ErrModelGuideInvalid          = errors.New("invalid model guide")
 	ErrModelGuideAliasTaken       = errors.New("model guide alias is already used by another guide")
 )
 
 const (
-	MaxModelObservationBody = 12000
+	MaxModelObservationBody     = 1000
+	MaxModelObservationEvidence = 5
+	MaxModelGuideSummary        = 160
+	MaxModelTaskBullets         = 2
+	MaxModelTaskBullet          = 200
+	MaxModelTaskTypes           = 64
+	MaxModelTaskText            = 120
 	// MaxModelGuideSection bounds one section's bytes; MaxModelGuideBullets
 	// bounds its bullet points, so a section stays a short list.
 	MaxModelGuideSection = 4000
@@ -31,6 +39,35 @@ func invalidModelGuide(format string, args ...any) error {
 }
 
 var modelGuideIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+var modelTaskTypeIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,39}$`)
+
+func ValidModelTaskTypeID(id string) bool { return modelTaskTypeIDPattern.MatchString(id) }
+
+func ValidateModelTaskType(task ModelTaskType) error {
+	if !ValidModelTaskTypeID(task.ID) || task.Label == "" ||
+		utf8.RuneCountInString(task.Label) > MaxModelTaskText || utf8.RuneCountInString(task.Description) > MaxModelTaskText {
+		return invalidModelGuide("task type requires a stable slug of at most 40 characters and a label and optional description of at most %d characters each", MaxModelTaskText)
+	}
+	return nil
+}
+
+func ValidateModelTaskNotes(notes map[string][]string) error {
+	if len(notes) > MaxModelTaskTypes {
+		return invalidModelGuide("task notes support at most %d task types", MaxModelTaskTypes)
+	}
+	for id, bullets := range notes {
+		if !ValidModelTaskTypeID(id) || len(bullets) > MaxModelTaskBullets {
+			return invalidModelGuide("invalid task notes for %q: use at most %d bullets", id, MaxModelTaskBullets)
+		}
+		for _, bullet := range bullets {
+			if strings.TrimSpace(bullet) == "" || strings.ContainsAny(bullet, "\r\n") || utf8.RuneCountInString(bullet) > MaxModelTaskBullet {
+				return invalidModelGuide("task notes for %q must be single lines of at most %d characters", id, MaxModelTaskBullet)
+			}
+		}
+	}
+	return nil
+}
 
 var modelGuideBulletPattern = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s`)
 
@@ -131,9 +168,10 @@ func ValidateModelGuide(guide ModelGuide) error {
 // store stamps the revision, time and updater, and saves a snapshot only when
 // Apply changed something.
 type ModelGuideEdit struct {
-	ChangeSummary string
-	UpdatedBy     ModelGuideUpdater
-	Apply         func(guide *ModelGuide) error
+	ExpectedRevision int
+	ChangeSummary    string
+	UpdatedBy        ModelGuideUpdater
+	Apply            func(guide *ModelGuide) error
 }
 
 // ModelObservationFilter pages one guide's observations, newest first.
@@ -166,6 +204,11 @@ type ModelUsage struct {
 }
 
 type ModelGuideStore interface {
+	ModelGuideTaskStats(ctx context.Context, owner, guideID string) ([]ModelGuideTaskStats, error)
+	ModelGuideUsageBinding(ctx context.Context, owner, sessionID, inputID string) (ModelGuideAlias, error)
+	ModelGuideFollowedEvidence(ctx context.Context, owner, writer, sessionID string) (bool, error)
+	GetModelTaskVocabulary(ctx context.Context, owner string) (ModelTaskVocabulary, error)
+	EditModelTaskVocabulary(ctx context.Context, owner string, expectedRevision int, entries []ModelTaskType) (ModelTaskVocabulary, error)
 	// ModelUsage sums the owner's requests since a time for the targets.
 	ModelUsage(ctx context.Context, since time.Time, ownerUserID string, targets []ModelUsageTarget) (ModelUsage, error)
 	ListModelGuides(ctx context.Context, ownerUserID string) ([]ModelGuide, error)

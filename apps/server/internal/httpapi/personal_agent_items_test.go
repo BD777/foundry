@@ -527,7 +527,7 @@ func TestPersonalAgentItemPlanChoiceMergesAndRefuses(t *testing.T) {
 	if _, err := f.server.store.SavePersonalAgentItem(ctx, store.PersonalAgentActorAssistant, current); err != nil {
 		t.Fatal(err)
 	}
-	chosen := put(planned.ID, `{"plan":{"route":"existing","workspaceId":"ws_alice"}}`)
+	chosen := put(planned.ID, `{"plan":{"route":"existing","workspaceId":"ws_alice","outcome":"A shareable proposal","deliverables":[{"text":"Proposal PDF","doneWhen":"Includes the budget","state":"delivered","conclusion":"The budget is included","deliveredAt":"2000-01-01T00:00:00Z"}]}}`)
 	expectStatus(t, chosen, http.StatusOK, "choose a route and a project")
 	plan, _ := decodeItemBody(t, chosen)["plan"].(map[string]any)
 	route, _ := plan["route"].(map[string]any)
@@ -538,12 +538,57 @@ func TestPersonalAgentItemPlanChoiceMergesAndRefuses(t *testing.T) {
 	if evidence, _ := plan["evidence"].([]any); len(evidence) != 1 {
 		t.Fatalf("the evidence was lost: %v", plan["evidence"])
 	}
+	deliverable := plan["deliverables"].([]any)[0].(map[string]any)
+	deliveredAt, _ := deliverable["deliveredAt"].(string)
+	creator, _ := deliverable["createdBy"].(map[string]any)
+	createdAt, _ := deliverable["createdAt"].(string)
+	if _, err := time.Parse(time.RFC3339Nano, createdAt); err != nil || creator["kind"] != "person" || creator["sessionId"] != nil {
+		t.Fatalf("person-created output = %v", deliverable)
+	}
+	if _, err := time.Parse(time.RFC3339Nano, deliveredAt); err != nil || deliveredAt == "2000-01-01T00:00:00Z" ||
+		deliverable["id"] != "d1" || plan["outcome"] != "A shareable proposal" {
+		t.Fatalf("added outputs = %v", plan)
+	}
+	var recorded bool
+	for _, event := range f.itemEvents(t, agent.ID, planned.ID) {
+		if event.Kind == store.PersonalAgentItemEventEdited && event.Actor == store.PersonalAgentActorPerson &&
+			event.Detail != nil && event.Detail.Reason == "Outcome and deliverables updated" {
+			recorded = true
+		}
+	}
+	if !recorded {
+		t.Fatal("the person's output edits did not reach the item timeline")
+	}
 	clarify := put(planned.ID, `{"plan":{"route":"clarify"}}`)
 	expectStatus(t, clarify, http.StatusOK, "ask for clarification")
 	plan, _ = decodeItemBody(t, clarify)["plan"].(map[string]any)
 	route, _ = plan["route"].(map[string]any)
 	if route["kind"] != "clarify" || route["needsClarification"] != true || plan["workspaceId"] != "ws_alice" || plan["progress"] != "working" {
 		t.Fatalf("second merge = %v", plan)
+	}
+
+	if deliverable := plan["deliverables"].([]any)[0].(map[string]any); plan["outcome"] != "A shareable proposal" ||
+		deliverable["id"] != "d1" || deliverable["deliveredAt"] != deliveredAt {
+		t.Fatalf("omitted outputs changed = %v", plan)
+	}
+	bad := put(planned.ID, `{"plan":{"deliverables":[{"text":"Proposal PDF","state":"planned"}]}}`)
+	expectStatus(t, bad, http.StatusBadRequest, "deliverable without doneWhen")
+	if !strings.Contains(bad.Body.String(), "plan.deliverables[0].doneWhen") {
+		t.Fatalf("400 needs the field and index: %s", bad.Body.String())
+	}
+	legacy := put(planned.ID, `{"plan":{"acceptance":["Includes the budget"]}}`)
+	expectStatus(t, legacy, http.StatusOK, "legacy acceptance via PUT")
+	plan = decodeItemBody(t, legacy)["plan"].(map[string]any)
+	deliverable = plan["deliverables"].([]any)[0].(map[string]any)
+	if deliverable["state"] != "planned" || deliverable["id"] != "d1" ||
+		deliverable["doneWhen"] != "Includes the budget" || deliverable["deliveredAt"] != nil {
+		t.Fatalf("converted outputs = %v", plan)
+	}
+	cleared := put(planned.ID, `{"plan":{"outcome":"","deliverables":[]}}`)
+	expectStatus(t, cleared, http.StatusOK, "clear the outputs")
+	plan = decodeItemBody(t, cleared)["plan"].(map[string]any)
+	if plan["outcome"] != nil || plan["deliverables"] != nil {
+		t.Fatalf("cleared plan = %v", plan)
 	}
 
 	inbox := put(planned.ID, `{"plan":{"workspaceId":""}}`)

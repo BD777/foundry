@@ -970,7 +970,7 @@ test("Activity lists an instance's latest operations, with empty and error state
   assert.match(items[1].textContent, /OK/);
   assert.match(items[1].textContent, /42 ms/);
   assert.match(items[1].textContent, /x: 10, y: 20/);
-  assert.match(items[1].textContent, /2 minutes ago/);
+  assert.equal(items[1].querySelector("time").textContent, "2min");
   assert.ok(buttonIn(items[0], "Open session"));
   await act(async () =>
     dialog().dispatchEvent(

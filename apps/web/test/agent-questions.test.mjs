@@ -119,11 +119,24 @@ async function render(props) {
   return { container, root };
 }
 
-function key(target, value) {
+function key(target, value, modifiers) {
   target.dispatchEvent(
-    new KeyboardEvent("keydown", { key: value, bubbles: true }),
+    new KeyboardEvent("keydown", { key: value, bubbles: true, ...modifiers }),
   );
 }
+
+async function typeAnswer(input, text) {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    setter.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+const tabs = (container) => [...container.querySelectorAll('[role="tab"]')];
 
 test("the card picks with digits, sends once with Enter and collapses with Esc", async () => {
   const sent = [];
@@ -143,23 +156,13 @@ test("the card picks with digits, sends once with Enter and collapses with Esc",
   assert.equal(radios[0].checked, true);
   await act(async () => key(radios[0], "2"));
   assert.equal(radios[1].checked, true);
-  const free = container.querySelectorAll('input:not([type="radio"])');
-  assert.equal(free.length, 1);
-  await act(async () => {
-    const input = free[0];
-    const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    ).set;
-    setter.call(input, "nothing else");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  // Enter on the first question goes on to the second; from the last, it sends.
-  await act(async () => radios[1].focus());
+  assert.equal(container.querySelector('input:not([type="radio"])'), null);
   await act(async () => key(radios[1], "Enter"));
   assert.equal(sent.length, 0);
-  assert.equal(document.activeElement, free[0]);
-  await act(async () => key(free[0], "Enter"));
+  const input = container.querySelector('input:not([type="radio"])');
+  assert.equal(document.activeElement, input);
+  await typeAnswer(input, "nothing else");
+  await act(async () => key(input, "Enter"));
   assert.equal(sent.length, 1);
   assert.equal(sent[0].id, "question:call_1");
   assert.deepEqual(
@@ -266,6 +269,9 @@ test("Claude's questions: header, option details, several choices, no implied re
     1,
   );
   assert.doesNotMatch(container.textContent, /\(Recommended\)/);
+  const radios = [...container.querySelectorAll('input[type="radio"]')];
+  await act(async () => key(radios[0], "2"));
+  await act(async () => key(radios[1], "Enter"));
   const boxes = [...container.querySelectorAll('input[type="checkbox"]')];
   // Two options and "Other", none chosen yet.
   assert.equal(boxes.length, 3);
@@ -279,10 +285,6 @@ test("Claude's questions: header, option details, several choices, no implied re
     boxes.map((box) => box.checked),
     [true, true, false],
   );
-  const radios = [...container.querySelectorAll('input[type="radio"]')];
-  await act(async () => radios[0].focus());
-  await act(async () => key(radios[0], "2"));
-  await act(async () => boxes[0].focus());
   await act(async () => key(boxes[0], "Enter"));
   assert.equal(sent.length, 1);
   assert.deepEqual(
@@ -300,6 +302,7 @@ test("a link in a question opens in a new tab, even right after CJK punctuation"
     itemId: "call_link",
     questions: [
       {
+        header: "授权确认",
         title: `请打开以下链接授权，完成后回复“已授权”\n仓库：${url}`,
         options: ["已授权"],
       },
@@ -312,6 +315,12 @@ test("a link in a question opens in a new tab, even right after CJK punctuation"
   assert.equal(link.getAttribute("href"), url);
   assert.equal(link.getAttribute("target"), "_blank");
   assert.match(link.getAttribute("rel") ?? "", /noreferrer/);
+  assert.equal(tabs(container).length, 0);
+  assert.equal(
+    container.querySelector("header strong").textContent,
+    "授权确认",
+  );
+  assert.equal(container.textContent.match(/授权确认/g)?.length, 1);
   // The question still names its group of choices.
   const group = container.querySelector("fieldset");
   const title = document.getElementById(group.getAttribute("aria-labelledby"));
@@ -337,37 +346,25 @@ test("Enter after typing an answer goes to the next question, never sends the re
     },
   });
   assert.match(container.textContent, /Enter goes to the next question/);
-  const groups = () => [...container.querySelectorAll("fieldset")];
-  const otherRadio = groups()[0].querySelectorAll('input[type="radio"]')[2];
+  const group = () => container.querySelector("fieldset");
+  const otherRadio = group().querySelectorAll('input[type="radio"]')[2];
   await act(async () => otherRadio.click());
-  const own = groups()[0].querySelector('input:not([type="radio"])');
+  const own = group().querySelector('input:not([type="radio"])');
   await act(async () => own.focus());
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value",
-    ).set;
-    setter.call(own, "my own answer");
-    own.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  // Enter while an input method composes does nothing.
-  await act(async () =>
-    own.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Enter",
-        bubbles: true,
-        isComposing: true,
-      }),
-    ),
-  );
+  await typeAnswer(own, "my own answer");
+  await act(async () => key(own, "Enter", { isComposing: true }));
   assert.equal(document.activeElement, own);
-  await act(async () => key(own, "Enter"));
-  assert.equal(sent.length, 0, "nothing sent from the first question");
-  assert.ok(groups()[1].contains(document.activeElement));
-  // From the last question, an unseen one is visited before anything is sent.
-  const last = groups()[2].querySelector("input");
-  await act(async () => last.focus());
-  await act(async () => key(last, "Enter"));
+  await act(async () => key(own, "Enter", { metaKey: true }));
+  assert.equal(sent.length, 0);
+  assert.ok(group().contains(document.activeElement));
+  assert.match(group().textContent, /Q2\?/);
+  await act(async () => tabs(container)[0].click());
+  assert.equal(
+    group().querySelector('input:not([type="radio"])').value,
+    "my own answer",
+  );
+  await act(async () => tabs(container)[2].click());
+  await act(async () => key(group().querySelector("input"), "Enter"));
   assert.equal(sent.length, 1, "every question was seen: it sends");
   assert.deepEqual(
     parseAgentQuestionReply(sent[0]).map((reply) => reply.answer),
@@ -384,6 +381,7 @@ test("from the last question, Enter first visits a question not yet seen", async
     questions: [
       { title: "Q1?", options: ["A", "B"], recommended: [0] },
       { title: "Q2?", options: ["C", "D"], recommended: [0] },
+      { title: "Q3?", options: ["E", "F"], recommended: [0] },
     ],
     state: "waiting",
     onAnswer: async (text) => {
@@ -391,15 +389,53 @@ test("from the last question, Enter first visits a question not yet seen", async
       return undefined;
     },
   });
-  const groups = [...container.querySelectorAll("fieldset")];
-  const last = groups[1].querySelector("input");
-  await act(async () => last.focus());
-  await act(async () => key(last, "Enter"));
+  await act(async () => tabs(container)[2].click());
+  await act(async () =>
+    key(container.querySelector("fieldset input"), "Enter"),
+  );
   assert.equal(sent.length, 0);
-  assert.ok(groups[0].contains(document.activeElement));
+  assert.match(container.querySelector("fieldset").textContent, /Q2\?/);
+  assert.equal(tabs(container)[1].getAttribute("aria-selected"), "true");
+  assert.ok(
+    container.querySelector("fieldset").contains(document.activeElement),
+  );
   await act(async () => key(document.activeElement, "Enter"));
   await act(async () => key(document.activeElement, "Enter"));
   assert.equal(sent.length, 1);
+  await act(async () => root.unmount());
+});
+
+test("step tabs use arrows for focus and Enter for activation", async () => {
+  const { container, root } = await render({
+    active: true,
+    itemId: "call_steps",
+    questions,
+    state: "waiting",
+    onAnswer: async () => undefined,
+  });
+  const [first, second] = tabs(container);
+  assert.equal(first.getAttribute("aria-selected"), "true");
+  assert.match(first.textContent, /Answered/);
+  assert.doesNotMatch(second.textContent, /Answered/);
+  await act(async () => first.focus());
+  await act(async () => {
+    key(first, "ArrowRight");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+  assert.equal(document.activeElement, second);
+  assert.equal(first.getAttribute("aria-selected"), "true");
+  // The DOM harness omits the native click generated by Enter on a button.
+  await act(async () => {
+    key(second, "Enter");
+    second.click();
+  });
+  assert.equal(second.getAttribute("aria-selected"), "true");
+  const panel = document.getElementById(second.getAttribute("aria-controls"));
+  assert.equal(panel.hidden, false);
+  assert.equal(
+    document.querySelectorAll('[role="tabpanel"]:not([hidden])').length,
+    1,
+  );
   await act(async () => root.unmount());
 });
 

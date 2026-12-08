@@ -12,6 +12,7 @@ import (
 
 	"github.com/foundry-dev/foundry/apps/server/internal/connectors"
 	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
@@ -37,17 +38,26 @@ func (h *DaemonHub) DispatchAgentSession(ctx context.Context, session store.Agen
 var errItemConversationWorkerUpdate = errors.New("item conversation requires an updated worker with read-only session support")
 
 func (c *daemonConnection) dispatchAgentSession(ctx context.Context, session store.AgentSession) error {
-	// Reserve the input before resolving anything: concurrent dispatchers
+	unlock := c.hub.dispatchLocks.Lock(session.ID)
+	defer unlock()
+	attempt := modeladmission.SessionAttempt(session)
+	// Reserve the attempt before resolving anything: concurrent dispatchers
 	// (a claim and the queued-session sweep on hello) send it once.
 	c.dispatchedMu.Lock()
-	if sent, ok := c.dispatchedSessions[session.ID]; ok && sent == session.Input.ID {
+	if sent, ok := c.dispatchedSessions[session.ID]; ok && sent == attempt.ID {
 		c.dispatchedMu.Unlock()
 		return nil
 	}
-	c.dispatchedSessions[session.ID] = session.Input.ID
+	c.dispatchedSessions[session.ID] = attempt.ID
 	c.dispatchedMu.Unlock()
 	if err := c.sendAgentSession(ctx, session); err != nil {
 		c.clearDispatchedSession(session.ID)
+		var refusal *modeladmission.Refusal
+		if errors.As(err, &refusal) && session.IssueID != "" {
+			if settleErr := c.hub.settleAdmissionRefusal(ctx, session, refusal); settleErr != nil {
+				return errors.Join(err, settleErr)
+			}
+		}
 		if !errors.Is(err, errItemConversationWorkerUpdate) {
 			return err
 		}
@@ -104,10 +114,15 @@ func (c *daemonConnection) sendAgentSession(ctx context.Context, session store.A
 	if !allowed {
 		return nil
 	}
+	allowed, err = c.reserveModelAdmission(ctx, session, spec.Profile)
+	if err != nil || !allowed {
+		return err
+	}
 	if spec.DispatchTiming {
 		c.hub.dispatchTiming.Record(session.CreatedByUserID, dispatchtiming.Link{InputID: session.Input.ID, SessionID: session.ID, DispatchID: dispatchID}, dispatchtiming.Mark("device.queue"), false)
 	}
 	if !c.queue(wsEnvelope{Type: wsRunSessionType, Payload: payload}) {
+		c.hub.releaseModelAdmission(context.WithoutCancel(ctx), session, true)
 		return store.ErrNotFound
 	}
 	return nil
@@ -286,11 +301,11 @@ func isComputerFile(path string) bool {
 }
 
 // sessionDispatched reports that this input of the session was already sent.
-func (c *daemonConnection) sessionDispatched(sessionID string, inputID string) bool {
+func (c *daemonConnection) sessionDispatched(sessionID string, attemptID string) bool {
 	c.dispatchedMu.Lock()
 	defer c.dispatchedMu.Unlock()
 	sent, ok := c.dispatchedSessions[sessionID]
-	return ok && sent == inputID
+	return ok && sent == attemptID
 }
 
 func (c *daemonConnection) clearDispatchedSession(sessionID string) {
@@ -386,7 +401,7 @@ func (c *daemonConnection) dispatchQueuedAgentSessions(workspaceID string) {
 			continue
 		}
 		session = reconciled
-		if c.sessionDispatched(session.ID, session.Input.ID) {
+		if c.sessionDispatched(session.ID, modeladmission.SessionAttempt(session).ID) {
 			continue
 		}
 		// A workspace moving to another device keeps it queued until it
@@ -402,6 +417,15 @@ func (c *daemonConnection) dispatchQueuedAgentSessions(workspaceID string) {
 			continue
 		}
 		if err := c.dispatchAgentSession(context.Background(), session); err != nil {
+			var refusal *modeladmission.Refusal
+			if errors.As(err, &refusal) {
+				if session.IssueID == "" {
+					if failed, applied, failErr := c.hub.store.SettleAgentSessionInput(context.Background(), session.ID, session.Input.ID, "", "", refusal.Error()); failErr == nil && applied {
+						c.hub.sessions.Changed(context.Background(), sessions.Completed, failed)
+					}
+				}
+				continue
+			}
 			c.reply(wsEnvelope{Type: wsErrorType, Error: err.Error()})
 			return
 		}

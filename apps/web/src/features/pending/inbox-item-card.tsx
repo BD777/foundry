@@ -10,7 +10,8 @@ import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
 import { cn } from "../../lib/cn";
-import { relativeWhen } from "../../lib/time-format";
+import { CompactTime } from "../../components/ui/compact-time";
+import { fullWhen, relativeWhen } from "../../lib/time-format";
 import {
   pendingInboxReason,
   pendingOrigin,
@@ -51,6 +52,7 @@ export function InboxItemCard({
   const [busy, setBusy] = useState<"" | "retry" | "dismiss">("");
   const [error, setError] = useState("");
   const resolved = pendingResolved(item);
+  const resolvedAt = item.resolvedAt || item.updatedAt;
   const failed = Boolean(item.failureCategory) || item.rule === "canceled";
   const reason = pendingInboxReason(item, t);
   // The time the message was sent, not when its item was recorded (DEV-254).
@@ -136,18 +138,20 @@ export function InboxItemCard({
                 {t(`item.origin.${origin.kind}`, { name: origin.name })}
               </span>
             ) : null}
-            <time
-              className="tabular-nums"
-              dateTime={resolved ? item.resolvedAt : when}
-              title={resolved ? item.resolvedAt : when}
-            >
-              {resolved
-                ? t("item.resolved", {
-                    state: t(`state.${item.state}`),
-                    when: relativeWhen(item.resolvedAt || item.updatedAt),
-                  })
-                : relativeWhen(when)}
-            </time>
+            {resolved ? (
+              <time
+                className="tabular-nums"
+                dateTime={resolvedAt}
+                title={fullWhen(resolvedAt)}
+              >
+                {t("item.resolved", {
+                  state: t(`state.${item.state}`),
+                  when: relativeWhen(resolvedAt),
+                })}
+              </time>
+            ) : (
+              <CompactTime at={when} />
+            )}
           </MetaLine>
         )}
         {!resolved ? (

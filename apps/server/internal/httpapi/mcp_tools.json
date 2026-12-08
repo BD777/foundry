@@ -713,6 +713,32 @@
     }
   },
   {
+    "name": "model_options",
+    "_meta": {
+      "anthropic/searchHint": "models & execution: discover selectable models, accounts and usage on the target workspace"
+    },
+    "description": "List model/account options for a target workspace, including readiness, observed subscription headroom and short guide notes. Pass profileId for usage-window details, and optionally sessionId for observations from that session. Use nextCursor as cursor to continue.",
+    "summary": "Lists selectable models and accounts for the target workspace.",
+    "limits": [
+      "Only workspaces the caller can start a session in.",
+      "Native quota details require device ownership. Session observations require access and ownership."
+    ],
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "taskType": { "type": "string", "maxLength": 40 },
+        "profileId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "cursor": { "type": "string", "maxLength": 100 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
+      },
+      "required": ["workspaceId"]
+    },
+    "annotations": { "readOnlyHint": true }
+  },
+  {
     "name": "list_model_providers",
     "_meta": {
       "anthropic/searchHint": "models & execution: list model providers, devices, status, defaults, checks"
@@ -745,6 +771,14 @@
           "type": "string",
           "description": "Only this provider."
         },
+        "facts": {
+          "type": "boolean",
+          "description": "Return limits, price and usage windows for the selected providerId. Also pass deviceId for a device-local profile."
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Include observed usage from this owned session when facts is true."
+        },
         "offset": {
           "type": "integer",
           "minimum": 0,
@@ -767,7 +801,7 @@
     "_meta": {
       "anthropic/searchHint": "models & execution: create or update an API endpoint provider, key, default model"
     },
-    "description": "Create (no providerId) or update (providerId) an API endpoint model provider (runtime claude=Anthropic-compatible, codex=OpenAI-compatible). apiKey is sealed on server (clearApiKey clears; copyApiKeyFromProviderId reuses another owned key). model is default, models offered list; deviceIds sets assigned devices (omit to keep; [] removes all). Editing endpoint/model/key clears checks. Subscription defaults use set_model_defaults.",
+    "description": "Create (no providerId) or update (providerId) an API endpoint model provider (runtime claude=Anthropic-compatible, codex=OpenAI-compatible). apiKey is sealed on server (clearApiKey clears; copyApiKeyFromProviderId reuses another owned key). model is default, models offered list; deviceIds sets assigned devices (omit to keep; [] removes all). Editing endpoint/model/key clears checks. For limits, unit prices or a subscription threshold, use a settings-only request with providerId, settings and deviceId for a device-local profile. Settings replace the previous settings. Subscription defaults use set_model_defaults.",
     "summary": "Creates or updates an API endpoint provider: endpoint, key, default model and the devices it runs on.",
     "limits": [
       "Only API endpoints the person owns, on devices they own.",
@@ -780,6 +814,14 @@
         "providerId": {
           "type": "string",
           "description": "The provider to update; omit to create one."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Device of a local subscription, environment or discovered profile for a settings-only request."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Replace provider settings. Fields: subscriptionThresholdPercent for subscriptions; limits (qpm, tpm, maxConcurrency, monthlyBudgetUsdMicros), price (inputPerMillion, cacheReadPerMillion, cacheWritePerMillion, outputPerMillion) and models (model id to {limits, price}) for other providers. Omit price to leave it unset; {} resets all settings."
         },
         "runtime": {
           "type": "string",
@@ -929,14 +971,12 @@
     "_meta": {
       "anthropic/searchHint": "models & execution: model guides, briefing advice, provider aliases, observations"
     },
-    "description": "Read and update model guides (fit, briefing, weaknesses, avoid, pitfalls, settings) with provider aliases and observations. Actions: list; resolve (returns guide or suggestedId); get (computed facts, observations, revisions; supports revision/offset/limit); upsert (updates sections, displayName, owner, family, aliases; requires changeSummary); add_alias/remove_alias; observe (appends observation with sessionIds). Sections <=4000B & 8 bullets; observations <=12000B.",
+    "description": "Read guide summaries by task type, resolve a provider model, or get guide details, stats, revisions and observations. Update guides and task vocabulary with expectedRevision. Append observations with evidence. Agent writes require evidence from sessions the caller dispatched or follows.",
     "summary": "Reads and updates model guides: briefing advice per model, aliases per provider, observations and revisions.",
     "limits": [
-      "Only the person's own guides; Issue, clarification and verifier sessions do not have it.",
-      "Sections are summary, strengths, weaknesses, briefing, avoid, pitfalls and settings; each is at most 4000 bytes and 8 bullet points.",
-      "upsert replaces only the sections given (an empty string clears one) and replaces all aliases only when aliases is given; changeSummary must say which sessions showed what.",
-      "A provider model id (providerKind, providerId, runtime, model) belongs to one guide; adding it to a second answers a conflict.",
-      "Observations are append-only, at most 12000 bytes each; get pages them 20 at a time (up to 50)."
+      "Only your person’s guides. Issue and verifier sessions cannot write.",
+      "Only supplied sections and task notes change. A null task note removes it.",
+      "Include evidence session ids when writing as an agent."
     ],
     "inputSchema": {
       "type": "object",
@@ -951,12 +991,13 @@
             "upsert",
             "add_alias",
             "remove_alias",
-            "observe"
+            "observe",
+            "get_vocabulary",
+            "edit_vocabulary"
           ]
         },
         "id": {
-          "type": "string",
-          "description": "The guide's canonical id."
+          "type": "string"
         },
         "providerKind": {
           "type": "string",
@@ -970,12 +1011,10 @@
           "enum": ["claude", "codex", "antigravity"]
         },
         "model": {
-          "type": "string",
-          "description": "The provider's model id, for resolve, add_alias and remove_alias."
+          "type": "string"
         },
         "owner": {
-          "type": "string",
-          "description": "Who makes the model weights, such as deepseek."
+          "type": "string"
         },
         "displayName": {
           "type": "string"
@@ -985,37 +1024,7 @@
         },
         "sections": {
           "type": "object",
-          "properties": {
-            "summary": {
-              "type": "string",
-              "maxLength": 4000
-            },
-            "strengths": {
-              "type": "string",
-              "maxLength": 4000
-            },
-            "weaknesses": {
-              "type": "string",
-              "maxLength": 4000
-            },
-            "briefing": {
-              "type": "string",
-              "maxLength": 4000
-            },
-            "avoid": {
-              "type": "string",
-              "maxLength": 4000
-            },
-            "pitfalls": {
-              "type": "string",
-              "maxLength": 4000
-            },
-            "settings": {
-              "type": "string",
-              "maxLength": 4000
-            }
-          },
-          "additionalProperties": false
+          "description": "Named text sections: summary, strengths, weaknesses, briefing, avoid, pitfalls, settings."
         },
         "aliases": {
           "type": "array",
@@ -1042,20 +1051,18 @@
           }
         },
         "changeSummary": {
-          "type": "string",
-          "description": "Why the guide changes: which sessions, what happened. Required by upsert."
+          "type": "string"
         },
         "body": {
           "type": "string",
-          "maxLength": 12000,
-          "description": "The observation, for observe."
+          "maxLength": 1000
         },
         "sessionIds": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Sessions that show the observation."
+          "maxItems": 5
         },
         "revision": {
           "type": "integer",
@@ -1069,6 +1076,62 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "taskType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "taskNotes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["array", "null"],
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        "entries": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "archived": {
+                "type": "boolean"
+              }
+            },
+            "required": ["id", "label"]
+          }
+        },
+        "evidenceInputIds": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string"
+          }
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["completed", "failed", "switched_away", "other"]
+        },
+        "effort": {
+          "type": "string",
+          "maxLength": 64
         }
       },
       "required": ["action"]
@@ -1262,7 +1325,7 @@
     "_meta": {
       "anthropic/searchHint": "sessions & work: start a new session, helper, delegate separate conversation"
     },
-    "description": "Start a Foundry session with prompt as its first message in workspaceId (default: yours) on that workspace's device. workerGroupId picks an available member (cannot combine with provider/profileId/agentId/model). Rate limits retry up to 5x; offline devices queue up to 24h. Limits: 20 active children, 4 nesting levels, 10 attachments (25 MB each). reportBack (default true) sends each turn's result back as turn_end; false disables reports. Assistants without explicit account use their executor default; itemId links a helper to a person list item. Returns session id and status.",
+    "description": "Start a session in workspaceId (default yours). Pick a profile and model with model_options, or inherit your binding if it is usable on the target. Returns the selected binding and session id. itemId links a helper to a person list item. reportBack controls turn-end reports.",
     "summary": "Starts a separate conversation for cross-domain or independently tracked work, including an independent verifier; prefer native subagents for temporary local parts.",
     "limits": [
       "At most 20 sessions it started queued, running or blocked at once.",
@@ -1292,10 +1355,6 @@
         },
         "model": {
           "type": "string"
-        },
-        "workerGroupId": {
-          "type": "string",
-          "description": "Worker group id (wgroup_…); picks one member at creation."
         },
         "antigravityEffort": {
           "type": "string"
@@ -1360,6 +1419,14 @@
         "workspaceId": {
           "type": "string",
           "description": "Target workspace (Member+); default yours."
+        },
+        "modelChoiceReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "taskType": {
+          "type": "string",
+          "maxLength": 40
         }
       },
       "required": ["prompt"]
@@ -1371,9 +1438,11 @@
       "anthropic/searchHint": "sessions & work: list sessions, status, activity, workspace conversations",
       "anthropic/alwaysLoad": true
     },
-    "description": "List a workspace's sessions, newest activity first, one line each (id, title, status, runtime, profile, device, parent, activity). A running or blocked session also carries progress: its last event and the deterministic flags repeatedFailure, rateLimitStorm and quiet. Yours by default, or workspaceId; parentSessionId lists the sessions one session started; parentOnly the ones you started. Pages of limit with the nextCursor a page returns; pass nextCursor to continue. Assistant chat filters list the person’s own chats across permitted workspaces or in workspaceId, up to 50. They return metadata only.",
+    "description": "List sessions, newest activity first (id, title, status, runtime, profile, device, parent, activity). Running/blocked sessions include latest event and flags (repeatedFailure, rateLimitStorm, quiet). activeOnly adds queued/running/blocked turn start, item and up to eight write paths; read_context scope=changes has more. Defaults to your workspace. parentSessionId filters to its children; parentOnly to yours. Pass nextCursor for the next page. Assistant chat filters can read metadata across allowed workspaces or in workspaceId.",
     "summary": "Lists a workspace's sessions, newest activity first, one line each.",
-    "limits": ["Pages of at most 100 sessions, 20 by default."],
+    "limits": [
+      "Pages of at most 100 sessions, 20 by default. Active mode pages up to eight."
+    ],
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1385,6 +1454,10 @@
         "workspaceId": {
           "type": "string",
           "description": "Workspace to list; defaults to yours with a session token."
+        },
+        "activeOnly": {
+          "type": "boolean",
+          "description": "List active workspace sessions with current turn facts. This mode uses cursor pagination."
         },
         "parentOnly": {
           "type": "boolean",
@@ -1416,7 +1489,7 @@
         },
         "limit": {
           "type": "number",
-          "description": "Sessions per page; default 20, at most 100."
+          "description": "Sessions per page; default 20, at most 100 (8 with activeOnly)."
         },
         "cursor": {
           "type": "string",
@@ -1812,6 +1885,19 @@
         "personQuote": {
           "type": "string",
           "description": "Verbatim quote (<=500 chars, … for omissions) from the person's messages in this chat (not for approval replies)."
+        },
+        "modelChoiceReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "claudeEffort": {
+          "type": "string"
+        },
+        "codexReasoningEffort": {
+          "type": "string"
+        },
+        "antigravityEffort": {
+          "type": "string"
         }
       },
       "required": ["sessionId", "prompt"]
@@ -2460,7 +2546,7 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: tie an execution step to an authorized saved item"
     },
-    "description": "Start a durable execution step for an item with an execute plan (matching workspace & intentRevision). Same stepKey+request is idempotent. Returns operation and chosen helper account/model/effort (or unavailable/waiting if device cannot run yet). executionChoice is default or an alternative from get_execution_default. sessionId reuses the item's session.",
+    "description": "Start a durable, idempotent step for an item with an execute plan. Pass profileId and model from model_options, or inherit your own binding when available. sessionId continues an existing helper with its own binding. Returns the pinned account, model and effort.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2479,10 +2565,6 @@
         "sessionId": {
           "type": "string"
         },
-        "executionChoice": {
-          "type": "string",
-          "description": "default, or an alternative's 1-based number or stable id from get_execution_default."
-        },
         "prompt": {
           "type": "string"
         },
@@ -2490,13 +2572,29 @@
           "type": "boolean",
           "description": "Start a fresh context for the item after sessionId stopped; the old session's history is not copied."
         },
-        "readOnly": {
-          "type": "boolean",
-          "description": "The step changes nothing in the workspace: it starts beside a session writing there. Otherwise it waits for that session; you are told after 5 minutes and when it starts."
-        },
         "personQuote": {
           "type": "string",
           "description": "The person's own words, from one of their messages in your conversation, that this message passes on (an approval or a decision of theirs). Foundry finds them there as update_list checks a quote and adds them to the message as a checked fact: whose words, when they were written and a link to your conversation. Words not found refuse the call. At most 500 characters; mark words left out with …."
+        },
+        "modelChoiceReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "taskType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "provider": {
+          "type": "string"
+        },
+        "profileId": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
         }
       },
       "required": [
@@ -2522,13 +2620,14 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: add or update the person's items, plans, done things"
     },
-    "description": "Manage the person's items. Update uses item.id and revision. Add and decide, or changes to text or timing, need their verbatim quote. Done requires plan.evidence. Drop or reopen requires reason. Use needs_you ask for a decision. Steer sends an instruction to the item's chat.",
+    "description": "Update one item by id and revision. Add, decide and text/timing edits need a verbatim person quote. Closing unfinished deliverables needs item.reason; without deliverables use plan.evidence. Use op verify from a different session than the deliverer. Only the person confirms, accepts or rejects. Steer instructs the item conversation.",
     "summary": "Captures the person’s items and records their progress, status, ownership and reminders.",
     "limits": [
-      "One item per call; text at most 200 characters, when at most 60, summary at most 1500.",
+      "One item per call; text at most 200 characters, when at most 60, summary at most 1500. Status reason at most 300, decision at most 500, steer instruction at most 4000. Intent key supports retries; supersedes names an earlier decision. Task id comes from list_tasks; empty home moves to the inbox. Use needs_you to ask the person.",
       "A reminder needs a time still to come and goes out once, unless the assistant is stopped.",
       "The person ticks, edits and deletes items on the assistant's home page.",
-      "The person's assistant keeps its whole list, and moves a home only to a project its permissions include; a session the person started in a workspace keeps only the items homed there and needs no assistant permissions, and taskId is the assistant's alone. An Issue's sessions, verifiers and the assistant's helpers do not have it."
+      "The person's assistant keeps its whole list, and moves a home only to a project its permissions include; a session the person started in a workspace keeps only the items homed there and needs no assistant permissions, and taskId is the assistant's alone. A standalone verifier started with itemId may use only verify on that item.",
+      "Deliverable edits preserve ids. Omit to keep, or use [] to clear drafts. Delivering needs refs or a conclusion. Revising confirmed text or doneWhen needs changeReason and returns it to draft; dropping a confirmed deliverable also needs changeReason."
     ],
     "inputSchema": {
       "type": "object",
@@ -2543,7 +2642,8 @@
             "claim",
             "release",
             "decide",
-            "steer"
+            "steer",
+            "verify"
           ]
         },
         "item": {
@@ -2553,16 +2653,14 @@
               "type": "string"
             },
             "text": {
-              "type": "string",
-              "description": "Item text (<=200 chars)."
+              "type": "string"
             },
             "when": {
-              "type": "string",
-              "description": "Timing (<=60 chars)."
+              "type": "string"
             },
             "at": {
               "type": "string",
-              "description": "RFC 3339 or YYYY-MM-DD HH:MM; \"\" clears."
+              "description": "RFC 3339; empty clears."
             },
             "remind": {
               "type": "boolean"
@@ -2572,48 +2670,38 @@
               "enum": ["open", "done", "dropped"]
             },
             "reason": {
-              "type": "string",
-              "description": "Drop/reopen reason (<=300 chars)."
+              "type": "string"
             },
             "owner": {
               "type": "string",
               "enum": ["person", "assistant"]
             },
             "summary": {
-              "type": "string",
-              "description": "Markdown context (<=1500 chars)."
+              "type": "string"
             },
             "taskId": {
-              "type": "string",
-              "description": "Task id (list_tasks)."
+              "type": "string"
             },
             "quote": {
-              "type": "string",
-              "description": "Person's verbatim quote (… for omissions)."
+              "type": "string"
             },
             "home": {
-              "type": "string",
-              "description": "Workspace id or \"\"."
+              "type": "string"
             },
             "decision": {
-              "type": "string",
-              "description": "decide: decision (<=500 chars)."
+              "type": "string"
             },
             "supersedes": {
-              "type": "string",
-              "description": "decide: replaced decision id."
+              "type": "string"
             },
             "instruction": {
-              "type": "string",
-              "description": "steer: instruction sent down to the item's own conversation (<=4000 chars)."
+              "type": "string"
             },
             "revision": {
-              "type": "integer",
-              "description": "Revision from read_list."
+              "type": "integer"
             },
             "intentKey": {
-              "type": "string",
-              "description": "Retry key."
+              "type": "string"
             },
             "plan": {
               "type": "object",
@@ -2621,7 +2709,7 @@
               "properties": {
                 "route": {
                   "type": "object",
-                  "description": "{kind, reason, alternatives?, needsClarification}."
+                  "description": "{kind, reason, alternatives?, needsClarification}"
                 },
                 "mode": {
                   "type": "string",
@@ -2643,6 +2731,54 @@
                     "type": "string"
                   }
                 },
+                "outcome": {
+                  "type": "string"
+                },
+                "deliverables": {
+                  "type": "array",
+                  "maxItems": 12,
+                  "description": "Omit to keep; [] clears drafts. Preserve ids. Delivery needs refs or a conclusion. Revising or dropping confirmed work needs changeReason.",
+                  "items": {
+                    "type": "object",
+                    "required": ["text", "doneWhen", "state"],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "doneWhen": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "planned",
+                          "in_progress",
+                          "delivered",
+                          "dropped"
+                        ]
+                      },
+                      "note": {
+                        "type": "string"
+                      },
+                      "refs": {
+                        "type": "array",
+                        "description": "{kind: session|pr|file|url, ref, label?}",
+                        "items": {
+                          "type": "object"
+                        }
+                      },
+                      "conclusion": {
+                        "type": "string"
+                      },
+                      "changeReason": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
                 "acceptance": {
                   "type": "array",
                   "items": {
@@ -2653,15 +2789,39 @@
                   "type": "array",
                   "items": {
                     "type": "object"
-                  },
-                  "description": "[{kind, id, workspaceId, relation}]."
+                  }
                 },
                 "evidence": {
                   "type": "array",
                   "items": {
                     "type": "object"
-                  },
-                  "description": "[{kind, ref, summary, observedAt}]."
+                  }
+                }
+              }
+            },
+            "deliverableId": {
+              "type": "string"
+            },
+            "verification": {
+              "type": "object",
+              "required": ["verdict", "method", "conclusion"],
+              "properties": {
+                "verdict": {
+                  "type": "string",
+                  "enum": ["passed", "failed", "uncertain"]
+                },
+                "method": {
+                  "type": "string"
+                },
+                "conclusion": {
+                  "type": "string"
+                },
+                "refs": {
+                  "type": "array",
+                  "description": "{kind: session|pr|file|url, ref, label?}",
+                  "items": {
+                    "type": "object"
+                  }
                 }
               }
             }
@@ -2671,13 +2831,14 @@
       "required": ["op", "item"]
     }
   },
+
   {
     "name": "read_list",
     "_meta": {
-      "anthropic/searchHint": "person list & memory: read the person's items, status, summary, helpers"
+      "anthropic/searchHint": "person list & memory: read the person's items, status, summary, deliverables, helpers"
     },
-    "description": "Read the person's items paged (newest updated first; limit 1-50, default 20; offset=nextOffset). Each item includes revision, text, when, owner, status, summary, quote, homeWorkspaceId, touches, holderSessionId and helpers (no events/plans). Filter by status, owner, from/to (RFC 3339), closedSince, includeArchived, workspaceId. Also returns now, total and pending operations.",
-    "summary": "Reads the person's items a page at a time: their words, times, status, summary, home, holder and helpers.",
+    "description": "Read the person's items paged (newest updated first; limit 1-50, default 20; offset=nextOffset). Each item includes revision, text, when, owner, status, summary, quote, homeWorkspaceId, touches, holderSessionId, helpers, outcome and deliverables when set. Deliverables include creation provenance, confirmation, results, verification freshness, person acceptance or rejection, update time and helper endings since that update. Filter by status, owner, from/to (RFC 3339), closedSince, includeArchived, workspaceId. Also returns now, total and pending operations.",
+    "summary": "Reads the person's items a page at a time: their words, times, status, summary, home, holder, helpers and expected outputs.",
     "limits": [
       "Only the list of the assistant's own person.",
       "At most 50 items a call.",
@@ -3282,6 +3443,7 @@
       "Immediate fields apply at once and are audited; undo reverts them while nothing else has changed.",
       "Proposal fields wait for the person to accept the card; nothing changes before that.",
       "Settings outside these fields (timezone, computers, rules, permission package, stop) are the person's in Settings.",
+      "Models includes the coordinator and flow settings and the shared account preference, at most 500 characters. Send preference as a separate patch.",
       "Test notices: at most 3 per assistant per 10 minutes.",
       "Only the person's assistant (a personal_agent session) has it."
     ],
@@ -3420,14 +3582,13 @@
   {
     "name": "foundry_settings",
     "_meta": {
-      "anthropic/searchHint": "foundry settings: execution default, workspace agent defaults, worker groups, device names and labels, undo"
+      "anthropic/searchHint": "foundry settings: workspace chat defaults, device names and labels, undo"
     },
-    "description": "Read/update Foundry settings by area: execution, workspace_defaults, worker_groups, devices, feishu. op get reads area. op update patches one field by id (worker_groups label and devices name/labels apply now; worker_groups members returns not_applied; execution/workspace_defaults refused). op undo reverts by actionId. op pair_code (area feishu, workspaceId) issues a 10m /pair CODE for the workspace bot.",
-    "summary": "Reads and changes the person's Foundry setup no other tool covers: the execution default, workspace agent defaults, worker group labels, device names and labels.",
+    "description": "Read workspace chat defaults or device settings. Update a device name or labels, undo by actionId, or issue a Feishu pairing code with pair_code. Use model_options for model selection.",
+    "summary": "Reads workspace chat defaults and manages device names, labels, and Feishu pairing.",
     "limits": [
-      "Immediate fields (worker group label, device name and labels) apply at once and are audited; undo reverts them while nothing else has changed them.",
-      "Worker group members: update changes nothing and answers the worker_groups call that does.",
-      "The execution default and workspace agent defaults are refused here; the person sets them in Settings.",
+      "Device names and labels apply at once and are audited; undo reverts them while nothing else has changed them.",
+      "The person manages workspace chat defaults in Settings.",
       "Only the person's own chats and the sessions they start have it; the assistant uses assistant_settings, Issue and verifier sessions do not.",
       "An update needs the person's default assistant, whose change log holds the undo.",
       "pair_code is for the person's own chats and the sessions they start; an assistant's helper is refused. The code is one-off: no undo."
@@ -3442,26 +3603,20 @@
         },
         "area": {
           "type": "string",
-          "enum": [
-            "execution",
-            "workspace_defaults",
-            "worker_groups",
-            "devices",
-            "feishu"
-          ],
+          "enum": ["workspace_defaults", "devices", "feishu"],
           "description": "get and update: the area. pair_code: feishu."
         },
         "workspaceId": {
           "type": "string",
-          "description": "execution (optional, per workspace) and workspace_defaults: the workspace. pair_code: the workspace whose Feishu bot the chat pairs with."
+          "description": "workspace_defaults: the workspace. pair_code: the workspace whose Feishu bot the chat pairs with."
         },
         "id": {
           "type": "string",
-          "description": "worker_groups and devices: the group or device. Optional for get, required for update."
+          "description": "devices: the device. Optional for get, required for update."
         },
         "patch": {
           "type": "object",
-          "description": "update only: one field, as {\"label\": \"...\"} for worker_groups, {\"name\": \"...\"} or {\"labels\": [{\"key\": \"...\", \"value\": \"...\"}]} for devices."
+          "description": "update only: one field, as {\"name\": \"...\"} or {\"labels\": [{\"key\": \"...\", \"value\": \"...\"}]} for devices."
         },
         "actionId": {
           "type": "string",

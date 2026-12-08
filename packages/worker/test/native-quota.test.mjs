@@ -28,6 +28,10 @@ test("Codex multi-bucket limits supersede legacy duplicates and preserve periods
     rows.map((r) => r.id),
     ["codex:primary", "other:primary", "other:secondary"],
   );
+  assert.deepEqual(
+    rows.map((r) => r.scope),
+    ["account", "unknown", "unknown"],
+  );
   assert.equal(rows[1].usedPercent, 0);
   assert.equal(rows[1].label, "Model bucket");
   assert.equal(rows[2].usedPercent, undefined);
@@ -60,6 +64,10 @@ test("Claude reads plan percentages and model windows; no session cost or disabl
   assert.equal(rows[1].usedPercent, 0);
   assert.equal(rows[2].usedPercent, undefined);
   assert.equal(rows[3].label, "Model A");
+  assert.deepEqual(
+    rows.map((r) => r.scope),
+    ["account", "account", "model", "model"],
+  );
   assert.doesNotMatch(JSON.stringify(rows), /999|private|33/);
   assert.deepEqual(
     claudeQuotaWindows({ ...input, rate_limits_available: false }),

@@ -1,10 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import {
-  WorkspaceAgentDefaultFeature,
-  WorkspaceExecutionDefaultFeature,
-} from "../features/agent-defaults";
+import { WorkspaceAgentDefaultFeature } from "../features/agent-defaults";
 import { AssetsFeature } from "../features/assets";
 import { WorkspaceItems } from "../features/personal-agent";
 import { ChannelsFeature } from "../features/channels";
@@ -87,14 +84,6 @@ export function WorkspaceHubView({
                 onNotice={setNotice}
                 profiles={data.agentProfiles}
                 readOnlyReason={workspaceDenial(data.workspace, "maintainer")}
-                workspaceId={data.workspace.id}
-              />
-              <WorkspaceExecutionDefaultFeature
-                key={`${data.workspace.id}:execution`}
-                onNotice={setNotice}
-                profiles={data.agentProfiles}
-                readOnlyReason={workspaceDenial(data.workspace, "member")}
-                servers={data.profiles}
                 workspaceId={data.workspace.id}
               />
             </>

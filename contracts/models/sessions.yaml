@@ -1131,11 +1131,35 @@ components:
             "The person's own words a question_answer or decision_note relays, as the prompt
             carries them after its frame."
           type: string
+        pendingItemId:
+          description: The Needs-you entry that received the answer or note.
+          type: string
+        answers:
+          description: The person's answers in the order the questions were asked.
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentSessionQuestionAnswer"
         notices:
           description: Display entries for a single notice or a combined automatic input.
           type: array
           items:
             $ref: "#/components/schemas/AgentSessionNotice"
+    AgentSessionQuestionAnswer:
+      type: object
+      required:
+        - question
+      additionalProperties: false
+      properties:
+        question:
+          type: string
+        answer:
+          description: The person's free text.
+          type: string
+        options:
+          description: Labels of the selected options.
+          type: array
+          items:
+            type: string
     AgentSessionEventMetadata:
       type: object
       additionalProperties: false
@@ -1337,6 +1361,13 @@ components:
         - prompt
       additionalProperties: false
       properties:
+        taskType:
+          description: Optional task vocabulary id selected by the dispatching agent.
+          type: string
+          maxLength: 40
+        modelChoiceReason:
+          type: string
+          maxLength: 300
         executionBudget:
           $ref: "#/components/schemas/SessionExecutionBudget"
           x-go-type-skip-optional-pointer: false

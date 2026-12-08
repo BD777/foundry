@@ -92,6 +92,7 @@ export const ChatListRow = memo(function ChatListRow({
               {chat.updateTime && !chat.waitingChildCount ? (
                 <time
                   className="flex-none text-2xs font-medium whitespace-nowrap text-ink-faint tabular-nums"
+                  aria-label={chat.updateTime.title}
                   dateTime={chat.updateTime.dateTime}
                   title={chat.updateTime.title}
                 >

@@ -82,7 +82,8 @@ func TestToolsListFollowsTheSessionsRole(t *testing.T) {
 
 	chatToken := mint(chat.ID)
 	assistantOnly := slices.DeleteFunc(personalAgentToolNames(), func(name string) bool { return workspaceItemMCPTools[name] })
-	if names := mcpToolNames(t, handler, chatToken); !slices.Equal(names, catalogToolNames(append(assistantOnly, "ask_person", "issues", "list_issues", "get_issue")...)) {
+	retired := []string{"worker_groups", "get_execution_default"}
+	if names := mcpToolNames(t, handler, chatToken); !slices.Equal(names, catalogToolNames(slices.Concat(assistantOnly, retired, []string{"ask_person", "issues", "list_issues", "get_issue"})...)) {
 		t.Fatalf("a chat sees %v, want role tools without assistant tools (but the item tools) or an unbound credential tool", names)
 	}
 	call := mcpToolCaller(t, handler, chatToken)
@@ -136,7 +137,7 @@ func TestToolsListFollowsTheSessionsRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	excluded := slices.Concat(personalAgentToolNames(), modelProviderToolNames(), repositorySourceToolNames(), skillPublicationToolNames,
+	excluded := slices.Concat(personalAgentToolNames(), modelProviderToolNames(), repositorySourceToolNames(), skillPublicationToolNames, retired,
 		[]string{"connector_instances", "connector_packages", "edge_access", "model_guides", "foundry_settings", "issues", "list_issues", "get_issue", "ask_person"})
 	if names := mcpToolNames(t, handler, mint(execution.ID)); !slices.Equal(names, catalogToolNames(excluded...)) {
 		t.Fatalf("an Issue's execution sees %v, want role tools without assistant, model provider, skill source, connector package, edge access, model guide, foundry settings or personal credential tools", names)

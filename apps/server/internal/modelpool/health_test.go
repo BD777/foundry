@@ -334,3 +334,26 @@ func TestFailedAccountProbeReopensForAnotherCooldown(t *testing.T) {
 		t.Fatalf("after a failed probe: %+v, want limited for a new cooldown", status)
 	}
 }
+
+func TestModelAdmissionThrottleHintProbeAndCeiling(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	h := NewHealthTracker()
+	if got := h.Snapshot("api", now, 2, 2); got.Limit != 2 {
+		t.Fatalf("declared ceiling = %+v", got)
+	}
+	h.ObserveAdmissionThrottle("api", "session", now, 8, 5*time.Minute)
+	if got := h.Snapshot("api", now, 2, 0); got.State != Limited || got.Limit > 2 ||
+		got.CooldownUntil.Before(now.Add(5*time.Minute)) {
+		t.Fatalf("429 with Retry-After = %+v", got)
+	}
+	probeAt := now.Add(5 * time.Minute)
+	if got := h.Snapshot("api", probeAt, 2, 0); got.State != Probing ||
+		!h.Reserve("api", probeAt) || h.Reserve("api", probeAt) {
+		t.Fatalf("expected a single half-open probe, got %+v", got)
+	}
+	h.Succeeded("api", probeAt)
+	if got := h.Snapshot("api", probeAt.Add(time.Second), 1, 0); got.Limit != 1 {
+		t.Fatalf("updated explicit ceiling = %+v", got)
+	}
+}

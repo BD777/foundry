@@ -171,6 +171,10 @@ function turn(text) {
     text.trim() !== "Reply with the single word OK."
   )
     return;
+  if (text.includes("[FOUNDRY_E2E_TERMINAL_FAILURE]")) {
+    reply("Comparison needs attention", false);
+    return;
+  }
   const { text: answer, delaySeconds } = answerFrom(past, text);
   if (delaySeconds === undefined) reply(answer);
   else setTimeout(() => reply(answer), delaySeconds * 1000);

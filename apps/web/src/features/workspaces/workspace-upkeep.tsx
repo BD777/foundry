@@ -30,7 +30,7 @@ import { Subheading } from "../../components/ui/subheading";
 import { cn } from "../../lib/cn";
 import { serverErrorText } from "../../lib/errors";
 import { navigateToChat } from "../../lib/in-app-navigation";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { CompactTime } from "../../components/ui/compact-time";
 import { workspaceDenial } from "../../lib/workspace-access";
 import {
   firstSentence,
@@ -329,15 +329,7 @@ export function WorkspaceUpkeep({
     );
   }
   function rowMeta(job: PersonalAgentMaintenance): ReactNode {
-    const when = (
-      <time
-        className="tabular-nums"
-        dateTime={job.createdAt}
-        title={fullWhen(job.createdAt)}
-      >
-        {relativeWhen(job.createdAt)}
-      </time>
-    );
+    const when = <CompactTime at={job.createdAt} />;
     if (!job.result) {
       return (
         <>

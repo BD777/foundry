@@ -14,12 +14,17 @@ const agent = (id, deviceId = "a") => ({
   profileId: "codex_local",
   connectionType: "local_login",
 });
-// A new chat also reads its workspace's default agent (DEV-068); these
-// stubs answer the model catalog, so that read finds none.
-const catalogOnly = (stub) => (url, init) =>
-  String(url).includes("/agent-defaults")
-    ? Promise.resolve(new Response("{}", { status: 404 }))
-    : stub(url, init);
+// Keep account admission and workspace defaults separate from catalog call counts.
+const catalogOnly = (stub) => (url, init) => {
+  const { pathname } = new URL(String(url), window.location.origin);
+  if (pathname.endsWith("/agent-defaults")) {
+    return Promise.resolve(new Response("{}", { status: 404 }));
+  }
+  if (pathname.endsWith("/model-options")) {
+    return Promise.resolve(Response.json({ options: [] }));
+  }
+  return stub(url, init);
+};
 async function mount(input = {}) {
   const container = document.createElement("div");
   const root = createRoot(container);

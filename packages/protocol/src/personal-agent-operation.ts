@@ -1,3 +1,8 @@
+import type {
+  ModelAdmissionRefusal,
+  SessionModelBindingFacts,
+} from "./contract.gen.js";
+
 /** Durable instruction and receipt; live execution state belongs to the session. */
 export interface PersonalAgentOperation {
   id: string;
@@ -9,21 +14,22 @@ export interface PersonalAgentOperation {
   sourceInputId?: string;
   targetSessionId?: string;
   replaceOwner?: boolean;
-  /** The execution model choice the helper was started with (DEV-188). */
+  binding?: SessionModelBindingFacts & {
+    deviceId: string;
+    agentId?: string;
+    profileFingerprint?: string;
+    reason?: string;
+  };
+  taskType?: string;
+  /** Retained for operations captured before model choices were pinned directly. */
   executionChoice?: string;
-  /** Dispatched as changing nothing: it does not wait for the workspace's writer (DEV-229). */
-  readOnly?: boolean;
   inputId: string;
   prompt: string;
   snapshotId?: string;
+  admissionRefusal?: ModelAdmissionRefusal;
   status: string;
   reason?: string;
   sessionId?: string;
-  /** While a write step waits for its workspace's writer (DEV-229). */
-  waitingSince?: string;
-  busySessionId?: string;
-  busySince?: string;
-  queuedNoticeAt?: string;
   revision: number;
   createdAt: string;
   updatedAt: string;

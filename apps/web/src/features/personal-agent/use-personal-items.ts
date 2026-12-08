@@ -304,10 +304,12 @@ export const personalItemActions = {
     assistantId: string | undefined,
     item: PersonalAgentItem,
     status: PersonalAgentItemStatus,
+    reason?: string,
   ): Promise<PersonalAgentItem> {
     return updatePersonalAgentItem(assistantId, item.id, {
       revision: item.revision,
       status,
+      reason,
     });
   },
   setOwner(

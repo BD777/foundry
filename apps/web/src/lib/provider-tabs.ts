@@ -1,11 +1,10 @@
 /**
- * The sections of Model providers, grouped as the menu shows them: how agents
- * run (the default execution model, worker groups, model guides), then one
+ * The sections of Model providers, grouped as the menu shows them: model guides, then one
  * section per kind of model access (the official subscriptions, API endpoints,
  * connector launch environments).
  */
 export const providerTabGroups = [
-  { id: "execution", tabs: ["default", "groups", "guides"] },
+  { id: "execution", tabs: ["guides"] },
   { id: "sources", tabs: ["subscriptions", "endpoints", "environments"] },
 ] as const;
 
@@ -22,7 +21,7 @@ export const providerTabs: readonly ProviderTab[] = providerTabGroups.flatMap(
 export const filteredProviderTabs: readonly ProviderTab[] =
   providerTabGroups[1].tabs;
 
-/** The section an address names; the default execution model when it names none. */
+/** The section an address names; subscriptions when it names no current section. */
 export function providerTabFrom(value: string | undefined): ProviderTab {
-  return providerTabs.find((tab) => tab === value) ?? "default";
+  return providerTabs.find((tab) => tab === value) ?? "subscriptions";
 }

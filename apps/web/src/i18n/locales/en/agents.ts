@@ -262,6 +262,22 @@ export const agents = {
     use: "Use “{{model}}”",
   },
   picker: {
+    admission: {
+      subscription_threshold: "Account usage exceeds the threshold",
+      monthly_budget: "Monthly budget reached",
+      budget_unmeasurable: "Budget usage cannot be verified",
+      concurrency: "All slots are in use",
+      qpm: "Request rate limit reached",
+      tpm: "Token rate limit reached",
+      account_unusable: "The provider account is unavailable",
+      account_on_hold: "The account is suspended",
+      not_signed_in: "This account is signed out",
+      provider_not_enabled: "This provider is disabled on the device",
+      device_offline: "The device is offline",
+      unknown: "Account usage is unknown",
+      unavailable: "This model is unavailable",
+      resets: "{{reason}} · resets {{time}}",
+    },
     namedAccount: "{{runtime}} · {{account}}",
     accountSuspended:
       "Account suspended. Resume use in device account settings.",

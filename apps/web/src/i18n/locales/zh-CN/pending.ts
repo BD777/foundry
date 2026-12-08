@@ -78,6 +78,8 @@ export const pending: Translation<typeof en> = {
     questionTopic: "需要你决定",
     questionReply: "回复…",
     questionBackground: "背景",
+    answerDeliveryFailed: "回答未送达，可以重新作答。",
+    questionFrom: "来自",
     showQuestion: "查看完整问题",
     yourMessage: "你的原话",
     closeQuestionDone: "标为已处理，不回复",

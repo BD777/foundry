@@ -128,6 +128,21 @@ func (s *Server) handleSavePersonalAgentSettings(w http.ResponseWriter, r *http.
 // the settings are saved. PUT /api/personal-agent/settings and the assistant's
 // assistant_settings tool both save through it.
 func (s *Server) saveAssistantSettings(ctx context.Context, agent store.PersonalAgent, settings store.PersonalAgentSettings) (store.PersonalAgent, error) {
+	previous, hasPrevious := agent.Settings.RoleOverrides["executor"]
+	incoming, hasIncoming := settings.RoleOverrides["executor"]
+	if !reflect.DeepEqual(settings.ExecutionModels, agent.Settings.ExecutionModels) ||
+		settings.DelegateModel != agent.Settings.DelegateModel ||
+		hasIncoming && (!hasPrevious || !reflect.DeepEqual(incoming, previous)) {
+		return agent, retiredModelSelection()
+	}
+	if hasPrevious && !hasIncoming {
+		roles := make(map[string]store.PersonalAgentRunPreference, len(settings.RoleOverrides)+1)
+		for name, configured := range settings.RoleOverrides {
+			roles[name] = configured
+		}
+		roles["executor"] = previous
+		settings.RoleOverrides = roles
+	}
 	notify, err := normalizePersonalAgentNotify(settings.Notify)
 	if err != nil {
 		return agent, &personalagent.Refusal{Status: http.StatusBadRequest, Err: err}

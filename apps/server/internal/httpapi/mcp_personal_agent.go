@@ -9,7 +9,6 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/permission"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -155,11 +154,40 @@ func (s *Server) updateRulesForMCP(call mcpCall) (string, error) {
 	return s.assistantTool(call, "update_rules")
 }
 
+// itemVerifierScope admits a standalone verifier to read the item it was
+// started to check and record a verdict for it. Issue verifiers keep their own scope.
+func (s *Server) itemVerifierScope(ctx context.Context, actor Actor) (assistant.Scope, bool, error) {
+	if !actor.Agent() {
+		return assistant.Scope{}, false, errNoItemTools
+	}
+	session, err := s.store.GetAgentSessionRecord(ctx, actor.Identity.SessionID)
+	if err != nil || session.Source != store.SessionSourceVerification {
+		return assistant.Scope{}, false, errNoItemTools
+	}
+	if session.IssueID != "" || session.CreatedByUserID == "" {
+		return assistant.Scope{}, true, errNoItemTools
+	}
+	item, err := s.store.PersonalAgentItemForVerifier(ctx, session.CreatedByUserID, session.ID)
+	if err != nil {
+		return assistant.Scope{}, true, errNoItemTools
+	}
+	scope, err := s.assistant.WorkspaceScopeFor(ctx, session.CreatedByUserID, session.ID, session.WorkspaceID, session.Input)
+	if err != nil {
+		return assistant.Scope{}, true, err
+	}
+	agent, err := s.store.GetAssistant(ctx, item.AssistantID)
+	scope.Agent, scope.ItemID, scope.VerifyOnly = agent, item.ID, true
+	return scope, true, err
+}
+
 // updateListForMCP is update_list, for the assistant or a workspace session
 // (itemScope).
 func (s *Server) updateListForMCP(call mcpCall) (string, error) {
 	ctx := call.r.Context()
-	scope, err := s.itemScope(ctx, call.actor)
+	scope, verifier, err := s.itemVerifierScope(ctx, call.actor)
+	if !verifier {
+		scope, err = s.itemScope(ctx, call.actor)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -214,7 +242,10 @@ func (s *Server) findInProjectsForMCP(call mcpCall) (string, error) {
 // workspace session (itemScope).
 func (s *Server) readListForMCP(call mcpCall) (string, error) {
 	ctx := call.r.Context()
-	scope, err := s.itemScope(ctx, call.actor)
+	scope, verifier, err := s.itemVerifierScope(ctx, call.actor)
+	if !verifier {
+		scope, err = s.itemScope(ctx, call.actor)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -257,7 +288,10 @@ func (s *Server) dispatchItemForMCP(call mcpCall) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fact, err := s.personQuoteFact(ctx, call.actor, call.args)
+	if _, legacy := call.args["executionChoice"]; legacy {
+		return "", retiredModelSelection()
+	}
+	fact, err := s.relayPersonQuoteFact(ctx, call.actor, call.args)
 	if err != nil {
 		return "", err
 	}
@@ -269,48 +303,63 @@ func (s *Server) dispatchItemForMCP(call mcpCall) (string, error) {
 		call.args["prompt"] = raw
 	}
 	delete(call.args, "personQuote")
+	if err := s.validateSessionModelMetadata(ctx, scope.Agent.UserID, mcpArgString(call.args, "taskType"),
+		mcpArgString(call.args, "modelChoiceReason")); err != nil {
+		return "", err
+	}
 	op, err := s.assistant.DispatchItem(ctx, scope, call.args, func(sessionID string) (store.AgentSession, error) {
 		return s.controlledSession(ctx, call.actor, sessionID, "continue")
+	}, func(input store.CreateAgentSessionInput) (*store.ModelLaunchBinding, error) {
+		if err := s.chooseLaunchedModel(ctx, call.actor, &input); err != nil {
+			return nil, err
+		}
+		workspace, err := s.store.GetWorkspace(ctx, input.WorkspaceID)
+		if err != nil {
+			return nil, err
+		}
+		accounts, err := s.workspaceAccounts(ctx, workspace, scope.Agent.UserID)
+		if err != nil {
+			return nil, err
+		}
+		var fingerprint string
+		for _, account := range accounts {
+			if account.agent.ID == input.AgentID {
+				fingerprint = account.agent.ProfileFingerprint
+				break
+			}
+		}
+		return &store.ModelLaunchBinding{DeviceID: workspace.DeviceID, AgentID: input.AgentID, ProfileID: input.ProfileID,
+			ProfileFingerprint: fingerprint, Runtime: input.Provider, Model: input.Model, Effort: input.Effort(), Reason: input.ModelChoiceReason}, nil
 	})
 	if err != nil {
 		return "", err
 	}
+	preview := helperPreview{}
+	if binding := op.Binding; binding != nil {
+		preview = helperPreview{Account: binding.ProfileID, Runtime: binding.Runtime, Model: binding.Model, Effort: binding.Effort, Reason: binding.Reason}
+	} else if op.SnapshotID != "" {
+		if snapshot, err := s.store.GetPersonalAgentRunSnapshot(ctx, scope.Agent.ID, op.SnapshotID); err == nil {
+			preview = helperPreview{Account: snapshot.ProfileID, Runtime: snapshot.Runtime, Model: snapshot.Model,
+				Effort: snapshot.Effort, Reason: snapshot.SelectionReason}
+		}
+	}
 	return encodeJSON(struct {
 		store.PersonalAgentOperation
 		Helper helperPreview `json:"helper"`
-	}{op, s.previewHelper(ctx, scope.Agent, op.WorkspaceID, op.ExecutionChoice)})
+	}{op, preview})
 }
 
-// helperPreview is what a dispatched step's helper runs on, resolved as
-// the step will be (the executor role), so the assistant can tell the
-// person at once: its account, model and effort, or why it cannot run.
+// helperPreview reports the captured account, model, effort and reason.
 type helperPreview struct {
 	// Account is the account's profile id, not its sign-in name (an email
 	// the assistant must not repeat).
-	Account string `json:"account,omitempty"`
-	Runtime string `json:"runtime,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Effort  string `json:"effort,omitempty"`
-	// Reason: execution_default, execution_alternative, configured,
-	// device_default, configured_fallback or unavailable_used_device_default.
+	Account     string `json:"account,omitempty"`
+	Runtime     string `json:"runtime,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Effort      string `json:"effort,omitempty"`
 	Reason      string `json:"reason,omitempty"`
 	Unavailable string `json:"unavailable,omitempty"`
 	Note        string `json:"note,omitempty"`
-}
-
-func (s *Server) previewHelper(ctx context.Context, agent store.PersonalAgent, workspaceID, executionChoice string) helperPreview {
-	snapshot, err := s.runs.ResolveExecutor(ctx, agent, workspaceID, executionChoice)
-	if err != nil {
-		return helperPreview{
-			Unavailable: err.Error(),
-			Note:        "The step waits until the helper's model can run on that computer, then starts by itself; the person fixes what is missing in Model providers or in your settings (Model).",
-		}
-	}
-	preview := helperPreview{Account: snapshot.ProfileID, Runtime: snapshot.Runtime, Model: snapshot.Model, Effort: snapshot.Effort, Reason: snapshot.SelectionReason}
-	if snapshot.SelectionReason == run.ReasonUsedDeviceDefault {
-		preview.Note = "The helper model the person chose cannot run on that computer, so this runs on the computer's default, as the person allowed."
-	}
-	return preview
 }
 
 func (s *Server) cancelPendingDispatchForMCP(call mcpCall) (string, error) {

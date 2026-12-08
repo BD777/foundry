@@ -78,6 +78,7 @@ func (c *daemonConnection) onSessionEvent(ctx context.Context, envelope wsEnvelo
 		err = c.observeNativeAccountHold(ctx, payload.Event.SessionID, payload.Event.Metadata.NativeAccountInputID, payload.Event.Metadata.NativeAccountError)
 	}
 	if err == nil && stored {
+		c.hub.observeModelQuota(ctx, payload.Event)
 		c.hub.observeMemberSignal(ctx, payload.Event)
 		workspaceID := c.sessionWorkspace(ctx, payload.Event.SessionID)
 		subagents := c.hub.subagents.observe(payload.Event)
@@ -191,6 +192,7 @@ func (c *daemonConnection) onSessionCompleted(ctx context.Context, envelope wsEn
 			return err
 		}
 		if scheduled {
+			c.hub.releaseModelAdmission(ctx, existing, false)
 			c.setActiveSession(payload.SessionID, false)
 			c.clearDispatchedSession(payload.SessionID)
 			c.reply(wsEnvelope{Type: wsAckType, ID: envelope.ID})

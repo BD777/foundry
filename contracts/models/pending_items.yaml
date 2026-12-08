@@ -72,6 +72,11 @@ components:
           description: One answer per question in original order.
           items:
             type: string
+        questionSelections:
+          description: Optional choice indexes and free text for each answer in original order.
+          type: array
+          items:
+            $ref: "#/components/schemas/ItemWaitSelection"
         selection:
           x-go-type-skip-optional-pointer: false
           $ref: "#/components/schemas/ItemWaitSelection"

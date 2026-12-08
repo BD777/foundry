@@ -112,7 +112,7 @@ type daemonConnection struct {
 	// it guards deletedWorkspacesForgotten.
 	workspaceChoiceMu          sync.Mutex
 	deletedWorkspacesForgotten map[string]bool
-	// dispatchedSessions maps a session to the input this connection last
+	// dispatchedSessions maps a session to the dispatch attempt this connection last
 	// sent, guarding against sending the same input twice; it is
 	// bookkeeping, not request correlation.
 	dispatchedSessions map[string]string

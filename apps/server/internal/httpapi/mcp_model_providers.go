@@ -352,6 +352,24 @@ func (s *Server) listModelProvidersForMCP(call mcpCall) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if mcpArgBool(call.args, "facts") {
+		key, row, err := s.providerSettingsTarget(ctx, m, mcpArgString(call.args, "providerId"), mcpArgString(call.args, "deviceId"))
+		if err != nil {
+			return "", err
+		}
+		facts, err := s.readProviderFacts(ctx, key, row)
+		if err != nil {
+			return "", err
+		}
+		if sessionID := mcpArgString(call.args, "sessionId"); sessionID != "" {
+			windows, err := s.observedModelWindows(ctx, call.actor, sessionID, key, "")
+			if err != nil {
+				return "", err
+			}
+			facts.Windows = append(facts.Windows, windows...)
+		}
+		return encodeJSON(facts)
+	}
 	view, err := s.providerView(ctx, m)
 	if err != nil {
 		return "", err
@@ -415,6 +433,25 @@ func (s *Server) saveModelProviderForMCP(call mcpCall) (string, error) {
 	args := call.args
 	present := func(key string) bool { _, ok := args[key]; return ok }
 	providerID := mcpArgString(args, "providerId")
+	if raw, ok := args["settings"]; ok {
+		for field := range args {
+			if field != "settings" && field != "providerId" && field != "deviceId" {
+				return "", invalid("save provider settings separately from endpoint changes")
+			}
+		}
+		key, row, err := s.providerSettingsTarget(ctx, m, providerID, mcpArgString(args, "deviceId"))
+		if err != nil {
+			return "", err
+		}
+		if err := s.saveProviderSettings(ctx, key, row, raw); err != nil {
+			return "", err
+		}
+		facts, err := s.readProviderFacts(ctx, key, row)
+		if err != nil {
+			return "", err
+		}
+		return encodeJSON(facts)
+	}
 	var input store.SaveProfileInput
 	if providerID != "" {
 		current, owns, err := s.ownedProfile(ctx, m, providerID)

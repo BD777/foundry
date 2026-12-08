@@ -78,31 +78,11 @@ func (s *Server) handleListWorkerGroups(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleCreateWorkerGroup(w http.ResponseWriter, r *http.Request) {
-	var input store.WorkerGroupInput
-	if !decodeJSONRequest(w, r, &input) {
-		return
-	}
-	m, err := s.providerManagerFor(r.Context(), actorFromContext(r.Context()))
-	if err != nil {
-		writeResult(w, nil, err)
-		return
-	}
-	saved, err := s.saveWorkerGroup(r.Context(), m, "", input)
-	writeResultWithStatus(w, http.StatusCreated, saved, err)
+	writeResult(w, nil, retiredModelSelection())
 }
 
 func (s *Server) handleUpdateWorkerGroup(w http.ResponseWriter, r *http.Request) {
-	var input store.WorkerGroupInput
-	if !decodeJSONRequest(w, r, &input) {
-		return
-	}
-	m, err := s.providerManagerFor(r.Context(), actorFromContext(r.Context()))
-	if err != nil {
-		writeResult(w, nil, err)
-		return
-	}
-	saved, err := s.saveWorkerGroup(r.Context(), m, r.PathValue("id"), input)
-	writeResult(w, saved, err)
+	writeResult(w, nil, retiredModelSelection())
 }
 
 // saveWorkerGroup creates a group (no id) or replaces one of the person's,
@@ -130,14 +110,7 @@ func (s *Server) saveWorkerGroup(ctx context.Context, m providerManager, id stri
 }
 
 func (s *Server) handleDeleteWorkerGroup(w http.ResponseWriter, r *http.Request) {
-	m, err := s.providerManagerFor(r.Context(), actorFromContext(r.Context()))
-	if err == nil {
-		err = s.store.DeleteWorkerGroup(r.Context(), r.PathValue("id"), m.userID)
-	}
-	if errors.Is(err, store.ErrWorkerGroupNotFound) {
-		err = &statusError{http.StatusNotFound, store.ErrWorkerGroupNotFound}
-	}
-	writeResult(w, map[string]string{"deleted": r.PathValue("id")}, err)
+	writeResult(w, nil, retiredModelSelection())
 }
 
 // workerGroupOwner resolves the person whose group a session-scoped caller may

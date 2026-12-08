@@ -6,17 +6,21 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
+import { cn } from "../../lib/cn";
 
 interface ChatDetailSplitPaneProps {
   children: ReactNode;
   detail?: ReactNode;
   detailLabel: string;
+  /** The reading width starts wider while leaving the conversation visible. */
+  detailSize?: "default" | "reading";
 }
 
 export function ChatDetailSplitPane({
   children,
   detail,
   detailLabel,
+  detailSize = "default",
 }: ChatDetailSplitPaneProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const detailRef = useRef<HTMLElement | null>(null);
@@ -106,7 +110,12 @@ export function ChatDetailSplitPane({
 
   return (
     <div
-      className="fdy-chat-thread-layout group/layout relative grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] data-[detail-open=true]:grid-cols-[minmax(0,1fr)_9px_clamp(360px,var(--fdy-chat-detail-width),min(72%,920px))] data-[detail-open=true]:[--fdy-chat-detail-width:min(44%,680px)] data-[detail-open=true]:@max-[840px]/chat-thread:grid-cols-[minmax(0,1fr)] data-[resizing=true]:select-none"
+      className={cn(
+        "fdy-chat-thread-layout group/layout relative grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] data-[detail-open=true]:grid-cols-[minmax(0,1fr)_9px_clamp(360px,var(--fdy-chat-detail-width),min(72%,920px))] data-[detail-open=true]:@max-[840px]/chat-thread:grid-cols-[minmax(0,1fr)] data-[resizing=true]:select-none",
+        detailSize === "reading"
+          ? "data-[detail-open=true]:[--fdy-chat-detail-width:min(60%,680px)]"
+          : "data-[detail-open=true]:[--fdy-chat-detail-width:min(44%,680px)]",
+      )}
       data-detail-open={detailOpen ? "true" : "false"}
       ref={rootRef}
     >

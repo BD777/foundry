@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/google/uuid"
@@ -20,6 +23,11 @@ var _ store.ModelGuideStore = (*Store)(nil)
 func (s *Store) setupModelGuides(ctx context.Context) error {
 	for _, statement := range []string{
 		`DROP TABLE IF EXISTS model_notes`,
+		`CREATE TABLE IF NOT EXISTS model_task_vocabulary (
+   owner_user_id TEXT PRIMARY KEY,
+   revision INTEGER NOT NULL,
+   task_types_json TEXT NOT NULL
+  )`,
 		`CREATE TABLE IF NOT EXISTS model_guides (
 			owner_user_id TEXT NOT NULL,
 			id TEXT NOT NULL,
@@ -70,16 +78,20 @@ func (s *Store) setupModelGuides(ctx context.Context) error {
 			return fmt.Errorf("migrate sqlite model guides: %w", err)
 		}
 	}
-	return nil
+	if _, err := s.addColumnIfMissing(ctx, "model_guides", "task_notes_json", `TEXT NOT NULL DEFAULT '{}'`); err != nil {
+		return err
+	}
+	_, err := s.addColumnIfMissing(ctx, "model_observations", "details_json", `TEXT NOT NULL DEFAULT '{}'`)
+	return err
 }
 
-const modelGuideColumns = `id, maker, display_name, family, sections_json, revision, updated_at,
+const modelGuideColumns = `id, maker, display_name, family, sections_json, task_notes_json, revision, updated_at,
 	updated_by_user_id, updated_by_name, updated_by_session_id`
 
 func scanModelGuide(row interface{ Scan(...any) error }) (store.ModelGuide, error) {
 	var guide store.ModelGuide
-	var sections string
-	err := row.Scan(&guide.ID, &guide.Owner, &guide.DisplayName, &guide.Family, &sections, &guide.Revision, &guide.UpdatedAt,
+	var sections, taskNotes string
+	err := row.Scan(&guide.ID, &guide.Owner, &guide.DisplayName, &guide.Family, &sections, &taskNotes, &guide.Revision, &guide.UpdatedAt,
 		&guide.UpdatedBy.UserID, &guide.UpdatedBy.Name, &guide.UpdatedBy.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.ModelGuide{}, store.ErrModelGuideNotFound
@@ -89,6 +101,9 @@ func scanModelGuide(row interface{ Scan(...any) error }) (store.ModelGuide, erro
 	}
 	if err := json.Unmarshal([]byte(sections), &guide.Sections); err != nil {
 		return store.ModelGuide{}, fmt.Errorf("decode model guide sections: %w", err)
+	}
+	if err := json.Unmarshal([]byte(taskNotes), &guide.TaskNotes); err != nil {
+		return store.ModelGuide{}, fmt.Errorf("decode model guide task notes: %w", err)
 	}
 	return guide, nil
 }
@@ -165,12 +180,20 @@ func (s *Store) EditModelGuide(ctx context.Context, ownerUserID, id string, edit
 		if !exists {
 			current = store.ModelGuide{ID: id}
 		}
+		if current.Revision != edit.ExpectedRevision {
+			saved = current
+			return store.ErrModelGuideConflict
+		}
 		before, err := json.Marshal(guideContent(current))
 		if err != nil {
 			return err
 		}
 		next := current
 		next.Aliases = append([]store.ModelGuideAlias(nil), current.Aliases...)
+		next.TaskNotes = maps.Clone(current.TaskNotes)
+		for key, bullets := range next.TaskNotes {
+			next.TaskNotes[key] = slices.Clone(bullets)
+		}
 		if err := edit.Apply(&next); err != nil {
 			return err
 		}
@@ -190,6 +213,19 @@ func (s *Store) EditModelGuide(ctx context.Context, ownerUserID, id string, edit
 		next.Aliases = aliases
 		if err := store.ValidateModelGuide(next); err != nil {
 			return err
+		}
+		if next.Sections.Summary != current.Sections.Summary && utf8.RuneCountInString(next.Sections.Summary) > store.MaxModelGuideSummary {
+			return fmt.Errorf("%w: summary supports at most %d characters", store.ErrModelGuideInvalid, store.MaxModelGuideSummary)
+		}
+		if err := store.ValidateModelTaskNotes(next.TaskNotes); err != nil {
+			return err
+		}
+		for taskType, bullets := range next.TaskNotes {
+			if !slices.Equal(bullets, current.TaskNotes[taskType]) {
+				if err := tx.requireModelTaskType(ctx, owner, taskType); err != nil {
+					return err
+				}
+			}
 		}
 		after, err := json.Marshal(guideContent(next))
 		if err != nil {
@@ -222,19 +258,23 @@ func (s *Store) writeModelGuide(ctx context.Context, owner string, guide store.M
 	if err != nil {
 		return err
 	}
+	taskNotes, err := json.Marshal(guide.TaskNotes)
+	if err != nil {
+		return err
+	}
 	snapshot, err := json.Marshal(guide)
 	if err != nil {
 		return err
 	}
 	if _, err := s.conn().ExecContext(ctx, `INSERT INTO model_guides
-		(owner_user_id, id, maker, display_name, family, sections_json, revision, updated_at,
+		(owner_user_id, id, maker, display_name, family, sections_json, task_notes_json, revision, updated_at,
 		 updated_by_user_id, updated_by_name, updated_by_session_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (owner_user_id, id) DO UPDATE SET maker = excluded.maker, display_name = excluded.display_name,
-			family = excluded.family, sections_json = excluded.sections_json, revision = excluded.revision,
+			family = excluded.family, sections_json = excluded.sections_json, task_notes_json = excluded.task_notes_json, revision = excluded.revision,
 			updated_at = excluded.updated_at, updated_by_user_id = excluded.updated_by_user_id,
 			updated_by_name = excluded.updated_by_name, updated_by_session_id = excluded.updated_by_session_id`,
-		owner, guide.ID, guide.Owner, guide.DisplayName, guide.Family, string(sections), guide.Revision, guide.UpdatedAt,
+		owner, guide.ID, guide.Owner, guide.DisplayName, guide.Family, string(sections), string(taskNotes), guide.Revision, guide.UpdatedAt,
 		guide.UpdatedBy.UserID, guide.UpdatedBy.Name, guide.UpdatedBy.SessionID); err != nil {
 		return fmt.Errorf("save model guide: %w", err)
 	}
@@ -349,8 +389,34 @@ func (s *Store) AppendModelObservation(ctx context.Context, ownerUserID string, 
 	switch {
 	case observation.Body == "":
 		return store.ModelObservation{}, fmt.Errorf("%w: observation body is required", store.ErrModelGuideInvalid)
-	case len(observation.Body) > store.MaxModelObservationBody:
-		return store.ModelObservation{}, fmt.Errorf("%w: observation body is too long (maximum %d bytes)", store.ErrModelGuideInvalid, store.MaxModelObservationBody)
+	case utf8.RuneCountInString(observation.Body) > store.MaxModelObservationBody:
+		return store.ModelObservation{}, fmt.Errorf("%w: observation body is too long (maximum %d characters)", store.ErrModelGuideInvalid, store.MaxModelObservationBody)
+	}
+	if len(observation.SessionIDs) > store.MaxModelObservationEvidence || len(observation.EvidenceInputIDs) > len(observation.SessionIDs) {
+		return store.ModelObservation{}, fmt.Errorf("%w: at most %d evidence references", store.ErrModelGuideInvalid, store.MaxModelObservationEvidence)
+	}
+	err := s.withTx(ctx, func(tx *Store) error {
+		var err error
+		observation, err = tx.appendModelObservation(ctx, owner, observation)
+		return err
+	})
+	return observation, err
+}
+
+type modelObservationDetails struct {
+	TaskType     string   `json:"taskType,omitempty"`
+	Runtime      string   `json:"runtime,omitempty"`
+	Effort       string   `json:"effort,omitempty"`
+	Outcome      string   `json:"outcome,omitempty"`
+	AuthorUserID string   `json:"authorUserId,omitempty"`
+	InputIDs     []string `json:"evidenceInputIds,omitempty"`
+}
+
+func (s *Store) appendModelObservation(ctx context.Context, owner string, observation store.ModelObservation) (store.ModelObservation, error) {
+	if observation.TaskType != "" {
+		if err := s.requireModelTaskType(ctx, owner, observation.TaskType); err != nil {
+			return store.ModelObservation{}, err
+		}
 	}
 	if _, err := s.GetModelGuide(ctx, owner, observation.GuideID); err != nil {
 		return store.ModelObservation{}, err
@@ -365,12 +431,20 @@ func (s *Store) AppendModelObservation(ctx context.Context, ownerUserID string, 
 	if err != nil {
 		return store.ModelObservation{}, err
 	}
+	details, err := json.Marshal(modelObservationDetails{
+		TaskType: observation.TaskType, Runtime: observation.Runtime, Effort: observation.Effort,
+		Outcome: observation.Outcome, AuthorUserID: owner, InputIDs: observation.EvidenceInputIDs,
+	})
+	if err != nil {
+		return store.ModelObservation{}, err
+	}
+	observation.AuthorUserID = owner
 	observation.ID = "mobs_" + uuid.NewString()
 	observation.SessionIDs = sessionIDs
 	observation.CreatedAt = formatTime(time.Now())
 	if _, err := s.conn().ExecContext(ctx, `INSERT INTO model_observations
-		(id, owner_user_id, guide_id, body, session_ids_json, author_session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		observation.ID, owner, observation.GuideID, observation.Body, string(encoded), observation.AuthorSessionID, observation.CreatedAt); err != nil {
+		(id, owner_user_id, guide_id, body, session_ids_json, author_session_id, created_at, details_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		observation.ID, owner, observation.GuideID, observation.Body, string(encoded), observation.AuthorSessionID, observation.CreatedAt, string(details)); err != nil {
 		return store.ModelObservation{}, fmt.Errorf("append model observation: %w", err)
 	}
 	return observation, nil
@@ -387,7 +461,7 @@ func (s *Store) ListModelObservations(ctx context.Context, filter store.ModelObs
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := s.reader().QueryContext(ctx, `SELECT id, guide_id, body, session_ids_json, author_session_id, created_at
+	rows, err := s.reader().QueryContext(ctx, `SELECT id, guide_id, body, session_ids_json, author_session_id, created_at, details_json
 		FROM model_observations WHERE owner_user_id = ? AND guide_id = ?
 		ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, owner, guideID, limit, max(filter.Offset, 0))
 	if err != nil {
@@ -397,13 +471,19 @@ func (s *Store) ListModelObservations(ctx context.Context, filter store.ModelObs
 	observations := []store.ModelObservation{}
 	for rows.Next() {
 		var item store.ModelObservation
-		var sessionIDs string
-		if err := rows.Scan(&item.ID, &item.GuideID, &item.Body, &sessionIDs, &item.AuthorSessionID, &item.CreatedAt); err != nil {
+		var sessionIDs, detailsJSON string
+		if err := rows.Scan(&item.ID, &item.GuideID, &item.Body, &sessionIDs, &item.AuthorSessionID, &item.CreatedAt, &detailsJSON); err != nil {
 			return nil, 0, err
 		}
 		if err := json.Unmarshal([]byte(sessionIDs), &item.SessionIDs); err != nil {
 			return nil, 0, fmt.Errorf("decode model observation sessions: %w", err)
 		}
+		var details modelObservationDetails
+		if err := json.Unmarshal([]byte(detailsJSON), &details); err != nil {
+			return nil, 0, fmt.Errorf("decode model observation details: %w", err)
+		}
+		item.TaskType, item.Runtime, item.Effort, item.Outcome = details.TaskType, details.Runtime, details.Effort, details.Outcome
+		item.AuthorUserID, item.EvidenceInputIDs = details.AuthorUserID, details.InputIDs
 		observations = append(observations, item)
 	}
 	return observations, total, rows.Err()

@@ -109,8 +109,6 @@ function problemText(
     return t("settings.problems.extraInstructions");
   if (problem.kind === "responsibility")
     return t("settings.problems.responsibility");
-  if (problem.kind === "executionModels")
-    return t("settings.problems.executionModels");
   if (problem.kind === "time") return t(`settings.problems.${problem.field}`);
   const label = t(`settings.limits.labels.${problem.key}`);
   return t("settings.problems.limitNoMax", { label, min: problem.min });
@@ -205,7 +203,6 @@ function SettingsPanel({
     connectors !== undefined && connectorDraft !== connectorSaved;
   const dirty = settingsDirty || connectorsDirty;
   const owned = devices.filter((device) => device.owned);
-  const home = devices.find((device) => device.id === agent.homeDeviceId);
   const notice = (message: string) =>
     onEvent({ type: "notice.requested", message });
 
@@ -395,11 +392,10 @@ function SettingsPanel({
               <ModelsSection
                 agentProfiles={allProfiles}
                 devices={owned}
-                serverProfiles={profiles}
-                workspaces={workspaces}
                 change={change}
                 draft={draft}
-                home={home}
+                homeId={agent.homeDeviceId}
+                sourcesLoading={catalog === undefined && !catalogError}
               />
             ) : activeSection === "connectors" ? (
               <ConnectorsSection

@@ -12,6 +12,10 @@ import (
 // bundled file changes, not just SKILL.md, for both native runtimes.
 func TestFoundrySkillPackageHasARecordedRevision(t *testing.T) {
 	revisions := map[int]string{
+		54: "8ca783b6bd8f5751d00a002648723e04e869cb5fd0a26c59f9655f77d4b6ffd0", // DEV-379: capability-first skill
+		53: "5fd2b5aa985c7715902a514c20c0a8f7daa5bec4f867ca14f8cfb6decb6065f3", // DEV-378: Foundry-enforced relay permissions
+		52: "a88c810cb3d508db53a651d6661eb072bdbfd26de245249e6709c9bfd389766b", // DEV-377: active workspace sessions and file coordination
+		51: "3e4568a15fa19d2974f0032e78d4e1f62b4f86a41f2dcd472ee6cb68ac2b9dce", // DEV-375 model choice and DEV-376 item deliverables
 		50: "1336b7d104cbefd3be9341a944e67425072871d285e0e1025754d11fa4199a7a", // DEV-352: per-device provider outbound proxy in model-providers reference
 		49: "53001dce9ea30e141a713fd5d6569218f9cc13c01174cd7e8ee60cd7b4a9fc24", // DEV-341: Windows Browser Use and per-session profiles
 		48: "6b2440052110c3178ce537005cac8e4609c681349fc3870cdfc624a4714faa53", // DEV-331: session skills come from Foundry; library skills are read-only, checkout_skill then publish_skill
@@ -72,15 +76,18 @@ func TestFoundrySkillPackageHasARecordedRevision(t *testing.T) {
 
 func TestFoundryOrchestrationSkillPackageHasARecordedRevision(t *testing.T) {
 	revisions := map[int]string{
-		1: "17e7abd2df2ea05d301f29931c50a3d4827b275e32e31273c2680597a8964f36",
-		2: "7d44e7eae02adf52271709f4fdef11eb12a8296f84a06aabc7515241da087c17", // a worker keeps one model id; 429 retries the same id
-		3: "da8f045c00d119abd4e5608e247d22948f340f021a9eeb3735254f5a25d2039a", // model_guides: read the worker model's guide before briefing; worker groups
-		4: "b626a2ab3574e548258b1564f342033dc752d2e6f9b86a7e915be15ad01d1ad8", // orchestrator stays out of the work: delegate by default; tighter trigger description
-		5: "ed6674cbf74a097c599d4ba07dc10b03017b9f4dc63f5e78fa26742addc93f80", // explicit invocation only
-		6: "845dd9654a2a0cd9cc86564797d82b4cfe341b59d8ba34bb98cecb4a165b537c", // execution models: default plus alternatives; guides describe their own model only
-		7: "d7c78c57935e8cbf3d00d161b423e3395abf7497551984461173fc00fee62616", // DEV-253: watch a running child through pull progress; steer only on a decision or blocker
-		8: "e54e6a912d671a45e50083f5c267ba05269e6bae386cfa29e309f75050daf85d", // DEV-269: omit model parameters; Foundry starts the child on the workspace's execution default
-		9: "15b086d420113fe27e3e3b1752944d81b04ed66434b37bc6b250529aa1d13681", // DEV-270: a child orchestrates when its prompt begins with /foundry-orchestration; the pipeline-speed section
+		1:  "17e7abd2df2ea05d301f29931c50a3d4827b275e32e31273c2680597a8964f36",
+		2:  "7d44e7eae02adf52271709f4fdef11eb12a8296f84a06aabc7515241da087c17", // a worker keeps one model id; 429 retries the same id
+		3:  "da8f045c00d119abd4e5608e247d22948f340f021a9eeb3735254f5a25d2039a", // model_guides: read the worker model's guide before briefing; worker groups
+		4:  "b626a2ab3574e548258b1564f342033dc752d2e6f9b86a7e915be15ad01d1ad8", // orchestrator stays out of the work: delegate by default; tighter trigger description
+		5:  "ed6674cbf74a097c599d4ba07dc10b03017b9f4dc63f5e78fa26742addc93f80", // explicit invocation only
+		6:  "845dd9654a2a0cd9cc86564797d82b4cfe341b59d8ba34bb98cecb4a165b537c", // execution models: default plus alternatives; guides describe their own model only
+		7:  "d7c78c57935e8cbf3d00d161b423e3395abf7497551984461173fc00fee62616", // DEV-253: watch a running child through pull progress; steer only on a decision or blocker
+		8:  "e54e6a912d671a45e50083f5c267ba05269e6bae386cfa29e309f75050daf85d", // DEV-269: omit model parameters; Foundry starts the child on the workspace's execution default
+		12: "b6f13920a43297a82428ef63c08ce40b02c4d8a0e4c4db7be7f8167b0dc3f131", // DEV-379: condensed explicit orchestration workflow
+		11: "d64b0b44adf970432c4157c16d42c1dd185f25ed8d035be2dcf3b2c5519c4f7b", // DEV-377: active workspace sessions and file coordination
+		10: "ca96cf8f135b9f6ccd2099c2712c133329a06e0db0414f36e0d5c95974ee43e1", // DEV-375: choose per task and preserve session continuity
+		9:  "15b086d420113fe27e3e3b1752944d81b04ed66434b37bc6b250529aa1d13681", // DEV-270: a child orchestrates when its prompt begins with /foundry-orchestration; the pipeline-speed section
 	}
 	claude, _ := Lookup("builtin-claude-foundry-orchestration")
 	codex, _ := Lookup("builtin-codex-foundry-orchestration")
@@ -96,7 +103,7 @@ func TestFoundryOrchestrationSkillPackageHasARecordedRevision(t *testing.T) {
 		t.Fatalf("%s revision %d has unrecorded package %s; bump and record the new revision", claude.ID, claude.Revision, claude.Checksum)
 	}
 	description := strings.ToLower(claude.Description)
-	for _, trigger := range []string{"orchestrator", "brief", "review", "explicitly", "/foundry-orchestration", "own subagents"} {
+	for _, trigger := range []string{"orchestrator", "brief", "review", "explicitly", "/foundry-orchestration"} {
 		if !strings.Contains(description, trigger) {
 			t.Fatalf("description does not say %q: %q", trigger, claude.Description)
 		}

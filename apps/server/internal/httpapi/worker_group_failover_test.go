@@ -11,8 +11,7 @@ import (
 )
 
 // failoverFixture is a child session in a worker group whose members run on
-// two accounts of one device: tier 1 (model-a) on profile_lineage and tier 2
-// (model-b) on profile_fallback. The child runs on the tier 1 member.
+// two equivalent accounts of one device. The child runs on the first account.
 func failoverFixture(t *testing.T) *childReportFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -30,7 +29,7 @@ func failoverFixture(t *testing.T) *childReportFixture {
 		t.Fatalf("register daemon: %v", err)
 	}
 	parent, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
-		WorkspaceID: "ws_lineage", AgentID: "agent_lineage", Provider: "claude", Prompt: "parent task", Source: "chat",
+		WorkspaceID: "ws_lineage", AgentID: "agent_lineage", Provider: "claude", Prompt: "parent task", Source: "chat", CreatedByUserID: "user_lineage",
 	})
 	if err != nil {
 		t.Fatalf("create parent: %v", err)
@@ -42,7 +41,7 @@ func failoverFixture(t *testing.T) *childReportFixture {
 		OwnerUserID: "user_lineage", Label: "Tiered",
 		Members: []store.WorkerGroupMember{
 			{ProviderKind: "subscription", ProviderID: "profile_lineage", Runtime: "claude", Model: "model-a", Tier: 1},
-			{ProviderKind: "subscription", ProviderID: "profile_fallback", Runtime: "claude", Model: "model-b", Tier: 2},
+			{ProviderKind: "subscription", ProviderID: "profile_fallback", Runtime: "claude", Model: "model-a", Tier: 2},
 		},
 	})
 	if err != nil {
@@ -92,7 +91,7 @@ func retryRowFor(t *testing.T, f *childReportFixture) store.SessionRetry {
 
 // With the tier 1 account's breaker open, a rate-limited retry moves to the
 // tier 2 member after a short settle, and claiming it runs on that account.
-func TestBreakerOpenFailsOverToTierTwo(t *testing.T) {
+func TestBreakerOpenFailsOverToEquivalentAccount(t *testing.T) {
 	t.Parallel()
 	f := failoverFixture(t)
 	openAccountBreaker(t, f, "profile_lineage")
@@ -100,8 +99,8 @@ func TestBreakerOpenFailsOverToTierTwo(t *testing.T) {
 		t.Fatal("the rate-limited turn was not retried")
 	}
 	retry := retryRowFor(t, f)
-	if retry.NextProfileID != "profile_fallback" || retry.NextModel != "model-b" {
-		t.Fatalf("retry moved to %q/%q, want profile_fallback/model-b", retry.NextProfileID, retry.NextModel)
+	if retry.NextProfileID != "profile_fallback" || retry.NextModel != "model-a" {
+		t.Fatalf("retry moved to %q/%q, want profile_fallback/model-a", retry.NextProfileID, retry.NextModel)
 	}
 	if wait := time.Until(retry.NextAttemptAt); wait > 10*time.Second {
 		t.Fatalf("fallback retry waits %s, want a short settle", wait)
@@ -110,14 +109,14 @@ func TestBreakerOpenFailsOverToTierTwo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claimed.ProfileID != "profile_fallback" || claimed.Model != "model-b" {
-		t.Fatalf("claimed retry runs on %s/%s, want profile_fallback/model-b", claimed.ProfileID, claimed.Model)
+	if claimed.ProfileID != "profile_fallback" || claimed.Model != "model-a" {
+		t.Fatalf("claimed retry runs on %s/%s, want profile_fallback/model-a", claimed.ProfileID, claimed.Model)
 	}
 	events, _, err := f.db.AgentSessionEventWindow(context.Background(), f.child.ID, "", 50)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasMemberEvent(events, "Fallback model-b") {
+	if !hasMemberEvent(events, "Fallback model-a") {
 		t.Fatalf("no failover note in events: %+v", events)
 	}
 }
@@ -144,7 +143,7 @@ func TestManualSwitchRewritesPendingRetryAndRunsNow(t *testing.T) {
 	if !failRetryAttempt(t, f, 1) {
 		t.Fatal("the rate-limited turn was not retried")
 	}
-	input := store.SendAgentSessionInput{ProfileID: "profile_fallback", Model: "model-b"}
+	input := store.SendAgentSessionInput{ProfileID: "profile_fallback", Model: "model-a"}
 	applied, err := f.server.applyRunningMemberSwitch(ctx, f.child, &input)
 	if err != nil || !applied {
 		t.Fatalf("applied=%v err=%v, want the switch taken", applied, err)
@@ -153,7 +152,7 @@ func TestManualSwitchRewritesPendingRetryAndRunsNow(t *testing.T) {
 		t.Fatalf("input keeps member fields %+v", input)
 	}
 	retry := retryRowFor(t, f)
-	if retry.NextProfileID != "profile_fallback" || retry.NextModel != "model-b" {
+	if retry.NextProfileID != "profile_fallback" || retry.NextModel != "model-a" {
 		t.Fatalf("retry = %q/%q, want the switched member", retry.NextProfileID, retry.NextModel)
 	}
 	due, err := f.db.DueSessionRetries(ctx, time.Now().UTC().Add(time.Second), 10)
@@ -174,7 +173,7 @@ func TestRunningSwitchIsDeferredToTheNextTurn(t *testing.T) {
 	t.Parallel()
 	f := failoverFixture(t)
 	ctx := context.Background()
-	input := store.SendAgentSessionInput{ProfileID: "profile_fallback", Model: "model-b"}
+	input := store.SendAgentSessionInput{ProfileID: "profile_fallback", Model: "model-a"}
 	applied, err := f.server.applyRunningMemberSwitch(ctx, f.child, &input)
 	if err != nil || !applied {
 		t.Fatalf("applied=%v err=%v, want the switch taken", applied, err)
@@ -191,7 +190,7 @@ func TestRunningSwitchIsDeferredToTheNextTurn(t *testing.T) {
 	if err := f.server.chooseRuntimeSwitch(ctx, settled, &next); err != nil {
 		t.Fatal(err)
 	}
-	if next.ProfileID != "profile_fallback" || next.Model != "model-b" {
+	if next.ProfileID != "profile_fallback" || next.Model != "model-a" {
 		t.Fatalf("next turn input = %s/%s, want the deferred switch", next.ProfileID, next.Model)
 	}
 	if _, ok, _ := f.db.GetPendingSessionMember(ctx, f.child.ID); ok {
@@ -199,13 +198,13 @@ func TestRunningSwitchIsDeferredToTheNextTurn(t *testing.T) {
 	}
 }
 
-// A session on the fallback stays there while its primary is limited, and
-// returns to the primary once the primary's breaker has recovered.
-func TestSettledSessionReturnsToPrimaryAfterRecovery(t *testing.T) {
+// The next turn keeps its concrete equivalent account after the original
+// account recovers.
+func TestSettledSessionKeepsEquivalentAccountAfterRecovery(t *testing.T) {
 	t.Parallel()
 	f := failoverFixture(t)
 	ctx := context.Background()
-	input := store.SendAgentSessionInput{ProfileID: "profile_fallback", Model: "model-b"}
+	input := store.SendAgentSessionInput{ProfileID: "profile_fallback", Model: "model-a"}
 	if _, err := f.server.applyRunningMemberSwitch(ctx, f.child, &input); err != nil {
 		t.Fatal(err)
 	}
@@ -233,8 +232,8 @@ func TestSettledSessionReturnsToPrimaryAfterRecovery(t *testing.T) {
 	if err := f.server.chooseRuntimeSwitch(ctx, onFallback, &back); err != nil {
 		t.Fatal(err)
 	}
-	if back.ProfileID != "profile_lineage" || back.Model != "model-a" {
-		t.Fatalf("after recovery the next turn = %s/%s, want the primary", back.ProfileID, back.Model)
+	if back.ProfileID != "" || back.Model != "" {
+		t.Fatalf("after recovery the next turn = %s/%s, want the current account", back.ProfileID, back.Model)
 	}
 }
 
@@ -257,14 +256,14 @@ func TestAdmissionChoosesTierTwoWhenTierOneIsOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if member.ProviderID != "profile_fallback" || member.Model != "model-b" {
+	if member.ProviderID != "profile_fallback" || member.Model != "model-a" {
 		t.Fatalf("admission chose %s/%s, want the tier 2 member", member.ProviderID, member.Model)
 	}
 	note, err := f.server.memberRoutingNote(ctx, group, member)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(note, "Fallback model-b") || !strings.Contains(note, "rate limited") {
+	if !strings.Contains(note, "Fallback model-a") || !strings.Contains(note, "rate limited") {
 		t.Fatalf("routing note = %q", note)
 	}
 }

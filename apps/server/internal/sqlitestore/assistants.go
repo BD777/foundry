@@ -537,3 +537,16 @@ func (s *Store) updatePersonalAgent(ctx context.Context, assistantID, set string
 	}
 	return nil
 }
+
+// Copy the old coordinator binding when a per-flow choice is absent. Legacy
+// fields and executor override data stay readable during the host drain.
+func (s *Store) migrateAssistantCoordinatorBinding(ctx context.Context) error {
+	_, err := s.conn().ExecContext(ctx, `UPDATE assistants SET settings_json = json_set(settings_json, '$.runDefault',
+		json_object('profileId', COALESCE(NULLIF(json_extract(settings_json, '$.assistantProfileId'), ''), 'device_default'),
+			'model', COALESCE(json_extract(settings_json, '$.assistantModel'), '')))
+		WHERE json_extract(settings_json, '$.runDefault') IS NULL
+			AND json_extract(settings_json, '$.roleOverrides.coordinator') IS NULL
+			AND (COALESCE(json_extract(settings_json, '$.assistantProfileId'), '') <> ''
+				OR COALESCE(json_extract(settings_json, '$.assistantModel'), '') <> '')`)
+	return err
+}

@@ -345,7 +345,7 @@ func (s *Service) planRememberSource(ctx context.Context, scope Scope, spec memo
 // Resolve the actual user event, not the later notice that happened to recall
 // it. Stable origin identity also prevents repeated notices duplicating a fact.
 func (s *Service) personFactSource(ctx context.Context, scope Scope, quote string) (store.SessionInput, error) {
-	source, found, err := s.PersonQuoteSource(ctx, scope.SessionID, scope.Turn, quote)
+	source, found, err := s.PersonQuoteSource(ctx, scope.SessionID, scope.Turn, quote, false)
 	if err != nil {
 		return store.SessionInput{}, err
 	}
@@ -357,13 +357,20 @@ func (s *Service) personFactSource(ctx context.Context, scope Scope, quote strin
 
 // PersonQuoteSource is the person's own message that quote comes from, in
 // conversation sessionID whose current input is turn: the current input if
-// it holds the quote, else the newest earlier message that does, each judged
-// as update_list judges a quote (PersonWords, QuoteGrounded). found is false
-// when no one message of the person holds it.
-func (s *Service) PersonQuoteSource(ctx context.Context, sessionID string, turn store.SessionInput, quote string) (source store.SessionInput, found bool, err error) {
+// it holds the quote, else the newest earlier message that does. Relays can
+// quote a one-character reply in full. Other callers use the grounding rules
+// of update_list.
+func (s *Service) PersonQuoteSource(ctx context.Context, sessionID string, turn store.SessionInput, quote string, relay bool) (source store.SessionInput, found bool, err error) {
 	matches := func(input store.SessionInput) bool {
 		words, ok := personalagent.PersonWords(input)
-		return ok && personalagent.QuoteGrounded(quote, []string{withoutTurnContext(words)})
+		if !ok {
+			return false
+		}
+		words = withoutTurnContext(words)
+		if relay {
+			return personalagent.RelayQuoteGrounded(quote, words)
+		}
+		return personalagent.QuoteGrounded(quote, []string{words})
 	}
 	if turn.ID != "" && matches(turn) {
 		return turn, true, nil

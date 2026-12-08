@@ -1,19 +1,23 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
+  ModelGuide,
   ModelGuideDetail,
+  ModelTaskType,
   ModelObservation,
   ModelObservationPage,
 } from "@bd777/foundry-protocol";
 import { getModelGuide, listModelGuideObservations } from "../../api";
 import { MarkdownContent } from "../../components/conversation/markdown-content";
+import { isNativeRuntime } from "../../components/agent-runtime/runtime-registry";
 import { runtimeMeta } from "../../components/agent-runtime/runtime-mark";
 import { Alert } from "../../components/ui/alert";
 import { AppLink } from "../../components/ui/app-link";
 import { Button } from "../../components/ui/button";
-import { CopyButton } from "../../components/ui/copy-button";
+import { ClampedText } from "../../components/ui/clamped-text";
+import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import { Dialog } from "../../components/ui/dialog";
-import { FieldHint } from "../../components/ui/field";
+import { ModelGuideEditor } from "./model-guide-editor";
 import { InfoRow } from "../../components/ui/info-row";
 import { LoadingState } from "../../components/ui/loading";
 import { SectionHeader } from "../../components/ui/page-header";
@@ -23,17 +27,31 @@ import { dateTime } from "../../lib/time-format";
 import { ModelGuideRevisions } from "./model-guide-diff";
 import { modelGuideSectionKeys } from "./model-guide-sections";
 
-/** One guide: sections, aliases, facts read live, observations and revisions. Read-only. */
+/** One guide: sections, aliases, facts read live, observations and revisions, with revision-aware owner edits. */
 export function ModelGuideDialog({
   guideId,
+  taskType,
+  taskTypes,
+  onSaved,
   onClose,
 }: {
   guideId: string;
+  taskType: string;
+  taskTypes: ModelTaskType[];
+  onSaved: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation("profiles");
   const [detail, setDetail] = useState<ModelGuideDetail>();
   const [error, setError] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  function saved(guide: ModelGuide) {
+    setDetail((current) => current && { ...current, guide });
+    setEditing(false);
+    setRefresh((value) => value + 1);
+    onSaved();
+  }
   useEffect(() => {
     let active = true;
     setDetail(undefined);
@@ -49,7 +67,7 @@ export function ModelGuideDialog({
     return () => {
       active = false;
     };
-  }, [guideId]);
+  }, [guideId, refresh]);
   const guide = detail?.guide;
   return (
     <Dialog
@@ -76,29 +94,81 @@ export function ModelGuideDialog({
           />
         ) : !detail || !guide ? (
           <LoadingState label={t("modelGuides.loading")} />
+        ) : editing ? (
+          <ModelGuideEditor
+            guide={guide}
+            taskTypes={taskTypes}
+            initialTaskType={taskType}
+            onCancel={() => setEditing(false)}
+            onSaved={saved}
+          />
         ) : (
           <>
-            <EditHint id={guide.id} />
-            {modelGuideSectionKeys.map((key) => (
-              <section className="grid min-w-0 gap-1.5" key={key}>
-                <SectionHeader
-                  level={3}
-                  title={t(`modelGuides.sections.${key}`)}
-                />
-                {guide.sections[key]?.trim() ? (
-                  <MarkdownContent>{guide.sections[key]}</MarkdownContent>
-                ) : (
-                  <MutedText>{t("modelGuides.sectionEmpty")}</MutedText>
-                )}
+            <div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setEditing(true)}
+              >
+                {t("modelGuides.editGuide")}
+              </Button>
+            </div>
+            {Object.entries(guide.taskNotes ?? {}).length ? (
+              <section className="grid min-w-0 gap-2">
+                <SectionHeader level={3} title={t("modelGuides.taskNotes")} />
+                {Object.entries(guide.taskNotes ?? {}).map(([id, bullets]) => (
+                  <div key={id} className="grid min-w-0 gap-1">
+                    <strong className="text-xs wrap-anywhere">
+                      {taskTypes.find((task) => task.id === id)?.label ?? id}
+                    </strong>
+                    {bullets.map((bullet, index) => (
+                      <ClampedText key={index} clamp={2}>
+                        {bullet}
+                      </ClampedText>
+                    ))}
+                  </div>
+                ))}
               </section>
-            ))}
-            <Aliases guide={guide} />
-            <Facts facts={detail.facts} />
-            <Observations guideId={guide.id} initial={detail.observations} />
-            <section className="grid min-w-0 gap-2">
-              <SectionHeader level={3} title={t("modelGuides.history")} />
-              <ModelGuideRevisions guide={guide} revisions={detail.revisions} />
-            </section>
+            ) : null}
+            {modelGuideSectionKeys
+              .filter((key) => guide.sections[key]?.trim())
+              .map((key) => (
+                <section className="grid min-w-0 gap-1.5" key={key}>
+                  <SectionHeader
+                    level={3}
+                    title={t(`modelGuides.sections.${key}`)}
+                  />
+                  <ClampedText as="div" clamp={4}>
+                    <MarkdownContent>{guide.sections[key]}</MarkdownContent>
+                  </ClampedText>
+                </section>
+              ))}
+            <Disclosure>
+              <DisclosureSummary>{t("modelGuides.facts")}</DisclosureSummary>
+              <Aliases guide={guide} />
+              <Facts facts={detail.facts} />
+              <TaskStats stats={detail.stats} taskTypes={taskTypes} />
+            </Disclosure>
+            <Disclosure>
+              <DisclosureSummary>
+                {t("modelGuides.observations")} · {detail.observations.total}
+              </DisclosureSummary>
+              <Observations
+                guideId={guide.id}
+                initial={detail.observations}
+                taskTypes={taskTypes}
+              />
+            </Disclosure>
+            <Disclosure>
+              <DisclosureSummary>
+                {t("modelGuides.history")} · {detail.revisions.length}
+              </DisclosureSummary>
+              <ModelGuideRevisions
+                guide={guide}
+                revisions={detail.revisions}
+                taskTypes={taskTypes}
+              />
+            </Disclosure>
           </>
         )}
       </div>
@@ -106,22 +176,51 @@ export function ModelGuideDialog({
   );
 }
 
-function EditHint({ id }: { id: string }) {
+function TaskStats({
+  stats,
+  taskTypes,
+}: {
+  stats: ModelGuideDetail["stats"];
+  taskTypes: ModelTaskType[];
+}) {
   const { t } = useTranslation("profiles");
-  const example = t("modelGuides.editExample", { id });
   return (
-    <div className="grid min-w-0 gap-1 rounded-lg bg-inset p-3">
-      <strong className="text-sm">{t("modelGuides.editHintTitle")}</strong>
-      <FieldHint className="mt-0">{t("modelGuides.editHint")}</FieldHint>
-      <div className="flex min-w-0 items-center gap-2">
-        <q className="min-w-0 flex-1 text-sm wrap-anywhere">{example}</q>
-        <CopyButton
-          copiedLabel={t("modelGuides.copiedExample")}
-          label={t("modelGuides.copyExample")}
-          text={example}
-        />
-      </div>
-    </div>
+    <section className="grid min-w-0 gap-2">
+      <SectionHeader level={3} title={t("modelGuides.taskStats")} />
+      {!stats?.length ? (
+        <MutedText>{t("modelGuides.noTaskStats")}</MutedText>
+      ) : (
+        stats.map((row) => (
+          <div
+            key={`${row.runtime}:${row.taskType}`}
+            className="grid min-w-0 gap-0.5 border-t border-line-soft py-2"
+          >
+            <strong className="text-sm text-ink wrap-anywhere">
+              {taskTypes.find((task) => task.id === row.taskType)?.label ??
+                row.taskType}{" "}
+              ·{" "}
+              {isNativeRuntime(row.runtime)
+                ? runtimeMeta(row.runtime).label
+                : row.runtime}
+            </strong>
+            <MutedText>{t("modelGuides.statOutcomes", row)}</MutedText>
+            <MutedText>
+              {t("modelGuides.statCoverage", {
+                timed: row.timedAttempts,
+                metered: row.meteredAttempts,
+                time: row.timedAttempts
+                  ? requestTime(row.durationMs)
+                  : t("modelGuides.unknown"),
+                tokens: row.meteredAttempts
+                  ? row.tokens.toLocaleString()
+                  : t("modelGuides.unknown"),
+                rateLimited: row.observed429s,
+              })}
+            </MutedText>
+          </div>
+        ))
+      )}
+    </section>
   );
 }
 
@@ -226,9 +325,11 @@ function Facts({ facts }: { facts: ModelGuideDetail["facts"] }) {
 function Observations({
   guideId,
   initial,
+  taskTypes,
 }: {
   guideId: string;
   initial: ModelObservationPage;
+  taskTypes: ModelTaskType[];
 }) {
   const { t } = useTranslation("profiles");
   const [items, setItems] = useState<ModelObservation[]>(initial.observations);
@@ -261,7 +362,28 @@ function Observations({
               className="grid min-w-0 gap-1 border-t border-line-soft py-2.5 first:border-t-0"
               key={item.id}
             >
-              <MarkdownContent>{item.body}</MarkdownContent>
+              <ClampedText as="div" clamp={3}>
+                <MarkdownContent>{item.body}</MarkdownContent>
+              </ClampedText>
+              <MutedText as="small">
+                {[
+                  item.taskType &&
+                    (taskTypes.find((task) => task.id === item.taskType)
+                      ?.label ??
+                      item.taskType),
+                  item.runtime &&
+                    (isNativeRuntime(item.runtime)
+                      ? runtimeMeta(item.runtime).label
+                      : item.runtime),
+                  item.effort,
+                  item.outcome &&
+                    t(`modelGuides.outcomes.${item.outcome}`, {
+                      defaultValue: item.outcome,
+                    }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </MutedText>
               <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs text-ink-faint">
                 <time dateTime={item.createdAt}>
                   {dateTime(item.createdAt)}
@@ -269,11 +391,11 @@ function Observations({
                 {item.sessionIds.length ? (
                   <span>{t("modelGuides.observationSessions")}</span>
                 ) : null}
-                {item.sessionIds.map((sessionId) => (
+                {item.sessionIds.map((sessionId, index) => (
                   <AppLink
-                    className="font-mono text-(--fdy-info-text) hover:underline"
+                    className="min-w-0 font-mono wrap-anywhere text-(--fdy-info-text) hover:underline"
                     href={chatHref(sessionId)}
-                    key={sessionId}
+                    key={`${sessionId}:${index}`}
                   >
                     {sessionId}
                   </AppLink>

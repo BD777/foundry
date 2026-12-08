@@ -41,7 +41,7 @@ function inspection(overrides = {}) {
 async function mount(deviceId, runtime = "codex", profileId) {
   const container = window.document.createElement("div");
   window.document.body.append(container);
-  const root = createRoot(container);
+  let root = createRoot(container);
   const checked = [];
   const onChecked = async () => {
     checked.push(deviceId);
@@ -54,9 +54,9 @@ async function mount(deviceId, runtime = "codex", profileId) {
     unmount: () => act(async () => root.unmount()),
     remount: async () => {
       await act(async () => root.unmount());
-      const next = createRoot(container);
+      root = createRoot(container);
       await act(async () =>
-        next.render(createElement(AccountInspection, props)),
+        root.render(createElement(AccountInspection, props)),
       );
     },
   };

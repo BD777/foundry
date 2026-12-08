@@ -254,23 +254,27 @@ export function buildPickerAgentOptions(
   agents: AgentProjection[],
   profiles: AgentProfileProjection[],
   selectedAgentId?: string,
+  includeUnavailable = false,
 ): PickerAgentOption[] {
   const canonical = canonicalPickerAgents(agents, profiles, selectedAgentId);
   const anyUsable = canonical.some((agent) => agent.status === "healthy");
   return canonical
     .filter(
       (agent) =>
-        (!agent.accountHold || agent.id === selectedAgentId) &&
-        (!anyUsable ||
-          agent.status === "healthy" ||
-          agent.id === selectedAgentId),
+        includeUnavailable ||
+        ((!agent.accountHold || agent.id === selectedAgentId) &&
+          (!anyUsable ||
+            agent.status === "healthy" ||
+            agent.id === selectedAgentId)),
     )
     .map((agent) => {
       const meta = pickerAgentMeta(agent);
       return {
         detail: meta.detail,
         deviceId: agent.deviceId,
-        disabled: agent.status !== "healthy",
+        disabled:
+          agent.status !== "healthy" ||
+          (includeUnavailable && Boolean(agent.accountHold)),
         label: pickerAgentLabel(agent, profiles),
         runtime: agent.provider,
         title: meta.title ?? pickerAgentLabel(agent, profiles),

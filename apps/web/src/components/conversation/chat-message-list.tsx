@@ -43,6 +43,7 @@ import { displayProcessLabel } from "../../lib/process-labels";
 import { TurnHandoffRows } from "./turn-handoff-rows";
 import { TurnUsage } from "./turn-usage";
 import { TurnSourceRow } from "./turn-source-row";
+import { userMessageBubble } from "./user-message-bubble";
 import { turnSource } from "./turn-source";
 
 /** Worker-recorded labels in the viewer's language; other content as is. */
@@ -218,6 +219,8 @@ function messagesEqual(left: ChatMessageItem, right: ChatMessageItem): boolean {
       left.inputSource?.noticeKind === right.inputSource?.noticeKind &&
       left.inputSource?.question === right.inputSource?.question &&
       left.inputSource?.personWords === right.inputSource?.personWords &&
+      left.inputSource?.pendingItemId === right.inputSource?.pendingItemId &&
+      left.inputSource?.answers === right.inputSource?.answers &&
       left.inputSource?.notices === right.inputSource?.notices &&
       left.onOpenNoticeSession === right.onOpenNoticeSession &&
       left.trackedChat?.title === right.trackedChat?.title &&
@@ -314,7 +317,7 @@ export const ChatMessageRow = memo(
     const { t } = useTranslation(["conversation", "common"]);
     const user = message.role === "user";
     // A turn the person did not start names its source above a compact row,
-    // never as their bubble. A channel turn keeps its own origin header.
+    // with a dedicated rendering for relayed answers and channel messages.
     const source = turnSource(message);
     if (source && source.kind !== "channel") {
       return <TurnSourceRow message={message} source={source} />;
@@ -509,9 +512,7 @@ export const ChatMessageRow = memo(
       <article
         className={cn(
           "fdy-chat-message-card group/card relative block min-w-0",
-          user
-            ? "ml-auto w-fit max-w-[80%] rounded-xl rounded-br-xs bg-control-ghost-hover bg-clip-padding px-3.5 py-2.5 max-sidebar:max-w-full"
-            : "mb-1 max-w-full",
+          user ? userMessageBubble : "mb-1 max-w-full",
         )}
         data-role={message.role}
         data-copy-always={message.copyAlways ? "true" : "false"}
@@ -531,6 +532,7 @@ export const ChatMessageRow = memo(
             <AgentQuestionCard
               active={active}
               answers={message.questionAnswers}
+              at={message.at}
               itemId={message.questionItemId}
               onAnswer={onAnswerQuestion}
               relayed={message.questionDelivery === "next_turn"}

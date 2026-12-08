@@ -438,7 +438,7 @@ func (s *Server) settleNoticeReply(ctx context.Context, notice store.PersonNotic
 func (s *Server) settleItemByReply(ctx context.Context, item store.PendingItem, index int, named bool, answer string) error {
 	switch {
 	case item.Source == store.PendingSourceAssistantQuestion:
-		_, err := s.answerAssistantQuestion(ctx, item, answer)
+		_, err := s.answerAssistantQuestion(ctx, item, answer, nil, nil)
 		return err
 	case item.Source == store.PendingSourceItemWait:
 		_, err := s.answerItemWait(ctx, item, store.PendingItemAnswerInput{Text: answer})
@@ -500,7 +500,7 @@ func (s *Server) addDecisionNote(ctx context.Context, item store.PendingItem, me
 		InputID:           uuid.NewSHA1(assistantQuestionSpace, []byte("decision-note:"+messageID)).String(),
 		Prompt:            fmt.Sprintf("[Foundry] the person sent more information about %q; they have not decided it, so it stays open.\nTheir message:\n%s", item.Title, reply),
 		RequestedDelivery: store.DeliveryBoundary,
-		InputSource:       personalagent.RelaySource(store.NoticeKindDecisionNote, item.Title, reply),
+		InputSource:       personalagent.RelaySource(store.NoticeKindDecisionNote, item.ID, item.Title, reply),
 	}, store.SessionInboxRules{Now: time.Now().UTC(), DedupWindow: sessions.InboxDedupWindow})
 	if err != nil {
 		return fmt.Errorf("deliver the decision note to session %s: %w", item.SessionID, err)

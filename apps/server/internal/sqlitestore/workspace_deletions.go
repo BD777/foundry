@@ -184,6 +184,7 @@ var workspaceOwnedRows = []ownedRows{
 	{"session_work_operations", "thread_id", ownerThread},
 	{"session_work_scopes", "thread_id", ownerThread},
 	{"agent_session_events", "session_id", ownerSession},
+	{"session_model_inputs", "session_id", ownerSession},
 	{"agent_session_native_ids", "session_id", ownerSession},
 	{"native_archive_targets", "session_id", ownerSession},
 	{"agent_session_event_compactions", "session_id", ownerSession},

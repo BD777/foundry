@@ -280,7 +280,52 @@ func (s *Server) handleGetPersonalAgentItem(w http.ResponseWriter, r *http.Reque
 		writeResult(w, nil, err)
 		return
 	}
-	writeResult(w, store.PersonalAgentItemDetail{AssistantID: agent.ID, Item: view, Events: events}, nil)
+	history, err := s.itemModelHistory(r, view)
+	if err != nil {
+		writeResult(w, nil, err)
+		return
+	}
+	writeResult(w, store.PersonalAgentItemDetail{AssistantID: agent.ID, Item: view, Events: events, ModelHistory: history}, nil)
+}
+
+func (s *Server) itemModelHistory(r *http.Request, view store.PersonalAgentItem) ([]store.ItemSessionModelHistory, error) {
+	ctx := r.Context()
+	scope, err := s.requestScope(r)
+	if err != nil {
+		return nil, err
+	}
+	filter := r.URL.Query().Get("modelHistorySessionId")
+	offset, _ := strconv.Atoi(r.URL.Query().Get("modelHistoryOffset"))
+	offset = max(0, offset)
+	if filter == "" {
+		offset = 0
+	}
+	const pageSize = 10
+	var history []store.ItemSessionModelHistory
+	for _, helper := range view.Helpers {
+		if (filter != "" && helper.SessionID != filter) || !scope.can(helper.WorkspaceID, store.WorkspaceRoleViewer) {
+			continue
+		}
+		session, err := s.store.GetAgentSessionSummary(ctx, helper.SessionID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		switches, err := s.store.SessionModelSwitches(ctx, session.ID, offset, pageSize+1)
+		if err != nil {
+			return nil, err
+		}
+		entry := store.ItemSessionModelHistory{SessionID: session.ID, Current: store.SessionModelBindingFacts{
+			Runtime: session.Provider, ProfileID: session.ProfileID, Model: session.Model, Effort: session.Effort(),
+		}, Switches: switches[:min(len(switches), pageSize)]}
+		if len(switches) > pageSize {
+			entry.NextOffset = offset + pageSize
+		}
+		history = append(history, entry)
+	}
+	return history, nil
 }
 
 // handleReportPersonalAgentItems answers the review of [from, to)
@@ -341,18 +386,30 @@ func (s *Server) handleEditPersonalAgentItem(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	var input store.PersonalAgentItemEditInput
+	var input struct {
+		store.PersonalAgentItemEditInput
+		Plan *struct {
+			store.PersonalAgentItemPlanChoice
+			Acceptance []string `json:"acceptance"`
+		} `json:"plan"`
+	}
 	if !decodeJSONRequest(w, r, &input) {
 		return
 	}
 	ctx := r.Context()
 	id := r.PathValue("id")
-	fields := store.PersonalAgentListItemInput{Text: optionalString(input.Text), When: optionalString(input.When), Status: optionalString(input.Status), Owner: optionalString(input.Owner)}
+	fields := store.PersonalAgentListItemInput{Reason: input.Reason, Text: optionalString(input.Text), When: optionalString(input.When), Status: optionalString(input.Status), Owner: optionalString(input.Owner)}
 	if input.Revision != 0 {
 		revision := int64(input.Revision)
 		fields.Revision = &revision
 	}
-	fields.PlanChoice = input.Plan
+	if input.Plan != nil {
+		fields.PlanChoice = &input.Plan.PersonalAgentItemPlanChoice
+		if fields.PlanChoice.Deliverables == nil {
+			fields.PlanChoice.Deliverables = store.DeliverablesFromAcceptance(input.Plan.Acceptance)
+			fields.LegacyDeliverables = input.Plan.Acceptance != nil
+		}
+	}
 	if err := s.editPersonalAgentItem(ctx, agent, id, fields, input.Archived); err != nil {
 		writeResult(w, nil, err)
 		return
@@ -364,6 +421,26 @@ func (s *Server) handleEditPersonalAgentItem(w http.ResponseWriter, r *http.Requ
 	}
 	view, err := s.personalAgentItemWithHelpers(ctx, agent.ID, item)
 	writeResult(w, view, err)
+}
+
+func (s *Server) handlePersonalAgentDeliverableAction(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		agent, ok := s.personalAgentOfItem(w, r)
+		if !ok {
+			return
+		}
+		var input store.PersonalAgentItemDeliverableActionInput
+		if !decodeJSONRequest(w, r, &input) {
+			return
+		}
+		item, err := s.assistant.ActOnDeliverable(r.Context(), agent, r.PathValue("id"), kind, input)
+		if err != nil {
+			writeResult(w, nil, err)
+			return
+		}
+		view, err := s.personalAgentItemWithHelpers(r.Context(), agent.ID, item)
+		writeResult(w, view, err)
+	}
 }
 
 func (s *Server) handleDeletePersonalAgentItem(w http.ResponseWriter, r *http.Request) {

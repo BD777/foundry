@@ -131,6 +131,17 @@ export const conversation = {
     },
   },
   question: {
+    actions: "Question actions",
+    titleMany: "{{count}} questions for you",
+    background: "Background",
+    steps: "Questions",
+    step: "Question {{number}}",
+    answerFor: "Answer to question {{number}}",
+    previous: "Previous",
+    next: "Next question",
+    nextShortcut: "⌘↵ Next question",
+    progress: "Answered {{answered}} / {{count}}",
+    sendMany: "Submit {{count}} answers",
     title: "The agent asks",
     state: {
       waiting: "Waiting for your answer",
@@ -156,7 +167,7 @@ export const conversation = {
     repliedTo: "Answered the agent's question",
     shortcuts: "Arrow keys choose, Enter sends, Esc collapses.",
     shortcutsMany:
-      "Arrow keys choose, Enter goes to the next question and sends from the last, Esc collapses.",
+      "Arrow keys choose. Enter goes to the next question. Esc collapses.",
     approvalTitle: "The agent asks for approval",
     approvalPlan: "Approve this plan?",
     approve: "Approve",
@@ -268,8 +279,6 @@ export const conversation = {
       write_refused_offline: "Write was refused while the device was offline",
       turn_interrupted: "Turn interrupted",
       operation: "Dispatch status updated",
-      operation_queued: "Dispatch queued",
-      operation_started: "Dispatched",
       proposal_outcome: "Approval status updated",
       proposal_accepted: "Approved",
       proposal_declined: "Declined",
@@ -310,9 +319,10 @@ export const conversation = {
     },
     relay: {
       question_answer: "You answered a question",
-      question_answerWith: "You answered: {{title}}",
+      question_answerWith: "You answered <subject>{{title}}</subject>",
       decision_note: "You added information",
-      decision_noteWith: "You added information about: {{title}}",
+      decision_noteWith:
+        "You added information about <subject>{{title}}</subject>",
     },
     automatic: "Triggered automatically",
     automaticWith: "Triggered automatically ({{kind}})",

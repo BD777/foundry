@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -11,10 +11,9 @@ import (
 
 // A session in a workspace records the person's decisions on an item homed
 // there with op decide: only from the person's own words in the
-// conversation, with a later one superseding an earlier one. A plan written
-// without acceptance keeps the criteria the item had; an empty list clears
-// them.
-func TestWorkspaceSessionRecordsDecisionsAndAcceptance(t *testing.T) {
+// conversation, with a later one superseding an earlier one. Older sessions
+// can supply acceptance criteria, which are stored as planned deliverables.
+func TestWorkspaceSessionRecordsDecisionsAndDeliverables(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
@@ -57,24 +56,40 @@ func TestWorkspaceSessionRecordsDecisionsAndAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := map[string]any{"mode": "record", "progress": "working", "acceptance": []string{"No text line when blocked", "Details reach the person"}}
+	plan := map[string]any{"mode": "record", "progress": "working", "outcome": "Group replies stay quiet", "acceptance": []string{"No text line when blocked", "Details reach the person"}}
 	planned, text, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": current.Revision, "plan": plan, "quote": "reply in group chats"})
-	if failed || planned.Item.Plan == nil || len(planned.Item.Plan.Acceptance) != 2 {
+	if failed || planned.Item.Plan == nil || len(planned.Item.Plan.Deliverables) != 2 ||
+		planned.Item.Plan.Deliverables[0].Text != "No text line when blocked" ||
+		planned.Item.Plan.Deliverables[1].DoneWhen != "Details reach the person" ||
+		planned.Item.Plan.Deliverables[0].UpdatedAt == "" || planned.Item.Plan.Deliverables[0].CreatedAt != "" || planned.Item.Plan.Deliverables[0].CreatedBy != nil || strings.Contains(text, `"acceptance"`) {
 		t.Fatalf("a plan with acceptance: %s", text)
 	}
 	moved, text, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": planned.Item.Revision,
 		"plan": map[string]any{"mode": "record", "progress": "review", "nextAction": "check on dev"}, "quote": "reply in group chats"})
-	if failed || moved.Item.Plan == nil || !slices.Equal(moved.Item.Plan.Acceptance, planned.Item.Plan.Acceptance) {
+	if failed || moved.Item.Plan == nil || !reflect.DeepEqual(moved.Item.Plan.Deliverables, planned.Item.Plan.Deliverables) || moved.Item.Plan.Outcome == nil || *moved.Item.Plan.Outcome != "Group replies stay quiet" {
 		t.Fatalf("a plan without acceptance kept %s", text)
 	}
-	cleared, text, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": moved.Item.Revision,
-		"plan": map[string]any{"mode": "record", "progress": "review", "acceptance": []string{}}, "quote": "reply in group chats"})
-	if failed || cleared.Item.Plan == nil || len(cleared.Item.Plan.Acceptance) != 0 {
-		t.Fatalf("an empty acceptance list did not clear: %s", text)
+	page, failed := f.tool(t, token, "read_list", map[string]any{"workspaceId": "ws_alice"})
+	var listed struct {
+		Items []struct {
+			ID           string                               `json:"id"`
+			Outcome      string                               `json:"outcome"`
+			Deliverables []store.PersonalAgentItemDeliverable `json:"deliverables"`
+		} `json:"items"`
 	}
-	long := strings.Repeat("x", store.PersonalAgentItemCriterionMaxLength+1)
+	if failed || json.Unmarshal([]byte(page), &listed) != nil || len(listed.Items) != 1 ||
+		listed.Items[0].ID != id || listed.Items[0].Outcome != "Group replies stay quiet" ||
+		!reflect.DeepEqual(listed.Items[0].Deliverables, planned.Item.Plan.Deliverables) || strings.Contains(page, `"plan"`) {
+		t.Fatalf("read_list deliverables: %s", page)
+	}
+	cleared, text, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": moved.Item.Revision,
+		"plan": map[string]any{"mode": "record", "progress": "review", "outcome": "", "deliverables": []any{}, "acceptance": []string{"Superseded"}}, "quote": "reply in group chats"})
+	if failed || cleared.Item.Plan == nil || len(cleared.Item.Plan.Deliverables) != 0 || cleared.Item.Plan.Outcome != nil {
+		t.Fatalf("an explicitly cleared deliverables list and outcome: %s", text)
+	}
+	long := strings.Repeat("x", 301)
 	if _, text, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": cleared.Item.Revision,
-		"plan": map[string]any{"mode": "record", "progress": "review", "acceptance": []string{long}}, "quote": "reply in group chats"}); !failed || !strings.Contains(text, "criterion") {
-		t.Fatalf("an over-long criterion: %s", text)
+		"plan": map[string]any{"mode": "record", "progress": "review", "deliverables": []map[string]string{{"text": "A report", "doneWhen": long, "state": "planned"}}}}); !failed || !strings.Contains(text, "plan.deliverables[0].doneWhen") {
+		t.Fatalf("an over-long doneWhen: %s", text)
 	}
 }

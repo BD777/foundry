@@ -425,6 +425,7 @@ var workspaceMigrationKeptColumns = map[string]string{
 	"device_presence.device_id":                    "the device's presence",
 	"device_profiles.device_id":                    "the device's profile assignments",
 	"profile_checks.device_id":                     "the checks of the device's profile assignments",
+	"model_provider_settings.device_id":            "limits belong to the device account, even if a workspace moves",
 	"device_skill_roots.device_id":                 "the device's skill folders",
 	"device_skill_roots.path":                      "the device's skill folders",
 	"device_skill_scans.device_id":                 "the device's skill scans",

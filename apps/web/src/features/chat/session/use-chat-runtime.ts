@@ -32,6 +32,8 @@ import {
   restoredChatRuntime,
 } from "./chat-runtime-choice";
 import { i18n } from "../../../i18n";
+import { modelAdmissionDetail } from "../../../lib/model-admission";
+import { useModelAdmission } from "./use-model-admission";
 
 export interface UseChatRuntimeInput {
   active: boolean;
@@ -122,7 +124,7 @@ export function useChatRuntime({
       // one while this chat actually runs it, otherwise the server one.
       // The option value follows the real selection, so send identity and
       // check mark never disagree. The default agent says where it is from.
-      buildPickerAgentOptions(agents, profiles, selectedAgentId).map(
+      buildPickerAgentOptions(agents, profiles, selectedAgentId, true).map(
         (option) =>
           defaultChoice &&
           option.value === defaultChoice.agentId &&
@@ -185,6 +187,16 @@ export function useChatRuntime({
   const profileModelValue =
     selectedProfile?.model || selectedModelOptions[0]?.id || "";
   const modelValue = selectedOverride.model ?? profileModelValue;
+  const admission = useModelAdmission(
+    active,
+    workspaceId,
+    selectedProfile?.id,
+    modelValue,
+  );
+  const admissionByModel = new Map(
+    admission.options.map((option) => [option.model ?? "", option]),
+  );
+  if (admission.selected) admissionByModel.set(modelValue, admission.selected);
   const claudeEffort =
     selectedOverride.claudeEffort ?? selectedProfile?.claudeEffort ?? "high";
   const claudePermissionCandidate =
@@ -440,7 +452,11 @@ export function useChatRuntime({
   ]);
 
   return {
-    agentOptions,
+    agentOptions: agentOptions.map((option) =>
+      option.value === selectedAgent?.id && !option.detail
+        ? { ...option, detail: modelAdmissionDetail(admission.selected) }
+        : option,
+    ),
     claudeEffort,
     claudePermissionMode,
     codexApprovalPolicy,
@@ -455,7 +471,10 @@ export function useChatRuntime({
     modelLoading: selectedProfileKey
       ? Boolean(modelLoading[selectedProfileKey])
       : false,
-    modelOptions: selectedModelOptions,
+    modelOptions: selectedModelOptions.map((model) => ({
+      ...model,
+      admission: admissionByModel.get(model.id),
+    })),
     modelValue,
     resetOverride,
     retryModels,

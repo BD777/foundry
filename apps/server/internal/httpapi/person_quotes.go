@@ -27,9 +27,14 @@ const (
 	personQuoteHeading = "[Foundry checked: the person's own words]"
 )
 
-// personQuoteFact is the fact the message carries for args' personQuote,
-// "" when it has none.
-func (s *Server) personQuoteFact(ctx context.Context, actor Actor, args map[string]json.RawMessage) (string, error) {
+// relayPersonQuoteFact allows relays to carry a one-character reply in full.
+func (s *Server) relayPersonQuoteFact(ctx context.Context, actor Actor, args map[string]json.RawMessage) (string, error) {
+	return s.personQuoteFact(ctx, actor, args, true)
+}
+
+// personQuoteFact describes the source of args' personQuote, or returns ""
+// when no quote was supplied.
+func (s *Server) personQuoteFact(ctx context.Context, actor Actor, args map[string]json.RawMessage, relay bool) (string, error) {
 	quote := mcpArgString(args, "personQuote")
 	if quote == "" {
 		return "", nil
@@ -44,7 +49,7 @@ func (s *Server) personQuoteFact(ctx context.Context, actor Actor, args map[stri
 	if err != nil {
 		return "", err
 	}
-	source, found, err := s.assistant.PersonQuoteSource(ctx, conversation.ID, conversation.Input, quote)
+	source, found, err := s.assistant.PersonQuoteSource(ctx, conversation.ID, conversation.Input, quote, relay)
 	if err != nil {
 		return "", err
 	}

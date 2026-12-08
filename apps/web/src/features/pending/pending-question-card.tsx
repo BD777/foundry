@@ -2,9 +2,11 @@ import { Quote } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem, PendingOrigin } from "../../api";
+import { Alert } from "../../components/ui/alert";
 import { ClampedText } from "../../components/ui/clamped-text";
 import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import {
+  QuestionBackground,
   QuestionProse,
   type QuestionChoice,
 } from "../../components/conversation/question-fields";
@@ -29,7 +31,7 @@ export function PendingQuestionHeader({
   return (
     <div className="grid min-w-0 gap-0.5">
       <strong
-        className="fdy-pending-item-title line-clamp-2 min-w-0 text-sm leading-snug font-semibold text-ink wrap-anywhere"
+        className="fdy-pending-item-title line-clamp-2 min-w-0 text-md leading-snug font-[650] text-ink wrap-anywhere"
         id={titleId}
         title={heading}
       >
@@ -45,6 +47,7 @@ export function PendingQuestionContent({
   item,
   meta,
   showTopic = true,
+  structured = false,
   sourceLine,
   titleId,
   topic,
@@ -54,20 +57,14 @@ export function PendingQuestionContent({
   item: PendingItem;
   meta: ReactNode;
   showTopic?: boolean;
+  structured?: boolean;
   sourceLine: ReactNode;
   titleId: string;
   topic: string;
 }) {
   const { t } = useTranslation("pending");
   const ask = pendingQuestionPrompt(item);
-  const questions = item.questions ?? [];
-  const summary = pendingQuestionSummary(item, t);
-  const heading =
-    questions.length > 1
-      ? summary
-      : questions.length === 1
-        ? questions[0]?.header?.trim()
-        : topic;
+  const summary = structured ? "" : pendingQuestionSummary(item, t);
   const native =
     item.source === "question" &&
     Boolean(item.messageId || item.questions?.length);
@@ -76,7 +73,7 @@ export function PendingQuestionContent({
   const background = Array.from(
     new Set(
       [
-        item.questions?.length ? "" : item.questionDetails?.background,
+        structured ? "" : item.questionDetails?.background,
         item.context === item.itemText ? "" : item.context,
         native ? undefined : handover,
       ]
@@ -88,16 +85,24 @@ export function PendingQuestionContent({
   ).join("\n\n");
   return (
     <div className="grid min-w-0 gap-2.5">
-      <div className="grid min-w-0 gap-0.5">
-        {showTopic ? (
-          <PendingQuestionHeader
-            item={item}
-            title={heading}
-            titleId={titleId}
-          />
-        ) : null}
-        {sourceLine}
-        {!item.questions?.length ? (
+      {item.state === "open" &&
+      item.resolutionReason === "answer_delivery_failed" ? (
+        <Alert
+          title={t("item.answerDeliveryFailed")}
+          details={item.resolutionDetail}
+          tone="error"
+        />
+      ) : null}
+      {!structured ? (
+        <div className="grid min-w-0 gap-0.5">
+          {showTopic ? (
+            <PendingQuestionHeader
+              item={item}
+              title={topic}
+              titleId={titleId}
+            />
+          ) : null}
+          {sourceLine}
           <QuestionProse
             clamp={3}
             className="fdy-pending-question-ask font-semibold"
@@ -107,9 +112,9 @@ export function PendingQuestionContent({
           >
             {ask}
           </QuestionProse>
-        ) : null}
-      </div>
-      {item.approval && item.detail && !item.questions?.length ? (
+        </div>
+      ) : null}
+      {item.approval && item.detail && !structured ? (
         <QuestionProse
           clamp={4}
           className="fdy-pending-item-approval"
@@ -118,37 +123,40 @@ export function PendingQuestionContent({
           {item.detail}
         </QuestionProse>
       ) : null}
-      {summary && (!showTopic || !questions.length) ? (
-        <div className="text-xs text-ink-muted">{summary}</div>
-      ) : null}
+      {summary ? <div className="text-xs text-ink-muted">{summary}</div> : null}
       {native && handover ? (
-        <QuestionProse clamp={2} size="xs" tone="ink">
-          {handover}
-        </QuestionProse>
+        <div className={structured ? "px-3 sm:px-4" : undefined}>
+          <QuestionProse clamp={2} size="xs" tone="ink">
+            {handover}
+          </QuestionProse>
+        </div>
       ) : null}
-      {!item.questions?.length ? children : null}
+      {!structured ? children : null}
       {background ? (
-        <QuestionProse
-          clamp={2}
-          className="fdy-pending-question-background"
-          previewLabel={t("item.questionBackground")}
-          size="xs"
-        >
+        <QuestionBackground className={structured ? "mx-3 sm:mx-4" : undefined}>
           {background}
-        </QuestionProse>
+        </QuestionBackground>
       ) : null}
-      {item.questions?.length ? children : null}
-      <div className="grid min-w-0 gap-1">
-        {item.origin ? (
-          <Disclosure>
-            <DisclosureSummary className="text-ink-muted">
-              {t("item.yourMessage")}
-            </DisclosureSummary>
-            <PendingOriginLine origin={item.origin} />
-          </Disclosure>
-        ) : null}
-        {meta}
-      </div>
+      {structured ? children : null}
+      {item.origin || meta ? (
+        <div
+          className={
+            structured
+              ? "grid min-w-0 gap-1 px-3 pb-2 sm:px-4"
+              : "grid min-w-0 gap-1"
+          }
+        >
+          {item.origin ? (
+            <Disclosure>
+              <DisclosureSummary className="text-ink-muted">
+                {t("item.yourMessage")}
+              </DisclosureSummary>
+              <PendingOriginLine origin={item.origin} />
+            </Disclosure>
+          ) : null}
+          {meta}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,8 +32,10 @@ type ConnectorConfirmationSpec struct {
 	Query       string `json:"query,omitempty"`
 	BodyDigest  string `json:"bodyDigest"`
 	Body        []byte `json:"body,omitempty"`
-	Fingerprint string `json:"fingerprint"`
-	Summary     string `json:"summary"`
+	// A nil map identifies proposals written before request headers were stored.
+	Headers     http.Header `json:"headers"`
+	Fingerprint string      `json:"fingerprint"`
+	Summary     string      `json:"summary"`
 	// Text is a message's own words when the write carries one, for the
 	// person's item; empty otherwise.
 	Text string `json:"text,omitempty"`
@@ -106,6 +111,16 @@ func (c *Confirmations) Review(ctx context.Context, request gateway.Confirmation
 		if json.Unmarshal(proposal.Spec, &spec) != nil || spec.Fingerprint != request.Fingerprint {
 			continue
 		}
+		if spec.Headers != nil && !maps.EqualFunc(spec.Headers, request.Need.Headers, slices.Equal[[]string]) {
+			continue
+		}
+		// DecideProposal owns replay after accepting. A gateway retry must
+		// leave the in-flight proposal to it, even across the expiry time.
+		if proposal.Status == store.PersonalAgentProposalAccepted && spec.Replay {
+			return gateway.ConfirmationDecision{
+				ProposalID: proposal.ID, Summary: proposal.Summary, ExpiresAt: proposal.ExpiresAt,
+			}, nil
+		}
 		if proposal.ExpiresAt <= nowText {
 			_, _ = c.Store.SetPersonalAgentProposalStatus(ctx, assistantID, proposal.ID,
 				[]string{proposal.Status}, store.PersonalAgentProposalExpired, "", "expired before the request was retried")
@@ -146,7 +161,7 @@ func (c *Confirmations) Review(ctx context.Context, request gateway.Confirmation
 		Risk: request.Need.Risk, Method: request.Method, Path: request.Path, Query: request.Query,
 		BodyDigest: request.BodyDigest, Body: request.Body, Fingerprint: request.Fingerprint, Summary: summary,
 		Objects: request.Objects, Labels: request.Labels, Auxiliary: request.Auxiliary, Text: request.Text, Replay: request.Replay,
-		Operation: request.Operation,
+		Operation: request.Operation, Headers: request.Need.Headers,
 	}
 	spec.DeviceID = request.Lease.Grant.DeviceID
 	if spec.DeviceID == "" {

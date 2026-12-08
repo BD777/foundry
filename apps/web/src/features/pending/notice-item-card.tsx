@@ -8,7 +8,8 @@ import { ClampedText } from "../../components/ui/clamped-text";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
 import { cn } from "../../lib/cn";
-import { relativeWhen } from "../../lib/time-format";
+import { CompactTime } from "../../components/ui/compact-time";
+import { fullWhen, relativeWhen } from "../../lib/time-format";
 
 import { pendingOrigin, pendingResolved } from "./pending-model";
 import type { PendingItems } from "./use-pending-items";
@@ -45,6 +46,7 @@ export function NoticeItemCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const resolved = pendingResolved(item);
+  const resolvedAt = item.resolvedAt || item.updatedAt;
   const note = (item.note || item.excerpt || item.title).trim();
   const isDigest = item.source === "digest";
   const isReminder = item.source === "reminder";
@@ -137,18 +139,20 @@ export function NoticeItemCard({
               </span>
             ) : null}
             <span className="text-ink-muted">{t(sourceKey)}</span>
-            <time
-              className="tabular-nums"
-              dateTime={resolved ? item.resolvedAt : item.createdAt}
-              title={resolved ? item.resolvedAt : item.createdAt}
-            >
-              {resolved
-                ? t("item.resolved", {
-                    state: t(`state.${item.state}`),
-                    when: relativeWhen(item.resolvedAt || item.updatedAt),
-                  })
-                : relativeWhen(item.createdAt)}
-            </time>
+            {resolved ? (
+              <time
+                className="tabular-nums"
+                dateTime={resolvedAt}
+                title={fullWhen(resolvedAt)}
+              >
+                {t("item.resolved", {
+                  state: t(`state.${item.state}`),
+                  when: relativeWhen(resolvedAt),
+                })}
+              </time>
+            ) : (
+              <CompactTime at={item.createdAt} />
+            )}
           </MetaLine>
         )}
         {!resolved ? (

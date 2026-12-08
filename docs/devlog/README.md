@@ -7,7 +7,29 @@
 
 2026-12-08 Server：[DEV-394 收件箱自锁死与模型切换准入](DEV-394-inbox-deadlock.md)。全局 `inbox.mu` 在投递时持锁调用派发和事件扇出，准入拒绝触发的汇报结算重入同一把锁，dev Server 锁死 63 分钟；改为按会话、无人等待的投递占用，`CreateAndDispatch` 的 `workMu` 收窄到写入为止。模型切换准入核实无误（拒绝发生在切换前），补回归测试。dev Server `608554e71afd` 已发布；e2e-alice 实测切换被新账号准入/拒绝、被拒会话的发送 1.8–4.3 s 返回。发布后启动维护期间 MCP 仍有 22 s 的成批慢请求，另立 CHAT-9。
 
+2026-12-08 Server：[DEV-381 连接器审批重放返回 415](DEV-381-connector-replay-415.md)。重放保留原请求的内容头，旧 JSON 提案有兼容回退。已盘点 6 次历史失败，dev 合成审批重放实测一次写入，两张真实提案待本人审批。
+
+2026-12-08 Server / Worker：[DEV-379 精简 Foundry 内置技能](DEV-379-foundry-skill-trim.md)。两份技能正文压缩约四分之三。dev Server 与 Worker 已发布，DEV-148 执行宿主版本已核实，e2e-alice 的 Claude 与 Antigravity Assistant 实测通过，待本人验收。
+
+2026-12-08 Server / Web / Worker：[DEV-377 移除工作区写入锁](DEV-377-no-writer-lock.md)。已部署 dev。e2e-alice 核验两个事项的帮手并行写入，事项对话读回另一个帮手的活动事实。待本人验收。
+
+2026-12-08 Server / Web / Worker：[DEV-375 由 Agent 选择模型](DEV-375-model-choice.md)。切片 1 至 5b 已部署 dev。Claude 与 Antigravity 原生协调器均通过真实派工、预算拒绝后的重新选型和模型指南观察复验。CanWendeMac-mini 已加载新版执行宿主。模型别名限额与事项模型历史的复审复验通过。切片 6 的模型指南数据清理仍待具备证据关联的会话完成。
+
+2026-12-08 Server / Worker：[DEV-378 转达审批与权限边界](DEV-378-relay-trust.md)。已发布 dev，DEV-148 接管、助理派工和单字转达实测通过。合成连接器在本人审批前保持待处理，批准后执行一次。
+
+2026-12-08 Server / Web：[DEV-378 等你处理的回答气泡](DEV-378-needs-you-answer-bubble.md)。回答保留原题、选项和本人补充，已通过定向测试和浅色／深色浏览器自验，已发布 dev，待本人验收。
+
+2026-12-08 Web：[DEV-391 事项侧栏 v3：顶部操作条与整体精简](DEV-391-item-sidebar-v3.md)。等你处理改为侧栏顶部操作条，状态并入标题下的元信息行，跟进会话与模型并入会话列表，资料改为一行按钮。同一事项侧栏高度降低 23–32%。 e2e-alice 首轮通过，微调已发布到 dev Web `d042f58786dae8a9`，e2e-alice 已复验，移除重复跟进标签的 Web `2479cf1da4d4b4a1` 已发布。
+
+2026-12-08 Web：[DEV-392 问题卡片排版](DEV-392-question-card.md)。整张请求一个卡片，背景放进卡内的独立小框，多个问题用题目切换栏逐题作答，一次提交。 e2e-alice 首轮通过，微调已发布到 dev Web `d042f58786dae8a9`，e2e-alice 已复验单题标题。
+
+2026-12-08 Server / Web：[DEV-390 交付契约、证据、核验与验收](DEV-390-deliverable-trust.md)。交付分草案和已确认，确认后修订需写理由；证据可以是引用或结论；由独立会话核验；本人可以验收或打回；还有未完成交付时结项需写理由；交付变动进时间线。就地编辑器取代整页表单。已发布 dev。合并树 Chromium、真实助理写入回读及 e2e-alice 侧栏确认草案和验收通过，待本人验收。
+
+2026-12-08 Server / Web / Worker：[DEV-376 事项交付与侧栏 v2](DEV-376-item-deliverables.md)。已部署 dev。完整 Chromium、助理交付冒烟与 Server 接管检查通过。 e2e-alice 线上 API 与桌面、移动端的浅色和深色复验通过，待本人验收。
+
 2026-12-08 Server / Web：[DEV-374 等你处理的事项与对话链接](DEV-374-needs-you-provenance.md)。分组标题链接到共同来源，卡片显示其余来源，dev 已发布。
+
+2026-12-08 Web：[DEV-380 列表中的紧凑相对时间](DEV-380-compact-relative-time.md)。dev Web `a9ae03032968e5d0` 已发布。e2e-alice 已核验三个列表的亮暗色与 1280／390 px，事项标题多出 31–46 px，待本人验收。
 
 2026-12-07 Server / Web / Worker：[DEV-373 等你处理的问题卡](DEV-373-needs-you-questions.md)。共享问题表单支持推荐、一次提交多题和助理代答，dev 已发布。
 

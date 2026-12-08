@@ -412,6 +412,12 @@ type AgentSessionInputSource struct {
 	// PersonWords The person's own words a question_answer or decision_note relays, as the prompt carries them after its frame.
 	PersonWords string `json:"personWords,omitempty"`
 
+	// PendingItemID The Needs-you entry that received the answer or note.
+	PendingItemID string `json:"pendingItemId,omitempty"`
+
+	// Answers The person's answers in the order the questions were asked.
+	Answers []AgentSessionQuestionAnswer `json:"answers,omitempty"`
+
 	// Notices Display entries for a single notice or a combined automatic input.
 	Notices []AgentSessionNotice `json:"notices,omitempty"`
 }
@@ -427,6 +433,17 @@ type AgentSessionNotice struct {
 
 	// Body A session message or helper reply included in a combined input.
 	Body string `json:"body,omitempty"`
+}
+
+// AgentSessionQuestionAnswer defines model for AgentSessionQuestionAnswer.
+type AgentSessionQuestionAnswer struct {
+	Question string `json:"question"`
+
+	// Answer The person's free text.
+	Answer string `json:"answer,omitempty"`
+
+	// Options Labels of the selected options.
+	Options []string `json:"options,omitempty"`
 }
 
 // AgentSessionSchedule AgentSessionSchedule is the timers a session's agent holds (Claude's CronCreate, ScheduleWakeup, /loop): they wake it later, so the session is not idle even when its latest input completed (Status still describes that input). Derived from the latest timer snapshot its device reported (SessionScheduleFromSnapshot).
@@ -688,6 +705,10 @@ type SessionFileReference struct {
 
 // SessionInput defines model for SessionInput.
 type SessionInput struct {
+	// TaskType Optional task vocabulary id selected by the dispatching agent.
+	TaskType          string `json:"taskType,omitempty"`
+	ModelChoiceReason string `json:"modelChoiceReason,omitempty"`
+
 	// ExecutionBudget SessionInput is one message delivered to a session: the unit of dispatch. It is not a session of its own; identity, permissions and lineage belong to the session it was sent to.
 	ExecutionBudget *SessionExecutionBudget `json:"executionBudget,omitempty"`
 	ID              string                  `json:"id"`

@@ -168,6 +168,8 @@ export interface PendingItem extends PendingSessionReference {
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;
+  resolutionReason?: string;
+  resolutionDetail?: string;
   outcome?: PendingOutcome;
   /** The answer the item got, at most 1,000 characters (DEV-291). */
   answer?: string;
@@ -316,11 +318,12 @@ export function answerPendingItem(
   idempotencyKey: string,
   selection?: ItemWaitSelection,
   answers?: string[],
+  questionSelections?: ItemWaitSelection[],
 ): Promise<PendingItem> {
   return request(
     "POST",
     `/api/pending-items/${encodeURIComponent(id)}/answer`,
-    { body: { text, selection, answers }, idempotencyKey },
+    { body: { text, selection, answers, questionSelections }, idempotencyKey },
   );
 }
 

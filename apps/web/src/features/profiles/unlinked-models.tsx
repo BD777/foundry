@@ -1,14 +1,9 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
-  ExecutionModelDefault,
-  WorkerGroup,
+  AgentProfileProjection,
+  ProfileDefinition,
 } from "@bd777/foundry-protocol";
-import {
-  getExecutionDefault,
-  listWorkerGroups,
-  type ModelGuideTarget,
-} from "../../api";
+import type { ModelGuideTarget } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { CopyButton } from "../../components/ui/copy-button";
 import { FieldHint } from "../../components/ui/field";
@@ -20,66 +15,39 @@ interface UsedModel {
   usedBy: string[];
 }
 
-/** Every model the default and the worker groups run, with where it is used. */
-export function usedModels(
-  defaultModel: ExecutionModelDefault | undefined,
-  groups: WorkerGroup[],
-  defaultLabel: string,
-): UsedModel[] {
-  const used = new Map<string, UsedModel>();
-  const add = (target: ModelGuideTarget, label: string) => {
-    const key = guideTargetKey(target);
-    const found = used.get(key);
-    if (!found) used.set(key, { target, usedBy: [label] });
-    else if (!found.usedBy.includes(label)) found.usedBy.push(label);
-  };
-  if (defaultModel?.providerId && defaultModel.model)
-    add(
-      {
-        providerKind: defaultModel.providerKind ?? "",
-        providerId: defaultModel.providerId,
-        runtime: defaultModel.runtime ?? "",
-        model: defaultModel.model,
-      },
-      defaultLabel,
-    );
-  for (const group of groups)
-    for (const member of group.members)
-      add(
-        {
-          providerKind: member.providerKind,
-          providerId: member.providerId,
-          runtime: member.runtime,
-          model: member.model,
-        },
-        group.label,
-      );
-  return [...used.values()];
-}
-
-/**
- * The models the default execution model and the worker groups use that no
- * guide covers yet, each with the id to create one under and a sentence to
- * ask the orchestrator with.
- */
-export function UnlinkedModels() {
+export function UnlinkedModels({
+  catalog,
+}: {
+  catalog: { servers: ProfileDefinition[]; agents: AgentProfileProjection[] };
+}) {
   const { t } = useTranslation("profiles");
-  const [used, setUsed] = useState<UsedModel[]>([]);
-  const defaultLabel = t("page.sections.default");
-  useEffect(() => {
-    let active = true;
-    Promise.all([getExecutionDefault(), listWorkerGroups()]).then(
-      ([view, groups]) => {
-        if (active) setUsed(usedModels(view.effective, groups, defaultLabel));
-      },
-      () => {},
-    );
-    return () => {
-      active = false;
-    };
-  }, [defaultLabel]);
-  const { resolutionOf } = useModelGuideLookup(used.map((row) => row.target));
-  const unlinked = used.flatMap((row) => {
+  const entries = new Map<string, UsedModel>();
+  for (const row of [...catalog.servers, ...catalog.agents]) {
+    const kind =
+      "origin" in row && row.origin !== "server"
+        ? row.connectionType === "local_login"
+          ? "subscription"
+          : row.connectionType === "external"
+            ? "environment"
+            : "discovered"
+        : "api";
+    for (const model of [row.model, ...(row.models ?? [])]) {
+      if (!model) continue;
+      const target = {
+        providerKind: kind,
+        providerId: row.id,
+        runtime: row.runtime,
+        model,
+      };
+      const key = guideTargetKey(target);
+      if (!entries.has(key)) entries.set(key, { target, usedBy: [row.label] });
+    }
+  }
+  const candidates = [...entries.values()];
+  const { resolutionOf } = useModelGuideLookup(
+    candidates.map((row) => row.target),
+  );
+  const unlinked = candidates.flatMap((row) => {
     const resolution = resolutionOf(row.target);
     return resolution && !resolution.guide ? [{ ...row, resolution }] : [];
   });

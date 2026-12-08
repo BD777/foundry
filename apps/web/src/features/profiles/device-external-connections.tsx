@@ -19,6 +19,7 @@ import {
 } from "../../lib/profile-status";
 import { Spinner } from "../../components/ui/loading";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { ProviderLimitsButton } from "./provider-settings";
 import { DeviceAccountDefaults } from "./device-account-defaults";
 import { ProviderProxyControl } from "./provider-proxy-dialog";
 import { navigateToConnectors } from "../../lib/in-app-navigation";
@@ -208,6 +209,14 @@ export function DeviceExternalConnections({
                 {t(`providers.externalStates.${state}`)}
               </Badge>
               <span className="flex flex-wrap gap-2">
+                {device.owned !== false ? (
+                  <ProviderLimitsButton
+                    profileId={row.id}
+                    deviceId={device.id}
+                    name={row.label}
+                    models={[row.model ?? "", ...(row.models ?? [])]}
+                  />
+                ) : null}
                 <ProviderProxyControl
                   device={device}
                   providerId={row.id}

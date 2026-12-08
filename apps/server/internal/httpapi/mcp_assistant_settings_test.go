@@ -215,6 +215,62 @@ func TestAssistantSettingsProposalClassCreatesAProposalAndChangesNothing(t *test
 	}
 }
 
+func TestAssistantSettingsModelPreferenceProposal(t *testing.T) {
+	t.Parallel()
+	f := newAssistantFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+
+	propose := func(value string) string {
+		t.Helper()
+		reply := f.settingsCall(t, map[string]any{
+			"op": "update", "patch": map[string]any{"preference": value},
+			"before": map[string]any{"preference": "an untrusted baseline"},
+		})
+		if reply.failed {
+			t.Fatalf("preference proposal failed: %s", reply.text)
+		}
+		answer := reply.decode(t)
+		if answer["status"] != "needs_confirmation" {
+			t.Fatalf("preference update answered %v", answer)
+		}
+		return answer["proposalId"].(string)
+	}
+	saved := func(want string) {
+		t.Helper()
+		value, err := f.server.store.GetModelPreference(ctx, f.aliceID)
+		if err != nil || value != want {
+			t.Fatalf("account preference = %q, %v; want %q", value, err, want)
+		}
+	}
+
+	tooLong := f.settingsCall(t, map[string]any{"op": "update", "patch": map[string]any{"preference": strings.Repeat("模", 501)}})
+	if !tooLong.failed || !strings.Contains(tooLong.text, "500 characters") {
+		t.Fatalf("oversized preference answered %q (failed %v)", tooLong.text, tooLong.failed)
+	}
+	first := propose("  Use a responsive model for prose review.  ")
+	saved("")
+	accepted, err := f.server.assistant.DecideProposal(ctx, agent, first, true, "test")
+	if err != nil || accepted.Status != store.PersonalAgentProposalApplied {
+		t.Fatalf("accepted = %+v, %v", accepted, err)
+	}
+	saved("Use a responsive model for prose review.")
+	view := f.settingsCall(t, map[string]any{"op": "get", "sections": []string{"models"}})
+	if view.failed || !strings.Contains(view.text, "Use a responsive model for prose review.") {
+		t.Fatalf("models get did not return the account preference: %q", view.text)
+	}
+
+	stale := propose("Prefer a large context model.")
+	if err := f.server.store.PutModelPreference(ctx, f.aliceID, "The person edited this in Settings."); err != nil {
+		t.Fatal(err)
+	}
+	declined, err := f.server.assistant.DecideProposal(ctx, agent, stale, true, "test")
+	if err != nil || declined.Status != store.PersonalAgentProposalFailed {
+		t.Fatalf("stale proposal = %+v, %v", declined, err)
+	}
+	saved("The person edited this in Settings.")
+}
+
 // One update is one class, only settings the assistant may change, and a
 // patch names something: anything else is refused and changes nothing.
 func TestAssistantSettingsRefusesMixedUnknownAndEmptyPatches(t *testing.T) {

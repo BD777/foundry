@@ -298,6 +298,7 @@ func (p *extensionGatewayProvider) Classify(r *http.Request, lease *gateway.Leas
 		// This gateway can send the exact request again once the person
 		// allows it (DEV-265).
 		need.Replay = true
+		need.Headers = extensionWriteHeaders(r.Header, data.Descriptor.ServerHeld.Upstream.Headers)
 		// The descriptor says which grant objects the write touches; the
 		// body is rewritten with the channel footer once, so the person's
 		// confirmation holds exactly what Foundry would send (DEV-265).
@@ -347,6 +348,40 @@ func extensionUpstreamPath(kind, gatewayPath string) string {
 		path = "/" + path
 	}
 	return path
+}
+
+// The route directory matches decoded paths. Escape them again when
+// building the target URL so path characters cannot become URL delimiters.
+func extensionEscapedPath(path string) string {
+	return (&url.URL{Path: path}).EscapedPath()
+}
+
+// Only request metadata understood by the gateway travels with the
+// proposal. Connector authentication and transport headers are rebuilt at
+// send time. The direct write uses the same headers as replay.
+func extensionWriteHeaders(source http.Header, configured map[string]string) http.Header {
+	headers := make(http.Header)
+	for name, values := range source {
+		switch http.CanonicalHeaderKey(name) {
+		case "Accept", "Accept-Encoding", "Accept-Language",
+			"Content-Type", "Content-Encoding", "Content-Language", "Content-Location",
+			"Content-Disposition", "Content-Range", "Content-Digest", "Content-Md5", "Digest",
+			"If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since", "If-Range",
+			"Range", "Prefer", "Idempotency-Key":
+			for _, value := range values {
+				headers.Add(name, value)
+			}
+		}
+	}
+	for _, connection := range source.Values("Connection") {
+		for _, name := range strings.Split(connection, ",") {
+			headers.Del(strings.TrimSpace(name))
+		}
+	}
+	for name := range configured {
+		headers.Del(name)
+	}
+	return headers
 }
 
 func parseExtensionCall(r *http.Request, kind, pathPrefix string) (*extensionCall, *gateway.Denial) {
@@ -442,15 +477,11 @@ func (p *extensionGatewayProvider) Upstream(w http.ResponseWriter, r *http.Reque
 		}
 		body = bytes.NewReader(raw)
 	}
-	headers := make(http.Header)
-	for name, values := range r.Header {
-		switch http.CanonicalHeaderKey(name) {
-		case "X-Foundry-Device-Credential", "X-Foundry-Forwarder-Host", "Authorization", "Cookie", "Host":
-			continue
-		}
-		for _, value := range values {
-			headers.Add(name, value)
-		}
+	headers := x.Need.Headers
+	if !x.Need.Write {
+		// DoExtensionRequest strips caller credentials before applying the
+		// connector's headers.
+		headers = r.Header
 	}
 	timeout := time.Duration(data.Descriptor.ServerHeld.Upstream.TimeoutSeconds) * time.Second
 	if timeout <= 0 || timeout > 60*time.Second {
@@ -458,7 +489,7 @@ func (p *extensionGatewayProvider) Upstream(w http.ResponseWriter, r *http.Reque
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	response, err := p.gateway.accounts.DoExtensionRequest(ctx, x.Lease.App, x.Lease.Grant.DeviceID, call.Method, call.Path, call.Query, headers, body)
+	response, err := p.gateway.accounts.DoExtensionRequest(ctx, x.Lease.App, x.Lease.Grant.DeviceID, call.Method, extensionEscapedPath(call.Path), call.Query, headers, body)
 	if err != nil {
 		status, message := http.StatusBadGateway, "the connector could not be reached"
 		var probeErr *externalaccounts.ExtensionProbeError

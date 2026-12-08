@@ -12,6 +12,7 @@ import {
   RuntimeMark,
   runtimeMeta,
 } from "../../components/agent-runtime/runtime-mark";
+import { ProviderLimitsButton } from "./provider-settings";
 import { ModelGuideTags } from "./model-guide-tag";
 import { connectionUsage } from "../../lib/model-connections";
 import { codexTransportStatus } from "./codex-transport";
@@ -119,7 +120,12 @@ export function ProfileList({
                     {connectionUsage(profile, deviceProfiles)}
                   </Badge>
                 </Button>
-                <div className="px-3.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-2 px-3.5">
+                  <ProviderLimitsButton
+                    profileId={profile.id}
+                    name={profile.label}
+                    models={[profile.model ?? "", ...(profile.models ?? [])]}
+                  />
                   <ModelGuideTags targets={profileGuideTargets(profile)} />
                 </div>
               </div>

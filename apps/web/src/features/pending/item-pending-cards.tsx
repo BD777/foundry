@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, CircleHelp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PersonalAgentItem } from "@bd777/foundry-protocol";
 import type { PendingItem } from "../../api";
@@ -7,7 +7,6 @@ import { AppLink } from "../../components/ui/app-link";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import {
-  ContextHeading,
   ContextList,
   ContextRow,
   ContextRowCopy,
@@ -18,15 +17,25 @@ import { Dialog } from "../../components/ui/dialog";
 import { Skeleton } from "../../components/ui/loading";
 import { pendingHref } from "../../lib/in-app-navigation";
 import {
-  pendingQuestionSummary,
+  pendingDecisionQuestion,
   pendingRequest,
 } from "../../lib/pending-display";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import { PendingItemCard, pendingKindIcon } from "./pending-item-card";
-import { pendingCards, pendingTitle } from "./pending-model";
-import { PendingSourceLine } from "./pending-source-line";
+import {
+  pendingCards,
+  pendingTitle,
+  type PendingCardEntry,
+} from "./pending-model";
 import type { PendingDrafts } from "./use-pending-draft";
 import type { PendingItems } from "./use-pending-items";
+
+function requestKind(item: PendingItem) {
+  if (item.approval || item.source === "connector_write") return "approvals";
+  if (pendingDecisionQuestion(item) || item.waitQuestion?.choices.length)
+    return "questions";
+  return "actions";
+}
 
 export function ItemPendingCards({
   drafts,
@@ -44,20 +53,31 @@ export function ItemPendingCards({
   const { t } = useTranslation("personalAgent");
   const { t: translatePending } = useTranslation("pending");
   const [selection, setSelection] = useState<{
-    id: string;
+    id?: string;
     trigger: HTMLElement;
+    fromList: boolean;
   }>();
   const [busy, setBusy] = useState(false);
+  const back = useRef<HTMLButtonElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
   const entries =
     pending.list?.items.filter(
       (entry) =>
         entry.itemId === item.id &&
-        entry.state === "open" &&
-        entry.handler !== "assistant" &&
-        entry.source !== "digest",
+        entry.source !== "digest" &&
+        pendingRequest(entry),
     ) ?? [];
+  const cards = pendingCards(entries);
+  const selected = cards.find(({ item }) => item.id === selection?.id);
+  const showingList = Boolean(selection?.fromList && !selected && cards.length);
+
+  useLayoutEffect(() => {
+    if (showingList) first.current?.focus();
+    else if (selection?.fromList) back.current?.focus();
+  }, [selection, showingList]);
+
   const loading = !pending.list && Boolean(item.needsYou?.length);
-  if (!entries.length && !loading) return null;
+  if (!cards.length && !loading) return null;
 
   function after<Args extends unknown[]>(
     action: (...args: Args) => Promise<void>,
@@ -72,27 +92,53 @@ export function ItemPendingCards({
       }
     };
   }
-  const actions = {
-    changeState: after(pending.changeState),
-    reply: after(pending.reply),
-    replySet: after(pending.replySet),
-    retry: after(pending.retry),
-    decide: after(pending.decide),
-  };
-  const cards = pendingCards(entries);
-  const selected = cards.find(({ item }) => item.id === selection?.id);
-  const count = entries.filter(pendingRequest).length;
+
+  function cardDetail({ item: entry, questionSet }: PendingCardEntry) {
+    const count =
+      entry.questions?.length ||
+      questionSet?.length ||
+      entry.questionSetHeaders?.length ||
+      (requestKind(entry) === "questions" ? 1 : 0);
+    return [
+      count ? translatePending("item.questionSet", { count }) : "",
+      entry.source === "assistant_question"
+        ? t("items.needsYou.assistantAsking")
+        : translatePending(`source.${entry.source}`),
+      relativeWhen(entry.createdAt),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  const single = cards.length === 1 ? cards[0] : undefined;
+  const Icon = single ? pendingKindIcon[single.item.source].icon : CircleHelp;
+  const title = single
+    ? pendingTitle(single.item, translatePending)
+    : t("items.needsYou.waiting", { count: cards.length });
+  const counts = { questions: 0, approvals: 0, actions: 0 };
+  let oldest: string | undefined;
+  for (const entry of entries) {
+    counts[requestKind(entry)] += entry.questions?.length || 1;
+    if (!oldest || entry.createdAt < oldest) oldest = entry.createdAt;
+  }
+  const summary = single
+    ? cardDetail(single)
+    : [
+        ...Object.entries(counts).flatMap(([kind, count]) =>
+          count
+            ? [t(`items.needsYou.${kind as keyof typeof counts}`, { count })]
+            : [],
+        ),
+        t("items.needsYou.oldest", { at: relativeWhen(oldest) }),
+      ].join(" · ");
+  const titleTime = fullWhen(single?.item.createdAt ?? oldest);
+  const pendingLink = selected?.item.id ?? cards[0]?.item.id;
 
   return (
     <ContextSection
-      className="grid min-w-0 gap-2 px-3 py-3"
+      className="grid min-w-0 gap-2 border-b border-warning-border bg-orange-tint px-3 py-2.5"
       aria-label={t("home.needsYou.title")}
     >
-      <ContextHeading className="mb-0">
-        {pending.list
-          ? t("items.needsYou.titleWithCount", { count })
-          : t("home.needsYou.title")}
-      </ContextHeading>
       {pending.failed ? (
         <Alert
           title={t("items.needsYou.loadFailed")}
@@ -105,81 +151,74 @@ export function ItemPendingCards({
           }
         />
       ) : loading ? (
-        <Skeleton label={t("loading")} rows={2} variant="rows" />
+        <Skeleton label={t("loading")} rows={1} variant="rows" />
       ) : null}
       {cards.length ? (
-        <ContextList className="min-w-0 gap-0">
-          {cards.map(({ item: entry, questionSet }) => {
-            const { icon: Icon, tone } = pendingKindIcon[entry.source];
-            const source = translatePending(
-              entry.source === "connector_write"
-                ? "source.connector"
-                : `source.${entry.source}`,
-            );
-            const summary = pendingQuestionSummary(entry, translatePending);
-            const title = pendingTitle(entry, translatePending);
-
-            return (
-              <div className="grid min-w-0" key={entry.id}>
-                <ContextRow
-                  title={title}
-                  aria-haspopup="dialog"
-                  onClick={(event) =>
-                    setSelection({ id: entry.id, trigger: event.currentTarget })
-                  }
-                >
-                  <ContextRowIcon tone={tone}>
-                    <Icon aria-hidden="true" size={14} />
-                  </ContextRowIcon>
-                  <ContextRowCopy
-                    detail={
-                      <>
-                        {summary ? (
-                          <span className="block whitespace-normal">
-                            {summary}
-                          </span>
-                        ) : null}
-                        {source}
-                      </>
-                    }
-                    title={title}
-                  />
-                  <time
-                    className="shrink-0 text-2xs text-ink-faint tabular-nums"
-                    dateTime={entry.createdAt}
-                    title={fullWhen(entry.createdAt)}
-                  >
-                    {relativeWhen(entry.createdAt)}
-                  </time>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="text-ink-faint"
-                    size={14}
-                  />
-                </ContextRow>
-                {entry.sessionId ? (
-                  <div className="min-w-0 ps-11 pb-1">
-                    <PendingSourceLine hideItem item={entry} />
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </ContextList>
-      ) : null}
-      {cards[0] ? (
-        <AppLink
-          className="justify-self-start text-xs text-ink-muted underline-offset-2 hover:underline"
-          href={pendingHref(cards[0].item.id)}
-        >
-          {t("items.needsYou.open")}
-        </AppLink>
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-0.5">
+          <Icon
+            aria-hidden="true"
+            className="mt-0.5 text-warning-text"
+            size={15}
+          />
+          <p
+            className="line-clamp-2 text-sm leading-snug text-ink wrap-anywhere"
+            title={title}
+          >
+            {title}
+          </p>
+          <Button
+            aria-haspopup="dialog"
+            aria-label={
+              single ? t("items.needsYou.reviewTitle", { title }) : undefined
+            }
+            onClick={(event) =>
+              setSelection({
+                id: single?.item.id,
+                trigger: event.currentTarget,
+                fromList: !single,
+              })
+            }
+            size="sm"
+            variant="primary"
+          >
+            {t(single ? "items.needsYou.review" : "items.needsYou.view")}
+          </Button>
+          <p
+            className="col-start-2 col-end-4 truncate text-xs leading-snug text-warning-text"
+            title={[summary, titleTime].filter(Boolean).join(" · ")}
+          >
+            {summary}
+          </p>
+        </div>
       ) : null}
       <Dialog
         busy={busy}
         description={item.text}
+        footer={
+          pendingLink ? (
+            <Button asChild size="sm" variant="ghost">
+              <AppLink href={pendingHref(pendingLink)}>
+                {t("items.needsYou.open")}
+              </AppLink>
+            </Button>
+          ) : undefined
+        }
+        headerLeading={
+          selected && selection?.fromList ? (
+            <Button
+              aria-label={t("items.needsYou.backToRequests")}
+              disabled={busy}
+              onClick={() => setSelection({ ...selection, id: undefined })}
+              ref={back}
+              size="icon"
+              variant="ghost"
+            >
+              <ChevronLeft aria-hidden="true" size={18} />
+            </Button>
+          ) : undefined
+        }
         onClose={() => setSelection(undefined)}
-        open={selected !== undefined}
+        open={Boolean(selected) || showingList}
         returnFocusTo={selection?.trigger}
         size="wide"
         title={t("home.needsYou.title")}
@@ -199,10 +238,44 @@ export function ItemPendingCards({
                   : (selection?.trigger ?? null),
               );
             }}
-            pending={actions}
+            pending={{
+              changeState: after(pending.changeState),
+              reply: after(pending.reply),
+              replySet: after(pending.replySet),
+              retry: after(pending.retry),
+              decide: after(pending.decide),
+            }}
             questionSet={selected.questionSet}
             where="item"
           />
+        ) : showingList ? (
+          <ContextList className="gap-0">
+            {cards.map((card, index) => {
+              const { item: entry } = card;
+              const { icon: Icon, tone } = pendingKindIcon[entry.source];
+              const title = pendingTitle(entry, translatePending);
+              return (
+                <ContextRow
+                  key={entry.id}
+                  onClick={() =>
+                    selection && setSelection({ ...selection, id: entry.id })
+                  }
+                  ref={index === 0 ? first : undefined}
+                  title={title}
+                >
+                  <ContextRowIcon bare tone={tone}>
+                    <Icon aria-hidden="true" size={15} />
+                  </ContextRowIcon>
+                  <ContextRowCopy detail={cardDetail(card)} title={title} />
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="text-ink-faint"
+                    size={14}
+                  />
+                </ContextRow>
+              );
+            })}
+          </ContextList>
         ) : null}
       </Dialog>
     </ContextSection>

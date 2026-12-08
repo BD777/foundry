@@ -30,6 +30,10 @@ type inboxFixture struct {
 }
 
 func newInboxFixture(t *testing.T, start bool) *inboxFixture {
+	return newInboxFixtureForProvider(t, start, "codex")
+}
+
+func newInboxFixtureForProvider(t *testing.T, start bool, provider string) *inboxFixture {
 	t.Helper()
 	backing := newEmptyTestStore(t)
 	ctx := context.Background()
@@ -37,15 +41,15 @@ func newInboxFixture(t *testing.T, start bool) *inboxFixture {
 		Device:    store.DeviceProjection{ID: "dev_inbox", Label: "Inbox Device", Status: "connected", LastSeenLabel: "online"},
 		Workspace: store.WorkspaceProjection{ID: "ws_inbox", Name: "Inbox", LocalPath: t.TempDir(), Baseline: "main"},
 		Agents: []store.AgentProjection{{
-			ID: "agent_inbox_codex", WorkspaceID: "ws_inbox", DeviceID: "dev_inbox", DeviceLabel: "Inbox Device",
-			Provider: "codex", Status: "healthy", AuthMode: "local_config", SecretStored: "local",
+			ID: "agent_inbox_" + provider, WorkspaceID: "ws_inbox", DeviceID: "dev_inbox", DeviceLabel: "Inbox Device",
+			Provider: provider, Status: "healthy", AuthMode: "local_config", SecretStored: "local",
 			ConfigScope: "workspace", ConfigLabel: "device local login", LastSeenLabel: "online",
 		}},
 	}); err != nil {
 		t.Fatalf("register daemon seed: %v", err)
 	}
 	session, err := backing.CreateAgentSession(ctx, store.CreateAgentSessionInput{
-		WorkspaceID: "ws_inbox", AgentID: "agent_inbox_codex", Provider: "codex", Prompt: "orchestrate", Source: "chat",
+		WorkspaceID: "ws_inbox", AgentID: "agent_inbox_" + provider, Provider: provider, Prompt: "orchestrate", Source: "chat",
 	})
 	if err != nil {
 		t.Fatalf("create session: %v", err)

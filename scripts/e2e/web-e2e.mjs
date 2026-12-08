@@ -18,7 +18,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { HermeticStack, check } from "../lib/hermetic-stack.mjs";
+import { HermeticStack, check, until } from "../lib/hermetic-stack.mjs";
+import { checkItemSidebar } from "./item-sidebar.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -28,6 +29,7 @@ const { values } = parseArgs({
     playwright: { type: "string" },
     keep: { type: "boolean" },
     "only-workspace-chat-tracking": { type: "boolean" },
+    "only-model-cutover": { type: "boolean" },
   },
 });
 
@@ -191,11 +193,40 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
     tracking.text === "Review synthetic workspace figures",
     "the new chat should already be tracked",
   );
-  await openTrackedChat.click();
+  const tracked = await stack.sessionClient(workspace.id).settle(sessionId);
+  check(tracked.status === "completed", "the tracked chat fixture must finish");
   const trackedSource = page.getByRole("dialog", {
     name: "Source conversation",
+    exact: true,
   });
-  await trackedSource.getByText(directPrompt, { exact: true }).waitFor();
+  const threadPath = `/api/agent-session-threads/${encodeURIComponent(
+    tracked.threadId || sessionId,
+  )}`;
+  try {
+    // The chat receipt and terminal status precede the dialog's transcript
+    // load. Observe its own thread window before checking the rendered turn.
+    const [thread] = await Promise.all([
+      page.waitForResponse((response) => {
+        const requestUrl = new URL(response.url());
+        return (
+          requestUrl.pathname === threadPath &&
+          requestUrl.searchParams.get("workspaceId") === tracked.workspaceId &&
+          response.request().method() === "GET"
+        );
+      }),
+      openTrackedChat.click(),
+    ]);
+    check(thread.ok(), `tracked chat transcript returned ${thread.status()}`);
+    await thread.finished();
+    await trackedSource.getByText(directPrompt, { exact: true }).waitFor();
+  } catch (cause) {
+    throw new Error(
+      `Could not read tracked chat ${sessionId} at ${page.url()}. Dialog: ${JSON.stringify(
+        await trackedSource.allTextContents(),
+      )}`,
+      { cause },
+    );
+  }
   check(
     new URL(page.url()).pathname === `/assistants/${assistant.id}`,
     "directly opening the chat should keep the Assistant URL",
@@ -278,8 +309,8 @@ async function checkInlineItemWait(stack, page, assistant) {
     (entry) => entry.itemId === itemId && entry.source === "item_wait",
   );
   check(
-    pending?.itemWaitText === question,
-    "server should expose the exact item wait text",
+    pending?.state === "open" && pending.itemWaitText === question,
+    "server should expose the exact open item wait",
   );
   await page.goto(`${stack.base}/items/${itemId}`, {
     waitUntil: "domcontentloaded",
@@ -287,9 +318,7 @@ async function checkInlineItemWait(stack, page, assistant) {
   await page.getByRole("button", { name: "Details", exact: true }).click();
   const details = page.getByRole("dialog", { name: "Details" });
   const request = details.getByRole("region", { name: "Needs you" });
-  const wait = request.getByRole("button").filter({
-    hasText: question.split("\n")[0],
-  });
+  const wait = request.getByRole("button", { name: /^Review / });
   await wait.press("Enter", { timeout: 15_000 });
   const decision = page.getByRole("dialog", { name: "Needs you", exact: true });
   const fullQuestion = decision
@@ -298,36 +327,41 @@ async function checkInlineItemWait(stack, page, assistant) {
   await fullQuestion.waitFor();
   await decision.getByRole("button", { name: "Reply…", exact: true }).click();
   await decision.getByRole("textbox").fill("Please use the second batch.");
-  await decision.getByRole("button", { name: "Send", exact: true }).click();
+  const answerPath = `/api/pending-items/${encodeURIComponent(pending.id)}/answer`;
+  const [reply] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === answerPath,
+    ),
+    decision.getByRole("button", { name: "Send", exact: true }).click(),
+  ]);
+  check(reply.ok(), `the pending answer returned ${reply.status()}`);
   await fullQuestion.waitFor({ state: "hidden", timeout: 15_000 });
   check(
     new URL(page.url()).pathname === `/items/${itemId}`,
     "answering should preserve item selection",
   );
   const after = await stack.ownerRequest("GET", "/api/pending-items");
+  // Other background turns can change the account-wide pending count.
+  const matching = after.items.filter((entry) => entry.id === pending.id);
   check(
-    after.open === before.open - 1,
-    "the shared open count should decrease once",
-  );
-  const answer = after.items.find((entry) => entry.id === pending.id);
-  check(
-    answer?.state === "done" &&
-      answer.answer === "Please use the second batch.",
-    "answer should settle exactly the item wait",
+    matching.length === 1 &&
+      matching[0].state === "done" &&
+      matching[0].answer === "Please use the second batch.",
+    "the shared projection should settle this exact item wait once",
   );
   console.log(
-    "✔ inline-item-wait: Details reply settled the real pending row without navigation",
+    "✔ inline-item-wait: the sidebar reply settled the real pending row without navigation",
   );
-  const sourcePrompt = "Review the helper's synthetic results.";
+  const sourcePrompt =
+    "Review the helper's synthetic results. [FOUNDRY_E2E_TERMINAL_FAILURE]";
   const sourceClient = stack.sessionClient(assistant.workspaceId);
-  const started = await sourceClient.start(sourcePrompt);
-  const source = await sourceClient.settle(started.id);
+  const source = await sourceClient.start(sourcePrompt);
   await checkItemSource(stack, page, {
     assistantId: assistant.id,
-    itemId,
     session: source,
     sourcePrompt,
-    now,
   });
   await checkWorkspaceChatTracking(stack, page, workspace);
 }
@@ -392,9 +426,7 @@ async function checkWorkspaceChatTracking(stack, page, workspace) {
     !(await details.getByText("A workspace you can't see").count()),
     "item details should name the visible workspace",
   );
-  await details.getByRole("button", { name: /^Sessions/ }).click();
-  const sessions = page.getByRole("dialog", { name: "Sessions", exact: true });
-  await sessions.getByRole("link", { name: /Workspace chat/ }).click();
+  await details.getByRole("link", { name: new RegExp(title) }).click();
   const source = page.getByRole("dialog", { name: "Source conversation" });
   await source.getByText(prompt, { exact: true }).waitFor();
   check(
@@ -472,6 +504,10 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     title,
   });
   const before = await stack.ownerRequest("GET", "/api/pending-items");
+  check(
+    !before.bySession[session.id],
+    "the unread fixture should not start with a Needs you request",
+  );
   const visitUnread = async () => {
     const [response] = await Promise.all([
       page.waitForResponse(
@@ -551,9 +587,10 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
     .getByText(title, { exact: true })
     .waitFor({ state: "hidden" });
   const after = await stack.ownerRequest("GET", "/api/pending-items");
+  // Other fixture sessions may resolve requests while this view is open.
   check(
-    after.open === before.open,
-    "unread chat state must not affect Needs you",
+    !after.bySession[session.id],
+    "reading this chat must not add a request",
   );
   await page.setViewportSize({ width: 1280, height: 800 });
   console.log(
@@ -564,58 +601,93 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
 async function checkItemSource(
   stack,
   page,
-  { assistantId, itemId, session, sourcePrompt, now },
+  { assistantId, session, sourcePrompt },
 ) {
+  const itemId = "pai_web_e2e_source";
+  const now = new Date().toISOString();
   const database = new DatabaseSync(stack.database);
   try {
     database.exec("PRAGMA busy_timeout=5000");
+    database
+      .prepare(
+        `INSERT INTO pa_items
+      (id, user_id, assistant_id, text, status, source_session_id, created_at, updated_at)
+      VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, 'open', ?, ?, ?)`,
+      )
+      .run(
+        itemId,
+        assistantId,
+        assistantId,
+        "Review the helper's results",
+        session.id,
+        now,
+        now,
+      );
     database
       .prepare(
         `INSERT INTO pa_item_helpers
       (session_id, assistant_id, item_id, created_at) VALUES (?, ?, ?, ?)`,
       )
       .run(session.id, assistantId, itemId, now);
-    database
-      .prepare(
-        `INSERT INTO pending_items
-      (id, user_id, assistant_id, workspace_id, session_id, source, item_key,
-       state, payload_json, created_at, updated_at)
-      VALUES ('pnd_web_e2e_source', (SELECT owner_user_id FROM assistants WHERE id = ?),
-      ?, ?, ?, 'turn_failed', 'turn_failed:web-e2e', 'open', ?, ?, ?)`,
-      )
-      .run(
-        assistantId,
-        assistantId,
-        session.workspaceId,
-        session.id,
-        JSON.stringify({
-          source: "turn_failed",
-          key: "turn_failed:web-e2e",
-          sessionId: session.id,
-          workspaceId: session.workspaceId,
-          title: "Comparison needs attention",
-          excerpt: "Compare the synthetic fixture again.",
-          occurrences: 1,
-        }),
-        now,
-        now,
-      );
   } finally {
     database.close();
   }
-  await page.reload({ waitUntil: "domcontentloaded" });
+  const failure = await until(
+    async () => {
+      const pending = await stack.ownerRequest("GET", "/api/pending-items");
+      return (
+        pending.items.find(
+          (entry) =>
+            entry.sessionId === session.id && entry.source === "turn_failed",
+        ) ?? null
+      );
+    },
+    (entry) => entry?.state === "open" && entry.itemId === itemId,
+    15_000,
+    "the source session's terminal failure did not appear as an open item request",
+  );
+  await page.goto(`${stack.base}/items/${itemId}`, {
+    waitUntil: "domcontentloaded",
+  });
   await page.getByRole("button", { name: "Details", exact: true }).click();
   const details = page.getByRole("dialog", { name: "Details", exact: true });
-  await details
+  const review = details
     .getByRole("region", { name: "Needs you" })
-    .getByRole("button", { name: /Comparison needs attention/ })
-    .click();
-  const open = page
-    .getByRole("dialog", { name: "Needs you", exact: true })
-    .getByRole("button", {
-      name: "Fix in chat",
-      exact: true,
-    });
+    .getByRole("button", { name: /^Review / });
+  try {
+    await review.click();
+  } catch (cause) {
+    const requests = (
+      await stack.ownerRequest("GET", "/api/pending-items")
+    ).items
+      .filter((entry) => entry.itemId === itemId)
+      .map(({ id, source, state, resolutionDetail }) => ({
+        id,
+        source,
+        state,
+        resolutionDetail,
+      }));
+    const sidebar = await details.allTextContents();
+    throw new Error(
+      `could not open failure ${failure.id}; requests: ${JSON.stringify(requests)}; sidebar: ${JSON.stringify(sidebar)}`,
+      { cause },
+    );
+  }
+  const requestDialog = page.getByRole("dialog", {
+    name: "Needs you",
+    exact: true,
+  });
+  const pendingLink = await requestDialog
+    .getByRole("link", { name: "View in Needs you", exact: true })
+    .getAttribute("href");
+  check(
+    new URL(pendingLink, stack.base).searchParams.get("item") === failure.id,
+    "Review should open the server-recorded request for this source session",
+  );
+  const open = requestDialog.getByRole("button", {
+    name: "Fix in chat",
+    exact: true,
+  });
   const itemURL = page.url();
   await open.click();
   const overlay = page.getByRole("dialog", {
@@ -670,6 +742,233 @@ async function checkItemSource(
   check(page.url() === itemURL, "source reply must retain the item");
   console.log(
     "✔ item-source-conversation: focus returned to Details and the overlay composer replied to the exact session",
+  );
+}
+
+async function checkModelCutover(stack, page, assistant) {
+  for (const path of ["/model-providers/default", "/model-providers/groups"]) {
+    await page.goto(stack.base + path);
+    await page.waitForURL(
+      (url) => url.pathname === "/model-providers/subscriptions",
+    );
+  }
+  await page.goto(`${stack.base}/assistants/${assistant.id}/settings/models`);
+  const preference = page.getByRole("textbox", {
+    name: "Your model preference",
+  });
+  const prose =
+    "Prefer a responsive model for routine reviews. For a risky migration, choose an account that can inspect the full repository and verify rollback.";
+  await preference.fill(prose);
+  check(
+    await preference.evaluate((field) => {
+      const style = getComputedStyle(field);
+      return style.boxShadow !== "none" && style.overflowY === "auto";
+    }),
+    "the long preference should have a field boundary and bounded overflow",
+  );
+  await page
+    .getByRole("button", { name: "Save preference", exact: true })
+    .click();
+  await page.waitForFunction(async (expected) => {
+    const response = await fetch("/api/model-preference");
+    return response.ok && (await response.json()).preference === expected;
+  }, prose);
+  await page.reload();
+  await page.waitForFunction(
+    (expected) =>
+      document.querySelector('[aria-label="Your model preference"]')?.value ===
+      expected,
+    prose,
+  );
+
+  await stack.ownerRequest("POST", "/api/profiles", {
+    id: "s5b-endpoint",
+    label: "Cutover test endpoint",
+    runtime: "codex",
+    authMode: "custom",
+    connectionType: "openai_compatible",
+    baseUrl: "https://synthetic.invalid/v1",
+    model: "fixture-model",
+  });
+  await page.goto(`${stack.base}/model-providers/endpoints`);
+  await page.getByRole("button", { name: "Limits and pricing" }).click();
+  await page
+    .getByRole("spinbutton", { name: "Requests per minute (QPM)" })
+    .fill("120");
+  const [providerSave] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" &&
+        new URL(response.url()).pathname ===
+          "/api/model-providers/s5b-endpoint/facts",
+    ),
+    page.getByRole("button", { name: "Save", exact: true }).click(),
+  ]);
+  check(
+    providerSave.ok(),
+    `provider limit save returned ${providerSave.status()}`,
+  );
+  const facts = await stack.ownerRequest(
+    "GET",
+    "/api/model-providers/s5b-endpoint/facts",
+  );
+  check(facts.settings.limits.qpm === 120, "provider QPM should persist");
+
+  const guidePath = "/api/model-guides/cutover-review";
+  const guide = {
+    id: "cutover-review",
+    displayName: "Cutover review guide",
+    expectedRevision: 0,
+    changeSummary: "Seeded guide",
+    sections: { summary: "Review scoped changes." },
+  };
+  await stack.ownerRequest("PUT", guidePath, guide);
+  await page.goto(`${stack.base}/model-providers/guides`);
+  await page
+    .getByRole("button", { name: "Open guide Cutover review guide" })
+    .click();
+  await page.getByRole("button", { name: "Edit guide" }).click();
+  const editor = page.getByRole("dialog");
+  await editor
+    .locator("textarea")
+    .first()
+    .fill("My review notes about a multi-step migration.");
+  await editor.locator("input[required]").fill("Add a rollback check");
+  await stack.ownerRequest("PUT", guidePath, {
+    ...guide,
+    expectedRevision: 1,
+    sections: { summary: "An intervening update." },
+  });
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByText(/now at revision 2/i).waitFor();
+  check(
+    (await editor.locator("textarea").first().inputValue()).startsWith(
+      "My review notes",
+    ),
+    "conflict should preserve the draft",
+  );
+
+  const workspaces = await stack.request("GET", "/api/workspaces");
+  const project = workspaces.find(({ id }) => id !== assistant.workspaceId);
+  check(project, "model cutover fixture needs a project workspace");
+  const client = stack.sessionClient(project.id);
+  const session = await client.start(
+    "Inspect the rollback path in this example.",
+  );
+  await client.settle(session.id);
+  const item = "pai_web_e2e_model_cutover";
+  const now = new Date().toISOString();
+  const database = new DatabaseSync(stack.database);
+  try {
+    database.exec("PRAGMA busy_timeout=5000");
+    database
+      .prepare(
+        `INSERT INTO pa_items
+      (id, user_id, assistant_id, text, status, source_session_id, created_at, updated_at)
+      VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, 'open', ?, ?, ?)`,
+      )
+      .run(
+        item,
+        assistant.id,
+        assistant.id,
+        "Verify a multi-stage migration against the rollback and recovery plan",
+        session.id,
+        now,
+        now,
+      );
+    database
+      .prepare(
+        `INSERT INTO pa_item_helpers
+      (session_id, assistant_id, item_id, created_at) VALUES (?, ?, ?, ?)`,
+      )
+      .run(session.id, assistant.id, item, now);
+    const add = database.prepare(`INSERT INTO session_model_inputs
+      (session_id,input_id,owner_user_id,runtime,profile_id,model,effort,task_type,reason,accepted_at)
+      VALUES (?,?,(SELECT owner_user_id FROM assistants WHERE id = ?),'claude',?,?,'high','review',?,?)`);
+    for (let n = 1; n <= 12; n++) {
+      add.run(
+        session.id,
+        `fixture-${n}`,
+        assistant.id,
+        `account-${n % 2}`,
+        `review-model-${n}`,
+        `Switch ${n} after reviewing the previous attempt and verifying the account has capacity for the remaining work.`,
+        new Date(Date.now() + n * 1000).toISOString(),
+      );
+    }
+  } finally {
+    database.close();
+  }
+  const detail = await stack.ownerRequest(
+    "GET",
+    `/api/assistants/${assistant.id}/items/${item}`,
+  );
+  const history = detail.modelHistory?.find(
+    ({ sessionId }) => sessionId === session.id,
+  );
+  check(
+    history?.switches[0]?.to.model === "review-model-12" &&
+      history.nextOffset === 10,
+    "the seeded item should expose its first page of model switches",
+  );
+  await page.setViewportSize({ width: 1600, height: 844 });
+  await page.goto(`${stack.base}/items/${item}`);
+  const details = page.getByRole("button", { name: "Details", exact: true });
+  const openPlan = page.getByRole("button", {
+    name: "Execution plan",
+    exact: true,
+  });
+  await openPlan.or(details).first().waitFor();
+  if (!(await openPlan.isVisible())) await details.click();
+  await openPlan.waitFor();
+  check(
+    (await page.getByRole("heading", { name: "Now", exact: true }).count()) ===
+      0,
+    "model history alone should not create an empty Now section",
+  );
+  await openPlan.click();
+  const plan = page.getByRole("region", {
+    name: "Execution plan",
+    exact: true,
+  });
+  const latestSwitch = plan
+    .locator("li")
+    .filter({ has: page.getByText("review-model-12", { exact: true }) })
+    .first();
+  const reasonToggle = latestSwitch.getByRole("button", {
+    name: "Show reason",
+  });
+  await reasonToggle.click();
+  const collapse = latestSwitch.getByRole("button", { name: "Hide reason" });
+  check(
+    (await collapse.getAttribute("aria-expanded")) === "true",
+    "the switch reason can be expanded",
+  );
+  await collapse.click();
+  const [historyPage] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).searchParams.get("modelHistoryOffset") === "10",
+    ),
+    plan.getByRole("button", { name: "Show earlier switches" }).click(),
+  ]);
+  check(
+    historyPage.ok(),
+    "the server should return the next switch-history page",
+  );
+  await plan.getByText(/Switch 2 after/).waitFor();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      await assertNoHorizontalOverflow(
+        page,
+        `model history ${width} ${colorScheme}`,
+      );
+    }
+  }
+  console.log(
+    "✔ model-cutover: redirects, preference, provider limits, guide conflict and paged switch history",
   );
 }
 
@@ -775,9 +1074,23 @@ async function runSuite(stack, playwright) {
       deviceId: stack.deviceId,
       timezone: "Etc/UTC",
     });
+    if (values["only-model-cutover"]) {
+      await checkModelCutover(stack, page, assistant);
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      return;
+    }
     await checkAssistantSlashSkills(stack, page, assistant);
     if (values["only-workspace-chat-tracking"]) {
       await checkInlineItemWait(stack, page, assistant);
+      await checkItemSidebar(
+        stack,
+        page,
+        assistant,
+        process.env.WEB_E2E_SCREENSHOTS,
+      );
       await checkUnreadWorkspaceChats(stack, page, assistant);
       check(
         pageErrors.length === 0,
@@ -842,6 +1155,12 @@ async function runSuite(stack, playwright) {
     );
 
     await checkInlineItemWait(stack, page, assistant);
+    await checkItemSidebar(
+      stack,
+      page,
+      assistant,
+      process.env.WEB_E2E_SCREENSHOTS,
+    );
     await checkUnreadWorkspaceChats(stack, page, assistant);
 
     check(
@@ -870,7 +1189,7 @@ async function main() {
     await runSuite(stack, playwright);
   } catch (error) {
     failed = true;
-    console.error(`✖ web-e2e: ${error.message}`);
+    console.error(`✖ web-e2e: ${error.stack ?? error.message}`);
     stack.printLogTails();
   } finally {
     await stack.teardown(values.keep);

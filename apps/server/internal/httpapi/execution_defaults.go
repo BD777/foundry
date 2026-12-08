@@ -280,12 +280,7 @@ func (s *Server) handleGetExecutionDefault(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleSetExecutionDefault(w http.ResponseWriter, r *http.Request) {
-	var input executionDefaultRequest
-	if !decodeJSONRequest(w, r, &input) {
-		return
-	}
-	view, err := s.saveExecutionDefault(r.Context(), actorFromContext(r.Context()), "", input)
-	writeResult(w, view, err)
+	writeResult(w, nil, retiredModelSelection())
 }
 
 func (s *Server) handleGetWorkspaceExecutionDefault(w http.ResponseWriter, r *http.Request) {
@@ -300,12 +295,7 @@ func (s *Server) handleGetWorkspaceExecutionDefault(w http.ResponseWriter, r *ht
 }
 
 func (s *Server) handleSetWorkspaceExecutionDefault(w http.ResponseWriter, r *http.Request) {
-	var input executionDefaultRequest
-	if !decodeJSONRequest(w, r, &input) {
-		return
-	}
-	view, err := s.saveExecutionDefault(r.Context(), actorFromContext(r.Context()), strings.TrimSpace(r.PathValue("id")), input)
-	writeResult(w, view, err)
+	writeResult(w, nil, retiredModelSelection())
 }
 
 func (s *Server) getExecutionDefaultForMCP(call mcpCall) (string, error) {

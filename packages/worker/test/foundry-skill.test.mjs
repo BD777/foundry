@@ -104,8 +104,7 @@ test("the skill teaches the MCP tools, not the CLI", () => {
 });
 
 // One implementation: every CLI command calls one Foundry tool with
-// arguments the tool takes, and every tool but the Issue execution's own
-// has a command.
+// arguments the tool takes. Discoverable tools have commands.
 test("every CLI command calls a Foundry tool with arguments it takes", () => {
   const commanded = new Set();
   for (const [command, verbs] of Object.entries(foundryCommands)) {
@@ -145,7 +144,13 @@ test("every CLI command calls a Foundry tool with arguments it takes", () => {
     "issues",
     "list_issues",
     "get_issue",
+    // Legacy readers remain callable during the model-selection drain.
+    "get_execution_default",
+    "worker_groups",
   ]);
+  for (const retired of ["get_execution_default", "worker_groups"]) {
+    assert.ok(!commanded.has(retired), `${retired} is hidden from CLI help`);
+  }
   assert.deepEqual(
     [...tools.keys()].filter(
       (name) => !commanded.has(name) && !hiddenTools.has(name),

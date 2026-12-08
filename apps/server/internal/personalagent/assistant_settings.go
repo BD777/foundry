@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // SettingsClass is how a change to the assistant's own settings is decided
@@ -35,10 +36,9 @@ var assistantSettingClasses = map[string]SettingsClass{
 	"simpleInterface":  SettingsImmediate,
 	"homePage":         SettingsImmediate,
 
+	"preference":         SettingsProposal,
 	"assistantModel":     SettingsProposal,
-	"delegateModel":      SettingsProposal,
 	"assistantProfileId": SettingsProposal,
-	"executionModels":    SettingsProposal,
 	"runDefault":         SettingsProposal,
 	"roleOverrides":      SettingsProposal,
 	"feishuDirectChat":   SettingsProposal,
@@ -55,10 +55,9 @@ var settingFieldLabels = map[string][2]string{
 	"dailyDigestTime":    {"每日摘要时间", "daily summary time"},
 	"simpleInterface":    {"界面模式", "interface mode"},
 	"homePage":           {"打开时进入助理", "open on the assistant"},
+	"preference":         {"模型偏好", "the model preference"},
 	"assistantModel":     {"助理的模型", "the assistant's model"},
-	"delegateModel":      {"派出工作的模型", "the model for delegated work"},
 	"assistantProfileId": {"助理的模型配置", "the assistant's model profile"},
-	"executionModels":    {"派出工作的模型选择", "the model choice for delegated work"},
 	"runDefault":         {"默认运行方式", "the default run"},
 	"roleOverrides":      {"各角色的运行方式", "the run per role"},
 	"feishuDirectChat":   {"飞书单聊回复", "replies in the Feishu direct chat"},
@@ -125,4 +124,13 @@ func SettingsProposalSummary(language string, fields []string) string {
 		return fmt.Sprintf("Shall I change %s?", strings.Join(labels, ", "))
 	}
 	return fmt.Sprintf("要改助理的设置吗：%s？", strings.Join(labels, "、"))
+}
+
+// NormalizeModelPreference applies the same account preference limit to Web and MCP.
+func NormalizeModelPreference(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if utf8.RuneCountInString(value) > 500 {
+		return "", fmt.Errorf("model preference must be at most 500 characters")
+	}
+	return value, nil
 }

@@ -122,12 +122,14 @@ export function SubmenuTitle({ children }: { children: ReactNode }) {
 export function SubmenuOption({
   checkIcon,
   children,
+  disabled,
   onClick,
   selected,
   stacked = false,
 }: {
   checkIcon: ReactNode;
   children: ReactNode;
+  disabled?: boolean;
   onClick: () => void;
   selected: boolean;
   /** The name and a summary under it, both inside `children`. */
@@ -141,6 +143,7 @@ export function SubmenuOption({
         stacked ? "min-h-15.5" : "min-h-10",
       )}
       data-selected={selected}
+      disabled={disabled}
       onClick={onClick}
       variant="ghost"
     >

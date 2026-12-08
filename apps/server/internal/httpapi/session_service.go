@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/feishu"
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/google/uuid"
@@ -25,45 +24,12 @@ import (
 // What stays here is who may ask and where: a caller's new session
 // (resolveNewSession), and the entry points integrations (Feishu) call.
 
-// resolveNewSession applies, for REST (POST /api/agent-sessions) and MCP
-// (create_session) alike, who may start input's session and where it runs,
-// in this order:
-//
-//   - the session is its caller's person's; an agent's is created by its
-//     parent's person (the store fills it in);
-//   - an agent's session is its caller's child (Source "agent"), in the
-//     caller's workspace unless it names another, inside the caller's Issue
-//     (keepAgentInIssue), and names no native session by id, which could
-//     fork one the caller cannot read;
-//   - with runLikeParent, an agent's session naming no model runs on the
-//     target workspace's execution default (startOnExecutionDefault), or,
-//     when there is none or it cannot run there, on the workspace's account
-//     default, and names that fact in its result; one naming only a model
-//     keeps its parent's account; the assistant's helper takes its executor
-//     default instead;
-//   - a verifier's source is store.SessionSourceVerification;
-//   - a fork runs in its source's workspace, on its agent (applySessionFork);
-//   - the caller reaches that workspace as Member (workspaceRefusal); the
-//     assistant reaches the workspaces its permission package allows
-//     (assistant.Scope.CanStart);
-//   - an agent adopts a native chat only of that workspace;
-//   - with runLikeParent, a session naming no account runs under the one
-//     its workspace and channel default to (chooseSessionAccount); without,
-//     a person's request naming nothing is refused;
-//   - the assistant's helper runs on its executor role's configured
-//     default when it names no account (ApplyHelperDefaults);
-//   - it runs on an agent of that workspace (sessions.Service.ResolveDevice).
-//
-// A refusal is a statusError. MCP passes runLikeParent; REST does not.
+// resolveNewSession checks launch reach, resolves a concrete binding and
+// then prepares Assistant bookkeeping. REST and MCP share device resolution.
 func (s *Server) resolveNewSession(ctx context.Context, actor Actor, input *store.CreateAgentSessionInput, runLikeParent bool) (start startResolution, err error) {
-	// The assistant starts helpers through this same mechanism; its
-	// admission parameters are its scope, executor default and the
-	// conversation as report target and budget subject.
 	assistantScope, assistantErr := s.paScope(ctx, actor)
 	isAssistant := assistantErr == nil
 	input.CreatedByUserID = actor.AccountID()
-	// A model or account the caller named is used exactly as given.
-	named := input.Provider != "" || input.ProfileID != "" || input.Model != "" || input.WorkerGroupID != "" || input.AgentID != ""
 	if actor.Agent() {
 		if strings.TrimSpace(input.NativeSessionID) != "" {
 			return startResolution{}, &statusError{http.StatusBadRequest, errors.New("nativeSessionId is not accepted from a session: continue a Foundry session with its messages endpoint or fork it with forkSessionId")}
@@ -97,9 +63,6 @@ func (s *Server) resolveNewSession(ctx context.Context, actor Actor, input *stor
 			}
 			input.InputID = id.String()
 		}
-		if _, err := s.assistant.ApplyHelperDefaults(ctx, input, nil); err != nil {
-			return startResolution{}, err
-		}
 	} else {
 		scope, err := s.contextScope(ctx, actor)
 		if err != nil {
@@ -109,44 +72,16 @@ func (s *Server) resolveNewSession(ctx context.Context, actor Actor, input *stor
 			return startResolution{}, err
 		}
 	}
-	// A child that named no model runs on the target workspace's execution
-	// default, as a person's work there does, not on its parent's profile:
-	// elsewhere profiles belong to another device, where its own logins may
-	// not be signed in. A fork keeps its source's agent (applySessionFork).
-	// The caller's reach is checked first: choosing a default may take a
-	// worker-group slot.
-	if actor.Agent() && runLikeParent && !isAssistant && !named && strings.TrimSpace(input.ForkSessionID) == "" {
-		// The person is the creator (the store fills it from the parent when
-		// the agent's own input does not name one).
-		models, err := s.runs.ResolveExecutionModels(ctx, s.sessionUserID(ctx, *input), nil, input.WorkspaceID)
-		if err != nil {
-			return startResolution{}, err
-		}
-		if start, err = s.startOnExecutionDefault(ctx, actor, input, models); err != nil {
-			return startResolution{}, err
-		}
-	} else if actor.Agent() && runLikeParent && !isAssistant && strings.TrimSpace(input.ForkSessionID) == "" &&
-		input.Model != "" && input.Provider == "" && input.ProfileID == "" && input.WorkerGroupID == "" && input.AgentID == "" {
-		// A child that names only a model keeps today's rule: it runs where
-		// its parent does, with the model it named.
-		if parent, err := s.store.GetAgentSessionSummary(ctx, input.ParentSessionID); err == nil && input.WorkspaceID == parent.WorkspaceID {
-			input.Provider, input.ProfileID = parent.Provider, parent.ProfileID
-		}
+	if err := s.validateSessionModelMetadata(ctx, s.sessionUserID(ctx, *input), input.TaskType, input.ModelChoiceReason); err != nil {
+		return startResolution{}, err
 	}
-	if input.WorkerGroupID != "" && named {
-		if input.Model != "" || input.Provider != "" || input.ProfileID != "" || input.AgentID != "" {
-			return startResolution{}, invalid("workerGroupId cannot be combined with model, provider, profileId or agentId: the group's member decides them")
-		}
-		var choice workerGroupChoice
-		choice, err = s.selectWorkerGroup(ctx, actor, input.WorkerGroupID, input.WorkspaceID)
-		if err != nil {
+	if input.WorkerGroupID != "" {
+		return startResolution{}, retiredModelSelection()
+	}
+	agentChoice := actor.Agent() && input.ForkSessionID == ""
+	if agentChoice {
+		if err := s.chooseLaunchedModel(ctx, actor, input); err != nil {
 			return startResolution{}, err
-		}
-		member := choice.Member
-		start.note = choice.Note
-		input.WorkerGroupID, input.Provider, input.ProfileID, input.Model = choice.Group.ID, string(member.Runtime), member.ProviderID, member.Model
-		if member.Effort != "" {
-			input.SetEffort(string(member.Runtime), member.Effort)
 		}
 	}
 	// A session adopts a native chat only from the workspace it starts in,
@@ -157,7 +92,7 @@ func (s *Server) resolveNewSession(ctx context.Context, actor Actor, input *stor
 			return startResolution{}, &statusError{http.StatusNotFound, errors.New("chat not found")}
 		}
 	}
-	if runLikeParent {
+	if runLikeParent && !agentChoice {
 		if err := s.chooseSessionAccount(ctx, input); err != nil {
 			return startResolution{}, err
 		}
@@ -165,133 +100,26 @@ func (s *Server) resolveNewSession(ctx context.Context, actor Actor, input *stor
 	if err := s.sessionService.ResolveDevice(ctx, input); err != nil {
 		return startResolution{}, err
 	}
-	if start.fallback != "" {
-		// The account default is known only now; state what it resolved to.
-		start.runsOn = fmt.Sprintf("runs on %s, the workspace's account default: %s", s.describeSessionModel(ctx, *input), start.fallback)
-	}
-	// A choice the caller named is used as given; the result only remarks on
-	// it when it is outside the workspace's execution models.
-	if runLikeParent && !isAssistant && named && strings.TrimSpace(input.ForkSessionID) == "" {
-		models, err := s.runs.ResolveExecutionModels(ctx, s.sessionUserID(ctx, *input), nil, input.WorkspaceID)
-		if err != nil {
+	if isAssistant {
+		if _, err := s.assistant.ApplyHelperDefaults(ctx, input, nil); err != nil {
 			return startResolution{}, err
 		}
-		start.runsOn = s.namedChoiceFact(ctx, models, *input)
+	}
+	if agentChoice {
+		start.runsOn = fmt.Sprintf("runs on %s (%s)", s.describeSessionModel(ctx, *input), input.ModelChoiceReason)
 	}
 	return start, nil
 }
 
-// startResolution is what resolving a new session adds beyond its record:
-// note is recorded as a routing event when the session starts, and runsOn
-// states, for create_session's result, the model it started on and why
-// (facts only; "" when the caller's own choice needs no remark).
 type startResolution struct {
-	note     string
-	runsOn   string
-	fallback string
-}
-
-// startOnExecutionDefault starts a child that named no model on the target
-// workspace's execution default, resolved as get_execution_default resolves
-// it: a worker group (the group picks the member), or its provider, model
-// and effort. A default that cannot run on the workspace's computer, and a
-// workspace that set none, leave the account to chooseSessionAccount and
-// say why.
-func (s *Server) startOnExecutionDefault(ctx context.Context, actor Actor, input *store.CreateAgentSessionInput, models run.ExecutionModels) (startResolution, error) {
-	if models.Scope == "" {
-		return startResolution{fallback: "this workspace has no execution model set"}, nil
-	}
-	choice := models.Default
-	if choice.WorkerGroupID != "" {
-		selected, err := s.selectWorkerGroup(ctx, actor, choice.WorkerGroupID, input.WorkspaceID)
-		if err != nil {
-			// The person set this default, not this child: a group that
-			// cannot run here falls back rather than refusing.
-			return startResolution{fallback: "the execution default worker group " + s.describeChoice(ctx, choice) + " cannot run on this computer"}, nil
-		}
-		member := selected.Member
-		input.WorkerGroupID = selected.Group.ID
-		input.Provider, input.ProfileID, input.Model = string(member.Runtime), member.ProviderID, member.Model
-		s.setSessionEffort(input, string(member.Runtime), member.Effort)
-		return startResolution{
-			note:   selected.Note,
-			runsOn: fmt.Sprintf("runs on the workspace's execution default, worker group %q, which chose %s", cmp.Or(selected.Group.Label, selected.Group.ID), s.describeSessionModel(ctx, *input)),
-		}, nil
-	}
-	workspace, err := s.store.GetWorkspace(ctx, input.WorkspaceID)
-	if err != nil {
-		return startResolution{}, err
-	}
-	if !s.accountUsable(ctx, workspace, choice.ProviderID) {
-		return startResolution{fallback: "the execution default " + s.describeChoice(ctx, choice) + " cannot run on this computer"}, nil
-	}
-	input.Provider, input.ProfileID, input.Model = string(choice.Runtime), choice.ProviderID, choice.Model
-	s.setSessionEffort(input, string(choice.Runtime), choice.Effort)
-	return startResolution{runsOn: "runs on the workspace's execution default " + s.describeChoice(ctx, choice)}, nil
-}
-
-// namedChoiceFact states a caller's own choice when it is outside the
-// workspace's execution models. Nothing is refused or changed: the person
-// may have named it; the result just says so.
-func (s *Server) namedChoiceFact(ctx context.Context, models run.ExecutionModels, input store.CreateAgentSessionInput) string {
-	if models.Scope == "" || choiceIsListed(models, input) {
-		return ""
-	}
-	listed := "default " + s.describeChoice(ctx, models.Default)
-	if len(models.Alternatives) > 0 {
-		alternatives := make([]string, len(models.Alternatives))
-		for index, alternative := range models.Alternatives {
-			alternatives[index] = s.describeChoice(ctx, alternative)
-		}
-		listed += "; alternatives: " + strings.Join(alternatives, ", ")
-	}
-	return fmt.Sprintf("runs on %s, which you named; it is not among this workspace's execution models (%s)", s.describeSessionModel(ctx, input), listed)
-}
-
-// choiceIsListed reports whether the choice an input names is one of models'
-// default or alternatives. An input naming only an account (no model or
-// group) cannot be told apart from its account's default model, so it counts
-// as listed: the result stays quiet rather than claiming otherwise.
-func choiceIsListed(models run.ExecutionModels, input store.CreateAgentSessionInput) bool {
-	choices := append([]store.ExecutionModelChoice{models.Default}, models.Alternatives...)
-	for _, choice := range choices {
-		if input.WorkerGroupID != "" {
-			if choice.WorkerGroupID == input.WorkerGroupID {
-				return true
-			}
-			continue
-		}
-		if input.Model == "" {
-			return true
-		}
-		if choice.WorkerGroupID != "" {
-			// A group offers no single model to compare.
-			continue
-		}
-		if choice.ProviderID == input.ProfileID && choice.Model == input.Model {
-			return true
-		}
-	}
-	return false
+	note   string
+	runsOn string
 }
 
 // describeSessionModel names what a session input runs on: its account and
 // model, with its effort.
 func (s *Server) describeSessionModel(ctx context.Context, input store.CreateAgentSessionInput) string {
 	return s.describeModel(ctx, input.ProfileID, input.Model, input.Effort())
-}
-
-// describeChoice names an execution choice: its worker group, or its account
-// and model.
-func (s *Server) describeChoice(ctx context.Context, choice store.ExecutionModelChoice) string {
-	if choice.WorkerGroupID != "" {
-		label := choice.WorkerGroupID
-		if group, err := s.store.GetWorkerGroup(ctx, choice.WorkerGroupID); err == nil {
-			label = cmp.Or(group.Label, label)
-		}
-		return fmt.Sprintf("worker group %q", label)
-	}
-	return s.describeModel(ctx, choice.ProviderID, choice.Model, choice.Effort)
 }
 
 // describeModel names a model as people read it: the account's label and the
@@ -315,11 +143,6 @@ func (s *Server) describeModel(ctx context.Context, profileID, model, effort str
 		name += " (" + effort + ")"
 	}
 	return name
-}
-
-// setSessionEffort pins an effort the input left for its runtime unset.
-func (s *Server) setSessionEffort(input *store.CreateAgentSessionInput, runtime, effort string) {
-	input.FillEffort(runtime, effort)
 }
 
 // applySessionFork resolves forkSessionId: a new Foundry session starts from

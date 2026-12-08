@@ -644,6 +644,10 @@ const MAC_SERVICE_TESTS = new Set([
   "input-maintenance.test.mjs",
   // Runtime read leases also identify their owner with macOS ps.
   "native-inspection.test.mjs",
+  // Fake runners use real process identities to authenticate and reclaim.
+  "host-rollover.test.mjs",
+  "runner-drain.test.mjs",
+  "runner-reclaim.test.mjs",
   "native-archive.test.mjs",
   "agent-processes.test.mjs",
   "execution-host.test.mjs",

@@ -1,7 +1,7 @@
 import { ChatItemTracking } from "../../components/conversation/chat-item-tracking";
 import { markdownPreview } from "../../components/conversation/markdown-preview";
 import { ClampedText } from "../../components/ui/clamped-text";
-import { relativeWhen } from "../../lib/time-format";
+import { CompactTime } from "../../components/ui/compact-time";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -139,13 +139,7 @@ export function UnreadWorkspaceChatsView({
                   {chat.answerAt ? (
                     <>
                       <span aria-hidden="true">·</span>
-                      <time
-                        className="shrink-0 whitespace-nowrap"
-                        dateTime={chat.answerAt}
-                        title={chat.answerAt}
-                      >
-                        {relativeWhen(chat.answerAt)}
-                      </time>
+                      <CompactTime at={chat.answerAt} className="shrink-0" />
                     </>
                   ) : null}
                 </div>

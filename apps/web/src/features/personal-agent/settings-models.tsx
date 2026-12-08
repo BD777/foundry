@@ -4,12 +4,9 @@ import { useTranslation } from "react-i18next";
 import type {
   AgentProfileProjection,
   DeviceProjection,
-  PersonalAgentExecutionModels,
   PersonalAgentRunPreference,
   PersonalAgentSettings,
   PersonalAgentWhenUnavailable,
-  ProfileDefinition,
-  WorkspaceProjection,
 } from "@bd777/foundry-protocol";
 import { i18n } from "../../i18n";
 import { useProfileModels } from "../../components/workspace/agent-default-fields";
@@ -28,24 +25,13 @@ import { FieldHint } from "../../components/ui/field";
 import { Button } from "../../components/ui/button";
 import { renderMermaidSvg } from "../../components/conversation/markdown-mermaid";
 import { useFoundryTheme } from "../../components/ui/theme-context";
+import { ModelPreference } from "./model-preference";
 import { cn } from "../../lib/cn";
 import {
   SettingsField,
   SettingsGroup,
   type ChangeSettings,
 } from "./settings-field";
-import {
-  emptyExecutionModelInput,
-  ExecutionDefaultFields,
-  type ExecutionDefaultValue,
-} from "../../components/workspace/execution-default-fields";
-
-function assistantExecutionModels(
-  value: ExecutionDefaultValue,
-): PersonalAgentExecutionModels {
-  return value as PersonalAgentExecutionModels;
-}
-
 /** The assistant's flows besides its conversation (§g), in the page's order. */
 const flows = ["digest", "memory", "governance"] as const;
 type Flow = (typeof flows)[number];
@@ -54,7 +40,7 @@ type DiagramLabel =
   | "you"
   | "coordinator"
   | "dispatch"
-  | "executor"
+  | "helper"
   | "report"
   | "notices"
   | "ended"
@@ -74,7 +60,7 @@ const topology: { step: DiagramLabel; flow?: boolean }[][] = [
     { step: "you" },
     { step: "coordinator", flow: true },
     { step: "dispatch" },
-    { step: "executor", flow: true },
+    { step: "helper", flow: true },
     { step: "report" },
     { step: "notices" },
     { step: "coordinator", flow: true },
@@ -209,17 +195,16 @@ export function ModelsSection({
   draft,
   change,
   agentProfiles,
-  home,
+  homeId,
+  sourcesLoading,
   devices,
-  serverProfiles = [],
 }: {
   draft: PersonalAgentSettings;
   change: ChangeSettings;
   agentProfiles: AgentProfileProjection[];
-  home: DeviceProjection | undefined;
+  homeId: string;
+  sourcesLoading: boolean;
   devices: DeviceProjection[];
-  serverProfiles?: ProfileDefinition[];
-  workspaces?: WorkspaceProjection[];
 }) {
   const { t } = useTranslation("personalAgent");
   const ownOverride = draft.roleOverrides?.coordinator;
@@ -260,46 +245,16 @@ export function ModelsSection({
           title={t("settings.models.flows.coordinator.title")}
           value={assistant}
           onChange={(patch) => updateAssistant({ ...assistant, ...patch })}
-          sources={homeSources(eligible, home?.id)}
+          sources={homeSources(eligible, homeId)}
+          sourcesLoading={sourcesLoading}
+          savedSourceLabel={
+            agentProfiles.find((profile) => profile.id === assistant.profileId)
+              ?.label
+          }
           defaultLabel={t("settings.models.homeDefault")}
         />
       </SettingsGroup>
-      <SettingsGroup title={t("settings.models.flows.executor.title")}>
-        <FieldHint>{t("settings.models.executionModels.intro")}</FieldHint>
-        {draft.executionModels ? (
-          <ExecutionDefaultFields
-            onChange={(executionModels) =>
-              change({
-                executionModels: assistantExecutionModels(executionModels),
-              })
-            }
-            onClear={() => change({ executionModels: undefined })}
-            profiles={agentProfiles}
-            servers={serverProfiles}
-            value={draft.executionModels}
-          />
-        ) : (
-          <div className="grid min-w-0 gap-2">
-            <FieldHint className="mt-0">
-              {t("settings.models.executionModels.inherit")}
-            </FieldHint>
-            <Button
-              className="justify-self-start"
-              onClick={() =>
-                change({
-                  executionModels: assistantExecutionModels(
-                    emptyExecutionModelInput(),
-                  ),
-                })
-              }
-              size="sm"
-              variant="secondary"
-            >
-              {t("settings.models.executionModels.setOverride")}
-            </Button>
-          </div>
-        )}
-      </SettingsGroup>
+      <ModelPreference />
       {flows.map((flow) => (
         <FlowChoice
           change={change}
@@ -472,6 +427,7 @@ function homeSources(
       label: profile.label,
       runtime: profile.runtime,
       catalog: profile,
+      disabled: profile.status !== "healthy",
       meta: `${runtimeMeta(profile.runtime).label} · ${i18n.t(
         profile.status === "healthy"
           ? "personalAgent:settings.models.available"
@@ -527,6 +483,8 @@ function ChoiceFields({
   sources,
   defaultLabel,
   chooseLabel,
+  sourcesLoading = false,
+  savedSourceLabel,
   onChange,
 }: {
   title: string;
@@ -535,6 +493,8 @@ function ChoiceFields({
   /** Offered first: the computer's own default; omitted, a source is required. */
   defaultLabel?: string;
   chooseLabel?: string;
+  sourcesLoading?: boolean;
+  savedSourceLabel?: string;
   onChange: (patch: Partial<PersonalAgentRunPreference>) => void;
 }) {
   const { t } = useTranslation("personalAgent");
@@ -554,28 +514,34 @@ function ChoiceFields({
     models,
     loading,
   } = useProfileModels(catalog?.catalog);
+  const unavailable = t("settings.models.unavailableOnDevice");
+  const missingSource = !followsDefault && (!chosen || chosen.disabled);
+  const modelMissing = Boolean(value.model && !models.includes(value.model));
   const options: SelectMenuOption[] = [
     ...(defaultLabel ? [{ value: "device_default", label: defaultLabel }] : []),
     ...sources.map((source) => ({
       value: source.id,
       label: source.label,
       meta: source.meta,
+      disabled: source.disabled,
     })),
   ];
   if (!followsDefault && !chosen)
     options.push({
       value: value.profileId!,
-      label: t("settings.models.missingChoice", { name: value.profileId }),
+      label: savedSourceLabel || t("settings.models.savedSource"),
+      meta: sourcesLoading ? undefined : unavailable,
       disabled: true,
     });
   const modelOptions: SelectMenuOption[] = [
     { value: "", label: t("settings.models.modelDefault") },
     ...models.map((model) => ({ value: model, label: model })),
   ];
-  if (value.model && !models.includes(value.model))
+  if (value.model && modelMissing)
     modelOptions.push({
       value: value.model,
-      label: t("settings.models.missingChoice", { name: value.model }),
+      label: value.model,
+      disabled: true,
     });
   const runtime = catalog?.runtime ?? value.runtime;
   const efforts = runtimeEffortOptions(
@@ -584,9 +550,13 @@ function ChoiceFields({
   );
   return (
     <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
-      <SettingsField label={t("settings.models.provider")}>
+      <SettingsField
+        label={t("settings.models.provider")}
+        hint={!sourcesLoading && missingSource ? unavailable : undefined}
+      >
         <SelectMenu
           ariaLabel={`${title} ${t("settings.models.provider")}`}
+          busy={sourcesLoading}
           className="w-full max-w-full"
           options={options}
           placeholder={chooseLabel}
@@ -608,12 +578,19 @@ function ChoiceFields({
           }}
         />
       </SettingsField>
-      <SettingsField label={t("settings.models.model")}>
+      <SettingsField
+        label={t("settings.models.model")}
+        hint={
+          !sourcesLoading && !loading && !missingSource && modelMissing
+            ? unavailable
+            : undefined
+        }
+      >
         <SelectMenu
           ariaLabel={`${title} ${t("settings.models.model")}`}
           busy={loading}
           className="w-full max-w-full"
-          disabled={!catalog}
+          disabled={!catalog || missingSource}
           options={modelOptions}
           value={value.model ?? ""}
           onChange={(model) => onChange({ model })}
@@ -623,7 +600,7 @@ function ChoiceFields({
         <SelectMenu
           ariaLabel={`${title} ${t("settings.models.effort")}`}
           className="w-full max-w-full"
-          disabled={!catalog}
+          disabled={!catalog || missingSource}
           options={[
             { value: "", label: t("settings.models.modelDefault") },
             ...efforts,

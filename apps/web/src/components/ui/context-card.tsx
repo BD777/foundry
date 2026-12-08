@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  type MouseEventHandler,
   useId,
   type ComponentPropsWithoutRef,
   type HTMLAttributes,
@@ -88,16 +89,20 @@ export function ContextHeading({
   children,
   className,
   count,
+  compact = false,
 }: {
   action?: ReactNode;
   children: ReactNode;
   className?: string;
   count?: number;
+  compact?: boolean;
 }) {
   const heading = (
     <h3
       className={cn(
-        "text-sm leading-[1.2] font-bold text-ink-faint",
+        compact
+          ? "text-xs leading-tight font-medium text-ink-muted"
+          : "text-sm leading-[1.2] font-bold text-ink-faint",
         action ? "min-w-0" : "mb-3.25",
         action ? undefined : className,
       )}
@@ -136,7 +141,7 @@ export function ContextHeadingAction({
   href?: string;
   /** The accessible name, when the visible word alone is too short. */
   label?: string;
-  onClick?: () => void;
+  onClick?: MouseEventHandler<HTMLButtonElement>;
 }) {
   const className = "-mr-1.5 h-6 gap-0.5 px-1.5 text-xs text-ink-muted";
   const content = (
@@ -256,14 +261,20 @@ export function ContextRowIcon({
   children,
   kind = "muted",
   tone,
+  bare = false,
 }: {
   children: ReactNode;
+  bare?: boolean;
   kind?: keyof typeof iconTone;
   tone?: IconBoxProps["tone"];
 }) {
   return (
     <IconBox
-      className={cn("size-7 rounded-md", tone ? undefined : iconTone[kind])}
+      className={cn(
+        "size-7 rounded-md",
+        tone ? undefined : iconTone[kind],
+        bare && "size-4 bg-transparent",
+      )}
       size="row"
       tone={tone ?? (kind === "preview" ? "brass" : "muted")}
     >

@@ -1,14 +1,13 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { SessionLink, WorkspaceProjection } from "@bd777/foundry-protocol";
-import { getSessionLink, isNotFoundForCaller } from "../../api";
+import type { WorkspaceProjection } from "@bd777/foundry-protocol";
 import { AppLink } from "../../components/ui/app-link";
 import { Button } from "../../components/ui/button";
 import {
   SelectMenu,
   type SelectMenuOption,
 } from "../../components/ui/select-menu";
-import { chatHref, workspaceHref } from "../../lib/in-app-navigation";
+import { cn } from "../../lib/cn";
+import { workspaceHref } from "../../lib/in-app-navigation";
 import { workspaceLabel } from "./items-marks";
 
 export const linkClass =
@@ -73,10 +72,12 @@ export function HomeChooser({
 
 /** A workspace by name, linked to its page while the person can see it. */
 export function WorkspaceName({
+  className,
   loaded = true,
   workspaceId,
   workspaces,
 }: {
+  className?: string;
   loaded?: boolean;
   workspaceId: string;
   workspaces: WorkspaceProjection[];
@@ -86,59 +87,21 @@ export function WorkspaceName({
   if (!label) return null;
   const known = workspaces.some((workspace) => workspace.id === workspaceId);
   if (!workspaceId || !known)
-    return <span className="text-ink-muted">{label}</span>;
-  return (
-    <AppLink className={linkClass} href={workspaceHref(workspaceId)}>
-      {label}
-    </AppLink>
-  );
-}
-
-/**
- * The chat that follows an item, named 「跟进中」: a link to the chat while the
- * person may view it; plain text while it is read or when it is hidden.
- */
-export function FollowingLink({ sessionId }: { sessionId: string }) {
-  const { t } = useTranslation("personalAgent");
-  const link = useSessionLink(sessionId);
-  const label = t("items.detail.following");
-  if (!link) return <span className="text-ink-muted">{label}</span>;
-  return (
-    <AppLink className={linkClass} href={chatHref(link.id, link.workspaceId)}>
-      {label}
-    </AppLink>
-  );
-}
-
-/**
- * The server's name for one session: undefined while it is read, null when
- * the person may not view it (or it is gone). Another failure leaves a link
- * without a title, so the chat stays reachable.
- */
-function useSessionLink(sessionId: string): SessionLink | null | undefined {
-  const [state, setState] = useState<{
-    id: string;
-    link: SessionLink | null;
-  }>();
-  useEffect(() => {
-    let cancelled = false;
-    getSessionLink(sessionId).then(
-      (link) => {
-        if (!cancelled) setState({ id: sessionId, link });
-      },
-      (error: unknown) => {
-        if (cancelled) return;
-        setState({
-          id: sessionId,
-          link: isNotFoundForCaller(error)
-            ? null
-            : { id: sessionId, workspaceId: "", title: "" },
-        });
-      },
+    return (
+      <span
+        className={cn("text-ink-muted", className)}
+        title={className ? label : undefined}
+      >
+        {label}
+      </span>
     );
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId]);
-  return state?.id === sessionId ? state.link : undefined;
+  return (
+    <AppLink
+      className={cn(linkClass, className)}
+      href={workspaceHref(workspaceId)}
+      title={className ? label : undefined}
+    >
+      {label}
+    </AppLink>
+  );
 }

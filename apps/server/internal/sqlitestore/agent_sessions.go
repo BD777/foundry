@@ -1,6 +1,7 @@
 package sqlitestore
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -549,6 +550,8 @@ func (start sessionStart) record(id string, inputID string, now time.Time) store
 		Title:                     titleFromInput(titleInput),
 		Prompt:                    start.prompt,
 		Input: store.SessionInput{
+			TaskType:              input.TaskType,
+			ModelChoiceReason:     input.ModelChoiceReason,
 			ExecutionBudget:       input.ExecutionBudget,
 			ID:                    inputID,
 			At:                    formatTime(now),
@@ -649,6 +652,9 @@ func (s *Store) recordSessionInput(ctx context.Context, sessionID string, input 
 	}
 	if input.At == "" {
 		input.At = formatTime(now)
+	}
+	if err := s.recordSessionModelInput(ctx, sessionID, input); err != nil {
+		return err
 	}
 	for index, event := range store.SessionInputEvents(sessionID, input) {
 		// Distinct creation times keep the boundary ahead of the message.
@@ -808,6 +814,12 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 		if prompt == "" && len(attachments) == 0 {
 			return errors.New("agent session prompt is required")
 		}
+		// Backfill the previous binding on the first post-migration input.
+		if session.Input.ID != "" {
+			if err := tx.recordSessionModelInput(ctx, sessionID, session.Input); err != nil {
+				return err
+			}
+		}
 		if input.AgentID != "" || input.Provider != "" || input.ProfileID != "" {
 			agent, err := tx.resolveSessionAgent(ctx, store.CreateAgentSessionInput{
 				WorkspaceID: session.WorkspaceID, AgentID: input.AgentID, Provider: input.Provider, ProfileID: input.ProfileID,
@@ -860,6 +872,8 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 		}
 		previousInputID := session.Input.ID
 		session.Input = store.SessionInput{
+			TaskType:              cmp.Or(input.TaskType, session.Input.TaskType),
+			ModelChoiceReason:     input.ModelChoiceReason,
 			ExecutionBudget:       input.ExecutionBudget,
 			ID:                    inputID,
 			At:                    formatTime(now),

@@ -1,5 +1,11 @@
 /** Words several features share: roles, generic actions and states. */
 export const common = {
+  compactTime: {
+    now: "now",
+    minute: "{{count}}min",
+    hour: "{{count}}h",
+    day: "{{count}}d",
+  },
   actions: {
     copyFailed: "Could not copy to clipboard",
     save: "Save",

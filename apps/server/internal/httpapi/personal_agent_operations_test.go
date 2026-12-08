@@ -2,11 +2,12 @@ package httpapi
 
 import (
 	"context"
-	"strings"
+	"encoding/json"
+	"fmt"
+	"slices"
 	"testing"
+	"time"
 
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -158,123 +159,6 @@ func TestAssistantContinuedSessionKeepsItsOwnModel(t *testing.T) {
 	}
 }
 
-// DEV-229: a write step waits for the session writing in its workspace and
-// its dispatching conversation hears so after OperationQueuedNoticeAfter
-// and again when it starts; a read-only step starts beside that session,
-// and a session running a read-only step is no writer.
-func TestAssistantOperationWaitsForTheWriterAndSaysSo(t *testing.T) {
-	previous, after := assistant.CoalesceNotices, assistant.OperationQueuedNoticeAfter
-	assistant.CoalesceNotices = 0
-	t.Cleanup(func() { assistant.CoalesceNotices, assistant.OperationQueuedNoticeAfter = previous, after })
-	f := newDigestFixture(t)
-	ctx := context.Background()
-	agent := defaultAssistantOf(t, f.server, f.aliceID)
-	agent.Settings.Language = "en"
-	if _, err := f.db.SavePersonalAgentSettings(ctx, agent.ID, agent.Settings); err != nil {
-		t.Fatal(err)
-	}
-	// Item operation notices go to the item's own conversation (never Home, DEV-357).
-	writeItem, err := f.db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{AssistantID: agent.ID, UserID: f.aliceID, Text: "Check write-step", HomeWorkspaceID: "ws_budget", Plan: &store.PersonalAgentItemPlan{Mode: "execute", Progress: "ready"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	conversation := s2ItemRun(t, f, agent, "m-op-item", "check the release", writeItem.ID)
-	f.daemon.complete(conversation, "On it.")
-	waitForStatus(t, f.db, conversation.ID, "completed")
-	// Runs of other sessions go by; the conversation's next one is a notice.
-	told := func() string {
-		t.Helper()
-		for {
-			run := f.daemon.nextChatRun()
-			if run.Session.ID != conversation.ID {
-				continue
-			}
-			stored, _ := f.db.GetAgentSession(ctx, conversation.ID)
-			if !personalagent.IsNotice(stored.Input.Prompt) {
-				t.Fatalf("the news reads as the person's words: %q", stored.Input.Prompt)
-			}
-			f.daemon.complete(run.Session, "Noted.")
-			waitForStatus(t, f.db, conversation.ID, "completed")
-			return stored.Input.Prompt
-		}
-	}
-	writer, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{CreatedByUserID: f.aliceID, WorkspaceID: "ws_budget", AgentID: "agent_budget", Prompt: "long rerun"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.db.StartAgentSession(ctx, writer.ID); err != nil {
-		t.Fatal(err)
-	}
-	capture := func(id string, readOnly bool) store.PersonalAgentOperation {
-		t.Helper()
-		item := writeItem
-		if id != "write-step" {
-			var err error
-			item, err = f.db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{AssistantID: agent.ID, UserID: f.aliceID, Text: "Check " + id, HomeWorkspaceID: "ws_budget", Plan: &store.PersonalAgentItemPlan{Mode: "execute", Progress: "ready"}})
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		op, err := f.server.store.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{ID: id, AssistantID: agent.ID, UserID: f.aliceID, ItemID: item.ID, IntentRevision: item.IntentRevision, StepKey: id, WorkspaceID: "ws_budget", SourceSessionID: conversation.ID, InputID: flow.InputID(id), Prompt: "do " + id, RequestHash: id, ReadOnly: readOnly})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return op
-	}
-	get := func(id string) store.PersonalAgentOperation {
-		saved, err := f.server.store.GetPersonalAgentOperation(ctx, agent.ID, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return saved
-	}
-
-	write := capture("write-step", false)
-	f.server.assistant.DeliverOperation(ctx, write)
-	saved := get(write.ID)
-	if saved.Status != "waiting" || saved.Reason != "workspace_writer_busy" || saved.BusySessionID != writer.ID || saved.BusySince == "" || saved.WaitingSince == "" || saved.QueuedNoticeAt != "" {
-		t.Fatalf("waiting write step: %+v", saved)
-	}
-	// Past the limit, the conversation hears it waits and for whom.
-	assistant.OperationQueuedNoticeAfter = 0
-	f.server.assistant.DeliverOperation(ctx, saved)
-	if text := told(); !strings.Contains(text, "Queued: dispatched step write-step") || !strings.Contains(text, writer.ID) {
-		t.Fatalf("queued notice: %q", text)
-	}
-	saved = get(write.ID)
-	if saved.Status != "waiting" || saved.QueuedNoticeAt == "" {
-		t.Fatalf("after the notice: %+v", saved)
-	}
-	f.server.assistant.DeliverOperation(ctx, saved)
-	if again := get(write.ID); again.QueuedNoticeAt != saved.QueuedNoticeAt {
-		t.Fatal("told twice")
-	}
-
-	// A read-only step starts beside the writer.
-	read := capture("read-step", true)
-	f.server.assistant.DeliverOperation(ctx, read)
-	if saved := get(read.ID); saved.Status != "delivered" || saved.SessionID == "" {
-		t.Fatalf("read-only step waited: %+v", saved)
-	}
-	helper, _ := f.db.GetAgentSession(ctx, get(read.ID).SessionID)
-	if !strings.Contains(helper.Input.Prompt, "dispatched this step as read-only") {
-		t.Fatalf("helper prompt: %q", helper.Input.Prompt)
-	}
-
-	// The writer ends; the read-only helper still runs and is no writer.
-	if _, err := f.db.CompleteAgentSession(ctx, writer.ID, "done", ""); err != nil {
-		t.Fatal(err)
-	}
-	f.server.assistant.DeliverOperation(ctx, get(write.ID))
-	saved = get(write.ID)
-	if saved.Status != "delivered" || saved.SessionID == "" {
-		t.Fatalf("write step after the writer ended: %+v", saved)
-	}
-	if text := told(); !strings.Contains(text, "Started: dispatched step write-step") || !strings.Contains(text, saved.SessionID) {
-		t.Fatalf("started notice: %q", text)
-	}
-}
-
 func TestAssistantOperationDispatchBudget(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{"slow", "transient", "failed"} {
@@ -323,5 +207,132 @@ func TestAssistantOperationDispatchBudget(t *testing.T) {
 				t.Fatalf("attempts = %d, want %d", *attempts, want)
 			}
 		})
+	}
+}
+
+func TestAssistantOperationsShareWorkspaceAndListActiveTurns(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+
+	createItem := func(title string) store.PersonalAgentListItem {
+		t.Helper()
+		item, err := f.db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{
+			AssistantID: agent.ID, UserID: f.aliceID, Text: title, HomeWorkspaceID: "ws_budget",
+			Plan: &store.PersonalAgentItemPlan{Mode: "execute", Progress: "ready"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return item
+	}
+	first, second := createItem("Edit the export"), createItem("Edit the import")
+	firstChat := s2ItemRun(t, f, agent, "dev377-first", "Work on the export", first.ID)
+	secondChat := s2ItemRun(t, f, agent, "dev377-second", "Work on the import", second.ID)
+	deliver := func(item store.PersonalAgentListItem, chat store.AgentSession, oldReason string) store.AgentSession {
+		t.Helper()
+		id := "paop_" + item.ID
+		op, err := f.db.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{
+			ID: id, AssistantID: agent.ID, UserID: f.aliceID, ItemID: item.ID, IntentRevision: item.IntentRevision,
+			StepKey: "edit", WorkspaceID: "ws_budget", SourceSessionID: chat.ID, InputID: flow.InputID(id),
+			Prompt: item.Text, RequestHash: id,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if oldReason != "" {
+			op.Status, op.Reason = "waiting", oldReason
+			if _, err := f.db.SavePersonalAgentOperation(ctx, op); err != nil {
+				t.Fatal(err)
+			}
+			due, err := f.db.DuePersonalAgentOperations(ctx, time.Now().UTC().Format(time.RFC3339Nano), 20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, pending := range due {
+				if pending.ID == op.ID {
+					f.server.assistant.DeliverOperation(ctx, pending)
+				}
+			}
+		} else {
+			f.server.assistant.DeliverOperation(ctx, op)
+		}
+		op, err = f.db.GetPersonalAgentOperation(ctx, agent.ID, id)
+		if err != nil || op.Status != "delivered" || op.Reason != "" {
+			t.Fatalf("operation not delivered: %+v, %v", op, err)
+		}
+		run := f.daemon.nextChatRun().Session
+		if run.ID != op.SessionID || run.Input.Prompt != item.Text {
+			t.Fatalf("unexpected run: %+v", run)
+		}
+		return run
+	}
+
+	firstRun := deliver(first, firstChat, "")
+	recordFile := func(id, path, input, origin string) {
+		t.Helper()
+		err := f.db.AppendAgentSessionEvent(ctx, store.AgentSessionEvent{
+			ID: id, SessionID: firstRun.ID, At: firstRun.Input.At, Level: "info", Label: "Recorded file",
+			Metadata: &store.AgentSessionEventMetadata{SessionFile: &store.SessionFileRecord{
+				Path: "/workspace/" + path, WorkspacePath: path, Origin: origin, Op: "created", InputID: input,
+			}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{}
+	for i := range 10 {
+		path := fmt.Sprintf("export-%02d.go", i)
+		recordFile(path, path, firstRun.Input.ID, "tool")
+		if i < 8 {
+			want = append(want, path)
+		}
+	}
+	recordFile("export-again", want[0], firstRun.Input.ID, "tool")
+	recordFile("older", "aaa-older.go", "old-input", "tool")
+	recordFile("reference", "aaa-reference.go", firstRun.Input.ID, "reference")
+	// A recorded wait from an earlier version uses the regular due delivery path.
+	secondRun := deliver(second, secondChat, "workspace_writer_busy")
+	complete, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		CreatedByUserID: f.aliceID, WorkspaceID: "ws_budget", AgentID: "agent_budget", Prompt: "An idle chat",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.CompleteAgentSession(ctx, complete.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	token, err := f.db.MintAgentSessionToken(ctx, secondChat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := mcpToolCaller(t, f.live.Config.Handler, token)
+	found := map[string]mcpSessionItem{}
+	cursor := ""
+	for range 2 {
+		raw, failed := call("list_sessions", map[string]any{"workspaceId": "ws_budget", "activeOnly": true, "limit": 1, "cursor": cursor})
+		var page struct {
+			Sessions   []mcpSessionItem
+			NextCursor string
+		}
+		if failed || json.Unmarshal([]byte(raw), &page) != nil || len(page.Sessions) != 1 {
+			t.Fatalf("active list: %s", raw)
+		}
+		found[page.Sessions[0].ID] = page.Sessions[0]
+		cursor = page.NextCursor
+	}
+	firstFacts, secondFacts := found[firstRun.ID], found[secondRun.ID]
+	if cursor != "" || firstFacts.ActiveTurn == nil || secondFacts.ActiveTurn == nil || firstFacts.Title != first.Text || secondFacts.Title != second.Text {
+		t.Fatalf("expected both helpers active across two pages: %+v", found)
+	}
+	turn := firstFacts.ActiveTurn
+	if turn.ItemID != first.ID || turn.ItemTitle != first.Text || turn.StartedAt == "" || turn.InputID != firstRun.Input.ID || !turn.MoreFiles || !slices.Equal(turn.FilesWritten, want) {
+		t.Fatalf("wrong first helper facts: %+v", turn)
+	}
+	if turn := secondFacts.ActiveTurn; turn.ItemID != second.ID || turn.MoreFiles || len(turn.FilesWritten) != 0 {
+		t.Fatalf("wrong second helper facts: %+v", turn)
 	}
 }

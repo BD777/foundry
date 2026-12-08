@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -115,7 +116,7 @@ func (s *Store) ListPersonalAgentItemEvents(ctx context.Context, assistantID, it
 		if err := json.Unmarshal([]byte(detailJSON), &detail); err != nil {
 			return nil, fmt.Errorf("read personal agent item event detail: %w", err)
 		}
-		if detail != (store.PersonalAgentItemEventDetail{}) {
+		if !reflect.ValueOf(detail).IsZero() {
 			event.Detail = &detail
 		}
 		events = append(events, event)

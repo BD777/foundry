@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -55,15 +58,20 @@ const (
 
 // Kinds of an item's timeline events (pa_item_events.kind).
 const (
-	PersonalAgentItemEventCreated        = "created"
-	PersonalAgentItemEventEdited         = "edited"
-	PersonalAgentItemEventOwnerChanged   = "owner_changed"
-	PersonalAgentItemEventStatusChanged  = "status_changed"
-	PersonalAgentItemEventSummaryUpdated = "summary_updated"
-	PersonalAgentItemEventHelperStarted  = "helper_started"
-	PersonalAgentItemEventHelperEnded    = "helper_ended"
-	PersonalAgentItemEventArchived       = "archived"
-	PersonalAgentItemEventRestored       = "restored"
+	PersonalAgentItemEventDeliverablesUpdated  = "deliverables_updated"
+	PersonalAgentItemEventDeliverableConfirmed = "deliverable_confirmed"
+	PersonalAgentItemEventDeliverableVerified  = "deliverable_verified"
+	PersonalAgentItemEventDeliverableAccepted  = "deliverable_accepted"
+	PersonalAgentItemEventDeliverableRejected  = "deliverable_rejected"
+	PersonalAgentItemEventCreated              = "created"
+	PersonalAgentItemEventEdited               = "edited"
+	PersonalAgentItemEventOwnerChanged         = "owner_changed"
+	PersonalAgentItemEventStatusChanged        = "status_changed"
+	PersonalAgentItemEventSummaryUpdated       = "summary_updated"
+	PersonalAgentItemEventHelperStarted        = "helper_started"
+	PersonalAgentItemEventHelperEnded          = "helper_ended"
+	PersonalAgentItemEventArchived             = "archived"
+	PersonalAgentItemEventRestored             = "restored"
 	// Claimed: a session became the item's holder (detail sessionId; from
 	// names the holder it replaced). Released: the holder let it go.
 	PersonalAgentItemEventClaimed  = "claimed"
@@ -98,10 +106,6 @@ const (
 	// PersonalAgentItemDecisionMaxLength is the most characters a decision
 	// holds; its quote is bounded the same way.
 	PersonalAgentItemDecisionMaxLength = 500
-	// PersonalAgentItemAcceptanceMax and PersonalAgentItemCriterionMaxLength
-	// bound a plan's acceptance criteria.
-	PersonalAgentItemAcceptanceMax      = 12
-	PersonalAgentItemCriterionMaxLength = 300
 	// PersonalAgentItemPageDefault and PersonalAgentItemPageMax bound the
 	// limit of ListPersonalAgentItemPage.
 	PersonalAgentItemPageDefault = 50
@@ -129,7 +133,9 @@ type PersonalAgentListItem struct {
 	CaptureKey     string `json:"-"`
 	CaptureHash    string `json:"-"`
 	// StatusReason is used on save for the timeline event of a status change.
-	StatusReason string `json:"-"`
+	StatusReason      string                 `json:"-"`
+	WritingSessionID  string                 `json:"-"`
+	DeliverableAction *ItemDeliverableAction `json:"-"`
 	// Plan.WorkspaceID is HomeWorkspaceID as read; the store never keeps it
 	// in the plan, so home has one source.
 	Plan *PersonalAgentItemPlan `json:"plan,omitempty"`
@@ -169,23 +175,37 @@ type PersonalAgentListItem struct {
 	RemindedAt string `json:"remindedAt,omitempty"`
 }
 
+// ItemDeliverableAction is an authorized mutation, separate from editable plan data.
+type ItemDeliverableAction struct {
+	Kind             string
+	ID               string
+	Verification     *PersonalAgentItemDeliverableVerificationInput
+	RejectionMessage *PersonalAgentInboxEntry
+}
+
 // PersonalAgentListItemInput is the person's edit of an item on the web;
 // absent fields stay as they are.
 type PersonalAgentListItemInput struct {
+	Reason   string                 `json:"reason,omitempty"`
 	Revision *int64                 `json:"revision,omitempty"`
 	Plan     *PersonalAgentItemPlan `json:"plan,omitempty"`
 	Text     *string                `json:"text,omitempty"`
 	When     *string                `json:"when,omitempty"`
 	Status   *string                `json:"status,omitempty"`
 	Owner    *string                `json:"owner,omitempty"`
-	// PlanChoice is the person's choice of route, project and dependencies
-	// (PUT plan), merged over the plan by the assistant's EditItem.
-	PlanChoice *PersonalAgentItemPlanChoice `json:"-"`
+	// PlanChoice is the person's choice of route, home, dependencies, outcome
+	// and deliverables, merged over the plan by the assistant's EditItem.
+	PlanChoice         *PersonalAgentItemPlanChoice `json:"-"`
+	LegacyDeliverables bool                         `json:"-"`
 }
 
 // PersonalAgentItemPlan supplements the person's short task without
 // duplicating execution state or changing what their original words meant.
 type PersonalAgentItemPlan struct {
+	// LegacyDeliverables identifies acceptance criteria converted for this
+	// write. They have no deliverable creation metadata.
+	LegacyDeliverables bool `json:"-"`
+
 	Route        *PersonalAgentRouteDecision `json:"route,omitempty"`
 	Mode         string                      `json:"mode"`
 	Progress     string                      `json:"progress"`
@@ -194,13 +214,50 @@ type PersonalAgentItemPlan struct {
 	WaitQuestion *ItemWaitQuestion           `json:"waitQuestion,omitempty"`
 	// WaitingOn is "person" when the item waits on the person
 	// (ItemWaitingOnPerson); empty when it waits on something else or nothing.
-	WaitingOn    string   `json:"waitingOn,omitempty"`
-	WorkspaceID  string   `json:"workspaceId,omitempty"`
-	Dependencies []string `json:"dependencies,omitempty"`
-	// Acceptance is what counts as done, one checkable criterion each.
-	Acceptance []string                          `json:"acceptance,omitempty"`
-	WorkRefs   []PersonalAgentWorkReference      `json:"workRefs,omitempty"`
-	Evidence   []PersonalAgentCompletionEvidence `json:"evidence,omitempty"`
+	WaitingOn    string                            `json:"waitingOn,omitempty"`
+	WorkspaceID  string                            `json:"workspaceId,omitempty"`
+	Dependencies []string                          `json:"dependencies,omitempty"`
+	Outcome      *string                           `json:"outcome,omitempty"`
+	Deliverables []PersonalAgentItemDeliverable    `json:"deliverables,omitempty"`
+	WorkRefs     []PersonalAgentWorkReference      `json:"workRefs,omitempty"`
+	Evidence     []PersonalAgentCompletionEvidence `json:"evidence,omitempty"`
+}
+
+// UnmarshalJSON reads legacy acceptance criteria from plan_json and update_list.
+func (plan *PersonalAgentItemPlan) UnmarshalJSON(data []byte) error {
+	type wirePlan PersonalAgentItemPlan
+	var input struct {
+		wirePlan
+		Acceptance []string `json:"acceptance"`
+	}
+	if err := json.Unmarshal(data, &input); err != nil {
+		return err
+	}
+	*plan = PersonalAgentItemPlan(input.wirePlan)
+	if plan.Deliverables == nil {
+		plan.Deliverables = DeliverablesFromAcceptance(input.Acceptance)
+		plan.LegacyDeliverables = input.Acceptance != nil
+	}
+	return nil
+}
+
+// DeliverablesFromAcceptance upgrades the legacy list of checkable criteria.
+func DeliverablesFromAcceptance(criteria []string) []PersonalAgentItemDeliverable {
+	if criteria == nil {
+		return nil
+	}
+	deliverables := make([]PersonalAgentItemDeliverable, len(criteria))
+	for i, criterion := range criteria {
+		criterion = strings.TrimSpace(criterion)
+		text := criterion
+		if runes := []rune(text); len(runes) > 200 {
+			text = string(runes[:199]) + "…"
+		}
+		deliverables[i] = PersonalAgentItemDeliverable{
+			ID: fmt.Sprintf("d%d", i+1), Text: text, DoneWhen: criterion, State: PersonalAgentItemDeliverableStatePlanned,
+		}
+	}
+	return deliverables
 }
 
 type PersonalAgentWorkReference struct {
@@ -402,4 +459,42 @@ type PersonalAgentRouteDecision struct {
 	Reason             string   `json:"reason"`
 	Alternatives       []string `json:"alternatives,omitempty"`
 	NeedsClarification bool     `json:"needsClarification"`
+}
+
+// DeliverableVerificationStale compares instants so differing subsecond
+// precision in stored timestamps does not affect the verdict's freshness.
+func DeliverableVerificationStale(d PersonalAgentItemDeliverable) bool {
+	if d.Verification == nil {
+		return false
+	}
+	verified, err := time.Parse(time.RFC3339Nano, d.Verification.At)
+	if err != nil {
+		return true
+	}
+	return itemTimeAfter(d.EvidenceUpdatedAt, verified) || itemTimeAfter(d.DeliveredAt, verified)
+}
+
+// DeliverableHelpersEndedSince counts observed helper endings after the
+// deliverable's last recorded change (or creation of a legacy item).
+func DeliverableHelpersEndedSince(d PersonalAgentItemDeliverable, itemCreatedAt string, helpers []PersonalAgentTask) int {
+	at := d.UpdatedAt
+	if at == "" {
+		at = itemCreatedAt
+	}
+	changed, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, helper := range helpers {
+		if itemTimeAfter(helper.EndedAt, changed) {
+			count++
+		}
+	}
+	return count
+}
+
+func itemTimeAfter(value string, reference time.Time) bool {
+	at, err := time.Parse(time.RFC3339Nano, value)
+	return err == nil && at.After(reference)
 }

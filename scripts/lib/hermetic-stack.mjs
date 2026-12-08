@@ -5,7 +5,10 @@
 // `foundry-worker` daemon wired to the stand-in `fake-claude-code.cjs` CLI.
 // Owns every process it launches and cleans up both process trees and execution
 // hosts on teardown without touching real user state.
-import { removeSkillSnapshotTree } from "../../packages/worker/dist/skills/skill-snapshot-permissions.js";
+import {
+  removeSkillSnapshotTree,
+  setDirectoryWriteAccess,
+} from "../../packages/worker/dist/skills/skill-snapshot-permissions.js";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
@@ -508,7 +511,13 @@ export class HermeticStack {
       console.error(`✖ execution host: ${error.message}`);
     }
     if (this.serverRunning()) await this.stopServer();
-    if (keep) console.log(`kept ${this.root}`);
-    else removeSkillSnapshotTree(this.root);
+    if (keep) {
+      console.log(`kept ${this.root}`);
+    } else {
+      // macOS can report ENOTEMPTY at the root when rm cannot enter a
+      // sealed skill generation. Unseal the disposable state before removal.
+      setDirectoryWriteAccess(this.state, true);
+      removeSkillSnapshotTree(this.root);
+    }
   }
 }

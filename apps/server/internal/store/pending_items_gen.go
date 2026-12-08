@@ -19,6 +19,9 @@ type PendingItemAnswerInput struct {
 	// Answers One answer per question in original order.
 	Answers []string `json:"answers,omitempty"`
 
+	// QuestionSelections Optional choice indexes and free text for each answer in original order.
+	QuestionSelections []ItemWaitSelection `json:"questionSelections,omitempty"`
+
 	// Selection The person's selection from the exact item wait.
 	Selection *ItemWaitSelection `json:"selection,omitempty"`
 }

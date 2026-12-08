@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/foundry-dev/foundry/apps/server/internal/textcut"
 	"github.com/google/uuid"
@@ -131,9 +132,17 @@ func (s *Server) mcpToolAvailability(ctx context.Context, actor Actor) func(name
 		}
 	}
 	role, verifier, inIssue := s.mcpCallerRole(ctx, actor)
+	itemVerifier := false
+	if verifier && !inIssue {
+		_, _, err := s.itemVerifierScope(ctx, actor)
+		itemVerifier = err == nil
+	}
 	return func(name string) error {
 		if issueMCPTools[name] && !issuesEnabled {
 			return &statusError{http.StatusForbidden, errors.New("Issues are turned off on this Foundry server: " + name + " is not available")}
+		}
+		if itemVerifier && workspaceItemMCPTools[name] {
+			return nil // Its handlers scope the read and verdict to its linked item.
 		}
 		if (inIssue || verifier) && workspaceItemMCPTools[name] && role != store.AgentSessionRolePersonalAgent {
 			return errNoItemTools
@@ -207,7 +216,7 @@ func (s *Server) mcpToolsFor(ctx context.Context, actor Actor) []json.RawMessage
 	role, _, _ := s.mcpCallerRole(ctx, actor)
 	tools := []json.RawMessage{}
 	for _, tool := range remoteMCPTools {
-		if available(tool.name) == nil {
+		if !legacyModelTool(tool.name) && available(tool.name) == nil {
 			tools = append(tools, mcpNativeToolDefinition(tool, role))
 		}
 	}
@@ -314,7 +323,10 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			status, message := cmp.Or(errorStatus(err), http.StatusConflict), err.Error()
 			var structured interface{ mcpText() string }
-			if errors.As(err, &structured) {
+			var admission *modeladmission.Refusal
+			if errors.As(err, &admission) {
+				message = modelAdmissionErrorText(admission)
+			} else if errors.As(err, &structured) {
 				message = structured.mcpText()
 			}
 			if status == http.StatusUnauthorized || status == http.StatusForbidden {
@@ -429,6 +441,8 @@ func mcpResultContinuationHint(name string, args map[string]json.RawMessage) str
 	switch name {
 	case "list_session_work":
 		return "Pass nextCursor (or offset) for the next page, lower limit, or narrow with status or itemSessionId."
+	case "model_options":
+		return "Pass nextCursor as cursor to read the next page."
 	case "list_models":
 		return "Pass nextOffset (or offset) for the next page, lower limit, or narrow with query."
 	case "list_sessions":
@@ -492,6 +506,7 @@ var mcpToolHandlers = map[string]mcpToolHandler{
 	"update_worker":       mcpTextTool((*Server).updateWorkerForMCP),
 	"list_profiles":       mcpTextTool((*Server).listProfilesForMCP),
 	"list_models":         mcpTextTool((*Server).listModelsForMCP),
+	"model_options":       mcpTextTool((*Server).modelOptionsForMCP),
 	"create_session":      mcpTextTool((*Server).createSessionForMCP),
 	"list_sessions":       mcpTextTool((*Server).listSessionsForMCP),
 	"list_group_sessions": mcpTextTool((*Server).listGroupSessionsForMCP),

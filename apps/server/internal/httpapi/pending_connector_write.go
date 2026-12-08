@@ -196,8 +196,8 @@ func (s *Server) connectorProposalCreated(proposal store.PersonalAgentProposal) 
 
 // resolveConnectorWrite is needs_you resolve on a connector write of one of
 // the assistant's helpers. answer "Approve" with personQuote (the person's
-// own words in this conversation asking for the write, checked as
-// create_session checks them) allows it; reason declines it. Without the
+// own words in this conversation asking for the write, checked with
+// the standard quote grounding rules) allows it; reason declines it. Without the
 // person's words the assistant hands it over instead.
 func (s *Server) resolveConnectorWrite(call mcpCall, scope assistant.Scope, item store.PendingItem) (string, error) {
 	ctx := call.r.Context()
@@ -227,7 +227,7 @@ func (s *Server) resolveConnectorWrite(call mcpCall, scope assistant.Scope, item
 		}
 		closedWith = reason
 	case strings.EqualFold(answer, "approve"):
-		fact, err := s.personQuoteFact(ctx, call.actor, call.args)
+		fact, err := s.personQuoteFact(ctx, call.actor, call.args, false)
 		if err != nil {
 			return "", err
 		}

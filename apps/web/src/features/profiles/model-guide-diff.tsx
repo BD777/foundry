@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ModelGuide, ModelGuideSections } from "@bd777/foundry-protocol";
+import type {
+  ModelGuide,
+  ModelGuideSections,
+  ModelTaskType,
+} from "@bd777/foundry-protocol";
 import { getModelGuideRevision } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { FileDiff } from "../../components/ui/file-diff";
@@ -13,21 +17,32 @@ import { modelGuideSectionKeys } from "./model-guide-sections";
 
 /** The guide's sections as one text, a heading per section, so a diff reads section by section. */
 function sectionText(
-  sections: ModelGuideSections,
+  guide: ModelGuide,
   heading: (key: keyof ModelGuideSections) => string,
+  taskHeading: (id: string) => string,
 ): string {
-  return modelGuideSectionKeys
-    .map((key) => `## ${heading(key)}\n${(sections[key] ?? "").trim()}\n`)
-    .join("\n");
+  return [
+    ...modelGuideSectionKeys.map(
+      (key) => `## ${heading(key)}\n${(guide.sections[key] ?? "").trim()}\n`,
+    ),
+    ...Object.entries(guide.taskNotes ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(
+        ([id, bullets]) =>
+          `## ${taskHeading(id)}\n${bullets.map((bullet) => `- ${bullet}`).join("\n")}\n`,
+      ),
+  ].join("\n");
 }
 
 /** Pick a revision and read how it differs from the current guide. */
 export function ModelGuideRevisions({
   guide,
   revisions,
+  taskTypes,
 }: {
   guide: ModelGuide;
   revisions: { revision: number; changeSummary: string }[];
+  taskTypes: ModelTaskType[];
 }) {
   const { t } = useTranslation("profiles");
   const [picked, setPicked] = useState("");
@@ -52,15 +67,17 @@ export function ModelGuideRevisions({
   }, [guide.id, picked]);
   const heading = (key: keyof ModelGuideSections) =>
     t(`modelGuides.sections.${key}`);
+  const taskHeading = (id: string) =>
+    taskTypes.find((task) => task.id === id)?.label ?? id;
   const before = useMemo(
-    () => (snapshot ? sectionText(snapshot.sections, heading) : ""),
+    () => (snapshot ? sectionText(snapshot, heading, taskHeading) : ""),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [snapshot, t],
+    [snapshot, t, taskTypes],
   );
   const after = useMemo(
-    () => sectionText(guide.sections, heading),
+    () => sectionText(guide, heading, taskHeading),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [guide, t],
+    [guide, t, taskTypes],
   );
   const options: SelectMenuOption[] = [
     { value: "", label: t("modelGuides.compareNone") },

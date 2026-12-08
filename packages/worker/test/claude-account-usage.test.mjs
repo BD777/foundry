@@ -64,7 +64,13 @@ test("maps Claude's known unified windows with top-level fallback", () => {
     ),
     {
       windows: [
-        { id: "seven_day", windowMinutes: 10080, usedPercent: 4, resetsAt },
+        {
+          id: "seven_day",
+          scope: "account",
+          windowMinutes: 10080,
+          usedPercent: 4,
+          resetsAt,
+        },
       ],
     },
   );

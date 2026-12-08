@@ -279,8 +279,11 @@ func TestAttachmentsHandFilesToASessionOnAnotherDevice(t *testing.T) {
 			"capabilities": capabilities,
 			"device":       map[string]any{"id": device, "label": device, "status": "connected", "lastSeenLabel": "online"},
 			"workspace":    map[string]any{"id": workspace, "name": "W", "localPath": path, "baseline": "main", "contextSummary": "", "acceptedCount": 0, "resolvedCount": 0},
+			"agentProfiles": []map[string]any{{
+				"id": device + "_claude", "deviceId": device, "runtime": "claude", "connectionType": "local_login", "status": "healthy",
+			}},
 			"agents": []map[string]any{{
-				"id": "agent_" + workspace, "workspaceId": workspace, "deviceId": device, "provider": "claude", "status": "healthy",
+				"id": "agent_" + workspace, "workspaceId": workspace, "deviceId": device, "profileId": device + "_claude", "provider": "claude", "status": "healthy",
 				"authMode": "local_config", "secretStored": "local", "configScope": "workspace", "configLabel": "local", "lastSeenLabel": "online",
 			}},
 		}
@@ -350,7 +353,7 @@ func TestAttachmentsHandFilesToASessionOnAnotherDevice(t *testing.T) {
 	}
 	call := mcpToolCaller(t, f.handler, token)
 
-	created, isError := call("create_session", map[string]any{"workspaceId": "ws_bob", "prompt": "read the plan", "attachments": []string{"docs/plan.md", "/work/alice/notes/plan.md"}})
+	created, isError := call("create_session", map[string]any{"workspaceId": "ws_bob", "profileId": "dev_bob_claude", "prompt": "read the plan", "attachments": []string{"docs/plan.md", "/work/alice/notes/plan.md"}})
 	if isError {
 		t.Fatal(created)
 	}
@@ -421,7 +424,7 @@ func TestAttachmentsHandFilesToASessionOnAnotherDevice(t *testing.T) {
 
 	// A create the store refuses after the files were written leaves none
 	// behind: they were never published, and are dropped.
-	if text, isError := call("create_session", map[string]any{"workspaceId": "ws_bob", "prompt": "x", "issueId": "iss_missing", "attachments": []string{"docs/plan.md"}}); !isError {
+	if text, isError := call("create_session", map[string]any{"workspaceId": "ws_bob", "profileId": "dev_bob_claude", "prompt": "x", "issueId": "iss_missing", "attachments": []string{"docs/plan.md"}}); !isError {
 		t.Fatalf("create_session in a missing Issue = %q", text)
 	}
 	refused := 0
@@ -464,14 +467,14 @@ func TestAttachmentsHandFilesToASessionOnAnotherDevice(t *testing.T) {
 	if text, isError := call("send_message", map[string]any{"sessionId": run.Session.ID, "prompt": "and this", "attachments": []string{"/etc/passwd"}}); !isError || !strings.Contains(text, "/etc/passwd: file is outside the workspace") {
 		t.Fatalf("a file outside the workspace = %q", text)
 	}
-	if text, isError := call("create_session", map[string]any{"workspaceId": "ws_bob", "prompt": "x", "attachments": []string{"att_unknown"}}); !isError || !strings.Contains(text, "no attachment att_unknown among those your session was given") {
+	if text, isError := call("create_session", map[string]any{"workspaceId": "ws_bob", "profileId": "dev_bob_claude", "prompt": "x", "attachments": []string{"att_unknown"}}); !isError || !strings.Contains(text, "no attachment att_unknown among those your session was given") {
 		t.Fatalf("an unknown attachment id = %q", text)
 	}
 	tooMany := make([]string, maxMCPAttachments+1)
 	for index := range tooMany {
 		tooMany[index] = "docs/plan.md"
 	}
-	if text, isError := call("create_session", map[string]any{"workspaceId": "ws_bob", "prompt": "x", "attachments": tooMany}); !isError || !strings.Contains(text, "at most 10 attachments") {
+	if text, isError := call("create_session", map[string]any{"workspaceId": "ws_bob", "profileId": "dev_bob_claude", "prompt": "x", "attachments": tooMany}); !isError || !strings.Contains(text, "at most 10 attachments") {
 		t.Fatalf("too many attachments = %q", text)
 	}
 }

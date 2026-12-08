@@ -172,6 +172,8 @@ export function Dialog({
   returnFocusTo,
   footer,
   headerActions,
+  headerLeading,
+  onEscapeKeyDown,
   children,
 }: {
   title: string;
@@ -196,6 +198,9 @@ export function Dialog({
   footer?: ReactNode;
   /** Extra controls beside the dialog's close button. */
   headerActions?: ReactNode;
+  /** Navigation control before the title, for a drawer with internal views. */
+  headerLeading?: ReactNode;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
   children?: ReactNode;
 }) {
   const { t } = useTranslation("ui");
@@ -243,23 +248,27 @@ export function Dialog({
             }}
             onEscapeKeyDown={(event) => {
               if (busy) event.preventDefault();
+              onEscapeKeyDown?.(event);
             }}
             onInteractOutside={(event) => {
               if (busy) event.preventDefault();
             }}
           >
             <header className={headerVariants({ layout })}>
-              <div className="min-w-0">
-                <RadixDialog.Title className={titleVariants({ layout })}>
-                  {title}
-                </RadixDialog.Title>
-                {description ? (
-                  <RadixDialog.Description
-                    className={descriptionVariants({ layout })}
-                  >
-                    {description}
-                  </RadixDialog.Description>
-                ) : null}
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                {headerLeading}
+                <div className="min-w-0 flex-1">
+                  <RadixDialog.Title className={titleVariants({ layout })}>
+                    {title}
+                  </RadixDialog.Title>
+                  {description ? (
+                    <RadixDialog.Description
+                      className={descriptionVariants({ layout })}
+                    >
+                      {description}
+                    </RadixDialog.Description>
+                  ) : null}
+                </div>
               </div>
               <div className="flex flex-none items-center gap-1">
                 {headerActions}

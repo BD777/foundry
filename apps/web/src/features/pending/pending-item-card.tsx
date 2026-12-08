@@ -40,7 +40,8 @@ import { MetaLine } from "../../components/ui/meta-line";
 import { RowMenu, type RowMenuItem } from "../../components/ui/row-menu";
 import { cn } from "../../lib/cn";
 import { pendingDecisionQuestion } from "../../lib/pending-display";
-import { relativeWhen } from "../../lib/time-format";
+import { CompactTime } from "../../components/ui/compact-time";
+import { fullWhen, relativeWhen } from "../../lib/time-format";
 import {
   pendingApprovalDetail,
   pendingCanReply,
@@ -73,6 +74,7 @@ import {
   PendingOriginLine,
   pendingQuestionChoices,
   PendingQuestionContent,
+  PendingQuestionHeader,
 } from "./pending-question-card";
 
 import {
@@ -162,11 +164,17 @@ export function PendingItemCard({
   const [busy, setBusy] = useState<"" | "send" | "state">("");
   const [sendingOption, setSendingOption] = useState("");
   const [error, setError] = useState("");
+  const questions = item.questions;
+  const grouped = Boolean(
+    questions?.length || (questionSet && questionSet.length > 1),
+  );
   const sourceLine = (
     <PendingSourceLine
       currentSessionId={currentSessionId}
+      hideGroupedSource={where === "page"}
       hideItem={hideItemSource || where === "item"}
       item={item}
+      questionRequest={grouped}
     />
   );
   if (questionSet && questionSet.length > 1)
@@ -300,12 +308,7 @@ export function PendingItemCard({
       ? ""
       : item.excerpt;
   const canReply = !resolved && !readOnly && pendingCanReply(item);
-  const when = resolved
-    ? t("item.resolved", {
-        state: t(pendingStatusKey(item)),
-        when: relativeWhen(item.resolvedAt || item.updatedAt),
-      })
-    : relativeWhen(item.createdAt);
+  const resolvedAt = item.resolvedAt || item.updatedAt;
   const compact = density === "compact";
   const { icon: KindIcon, tone } = pendingKindIcon[item.source];
 
@@ -320,13 +323,23 @@ export function PendingItemCard({
     attachments: ChatAttachment[] = [],
     selection?: ItemWaitSelection,
     answers?: string[],
+    questionSelections?: ItemWaitSelection[],
   ) => {
     if (!text.trim() || busy) return false;
     setBusy("send");
     setSendingOption(option);
     setError("");
     try {
-      if (selection || answers)
+      if (questionSelections)
+        await pending.reply(
+          item,
+          text,
+          attachments,
+          selection,
+          answers,
+          questionSelections,
+        );
+      else if (selection || answers)
         await pending.reply(item, text, attachments, selection, answers);
       else await pending.reply(item, text, attachments);
       setResponse(emptyQuestionResponse);
@@ -458,7 +471,6 @@ export function PendingItemCard({
             : option,
       )
     : [];
-  const questions = item.questions;
   const structured = Boolean(item.waitQuestion);
   const customOpen = choices.length ? response.custom : replying;
   const answer = questionAnswer(choices, response);
@@ -618,7 +630,7 @@ export function PendingItemCard({
       </span>
     ) : null;
   const meta =
-    !rowHeader ||
+    (!rowHeader && (resolved || !grouped)) ||
     sentFact ||
     handedMeta ||
     handedReasonText ||
@@ -635,14 +647,19 @@ export function PendingItemCard({
           <span className="text-ink-muted">{t(`source.${item.source}`)}</span>
         ) : null}
         {!question && handedMeta}
-        {rowHeader ? null : (
+        {rowHeader ? null : resolved ? (
           <time
             className="tabular-nums"
-            dateTime={resolved ? item.resolvedAt : item.createdAt}
-            title={resolved ? item.resolvedAt : item.createdAt}
+            dateTime={resolvedAt}
+            title={fullWhen(resolvedAt)}
           >
-            {when}
+            {t("item.resolved", {
+              state: t(pendingStatusKey(item)),
+              when: relativeWhen(resolvedAt),
+            })}
           </time>
+        ) : grouped ? null : (
+          <CompactTime at={item.createdAt} />
         )}
         {question && sentFact}
         {question && handedMeta}
@@ -695,6 +712,24 @@ export function PendingItemCard({
       )}
       data-state={item.state}
       data-question={question || undefined}
+      questionHeading={
+        questions?.length ? (
+          <div className="grid min-w-0 gap-0.5">
+            {rowHeader ? null : (
+              <PendingQuestionHeader
+                item={item}
+                title={
+                  questions.length > 1
+                    ? chat("question.titleMany", { count: questions.length })
+                    : questions[0]?.header?.trim() || chat("question.title")
+                }
+                titleId={titleId}
+              />
+            )}
+            {sourceLine}
+          </div>
+        ) : undefined
+      }
       icon={
         <IconBox
           aria-hidden="true"
@@ -722,6 +757,7 @@ export function PendingItemCard({
           sourceLine={sourceLine}
           titleId={titleId}
           topic={topic}
+          structured={Boolean(questions?.length)}
         >
           {item.assumed ? (
             <Badge tone="warn">{chat("question.state.assumed")}</Badge>
@@ -739,12 +775,21 @@ export function PendingItemCard({
               onChange={(i, response) =>
                 setResponses({ ...responses, [i]: response })
               }
-              onSubmit={async (answers) => {
-                if (await send(answers.join("\n"), "", [], undefined, answers))
+              onSubmit={async (answers, questionSelections) => {
+                if (
+                  await send(
+                    answers.join("\n"),
+                    "",
+                    [],
+                    undefined,
+                    answers,
+                    questionSelections,
+                  )
+                )
                   setResponses({});
               }}
               readOnly={!canReply}
-              sendLabel={t("item.sendAnswers")}
+              sendLabel={t("item.send")}
             />
           ) : choices.length ? (
             <QuestionFields

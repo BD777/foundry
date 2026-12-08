@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -121,6 +122,10 @@ const usageTurnColumns = `session_id, input_id, user_id, workspace_id, device_id
 	reasoning_tokens, model_requests, cost_usd, cost_source, outcome, error_class`
 
 func (s *Store) RecordUsage(ctx context.Context, record store.UsageRecord) error {
+	return s.RecordAttemptUsage(ctx, modeladmission.Attempt{}, record)
+}
+
+func (s *Store) RecordAttemptUsage(ctx context.Context, attempt modeladmission.Attempt, record store.UsageRecord) error {
 	return s.withTx(ctx, func(tx *Store) error {
 		for _, request := range record.Requests {
 			if request.RequestID == "" {
@@ -134,6 +139,9 @@ func (s *Store) RecordUsage(ctx context.Context, record store.UsageRecord) error
 			if err := tx.recordUsageTurn(ctx, *record.Turn); err != nil {
 				return err
 			}
+		}
+		if attempt.ID != "" {
+			return tx.recordAdmissionMeters(ctx, attempt, record)
 		}
 		return nil
 	})

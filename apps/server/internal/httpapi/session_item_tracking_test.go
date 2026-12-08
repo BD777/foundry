@@ -64,6 +64,30 @@ func TestAssistantFastDispatchRoutes(t *testing.T) {
 	expectStatus(t, doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, path, strings.Replace(start, "Review sample figures", "Other title", 1))), http.StatusConflict, "changed request")
 }
 
+func TestAssistantTrackedChatUsesExplicitModel(t *testing.T) {
+	t.Parallel()
+	f := newAssistantFixture(t)
+	ctx := context.Background()
+	registerHelperAccounts(t, f)
+	assistant := defaultAssistantOf(t, f.server, f.aliceID)
+	path := "/api/assistants/" + assistant.ID + "/tracked-chat"
+	const request = `{"workspaceId":"ws_alice","inputId":"0196453e-2030-7220-b4c0-000000000002","prompt":"Review the samples","title":"Sample review","profileId":"codex_local","model":"sample-model","effort":"high"}`
+	reply := doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, path, request))
+	expectStatus(t, reply, http.StatusCreated, "start on selected model")
+	receipt := decodeItemBody(t, reply)
+	sessionID, _ := receipt["sessionId"].(string)
+	session, err := f.server.store.GetAgentSessionSummary(ctx, sessionID)
+	if err != nil || session.Provider != "codex" || session.ProfileID != "codex_local" || session.Model != "sample-model" ||
+		session.Effort() != "high" || session.Input.ModelChoiceReason != "explicit" {
+		t.Fatalf("tracked session = %+v (%v)", session, err)
+	}
+	replayed := doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, path, request))
+	expectStatus(t, replayed, http.StatusCreated, "replay tracked chat")
+	if replay := decodeItemBody(t, replayed); replay["sessionId"] != sessionID || replay["itemId"] != receipt["itemId"] {
+		t.Fatalf("replay returned a different receipt: %+v", replay)
+	}
+}
+
 func TestWorkspaceChatItemTracking(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)

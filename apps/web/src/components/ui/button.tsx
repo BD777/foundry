@@ -52,6 +52,7 @@ export const buttonVariants = cva(
       },
       size: {
         sm: "fdy-button-sm h-[27px] gap-1.5 px-3 text-xs",
+        compact: "h-[27px] gap-1 px-2 text-xs",
         md: "fdy-button-md px-4 py-2 text-sm",
         lg: "fdy-button-lg px-5 py-2.5 text-md",
         icon: "fdy-button-icon-size size-8 p-0",

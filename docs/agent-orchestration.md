@@ -1,5 +1,7 @@
 # Orchestrating sub-sessions efficiently
 
+> DEV-375 · 派出工作前读取目标工作区的 `model_options`，结合任务、可用账号、额度和指南确定模型，并在派出时填写 `taskType` 和简短理由。
+
 [AGENTS.md](../AGENTS.md) · [Doc index](README.md)
 
 What slowed or broke orchestrated work in practice (2026-11-10/11), and the rule each lesson became. The orchestrator plans, briefs, reviews every diff and screenshot, merges, batch-checks and deploys. Workers implement. Integration fixes also go to a worker; the orchestrator keeps its own context for management.
@@ -21,6 +23,14 @@ What slowed or broke orchestrated work in practice (2026-11-10/11), and the rule
 - A web test that compares a DOM node itself (`assert.equal(node, x)`) can hang the runner. Compare what the node shows instead, such as text, attributes or a boolean for presence.
 
 ## Worktrees and merging
+
+- Before handing work into a workspace, call `list_sessions` with its
+  `workspaceId` and `activeOnly: true`. Different repositories or files can
+  move in parallel. Send the same work to the session already doing it. For
+  overlapping files, wait for its end report if you follow its item, ask it
+  to report back when it finishes, or use a separate Git worktree and
+  integrate after review. Helpers sharing a tree preserve others'
+  uncommitted edits and commit only their own files.
 
 - Baseline = the dev checkout's diff plus its untracked files, staged once. A worker's changes are then `git diff`: add new files with `git add -N`, and delete files with `rm`, never `git rm`, or the deletion vanishes from the diff.
 - Save screenshots under the dev checkout's `.foundry/attachments/<task>/`, not inside a worktree. Merged worktrees are deleted, and answers would lose their images.

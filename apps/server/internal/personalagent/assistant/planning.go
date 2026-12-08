@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -31,15 +32,8 @@ func (s *Service) validateItemPlan(ctx context.Context, agent store.PersonalAgen
 		len(plan.WorkRefs) > 32 || len(plan.Evidence) > 32 {
 		return invalid("plan exceeds its size limits")
 	}
-	if len(plan.Acceptance) > store.PersonalAgentItemAcceptanceMax {
-		return invalid("plan.acceptance holds at most %d criteria", store.PersonalAgentItemAcceptanceMax)
-	}
-	for i, criterion := range plan.Acceptance {
-		criterion = strings.TrimSpace(criterion)
-		if criterion == "" || utf8.RuneCountInString(criterion) > store.PersonalAgentItemCriterionMaxLength {
-			return invalid("each plan.acceptance criterion is one checkable line of at most %d characters", store.PersonalAgentItemCriterionMaxLength)
-		}
-		plan.Acceptance[i] = criterion
+	if err := validateItemDeliverables(plan.Outcome, plan.Deliverables); err != nil {
+		return err
 	}
 	roles, err := s.store.WorkspaceRolesForUser(ctx, userID)
 	if err != nil {
@@ -152,6 +146,62 @@ func (s *Service) validateItemPlan(ctx context.Context, agent store.PersonalAgen
 	graph[itemID] = plan.Dependencies
 	if err := flow.CheckItemDependencies(itemID, graph); err != nil {
 		return invalid("%v", err)
+	}
+	return nil
+}
+
+// validateItemDeliverables checks supplied fields for both agent and person edits.
+func validateItemDeliverables(outcome *string, deliverables []store.PersonalAgentItemDeliverable) error {
+	if outcome != nil && utf8.RuneCountInString(strings.TrimSpace(*outcome)) > 200 {
+		return invalid("plan.outcome must be at most 200 characters")
+	}
+	if len(deliverables) > 12 {
+		return invalid("plan.deliverables holds at most 12 deliverables")
+	}
+	ids := make(map[string]bool, len(deliverables))
+	for i, deliverable := range deliverables {
+		field := fmt.Sprintf("plan.deliverables[%d]", i)
+		id := strings.TrimSpace(deliverable.ID)
+		if id != "" {
+			if ids[id] {
+				return invalid("%s.id duplicates %q", field, id)
+			}
+			ids[id] = true
+		}
+		if n := utf8.RuneCountInString(strings.TrimSpace(deliverable.Text)); n < 1 || n > 200 {
+			return invalid("%s.text must be 1 to 200 characters", field)
+		}
+		if n := utf8.RuneCountInString(strings.TrimSpace(deliverable.DoneWhen)); n < 1 || n > 300 {
+			return invalid("%s.doneWhen must be 1 to 300 characters", field)
+		}
+		if !deliverable.State.Valid() {
+			return invalid("%s.state must be planned, in_progress, delivered or dropped", field)
+		}
+		if utf8.RuneCountInString(strings.TrimSpace(deliverable.Note)) > 200 {
+			return invalid("%s.note must be at most 200 characters", field)
+		}
+		if err := validateDeliverableRefs(field+".refs", deliverable.Refs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateDeliverableRefs(field string, refs []store.PersonalAgentItemDeliverableRef) error {
+	if len(refs) > 8 {
+		return invalid("%s holds at most 8 references", field)
+	}
+	for i, ref := range refs {
+		refField := fmt.Sprintf("%s[%d]", field, i)
+		if !ref.Kind.Valid() {
+			return invalid("%s.kind must be session, pr, file or url", refField)
+		}
+		if n := utf8.RuneCountInString(strings.TrimSpace(ref.Ref)); n < 1 || n > 2000 {
+			return invalid("%s.ref must be 1 to 2000 characters", refField)
+		}
+		if utf8.RuneCountInString(strings.TrimSpace(ref.Label)) > 80 {
+			return invalid("%s.label must be at most 80 characters", refField)
+		}
 	}
 	return nil
 }

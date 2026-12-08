@@ -74,6 +74,12 @@ async function setup(t) {
   const socketPath = join(root, "control.sock");
   const identityPath = join(root, "identity.json");
   const wedged = await wedgedRunner(socketPath);
+  t.after(() => {
+    // Clean up even when the platform could not read the child's identity.
+    if (wedged.exitCode === null && wedged.signalCode === null)
+      wedged.kill("SIGKILL");
+    rmSync(root, { recursive: true, force: true });
+  });
   writeFileSync(
     identityPath,
     JSON.stringify({
@@ -101,9 +107,7 @@ async function setup(t) {
   t.after(() => {
     client.close();
     healthy?.close();
-    if (processIdentity(wedged.pid)) wedged.kill("SIGKILL");
     rmSync(executionHostPaths().root + "/heartbeat.json", { force: true });
-    rmSync(root, { recursive: true, force: true });
   });
   return { client, wedged, health, started };
 }

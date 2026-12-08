@@ -1,0 +1,178 @@
+openapi: 3.1.0
+info:
+  title: Foundry model choice
+  version: 1.0.0
+  description: Provider settings and workspace-scoped model choice facts.
+x-oapi-codegen:
+  output-options:
+    prefer-skip-optional-pointer: true
+paths: {}
+components:
+  schemas:
+    ModelTaskType:
+      type: object
+      additionalProperties: false
+      required: [id, label]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 40 }
+        label: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 120 }
+        archived: { type: boolean }
+    ModelTaskVocabulary:
+      type: object
+      additionalProperties: false
+      required: [revision, taskTypes]
+      properties:
+        revision: { type: integer, minimum: 0 }
+        taskTypes:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/ModelTaskType"
+    ModelProviderLimits:
+      type: object
+      additionalProperties: false
+      properties:
+        qpm: { type: integer, format: int64, minimum: 1, maximum: 1000000000 }
+        tpm: { type: integer, format: int64, minimum: 1, maximum: 1000000000 }
+        maxConcurrency: { type: integer, minimum: 1, maximum: 1000000 }
+        monthlyBudgetUsdMicros:
+          {
+            type: integer,
+            format: int64,
+            minimum: 1,
+            maximum: 9007199254740991,
+          }
+    ModelProviderModelSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        limits:
+          $ref: "#/components/schemas/ModelProviderLimits"
+          x-go-type-skip-optional-pointer: false
+        price:
+          $ref: ./profiles.yaml#/components/schemas/ProfileModelPrice
+          x-go-type-skip-optional-pointer: false
+    ModelProviderSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        subscriptionThresholdPercent:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          x-go-type-skip-optional-pointer: false
+        limits:
+          $ref: "#/components/schemas/ModelProviderLimits"
+          x-go-type-skip-optional-pointer: false
+        price:
+          $ref: ./profiles.yaml#/components/schemas/ProfileModelPrice
+          x-go-type-skip-optional-pointer: false
+        models:
+          type: object
+          maxProperties: 100
+          propertyNames: { minLength: 1, maxLength: 200 }
+          additionalProperties:
+            $ref: "#/components/schemas/ModelProviderModelSettings"
+    ModelQuotaWindow:
+      type: object
+      additionalProperties: false
+      required: [limitId, scope, source]
+      properties:
+        limitId: { type: string }
+        scope:
+          { type: string, enum: [account, model, unknown], x-go-type: string }
+        model: { type: string }
+        usedPercent:
+          type: number
+          format: double
+          x-go-type-skip-optional-pointer: false
+        windowMinutes:
+          type: number
+          format: double
+          x-go-type-skip-optional-pointer: false
+        resetsAt:
+          description: Unix seconds, when supplied by the runtime.
+          type: number
+          format: double
+          x-go-type-skip-optional-pointer: false
+        source:
+          {
+            type: string,
+            enum: [native_inspection, session_observation],
+            x-go-type: string,
+          }
+        observedAt:
+          description: RFC3339. Omitted when the source cannot attest observation time.
+          type: string
+    ModelAdmissionRefusal:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string }
+        scope: { type: string }
+        model: { type: string }
+        limit:
+          type: number
+          format: double
+          x-go-type-skip-optional-pointer: false
+        used:
+          type: number
+          format: double
+          x-go-type-skip-optional-pointer: false
+        resetsAt:
+          description: Unix seconds.
+          type: number
+          format: double
+          x-go-type-skip-optional-pointer: false
+        window:
+          $ref: "#/components/schemas/ModelQuotaWindow"
+          x-go-type-skip-optional-pointer: false
+    ModelProviderFacts:
+      type: object
+      additionalProperties: false
+      required: [settings]
+      properties:
+        settings:
+          $ref: "#/components/schemas/ModelProviderSettings"
+        quotaStatus: { type: string }
+        windows:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelQuotaWindow"
+        nextCursor: { type: string }
+    ModelOption:
+      type: object
+      additionalProperties: false
+      required: [profileId, account, runtime, status, costClass]
+      properties:
+        profileId: { type: string }
+        model: { type: string }
+        account: { type: string }
+        runtime: { type: string }
+        status: { type: string }
+        costClass: { type: string }
+        usedPercent:
+          type: number
+          format: double
+          x-go-type-skip-optional-pointer: false
+        resetsAt:
+          type: number
+          format: double
+          x-go-type-skip-optional-pointer: false
+        guideId: { type: string }
+        note: { type: string }
+    ModelOptionsPage:
+      type: object
+      additionalProperties: false
+      required: [options]
+      properties:
+        options:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/ModelOption"
+        preference: { type: string, maxLength: 500 }
+        nextCursor: { type: string }

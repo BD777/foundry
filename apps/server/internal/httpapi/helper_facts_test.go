@@ -184,6 +184,42 @@ func TestPersonQuoteTravelsAsACheckedFact(t *testing.T) {
 	}
 }
 
+func TestAssistantRelaysAWholeSingleCharacterReply(t *testing.T) {
+	t.Parallel()
+	f := newHelperFixture(t, "先检查能否写入测试文件")
+	ctx := context.Background()
+	call := f.caller(t, f.conversation)
+	args := map[string]any{"sessionId": f.helper.ID, "prompt": "Write the local fixture.", "personQuote": "写"}
+
+	agentMessage := store.AgentSessionEvent{
+		ID: "evt_agent_reply", SessionID: f.conversation.ID, Level: "info", Label: store.EventLabelUserMessage,
+		At:       time.Now().UTC().Format(time.RFC3339Nano),
+		Message:  &store.TranscriptMessage{ID: "msg_agent_reply", Kind: "user", Text: "写"},
+		Metadata: &store.AgentSessionEventMetadata{SentBySessionID: f.helper.ID},
+	}
+	if err := f.db.AppendAgentSessionEvent(ctx, agentMessage); err != nil {
+		t.Fatal(err)
+	}
+	if text, failed := call("send_message", args); !failed || !strings.Contains(text, "personQuote is not in") {
+		t.Fatalf("a single character from a longer person message or an agent message was accepted: %v %s", failed, text)
+	}
+
+	personMessage := store.AgentSessionEvent{
+		ID: "evt_person_reply", SessionID: f.conversation.ID, Level: "info", Label: store.EventLabelUserMessage,
+		At:      time.Now().UTC().Format(time.RFC3339Nano),
+		Message: &store.TranscriptMessage{ID: "msg_person_reply", Kind: "user", Text: "写"},
+	}
+	if err := f.db.AppendAgentSessionEvent(ctx, personMessage); err != nil {
+		t.Fatal(err)
+	}
+	if text, failed := call("send_message", args); failed {
+		t.Fatalf("send_message with the person's whole reply: %s", text)
+	}
+	if !messageReached(t, f.server.store, f.helper.ID, "Write the local fixture.\n\n"+personQuoteHeading, "> 写") {
+		t.Fatal("the person's whole reply did not reach the helper")
+	}
+}
+
 func createdSessionID(t *testing.T, answer string) string {
 	t.Helper()
 	_, rest, found := strings.Cut(answer, `"id": "`)

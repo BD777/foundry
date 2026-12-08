@@ -30,13 +30,26 @@ func (s *Service) CaptureInboxOrigin(ctx context.Context, agent store.PersonalAg
 	received := time.Now()
 	userID := agent.UserID
 	attachments := store.NormalizeChatAttachments(input.Attachments)
-	annotations := store.NormalizeSessionInputAnnotations(input.Annotations)
 	if err := flow.Capture(userID, channel, input.MessageID, input.Text, len(attachments) > 0); err != nil {
 		return store.PersonalAgentInboxEntry{}, &personalagent.Refusal{Status: http.StatusBadRequest, Err: err}
 	}
 	if err := s.checkItemOfMessage(ctx, agent, input.ItemID); err != nil {
 		return store.PersonalAgentInboxEntry{}, err
 	}
+	entry, err := s.store.CapturePersonalAgentInbox(ctx, s.inboxCaptureEntry(ctx, agent, channel, input, origin))
+	if err == nil {
+		s.timeInbox(entry, dispatchtiming.Elapsed("inbox.receipt", received), true)
+	}
+	if errors.Is(err, store.ErrIdempotencyConflict) {
+		err = &personalagent.Refusal{Status: http.StatusConflict, Err: err}
+	}
+	return entry, err
+}
+
+// inboxCaptureEntry builds the same durable input for direct person messages
+// and item actions that capture one in their write transaction.
+func (s *Service) inboxCaptureEntry(ctx context.Context, agent store.PersonalAgent, channel string, input store.PersonalAgentInboxCapture, origin *store.PersonalAgentInboxOrigin) store.PersonalAgentInboxEntry {
+	userID := agent.UserID
 	// The default assistant keeps the ids it had before there were several.
 	id := flow.Key("inbox", userID, channel, input.MessageID)
 	switch {
@@ -45,23 +58,16 @@ func (s *Service) CaptureInboxOrigin(ctx context.Context, agent store.PersonalAg
 	case !agent.IsDefault:
 		id = flow.Key("inbox", userID, agent.ID, channel, input.MessageID)
 	}
-	entry, err := s.store.CapturePersonalAgentInbox(ctx, store.PersonalAgentInboxEntry{
+	return store.PersonalAgentInboxEntry{
 		ID: id, UserID: userID, AssistantID: agent.ID, Channel: channel, MessageID: input.MessageID,
 		Text: input.Text, InputID: flow.InputID(id),
 		Origin:       origin,
-		Attachments:  attachments,
-		Annotations:  annotations,
+		Attachments:  input.Attachments,
+		Annotations:  input.Annotations,
 		ItemID:       input.ItemID,
 		WorkspaceRef: input.WorkspaceRef,
 		Timezone:     s.PersonLocation(ctx, agent).String(),
-	})
-	if err == nil {
-		s.timeInbox(entry, dispatchtiming.Elapsed("inbox.receipt", received), true)
 	}
-	if errors.Is(err, store.ErrIdempotencyConflict) {
-		err = &personalagent.Refusal{Status: http.StatusConflict, Err: err}
-	}
-	return entry, err
 }
 
 // DrainInbox resumes persisted inputs after device/account

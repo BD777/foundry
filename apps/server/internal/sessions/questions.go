@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -10,6 +11,51 @@ import (
 // QuestionReplyOpen opens the envelope an answer to a session's question
 // travels in (@bd777/foundry-protocol agentQuestionReplyText).
 const QuestionReplyOpen = "<send_user_message_question_reply>"
+
+const QuestionReplyClose = "</send_user_message_question_reply>"
+
+// FoundryAnswerPrompt normalizes old queued answers before delivery. Native
+// runners only interpret their reply envelope for their own prompts.
+func FoundryAnswerPrompt(prompt string, source *store.AgentSessionInputSource) string {
+	if !isQuestionAnswer(source) {
+		return prompt
+	}
+	before, body, found := strings.Cut(prompt, QuestionReplyOpen)
+	if !found {
+		return prompt
+	}
+	body, after, closed := strings.Cut(body, QuestionReplyClose)
+	var replies []struct {
+		Question string `json:"question"`
+		Answer   string `json:"answer"`
+	}
+	if closed && json.Unmarshal([]byte(body), &replies) == nil && len(replies) > 0 {
+		// JSON escaping keeps literal native reply markers out of the message.
+		encoded, _ := json.MarshalIndent(replies, "", "  ")
+		prompt = before + "[Foundry] The person answered your questions in Needs you:\n" + string(encoded) + after
+	}
+	return strings.ReplaceAll(prompt, QuestionReplyOpen, "&lt;send_user_message_question_reply>")
+}
+
+func nativeQuestionReply(prompt string) bool {
+	body, ok := strings.CutPrefix(prompt, QuestionReplyOpen)
+	if !ok {
+		return false
+	}
+	body, _, closed := strings.Cut(body, QuestionReplyClose)
+	var replies []struct {
+		QuestionItemID string `json:"questionItemId"`
+	}
+	if !closed || json.Unmarshal([]byte(body), &replies) != nil {
+		return false
+	}
+	for _, reply := range replies {
+		if reply.QuestionItemID != "" {
+			return true
+		}
+	}
+	return false
+}
 
 // QuestionEventWindow is how many of a session's latest events are read for
 // the question it waits on.

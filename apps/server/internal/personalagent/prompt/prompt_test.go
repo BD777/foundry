@@ -23,6 +23,9 @@ var update = flag.Bool("update", false, "rewrite testdata/*.golden from the outp
 // system.md alone; from that version it covers system.md and every skill.
 // Changing any instruction fails here until it gets a new Version and line.
 var promptVersions = map[string]string{
+	"2026-12-08.3": "5a52ecaa5c1faa621d0674f254344595994b809594064aed6a9b193855f5f670", // Deliverable verification and relayed approvals.
+	"2026-12-08.2": "1e6c7cff29ccc5e1e1c94d7db8bab62a2983c3c7c88dfccac7c14d93cf800bec", // DEV-377: coordinate from active workspace turns.
+	"2026-12-08.1": "e930852e949efb395aa0fb8aaa8752ecaec0a0a5f1498e864adc9dc54fd44019",
 	"2026-12-07.9": "04ee1341e29fc7a01e76eb5e0315d4af2d97cbd757cf4ceb1e7f4d1319ba8324", // DEV-373: restore handoff guidance for the structured operations.
 	"2026-12-07.8": "96f7599e4e6dd4af64539921052228512f651de8182ccb7f02756cdb39781541", // DEV-373: keep question routing details in the handoff skill.
 	"2026-12-07.7": "8a3a4113bf54e6ef49cdbe2154ac296a9e01c48530e0584aad96c9c60fea4073", // DEV-373: shared structured Needs you operations.

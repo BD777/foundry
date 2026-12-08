@@ -154,6 +154,21 @@ func (t *HealthTracker) Observe(key, sessionID string, at time.Time, active int,
 	return opened
 }
 
+// ObserveAdmissionThrottle respects an explicit retry time on the first
+// throttle, and otherwise uses the breaker's storm and probe rules.
+func (t *HealthTracker) ObserveAdmissionThrottle(key, sessionID string, at time.Time, active int, hint time.Duration) {
+	t.Observe(key, sessionID, at, active, hint)
+	if hint > 0 {
+		d := t.domain(key)
+		if !d.open {
+			d.reopen(at)
+			d.limit = min(d.ceiling, max(1, active/2))
+		} else {
+			d.cooldownUntil = later(d.cooldownUntil, d.hintUntil)
+		}
+	}
+}
+
 // reopen opens the breaker at at: the cooldown for the current level, never
 // shorter than the provider's Retry-After hint.
 func (d *domainHealth) reopen(at time.Time) {
@@ -240,6 +255,13 @@ func (t *HealthTracker) Snapshot(key string, now time.Time, ceiling, active int)
 		}
 	}
 	return status
+}
+
+// HasAdmissionEvidence reports whether a throttle or an unusable-account
+// report established a learned ceiling. Configured limits apply separately.
+func (t *HealthTracker) HasAdmissionEvidence(key string) bool {
+	d := t.domains[key]
+	return d != nil && !d.lastEvent.IsZero()
 }
 
 // RecordFailover notes that a session was moved off the domain at at.
@@ -492,4 +514,19 @@ func Primary(candidates []Candidate) (index int, ok bool) {
 		}
 	}
 	return 0, false
+}
+
+// EquivalentAccounts orders accounts with headroom in an already validated
+// equivalence set. Legacy model tiers have no meaning inside this set.
+func EquivalentAccounts(candidates []Candidate) []int {
+	var ready, recovering []int
+	for _, candidate := range candidates {
+		switch {
+		case candidate.admissible():
+			ready = append(ready, candidate.Index)
+		case candidate.spillable():
+			recovering = append(recovering, candidate.Index)
+		}
+	}
+	return append(ready, recovering...)
 }

@@ -196,14 +196,21 @@ func (s *Server) answerItemWait(ctx context.Context, entry store.PendingItem, in
 	if err != nil {
 		return store.PendingItem{}, err
 	}
+	display := store.AgentSessionQuestionAnswer{Question: item.Plan.WaitingFor, Answer: answer}
+	if selection := input.Selection; selection != nil {
+		display.Answer = strings.TrimSpace(selection.Custom)
+		for _, index := range indexes {
+			display.Options = append(display.Options, item.Plan.WaitQuestion.Choices[index].Label)
+		}
+	}
 	ref := store.PersonalAgentItemRef{AssistantID: item.AssistantID, ItemID: item.ID}
 	target := s.assistant.ItemSignalTarget(ctx, ref)
 	inbox := store.SessionInboxItem{
 		SessionID: target.SessionID, SenderSessionID: target.SessionID,
 		InputID:           uuid.NewSHA1(itemWaitAnswerSpace, []byte(entry.ID)).String(),
-		Prompt:            personalagent.ItemAnswerFrame(item.ID, item.Plan.WaitingFor, answer, indexes),
+		Prompt:            personalagent.ItemAnswerFrame(item.ID, item.Plan.WaitingFor, answer, indexes, display.Options),
 		RequestedDelivery: store.DeliveryBoundary,
-		InputSource:       personalagent.RelaySource(store.NoticeKindQuestionAnswer, item.Plan.WaitingFor, answer),
+		InputSource:       personalagent.RelaySource(store.NoticeKindQuestionAnswer, entry.ID, item.Plan.WaitingFor, answer, display),
 	}
 	if target.SessionID == "" {
 		// No session follows the item now: the answer waits on it for the next

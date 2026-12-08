@@ -417,6 +417,7 @@ var deviceOwnedRows = []deviceRows{
 	{"device_connector_visibility_checks", "device_id"},
 	{"device_profiles", "device_id"},
 	{"profile_checks", "device_id"},
+	{"model_provider_settings", "device_id"},
 	{"profile_promotions", "device_id"},
 	{"provider_health", "json_extract(payload_json, '$.deviceId')"},
 	// Its copies of profile credentials (httpapi.agentProfileSecretID:

@@ -1,0 +1,67 @@
+{
+  "manifestVersion": 1,
+  "id": "e2e-connector-replay",
+  "name": "Synthetic connector replay",
+  "version": "1.0.0",
+  "protocol": 1,
+  "connectors": [
+    {
+      "kind": "e2e-connector-replay",
+      "label": "Synthetic connector replay",
+      "tool": { "command": "curl", "source": "device" },
+      "serverHeld": {
+        "instances": "many",
+        "fields": [
+          {
+            "id": "baseUrl",
+            "type": "url",
+            "required": true,
+            "label": "Fixture URL"
+          }
+        ],
+        "steps": [["baseUrl"]],
+        "probe": [
+          {
+            "id": "capabilities",
+            "method": "GET",
+            "path": "/fixture/capabilities",
+            "extract": { "values": { "scope": "/scope" } }
+          },
+          {
+            "id": "routes",
+            "method": "GET",
+            "path": "/fixture/routes",
+            "extract": {
+              "routes": {
+                "items": "/routes",
+                "method": "/method",
+                "path": "/path",
+                "access": "/access"
+              }
+            }
+          }
+        ],
+        "upstream": {
+          "baseField": "baseUrl",
+          "pathPrefix": "/fixture",
+          "headers": {}
+        },
+        "access": {
+          "from": "probe:routes",
+          "default": "deny",
+          "allowBy": {
+            "value": "probe:capabilities/scope",
+            "map": { "full": ["write"] }
+          }
+        },
+        "session": {
+          "env": {
+            "REPLAY_FIXTURE_BASE": "{gatewayBase}",
+            "REPLAY_FIXTURE_TOKEN": "{standIn}"
+          }
+        },
+        "network": { "holdings": ["device"], "publicOnly": true }
+      }
+    }
+  ]
+}

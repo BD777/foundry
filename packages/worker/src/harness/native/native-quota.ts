@@ -43,6 +43,7 @@ export function codexQuotaWindows(result: unknown): NativeAccountUsage[] {
       return [
         {
           id: `${key}:${slot}`,
+          scope: key === "codex" ? ("account" as const) : ("unknown" as const),
           label:
             text(bucket.limitName) ?? (key === "codex" ? undefined : text(key)),
           usedPercent: percent(window.usedPercent),
@@ -58,17 +59,32 @@ const claudeQuotaDefinitions: readonly {
   id: string;
   windowMinutes: number;
   label?: string;
+  scope: NativeAccountUsage["scope"];
 }[] = [
-  { id: "five_hour", windowMinutes: 300 },
-  { id: "seven_day", windowMinutes: 10080 },
-  { id: "seven_day_oauth_apps", windowMinutes: 10080, label: "OAuth apps" },
-  { id: "seven_day_opus", windowMinutes: 10080, label: "Opus" },
-  { id: "seven_day_sonnet", windowMinutes: 10080, label: "Sonnet" },
+  { id: "five_hour", windowMinutes: 300, scope: "account" },
+  { id: "seven_day", windowMinutes: 10080, scope: "account" },
+  {
+    id: "seven_day_oauth_apps",
+    windowMinutes: 10080,
+    label: "OAuth apps",
+    scope: "unknown",
+  },
+  { id: "seven_day_opus", windowMinutes: 10080, label: "Opus", scope: "model" },
+  {
+    id: "seven_day_sonnet",
+    windowMinutes: 10080,
+    label: "Sonnet",
+    scope: "model",
+  },
 ];
 const claudeRateLimitDefinitions = [
   ...claudeQuotaDefinitions,
-  { id: "seven_day_overage_included", windowMinutes: 10080 },
-  { id: "overage" },
+  {
+    id: "seven_day_overage_included",
+    windowMinutes: 10080,
+    scope: "unknown" as const,
+  },
+  { id: "overage", scope: "unknown" as const },
 ];
 
 export function claudeQuotaWindows(result: unknown): NativeAccountUsage[] {
@@ -82,6 +98,7 @@ export function claudeQuotaWindows(result: unknown): NativeAccountUsage[] {
     value: unknown,
     windowMinutes?: number,
     label?: string,
+    scope: NativeAccountUsage["scope"] = "unknown",
   ) => {
     const window = record(value);
     if (!window) return;
@@ -92,13 +109,14 @@ export function claudeQuotaWindows(result: unknown): NativeAccountUsage[] {
     windows.push({
       id,
       label,
+      scope,
       usedPercent: percent(window.utilization),
       windowMinutes,
       resetsAt: positive(reset),
     });
   };
-  for (const { id, windowMinutes, label } of claudeQuotaDefinitions)
-    append(id, limits[id], windowMinutes, label);
+  for (const { id, windowMinutes, label, scope } of claudeQuotaDefinitions)
+    append(id, limits[id], windowMinutes, label, scope);
   if (Array.isArray(limits.model_scoped)) {
     const names = new Map<string, number>();
     for (const row of limits.model_scoped) {
@@ -106,7 +124,7 @@ export function claudeQuotaWindows(result: unknown): NativeAccountUsage[] {
       if (!label) continue;
       const count = names.get(label) ?? 0;
       names.set(label, count + 1);
-      append(`model:${label}:${count}`, row, 10080, label);
+      append(`model:${label}:${count}`, row, 10080, label, "model");
     }
   }
   if (limits.extra_usage?.is_enabled === true) {
@@ -198,6 +216,7 @@ export function antigravityQuotaWindows(result: unknown): NativeAccountUsage[] {
       groupRows.push({
         id,
         label,
+        scope: "unknown",
         usedPercent,
         windowMinutes: antigravityWindowMinutes(bucket.window),
         resetsAt: positive(reset),

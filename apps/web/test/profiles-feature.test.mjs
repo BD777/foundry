@@ -29,9 +29,6 @@ function createRoot(container) {
   return wrapped;
 }
 const { ProfilesFeature } = await import("../src/features/profiles/index.ts");
-const { WorkspaceExecutionDefaultFeature } =
-  await import("../src/features/agent-defaults/index.ts");
-
 const profile = {
   authMode: "custom",
   baseUrl: "https://relay.test/v1",
@@ -153,6 +150,11 @@ function serveProfiles({ path, body, method }) {
       },
     });
   if (path === "/api/worker-groups") return Response.json([]);
+  if (path === "/api/model-guides/vocabulary")
+    return Response.json({
+      revision: 1,
+      taskTypes: [{ id: "review", label: "Review" }],
+    });
   if (path === "/api/model-guides")
     return Response.json({ guides: guidesOverride ?? [flashSummary] });
   if (path === "/api/model-guides/resolve") {
@@ -210,7 +212,7 @@ test("the model guides list opens a guide's details", async () => {
   assert.ok(row);
   assert.match(row.textContent, /flash-1017/);
   assert.match(row.textContent, /2 aliases/);
-  assert.match(row.textContent, /Fast and cheap/);
+  assert.match(row.closest("li").textContent, /Fast and cheap/);
   assert.match(row.textContent, /Orchestrator/);
   await act(async () => {
     row.click();
@@ -226,13 +228,13 @@ test("the model guides list opens a guide's details", async () => {
   assert.match(text, /58\.3 tok\/s/);
   assert.match(text, /2\.4 s/);
   assert.match(text, /Skipped the tests twice/);
-  assert.match(text, /Add to the pitfalls of the flash-1017 guide/);
-  assert.ok(dialog.querySelector('button[aria-label="Copy the example"]'));
+  assert.match(text, /Edit guide/);
+  assert.ok(dialog.querySelector("details:not([open])"));
   assert.ok(dialog.querySelector('a[href*="sess_42"]'));
   assert.equal(
     dialog.querySelectorAll("textarea, input[type=text]").length,
     0,
-    "guides are read-only",
+    "the initial guide view has no editor",
   );
 });
 
@@ -248,616 +250,21 @@ test("without guides the section says how they come to exist", async () => {
   );
 });
 
-test("the default execution model links to its guide, or says there is none", async () => {
-  const view = await renderFeature({ tab: "default" });
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  });
-  const link = window.document.querySelector(
-    'button[aria-label="Open the guide for DeepSeek Flash 1017"]',
-  );
-  assert.ok(link);
-  assert.match(link.textContent, /Guide: DeepSeek Flash 1017/);
-  assert.ok(
-    view.requests.some(
-      (request) =>
-        request.path === "/api/model-guides/resolve" &&
-        request.method === "GET",
-    ),
-  );
-  document.body.replaceChildren();
-  resolveOverride = { suggestedId: "gpt-5", suggestedIdTaken: false };
-  const empty = await renderFeature({ tab: "default" });
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  });
-  assert.match(empty.container.textContent, /No guide yet/);
-});
-
-const groupMember = (model, providerId = "p1", runtime = "codex") => ({
-  providerKind: "api",
-  providerId,
-  runtime,
-  model,
-  tokensPerMinute: 6_000_000,
-  weight: 1,
-});
-
-/** One saved group whose members come from two providers, and the default naming it. */
-function serveWorkerGroups() {
-  const group = {
-    id: "wg_flash",
-    label: "DeepSeek Flash",
-    members: [
-      groupMember("deepseek-v4.1-flash-1017"),
-      groupMember("deepseek/deepseek-flash", "p2"),
-    ],
-    createdAt: "2026-11-10T10:00:00Z",
-    updatedAt: "2026-11-10T10:00:00Z",
-  };
-  const groups = [group];
-  const executionDefault = { workerGroupId: group.id, scope: "global", group };
-  return {
-    groups,
-    serve(request) {
-      if (request.path === "/api/execution-default" && request.method === "GET")
-        return Response.json({
-          saved: executionDefault,
-          effective: executionDefault,
-        });
-      if (request.path === "/api/worker-groups" && request.method === "GET")
-        return Response.json(groups);
-      if (request.path === "/api/worker-groups" && request.method === "POST") {
-        const created = { ...group, ...request.body, id: "wg_new" };
-        groups.push(created);
-        return Response.json(created, { status: 201 });
-      }
-      return serveProfiles(request);
-    },
-  };
-}
-
 const settle = () =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
   });
-
-test("the default execution model can be a worker group, managed in the Worker groups section", async () => {
-  const { serve } = serveWorkerGroups();
-  const view = await renderFeature({ tab: "default" }, serve);
-  await settle();
-  assert.match(
-    view.container.textContent,
-    /Worker group DeepSeek Flash \(2 models\)/,
-  );
-  assert.ok(view.query('button[aria-label^="Worker group:"]'));
-  assert.ok(
-    !view.query('button[aria-label^="Model provider:"]'),
-    "a group default shows no provider or model fields",
-  );
-  assert.equal(
-    view.query('[aria-label="Group name"]'),
-    null,
-    "groups are edited in their own section, not here",
-  );
-  assert.ok(view.buttonWithText("Manage worker groups"));
-  await unmount(view.root);
-});
-
-test("a worker group is created with members from different providers", async () => {
-  const { serve } = serveWorkerGroups();
-  const view = await renderFeature(
-    {
-      tab: "groups",
-      agentProfiles: [
-        {
-          id: "agy-only",
-          label: "ZZZ Antigravity",
-          runtime: "antigravity",
-          connectionType: "local_login",
-          deviceId: "a",
-          origin: "device",
-          model: "gemini",
-        },
-      ],
-    },
-    serve,
-  );
-  await settle();
-  const editGroup = view.query(
-    'button[aria-label="Edit worker group DeepSeek Flash"]',
-  );
-  assert.ok(editGroup);
-  assert.match(editGroup.textContent, /By quota/);
-  await view.clickButton("New worker group");
-  await view.type('input[aria-label="Group name"]', "Fast fallback");
-  assert.ok(view.query('button[aria-label^="Provider of model 1"]'));
-  await view.clickButton("Save group");
-  const created = view.requests.find(
-    (request) =>
-      request.method === "POST" && request.path === "/api/worker-groups",
-  );
-  assert.ok(created);
-  assert.equal(created.body.label, "Fast fallback");
-  assert.equal(created.body.members[0].providerId, "p1");
-  assert.equal(created.body.members[0].runtime, "codex");
-  assert.ok(created.body.members[0].model);
-  assert.equal("providerId" in created.body, false);
-  assert.match(view.container.textContent, /Fast fallback/);
-  await unmount(view.root);
-});
-
-test("worker group weights lock while another model has a quota", async () => {
-  const { serve } = serveWorkerGroups();
-  const view = await renderFeature({ tab: "groups" }, serve);
-  await settle();
-  await view.clickButton("DeepSeek Flash");
-  await view.type('input[aria-label="Tokens per minute for model 2"]', "");
-  await settle();
-
-  const section = view.query('[aria-label="Worker groups"]');
-  const weights = [
-    ...section.querySelectorAll('input[aria-label^="Rotation weight"]'),
-  ];
-  assert.equal(weights.length, 2);
-  assert.ok(weights.every((input) => input.disabled));
-  assert.equal(
-    weights[0].getAttribute("aria-describedby"),
-    "worker-group-mode-hint",
-  );
-  assert.match(
-    section.querySelector("#worker-group-mode-hint").textContent,
-    /Weights are not used\./,
-  );
-  assert.equal(
-    section.querySelector('.fdy-field-hint[data-tone="warning"]').textContent,
-    "Other models have quotas set, so this model will not be selected. Add Tokens / minute, or clear every quota to use weights.",
-  );
-  assert.match(
-    section.textContent,
-    /Picks by remaining quota: each new worker gets the model with the most tokens left in the last minute\. Weights are not used\. Members a device cannot use are skipped\./,
-  );
-  await unmount(view.root);
-});
-
-test("worker group weights edit when no model has a quota", async () => {
-  const { serve } = serveWorkerGroups();
-  const view = await renderFeature({ tab: "groups" }, serve);
-  await settle();
-  await view.clickButton("DeepSeek Flash");
-  await view.type('input[aria-label="Tokens per minute for model 1"]', "");
-  await view.type('input[aria-label="Tokens per minute for model 2"]', "");
-  await settle();
-
-  const section = view.query('[aria-label="Worker groups"]');
-  const weights = [
-    ...section.querySelectorAll('input[aria-label^="Rotation weight"]'),
-  ];
-  assert.equal(weights.length, 2);
-  assert.ok(weights.every((input) => !input.disabled));
-  assert.equal(
-    section.querySelector('.fdy-field-hint[data-tone="warning"]'),
-    null,
-  );
-  assert.match(
-    section.textContent,
-    /No quotas set: new workers rotate through the models by weight\. Members a device cannot use are skipped\./,
-  );
-  await unmount(view.root);
-});
-
-async function renderWorkspaceExecution(
-  executionDefault,
-  endpoint,
-  groups = [],
-) {
-  const container = window.document.createElement("div");
-  window.document.body.append(container);
-  const root = createRoot(container);
-  const requests = [];
-  const workspaceId = "ws_execution";
-  globalThis.fetch = async (input, init = {}) => {
-    const request = {
-      method: init.method ?? "GET",
-      path: new URL(String(input)).pathname,
-      body: init.body ? JSON.parse(init.body) : undefined,
-    };
-    requests.push(request);
-    if (
-      request.method === "GET" &&
-      request.path === `/api/workspaces/${workspaceId}/execution-default`
-    )
-      return Response.json(executionDefault);
-    if (request.method === "GET" && request.path === "/api/worker-groups")
-      return Response.json(groups);
-    if (request.method === "GET" && request.path.endsWith("/models"))
-      return Response.json([]);
-    if (
-      request.method === "GET" &&
-      request.path === "/api/model-guides/resolve"
-    )
-      return Response.json({
-        suggestedId: endpoint.model,
-        suggestedIdTaken: false,
-      });
-    if (
-      request.method === "PUT" &&
-      request.path === `/api/workspaces/${workspaceId}/execution-default`
-    ) {
-      const saved = { ...request.body, scope: "workspace" };
-      return Response.json({ workspaceId, saved, effective: saved });
-    }
-    throw new Error(`unexpected ${request.method} ${request.path}`);
-  };
-  await act(async () => {
-    root.render(
-      createElement(WorkspaceExecutionDefaultFeature, {
-        profiles: [],
-        servers: [endpoint],
-        workspaceId,
-      }),
-    );
-  });
-  await settle();
-
-  const choose = async (ariaLabel, optionText) => {
-    const trigger = [...window.document.querySelectorAll("button")].find(
-      (button) => {
-        const label = button.getAttribute("aria-label") ?? "";
-        return label === ariaLabel || label.startsWith(`${ariaLabel}:`);
-      },
-    );
-    assert.ok(trigger, `missing ${ariaLabel} picker`);
-    await act(async () => {
-      trigger.dispatchEvent(
-        new window.PointerEvent("pointerdown", { bubbles: true, button: 0 }),
-      );
-      trigger.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    const option = [
-      ...window.document.querySelectorAll('[role="menuitemradio"]'),
-    ].find((item) => item.textContent.includes(optionText));
-    assert.ok(option, `missing ${optionText} in ${ariaLabel}`);
-    await act(async () => {
-      option.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-  };
-  const clickButton = async (text) => {
-    const button = [...window.document.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent.trim() === text,
-    );
-    assert.ok(button, `missing ${text}`);
-    await act(async () => {
-      button.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-  };
-  const clickAria = async (ariaLabel) => {
-    const button = window.document.querySelector(
-      `button[aria-label="${ariaLabel}"]`,
-    );
-    assert.ok(button, `missing button ${ariaLabel}`);
-    await act(async () => {
-      button.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-  };
-  return { choose, clickAria, clickButton, container, requests, root };
-}
-
-test("workspace execution saves the API endpoint, model and effort as protocol fields only", async () => {
-  const endpoint = {
-    ...profile,
-    id: "prof_byte_llm",
-    label: "byte-llm-gateway",
-    model: "gpt-5",
-    models: ["gpt-5", "flux/GPT-6.1-Sol"],
-  };
-  const view = await renderWorkspaceExecution(
-    { effective: { scope: "none" } },
-    endpoint,
-  );
-  try {
-    assert.match(
-      view.container.textContent,
-      /Agents hand work to this model only after you start orchestration with \/foundry-orchestration in a chat; otherwise they use their own subagents as usual\./,
-    );
-    await view.choose("Model provider", "byte-llm-gateway");
-    await view.choose("Model", "flux/GPT-6.1-Sol");
-    await view.choose("Effort", "High");
-    await view.clickButton("Save workspace override");
-    const saved = view.requests.find((request) => request.method === "PUT");
-    assert.deepEqual(saved.body, {
-      providerKind: "api",
-      providerId: endpoint.id,
-      runtime: "codex",
-      model: "flux/GPT-6.1-Sol",
-      effort: "high",
-      alternatives: [],
-    });
-    assert.equal("workerGroupId" in saved.body, false);
-    assert.equal("modelPoolId" in saved.body, false);
-  } finally {
-    await unmount(view.root);
-  }
-});
-
-test("workspace execution saves model and worker group alternatives as protocol fields only", async () => {
-  const endpoint = {
-    ...profile,
-    id: "prof_alternatives",
-    label: "Alternatives gateway",
-    model: "gpt-5",
-    models: ["gpt-5", "gpt-6.1"],
-  };
-  const group = {
-    id: "wg_fallback",
-    label: "Fallback group",
-    members: [groupMember("deepseek-v4.1-flash-1017")],
-    createdAt: "2026-11-12T10:00:00Z",
-    updatedAt: "2026-11-12T10:00:00Z",
-  };
-  const view = await renderWorkspaceExecution(
-    {
-      effective: {
-        providerKind: "api",
-        providerId: endpoint.id,
-        runtime: "codex",
-        model: "gpt-5",
-        effort: "high",
-        alternatives: [],
-        scope: "global",
-      },
-    },
-    endpoint,
-    [group],
-  );
-  try {
-    await view.clickButton("Add");
-    await view.choose("Model provider 1", "Alternatives gateway");
-    await view.choose("Model 1", "gpt-6.1");
-    await view.choose("Effort 1", "High");
-    await view.clickButton("Add");
-    await view.choose("Source 2", "A worker group");
-    await view.choose("Worker group 2", "Fallback group");
-    await view.clickButton("Save workspace override");
-
-    const saved = view.requests.find((request) => request.method === "PUT");
-    assert.deepEqual(saved.body.alternatives, [
-      {
-        providerKind: "api",
-        providerId: endpoint.id,
-        runtime: "codex",
-        model: "gpt-6.1",
-        effort: "high",
-      },
-      { workerGroupId: group.id },
-    ]);
-    assert.equal("group" in saved.body.alternatives[1], false);
-  } finally {
-    await unmount(view.root);
-  }
-});
-
-test("removing a workspace execution alternative changes the saved payload", async () => {
-  const endpoint = {
-    ...profile,
-    id: "prof_remove_alternative",
-    label: "Removal gateway",
-    model: "gpt-5",
-    models: ["gpt-5", "gpt-6.1"],
-  };
-  const saved = {
-    providerKind: "api",
-    providerId: endpoint.id,
-    runtime: "codex",
-    model: "gpt-5",
-    effort: "high",
-    alternatives: [
-      {
-        providerKind: "api",
-        providerId: endpoint.id,
-        runtime: "codex",
-        model: "gpt-6.1",
-        effort: "high",
-      },
-      {
-        providerKind: "api",
-        providerId: endpoint.id,
-        runtime: "codex",
-        model: "gpt-5",
-        effort: "low",
-      },
-    ],
-    scope: "workspace",
-  };
-  const view = await renderWorkspaceExecution(
-    { saved, effective: saved },
-    endpoint,
-  );
-  try {
-    await view.clickAria("Remove alternative 1");
-    await view.clickButton("Save workspace override");
-    const request = view.requests.find(
-      (candidate) => candidate.method === "PUT",
-    );
-    assert.deepEqual(request.body.alternatives, [saved.alternatives[1]]);
-  } finally {
-    await unmount(view.root);
-  }
-});
-
-test("a workspace without an override shows the inherited execution alternatives read-only", async () => {
-  const endpoint = {
-    ...profile,
-    id: "prof_inherited_alternatives",
-    label: "Inherited gateway",
-    model: "gpt-5",
-    models: ["gpt-5", "gpt-6.1"],
-  };
-  const group = {
-    id: "wg_inherited",
-    label: "Inherited group",
-    members: [groupMember("deepseek-v4.1-flash-1017")],
-    createdAt: "2026-11-12T10:00:00Z",
-    updatedAt: "2026-11-12T10:00:00Z",
-  };
-  const inherited = {
-    providerKind: "api",
-    providerId: endpoint.id,
-    runtime: "codex",
-    model: "gpt-5",
-    effort: "high",
-    alternatives: [
-      {
-        providerKind: "api",
-        providerId: endpoint.id,
-        runtime: "codex",
-        model: "gpt-6.1",
-        effort: "high",
-      },
-      { workerGroupId: group.id, group },
-    ],
-    scope: "global",
-  };
-  const view = await renderWorkspaceExecution(
-    { effective: inherited },
-    endpoint,
-    [group],
-  );
-  try {
-    assert.match(view.container.textContent, /The orchestrator may also use/);
-    assert.match(
-      view.container.textContent,
-      /Inherited from the global default/,
-    );
-    assert.match(
-      view.container.textContent,
-      /Inherited gateway · gpt-6\.1 · High/,
-    );
-    assert.match(view.container.textContent, /Worker group Inherited group/);
-    assert.match(view.container.textContent, /2 alternatives/);
-    assert.equal(
-      view.container.querySelector('button[aria-label^="Model provider 1"]'),
-      null,
-    );
-    assert.equal(
-      view.container.querySelector('button[aria-label="Remove alternative 1"]'),
-      null,
-    );
-  } finally {
-    await unmount(view.root);
-  }
-});
-
-test("execution summary names an API model and an unresolved worker group", async () => {
-  const endpoint = {
-    ...profile,
-    id: "prof_byte_llm",
-    label: "byte-llm-gateway",
-    model: "flux/GPT-6.1-Sol",
-  };
-  const modelView = await renderWorkspaceExecution(
-    {
-      effective: {
-        providerKind: "api",
-        providerId: endpoint.id,
-        runtime: "codex",
-        model: "flux/GPT-6.1-Sol",
-        effort: "high",
-        scope: "global",
-      },
-    },
-    endpoint,
-  );
-  try {
-    assert.match(
-      modelView.container.textContent,
-      /byte-llm-gateway · flux\/GPT-6\.1-Sol · High — global default/,
-    );
-  } finally {
-    await unmount(modelView.root);
-  }
-
-  const groupView = await renderWorkspaceExecution(
-    {
-      effective: {
-        workerGroupId: "wgroup_missing",
-        scope: "global",
-      },
-    },
-    endpoint,
-  );
-  try {
-    assert.match(
-      groupView.container.textContent,
-      /wgroup_missing \(worker group no longer available\)/,
-    );
-    assert.doesNotMatch(
-      groupView.container.textContent,
-      /\(no longer available\) · · Runtime default/,
-    );
-  } finally {
-    await unmount(groupView.root);
-  }
-});
-
-test("model pickers show a placeholder, never a selectable placeholder option", async () => {
-  const empty = { scope: "global" };
-  const view = await renderFeature({ tab: "default" }, (request) =>
-    request.path === "/api/execution-default" && request.method === "GET"
-      ? Response.json({ effective: empty })
-      : serveProfiles(request),
-  );
-  await settle();
-  const triggers = [
-    ...view.container.querySelectorAll('button[aria-haspopup="menu"]'),
-  ];
-  assert.ok(triggers.length >= 2, "the provider and model pickers render");
-  let menusWithItems = 0;
-  for (const trigger of triggers) {
-    await act(async () => {
-      trigger.dispatchEvent(
-        new window.PointerEvent("pointerdown", { bubbles: true, button: 0 }),
-      );
-      trigger.click();
-    });
-    await settle();
-    const labels = [
-      ...window.document.querySelectorAll(
-        '[role="menuitemradio"], [role="option"], [role="menuitem"]',
-      ),
-    ].map((item) => item.textContent.trim());
-    if (labels.length) menusWithItems += 1;
-    assert.ok(
-      !labels.some((label) => /^choose (a|an) /i.test(label)),
-      `no placeholder option among ${JSON.stringify(labels)}`,
-    );
-    await act(async () => {
-      window.document.dispatchEvent(
-        new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      );
-    });
-  }
-  assert.ok(menusWithItems > 0, "at least one picker opened with options");
-  const { agents } = await import("../src/i18n/locales/en/agents.ts");
-  for (const key of ["chooseProvider", "chooseModel"])
-    assert.equal(key in agents.executionDefault, false, key);
-  await unmount(view.root);
-});
 
 test("the guides section lists the models in use that no guide covers, with a suggested id and an example sentence", async () => {
   resolveOverride = { suggestedId: "gpt-5", suggestedIdTaken: false };
   const view = await renderFeature({ tab: "guides" });
   await settle();
   const notice = view.query("[data-unlinked-models]");
-  assert.ok(notice, "the default model has no guide");
+  assert.ok(notice, "the configured model has no guide");
   assert.match(notice.textContent, /Models without a guide/);
   assert.match(notice.textContent, /gpt-5/);
   assert.match(notice.textContent, /Suggested id: gpt-5/);
-  assert.match(notice.textContent, /Execution models/);
+  assert.match(notice.textContent, /Relay/);
   assert.ok(notice.querySelector('button[aria-label="Copy the example"]'));
   assert.ok(
     view.requests.some(
@@ -907,6 +314,7 @@ async function renderFeature(overrides = {}, serve = serveProfiles) {
     const request = {
       method: init.method ?? "GET",
       path: new URL(String(input)).pathname,
+      query: new URL(String(input)).searchParams,
       body: init.body ? JSON.parse(init.body) : undefined,
     };
     requests.push(request);
@@ -949,7 +357,9 @@ async function renderFeature(overrides = {}, serve = serveProfiles) {
     const input = query(selector);
     assert.ok(input, `missing input for ${selector}`);
     const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
+      input instanceof window.HTMLTextAreaElement
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype,
       "value",
     ).set;
     await act(async () => {
@@ -1338,7 +748,7 @@ test("Model providers is a flat section menu in two groups, and the filters belo
         [...group.querySelectorAll("a")].map((item) => item.textContent),
       ]),
       [
-        ["Execution", ["Execution models", "Worker groups", "Model guides"]],
+        ["Execution", ["Model guides"]],
         [
           "Model sources",
           ["Subscriptions", "API endpoints", "Launch environments"],
@@ -1348,27 +758,15 @@ test("Model providers is a flat section menu in two groups, and the filters belo
     const items = [...nav.querySelectorAll("a")];
     assert.deepEqual(
       items.map((item) => item.textContent),
-      [
-        "Execution models",
-        "Worker groups",
-        "Model guides",
-        "Subscriptions",
-        "API endpoints",
-        "Launch environments",
-      ],
+      ["Model guides", "Subscriptions", "API endpoints", "Launch environments"],
     );
     assert.deepEqual(
       items.map((item) => item.getAttribute("href")),
-      [
-        "default",
-        "groups",
-        "guides",
-        "subscriptions",
-        "endpoints",
-        "environments",
-      ].map((section) => `/model-providers/${section}`),
+      ["guides", "subscriptions", "endpoints", "environments"].map(
+        (section) => `/model-providers/${section}`,
+      ),
     );
-    assert.equal(items[3].getAttribute("aria-current"), "page");
+    assert.equal(items[1].getAttribute("aria-current"), "page");
     assert.ok(view.query('[aria-label="Runtime"]'));
     assert.ok(view.query('[aria-label^="Device"]'));
     // The page-wide default execution model may name Relay; its endpoint
@@ -1379,7 +777,7 @@ test("Model providers is a flat section menu in two groups, and the filters belo
       ),
     );
     await act(async () => {
-      items[4].dispatchEvent(
+      items[2].dispatchEvent(
         new window.MouseEvent("click", { bubbles: true, cancelable: true }),
       );
     });
@@ -1387,7 +785,7 @@ test("Model providers is a flat section menu in two groups, and the filters belo
   } finally {
     await unmount(view.root);
   }
-  for (const tab of ["default", "groups", "guides"]) {
+  for (const tab of ["guides"]) {
     const other = await renderFeature({ tab });
     try {
       assert.equal(other.query('[aria-label="Runtime"]'), null, tab);
@@ -1645,108 +1043,136 @@ test("a refused check is reported inline on its device", async () => {
 });
 
 /** One group whose members run on two accounts, with the server's live domain state. */
-function serveGroupWithDomains(domains) {
-  const group = {
-    id: "wg_flash",
-    label: "DeepSeek Flash",
-    members: [
-      groupMember("deepseek-v4.1-flash-1017"),
-      groupMember("deepseek/deepseek-flash", "p2"),
-    ],
-    ...(domains ? { domains } : {}),
-    createdAt: "2026-11-10T10:00:00Z",
-    updatedAt: "2026-11-10T10:00:00Z",
-  };
-  const executionDefault = { workerGroupId: group.id, scope: "global", group };
-  return {
-    serve(request) {
-      if (request.path === "/api/execution-default" && request.method === "GET")
-        return Response.json({
-          saved: executionDefault,
-          effective: executionDefault,
-        });
-      if (request.path === "/api/worker-groups" && request.method === "GET")
-        return Response.json([group]);
-      if (
-        request.path === "/api/worker-groups/wg_flash" &&
-        request.method === "PUT"
-      )
-        return Response.json({ ...group, ...request.body });
-      return serveProfiles(request);
-    },
-  };
-}
-
-test("each member shows its tier and the live state of its account, and a fallback can be chosen", async () => {
-  const cooldownUntil = new Date(Date.now() + 5.5 * 60_000).toISOString();
-  const { serve } = serveGroupWithDomains([
-    {
-      profileId: "p1",
-      runtime: "codex",
-      state: "limited",
-      cooldownUntil,
-      level: 1,
-      limit: 2,
-      active: 2,
-      signalsInWindow: 5,
-      failoversLastHour: 3,
-    },
-    {
-      profileId: "p2",
-      runtime: "codex",
-      state: "healthy",
-      level: 0,
-      limit: 4,
-      active: 2,
-      signalsInWindow: 0,
-      failoversLastHour: 0,
-    },
-  ]);
-  const view = await renderFeature({ tab: "groups" }, serve);
-  await settle();
-  await act(async () => {
-    view.query('button[aria-label="Edit worker group DeepSeek Flash"]').click();
+test("guide task previews and stale edits preserve the draft and require the newest revision", async () => {
+  const view = await renderFeature({ tab: "guides" }, (request) => {
+    if (
+      request.path === "/api/model-guides" &&
+      request.query.get("taskType") === "review"
+    )
+      return Response.json({
+        guides: [{ ...flashSummary, taskBullets: ["Inspect the diff first."] }],
+      });
+    if (request.path.endsWith("/flash-1017") && request.method === "PUT") {
+      if (request.body.expectedRevision === 2)
+        return Response.json(
+          {
+            code: "revision_conflict",
+            guide: {
+              ...flashDetail.guide,
+              revision: 3,
+              sections: { summary: "Other editor's summary" },
+            },
+          },
+          { status: 409 },
+        );
+      return Response.json({
+        guide: {
+          ...flashDetail.guide,
+          revision: 4,
+          sections: request.body.sections,
+        },
+        saved: true,
+      });
+    }
+    return serveProfiles(request);
   });
-  const roleOf = (index) => view.query(`[aria-label="Role of model ${index}"]`);
-  const segment = (index, label) =>
-    [...roleOf(index).querySelectorAll("button")].find(
-      (button) => button.textContent === label,
+  try {
+    await settle();
+    const filter = view.query('button[aria-label^="Task type"]');
+    assert.ok(filter);
+    await act(async () => {
+      filter.dispatchEvent(
+        new window.PointerEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+      filter.click();
+    });
+    await settle();
+    const review = [
+      ...document.querySelectorAll('[role="menuitemradio"], [role="option"]'),
+    ].find((row) => row.textContent.includes("Review"));
+    assert.ok(review, "vocabulary task can be selected");
+    await act(async () => {
+      review.click();
+    });
+    await settle();
+    const guide = view
+      .query('button[aria-label="Open guide DeepSeek Flash 1017"]')
+      .closest("li");
+    assert.match(guide.textContent, /Fast and cheap.*Inspect the diff first/);
+    await view.clickButton("DeepSeek Flash 1017");
+    await view.clickButton("Edit guide");
+    await view.type("textarea", "My draft");
+    await view.type(".fdy-dialog input[required]", "Tighten summary");
+    await view.clickButton("Save");
+    assert.match(view.query(".fdy-dialog").textContent, /now at revision 3/);
+    assert.match(
+      view.query(".fdy-dialog").textContent,
+      /Other editor's summary/,
     );
-  assert.equal(segment(1, "Primary").getAttribute("aria-checked"), "true");
-  assert.match(
-    view.container.textContent,
-    /Rate limited · back in about 6 min · switched to a fallback 3 times in the last hour/,
-  );
-  assert.match(view.container.textContent, /Healthy · 2\/4 sessions/);
-
-  await act(async () => {
-    segment(1, "Fallback").click();
-  });
-  await view.clickButton("Save group");
-  const saved = view.requests.find(
-    (request) =>
-      request.method === "PUT" &&
-      request.path === "/api/worker-groups/wg_flash",
-  );
-  assert.equal(saved.body.members[0].tier, 2);
-  assert.equal("tier" in saved.body.members[1], false);
-  await unmount(view.root);
+    assert.equal(view.query("textarea").value, "My draft");
+    await view.clickButton("Use this revision with my draft");
+    await view.clickButton("Save");
+    const writes = view.requests.filter((request) => request.method === "PUT");
+    assert.deepEqual(
+      writes.map((request) => request.body.expectedRevision),
+      [2, 3],
+    );
+    assert.deepEqual(writes[1].body.sections, { summary: "My draft" });
+  } finally {
+    await unmount(view.root);
+  }
 });
 
-test("a member with no domain data shows no status line", async () => {
-  const { serve } = serveGroupWithDomains(undefined);
-  const view = await renderFeature({ tab: "groups" }, serve);
-  await settle();
-  await act(async () => {
-    view.query('button[aria-label="Edit worker group DeepSeek Flash"]').click();
-  });
-  assert.doesNotMatch(
-    view.container.textContent,
-    /Healthy|Rate limited|Probing|Recovering/,
+test("provider limits retain saved model overrides and leave price unset when blank", async () => {
+  const view = await renderFeature({ tab: "endpoints" }, (request) =>
+    request.path === "/api/model-providers/p1/facts"
+      ? Response.json({
+          settings: request.body ?? {
+            models: { "gpt-5": { limits: { qpm: 20 } } },
+          },
+        })
+      : serveProfiles(request),
   );
-  assert.ok(
-    view.query('[aria-label="Role of model 1"]'),
-    "the tier control is still shown",
-  );
-  await unmount(view.root);
+  try {
+    await view.clickButton("Limits and pricing");
+    assert.ok(
+      view.query(
+        '.fdy-dialog input[placeholder="e.g. gpt-5.4-mini"].fdy-field-boxed',
+      ),
+    );
+    assert.match(
+      view.query(".fdy-dialog").textContent,
+      /may exceed the monthly budget/,
+    );
+    await view.type('.fdy-dialog input[type="number"]', "120");
+    await view.clickButton("Save");
+    const write = view.requests.find((request) => request.method === "PUT");
+    assert.deepEqual(write.body, {
+      limits: { qpm: 120 },
+      models: { "gpt-5": { limits: { qpm: 20 } } },
+    });
+  } finally {
+    await unmount(view.root);
+  }
+});
+
+test("missing device and profile messages are localized without hiding other failures", async () => {
+  const { i18n } = await import("../src/i18n/index.ts");
+  const { accountErrorMessage } =
+    await import("../src/features/profiles/account-error-message.ts");
+  const previous = i18n.language;
+  try {
+    await i18n.changeLanguage("zh-CN");
+    assert.match(
+      accountErrorMessage("device not found"),
+      /已离线或已移除.*重试/,
+    );
+    assert.match(
+      accountErrorMessage("profile not found"),
+      /模型账号已不可用.*刷新模型目录/,
+    );
+    assert.equal(accountErrorMessage("rate limited"), "rate limited");
+  } finally {
+    await i18n.changeLanguage(previous);
+  }
 });

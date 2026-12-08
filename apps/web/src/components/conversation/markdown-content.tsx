@@ -24,6 +24,7 @@ import {
   fencedBlocks,
   InlineCode,
   markdownBlocks,
+  readingHeadings,
   markdownLinkClass,
   MarkdownSourceContext,
   useMarkdownTranslations,
@@ -553,6 +554,7 @@ export function MarkdownContent({
   tableMaxHeight,
   typedText = false,
   preserveBreaks = false,
+  variant = "conversation",
 }: {
   children: ReactNode;
   className?: string;
@@ -577,33 +579,44 @@ export function MarkdownContent({
   typedText?: boolean;
   /** Render soft line breaks as written, including inside Markdown lists. */
   preserveBreaks?: boolean;
+  /** Embedded reading surfaces use understated headings and relaxed leading. */
+  variant?: "conversation" | "reading";
 }) {
-  const components = useMemo(
-    () =>
-      (fileReferences?.length || deviceFiles) &&
-      onOpenFileReference &&
-      !streaming
+  const linksFiles = Boolean(
+    (fileReferences?.length || deviceFiles) &&
+    onOpenFileReference &&
+    !streaming,
+  );
+  const components = useMemo(() => {
+    const base =
+      linksFiles && onOpenFileReference
         ? fileLinkComponents(
             fileReferences ?? [],
             onOpenFileReference,
             fileRoot,
             deviceFiles,
           )
-        : markdownComponents,
-    [deviceFiles, fileReferences, fileRoot, onOpenFileReference, streaming],
-  );
+        : markdownComponents;
+    return variant === "reading" ? { ...base, ...readingHeadings } : base;
+  }, [
+    deviceFiles,
+    fileReferences,
+    fileRoot,
+    linksFiles,
+    onOpenFileReference,
+    variant,
+  ]);
   // Streamdown keeps rendered blocks while their text is unchanged; new
   // links (the turn ended, its paths verified, a pending file written) need
   // a fresh render.
-  const linked =
-    components === markdownComponents
-      ? ""
-      : [
-          `${deviceFiles ? "device:" : ""}${fileRoot ?? ""}`,
-          ...(fileReferences ?? []).map(
-            (reference) => `${reference.pending ? "?" : ""}${reference.text}`,
-          ),
-        ].join("\n");
+  const linked = !linksFiles
+    ? ""
+    : [
+        `${deviceFiles ? "device:" : ""}${fileRoot ?? ""}`,
+        ...(fileReferences ?? []).map(
+          (reference) => `${reference.pending ? "?" : ""}${reference.text}`,
+        ),
+      ].join("\n");
   if (typeof children !== "string") {
     return <>{children}</>;
   }
@@ -615,7 +628,12 @@ export function MarkdownContent({
     <div
       className={cn(
         "fdy-markdown w-full min-w-0 [overflow-wrap:anywhere]",
-        !typedText && (compact ? "leading-[1.45]" : "leading-[1.65]"),
+        !typedText &&
+          (variant === "reading"
+            ? "text-md leading-[1.75]"
+            : compact
+              ? "leading-[1.45]"
+              : "leading-[1.65]"),
         className,
       )}
     >

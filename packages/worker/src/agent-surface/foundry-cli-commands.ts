@@ -13,6 +13,8 @@ export type FlagKind =
   | "string"
   /** The next word, a positive whole number. */
   | "number"
+  /** The next word, a whole number including zero. */
+  | "nonnegative"
   /** Present or not; takes no word. */
   | "boolean"
   /** The next word, split at commas; the flag may repeat. */
@@ -59,6 +61,15 @@ const ALIAS_FLAGS: Record<string, FlagSpec> = {
   "--provider": flag("providerId"),
   "--runtime": flag("runtime"),
   "--model": flag("model"),
+};
+const GUIDE_EVIDENCE_FLAGS: Record<string, FlagSpec> = {
+  "--sessions": flag("sessionIds", "list"),
+  "--evidence-inputs": flag("evidenceInputIds", "list"),
+};
+const GUIDE_EDIT_FLAGS: Record<string, FlagSpec> = {
+  ...GUIDE_EVIDENCE_FLAGS,
+  "--expected-revision": flag("expectedRevision", "nonnegative"),
+  "--change": flag("changeSummary"),
 };
 const field = (
   argument: string,
@@ -253,7 +264,8 @@ export const foundryCommands: Record<
         "--profile": flag("profileId"),
         "--provider": flag("provider"),
         "--model": flag("model"),
-        "--worker-group": flag("workerGroupId"),
+        "--task-type": flag("taskType"),
+        "--model-choice-reason": flag("modelChoiceReason"),
         "--context": flag("importedContext"),
         "--issue": flag("issueId"),
         "--fork": flag("forkSessionId"),
@@ -276,6 +288,7 @@ export const foundryCommands: Record<
         "--profile": flag("profileId"),
         "--provider": flag("provider"),
         "--model": flag("model"),
+        "--model-choice-reason": flag("modelChoiceReason"),
       },
     },
     cancel: { tool: "cancel_session", positional: "sessionId", flags: {} },
@@ -380,6 +393,12 @@ export const foundryCommands: Record<
         "--workspace": flag("workspaceId"),
         "--session": flag("sessionId"),
         "--replace-owner": flag("replaceOwner", "boolean"),
+        "--profile": flag("profileId"),
+        "--provider": flag("provider"),
+        "--model": flag("model"),
+        "--effort": flag("effort"),
+        "--task-type": flag("taskType"),
+        "--model-choice-reason": flag("modelChoiceReason"),
         ...prompt,
       },
     },
@@ -540,7 +559,7 @@ export const foundryCommands: Record<
     },
   },
   // The person's Foundry setup no other tool covers (area: execution,
-  // workspace_defaults, worker_groups, devices).
+  // workspace_defaults, devices).
   "foundry-settings": {
     get: {
       tool: "foundry_settings",
@@ -661,32 +680,19 @@ export const foundryCommands: Record<
         "--code": flag("code"),
       },
     },
-    "execution-default": {
-      tool: "get_execution_default",
-      flags: { "--workspace": flag("workspaceId") },
-    },
-  },
-  "worker-group": {
-    list: { tool: "worker_groups", fixed: { action: "list" }, flags: {} },
-    create: {
-      tool: "worker_groups",
-      fixed: { action: "save" },
-      flags: {
-        "--label": flag("label"),
-        "--members": flag("members", "json"),
-      },
-    },
-    update: {
-      tool: "worker_groups",
-      positional: "id",
-      fixed: { action: "save" },
-      flags: {
-        "--label": flag("label"),
-        "--members": flag("members", "json"),
-      },
-    },
   },
   model: {
+    options: {
+      tool: "model_options",
+      flags: {
+        "--workspace": flag("workspaceId"),
+        "--task-type": flag("taskType"),
+        "--profile": flag("profileId"),
+        "--session": flag("sessionId"),
+        "--cursor": flag("cursor"),
+        "--limit": flag("limit", "number"),
+      },
+    },
     list: {
       tool: "list_models",
       flags: {
@@ -726,7 +732,25 @@ export const foundryCommands: Record<
   },
   // Model guides: what to know before handing work to a model.
   "model-guides": {
-    list: { tool: "model_guides", fixed: { action: "list" }, flags: {} },
+    list: {
+      tool: "model_guides",
+      fixed: { action: "list" },
+      flags: { "--task-type": flag("taskType") },
+    },
+    "get-vocabulary": {
+      tool: "model_guides",
+      fixed: { action: "get_vocabulary" },
+      flags: {},
+    },
+    "edit-vocabulary": {
+      tool: "model_guides",
+      fixed: { action: "edit_vocabulary" },
+      flags: {
+        ...GUIDE_EVIDENCE_FLAGS,
+        "--expected-revision": flag("expectedRevision", "nonnegative"),
+        "--entries": flag("entries", "json"),
+      },
+    },
     get: {
       tool: "model_guides",
       positional: "id",
@@ -740,14 +764,15 @@ export const foundryCommands: Record<
     resolve: {
       tool: "model_guides",
       fixed: { action: "resolve" },
-      flags: ALIAS_FLAGS,
+      flags: { ...ALIAS_FLAGS, "--task-type": flag("taskType") },
     },
     upsert: {
       tool: "model_guides",
       positional: "id",
       fixed: { action: "upsert" },
       flags: {
-        "--change": flag("changeSummary"),
+        ...GUIDE_EDIT_FLAGS,
+        "--task-notes": flag("taskNotes", "json"),
         "--name": flag("displayName"),
         "--owner": flag("owner"),
         "--family": flag("family"),
@@ -767,13 +792,13 @@ export const foundryCommands: Record<
       tool: "model_guides",
       positional: "id",
       fixed: { action: "add_alias" },
-      flags: { ...ALIAS_FLAGS, "--change": flag("changeSummary") },
+      flags: { ...ALIAS_FLAGS, ...GUIDE_EDIT_FLAGS },
     },
     "remove-alias": {
       tool: "model_guides",
       positional: "id",
       fixed: { action: "remove_alias" },
-      flags: { ...ALIAS_FLAGS, "--change": flag("changeSummary") },
+      flags: { ...ALIAS_FLAGS, ...GUIDE_EDIT_FLAGS },
     },
     observe: {
       tool: "model_guides",
@@ -782,7 +807,10 @@ export const foundryCommands: Record<
       flags: {
         "--body": flag("body"),
         "--body-file": flag("body", "file"),
-        "--sessions": flag("sessionIds", "list"),
+        ...GUIDE_EVIDENCE_FLAGS,
+        "--task-type": flag("taskType"),
+        "--outcome": flag("outcome"),
+        "--effort": flag("effort"),
       },
     },
   },

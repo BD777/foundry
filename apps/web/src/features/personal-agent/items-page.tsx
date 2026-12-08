@@ -1,3 +1,4 @@
+import { useItemCompletion } from "./item-completion";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -31,6 +32,7 @@ import {
 } from "./items-model";
 import { ItemConversation, ItemPaneHeader } from "./item-conversation";
 import { ItemDetail } from "./items-detail";
+import { ItemDetailPane } from "./items-detail-pane";
 import { homeOptions } from "./items-home";
 import { ItemsList } from "./items-list";
 import { workspaceLabel } from "./items-marks";
@@ -113,7 +115,6 @@ export function AssistantItemsPage({
   };
   const query = useDebounced(search.trim(), 250);
   const reviewing = tab === "review";
-  const [busyId, setBusyId] = useState("");
   const [tickError, setTickError] = useState("");
 
   const bounds =
@@ -145,18 +146,12 @@ export function AssistantItemsPage({
     await Promise.all([reloadList(), detail.reload()]);
   };
 
-  const tick = async (item: PersonalAgentItem) => {
-    setBusyId(item.id);
-    setTickError("");
-    try {
-      await personalItemActions.setStatus(assistantId, item, "done");
-      await reloadAll();
-    } catch (reason) {
-      setTickError(serverErrorText(reason));
-    } finally {
-      setBusyId("");
-    }
-  };
+  const completion = useItemCompletion(async (item, reason) => {
+    await personalItemActions.setStatus(assistantId, item, "done", reason);
+    void reloadAll().catch((error: unknown) =>
+      setTickError(serverErrorText(error)),
+    );
+  }, setTickError);
 
   const tabOptions: SegmentOption<ItemsTab>[] = [
     { value: "open", label: t("items.tabs.open") },
@@ -253,9 +248,9 @@ export function AssistantItemsPage({
     item: withNeedsYou(detail.value.item),
   };
   const rowProps = {
-    busyId,
+    busyId: completion.busyId,
     onOpen: onSelectItem,
-    onTick: (item: PersonalAgentItem) => void tick(item),
+    onTick: completion.request,
     selectedItemId,
     workspaces,
     workspacesLoaded,
@@ -263,6 +258,7 @@ export function AssistantItemsPage({
 
   return (
     <div className="flex h-full min-h-0 min-w-0">
+      {completion.dialog}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-1 flex-col sidebar:w-[312px] sidebar:flex-none",
@@ -390,17 +386,33 @@ export function AssistantItemsPage({
               ])}
               onBack={backToList}
               onOpenTrackedChat={openTrackedChat}
+              renderPanel={(tab, onTab, onClose, insideDialog) => (
+                <ItemDetailPane
+                  assistantId={selectedDetail.assistantId}
+                  detail={selectedDetail}
+                  insideDialog={insideDialog}
+                  items={visibleItems.filter(
+                    (entry) => entry.status === "open",
+                  )}
+                  onChanged={reloadAll}
+                  onClose={onClose}
+                  onOpenTrackedChat={openTrackedChat}
+                  onTab={onTab}
+                  operations={operations.value ?? []}
+                  tab={tab}
+                  workspaces={workspaces}
+                  workspacesLoaded={workspacesLoaded}
+                />
+              )}
               refreshItem={detail.reload}
               sidebarCollapsed={sidebarCollapsed}
               workspaces={workspaces}
             >
-              {(openSource) => (
+              {(openSource, onOpenPanel) => (
                 <ItemDetail
-                  assistantId={assistantId}
+                  assistantId={selectedDetail.assistantId}
                   detail={selectedDetail}
-                  items={visibleItems.filter(
-                    (entry) => entry.status === "open",
-                  )}
+                  onOpenPanel={onOpenPanel}
                   onChanged={reloadAll}
                   onOpenTrackedChat={openTrackedChat}
                   onOpenAssistant={onOpenAssistant}
@@ -408,12 +420,15 @@ export function AssistantItemsPage({
                     backToList();
                     void reloadList();
                   }}
-                  operations={operations.value ?? []}
-                  needsYou={renderNeedsYou?.(
-                    selectedDetail.item,
-                    reloadAll,
-                    openSource,
-                  )}
+                  needsYou={
+                    selectedDetail.item.needsYou?.length
+                      ? renderNeedsYou?.(
+                          selectedDetail.item,
+                          reloadAll,
+                          openSource,
+                        )
+                      : undefined
+                  }
                   workspaces={workspaces}
                   workspacesLoaded={workspacesLoaded}
                 />

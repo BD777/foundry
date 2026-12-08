@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"errors"
+	"github.com/foundry-dev/foundry/apps/server/internal/modeladmission"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -65,7 +67,8 @@ func (s *Service) DispatchOrWait(ctx context.Context, session store.AgentSession
 			attemptCtx, cancel := context.WithTimeout(ctx, dispatchAttemptTimeout)
 			err = s.devices.Dispatch(attemptCtx, session)
 			cancel()
-			if err == nil || ctx.Err() != nil || !s.devices.Connected(session.DeviceID) {
+			var refusal *modeladmission.Refusal
+			if err == nil || errors.As(err, &refusal) || ctx.Err() != nil || !s.devices.Connected(session.DeviceID) {
 				break
 			}
 			// Dispatch returns an error only before the Worker takes the
@@ -75,6 +78,10 @@ func (s *Service) DispatchOrWait(ctx context.Context, session store.AgentSession
 		err = s.devices.Dispatch(context.WithoutCancel(ctx), session)
 	}
 	if err != nil {
+		var refusal *modeladmission.Refusal
+		if errors.As(err, &refusal) {
+			return s.FailUndelivered(context.WithoutCancel(ctx), session, refusal.Error()), err
+		}
 		if session.DeviceID != "" && !s.devices.Connected(session.DeviceID) {
 			return s.waitForDevice(ctx, session), nil
 		}
@@ -92,6 +99,10 @@ func (s *Service) DispatchOrWait(ctx context.Context, session store.AgentSession
 // FailUndelivered). It comes back failed, with the dispatch's error.
 func (s *Service) DispatchOrFail(ctx context.Context, session store.AgentSession, failure func(error) string) (store.AgentSession, error) {
 	if err := s.devices.Dispatch(context.WithoutCancel(ctx), session); err != nil {
+		var refusal *modeladmission.Refusal
+		if errors.As(err, &refusal) {
+			return s.FailUndelivered(context.WithoutCancel(ctx), session, refusal.Error()), err
+		}
 		return s.FailUndelivered(ctx, session, failure(err)), err
 	}
 	return session, nil

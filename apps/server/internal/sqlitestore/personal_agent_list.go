@@ -181,6 +181,10 @@ func scanItem(row interface{ Scan(...any) error }, extraColumns ...any) (store.P
 	}
 	if item.Plan != nil {
 		item.Plan.WorkspaceID = item.HomeWorkspaceID
+		for i := range item.Plan.Deliverables {
+			d := &item.Plan.Deliverables[i]
+			d.VerificationStale = store.DeliverableVerificationStale(*d)
+		}
 	}
 	if origin != "" {
 		item.Origin = &store.PersonalAgentItemOrigin{}
@@ -277,6 +281,13 @@ func (s *Store) addPersonalAgentItem(ctx context.Context, actor string, item sto
 		return item, err
 	}
 	item.HomeWorkspaceID = home
+	changes, err := resolveItemDeliverables(&item, nil, actor, now)
+	if err != nil {
+		return item, err
+	}
+	if err := checkItemClose(item, ""); err != nil {
+		return item, err
+	}
 	plan, err := encodeItemPlan(item.Plan)
 	if err != nil {
 		return item, err
@@ -299,9 +310,13 @@ func (s *Store) addPersonalAgentItem(ctx context.Context, actor string, item sto
 	if err := s.recordItemEvent(ctx, item, now, actor, store.PersonalAgentItemEventCreated, store.PersonalAgentItemEventDetail{}); err != nil {
 		return item, err
 	}
+	if err := s.recordDeliverableChanges(ctx, item, actor, now, nil, changes, nil); err != nil {
+		return item, err
+	}
 	if item.Plan != nil {
 		item.Plan.WorkspaceID = item.HomeWorkspaceID
 	}
+	item.WritingSessionID = ""
 	return item, nil
 }
 
@@ -341,11 +356,25 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 		if err := checkItemFields(actor, item); err != nil {
 			return err
 		}
+		now := paNow()
+		changes, err := resolveItemDeliverables(&item, previous.Plan, actor, now)
+		if err != nil {
+			return err
+		}
+		if item.DeliverableAction != nil && item.DeliverableAction.Kind == "reject" && previous.ArchivedAt != "" {
+			return invalidDeliverable("restore the item before rejecting a deliverable")
+		}
+		events, err := applyDeliverableAction(&item, actor, now)
+		if err != nil {
+			return err
+		}
+		if err := checkItemClose(item, previous.Status); err != nil {
+			return err
+		}
 		plan, err := encodeItemPlan(item.Plan)
 		if err != nil {
 			return err
 		}
-		now := paNow()
 		switch {
 		case item.Status == store.PersonalAgentItemOpen:
 			item.ClosedAt = ""
@@ -372,14 +401,25 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 			item.HomeWorkspaceID, item.AssistantID, item.ID); err != nil {
 			return fmt.Errorf("save personal agent item: %w", err)
 		}
-		if err := tx.recordItemChanges(ctx, actor, now, previous, item); err != nil {
+		if err := tx.recordItemChanges(ctx, actor, now, previous, item, changes); err != nil {
 			return err
 		}
-		item.StatusReason = ""
-		// A plan change (progress, next action, evidence) records no event.
+		if err := tx.recordDeliverableChanges(ctx, item, actor, now, previous.Plan, changes, events); err != nil {
+			return err
+		}
+		if action := item.DeliverableAction; action != nil && action.Kind == "reject" {
+			if _, err := tx.CapturePersonalAgentInbox(ctx, *action.RejectionMessage); err != nil {
+				return err
+			}
+		}
+		item.StatusReason, item.WritingSessionID, item.DeliverableAction = "", "", nil
 		tx.itemChanged(item, previous.HomeWorkspaceID, item.HomeWorkspaceID)
 		if item.Plan != nil {
 			item.Plan.WorkspaceID = item.HomeWorkspaceID
+			for i := range item.Plan.Deliverables {
+				d := &item.Plan.Deliverables[i]
+				d.VerificationStale = store.DeliverableVerificationStale(*d)
+			}
 		}
 		saved = item
 		return nil
@@ -388,13 +428,19 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 }
 
 // recordItemChanges writes the timeline events of what a save changed: the
-// words or time, owner, status, summary, and an archive cleared by reopening.
-func (s *Store) recordItemChanges(ctx context.Context, actor, now string, previous, item store.PersonalAgentListItem) error {
+// words or time, the person's output edits, owner, status, summary, and an
+// archive cleared by reopening.
+func (s *Store) recordItemChanges(ctx context.Context, actor, now string, previous, item store.PersonalAgentListItem, changes []store.PersonalAgentItemDeliverableChange) error {
 	record := func(kind string, detail store.PersonalAgentItemEventDetail) error {
 		return s.recordItemEvent(ctx, previous, now, actor, kind, detail)
 	}
-	if previous.Text != item.Text || previous.When != item.When || previous.At != item.At {
-		if err := record(store.PersonalAgentItemEventEdited, store.PersonalAgentItemEventDetail{}); err != nil {
+	edit := store.PersonalAgentItemEventDetail{}
+	if actor == store.PersonalAgentActorPerson {
+		edit.Reason = itemDeliverableEditReason(previous.Plan, item.Plan, changes)
+		edit.DeliverableChanges = changes
+	}
+	if previous.Text != item.Text || previous.When != item.When || previous.At != item.At || edit.Reason != "" {
+		if err := record(store.PersonalAgentItemEventEdited, edit); err != nil {
 			return err
 		}
 	}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -44,6 +46,31 @@ func (s *Store) ListSessionPage(ctx context.Context, query store.SessionListQuer
 		where = append(where, `agent_sessions.parent_session_id = ?`)
 		args = append(args, parent)
 	}
+	columns, joins := "", ""
+	const fileLimit = 8
+	if query.ActiveOnly {
+		where = append(where, "agent_sessions.status IN "+store.ActiveSessionStatusesSQL)
+		joins = ` LEFT JOIN pa_item_helpers AS helper ON helper.session_id=agent_sessions.id
+			LEFT JOIN pa_items AS item ON item.id=COALESCE(helper.item_id, (
+				SELECT task.item_id FROM pa_tasks AS task
+				WHERE task.session_id=agent_sessions.id AND task.item_id<>''
+				ORDER BY task.created_at DESC, task.id DESC LIMIT 1
+			)) AND item.user_id=? AND item.text<>'' `
+		args = append([]any{query.ItemUserID}, args...)
+		columns = `, COALESCE(NULLIF(json_extract(agent_sessions.payload_json, '$.startedAt'), ''), json_extract(agent_sessions.payload_json, '$.input.at'), agent_sessions.created_at),
+			COALESCE(json_extract(agent_sessions.payload_json, '$.input.id'), ''),
+			COALESCE(item.id, ''), COALESCE(substr(item.text, 1, 160), ''),
+			(SELECT json_group_array(path) FROM (
+				SELECT DISTINCT COALESCE(NULLIF(json_extract(e.payload_json, '$.metadata.sessionFile.workspacePath'), ''), json_extract(e.payload_json, '$.metadata.sessionFile.path')) AS path
+				FROM agent_session_events AS e
+				WHERE e.session_id=agent_sessions.id AND e.state_key<>'' AND e.state_key LIKE 'file:%'
+					AND json_extract(e.payload_json, '$.metadata.sessionFile.inputId')=json_extract(agent_sessions.payload_json, '$.input.id')
+					AND COALESCE(json_extract(e.payload_json, '$.metadata.sessionFile.origin'), '')<>'reference'
+					AND COALESCE(json_extract(e.payload_json, '$.metadata.sessionFile.op'), '')<>'referenced'
+					AND path<>''
+				ORDER BY path LIMIT ` + strconv.Itoa(fileLimit+1) + `
+			))`
+	}
 	limit := query.Limit
 	if query.IDs != nil {
 		if len(query.IDs) == 0 {
@@ -79,15 +106,29 @@ func (s *Store) ListSessionPage(ctx context.Context, query store.SessionListQuer
 			COALESCE(json_extract(agent_sessions.payload_json, '$.issueId'), ''),
 			COALESCE(json_extract(agent_sessions.payload_json, '$.role'), ''),
 			COALESCE(json_extract(agent_sessions.payload_json, '$.source'), ''),
-            COALESCE((SELECT archived_at FROM chat_archives WHERE workspace_id=agent_sessions.workspace_id AND archive_key='id:'||agent_sessions.id),'')
+            COALESCE((SELECT archived_at FROM chat_archives WHERE workspace_id=agent_sessions.workspace_id AND archive_key='id:'||agent_sessions.id),'')`+columns+`
         FROM agent_sessions
 		LEFT JOIN chat_titles AS title ON title.workspace_id = agent_sessions.workspace_id AND title.chat_id = agent_sessions.id
-		WHERE `+strings.Join(where, " AND ")+`
+		`+joins+` WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY agent_sessions.activity_at DESC, agent_sessions.id DESC LIMIT ?`, func(rows *sql.Rows) error {
 		var item store.SessionListItem
-		if err := rows.Scan(&item.ID, &item.WorkspaceID, &item.DeviceID, &item.Provider, &item.Status, &item.ParentSessionID,
-			&item.ActivityAt, &item.Title, &item.ProfileID, &item.ProfileLabel, &item.IssueID, &item.Role, &item.Source, &item.ArchivedAt); err != nil {
+		dest := []any{&item.ID, &item.WorkspaceID, &item.DeviceID, &item.Provider, &item.Status, &item.ParentSessionID,
+			&item.ActivityAt, &item.Title, &item.ProfileID, &item.ProfileLabel, &item.IssueID, &item.Role, &item.Source, &item.ArchivedAt}
+		var turn store.SessionActiveTurn
+		var rawFiles string
+		if query.ActiveOnly {
+			dest = append(dest, &turn.StartedAt, &turn.InputID, &turn.ItemID, &turn.ItemTitle, &rawFiles)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return err
+		}
+		if query.ActiveOnly {
+			if err := json.Unmarshal([]byte(rawFiles), &turn.FilesWritten); err != nil {
+				return err
+			}
+			turn.MoreFiles = len(turn.FilesWritten) > fileLimit
+			turn.FilesWritten = turn.FilesWritten[:min(len(turn.FilesWritten), fileLimit)]
+			item.ActiveTurn = &turn
 		}
 		page.Sessions = append(page.Sessions, item)
 		return nil

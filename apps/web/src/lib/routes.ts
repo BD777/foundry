@@ -156,6 +156,8 @@ export function parseAppRoute(pathname: string): AppRoute {
     // Earlier names of the Model providers page.
     case "profiles":
     case "connections":
+    case "execution-default":
+    case "worker-groups":
       return { view: "profiles", providerTab: providerTabFrom(undefined) };
     case "connectors":
       return { view: "connectors", connectorTab: connectorTypeFrom(id) };
@@ -291,6 +293,8 @@ const appSections = new Set([
   "model-providers",
   "profiles",
   "connections",
+  "execution-default",
+  "worker-groups",
   "connectors",
   "usage",
   "resources",

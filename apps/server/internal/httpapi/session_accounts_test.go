@@ -220,9 +220,8 @@ func TestHelperRunsUnderAnAccountThatWorksOnItsDevice(t *testing.T) {
 	}
 }
 
-// send_message naming only another runtime switches to an account of it
-// that works; naming the session's own runtime keeps its account.
-func TestRuntimeSwitchRunsUnderAnAccountThatWorks(t *testing.T) {
+// An explicit model switch keeps the transcript and records one change.
+func TestRuntimeSwitchPreservesSessionTranscriptAndHistory(t *testing.T) {
 	instantNotices(t)
 	f := newAccountsFixture(t)
 	ctx := context.Background()
@@ -230,19 +229,29 @@ func TestRuntimeSwitchRunsUnderAnAccountThatWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 	helper := f.createHelper(t, map[string]any{"profileId": f.service.ID})
-	f.daemon.complete(helper, "Done.")
+	f.daemon.complete(helper, "Unique transcript marker ANCHOR-17.")
 	waitForStatus(t, f.db, helper.ID, "completed")
-	for _, provider := range []string{"codex", "codex"} {
-		if _, err := f.server.sessionService.Send(ctx, helper.ID, store.SendAgentSessionInput{Prompt: "again", Provider: provider}, nil); err != nil {
-			t.Fatalf("runtime switch: %v", err)
-		}
-		run := f.daemon.nextChatRun().Session
-		if run.ProfileID != accountsGateway {
-			t.Fatalf("send_message provider=%s ran %s, want %s", provider, run.ProfileID, accountsGateway)
-		}
-		f.daemon.complete(run, "Done.")
-		waitForStatus(t, f.db, helper.ID, "completed")
+
+	text, failed := f.call("send_message", map[string]any{
+		"sessionId": helper.ID, "prompt": "continue from the previous answer",
+		"profileId": accountsGateway, "model": "model-next", "codexReasoningEffort": "high", "modelChoiceReason": "test switch",
+	})
+	if failed {
+		t.Fatalf("switch: %s", text)
 	}
+	run := f.daemon.nextChatRun().Session
+	if run.ID != helper.ID || run.Provider != "codex" || run.ProfileID != accountsGateway ||
+		run.Model != "model-next" || run.CodexReasoningEffort != "high" ||
+		!strings.Contains(run.Input.ImportedContext, "ANCHOR-17") {
+		t.Fatalf("switched run = %+v", run)
+	}
+	history, err := f.db.SessionModelSwitches(ctx, helper.ID, 0, 10)
+	if err != nil || len(history) != 1 || history[0].From.ProfileID != f.service.ID ||
+		history[0].To.Model != "model-next" || history[0].Reason != "test switch" || history[0].InputID != run.Input.ID {
+		t.Fatalf("switch history = %+v (%v)", history, err)
+	}
+	f.daemon.complete(run, "The second model finished.")
+	waitForStatus(t, f.db, helper.ID, "completed")
 }
 
 // A helper that failed tells the assistant as its turn_end report: the

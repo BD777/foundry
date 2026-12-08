@@ -23,10 +23,20 @@ const (
 	maxModelGuideBatch        = 200
 )
 
-func modelGuideSummary(guide store.ModelGuide) store.ModelGuideSummary {
+func modelGuideLine(value string, limit int) string {
+	runes := []rune(strings.Join(strings.Fields(value), " "))
+	return string(runes[:min(len(runes), limit)])
+}
+
+func modelGuideSummary(guide store.ModelGuide, taskType string) store.ModelGuideSummary {
+	var bullets []string
+	for _, bullet := range guide.TaskNotes[taskType][:min(len(guide.TaskNotes[taskType]), store.MaxModelTaskBullets)] {
+		bullets = append(bullets, modelGuideLine(bullet, store.MaxModelTaskBullet))
+	}
 	return store.ModelGuideSummary{
 		ID: guide.ID, Owner: guide.Owner, DisplayName: guide.DisplayName, Family: guide.Family,
-		AliasCount: len(guide.Aliases), Summary: guide.Sections.Summary, Revision: guide.Revision,
+		AliasCount: len(guide.Aliases), Summary: modelGuideLine(guide.Sections.Summary, store.MaxModelGuideSummary), Revision: guide.Revision,
+		TaskType: taskType, TaskBullets: bullets,
 		UpdatedAt: guide.UpdatedAt, UpdatedBy: guide.UpdatedBy,
 	}
 }
@@ -60,14 +70,17 @@ func modelGuideNotFound(err error) error {
 	return err
 }
 
-func (s *Server) listModelGuides(ctx context.Context, ownerUserID string) (store.ModelGuideList, error) {
+func (s *Server) listModelGuides(ctx context.Context, ownerUserID, taskType string) (store.ModelGuideList, error) {
+	if taskType != "" && !store.ValidModelTaskTypeID(taskType) {
+		return store.ModelGuideList{}, modelGuideInvalid("taskType must be a stable task ID of at most 40 characters")
+	}
 	guides, err := s.store.ListModelGuides(ctx, ownerUserID)
 	if err != nil {
 		return store.ModelGuideList{}, err
 	}
 	list := store.ModelGuideList{Guides: make([]store.ModelGuideSummary, 0, len(guides))}
 	for _, guide := range guides {
-		list.Guides = append(list.Guides, modelGuideSummary(guide))
+		list.Guides = append(list.Guides, modelGuideSummary(guide, taskType))
 	}
 	return list, nil
 }
@@ -86,7 +99,7 @@ func (s *Server) modelObservationPage(ctx context.Context, ownerUserID, guideID 
 	return page, nil
 }
 
-func (s *Server) modelGuideDetail(ctx context.Context, ownerUserID, id string) (store.ModelGuideDetail, error) {
+func (s *Server) modelGuideDetail(ctx context.Context, ownerUserID, id string, offset, limit int) (store.ModelGuideDetail, error) {
 	guide, err := s.store.GetModelGuide(ctx, ownerUserID, id)
 	if err != nil {
 		return store.ModelGuideDetail{}, modelGuideNotFound(err)
@@ -95,7 +108,7 @@ func (s *Server) modelGuideDetail(ctx context.Context, ownerUserID, id string) (
 	if err != nil {
 		return store.ModelGuideDetail{}, err
 	}
-	observations, err := s.modelObservationPage(ctx, ownerUserID, guide.ID, 0, defaultModelObservations)
+	observations, err := s.modelObservationPage(ctx, ownerUserID, guide.ID, offset, limit)
 	if err != nil {
 		return store.ModelGuideDetail{}, err
 	}
@@ -103,7 +116,11 @@ func (s *Server) modelGuideDetail(ctx context.Context, ownerUserID, id string) (
 	if err != nil {
 		return store.ModelGuideDetail{}, err
 	}
-	return store.ModelGuideDetail{Guide: guide, Facts: facts, Observations: observations, Revisions: revisions}, nil
+	stats, err := s.store.ModelGuideTaskStats(ctx, ownerUserID, guide.ID)
+	if err != nil {
+		return store.ModelGuideDetail{}, err
+	}
+	return store.ModelGuideDetail{Guide: guide, Facts: facts, Observations: observations, Revisions: revisions, Stats: stats}, nil
 }
 
 // modelGuideFacts reads what the server knows of the guide's models: the
@@ -158,7 +175,10 @@ func (s *Server) modelGuideFacts(ctx context.Context, ownerUserID string, guide 
 
 // resolveModelGuide maps a provider's model id to the person's guide; with
 // none it suggests the canonical id to create one under.
-func (s *Server) resolveModelGuide(ctx context.Context, ownerUserID string, target store.ModelGuideAlias) (store.ModelGuideResolution, error) {
+func (s *Server) resolveModelGuide(ctx context.Context, ownerUserID string, target store.ModelGuideAlias, taskType string) (store.ModelGuideResolution, error) {
+	if taskType != "" && !store.ValidModelTaskTypeID(taskType) {
+		return store.ModelGuideResolution{}, modelGuideInvalid("taskType must be a stable task ID of at most 40 characters")
+	}
 	target, err := normalizeModelGuideTarget(target)
 	if err != nil {
 		return store.ModelGuideResolution{}, err
@@ -168,7 +188,7 @@ func (s *Server) resolveModelGuide(ctx context.Context, ownerUserID string, targ
 		return store.ModelGuideResolution{}, err
 	}
 	if found {
-		summary := modelGuideSummary(guide)
+		summary := modelGuideSummary(guide, taskType)
 		return store.ModelGuideResolution{Guide: &summary, MatchedAlias: &alias, SuggestedID: guide.ID, SuggestedIDTaken: true}, nil
 	}
 	suggested := store.SuggestedModelGuideID(target.Model)
@@ -194,7 +214,7 @@ func (s *Server) handleListModelGuides(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, nil, err)
 		return
 	}
-	list, err := s.listModelGuides(ctx, owner)
+	list, err := s.listModelGuides(ctx, owner, r.URL.Query().Get("taskType"))
 	writeResult(w, list, err)
 }
 
@@ -209,7 +229,7 @@ func (s *Server) handleResolveModelGuide(w http.ResponseWriter, r *http.Request)
 	resolution, err := s.resolveModelGuide(ctx, owner, store.ModelGuideAlias{
 		ProviderKind: query.Get("providerKind"), ProviderID: query.Get("providerId"),
 		Runtime: store.NativeRuntimeID(query.Get("runtime")), Model: query.Get("model"),
-	})
+	}, query.Get("taskType"))
 	writeResult(w, resolution, err)
 }
 
@@ -232,7 +252,7 @@ func (s *Server) handleResolveModelGuides(w http.ResponseWriter, r *http.Request
 	}
 	resolutions := make([]store.ModelGuideResolution, len(input.Targets))
 	for index, target := range input.Targets {
-		if resolutions[index], err = s.resolveModelGuide(ctx, owner, target); err != nil {
+		if resolutions[index], err = s.resolveModelGuide(ctx, owner, target, r.URL.Query().Get("taskType")); err != nil {
 			writeResult(w, nil, err)
 			return
 		}
@@ -247,7 +267,8 @@ func (s *Server) handleGetModelGuide(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, nil, err)
 		return
 	}
-	detail, err := s.modelGuideDetail(ctx, owner, r.PathValue("id"))
+	offset, limit := modelObservationQuery(r)
+	detail, err := s.modelGuideDetail(ctx, owner, r.PathValue("id"), offset, limit)
 	writeResult(w, detail, err)
 }
 
@@ -279,12 +300,17 @@ func (s *Server) handleListModelGuideObservations(w http.ResponseWriter, r *http
 		writeResult(w, nil, modelGuideNotFound(err))
 		return
 	}
+	offset, limit := modelObservationQuery(r)
+	page, err := s.modelObservationPage(ctx, owner, guide.ID, offset, limit)
+	writeResult(w, page, err)
+}
+
+func modelObservationQuery(r *http.Request) (int, int) {
 	query := r.URL.Query()
 	offset, _ := strconv.Atoi(query.Get("offset"))
 	limit, err := strconv.Atoi(query.Get("limit"))
 	if err != nil {
 		limit = defaultModelObservations
 	}
-	page, err := s.modelObservationPage(ctx, owner, guide.ID, max(offset, 0), min(max(limit, 1), maxModelObservations))
-	writeResult(w, page, err)
+	return max(offset, 0), min(max(limit, 1), maxModelObservations)
 }

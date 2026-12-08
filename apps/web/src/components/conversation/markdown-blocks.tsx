@@ -506,7 +506,11 @@ export function InlineCode({
   );
 }
 
-function heading(tag: "h1" | "h2" | "h3" | "h4", size: string) {
+function heading(
+  tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6",
+  size: string,
+  weight = "font-[750]",
+) {
   const Tag = tag;
   function Heading({ className, ...props }: ComponentPropsWithoutRef<"h1">) {
     return (
@@ -514,7 +518,8 @@ function heading(tag: "h1" | "h2" | "h3" | "h4", size: string) {
         className={cn(
           blockFlow,
           size,
-          "[--md-flow:1.5em] leading-tight font-[750] text-ink",
+          "[--md-flow:1.5em] leading-tight text-ink",
+          weight,
           className,
         )}
         {...props}
@@ -618,6 +623,16 @@ function MarkdownInput({
     />
   );
 }
+
+/** Embedded document headings sit below the host's own section heading. */
+export const readingHeadings: Components = {
+  h1: heading("h4", "text-md", "font-semibold"),
+  h2: heading("h4", "text-md", "font-semibold"),
+  h3: heading("h4", "text-md", "font-semibold"),
+  h4: heading("h5", "text-md", "font-semibold"),
+  h5: heading("h5", "text-md", "font-semibold"),
+  h6: heading("h6", "text-md", "font-semibold"),
+};
 
 /** The components of a message's markdown that do not depend on its state. */
 export const markdownBlocks: Components = {

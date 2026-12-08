@@ -62,7 +62,9 @@ type listItemArgs struct {
 	Supersedes string `json:"supersedes,omitempty"`
 	// Instruction is op steer's: a downward instruction from the assistant's
 	// home conversation into the item's own conversation (DEV-357).
-	Instruction string `json:"instruction,omitempty"`
+	Instruction   string                                               `json:"instruction,omitempty"`
+	DeliverableID string                                               `json:"deliverableId,omitempty"`
+	Verification  *store.PersonalAgentItemDeliverableVerificationInput `json:"verification,omitempty"`
 }
 
 const listNoteUngrounded = "not added: the quote is not in anything the person wrote in this conversation (a document, web page, file, helper's output or Foundry's own notice is not their words). The list holds only what the person told you; quote their exact words."
@@ -86,6 +88,12 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	agent := scope.Agent
 	recordAs := itemActorOf(scope)
 	var item store.PersonalAgentListItem
+	if scope.VerifyOnly && spec.Op != "verify" {
+		return write, refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden, "an item verifier uses update_list op verify")
+	}
+	if spec.Op != "verify" && (spec.Item.DeliverableID != "" || spec.Item.Verification != nil) {
+		return write, invalid("item.deliverableId and item.verification belong to op verify")
+	}
 	switch spec.Op {
 	case "add":
 		if err := checkConversationItemScope(scope, ""); err != nil {
@@ -102,7 +110,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		if source, err := s.store.PersonalAgentInboxByInput(ctx, agent.ID, scope.Turn.ID); err == nil && scope.Workspace == "" {
 			item.SourceInboxID = source.RootID
 		}
-	case "update", "archive", "restore", "claim", "release", "decide", "steer":
+	case "update", "archive", "restore", "claim", "release", "decide", "steer", "verify":
 		if spec.Op != "decide" && (spec.Item.Decision != "" || spec.Item.Supersedes != "") {
 			return write, invalid("item.decision and item.supersedes belong to op decide")
 		}
@@ -121,7 +129,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 			return write, &personalagent.Refusal{Status: http.StatusConflict, Err: store.ErrPersonalAgentRevision}
 		}
 	default:
-		return write, invalid("op must be add, update, archive, restore, claim, release, decide or steer")
+		return write, invalid("op must be add, update, archive, restore, claim, release, decide, steer or verify")
 	}
 	switch spec.Op {
 	case "claim", "release":
@@ -130,11 +138,14 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		return s.planItemDecision(ctx, scope, item, spec.Item, recordAs, write)
 	case "steer":
 		return s.planItemSteer(ctx, scope, agent, item, spec.Item, write)
+	case "verify":
+		return s.planDeliverableVerification(scope, item, spec.Item, recordAs, write)
 	}
 	if err := s.resolveItemHome(scope, spec, &item); err != nil {
 		return write, err
 	}
 	write.WorkspaceID = item.HomeWorkspaceID
+	item.WritingSessionID = scope.SessionID
 	location := s.PersonLocation(ctx, scope.Agent)
 	personal := spec.Op == "add"
 	if spec.Item.Plan != nil {
@@ -152,11 +163,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		if err != nil {
 			return write, err
 		}
-		// A plan written without acceptance keeps the criteria it had; an
-		// empty list clears them.
-		if plan.Acceptance == nil && item.Plan != nil {
-			plan.Acceptance = item.Plan.Acceptance
-		}
+		keepItemDeliverables(&plan, item.Plan)
 		plan.WorkspaceID = item.HomeWorkspaceID
 		item.Plan = &plan
 	}
@@ -274,7 +281,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 			item.Quote = quote
 		}
 	}
-	if (spec.Op == "add" || spec.Op == "update") && item.Status == store.PersonalAgentItemDone && (item.Plan == nil || len(item.Plan.Evidence) == 0) {
+	if (spec.Op == "add" || spec.Op == "update") && item.Status == store.PersonalAgentItemDone && (item.Plan == nil || (len(item.Plan.Deliverables) == 0 && len(item.Plan.Evidence) == 0)) {
 		// Recording something the person says they already did is different from
 		// claiming our execution succeeded. Preserve their current words as the
 		// self-report; an agent-generated completion needs result evidence.
@@ -384,7 +391,7 @@ func (s *Service) scopeItem(ctx context.Context, scope Scope, id string) (store.
 		return store.PersonalAgentListItem{}, scope.Agent, err
 	}
 	notFound := refuse(store.PersonalAgentRefusalInvalid, http.StatusNotFound, "no item %q on the person's list (read_list shows them)", id)
-	if scope.Workspace == "" {
+	if scope.Workspace == "" || scope.VerifyOnly {
 		item, err := s.store.GetPersonalAgentItem(ctx, scope.Agent.ID, id)
 		if errors.Is(err, store.ErrNotFound) {
 			return item, scope.Agent, notFound
@@ -781,26 +788,27 @@ type listHelperView struct {
 }
 
 // listItemView is an item as read_list shows it: its words, times, status,
-// summary, home, the workspaces it touches, its holder and helpers. Events and
-// the plan are left out.
+// summary, home, the workspaces it touches, its holder, helpers and outputs.
 type listItemView struct {
-	ID         string           `json:"id"`
-	Revision   int64            `json:"revision"`
-	Text       string           `json:"text"`
-	When       string           `json:"when,omitempty"`
-	At         string           `json:"at,omitempty"`
-	Owner      string           `json:"owner"`
-	Status     string           `json:"status"`
-	Home       string           `json:"homeWorkspaceId,omitempty"`
-	Touches    []string         `json:"touches,omitempty"`
-	Holder     string           `json:"holderSessionId,omitempty"`
-	Summary    string           `json:"summary,omitempty"`
-	Quote      string           `json:"quote,omitempty"`
-	CreatedAt  string           `json:"createdAt"`
-	UpdatedAt  string           `json:"updatedAt"`
-	ClosedAt   string           `json:"closedAt,omitempty"`
-	ArchivedAt string           `json:"archivedAt,omitempty"`
-	Helpers    []listHelperView `json:"helpers,omitempty"`
+	ID           string                `json:"id"`
+	Revision     int64                 `json:"revision"`
+	Text         string                `json:"text"`
+	When         string                `json:"when,omitempty"`
+	At           string                `json:"at,omitempty"`
+	Owner        string                `json:"owner"`
+	Status       string                `json:"status"`
+	Home         string                `json:"homeWorkspaceId,omitempty"`
+	Touches      []string              `json:"touches,omitempty"`
+	Holder       string                `json:"holderSessionId,omitempty"`
+	Summary      string                `json:"summary,omitempty"`
+	Outcome      *string               `json:"outcome,omitempty"`
+	Deliverables []listDeliverableView `json:"deliverables,omitempty"`
+	Quote        string                `json:"quote,omitempty"`
+	CreatedAt    string                `json:"createdAt"`
+	UpdatedAt    string                `json:"updatedAt"`
+	ClosedAt     string                `json:"closedAt,omitempty"`
+	ArchivedAt   string                `json:"archivedAt,omitempty"`
+	Helpers      []listHelperView      `json:"helpers,omitempty"`
 }
 
 // listPage is read_list's answer: one page of items, newest updated first,
@@ -818,6 +826,9 @@ type listPage struct {
 // concise, with their helpers. Archived items are left out unless
 // includeArchived is set.
 func (s *Service) ReadList(ctx context.Context, scope Scope, args map[string]json.RawMessage) (listPage, error) {
+	if scope.VerifyOnly {
+		return s.readVerifierItem(ctx, scope)
+	}
 	var query listQuery
 	if err := DecodeArgs(args, &query); err != nil {
 		return listPage{}, err
@@ -893,6 +904,12 @@ func listItemViewOf(item store.PersonalAgentListItem, helpers []store.PersonalAg
 	view := listItemView{ID: item.ID, Revision: item.Revision, Text: item.Text, When: item.When, At: item.At, Owner: item.Owner, Status: item.Status,
 		Home: item.HomeWorkspaceID, Touches: store.ItemTouches(item.HomeWorkspaceID, helpers), Holder: item.HolderSessionID,
 		Summary: item.Summary, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt, ClosedAt: item.ClosedAt, ArchivedAt: item.ArchivedAt}
+	if item.Plan != nil {
+		view.Outcome = item.Plan.Outcome
+		for _, d := range item.Plan.Deliverables {
+			view.Deliverables = append(view.Deliverables, listDeliverableView{d, store.DeliverableHelpersEndedSince(d, item.CreatedAt, helpers)})
+		}
+	}
 	if utf8.RuneCountInString(item.Quote) <= listQuoteLimit {
 		view.Quote = item.Quote
 	}
@@ -1042,7 +1059,9 @@ func (s *Service) mergeItemEdit(ctx context.Context, agent store.PersonalAgent, 
 		if err := s.validateItemPlan(ctx, agent, item.ID, input.Plan, item.HomeWorkspaceID); err != nil {
 			return store.PersonalAgentListItem{}, err
 		}
-		item.Plan = input.Plan
+		plan := *input.Plan
+		keepItemDeliverables(&plan, item.Plan)
+		item.Plan = &plan
 	}
 	if input.Text != nil {
 		if item.Text, err = personalagent.ListItemText(*input.Text); err != nil {
@@ -1058,11 +1077,15 @@ func (s *Service) mergeItemEdit(ctx context.Context, agent store.PersonalAgent, 
 			item.When, item.At, item.Remind = when, "", false
 		}
 	}
+	if input.Reason != "" && input.Status == nil {
+		return bad(fmt.Errorf("item.reason belongs to a status update"))
+	}
 	if input.Status != nil {
 		if err := personalagent.ListItemStatus(*input.Status); err != nil {
 			return bad(err)
 		}
 		item.Status = *input.Status
+		item.StatusReason = strings.TrimSpace(input.Reason)
 		if item.Status == store.PersonalAgentItemDone {
 			if item.Plan == nil {
 				item.Plan = &store.PersonalAgentItemPlan{Mode: "record", Progress: "review"}
@@ -1085,13 +1108,14 @@ func (s *Service) mergeItemEdit(ctx context.Context, agent store.PersonalAgent, 
 		if err := s.applyPlanChoice(ctx, agent, &item, *input.PlanChoice); err != nil {
 			return store.PersonalAgentListItem{}, err
 		}
+		item.Plan.LegacyDeliverables = input.LegacyDeliverables
 	}
 	return item, nil
 }
 
 // applyPlanChoice merges the person's choice of how an open item runs over
-// its plan: the route, the project (the item's home) and the items it depends
-// on; an empty project moves the item back to the inbox. Progress, next
+// its plan: the route, project (the item's home), dependencies, outcome and
+// deliverables. An empty project moves the item back to the inbox. Progress, next
 // action, waiting, work refs, evidence and mode stay as the
 // assistant set them; an item without a plan starts one in record mode at
 // inbox. The store refuses a dependency cycle when the item is saved.
@@ -1121,8 +1145,30 @@ func (s *Service) applyPlanChoice(ctx context.Context, agent store.PersonalAgent
 	if choice.Dependencies != nil {
 		plan.Dependencies = choice.Dependencies
 	}
+	if err := validateItemDeliverables(choice.Outcome, choice.Deliverables); err != nil {
+		return err
+	}
+	if choice.Outcome != nil {
+		plan.Outcome = choice.Outcome
+	}
+	if choice.Deliverables != nil {
+		plan.Deliverables = choice.Deliverables
+	}
 	item.Plan = &plan
 	return nil
+}
+
+// keepItemDeliverables carries fields omitted from a full plan update.
+func keepItemDeliverables(plan, previous *store.PersonalAgentItemPlan) {
+	if previous == nil {
+		return
+	}
+	if plan.Outcome == nil {
+		plan.Outcome = previous.Outcome
+	}
+	if plan.Deliverables == nil {
+		plan.Deliverables = previous.Deliverables
+	}
 }
 
 // personReaches refuses a workspace the person cannot read (404).
