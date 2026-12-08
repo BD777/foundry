@@ -57,8 +57,18 @@ func (s *Store) setupSessionWorkChanges(ctx context.Context) error {
 // a Foundry child session. It must match the session_work_settle index text.
 const sessionWorkSettleSQL = `(instr(payload_json,'"runId":')>0 OR instr(payload_json,'"source":"foundry"')>0)`
 
+// settledScheduleSQL is a schedule whose observation already records the
+// end of its run, with no manual run pending: settling it changes nothing
+// (httpapi's settleScheduledWork), and every device poll would otherwise
+// read it, its run and its execution again (DEV-395).
+const settledScheduleSQL = `(json_extract(payload_json,'$.kind') = 'schedule'
+	AND coalesce(json_extract(payload_json,'$.spec.manualRunAt'),'') = ''
+	AND coalesce(json_extract(payload_json,'$.observation.endedAt'),'') != ''
+	AND EXISTS (SELECT 1 FROM session_work_runs r WHERE r.id = json_extract(session_work.payload_json,'$.observation.runId')
+		AND r.work_id = session_work.id AND json_extract(r.payload_json,'$.endedAt') = json_extract(session_work.payload_json,'$.observation.endedAt')))`
+
 func (s *Store) DeviceSessionWorkToSettle(ctx context.Context, deviceID string) ([]store.SessionWork, error) {
-	items, err := listJSON[store.SessionWork](ctx, s.reader(), `SELECT payload_json FROM session_work WHERE device_id = ? AND `+sessionWorkSettleSQL+` ORDER BY id`, deviceID)
+	items, err := listJSON[store.SessionWork](ctx, s.reader(), `SELECT payload_json FROM session_work WHERE device_id = ? AND `+sessionWorkSettleSQL+` AND NOT `+settledScheduleSQL+` ORDER BY id`, deviceID)
 	if err != nil {
 		return nil, err
 	}

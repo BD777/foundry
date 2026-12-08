@@ -66,6 +66,7 @@ type Backend interface {
 	store.WorkspaceChatFactsStore
 	store.SessionTimerStore
 	store.ChatQueueStore
+	store.ChatTitleStore
 	store.ChatDigestStore
 	store.ProfilePromotionStore
 	store.CodexTransportStore

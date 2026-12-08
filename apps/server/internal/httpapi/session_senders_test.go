@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -134,4 +135,63 @@ func TestSteeredMessageNamesTheSendingSession(t *testing.T) {
 	if got := server.hub.withSteerSender(ctx, store.AgentSessionEvent{ID: "evt_" + typed.InputID, SessionID: "sess_running", Label: store.EventLabelSteeredIntoTurn}); got.Metadata != nil {
 		t.Fatalf("person's steer unexpectedly named a session sender: %+v", got.Metadata)
 	}
+}
+
+// The batch names each session the caller may view, and reports the rest
+// (another person's, or absent) as missing, in one request.
+func TestSessionLinksBatchNamesOnlyViewableSessions(t *testing.T) {
+	t.Parallel()
+	f := newIsolationFixture(t)
+	ctx := context.Background()
+	db := f.server.store
+	if err := db.RegisterDaemon(ctx, store.DaemonRegistration{
+		Device:    store.DeviceProjection{ID: "dev_alice", Label: "Device", Status: "connected", LastSeenLabel: "online"},
+		Workspace: store.WorkspaceProjection{ID: "ws_alice", Name: "W", LocalPath: "/tmp/w"},
+		Agents: []store.AgentProjection{{
+			ID: "agent_alice", WorkspaceID: "ws_alice", DeviceID: "dev_alice", Provider: "claude", Status: "healthy",
+			AuthMode: "local_config", SecretStored: "local", ConfigScope: "workspace", ConfigLabel: "local", LastSeenLabel: "online",
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	session, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		CreatedByUserID: f.aliceID, WorkspaceID: "ws_alice", AgentID: "agent_alice", Provider: "claude", Prompt: "batch me",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RenameChat(ctx, session.ID, store.RenameChatInput{WorkspaceID: "ws_alice", Title: "Batch named"}); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/agent-sessions/links?ids=" + session.ID + ",sess_absent," + session.ID
+	read := func(as string) sessionLinkBatch {
+		t.Helper()
+		recorder := doAuthCall(t, f.handler, f.as(as, http.MethodGet, path, ""))
+		expectStatus(t, recorder, http.StatusOK, "read links")
+		var batch sessionLinkBatch
+		if err := json.Unmarshal(recorder.Body.Bytes(), &batch); err != nil {
+			t.Fatal(err)
+		}
+		return batch
+	}
+	alice := read(f.alice)
+	if got := alice.Links[session.ID]; got.Title != "Batch named" || got.WorkspaceID != "ws_alice" || len(alice.Links) != 1 {
+		t.Fatalf("alice's links = %+v, want the one named session", alice)
+	}
+	if len(alice.Missing) != 1 || alice.Missing[0] != "sess_absent" {
+		t.Fatalf("alice's missing = %v, want only the absent id", alice.Missing)
+	}
+	bob := read(f.bob)
+	if len(bob.Links) != 0 || len(bob.Missing) != 2 {
+		t.Fatalf("a stranger reads links: %+v", bob)
+	}
+	if strings.Contains(fmt.Sprint(bob), "Batch named") {
+		t.Fatalf("a stranger sees the title: %+v", bob)
+	}
+	tooMany := make([]string, maxSessionLinkBatch+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("sess_%03d", i)
+	}
+	over := doAuthCall(t, f.handler, f.as(f.alice, http.MethodGet, "/api/agent-sessions/links?ids="+strings.Join(tooMany, ","), ""))
+	expectStatus(t, over, http.StatusBadRequest, "batch over the limit")
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
-	"slices"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
@@ -51,15 +50,20 @@ func (s *Server) settleScheduledWork(ctx context.Context, item store.SessionWork
 	if item.Kind != "schedule" || item.Observation.RunID == "" {
 		return item, nil
 	}
-	runs, err := s.store.ListWorkRuns(ctx, item.ID)
-	if err != nil {
+	saved, found, err := s.store.GetWorkRun(ctx, item.ID, item.Observation.RunID)
+	if err != nil || !found {
 		return item, err
 	}
-	index := slices.IndexFunc(runs, func(run store.WorkRun) bool { return run.ID == item.Observation.RunID })
-	if index < 0 {
+	// A run whose end the observation already records is settled: what the
+	// device observed since (a paused one-shot schedule reports "stopped")
+	// stands. Settling it again flipped the observation back on every device
+	// poll while the device kept reporting its own state (DEV-085). Every
+	// poll asks again for every such schedule, so nothing else is read
+	// (DEV-395).
+	if saved.EndedAt != "" && item.Observation.EndedAt == saved.EndedAt && item.Spec.ManualRunAt == "" {
 		return item, nil
 	}
-	run := runs[index]
+	run := saved
 	expected := scheduledWorkInputID(item, run)
 	var execution store.AgentSession
 	if completed != nil {
@@ -109,17 +113,10 @@ func (s *Server) settleScheduledWork(ctx context.Context, item store.SessionWork
 		run.Status = "unknown"
 		run.Error = "Scheduled dispatch has no confirmed input identity; automatic replay is withheld. Inspect the execution before running again."
 	}
-	// A run whose end the observation already records is settled: what the
-	// device observed since (a paused one-shot schedule reports "stopped")
-	// stands. Settling it again flipped the observation back on every device
-	// poll while the device kept reporting its own state (DEV-085).
-	if run == runs[index] && run.EndedAt != "" && item.Observation.EndedAt == run.EndedAt && item.Spec.ManualRunAt == "" {
-		return item, nil
-	}
 	// Every device poll settles every schedule naming a run; one already
 	// recorded is not written again (DEV-085). An ended run still clears a
 	// pending manual run of its slot.
-	if run != runs[index] || (run.EndedAt != "" && item.Spec.ManualRunAt != "") {
+	if run != saved || (run.EndedAt != "" && item.Spec.ManualRunAt != "") {
 		if err = s.store.FinishWorkRun(ctx, run); err != nil {
 			return item, err
 		}

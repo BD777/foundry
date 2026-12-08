@@ -37,16 +37,19 @@ const latestTimerSnapshotSQL = `(SELECT json_extract(e.payload_json, '$.metadata
 	WHERE e.session_id = agent_sessions.id AND e.state_key = 'timers'
 	ORDER BY e.created_at DESC, e.rowid DESC LIMIT 1)`
 
+// deviceSessionTimersSQL reads through idx_agent_sessions_scheduled.
+const deviceSessionTimersSQL = `SELECT id, COALESCE(json_extract(payload_json, '$.nativeSessionId'), ''),
+			json_extract(payload_json, '$.scheduled'), COALESCE(` + latestTimerSnapshotSQL + `, '')
+		FROM agent_sessions
+		WHERE device_id = ? AND json_extract(payload_json, '$.scheduled') IS NOT NULL
+			AND provider = 'claude' AND COALESCE(json_extract(payload_json, '$.role'), '') = '' AND ` + visibleAgentSessionSQL + `
+		ORDER BY created_at`
+
 // DeviceSessionTimers returns the timers the device's Claude chat sessions
 // hold, with the prompts their newest snapshot reported.
 func (s *Store) DeviceSessionTimers(ctx context.Context, deviceID string, now time.Time) ([]store.SessionTimers, error) {
 	var result []store.SessionTimers
-	err := scanRows(ctx, s.reader(), `SELECT id, COALESCE(json_extract(payload_json, '$.nativeSessionId'), ''),
-			json_extract(payload_json, '$.scheduled'), COALESCE(`+latestTimerSnapshotSQL+`, '')
-		FROM agent_sessions
-		WHERE device_id = ? AND provider = 'claude' AND COALESCE(json_extract(payload_json, '$.role'), '') = ''
-			AND json_extract(payload_json, '$.scheduled') IS NOT NULL AND `+visibleAgentSessionSQL+`
-		ORDER BY created_at`,
+	err := scanRows(ctx, s.reader(), deviceSessionTimersSQL,
 		func(rows *sql.Rows) error {
 			var sessionID, nativeSessionID, rawSchedule, rawSnapshot string
 			if err := rows.Scan(&sessionID, &nativeSessionID, &rawSchedule, &rawSnapshot); err != nil {

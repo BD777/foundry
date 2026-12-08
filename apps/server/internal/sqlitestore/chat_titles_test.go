@@ -2,6 +2,7 @@ package sqlitestore
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -97,5 +98,48 @@ func TestNativeChatRenameSurvivesSyncAndScopeChecks(t *testing.T) {
 	titles, _ := db.ListChatTitles(ctx, "ws_titles")
 	if len(titles) != 1 || titles[0].Title != "custom title" {
 		t.Fatalf("sync overwrote custom title: %+v", titles)
+	}
+}
+
+// A link reads one chat's title by its primary key: the renamed title, "" for
+// a chat without one, and a key search rather than a scan of the workspace.
+func TestGetChatTitleReadsOneKey(t *testing.T) {
+	t.Parallel()
+	db := newTestStore(t)
+	ctx := context.Background()
+	registerAgentSessionTestDaemon(t, db, "ws_point", "agent_point")
+	session, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: "ws_point", AgentID: "agent_point", Provider: "codex", Prompt: "question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RenameChat(ctx, session.ID, store.RenameChatInput{WorkspaceID: "ws_point", Title: "Point title"}); err != nil {
+		t.Fatal(err)
+	}
+	if title, err := db.GetChatTitle(ctx, "ws_point", session.ID); err != nil || title != "Point title" {
+		t.Fatalf("title = %q, %v; want the renamed title", title, err)
+	}
+	if title, err := db.GetChatTitle(ctx, "ws_point", "sess_without_title"); err != nil || title != "" {
+		t.Fatalf("title = %q, %v; want none", title, err)
+	}
+	if title, err := db.GetChatTitle(ctx, "ws_elsewhere", session.ID); err != nil || title != "" {
+		t.Fatalf("title = %q, %v; a title from another workspace leaked", title, err)
+	}
+	rows, err := db.reader().QueryContext(ctx, `EXPLAIN QUERY PLAN SELECT title FROM chat_titles WHERE workspace_id = ? AND chat_id = ?`, "ws_point", session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(detail, "SCAN") {
+			t.Fatalf("chat title lookup scans the table: %s", detail)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -16,6 +16,9 @@ func coreSchema() []string {
           provider TEXT NOT NULL,native_id TEXT NOT NULL,device_id TEXT NOT NULL,session_id TEXT NOT NULL DEFAULT '',
           workspace_id TEXT NOT NULL,payload_json TEXT NOT NULL,generation INTEGER NOT NULL,
           PRIMARY KEY(provider,native_id,device_id))`,
+		// A session's archive targets (archiveInfo) are found by its id as
+		// well as by its native thread.
+		`CREATE INDEX IF NOT EXISTS native_archive_targets_session ON native_archive_targets(workspace_id,session_id)`,
 
 		`CREATE TABLE IF NOT EXISTS evidence_records (
 			id TEXT PRIMARY KEY,

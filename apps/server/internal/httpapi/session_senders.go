@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -51,18 +52,88 @@ func (h *DaemonHub) withSteerSender(ctx context.Context, event store.AgentSessio
 // handleGetSessionLink names a session for a link to it (the session that
 // started a chat or sent it a message), for a caller who may view it.
 func (s *Server) handleGetSessionLink(w http.ResponseWriter, r *http.Request) {
-	session := guardedSession(r)
-	link := store.SessionLink{ID: session.ID, WorkspaceID: session.WorkspaceID, Title: session.Title, ArchivedAt: session.ArchivedAt}
-	// The title the person sees: a rename or an AI title wins.
-	titles, err := s.store.ListChatTitles(r.Context(), session.WorkspaceID)
+	link, err := s.sessionLink(r.Context(), guardedSession(r))
 	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
-	for _, title := range titles {
-		if title.ChatID == session.ID && strings.TrimSpace(title.Title) != "" {
-			link.Title = title.Title
-		}
-	}
 	writeJSON(w, http.StatusOK, link)
+}
+
+// maxSessionLinkBatch bounds one batch read: the Web names the sessions one
+// page lists, and a page lists far fewer.
+const maxSessionLinkBatch = 100
+
+type sessionLinkBatch struct {
+	Links   map[string]store.SessionLink `json:"links"`
+	Missing []string                     `json:"missing"`
+}
+
+// handleGetSessionLinks names many sessions in one request (ids=a,b,c): the
+// link of each one the caller may view, and the ids it may not view or that do
+// not exist as missing. The Web refreshes every linked session on a page each
+// fifteen seconds; one request per session made that a request storm.
+func (s *Server) handleGetSessionLinks(w http.ResponseWriter, r *http.Request) {
+	ids := sessionLinkIDs(r.URL.Query().Get("ids"))
+	if len(ids) > maxSessionLinkBatch {
+		writeError(w, http.StatusBadRequest, "name at most 100 sessions in one request")
+		return
+	}
+	scope, err := s.requestScope(r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "resolve access")
+		return
+	}
+	result := sessionLinkBatch{Links: map[string]store.SessionLink{}, Missing: []string{}}
+	for _, id := range ids {
+		session, err := s.store.GetAgentSessionSummary(r.Context(), id)
+		if errors.Is(err, store.ErrNotFound) {
+			result.Missing = append(result.Missing, id)
+			continue
+		}
+		if err != nil {
+			writeResult(w, nil, err)
+			return
+		}
+		if workspaceRefusal(scope, session.WorkspaceID, store.WorkspaceRoleViewer) != nil {
+			result.Missing = append(result.Missing, id)
+			continue
+		}
+		link, err := s.sessionLink(r.Context(), session)
+		if err != nil {
+			writeResult(w, nil, err)
+			return
+		}
+		result.Links[id] = link
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// sessionLink names a session as the chat list shows it: a rename or an AI
+// title wins over the session's own title.
+func (s *Server) sessionLink(ctx context.Context, session store.AgentSession) (store.SessionLink, error) {
+	link := store.SessionLink{ID: session.ID, WorkspaceID: session.WorkspaceID, Title: session.Title, ArchivedAt: session.ArchivedAt}
+	title, err := s.store.GetChatTitle(ctx, session.WorkspaceID, session.ID)
+	if err != nil {
+		return link, err
+	}
+	if strings.TrimSpace(title) != "" {
+		link.Title = title
+	}
+	return link, nil
+}
+
+// sessionLinkIDs splits a comma-separated id list, dropping blanks and repeats.
+func sessionLinkIDs(raw string) []string {
+	seen := map[string]bool{}
+	ids := []string{}
+	for _, id := range strings.Split(raw, ",") {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	return ids
 }

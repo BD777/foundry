@@ -794,6 +794,8 @@ func (s *Server) routeTable() []route {
 		fn("PUT /api/agent-sessions/{id}/item-tracking", s.handleTrackSessionItem, personOnly()),
 		fn("DELETE /api/agent-sessions/{id}/item-tracking", s.handleUntrackSessionItem, personOnly()),
 		fn("GET /api/agent-sessions/{id}/link", s.handleGetSessionLink, workspaceRole(viewer, sessionWorkspace("id"))),
+		// Per-session viewer checks happen in the handler, one id at a time.
+		fn("GET /api/agent-sessions/links", s.handleGetSessionLinks, signedIn()),
 		// A session starting over in a new native session reads its own conversation here.
 		agent(fn("GET /api/agent-sessions/{id}/conversation", s.handleGetAgentSessionConversation, workspaceRole(viewer, sessionWorkspace("id")))),
 		agent(fn("GET /api/agent-sessions/{id}/subagents/{taskId}", s.handleGetAgentSubagentTranscript, workspaceRole(viewer, sessionWorkspace("id")))),
