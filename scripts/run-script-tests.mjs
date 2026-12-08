@@ -17,6 +17,7 @@ const nodeTests = [
   "scripts/pa-eval-journal.test.mjs",
   "scripts/pa-eval-parallel.test.mjs",
   "scripts/pa-eval-score.test.mjs",
+  "scripts/test-remote-fetch-adapt.mjs",
   "scripts/test-remote-fetch-retry.mjs",
 ];
 

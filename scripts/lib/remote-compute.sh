@@ -160,9 +160,12 @@ get_piece() {
   done
 }
 
-# download <file on the device> <local file>: fetches a whole file, pieces in parallel.
+# download <file on the device> <local file> [sha256]: fetches a whole file, pieces in
+# parallel. Slow pieces shrink the pieces and parallelism instead of failing; with the
+# sha256, finished pieces are kept (REMOTE_FETCH_CACHE) so a later run resumes, and the
+# file is verified.
 download() {
-  node "$root/scripts/lib/remote-fetch.mjs" "$rc_lease" "$scratch" "$1" "$2"
+  node "$root/scripts/lib/remote-fetch.mjs" "$rc_lease" "$scratch" "$1" "$2" "${3:-}"
 }
 
 # more_output <file on the device> <offset> <local log>: appends what the device's file
