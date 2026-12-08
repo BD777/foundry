@@ -4,6 +4,7 @@ import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
 import { setupDom } from "./harness/dom.mjs";
+import { flushRadixTimers } from "./radix-cleanup.mjs";
 const { window, createRoot } = await setupDom({
   url: "https://foundry.example/",
   language: null,
@@ -358,7 +359,11 @@ test("narrow navigation opens the current page in a left drawer and closes on se
     assert.equal(v.selected.at(-1), "devices");
     assert.equal(document.querySelector('[role="dialog"]'), null);
     assert.equal(trigger.getAttribute("aria-expanded"), "false");
-    assert.equal(document.activeElement, trigger);
+    // Radix returns focus to the opener in a zero-delay timer queued as the dialog
+    // unmounts; run it before looking. Compare as booleans: a failed assert.equal on
+    // two DOM elements spends a minute formatting them.
+    await flushRadixTimers(window);
+    assert.equal(document.activeElement === trigger, true);
   } finally {
     await v.close();
     window.happyDOM.setViewport({ width, height });
