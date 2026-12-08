@@ -65,6 +65,22 @@
 
 本树构建的 Web 在 Chromium 里替换 `https://dev.foundryapp.app` 的页面资源，API 仍走 dev Server，e2e-alice 登录，只读。因为 Server 的 `profileLabel` 尚未部署，截图里的显示名由浏览器内改写 GET 响应注入，并把部分提问卡的标题改成很长的合成标题来验证截断；改写在页面自己的 `fetch` 里完成（浏览器来源头保持真实），不写任何数据。截图在 `.foundry/attachments/dev397/`，1280 / 390 px，亮色与暗色，共 12 张：`needs-you-compact-times-*`（页头 `· 1d`、页脚 `Done 8h` / `Done 1d`，标题改成约 100 字的长合成标题，长标题截断而时间保留）、`item-plan-helper-models-*`（Helper models 与「Completion evidence」同一左边缘，连接显示名改成约 80 字符的长名称，截断；证据无空圆点）、`chat-question-card-header-*`（对话内提问卡页头 `Answered · 3h`）。
 
+## 部署后验证（2026-12-08，dev Server `f58bb29f881d`，Web `fa1e00facbb8bd92`）
+
+e2e-alice 在 Chromium 里登录公网 dev（入口 `index-CZdeo1g_.js`，无响应改写），22:33 UTC（Server 22:32:28Z 重启后约一分钟）。`idx_agent_sessions_task_type` 已由部署会话只读确认存在于 dev 库。截图在 `.foundry/attachments/dev397/post-deploy-*`，1280 / 390 px，亮色，共 8 张。
+
+| 项                                | 结果                                                                                                                                                                                                                                                                                                                                                                                         | 证据                                                                                                             |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 列表 `GET /api/model-guides`      | 通过：121 ms（重启后第一次，页面内 `fetch` 计时），随后 79、48 ms；目标 ≤ 约 0.3 秒                                                                                                                                                                                                                                                                                                          | 登录后第一次调用；此前可能已有其他请求预热了库缓存，所以 121 ms 是「重启后一分钟的首次」，不是被清空缓存后的冷读 |
+| 详情 `GET /api/model-guides/{id}` | `haiku` 144 ms 再 45 ms；`claude-sonnet-5-5` 220 ms。联合验收时为 55 s / 23 s（宿主负载约 22），PA-19 仍未定位根因                                                                                                                                                                                                                                                                           | 同一页内计时，宿主负载约 4                                                                                       |
+| 事项执行计划显示连接显示名        | 通过：`GET /api/personal-agent/items/pai_281035ad…` 的 `modelHistory[0].current` 为 `{"runtime":"claude","profileId":"limen_default","profileLabel":"Limen · default","model":"haiku"}`；面板显示 `haiku · Default effort · Limen · default`，没有 `limen_default`；证据一行 `acc-fb6b/a.txt`，无空圆点；Helper models 与上方小节同一左边缘                                                  | `post-deploy-plan-{1280,390}-light.png`                                                                          |
+| 「等你处理」时间紧凑              | 通过：Resolved 页 `Done 10h`、`1d`、`Done 1d`、`Superseded 11h`、`Dismissed 1d`；Open 页 `11h`、`17h`、`1d`、`2d`、`11/17`（超过一周显示日期）；页头 `From … · 1d`，390 px 下长标题截断而时间保留；没有 `ago` / `yesterday`                                                                                                                                                                  | `post-deploy-needs-{open,resolved}-{1280,390}-light.png`                                                         |
+| 17c 指南筛选与统计同源            | 通过：列表 `taskTypes` 为 `acceptance-file-write`、`free-label-alice-20261208`、`guide-smoke-2a9394a0`、`native-label-e5f98b86`、`review`。`haiku` 详情统计的标签为 `acceptance-file-write`、`free-label-alice-20261208`、`review`，`claude-sonnet-5-5` 的为 `guide-smoke-2a9394a0`、`native-label-e5f98b86`、`review`；按每个标签筛选返回的指南与此一致。筛选下拉含 `acceptance-file-write` | `post-deploy-guides-filter-{1280,390}-light.png`                                                                 |
+
+- 这次没有对 dev 写入任何数据：只做 GET、页面浏览和登录登出；没有点 Open 页里的 Retry 等操作。
+- 长连接名称和暗色没有在线上复验（真实数据里的连接名是 `Limen · default`）；长名称截断见上节注入数据的截图。
+- 指南列表自己的「Updated 17 hours ago」仍是长格式，它不属于「等你处理」卡片族，本事项未改。
+
 ## 限制
 
 - 17c 的 Server 改动和 `profileLabel` 未部署，浏览器里的显示名是注入的；部署后核对真实响应。
