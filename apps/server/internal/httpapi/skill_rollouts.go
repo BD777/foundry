@@ -69,8 +69,8 @@ func (r *rollouts) lock(repositoryID string) func() {
 	return lock.Unlock
 }
 
-// tryLock takes it only when no rollout work runs: a check that applies a
-// version holds repoMu, which a failing rollout waits for.
+// tryLock takes it only when no rollout work runs: a failing rollout
+// takes repoMu to roll its repository back.
 func (r *rollouts) tryLock(repositoryID string) (func(), bool) {
 	lock := r.of(repositoryID)
 	if !lock.TryLock() {
@@ -553,10 +553,7 @@ func (r *rolloutRun) fail(ctx context.Context, canary *store.SkillBundleRolloutD
 		}
 	}
 	if seq := r.fromVersion(ctx, canary.DeviceID); seq > 0 {
-		r.s.repoMu.Lock()
-		err := r.s.rollbackBundle(ctx, r.repo, seq)
-		r.s.repoMu.Unlock()
-		if err != nil {
+		if err := r.s.rollbackBundle(ctx, r.repo, seq); err != nil {
 			log.Printf("bundle rollout %s: roll back to version %d: %v", r.repo.Label, seq, err)
 		} else {
 			r.rollout.State = store.RolloutRolledBack

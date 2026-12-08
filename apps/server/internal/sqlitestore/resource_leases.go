@@ -290,21 +290,19 @@ func (s *Store) SaveResourceLeaseChanges(ctx context.Context, changes store.Reso
 	})
 }
 
+// DeleteEndedResourceLeases deletes leases and waits that ended before
+// before, in short batches (deleteInBatches): it runs on every start and
+// every hour beside requests.
 func (s *Store) DeleteEndedResourceLeases(ctx context.Context, before time.Time) (int64, error) {
 	cutoff := formatTime(before)
-	var deleted int64
-	err := s.withTx(ctx, func(tx *Store) error {
-		result, err := tx.conn().ExecContext(ctx, `DELETE FROM resource_leases WHERE state NOT IN ('active', 'parked') AND ended_at <> '' AND ended_at < ?`, cutoff)
-		if err != nil {
-			return fmt.Errorf("delete ended resource leases: %w", err)
-		}
-		deleted, _ = result.RowsAffected()
-		if _, err := tx.conn().ExecContext(ctx, `DELETE FROM resource_waits WHERE state <> 'waiting' AND retain_until < ?`, cutoff); err != nil {
-			return fmt.Errorf("delete ended resource waits: %w", err)
-		}
-		return nil
-	})
-	return deleted, err
+	deleted, err := s.deleteInBatches(ctx, "resource_leases", `state NOT IN ('active', 'parked') AND ended_at <> '' AND ended_at < ?`, cutoff)
+	if err != nil {
+		return deleted, fmt.Errorf("delete ended resource leases: %w", err)
+	}
+	if _, err := s.deleteInBatches(ctx, "resource_waits", `state <> 'waiting' AND retain_until < ?`, cutoff); err != nil {
+		return deleted, fmt.Errorf("delete ended resource waits: %w", err)
+	}
+	return deleted, nil
 }
 
 func (s *Store) RecordResourceOperation(ctx context.Context, record store.ResourceOperationRecord) error {
@@ -362,12 +360,16 @@ func (s *Store) ListResourceOperations(ctx context.Context, resourceID string, l
 	return records, err
 }
 
+// DeleteResourceOperations deletes the operation audit older than before,
+// in short batches (deleteInBatches). As one statement it scanned the whole
+// audit (235k rows on dev) on the writer after every start and every hour,
+// holding every request's write for 10-20 s (DEV-399).
 func (s *Store) DeleteResourceOperations(ctx context.Context, before time.Time) (int64, error) {
-	result, err := s.conn().ExecContext(ctx, `DELETE FROM resource_operations WHERE started_at < ?`, formatTime(before))
+	deleted, err := s.deleteInBatches(ctx, "resource_operations", `started_at < ?`, formatTime(before))
 	if err != nil {
-		return 0, fmt.Errorf("delete resource operations: %w", err)
+		return deleted, fmt.Errorf("delete resource operations: %w", err)
 	}
-	return result.RowsAffected()
+	return deleted, nil
 }
 
 // jsonObject encodes a map as a JSON object, an empty one when it is.

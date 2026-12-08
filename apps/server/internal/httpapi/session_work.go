@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
@@ -193,6 +194,16 @@ func (s *Server) handleControlSessionWork(w http.ResponseWriter, r *http.Request
 	writeResult(w, result, err)
 }
 func (s *Server) controlWork(ctx context.Context, session store.AgentSession, input store.WorkControlInput) (store.WorkOperation, error) {
+	op, err := s.controlWorkLocked(ctx, session, input)
+	if err == nil {
+		// Desired state is durable before an event is published or any
+		// device acts; the event's reactions run outside the work lock.
+		s.workAudit(ctx, session, "Work control requested", op)
+	}
+	return op, err
+}
+
+func (s *Server) controlWorkLocked(ctx context.Context, session store.AgentSession, input store.WorkControlInput) (store.WorkOperation, error) {
 	s.workMu.Lock()
 	defer s.workMu.Unlock()
 	if input.Action == "adopt" && actorFromContext(ctx).Agent() {
@@ -244,8 +255,6 @@ func (s *Server) controlWork(ctx context.Context, session store.AgentSession, in
 	if err != nil {
 		return op, &statusError{http.StatusConflict, err}
 	}
-	// Desired state is durable before an event is published or any device acts.
-	s.workAudit(ctx, session, "Work control requested", op)
 	return op, nil
 }
 func (s *Server) canControlWorkSource(ctx context.Context, actor Actor, item store.SessionWork, owner store.AgentSession) bool {
@@ -445,11 +454,14 @@ func (s *Server) handleDeviceWork(w http.ResponseWriter, r *http.Request) {
 		err = s.prepareDeviceWork(r, deviceID, &list)
 	}
 	if err == nil {
+		stops := map[int]store.SessionWork{}
 		s.workMu.Lock()
-		defer s.workMu.Unlock()
 		for index, item := range list.Items {
 			if item.Source == "foundry" && item.Kind == "agent" {
-				list.Items[index] = s.settleWorkChild(ctx, item)
+				var stop bool
+				if list.Items[index], stop = s.settleWorkChild(ctx, item); stop {
+					stops[index] = list.Items[index]
+				}
 				continue
 			}
 			if item.Kind != "schedule" || item.Observation.RunID == "" {
@@ -458,6 +470,12 @@ func (s *Server) handleDeviceWork(w http.ResponseWriter, r *http.Request) {
 			list.Items[index], err = s.settleScheduledWork(ctx, item, nil)
 			if err != nil {
 				break
+			}
+		}
+		s.workMu.Unlock()
+		if err == nil {
+			for index, item := range s.stopWorkChildren(ctx, stops) {
+				list.Items[index] = item
 			}
 		}
 	}
@@ -474,6 +492,7 @@ const deviceWorkPageSize = 100
 // part of the changes read next.
 func (s *Server) writeDeviceWorkChanges(w http.ResponseWriter, r *http.Request, deviceID, cursor string) {
 	ctx := r.Context()
+	stops := map[int]store.SessionWork{}
 	err := func() error {
 		s.workMu.Lock()
 		defer s.workMu.Unlock()
@@ -481,9 +500,11 @@ func (s *Server) writeDeviceWorkChanges(w http.ResponseWriter, r *http.Request, 
 		if err != nil {
 			return err
 		}
-		for _, item := range settle {
+		for index, item := range settle {
 			if item.Source == "foundry" && item.Kind == "agent" {
-				s.settleWorkChild(ctx, item)
+				if settled, stop := s.settleWorkChild(ctx, item); stop {
+					stops[index] = settled
+				}
 				continue
 			}
 			if _, err = s.settleScheduledWork(ctx, item, nil); err != nil {
@@ -492,6 +513,9 @@ func (s *Server) writeDeviceWorkChanges(w http.ResponseWriter, r *http.Request, 
 		}
 		return nil
 	}()
+	if err == nil {
+		s.stopWorkChildren(ctx, stops)
+	}
 	var list store.SessionWorkList
 	if err == nil {
 		list, err = s.store.DeviceSessionWorkChanges(ctx, deviceID, cursor, deviceWorkPageSize)
@@ -543,10 +567,17 @@ func (s *Server) prepareDeviceWork(r *http.Request, deviceID string, list *store
 	return nil
 }
 
+// handleWorkFire runs a schedule's due fire. The work lock covers the
+// claim of the run and the write of its input or session, so that a stop,
+// an archive or another fire is decided before or after it, never between;
+// it is released before anyone hears of the input (CHAT-8), and taken again
+// to record how the dispatch went.
 func (s *Server) handleWorkFire(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	var release sync.Once
+	unlock := func() { release.Do(s.workMu.Unlock) }
 	s.workMu.Lock()
-	defer s.workMu.Unlock()
+	defer unlock()
 	session, err := s.store.GetAgentSessionSummary(ctx, r.PathValue("id"))
 	if err != nil || !actorFromContext(ctx).ActsAsDevice(session.DeviceID) {
 		writeError(w, http.StatusNotFound, "not found")
@@ -600,12 +631,25 @@ func (s *Server) handleWorkFire(w http.ResponseWriter, r *http.Request) {
 	run.Status = "running"
 	if item.Spec.Target == "new_session" {
 		var execution store.AgentSession
-		execution, err = s.sessionService.Start(sessions.WorkDispatch(ctx), store.CreateAgentSessionInput{CreatedByUserID: session.CreatedByUserID, WorkspaceID: session.WorkspaceID, AgentID: session.AgentID, Provider: session.Provider, ProfileID: session.ProfileID, Model: session.Model, ParentSessionID: session.ID, Title: item.Title, Prompt: item.Spec.Prompt, Source: store.SessionSourceChat, InputID: scheduledWorkInputID(item, run), AntigravityEffort: session.AntigravityEffort, AntigravityPermissionMode: session.AntigravityPermissionMode, ClaudeEffort: session.ClaudeEffort, ClaudePermissionMode: session.ClaudePermissionMode, CodexReasoningEffort: session.CodexReasoningEffort, CodexSandboxMode: session.CodexSandboxMode, CodexApprovalPolicy: session.CodexApprovalPolicy, CodexSpeed: session.CodexSpeed})
+		execution, err = s.sessionService.Start(sessions.WorkDispatch(ctx, unlock), store.CreateAgentSessionInput{CreatedByUserID: session.CreatedByUserID, WorkspaceID: session.WorkspaceID, AgentID: session.AgentID, Provider: session.Provider, ProfileID: session.ProfileID, Model: session.Model, ParentSessionID: session.ID, Title: item.Title, Prompt: item.Spec.Prompt, Source: store.SessionSourceChat, InputID: scheduledWorkInputID(item, run), AntigravityEffort: session.AntigravityEffort, AntigravityPermissionMode: session.AntigravityPermissionMode, ClaudeEffort: session.ClaudeEffort, ClaudePermissionMode: session.ClaudePermissionMode, CodexReasoningEffort: session.CodexReasoningEffort, CodexSandboxMode: session.CodexSandboxMode, CodexApprovalPolicy: session.CodexApprovalPolicy, CodexSpeed: session.CodexSpeed})
 		if err == nil {
 			run.ExecutionSessionID = execution.ID
 		}
 	} else {
-		_, err = s.sessionService.Send(ctx, session.ID, store.SendAgentSessionInput{Prompt: item.Spec.Prompt, RequireIdle: true, InputID: scheduledWorkInputID(item, run), TimerFire: &store.AgentSessionTimerFire{ID: item.ID, Origin: "scheduled", Prompt: item.Spec.Prompt, StartedAt: run.StartedAt}}, nil)
+		_, err = s.sessionService.Send(sessions.WorkDispatch(ctx, unlock), session.ID, store.SendAgentSessionInput{Prompt: item.Spec.Prompt, RequireIdle: true, InputID: scheduledWorkInputID(item, run), TimerFire: &store.AgentSessionTimerFire{ID: item.ID, Origin: "scheduled", Prompt: item.Spec.Prompt, StartedAt: run.StartedAt}}, nil)
+	}
+	// Settle under the lock again. The execution may already have ended and
+	// been settled by its completion; that record stands.
+	unlock()
+	s.workMu.Lock()
+	defer s.workMu.Unlock()
+	if current, found, readErr := s.store.GetWorkRun(ctx, item.ID, run.ID); readErr == nil && found && current.EndedAt != "" {
+		if err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusAccepted, current)
+		return
 	}
 	if err != nil {
 		run.Status = "failed"

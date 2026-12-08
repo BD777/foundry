@@ -238,8 +238,6 @@ func (s *Server) applyConnectorPackageSteps(ctx context.Context, record store.Co
 	if len(additions) == 0 {
 		return
 	}
-	s.repoMu.Lock()
-	defer s.repoMu.Unlock()
 	failAll := func(err error) {
 		for _, step := range additions {
 			s.finishConnectorPackageStep(ctx, owner, kind, step, err)

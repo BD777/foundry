@@ -53,8 +53,8 @@ func (s *Server) handleWorkspaceServiceControl(w http.ResponseWriter, r *http.Re
 		}
 	}
 	s.workMu.Lock()
-	defer s.workMu.Unlock()
 	op, err := s.store.ControlSessionWork(r.Context(), service.ThreadID, service.SessionID, input)
+	s.workMu.Unlock()
 	if err != nil {
 		writeResult(w, nil, &statusError{http.StatusConflict, errors.New(err.Error())})
 		return

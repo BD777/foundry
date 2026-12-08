@@ -8,6 +8,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/connectors"
@@ -37,9 +38,16 @@ func (h *DaemonHub) DispatchAgentSession(ctx context.Context, session store.Agen
 
 var errItemConversationWorkerUpdate = errors.New("item conversation requires an updated worker with read-only session support")
 
+// dispatchAgentSession sends the session's input to the device once,
+// whoever dispatches it. The session's dispatch lock covers the send and
+// the settlement of a refused one; what it tells the session's observers
+// runs after the lock is released, since their reactions may dispatch the
+// same session again (CHAT-8).
 func (c *daemonConnection) dispatchAgentSession(ctx context.Context, session store.AgentSession) error {
+	var released sync.Once
 	unlock := c.hub.dispatchLocks.Lock(session.ID)
-	defer unlock()
+	release := func() { released.Do(unlock) }
+	defer release()
 	attempt := modeladmission.SessionAttempt(session)
 	// Reserve the attempt before resolving anything: concurrent dispatchers
 	// (a claim and the queued-session sweep on hello) send it once.
@@ -54,7 +62,12 @@ func (c *daemonConnection) dispatchAgentSession(ctx context.Context, session sto
 		c.clearDispatchedSession(session.ID)
 		var refusal *modeladmission.Refusal
 		if errors.As(err, &refusal) && session.IssueID != "" {
-			if settleErr := c.hub.settleAdmissionRefusal(ctx, session, refusal); settleErr != nil {
+			tell, settleErr := c.hub.settleAdmissionRefusal(ctx, session, refusal)
+			release()
+			if settleErr == nil {
+				settleErr = tell()
+			}
+			if settleErr != nil {
 				return errors.Join(err, settleErr)
 			}
 		}
@@ -69,6 +82,7 @@ func (c *daemonConnection) dispatchAgentSession(ctx context.Context, session sto
 			reason = "请更新这台电脑的实际执行组件后重试，或将助理迁移到支持只读事项对话的电脑。"
 		}
 		failed, failErr := c.hub.store.FailAgentSession(ctx, session.ID, reason)
+		release()
 		if failErr != nil {
 			return failErr
 		}

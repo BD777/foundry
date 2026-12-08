@@ -24,14 +24,46 @@ import (
 // session's device to answer.
 var ControlTimeout = 8 * time.Second
 
-// workDispatchKey marks a context whose caller already serializes with
-// automatic work (WorkDispatch).
+// workDispatchKey carries the release of the work lock a caller holds
+// (WorkDispatch).
 type workDispatchKey struct{}
 
 // WorkDispatch marks ctx as automatic work's own dispatch, which holds the
-// work lock (Ports.Work) itself: its sessions start without taking it.
-func WorkDispatch(ctx context.Context) context.Context {
-	return context.WithValue(ctx, workDispatchKey{}, true)
+// work lock (Ports.Work) itself: its session starts, or takes its input,
+// without taking it, and release runs once the store has the session or
+// the input, before any event or device hears of it (CHAT-8). release must
+// be safe to call more than once; the caller still releases on its own
+// paths that never reach the write.
+func WorkDispatch(ctx context.Context, release func()) context.Context {
+	return context.WithValue(ctx, workDispatchKey{}, release)
+}
+
+// heldWork is the release of the work lock ctx's caller holds, if any.
+func heldWork(ctx context.Context) func() {
+	release, _ := ctx.Value(workDispatchKey{}).(func())
+	return release
+}
+
+// underWork is ctx for what may react to other sessions while the
+// caller's work lock is still held (reconciling stale sessions): a session
+// those reactions start runs under the same lock, without releasing it.
+func underWork(ctx context.Context) context.Context {
+	if heldWork(ctx) == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, workDispatchKey{}, func() {})
+}
+
+// releaseWork releases the work lock ctx's caller holds, if any, and
+// returns ctx without it: what follows (events, reactions, dispatch) is no
+// longer the automatic work's own dispatch.
+func releaseWork(ctx context.Context) context.Context {
+	release := heldWork(ctx)
+	if release == nil {
+		return ctx
+	}
+	release()
+	return context.WithValue(ctx, workDispatchKey{}, nil)
 }
 
 // StartOptions are how CreateAndDispatch starts a session beyond what every
@@ -69,7 +101,10 @@ func (s *Service) CreateAndDispatch(ctx context.Context, input store.CreateAgent
 	// the events and the dispatch that follow, whose reactions can wait on
 	// devices and start other work.
 	unlockWork := func() {}
-	if input.ParentSessionID != "" && ctx.Value(workDispatchKey{}) != true {
+	if heldWork(ctx) != nil {
+		unlockWork = func() { ctx = releaseWork(ctx) }
+		defer unlockWork()
+	} else if input.ParentSessionID != "" {
 		s.work.Lock()
 		var once sync.Once
 		unlockWork = func() { once.Do(s.work.Unlock) }
@@ -87,7 +122,7 @@ func (s *Service) CreateAndDispatch(ctx context.Context, input store.CreateAgent
 	}
 	if opts.Reconcile && input.WorkspaceID != "" {
 		if sessions, err := s.store.ListAgentSessionSummaries(ctx, input.WorkspaceID); err == nil {
-			s.ReconcileAll(ctx, sessions)
+			s.ReconcileAll(underWork(ctx), sessions)
 		}
 	}
 	if refusal := s.policy.ArchivedWorkspace(ctx, input.WorkspaceID); refusal != nil {
@@ -191,7 +226,7 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 	if session.ArchivedAt != "" {
 		return store.AgentSession{}, store.ErrSessionArchived
 	}
-	if session, _, err = s.policy.Reconcile(ctx, session); err != nil {
+	if session, _, err = s.policy.Reconcile(underWork(ctx), session); err != nil {
 		return store.AgentSession{}, err
 	}
 	if !takesControl(session) && !session.AcceptsWorkspaceReview(input.SentBySessionID, input.InputSource) {
@@ -262,6 +297,7 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 	endWrite := StartPreparation(ctx, "prep.session_write")
 	session, err = s.store.SendAgentSessionInput(ctx, session.ID, input)
 	endWrite()
+	ctx = releaseWork(ctx)
 	if err != nil {
 		if errors.Is(err, store.ErrAgentSessionActive) {
 			return store.AgentSession{}, &Refusal{http.StatusConflict, err}

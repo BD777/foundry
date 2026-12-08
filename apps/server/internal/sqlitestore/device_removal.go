@@ -511,7 +511,8 @@ var _ store.DeviceRemovalStore = (*Store)(nil)
 
 // PurgeRemovedDevices purges every removed device that still owns rows: one
 // just removed, one whose purge was cut short, or one removed before removal
-// deleted its data.
+// deleted its data. They are found on the read pool: it runs on every start,
+// and PurgeRemovedDevice checks each again.
 func (s *Store) PurgeRemovedDevices(ctx context.Context) error {
 	ids, err := s.removedDeviceIDs(ctx, `SELECT device_id FROM removed_devices AS r
 		WHERE EXISTS (SELECT 1 FROM devices WHERE id = r.device_id)
@@ -532,7 +533,7 @@ func (s *Store) PurgeRemovedDevices(ctx context.Context) error {
 
 func (s *Store) removedDeviceIDs(ctx context.Context, query string) ([]string, error) {
 	var ids []string
-	err := scanRows(ctx, s.conn(), query, func(rows *sql.Rows) error {
+	err := scanRows(ctx, s.reader(), query, func(rows *sql.Rows) error {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			return err

@@ -115,8 +115,6 @@ func (s *Server) handlePreviewSkillRepository(w http.ResponseWriter, r *http.Req
 	source.Subpath = subpath
 	label = sourceLabel(remote, label, source)
 	reader := s.sourceFor(source)
-	s.repoMu.Lock()
-	defer s.repoMu.Unlock()
 	// Both ways of following take the version the repository follows, so
 	// the preview lists that version's skills.
 	fetchRef, _, _, err := s.bundleTarget(r.Context(), reader, remote, ref)
@@ -157,8 +155,6 @@ func (s *Server) handlePreviewSkillRepository(w http.ResponseWriter, r *http.Req
 // addSkillBundle follows a repository as one bundle and adds all of its
 // skills at the version it follows.
 func (s *Server) addSkillBundle(w http.ResponseWriter, r *http.Request, input repositoryInput, source store.SkillRepository, remote, label, ref, subpath string) {
-	s.repoMu.Lock()
-	defer s.repoMu.Unlock()
 	reader := s.sourceFor(source)
 	fetchRef, _, version, err := s.bundleTarget(r.Context(), reader, remote, ref)
 	if err != nil {
@@ -180,15 +176,22 @@ func (s *Server) addSkillBundle(w http.ResponseWriter, r *http.Request, input re
 	if name == "" {
 		name = repositoryName(label)
 	}
-	created, err := s.store.CreateSkillRepository(r.Context(), store.SkillRepository{
+	repo := store.SkillRepository{
 		URL: remote, Label: label, Ref: ref, Subpath: subpath, Mode: "bundle", Name: name, DeclaredTools: input.Tools,
 		FetchDeviceID: source.FetchDeviceID, FetchDeviceName: source.FetchDeviceName, Registry: source.Registry,
-	}, accountID(r))
-	if err != nil {
-		writeError(w, http.StatusConflict, err.Error())
+	}
+	tools := s.resolveBundleTools(r.Context(), repo, checkout, version)
+	s.repoMu.Lock()
+	created, createErr := s.store.CreateSkillRepository(r.Context(), repo, accountID(r))
+	if createErr == nil {
+		_, err = s.applyBundle(r.Context(), created, checkout, version, false, tools)
+	}
+	s.repoMu.Unlock()
+	if createErr != nil {
+		writeError(w, http.StatusConflict, createErr.Error())
 		return
 	}
-	if _, err := s.applyBundle(r.Context(), created, checkout, version, false); err != nil {
+	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
@@ -228,8 +231,6 @@ func (s *Server) handleSetSkillRepositoryMode(w http.ResponseWriter, r *http.Req
 		writeResult(w, repo, nil)
 		return
 	}
-	s.repoMu.Lock()
-	defer s.repoMu.Unlock()
 	reader := s.sourceFor(repo)
 	fetchRef, _, version, err := s.bundleTarget(r.Context(), reader, repo.URL, repo.Ref)
 	if err != nil {
@@ -246,15 +247,24 @@ func (s *Server) handleSetSkillRepositoryMode(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, "no folder with a SKILL.md was found there")
 		return
 	}
-	if _, err := s.applyBundle(r.Context(), repo, checkout, version, false); err != nil {
-		writeResult(w, nil, err)
-		return
-	}
-	name := repo.Name
-	if name == "" {
-		name = repositoryName(repo.Label)
-	}
-	if err := s.store.SetSkillRepositoryMode(r.Context(), repo.ID, "bundle", name); err != nil {
+	tools := s.resolveBundleTools(r.Context(), repo, checkout, version)
+	err = func() error {
+		s.repoMu.Lock()
+		defer s.repoMu.Unlock()
+		current, err := s.unchangedRepository(r.Context(), repo)
+		if err != nil {
+			return err
+		}
+		if _, err := s.applyBundle(r.Context(), current, checkout, version, false, tools); err != nil {
+			return err
+		}
+		name := current.Name
+		if name == "" {
+			name = repositoryName(current.Label)
+		}
+		return s.store.SetSkillRepositoryMode(r.Context(), current.ID, "bundle", name)
+	}()
+	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
@@ -264,11 +274,47 @@ func (s *Server) handleSetSkillRepositoryMode(w http.ResponseWriter, r *http.Req
 	writeResult(w, updated, err)
 }
 
+// resolvedTools are the programs a bundle needs at a version, read from
+// their hosts before repoMu is taken (resolveBundleTools), and why some
+// could not be read.
+type resolvedTools struct {
+	tools []store.SkillBundleTool
+	err   error
+}
+
+// resolveBundleTools reads the programs a bundle needs at the checkout's
+// version: GitHub releases, npm and PyPI answer, never under repoMu.
+func (s *Server) resolveBundleTools(ctx context.Context, repo store.SkillRepository, checkout *skillrepo.Checkout, version string) resolvedTools {
+	tools, err := s.toolResolver.BundleTools(ctx, s.sourceFor(repo), repo, checkout, version)
+	return resolvedTools{tools, err}
+}
+
+// errRepositoryMoved: another operation moved the repository while this
+// one read its source.
+var errRepositoryMoved = &statusError{http.StatusConflict, errors.New("the repository changed while it was being read; try again")}
+
+// unchangedRepository reads repo again, under repoMu, and refuses with
+// errRepositoryMoved when another operation moved it since repo was read:
+// a repository's source and tools are read outside the lock (CHAT-8), and
+// what was read applies only to the repository as it was then.
+func (s *Server) unchangedRepository(ctx context.Context, repo store.SkillRepository) (store.SkillRepository, error) {
+	current, err := s.store.GetSkillRepository(ctx, repo.ID)
+	if err != nil {
+		return current, err
+	}
+	if current.Commit != repo.Commit || current.Paused != repo.Paused || current.Mode != repo.Mode ||
+		len(current.Versions) != len(repo.Versions) || current.FetchDeviceID != repo.FetchDeviceID || current.Registry != repo.Registry {
+		return current, errRepositoryMoved
+	}
+	return current, nil
+}
+
 // applyBundle makes a bundle's skills those of a checkout, as one version:
 // new folders are added, changed ones get a revision, folders gone from the
 // repository are retired (sessions stop getting them; the library keeps
-// them). Renames are a removal and an addition.
-func (s *Server) applyBundle(ctx context.Context, repo store.SkillRepository, checkout *skillrepo.Checkout, version string, paused bool) (store.SkillBundleVersion, error) {
+// them). Renames are a removal and an addition. The caller holds repoMu
+// and read the version's tools before taking it (resolveBundleTools).
+func (s *Server) applyBundle(ctx context.Context, repo store.SkillRepository, checkout *skillrepo.Checkout, version string, paused bool, resolved resolvedTools) (store.SkillBundleVersion, error) {
 	found, err := checkout.FindSkills(repo.Subpath)
 	if err != nil {
 		return store.SkillBundleVersion{}, err
@@ -321,9 +367,9 @@ func (s *Server) applyBundle(ctx context.Context, repo store.SkillRepository, ch
 		}
 		applied.Removed = append(applied.Removed, skill.Name)
 	}
-	tools, err := s.toolResolver.BundleTools(ctx, s.sourceFor(repo), repo, checkout, version)
-	if err != nil {
-		problems = append(problems, err.Error())
+	tools := resolved.tools
+	if resolved.err != nil {
+		problems = append(problems, resolved.err.Error())
 	}
 	applied.Tools = tools
 	recorded, err := s.store.RecordBundleVersion(ctx, repo.ID, applied, paused)
@@ -343,7 +389,8 @@ func (s *Server) applyBundle(ctx context.Context, repo store.SkillRepository, ch
 // chosen in it (add), to a checkout as one version: a skill whose content
 // changed gets a revision, an unchanged one gets none, and a skill whose
 // folder is gone keeps its last revision and is flagged. Workspaces pinned
-// to a revision keep it. Nothing else in the repository is taken.
+// to a revision keep it. Nothing else in the repository is taken. The
+// caller holds repoMu.
 func (s *Server) applyPicked(ctx context.Context, repo store.SkillRepository, checkout *skillrepo.Checkout, version string, add []string) (store.SkillBundleVersion, error) {
 	found, err := checkout.FindSkills(repo.Subpath)
 	if err != nil {
@@ -428,7 +475,10 @@ func (s *Server) applyPicked(ctx context.Context, repo store.SkillRepository, ch
 // is, and one with nothing picked has nothing to move. Picked skills from
 // before they followed versions take the current one at their first check.
 // A declared tool PyPI did not answer for is read again, at the version the
-// repository is on.
+// repository is on. It reads the source and the tools without repoMu and
+// takes it only to apply what it read; a repository another operation
+// moved meanwhile keeps what that operation applied (CHAT-8). The caller
+// does not hold repoMu.
 func (s *Server) checkSkillRepository(ctx context.Context, repo store.SkillRepository) error {
 	reader := s.sourceFor(repo)
 	fetchRef, commit, version, err := s.bundleTarget(ctx, reader, repo.URL, repo.Ref)
@@ -453,6 +503,13 @@ func (s *Server) checkSkillRepository(ctx context.Context, repo store.SkillRepos
 			if err != nil {
 				problem = err.Error()
 			}
+			s.repoMu.Lock()
+			defer s.repoMu.Unlock()
+			if _, err := s.unchangedRepository(ctx, repo); errors.Is(err, errRepositoryMoved) {
+				return nil
+			} else if err != nil {
+				return err
+			}
 			if err := s.store.SetBundleTools(ctx, repo.ID, tools); err != nil {
 				return err
 			}
@@ -465,10 +522,26 @@ func (s *Server) checkSkillRepository(ctx context.Context, repo store.SkillRepos
 		return err
 	}
 	defer checkout.Close()
-	if picked {
-		_, err = s.applyPicked(ctx, repo, checkout, version, nil)
-	} else {
-		_, err = s.applyBundle(ctx, repo, checkout, version, false)
+	var tools resolvedTools
+	if !picked {
+		tools = s.resolveBundleTools(ctx, repo, checkout, version)
+	}
+	err = func() error {
+		s.repoMu.Lock()
+		defer s.repoMu.Unlock()
+		current, err := s.unchangedRepository(ctx, repo)
+		if err != nil {
+			return err
+		}
+		if picked {
+			_, err = s.applyPicked(ctx, current, checkout, version, nil)
+		} else {
+			_, err = s.applyBundle(ctx, current, checkout, version, false, tools)
+		}
+		return err
+	}()
+	if errors.Is(err, errRepositoryMoved) {
+		return nil
 	}
 	if err != nil {
 		return err
@@ -494,9 +567,7 @@ func (s *Server) handleRollbackSkillBundle(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	s.repoMu.Lock()
 	err := s.rollbackBundle(r.Context(), repo, input.Seq)
-	s.repoMu.Unlock()
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "that version of the repository is not recorded")
 		return
@@ -514,12 +585,20 @@ func (s *Server) handleRollbackSkillBundle(w http.ResponseWriter, r *http.Reques
 // skills and tools and pauses its automatic updates until it is resumed. A
 // bundle's skills that were not in that version leave it; picked skills
 // that were not (picked later, or gone from the repository) stay as they
-// are. The version's check comes along, since it is the same release. The
-// caller holds repoMu.
+// are. The version's check comes along, since it is the same release. Its
+// tools are read before repoMu is taken, and the rollback applies under it
+// to the repository as it is then (CHAT-8).
 func (s *Server) rollbackBundle(ctx context.Context, repo store.SkillRepository, seq int) error {
 	target, err := s.store.GetBundleVersion(ctx, repo.ID, seq)
 	if err != nil {
 		return store.ErrNotFound
+	}
+	tools, toolsErr := s.toolResolver.VersionTools(ctx, s.sourceFor(repo), repo, target)
+	s.repoMu.Lock()
+	defer s.repoMu.Unlock()
+	repo, err = s.store.GetSkillRepository(ctx, repo.ID)
+	if err != nil {
+		return err
 	}
 	applied := store.SkillBundleVersion{Tag: target.Tag, Commit: target.Commit, RolledBack: true, Check: target.Check}
 	keep := map[string]bool{}
@@ -560,7 +639,6 @@ func (s *Server) rollbackBundle(ctx context.Context, repo store.SkillRepository,
 		}
 		applied.Removed = append(applied.Removed, skill.Name)
 	}
-	tools, toolsErr := s.toolResolver.VersionTools(ctx, s.sourceFor(repo), repo, target)
 	applied.Tools = tools
 	if _, err := s.store.RecordBundleVersion(ctx, repo.ID, applied, true); err != nil {
 		return err
@@ -586,10 +664,7 @@ func (s *Server) handleResumeSkillBundle(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	repo.Paused = false
-	s.repoMu.Lock()
-	err := s.checkSkillRepository(r.Context(), repo)
-	s.repoMu.Unlock()
-	if err != nil {
+	if err := s.checkSkillRepository(r.Context(), repo); err != nil {
 		repositoryError(w, err)
 		return
 	}

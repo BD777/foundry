@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/sessionwork"
@@ -67,16 +68,57 @@ func (s *Server) importWorkChildren(ctx context.Context, parent store.AgentSessi
 	return nil
 }
 
-func (s *Server) settleWorkChild(ctx context.Context, item store.SessionWork) store.SessionWork {
+// settleWorkChild records a child agent's state in its work item, under
+// the work lock. stop: the work was stopped while the child still runs, and
+// the caller stops it once the lock is released (stopWorkChildren).
+func (s *Server) settleWorkChild(ctx context.Context, item store.SessionWork) (settled store.SessionWork, stop bool) {
 	child, err := s.store.GetAgentSessionSummary(ctx, item.SourceID)
 	if err != nil {
-		return item
+		return item, false
 	}
-	if (item.DesiredState == "stopped" || item.DesiredState == "removed") && store.IsActiveSessionStatus(child.Status) && s.canControlSession(ctx, actorFromContext(ctx), child) {
-		if ended, cancelErr := s.sessionService.Cancel(ctx, child.ID, messageSender(actorFromContext(ctx))); cancelErr == nil {
-			child = ended
+	stop = (item.DesiredState == "stopped" || item.DesiredState == "removed") && store.IsActiveSessionStatus(child.Status) && s.canControlSession(ctx, actorFromContext(ctx), child)
+	return s.observeWorkChild(ctx, item, child), stop
+}
+
+// stopWorkChildren stops the children settleWorkChild named, outside the
+// work lock: a stop waits for the child's device, up to ControlTimeout each
+// (CHAT-8). They stop side by side; a child another poll is already
+// stopping is left to it. Each is settled under the lock again once
+// stopped. It returns the settled items by the caller's keys.
+func (s *Server) stopWorkChildren(ctx context.Context, stops map[int]store.SessionWork) map[int]store.SessionWork {
+	var mu sync.Mutex
+	var wait sync.WaitGroup
+	settled := map[int]store.SessionWork{}
+	for key, item := range stops {
+		if _, busy := s.workChildStops.LoadOrStore(item.SourceID, struct{}{}); busy {
+			continue
 		}
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			defer s.workChildStops.Delete(item.SourceID)
+			if _, err := s.sessionService.Cancel(ctx, item.SourceID, messageSender(actorFromContext(ctx))); err != nil {
+				return
+			}
+			s.workMu.Lock()
+			defer s.workMu.Unlock()
+			child, err := s.store.GetAgentSessionSummary(ctx, item.SourceID)
+			if err != nil {
+				return
+			}
+			observed := s.observeWorkChild(ctx, item, child)
+			mu.Lock()
+			settled[key] = observed
+			mu.Unlock()
+		}()
 	}
+	wait.Wait()
+	return settled
+}
+
+// observeWorkChild records child's state as item's observation when it
+// changed.
+func (s *Server) observeWorkChild(ctx context.Context, item store.SessionWork, child store.AgentSession) store.SessionWork {
 	settled := item.Observation
 	item.Observation.At = time.Now().UTC().Format(time.RFC3339Nano)
 	if !store.IsActiveSessionStatus(child.Status) {

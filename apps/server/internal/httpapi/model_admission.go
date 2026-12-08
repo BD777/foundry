@@ -149,22 +149,27 @@ func (h *DaemonHub) releaseModelAdmission(ctx context.Context, session store.Age
 
 // A claim is already durable when admission refuses it. Settle the same
 // Issue and session so the device can claim other work.
-func (h *DaemonHub) settleAdmissionRefusal(ctx context.Context, session store.AgentSession, refusal *modeladmission.Refusal) error {
+// settleAdmissionRefusal fails the refused input in the store. tell, run
+// once the caller released the session's dispatch lock, tells the session's
+// observers and its Issue: their reactions may dispatch it again (CHAT-8).
+func (h *DaemonHub) settleAdmissionRefusal(ctx context.Context, session store.AgentSession, refusal *modeladmission.Refusal) (tell func() error, err error) {
 	ctx = context.WithoutCancel(ctx)
 	failed, applied, err := h.store.SettleAgentSessionInput(ctx, session.ID, session.Input.ID, "", "", refusal.Error())
 	if err != nil || !applied {
-		return err
+		return func() error { return nil }, err
 	}
-	h.sessions.Changed(ctx, sessions.Completed, failed)
-	if h.settleIssueSession != nil && failed.IssueID != "" {
-		if failed.Role == store.AgentSessionRoleIssueExecution {
-			if _, err := h.store.StartIssueRun(ctx, failed.IssueID, store.Run{ID: failed.ID, Runtime: failed.Provider}); err != nil {
-				return err
+	return func() error {
+		h.sessions.Changed(ctx, sessions.Completed, failed)
+		if h.settleIssueSession != nil && failed.IssueID != "" {
+			if failed.Role == store.AgentSessionRoleIssueExecution {
+				if _, err := h.store.StartIssueRun(ctx, failed.IssueID, store.Run{ID: failed.ID, Runtime: failed.Provider}); err != nil {
+					return err
+				}
 			}
+			h.work.Go(func() { h.settleIssueSession(ctx, failed, nil, nil) })
 		}
-		h.work.Go(func() { h.settleIssueSession(ctx, failed, nil, nil) })
-	}
-	return nil
+		return nil
+	}, nil
 }
 
 func (h *DaemonHub) observeModelQuota(ctx context.Context, event store.AgentSessionEvent) {
