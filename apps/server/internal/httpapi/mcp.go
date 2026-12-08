@@ -576,7 +576,17 @@ var mcpToolHandlers = map[string]mcpToolHandler{
 // block, or for operate_resource text and images.
 func (s *Server) executeMCPToolContent(r *http.Request, name string, args map[string]json.RawMessage) ([]any, error) {
 	actor := actorFromContext(r.Context())
+	// The request log names only POST /api/mcp; a slow tool call says which
+	// tool, and how much of it was the preflight (DEV-395).
+	started := time.Now()
+	var preflight time.Duration
+	defer func() {
+		if elapsed := time.Since(started); elapsed >= slowRequestThreshold {
+			log.Printf("slow mcp tool: %s%s took %s (preflight %s)", name, mcpToolOp(args), elapsed.Round(time.Millisecond), preflight.Round(time.Millisecond))
+		}
+	}()
 	workspace, err := s.mcpToolPreflight(r, actor, name, args)
+	preflight = time.Since(started)
 	if err != nil {
 		return nil, err
 	}
@@ -595,6 +605,15 @@ func (s *Server) executeMCPToolContent(r *http.Request, name string, args map[st
 		}()
 	}
 	return handler(s, mcpCall{r, actor, workspace, args})
+}
+
+// mcpToolOp is " op=<op>" for a category tool's operation, "" otherwise.
+func mcpToolOp(args map[string]json.RawMessage) string {
+	var op string
+	if raw, ok := args["op"]; ok && json.Unmarshal(raw, &op) == nil && op != "" {
+		return " op=" + op
+	}
+	return ""
 }
 
 // mcpToolPreflight checks that a tool exists, the caller's role may call it

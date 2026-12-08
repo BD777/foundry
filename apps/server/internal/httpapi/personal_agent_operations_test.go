@@ -101,9 +101,18 @@ func TestAssistantOperationAdoptsExistingOwnerWithoutDuplicateTasks(t *testing.T
 	}
 	f.daemon.complete(run.Session, "Comparison is ready for review")
 	waitForStatus(t, f.db, owner.ID, "completed")
-	tasks, _ = f.db.ListPersonalAgentTasks(ctx, agent.ID, nil)
-	if tasks[0].Status != store.PersonalAgentTaskDone {
-		t.Fatal("unparented existing owner completion not followed")
+	// The session's end is stored before its reactions run (the task
+	// follows it there): wait for the task, not only the session.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		tasks, _ = f.db.ListPersonalAgentTasks(ctx, agent.ID, nil)
+		if len(tasks) == 1 && tasks[0].Status == store.PersonalAgentTaskDone {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("unparented existing owner completion not followed: %+v", tasks)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	saved, _ = f.server.store.GetPersonalAgentOperation(ctx, agent.ID, op.ID)
 	f.server.assistant.DeliverOperation(ctx, saved)

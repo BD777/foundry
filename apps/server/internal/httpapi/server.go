@@ -187,7 +187,13 @@ type Server struct {
 	loginLimiter  *loginLimiter
 	setupMu       sync.Mutex
 	// Work dispatch and control serialize so a completed stop cannot race a new fire.
-	workMu        sync.Mutex
+	workMu sync.Mutex
+	// projectFiles coalesces rewrites of assistants' project files
+	// (queueAssistantProjectFiles).
+	projectFiles struct {
+		once   sync.Once
+		writes *projectFileWrites
+	}
 	workerUpdates workerUpdates
 	// connectorsOnConnect rate-limits reading device-held connectors again
 	// when a device connects (device_connector_refresh.go).

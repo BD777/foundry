@@ -124,14 +124,25 @@ dev 没有 pprof；在 sg-chaos 安装 `linux-perf`，对 pid 3103992 采样 60 
 | `GET /api/pending-items`                   | 2680 ms                                       | 749 ms                  |
 | `GET /api/foundry-data`（进页面时一次）    | —                                             | 1053 ms                 |
 
-e2e-alice 数据量下，切换事项时触发的请求都已在 200 ms 以内。仍超过的是 pending-items（定时轮询）和 foundry-data（进页面）。每次切换 `items/{id}` 仍会读两次（6 次切换读了 10 次），原因未查明。本人的数据量还要按本人的慢请求日志另行核对：同窗口 `GET /api/personal-agent/items` p50 7.5 s、composer-skills p50 6.3 s，都集中在启动风暴那几分钟。
+e2e-alice 数据量下，切换事项时触发的请求都已在 200 ms 以内。仍超过的是 pending-items（定时轮询）和 foundry-data（进页面）。每次切换 `items/{id}` 仍会读两次（6 次切换读了 10 次），原因见补丁 6。本人的数据量还要按本人的慢请求日志另行核对：同窗口 `GET /api/personal-agent/items` p50 7.5 s、composer-skills p50 6.3 s，都集中在启动风暴那几分钟。
 
-## 待办（下一批）
+稳态复核（16:05–16:32Z，启动后 20–46 分钟，load1 约 8–9）：本人的切换事项路由 `GET /api/personal-agent/items` 与 `composer-skills` 没有一次超过 1 s（慢请求日志里没有出现）。同一时段仍慢的是 `POST /api/mcp`（104 次，p50 2.4 s，最大 52.8 s）、foundry-data（45 次，最大 31 s）、设备 session-work（74 次，最大 16 s）和 `GET /api/daemon/chats/running`（42 次）。
 
-- 助理项目文件重写合并：按助理去重、防抖，一批变化只重写一次，且只重写涉及的工作区（当前占 Server CPU 40%）。
-- `GET /api/model-guides/haiku` 34–54 s（DEV-375 的路由），交给其负责人。
+### 合入门禁修复（2026-12-08 当晚）
+
+Linux CI 的 contracts 任务（run 48106397243）报 `store.Store grew from 73 to 74 methods`：补丁 3 把 `GetChatTitle` 加进了 `store.Store`。按 architecture-modules §3.1 改为模块接口 `store.ChatTitleStore`（`store/chats.go`），由 httpapi 的 `Backend` 嵌入；`store.Store` 回到 73 个方法，基线未改。CanWendeMac-mini 上 `audit-module-boundaries`、`audit-contract`、`go vet ./...` 与 store/sqlitestore/SessionLink 测试通过，随当晚 PR 合入。
+
+## 下一批补丁（main `4e699d80` 之后）
+
+- **补丁 5：助理项目文件重写合并**（Server，Roadmap CHAT-10）：工作区变化只做标记，2 s 后由单个批次为每个受影响的助理重写一次；批次进行中的变化留给下一批。测试 `TestProjectFileWritesCoalesceBursts`（30 次标记、3 个工作区合成一次；进行中的变化恰好再来一次；之后的变化开启新批次）。
+- **补丁 6：切换事项读两次**（Web）：`ItemConversation` 在会话载入最新回合 id 时又读了一次事项（6 次切换读了 10 次）。改为只在回合进行中、已知回合被新回合替换、回合结束时重读。
+- **补丁 7：慢 MCP 调用记录工具名**（Server）：≥1 s 的工具调用记录 `slow mcp tool: <name> op=<op> took X (preflight Y)`；请求日志只写路由名，无法定位 `POST /api/mcp` 的慢调用。
+
+## 待办
+
+- `GET /api/model-guides/haiku` 34–54 s（DEV-375 的路由），已交给其负责人。
+- `POST /api/mcp` 的慢调用：补丁 7 上线后按工具名定位。
 - foundry-data（约 1 MB，p50 2.3 s，重启后各客户端同时拉取）。
 - `GET /api/pending-items` 每次读都在请求里做对账（列出全部打开的事项、每个助理最多 200 条收件箱、工作区标题）。
-- 每次切换 `items/{id}` 读两次。
 - 其余走写连接的热路径读；Web 工作面板 3 s 轮询（每次请求的开销已降，节奏暂不改）。
 - 主机：sg-chaos 2 核 7.7 GiB，swap 约 7 GiB，有 6 个两个月前起的交互式 `claude` 进程仍在运行（不归本事项处理）。
