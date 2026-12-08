@@ -112,14 +112,33 @@ export function ItemConversation({
 
   const updating = conversation.working || conversation.waitingInbox.length > 0;
   const turnId = conversation.latestTurnId;
+  const seenTurn = useRef<{
+    itemId?: string;
+    turnId?: string;
+    updating?: boolean;
+  }>({});
   useEffect(() => {
-    // A turn can write its summary and plan before it emits a final answer.
-    if (!updating && !turnId) return;
+    // A turn can write its summary and plan before it emits a final answer:
+    // read the item again while one runs, when a new one shows up and when
+    // one ends. The turn the conversation shows on opening the item is not
+    // new: the item was just read (DEV-395, every switch read it twice).
+    const previous = seenTurn.current;
+    seenTurn.current = { itemId: item.id, turnId, updating };
+    const sameItem = previous.itemId === item.id;
+    // A first turn only appears while it runs (updating); the first turn id
+    // seen is the conversation loading.
+    const newTurn =
+      sameItem &&
+      Boolean(previous.turnId) &&
+      Boolean(turnId) &&
+      previous.turnId !== turnId;
+    const ended = sameItem && Boolean(previous.updating) && !updating;
+    if (!updating && !newTurn && !ended) return;
     void refreshItem();
     if (!updating) return;
     const timer = window.setInterval(() => void refreshItem(), 3000);
     return () => window.clearInterval(timer);
-  }, [refreshItem, turnId, updating]);
+  }, [item.id, refreshItem, turnId, updating]);
 
   const inline = useInlineDetails(sidebarCollapsed);
   const [columnOpen, setColumnOpen] = useState(

@@ -70,40 +70,6 @@ func (s *Server) refreshWorkspaceDigests(ctx context.Context, workspaceID string
 	s.queueAssistantProjectFiles(workspaceID)
 }
 
-// queueAssistantProjectFiles rewrites each affected assistant's project
-// summary files after a digest changed, off the caller's path.
-func (s *Server) queueAssistantProjectFiles(workspaceID string) {
-	if s.assistant == nil || s.hub == nil {
-		return
-	}
-	s.hub.work.Go(func() {
-		ctx, cancel := context.WithTimeout(s.hub.work.ctx, 2*time.Minute)
-		defer cancel()
-		s.refreshAssistantProjectFiles(ctx, workspaceID)
-	})
-}
-
-// refreshAssistantProjectFiles writes the project files of every assistant
-// whose person can read the workspace. Each writer removes files of projects
-// its assistant no longer covers (archived or outside its package).
-func (s *Server) refreshAssistantProjectFiles(ctx context.Context, workspaceID string) {
-	readers, err := (digestSources{s}).Readers(ctx, workspaceID)
-	if err != nil {
-		return
-	}
-	for _, reader := range readers {
-		agents, err := s.store.ListAssistants(ctx, reader.UserID)
-		if err != nil {
-			continue
-		}
-		for _, agent := range agents {
-			if err := s.assistant.WriteProjectFiles(ctx, agent); err != nil {
-				log.Printf("assistant %s: write project files after %s changed: %v", agent.ID, workspaceID, err)
-			}
-		}
-	}
-}
-
 type workspaceDigestReactions struct{ s *Server }
 
 // sessionChanged refreshes the digests of a workspace whose session ended
