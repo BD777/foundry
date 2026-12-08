@@ -170,7 +170,7 @@ NODE
 fi
 
 want_sum="$(run_shell 30 "cat '$rc_job/build-out.tgz.sha256'" | tr -d '[:space:]')"
-download "$rc_job/build-out.tgz" "$rc_work/build-out.tgz" || die "fetching the artifacts failed"
+download "$rc_job/build-out.tgz" "$rc_work/build-out.tgz" "$want_sum" || die "fetching the artifacts failed"
 got_sum="$(sha256sum "$rc_work/build-out.tgz" | cut -c1-64)"
 [ "$want_sum" = "$got_sum" ] || die "the artifacts arrived damaged (sha256 $got_sum, device $want_sum)"
 tar --warning=no-unknown-keyword -xzf "$rc_work/build-out.tgz" -C "$out"
