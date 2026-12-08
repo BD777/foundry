@@ -230,6 +230,33 @@ function sha256Of(file) {
   return hash.digest("hex");
 }
 
+/**
+ * The piece size the last fetch settled on after the first probe timed out: starting
+ * there saves the 120 s the oversized probe costs. Valid for a day.
+ */
+const hintFile = path.join(cacheRoot, "piece-size.json");
+function readHint() {
+  try {
+    const hint = JSON.parse(readFileSync(hintFile, "utf8"));
+    if (
+      Date.now() - hint.at < 24 * 60 * 60_000 &&
+      probeSizes.includes(hint.step)
+    )
+      return hint.step;
+  } catch {
+    // No hint.
+  }
+  return undefined;
+}
+function writeHint(step) {
+  try {
+    mkdirSync(cacheRoot, { recursive: true });
+    writeFileSync(hintFile, JSON.stringify({ step, at: Date.now() }));
+  } catch {
+    // The hint is an optimisation only.
+  }
+}
+
 function pruneOldCaches() {
   try {
     for (const name of readdirSync(cacheRoot)) {
@@ -246,7 +273,8 @@ const started = Date.now();
 let first;
 let step = large;
 let slowServer = false;
-for (const size of probeSizes) {
+const hinted = readHint();
+for (const size of probeSizes.filter((size) => !hinted || size <= hinted)) {
   try {
     first = await piece(0, size);
     step = size;
@@ -258,6 +286,7 @@ for (const size of probeSizes) {
       throw error;
   }
 }
+if (slowServer) writeHint(step);
 const size = first.size;
 
 // Where the bytes go: a resumable cache entry keyed by the artifact's sha256, or the
