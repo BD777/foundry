@@ -335,7 +335,7 @@ func (s *Server) childReportRead(ctx context.Context, actor Actor, session store
 		s.supersededChildReports(ctx, session, target.SessionID, item.InputID) != "" {
 		return
 	}
-	// Under the placement lock: the report is not placed meanwhile.
+	// Under the parent's placement claim: the report is not placed meanwhile.
 	s.sessionService.SettleInboxItem(ctx, item, childReportReadReason)
 }
 
