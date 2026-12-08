@@ -32,6 +32,14 @@ DEV-397 之后，模型指南列表行仍写「Updated 17 hours ago」。DEV-380
 - 真实浏览器：本树构建的 Web（入口 `index-CrfpiwJc.js`）在 Chromium 里替换 `https://dev.foundryapp.app` 的页面资源，API 走 dev Server，e2e-alice，只读。`.foundry/attachments/dev397b/`，1280 / 390 px，亮色：`guides-updated-compact-*`（`Updated 8h by e2e-alice`、`Updated 16h by …`）、`resources-compact-times-*`（`Online · last report 1min`、`Last seen 1min`，超过一周的 `Offline · last report 10/21`、`Last seen 11/4`）。
 - 限制：e2e-alice 的数据里没有账号行、设备连接器、隧道、助理渠道的数据，这几处只由单元 / DOM 测试覆盖，没有截图；暗色和中文没有在浏览器复验。
 
+## 部署后验证（2026-12-08，dev Web `dce2a3c457eab6b4`，Server 不变）
+
+e2e-alice 在 Chromium 里登录公网 dev（入口 `index-CrfpiwJc.js`，与部署前替换资源验证用的构建相同，无响应改写），只读，1280 / 390 px，亮色。截图 `.foundry/attachments/dev397b/post-deploy-*`，共 4 张。
+
+- 模型指南（Model providers → Model guides）：两行 `Updated 8h by e2e-alice`、`Updated 17h by e2e-alice`，两个宽度相同；悬停是完整本地化时间（`12/8/2026, 9:15:12 AM`）。
+- Resources：`Online · last report now`（390 px 复验时为 `1min`）、`Offline · last report 10/21`、`Last seen 10/21`；页面里没有 `ago`。超过一周的时间显示日期。
+- 没有写入任何数据，仅登录、浏览、登出。限制同上：e2e-alice 没有账号行、设备连接器、隧道和助理渠道的数据，那几处仍只由测试覆盖。
+
 ## 验收步骤
 
 1. 模型指南（Model providers → Model guides）：每行 `Updated 8h by e2e-alice`，悬停是完整时间。
