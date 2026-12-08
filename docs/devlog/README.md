@@ -5,6 +5,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-08 Worker：[DEV-400 Agent 运行时安装目录的保留](DEV-400-runtime-retention.md)。更新只装不删，CanWendeMac-mini 的 `~/.foundry-tools/agent-runtimes/claude` 积了 19 个版本目录共 3.9 GiB。现在维护窗口内（拿到维护闸、没有 Agent 工作）删除当前与上一版描述文件没有指向的安装目录；描述文件可以指向不同目录（只升 SDK 时沿用旧 CLI），所以保留按路径而不是按新旧。补丁待交给部署指挥会话，Mac 上的存量在补丁交出后用同一规则清理。`~/.cache/codex-runtimes` 是 Codex 自己的运行时包，不归 Foundry 管，也只有一个版本。
+
 2026-12-08 开发工具：[DEV-398 runner 工具：Web 测试间歇挂起、Go 缓存增长、fetch-only 与共享租约](DEV-398-runner-tooling.md)。DEVTOOL-3：`sidebar-scope` 最后一个用例的焦点断言与 Radix 定时器竞态，失败时对 DOM 元素生成差异消息要 60–80 s；等定时器并以布尔值断言。DEVTOOL-1：每个任务前按大小与磁盘空闲淘汰 runner 的 Go 缓存，并限制源码包与死任务目录。DEVTOOL-2：`--fetch-only` 的 `$#` 被展开，改用 `dirname`；调用方交来的租约不再被先结束的任务释放。验证中，补丁待交给部署指挥会话。
 
 2026-12-08 Server：[DEV-394 收件箱自锁死与模型切换准入](DEV-394-inbox-deadlock.md)。全局 `inbox.mu` 在投递时持锁调用派发和事件扇出，准入拒绝触发的汇报结算重入同一把锁，dev Server 锁死 63 分钟；改为按会话、无人等待的投递占用，`CreateAndDispatch` 的 `workMu` 收窄到写入为止。模型切换准入核实无误（拒绝发生在切换前），补回归测试。dev Server `608554e71afd` 已发布；e2e-alice 实测切换被新账号准入/拒绝、被拒会话的发送 1.8–4.3 s 返回。发布后启动维护期间 MCP 仍有 22 s 的成批慢请求，另立 CHAT-9。

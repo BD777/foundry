@@ -21,6 +21,11 @@ export interface AgentUpdateAdapter {
   id: string;
   inspect(): Promise<UpdatePlan | undefined>;
   update(plan: UpdatePlan): Promise<void>;
+  /**
+   * Removes superseded installs; called with the maintenance gate held and no
+   * agent work running. Returns what it removed, for the log.
+   */
+  prune?(): string[];
 }
 export interface UpdateDependencies {
   maintain: typeof tryMaintainRuntime;
@@ -36,6 +41,21 @@ const defaults: UpdateDependencies = {
   now: Date.now,
   busy: () => false,
 };
+
+function prune(adapter: AgentUpdateAdapter): void {
+  if (!adapter.prune) return;
+  try {
+    const removed = adapter.prune();
+    if (removed.length)
+      console.log(
+        `Removed superseded ${adapter.id} runtime installs: ${removed.join(", ")}`,
+      );
+  } catch (error) {
+    console.error(
+      `Pruning superseded ${adapter.id} runtime installs failed: ${redactSecrets(String(error))}`,
+    );
+  }
+}
 
 function reportBookkeepingFailure(
   action: "read" | "write",
@@ -106,6 +126,11 @@ export async function updateAgentRuntime(
         failureCount: 0,
         nextCheckAt,
       });
+      // Installs left by earlier releases go once nothing runs on this runtime.
+      if (adapter.prune) {
+        release = await deps.maintain(adapter.id);
+        if (release && !deps.busy()) prune(adapter);
+      }
       return;
     }
     release = await deps.maintain(adapter.id);
@@ -142,6 +167,7 @@ export async function updateAgentRuntime(
       detail: undefined,
       nextCheckAt,
     });
+    prune(adapter);
   } catch (error) {
     save({
       state: "failed",
