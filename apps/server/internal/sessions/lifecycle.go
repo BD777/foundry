@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,9 +64,16 @@ type StartOptions struct {
 func (s *Service) CreateAndDispatch(ctx context.Context, input store.CreateAgentSessionInput, opts StartOptions) (store.AgentSession, error) {
 	endAdmission := StartPreparation(ctx, "prep.session_admission")
 	defer endAdmission()
+	// The work lock keeps a child from being created past its parent's
+	// stopped work: it covers the barrier check and the creation only, never
+	// the events and the dispatch that follow, whose reactions can wait on
+	// devices and start other work.
+	unlockWork := func() {}
 	if input.ParentSessionID != "" && ctx.Value(workDispatchKey{}) != true {
 		s.work.Lock()
-		defer s.work.Unlock()
+		var once sync.Once
+		unlockWork = func() { once.Do(s.work.Unlock) }
+		defer unlockWork()
 		parent, err := s.store.GetAgentSessionSummary(ctx, input.ParentSessionID)
 		if err == nil {
 			list, err := s.store.ListSessionWork(ctx, parent.ID, "")
@@ -100,6 +108,7 @@ func (s *Service) CreateAndDispatch(ctx context.Context, input store.CreateAgent
 		s.starts.begin(session.ID)
 	}
 	s.starts.creating.RUnlock()
+	unlockWork()
 	endWrite()
 	if errors.Is(err, store.ErrSessionInputExists) && opts.Resume {
 		return s.resume(ctx, input.InputID, opts)

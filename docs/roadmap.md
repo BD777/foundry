@@ -86,6 +86,8 @@ Foundry 的核心是**基础能力**；**工作流**是基础能力的组合（C
 | CHAT-5 | 隔离模式的 Chat：在候选中工作，接受后经合入队列                                     | 探索     | [WF-3](#候选与-sandbox) | 普通 Chat 行为不变；隔离模式的改动未经接受不进入 Workspace                                | [工作流与基础能力](workflow-platform.md)                                                                |
 | CHAT-6 | 原生会话换掉后，它观察到的后台任务条目永远停在 unknown                              | 已完成   | —                       | 旧原生会话的 unknown 任务在读工作列表时收尾为 stopped，不再算 open                        | [DEV-324](devlog/DEV-324-item-ledger.md)（E5 试点事项 `pai_8739…`）                                     |
 | CHAT-7 | 定时器面板：唤醒的暂定记录 `wakeup-<ms>` 换成真实 id 后不再作为一条已结束定时器留下 | 下一步   | —                       | 每个 `/loop` 唤醒在“已结束定时器”里只出现一次，刚安排的唤醒仍立即显示                     | [DEV-334](devlog/DEV-334-loop-wakeups-shown-as-live-timers.md)                                          |
+| CHAT-8 | 其余“持锁调用外部”的全局锁收窄：`workMu` 在 `handleWorkFire`（持锁 Send）与设备工作列表收尾（逐个 Cancel，可达 N×38 s）、`digestDispatch` 持锁派发、`repoMu` 持锁 git/设备拉取、`dispatchLocks` 持锁发 Completed | 下一步   | —                       | 这些锁只覆盖状态检查与写入；派发、设备往返与事件扇出在锁外；各有回归测试 | [DEV-394](devlog/DEV-394-inbox-deadlock.md) |
+| CHAT-9 | 启动维护与请求争用：DEV-394 发布后 `prune orphaned rows` 用 1 分 32 秒、事件压缩 41.7 s，期间 `POST /api/mcp` 成批卡到 22 s、读用户超时；14:09:00 又有一批 10–14 s 同时结束。查清是哪个共享资源（写连接、长事务、WAL checkpoint），维护改为分批短事务或在请求空闲时让出；sg-chaos 本身 load 12–17、swap 7 GiB 也要处理 | 下一步   | —                       | 重启后 10 分钟内 `POST /api/mcp` 的 p99 < 2 s，无 `context deadline exceeded`；维护每个事务 < 200 ms | [DEV-394](devlog/DEV-394-inbox-deadlock.md) |
 
 ### Issues
 

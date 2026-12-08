@@ -47,15 +47,72 @@ const (
 	inboxAttemptLimit = 12
 )
 
-// inboxRuntime wakes the inbox pump; mu runs one placement at a time.
-// answered remembers whether ended turns' models answered (turnAnswered).
+// inboxRuntime wakes the inbox pump and keeps each session's placement
+// claim (claimSession). answered remembers whether ended turns' models
+// answered (turnAnswered).
 type inboxRuntime struct {
 	once sync.Once
 	kick chan struct{}
-	mu   sync.Mutex
+
+	// claimsMu guards claims only; nothing is called while it is held.
+	claimsMu sync.Mutex
+	claims   map[string]*inboxClaim
 
 	answeredMu sync.Mutex
 	answered   map[string]bool
+}
+
+// inboxClaim is one session's placement in progress. Placing a session's
+// messages dispatches turns, steers devices and fans out session events,
+// whose reactions can place or settle messages again, on this goroutine or
+// another. So nobody ever waits for a claim: a placement that finds its
+// session claimed leaves its messages held and asks the holder to wake the
+// pump (rerun), and a settlement hands itself to the holder (settles).
+type inboxClaim struct {
+	rerun   bool
+	settles []inboxSettlement
+}
+
+type inboxSettlement struct {
+	item   store.SessionInboxItem
+	reason string
+}
+
+// claimSession claims the session's placement, or, when it is claimed,
+// leaves settle (if any) or a rerun to the holder and reports false.
+func (r *inboxRuntime) claimSession(sessionID string, settle *inboxSettlement) bool {
+	r.claimsMu.Lock()
+	defer r.claimsMu.Unlock()
+	if claim, held := r.claims[sessionID]; held {
+		if settle != nil {
+			claim.settles = append(claim.settles, *settle)
+		} else {
+			claim.rerun = true
+		}
+		return false
+	}
+	if r.claims == nil {
+		r.claims = map[string]*inboxClaim{}
+	}
+	r.claims[sessionID] = &inboxClaim{}
+	return true
+}
+
+// handBack returns the settlements left to the session's claim, or, when
+// none is, ends the claim and says whether a placement waited for it.
+func (r *inboxRuntime) handBack(sessionID string) (settles []inboxSettlement, rerun, released bool) {
+	r.claimsMu.Lock()
+	defer r.claimsMu.Unlock()
+	claim := r.claims[sessionID]
+	if claim == nil {
+		return nil, false, true
+	}
+	if len(claim.settles) > 0 {
+		settles, claim.settles = claim.settles, nil
+		return settles, false, false
+	}
+	delete(r.claims, sessionID)
+	return nil, claim.rerun, true
 }
 
 func (r *inboxRuntime) answeredTurn(key string) (answered, known bool) {
@@ -242,11 +299,15 @@ func (s *Service) PumpInbox(ctx context.Context) {
 
 // placeInboxItems delivers what of items (a session's pending messages,
 // oldest first) the session can take now, and returns them as they are.
-// One placement runs at a time, so a message is never placed twice.
+// A session's messages are placed by one claim at a time, so a message is
+// never placed twice; one whose session is being placed stays held and the
+// pump places it once that placement ends.
 func (s *Service) placeInboxItems(ctx context.Context, sessionID string, items []store.SessionInboxItem) []store.SessionInboxItem {
-	s.inbox.mu.Lock()
-	defer s.inbox.mu.Unlock()
-	// Read again under the lock: another placement may have moved them.
+	if !s.inbox.claimSession(sessionID, nil) {
+		return items
+	}
+	defer s.releaseInboxClaim(ctx, sessionID)
+	// Read again under the claim: another placement may have moved them.
 	for index, item := range items {
 		if current, ok, err := s.store.SessionInboxItem(ctx, item.SessionID, item.InputID); err == nil && ok {
 			items[index] = current
@@ -723,11 +784,36 @@ func (s *Service) RecentToRecipient(ctx context.Context, sessionID, senderSessio
 }
 
 // SettleInboxItem admits item as already consumed, with reason: its
-// recipient read it another way. It runs under the placement lock, so the
-// item is not placed meanwhile.
+// recipient read it another way. It runs under its session's placement
+// claim, so the item is not placed meanwhile; while a placement holds the
+// claim, that placement settles it as it ends.
 func (s *Service) SettleInboxItem(ctx context.Context, item store.SessionInboxItem, reason string) {
-	s.inbox.mu.Lock()
-	defer s.inbox.mu.Unlock()
+	if !s.inbox.claimSession(item.SessionID, &inboxSettlement{item: item, reason: reason}) {
+		return
+	}
+	defer s.releaseInboxClaim(ctx, item.SessionID)
+	s.settleInboxItem(ctx, item, reason)
+}
+
+// releaseInboxClaim settles what was handed to the session's claim, then
+// ends it, and wakes the pump for a placement that found it claimed.
+func (s *Service) releaseInboxClaim(ctx context.Context, sessionID string) {
+	ctx = context.WithoutCancel(ctx)
+	for {
+		settles, rerun, released := s.inbox.handBack(sessionID)
+		for _, settle := range settles {
+			s.settleInboxItem(ctx, settle.item, settle.reason)
+		}
+		if released {
+			if rerun {
+				s.inbox.wake()
+			}
+			return
+		}
+	}
+}
+
+func (s *Service) settleInboxItem(ctx context.Context, item store.SessionInboxItem, reason string) {
 	admission, err := s.store.AdmitSessionInboxItem(ctx, item, store.SessionInboxRules{Now: time.Now().UTC()})
 	if err != nil || admission.Item.InputID != item.InputID {
 		return
