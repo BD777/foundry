@@ -3,19 +3,21 @@ import { ArrowRight, Bell, Check, Info, ScrollText } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
 import { Alert } from "../../components/ui/alert";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { ClampedText } from "../../components/ui/clamped-text";
+import { QuestionProse } from "../../components/conversation/question-fields";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
-import { cn } from "../../lib/cn";
 import { CompactTime } from "../../components/ui/compact-time";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 
-import { pendingOrigin, pendingResolved } from "./pending-model";
+import { pendingResolved, pendingStatusKey } from "./pending-model";
 import type { PendingItems } from "./use-pending-items";
 
 import {
+  PendingCardBody,
   PendingCardFrame,
+  PendingCardHeader,
   type PendingCardRowHeader,
 } from "./pending-card-frame";
 
@@ -28,16 +30,12 @@ export function NoticeItemCard({
   item,
   onOpenMessage,
   pending,
-  showOrigin,
-  inItem,
   rowHeader,
   sourceLine,
 }: {
   item: PendingItem;
   onOpenMessage: (item: PendingItem) => void;
   pending: Pick<PendingItems, "changeState">;
-  showOrigin: boolean;
-  inItem?: boolean;
   rowHeader?: PendingCardRowHeader;
   sourceLine: ReactNode;
 }) {
@@ -56,12 +54,6 @@ export function NoticeItemCard({
       ? "source.digest"
       : "source.notice";
   const Icon = isReminder ? Bell : isDigest ? ScrollText : Info;
-  const origin = pendingOrigin(
-    item,
-    t("page.untitled"),
-    t("page.personal"),
-    t("page.defaultAssistant"),
-  );
   const dismiss = async () => {
     if (busy) return;
     setBusy(true);
@@ -78,11 +70,24 @@ export function NoticeItemCard({
       setBusy(false);
     }
   };
+  const heading = (
+    <PendingCardHeader
+      titleId={titleId}
+      title={isDigest && item.title.trim() !== note ? item.title : t(sourceKey)}
+      rowHeader={rowHeader}
+      sourceLine={sourceLine}
+      status={
+        <Badge dot={false} size="xs">
+          {t(resolved ? pendingStatusKey(item) : "item.noticeStatus")}
+        </Badge>
+      }
+    />
+  );
   return (
     <PendingCardFrame
       titleId={titleId}
       rowHeader={rowHeader}
-      standaloneClassName="grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 not-first:border-t not-first:border-line-soft max-[640px]:px-3"
+      heading={heading}
       data-source={item.source}
       data-state={item.state}
       icon={
@@ -96,86 +101,55 @@ export function NoticeItemCard({
         </IconBox>
       }
     >
-      <div className="grid min-w-0 gap-1.5">
-        {!rowHeader && isDigest && item.title && item.title.trim() !== note ? (
-          <p
-            className={cn(
-              "min-w-0 text-sm leading-[1.45] font-medium wrap-anywhere",
-              resolved ? "text-ink-muted" : "text-ink",
-            )}
-            id={titleId}
-          >
-            {item.title}
-          </p>
-        ) : null}
-        {rowHeader && note === item.title.trim() ? null : (
-          <div
-            className={cn(
-              "min-w-0 text-sm leading-[1.45] wrap-anywhere",
-              isDigest ? "whitespace-pre-line text-ink-muted" : undefined,
-              resolved ? "text-ink-muted" : isDigest ? undefined : "text-ink",
-            )}
-            id={
-              isDigest && item.title && item.title.trim() !== note
-                ? undefined
-                : titleId
-            }
-          >
-            {inItem ? (
-              <ClampedText clamp={3} tone="ink">
-                {note}
-              </ClampedText>
-            ) : (
-              note
-            )}
-          </div>
-        )}
-        {sourceLine}
-        {rowHeader ? null : (
-          <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
-            {showOrigin ? (
-              <span className="text-ink">
-                {t(`item.origin.${origin.kind}`, { name: origin.name })}
-              </span>
-            ) : null}
-            <span className="text-ink-muted">{t(sourceKey)}</span>
-            {resolved ? (
-              <time
-                className="tabular-nums"
-                dateTime={resolvedAt}
-                title={fullWhen(resolvedAt)}
+      <PendingCardBody
+        rowHeader={rowHeader}
+        actions={
+          !resolved ? (
+            <>
+              {item.sessionId ? (
+                <Button onClick={() => onOpenMessage(item)} size="sm">
+                  {t("item.openMessage")}
+                  <ArrowRight aria-hidden="true" size={14} />
+                </Button>
+              ) : null}
+              <Button
+                disabled={busy}
+                onClick={() => void dismiss()}
+                size="sm"
+                variant="ghost"
               >
-                {t("item.resolved", {
-                  state: t(`state.${item.state}`),
-                  when: relativeWhen(resolvedAt),
-                })}
-              </time>
-            ) : (
-              <CompactTime at={item.createdAt} />
-            )}
-          </MetaLine>
-        )}
-        {!resolved ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {item.sessionId ? (
-              <Button onClick={() => onOpenMessage(item)} size="sm">
-                {t("item.openMessage")}
-                <ArrowRight aria-hidden="true" size={14} />
+                <Check aria-hidden="true" size={14} />
+                {t("item.gotIt")}
               </Button>
-            ) : null}
-            <Button
-              disabled={busy}
-              onClick={() => void dismiss()}
-              size="sm"
-              variant="ghost"
-            >
-              <Check aria-hidden="true" size={14} />
-              {t("item.gotIt")}
-            </Button>
-          </div>
-        ) : null}
+            </>
+          ) : null
+        }
+        meta={
+          rowHeader ? null : (
+            <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
+              {resolved ? (
+                <time
+                  className="tabular-nums"
+                  dateTime={resolvedAt}
+                  title={fullWhen(resolvedAt)}
+                >
+                  {t("item.resolved", {
+                    state: t(`state.${item.state}`),
+                    when: relativeWhen(resolvedAt),
+                  })}
+                </time>
+              ) : (
+                <CompactTime at={item.createdAt} />
+              )}
+            </MetaLine>
+          )
+        }
+      >
+        <QuestionProse clamp={3} moreLabel={t("item.showMore")} size="sm">
+          {note}
+        </QuestionProse>
         {error ? <Alert size="compact" title={error} tone="error" /> : null}
-      </div>
+      </PendingCardBody>
     </PendingCardFrame>
   );
 }

@@ -94,11 +94,7 @@ export function PendingQuestionSet({
       titleId={titleId}
       rowHeader={rowHeader}
       className={cn("gap-x-3", compact ? "gap-x-2.5" : "")}
-      standaloneClassName={cn(
-        "grid-cols-[auto_minmax(0,1fr)_auto]",
-        compact ? "px-1 py-2" : "px-4 py-3.5 max-[640px]:px-3",
-      )}
-      questionHeading={
+      heading={
         <div className="grid min-w-0 gap-0.5">
           {rowHeader ? null : (
             <PendingQuestionHeader

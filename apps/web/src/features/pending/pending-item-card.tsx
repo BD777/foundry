@@ -38,7 +38,6 @@ import { ClampedText } from "../../components/ui/clamped-text";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
 import { RowMenu, type RowMenuItem } from "../../components/ui/row-menu";
-import { cn } from "../../lib/cn";
 import { pendingDecisionQuestion } from "../../lib/pending-display";
 import { CompactTime } from "../../components/ui/compact-time";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
@@ -56,6 +55,7 @@ import {
   pendingStatusKey,
   pendingTitle,
   textContains,
+  textCovers,
   type PendingFailure,
 } from "./pending-model";
 import { usePendingDraft, type PendingDrafts } from "./use-pending-draft";
@@ -69,6 +69,11 @@ import {
   QuestionForm,
   initialQuestionResponse,
 } from "../../components/conversation/question-form";
+import {
+  isApprovalCard,
+  nativeQuestionAnswer,
+  PendingItemApprovalActions,
+} from "./pending-approval-actions";
 import { PendingQuestionSet } from "./pending-question-set";
 import {
   PendingOriginLine,
@@ -78,7 +83,9 @@ import {
 } from "./pending-question-card";
 
 import {
+  PendingCardBody,
   PendingCardFrame,
+  PendingCardHeader,
   type PendingCardRowHeader,
 } from "./pending-card-frame";
 
@@ -165,6 +172,8 @@ export function PendingItemCard({
   const [sendingOption, setSendingOption] = useState("");
   const [error, setError] = useState("");
   const questions = item.questions;
+  const approvalCard = isApprovalCard(item);
+  const questionForm = Boolean(questions?.length) && !approvalCard;
   const grouped = Boolean(
     questions?.length || (questionSet && questionSet.length > 1),
   );
@@ -197,8 +206,6 @@ export function PendingItemCard({
         item={item}
         onOpenMessage={onOpenMessage}
         pending={pending}
-        showOrigin={showOrigin}
-        inItem={where === "item"}
         rowHeader={rowHeader}
         sourceLine={sourceLine}
       />
@@ -208,7 +215,6 @@ export function PendingItemCard({
       <ConnectorWriteItemCard
         item={item}
         pending={pending}
-        showOrigin={showOrigin}
         rowHeader={rowHeader}
         sourceLine={sourceLine}
       />
@@ -223,8 +229,6 @@ export function PendingItemCard({
         item={item}
         onOpenMessage={onOpenMessage}
         pending={pending}
-        showOrigin={showOrigin}
-        inItem={where === "item"}
         rowHeader={rowHeader}
         sourceLine={sourceLine}
       />
@@ -303,8 +307,8 @@ export function PendingItemCard({
   const detail =
     known ||
     !headline.showExcerpt ||
-    textContains(lead || title, item.excerpt) ||
-    (handedNote !== "" && textContains(handedNote, item.excerpt))
+    textCovers(lead || title, item.excerpt) ||
+    (handedNote !== "" && textCovers(handedNote, item.excerpt))
       ? ""
       : item.excerpt;
   const canReply = !resolved && !readOnly && pendingCanReply(item);
@@ -483,6 +487,7 @@ export function PendingItemCard({
       structured
         ? { indexes: answer.indexes, custom: answer.custom || undefined }
         : undefined,
+      ...nativeQuestionAnswer(Boolean(questions?.length), answer),
     );
   };
   const changeResponse = (next: typeof response) => {
@@ -490,8 +495,7 @@ export function PendingItemCard({
     if (next.custom && !response.custom) openReply();
   };
   let action: ReactNode = null;
-  if (readOnly || questions?.length || (question && choices.length))
-    action = null;
+  if (readOnly || questionForm || (question && choices.length)) action = null;
   else if (primary === "options")
     action = (
       <div
@@ -620,19 +624,29 @@ export function PendingItemCard({
         title={question ? topic : title}
       />
     ) : null;
+  const approvalButtons =
+    approvalCard && choices.length && canReply ? (
+      <PendingItemApprovalActions
+        busy={Boolean(busy)}
+        choices={choices}
+        hasQuestions={Boolean(questions?.length)}
+        item={item}
+        onAnswer={(value, ...structured) =>
+          void send(value, value, [], undefined, ...structured)
+        }
+        onDenyWithReason={() =>
+          changeResponse({ ...response, indexes: [], custom: true })
+        }
+        reasonOpen={response.custom}
+        sendingKey={sendingOption}
+      />
+    ) : null;
   const sentFact = noticeText ? (
     <span className="fdy-pending-item-card-sent">{noticeText}</span>
   ) : null;
-  const handedMeta =
-    handedByAssistant && !handedNote ? (
-      <span className="fdy-pending-item-handed-meta text-ink-muted">
-        {t("item.handedMeta")}
-      </span>
-    ) : null;
   const meta =
     (!rowHeader && (resolved || !grouped)) ||
     sentFact ||
-    handedMeta ||
     handedReasonText ||
     item.occurrences > 1 ? (
       <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
@@ -643,10 +657,6 @@ export function PendingItemCard({
             {t(`item.origin.${origin.kind}`, { name: origin.name })}
           </span>
         ) : null}
-        {!question && !rowHeader ? (
-          <span className="text-ink-muted">{t(`source.${item.source}`)}</span>
-        ) : null}
-        {!question && handedMeta}
         {rowHeader ? null : resolved ? (
           <time
             className="tabular-nums"
@@ -662,7 +672,6 @@ export function PendingItemCard({
           <CompactTime at={item.createdAt} />
         )}
         {question && sentFact}
-        {question && handedMeta}
         {question && handedReasonText ? (
           <span className="fdy-pending-item-reason">{handedReasonText}</span>
         ) : null}
@@ -702,33 +711,71 @@ export function PendingItemCard({
     </>
   );
 
+  const statusLabel = resolved
+    ? t(pendingStatusKey(item))
+    : item.source === "helper_stuck"
+      ? t("item.stuckStatus")
+      : handedByAssistant
+        ? t("item.handedStatus")
+        : item.source === "turn_failed"
+          ? t("item.failedStatus")
+          : item.source === "needs_hands" && item.rule === "permission"
+            ? t("item.approvalStatus")
+            : undefined;
+  const cardStatus = statusLabel ? (
+    <Badge
+      dot={false}
+      size="xs"
+      tone={
+        resolved ? "neutral" : item.source === "turn_failed" ? "error" : "warn"
+      }
+    >
+      {statusLabel}
+    </Badge>
+  ) : null;
+
   return (
     <PendingCardFrame
       titleId={titleId}
       rowHeader={rowHeader}
-      standaloneClassName={cn(
-        "grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 not-first:border-t not-first:border-line-soft",
-        compact ? "gap-x-2.5 px-1 py-2" : "px-4 py-3.5 max-[640px]:px-3",
-      )}
       data-state={item.state}
+      data-source={item.source}
       data-question={question || undefined}
-      questionHeading={
-        questions?.length ? (
+      heading={
+        question ? (
           <div className="grid min-w-0 gap-0.5">
             {rowHeader ? null : (
               <PendingQuestionHeader
                 item={item}
                 title={
-                  questions.length > 1
-                    ? chat("question.titleMany", { count: questions.length })
-                    : questions[0]?.header?.trim() || chat("question.title")
+                  questionForm
+                    ? questions!.length > 1
+                      ? chat("question.titleMany", { count: questions!.length })
+                      : questions![0]?.header?.trim() || chat("question.title")
+                    : item.approval
+                      ? t("item.permissionTitle")
+                      : topic
                 }
                 titleId={titleId}
               />
             )}
             {sourceLine}
           </div>
-        ) : undefined
+        ) : (
+          <PendingCardHeader
+            title={
+              lead
+                ? t(`source.${item.source}`)
+                : leadSpeaker
+                  ? leadSpeaker + " " + title
+                  : title
+            }
+            titleId={titleId}
+            rowHeader={rowHeader}
+            sourceLine={sourceLine}
+            status={cardStatus}
+          />
+        )
       }
       icon={
         <IconBox
@@ -753,18 +800,14 @@ export function PendingItemCard({
           compact={compact}
           item={item}
           meta={meta}
-          showTopic={!rowHeader}
-          sourceLine={sourceLine}
-          titleId={titleId}
-          topic={topic}
-          structured={Boolean(questions?.length)}
+          structured={questionForm}
         >
           {item.assumed ? (
             <Badge tone="warn">{chat("question.state.assumed")}</Badge>
           ) : null}
           {resolution}
           {action}
-          {questions?.length ? (
+          {questionForm && questions ? (
             <QuestionForm
               busy={Boolean(busy)}
               multiline
@@ -791,6 +834,11 @@ export function PendingItemCard({
               readOnly={!canReply}
               sendLabel={t("item.send")}
             />
+          ) : approvalButtons ? (
+            <>
+              {resolved ? null : approvalButtons}
+              {replyArea}
+            </>
           ) : choices.length ? (
             <QuestionFields
               allowOther={item.waitQuestion?.allowOther}
@@ -810,7 +858,11 @@ export function PendingItemCard({
           ) : (
             replyArea
           )}
-          {canReply && !questions?.length && choices.length && !customOpen ? (
+          {canReply &&
+          !questionForm &&
+          choices.length &&
+          !customOpen &&
+          !approvalButtons ? (
             <Button
               busy={busy === "send"}
               className="justify-self-start"
@@ -828,47 +880,39 @@ export function PendingItemCard({
           {error ? <Alert size="compact" title={error} tone="error" /> : null}
         </PendingQuestionContent>
       ) : (
-        <div className="grid min-w-0 gap-1">
+        <PendingCardBody
+          rowHeader={rowHeader}
+          meta={meta}
+          actions={
+            action || secondaryReply || closers ? (
+              <>
+                {action}
+                {secondaryReply}
+                {closers}
+              </>
+            ) : null
+          }
+        >
           {lead ? (
-            <div
-              className="fdy-pending-item-title fdy-pending-item-lead min-w-0"
-              id={titleId}
-            >
+            <div className="fdy-pending-item-lead min-w-0">
               <ClampedText
                 clamp={4}
                 lessLabel={t("item.showLess")}
                 moreLabel={t("item.showMore")}
-                size={compact ? "xs" : "sm"}
-                tone={resolved ? "muted" : "ink"}
+                tone="ink"
               >
                 {leadSpeaker ? (
-                  <strong className="fdy-pending-item-speaker font-semibold">
+                  <strong className="fdy-pending-item-speaker">
                     {leadSpeaker}{" "}
                   </strong>
                 ) : null}
                 {lead}
               </ClampedText>
             </div>
-          ) : rowHeader ? null : (
-            <strong
-              className={cn(
-                "fdy-pending-item-title min-w-0 leading-[1.45] font-semibold wrap-anywhere",
-                compact ? "text-xs" : "text-sm",
-                resolved ? "text-ink-muted" : "text-ink",
-              )}
-              id={titleId}
-            >
-              {leadSpeaker ? (
-                <span className="fdy-pending-item-speaker">{leadSpeaker} </span>
-              ) : null}
-              {title}
-            </strong>
-          )}
-          {sourceLine}
+          ) : null}
           {item.origin && !resolved && where !== "item" ? (
             <PendingOriginLine origin={item.origin} />
           ) : null}
-          {meta}
           {hint ? (
             <p className="fdy-pending-item-fix text-xs leading-[1.5] text-ink-muted">
               {hint}
@@ -933,19 +977,7 @@ export function PendingItemCard({
           ) : null}
           {replyArea}
           {error ? <Alert size="compact" title={error} tone="error" /> : null}
-          {action || secondaryReply || closers ? (
-            <div
-              className={cn(
-                "flex min-w-0 flex-wrap items-center gap-1.5",
-                compact ? "mt-1" : "mt-1.5",
-              )}
-            >
-              {action}
-              {secondaryReply}
-              {closers}
-            </div>
-          ) : null}
-        </div>
+        </PendingCardBody>
       )}
     </PendingCardFrame>
   );

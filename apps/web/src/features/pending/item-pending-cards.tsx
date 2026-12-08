@@ -100,7 +100,7 @@ export function ItemPendingCards({
       entry.questionSetHeaders?.length ||
       (requestKind(entry) === "questions" ? 1 : 0);
     return [
-      count ? translatePending("item.questionSet", { count }) : "",
+      count > 1 ? translatePending("item.questionSet", { count }) : "",
       entry.source === "assistant_question"
         ? t("items.needsYou.assistantAsking")
         : translatePending(`source.${entry.source}`),

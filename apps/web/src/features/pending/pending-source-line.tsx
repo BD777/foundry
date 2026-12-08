@@ -21,7 +21,7 @@ function SourceLink({
       className={
         quiet
           ? "flex min-w-0 items-center gap-1 whitespace-nowrap text-ink-muted underline-offset-2 hover:underline focus-visible:underline"
-          : "flex min-w-0 items-center gap-1 text-ink underline-offset-2 hover:underline focus-visible:underline @min-[36rem]:flex-1"
+          : "flex min-w-0 items-center gap-1 text-ink underline-offset-2 hover:underline focus-visible:underline @min-[36rem]:max-w-1/2 only:max-w-full"
       }
       href={href}
       title={title}

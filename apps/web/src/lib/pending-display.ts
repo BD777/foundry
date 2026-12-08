@@ -158,6 +158,13 @@ export function textContains(full: string, part: string): boolean {
   return cut !== "" && whole.startsWith(cut);
 }
 
+/** Whether `full` already says `part`, anywhere in it (not only as its start). */
+export function textCovers(full: string, part: string): boolean {
+  const whole = full.replace(/\s+/g, " ").trim();
+  const piece = part.replace(/\s+/g, " ").trim().replace(/…$/, "").trimEnd();
+  return piece === "" || whole.includes(piece);
+}
+
 const deniedPath =
   /(?:EACCES: permission denied, \w+ |\[Errno 13\] Permission denied: )'([^']+)'|^[\w.-]+: (?:cannot [a-z ]+? )?'?(\/[^':]+)'?: Permission denied$/m;
 
@@ -262,15 +269,24 @@ export function pendingQuestionSummary(
       : []);
   if (!headers.length) return "";
   return [
-    t("item.questionSet", { count: headers.length }),
+    ...(headers.length > 1
+      ? [t("item.questionSet", { count: headers.length })]
+      : []),
     ...headers.flatMap((header) => (header?.trim() ? [header.trim()] : [])),
   ].join(" · ");
 }
 
 export function pendingTitle(
-  item: PendingDisplayItem & Pick<PendingItem, "questions">,
+  item: PendingDisplayItem & Pick<PendingItem, "questions" | "failureCategory">,
   t: TFunction<"pending">,
 ): string {
+  if (item.source === "assistant_inbox")
+    return t(
+      item.failureCategory || item.rule === "canceled"
+        ? "item.inboxFailedTitle"
+        : "item.inboxSavedTitle",
+    );
+  if (item.source === "connector_write") return t("item.connectorWrite.title");
   const firstQuestion = item.questions?.[0]?.title.trim();
   if (firstQuestion) return firstQuestion;
   if (pendingScopeUpdate(item))
