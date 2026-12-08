@@ -130,6 +130,16 @@ func OpenAdmin(path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
+// durabilityPragmas apply to every connection, writer and readers alike
+// (CHAT-13, DEV-399). synchronous=NORMAL is SQLite's recommended setting
+// in WAL mode: commits no longer wait for an fsync of the log, only
+// checkpoints sync; the database cannot be corrupted, and an OS crash or
+// power loss can lose at most the last commits. journal_size_limit
+// truncates the log back to 64 MiB whenever a checkpoint resets it: the
+// log only ever grows otherwise, and dev's had stayed at its 267 MB high
+// mark while holding a few MB of frames.
+const durabilityPragmas = "_pragma=synchronous(1)&_pragma=journal_size_limit(67108864)"
+
 // busyTimeoutMillis is how long a statement waits for a lock another
 // connection or process holds before it fails with SQLITE_BUSY.
 const busyTimeoutMillis = 5000
@@ -150,7 +160,7 @@ func withQuery(path, query string) string {
 // and then wrote would instead fail at once: SQLite does not run the busy
 // handler for a read-to-write upgrade (DEV-059).
 func writerDSN(path string) string {
-	return withQuery(path, fmt.Sprintf("_pragma=busy_timeout(%d)&_pragma=foreign_keys(1)&_txlock=immediate", busyTimeoutMillis))
+	return withQuery(path, fmt.Sprintf("_pragma=busy_timeout(%d)&_pragma=foreign_keys(1)&%s&_txlock=immediate", busyTimeoutMillis, durabilityPragmas))
 }
 
 // openReader opens the read pool. Its connections are query_only, so a
@@ -158,7 +168,7 @@ func writerDSN(path string) string {
 // read while the writer holds a transaction.
 func openReader(path string) (*sql.DB, error) {
 	read, err := sql.Open("sqlite", withQuery(path, fmt.Sprintf(
-		"_pragma=busy_timeout(%d)&_pragma=foreign_keys(1)&_pragma=query_only(1)", busyTimeoutMillis)))
+		"_pragma=busy_timeout(%d)&_pragma=foreign_keys(1)&%s&_pragma=query_only(1)", busyTimeoutMillis, durabilityPragmas)))
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite reader: %w", err)
 	}

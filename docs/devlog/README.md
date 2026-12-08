@@ -5,6 +5,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-08 Server：[DEV-399 全局锁收窄与启动维护争用](DEV-399-lock-scope-startup-maintenance.md)。CHAT-8：`workMu`（定时触发、设备轮询停止子会话、控制审计、归档）、摘要派发锁、`repoMu`、会话派发锁不再跨设备、远端主机或事件反应持有，锁内只做认领与写入，锁外调用，再在锁内结算；5 个回归测试在基线上逐个失败、修复后通过。CHAT-9：启动窗口的成批停顿来自唯一写连接，主要持有者是启动后及每小时的资源审计清理（一条 DELETE 扫 23.5 万行）和词条重算；改为读池找行、每批 500 行的短写。两个补丁已交部署协调会话，待发布后测启动窗口。
+
 2026-12-08 开发工具：[DEV-401 产物取回：慢 Server 下自适应并可续传](DEV-401-adaptive-artifact-fetch.md)。`remote-fetch.mjs` 只把含 `timed out` 的错误当可重试，`The operation was aborted due to timeout` 不匹配，一片超时整次取回失败。现在超时的片拆成两半重新请求，片大小与在途数收缩、成功后恢复；给出 sha256 时已完成的片保存在 `~/.cache/foundry-remote-fetch/<sha256>`，再次运行续传，取完校验。模拟慢 / 中止 / 损坏 Server 的 7 项测试在 Mac 上连续 5 次通过；真实 28 MiB 取回经慢 Server 714 s 完成并通过校验，杀进程后续传只取缺的部分。补丁待交给部署指挥会话。
 
 2026-12-08 Worker：[DEV-400 Agent 运行时安装目录的保留](DEV-400-runtime-retention.md)。更新只装不删，CanWendeMac-mini 的 `~/.foundry-tools/agent-runtimes/claude` 积了 19 个版本目录共 3.9 GiB。现在维护窗口内（拿到维护闸、没有 Agent 工作）删除当前与上一版描述文件没有指向的安装目录；描述文件可以指向不同目录（只升 SDK 时沿用旧 CLI），所以保留按路径而不是按新旧。补丁待交给部署指挥会话，Mac 上的存量在补丁交出后用同一规则清理。`~/.cache/codex-runtimes` 是 Codex 自己的运行时包，不归 Foundry 管，也只有一个版本。
