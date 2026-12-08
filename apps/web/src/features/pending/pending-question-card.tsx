@@ -2,6 +2,8 @@ import { Quote } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem, PendingOrigin } from "../../api";
+import { PendingCardHeader } from "./pending-card-frame";
+import { Badge } from "../../components/ui/badge";
 import { Alert } from "../../components/ui/alert";
 import { ClampedText } from "../../components/ui/clamped-text";
 import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
@@ -27,17 +29,23 @@ export function PendingQuestionHeader({
   const requester = item.conversationAssistant
     ? item.conversationAssistant.name || t("page.defaultAssistant")
     : item.sessionTitle || item.assistantName || t("page.defaultAssistant");
-  const heading = title || requester;
+  const status = item.approval
+    ? t("item.approvalStatus")
+    : item.handler !== "assistant" && item.handedReason === "assistant"
+      ? t("item.handedStatus")
+      : undefined;
   return (
-    <div className="grid min-w-0 gap-0.5">
-      <strong
-        className="fdy-pending-item-title line-clamp-2 min-w-0 text-md leading-snug font-[650] text-ink wrap-anywhere"
-        id={titleId}
-        title={heading}
-      >
-        {heading}
-      </strong>
-    </div>
+    <PendingCardHeader
+      title={title || requester}
+      titleId={titleId}
+      status={
+        item.state === "open" && status ? (
+          <Badge dot={false} size="xs" tone="warn">
+            {status}
+          </Badge>
+        ) : null
+      }
+    />
   );
 }
 
@@ -46,21 +54,13 @@ export function PendingQuestionContent({
   compact,
   item,
   meta,
-  showTopic = true,
   structured = false,
-  sourceLine,
-  titleId,
-  topic,
 }: {
   children: ReactNode;
   compact: boolean;
   item: PendingItem;
   meta: ReactNode;
-  showTopic?: boolean;
   structured?: boolean;
-  sourceLine: ReactNode;
-  titleId: string;
-  topic: string;
 }) {
   const { t } = useTranslation("pending");
   const ask = pendingQuestionPrompt(item);
@@ -84,7 +84,13 @@ export function PendingQuestionContent({
     ),
   ).join("\n\n");
   return (
-    <div className="grid min-w-0 gap-2.5">
+    <div
+      className={
+        structured
+          ? "grid min-w-0 gap-2.5"
+          : "grid min-w-0 gap-2.5 px-3 pb-3 sm:px-4"
+      }
+    >
       {item.state === "open" &&
       item.resolutionReason === "answer_delivery_failed" ? (
         <Alert
@@ -94,34 +100,27 @@ export function PendingQuestionContent({
         />
       ) : null}
       {!structured ? (
-        <div className="grid min-w-0 gap-0.5">
-          {showTopic ? (
-            <PendingQuestionHeader
-              item={item}
-              title={topic}
-              titleId={titleId}
-            />
-          ) : null}
-          {sourceLine}
-          <QuestionProse
-            clamp={3}
-            className="fdy-pending-question-ask font-semibold"
-            moreLabel={t("item.showQuestion")}
-            size={compact ? "xs" : "sm"}
-            tone="ink"
-          >
-            {ask}
-          </QuestionProse>
-        </div>
-      ) : null}
-      {item.approval && item.detail && !structured ? (
         <QuestionProse
-          clamp={4}
-          className="fdy-pending-item-approval"
+          clamp={3}
+          className="fdy-pending-question-ask font-semibold"
+          moreLabel={t("item.showQuestion")}
+          size={compact ? "xs" : "sm"}
           tone="ink"
         >
-          {item.detail}
+          {ask}
         </QuestionProse>
+      ) : null}
+      {item.approval && item.detail && !structured ? (
+        <Disclosure>
+          <DisclosureSummary>{t("item.inboxDetail")}</DisclosureSummary>
+          <QuestionProse
+            clamp={4}
+            className="fdy-pending-item-approval"
+            tone="ink"
+          >
+            {item.detail}
+          </QuestionProse>
+        </Disclosure>
       ) : null}
       {summary ? <div className="text-xs text-ink-muted">{summary}</div> : null}
       {native && handover ? (
@@ -131,13 +130,12 @@ export function PendingQuestionContent({
           </QuestionProse>
         </div>
       ) : null}
-      {!structured ? children : null}
+      {children}
       {background ? (
         <QuestionBackground className={structured ? "mx-3 sm:mx-4" : undefined}>
           {background}
         </QuestionBackground>
       ) : null}
-      {structured ? children : null}
       {item.origin || meta ? (
         <div
           className={

@@ -16,6 +16,7 @@ export {
   pendingScopeUpdate,
   pendingTitle,
   textContains,
+  textCovers,
   type PendingFailure,
   type PendingFailureKind,
 } from "../../lib/pending-display";

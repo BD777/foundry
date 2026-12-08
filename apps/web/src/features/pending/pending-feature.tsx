@@ -257,7 +257,7 @@ export function PendingFeature({
                       onOpenMessage={openPendingItem}
                       pending={pending}
                       questionSet={questionSet}
-                      showOrigin
+                      showOrigin={!group.key.startsWith("assistant:")}
                     />
                   </div>
                 ))}

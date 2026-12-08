@@ -1023,7 +1023,8 @@ test("a failed turn leads with what happened and its fix; the raw error waits in
     host.querySelector(".fdy-pending-item-fix").textContent,
     /Resets Nov 6, 2pm \(America\/Toronto\)\./,
   );
-  assert.match(host.textContent, /Turn failed·.*·Seen 3 times/);
+  assert.equal(host.querySelector(".fdy-badge").textContent, "Failed");
+  assert.match(host.textContent, /Seen 3 times/);
   assert.doesNotMatch(host.textContent, /weekly limit/);
   assert.ok(buttonNamed(host, "Fix in chat"));
   assert.ok(buttonNamed(host, "Reply"));
@@ -1464,10 +1465,11 @@ test("Needs you groups link to the shared source and cards link to their other s
     const card = heading.closest("article");
     assert.equal(card.textContent.match(/Appointment/g)?.length, 1);
     assert.match(card.querySelector("fieldset").textContent, /Which office\?/);
-    assert.match(
-      heading.parentElement.nextElementSibling.textContent,
-      /From Compare appointment dates/,
+    const source = [...card.querySelectorAll("a")].find((link) =>
+      link.textContent.includes("Compare appointment dates"),
     );
+    assertBefore(heading, source);
+    assertBefore(source, card.querySelector("fieldset"));
     await act(async () => buttonNamed(host, "Resolved · 7 days").click());
     assert.deepEqual(linksFor("history"), [itemLink]);
   } finally {
@@ -1537,6 +1539,14 @@ test("an unprocessed message groups under its assistant and says why in one line
   );
 });
 
+function assertBefore(first, second) {
+  assert.ok(first && second);
+  assert.ok(
+    first.compareDocumentPosition(second) &
+      window.Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+}
+
 test("an unprocessed message's item: retry, not-process and the attempt in one row, the error behind Details", async () => {
   const list = {
     open: 1,
@@ -1545,6 +1555,8 @@ test("an unprocessed message's item: retry, not-process and the attempt in one r
       inboxItem({
         sessionId: "sess_1",
         failureCategory: "rate_limited",
+        title: "Draft the **Q3 notes**",
+        excerpt: "Draft the **Q3 notes**",
         context: "429 too many requests",
       }),
     ],
@@ -1552,10 +1564,18 @@ test("an unprocessed message's item: retry, not-process and the attempt in one r
   const { host, root, calls } = await render(list);
   const card = host.querySelector('[data-source="assistant_inbox"]');
   assert.ok(card, host.innerHTML);
-  assert.match(
-    card.textContent,
-    /“Draft the Q3 notes” · too many model requests; try again shortly/,
+  assert.equal(
+    card.querySelector(".fdy-pending-item-title").textContent,
+    "The assistant could not process this message",
   );
+  assert.ok(card.querySelector(".fdy-badge"));
+  const quote = card.querySelector("blockquote");
+  assert.equal(
+    quote?.querySelector('strong, [data-streamdown="strong"]')?.textContent,
+    "Q3 notes",
+  );
+  assert.doesNotMatch(card.textContent, /\*\*|Assistant · Ada/);
+  assert.match(card.textContent, /too many model requests; try again shortly/);
   assert.ok(buttonNamed(card, "Retry"));
   assert.ok(buttonNamed(card, "Don't process"));
   assert.ok(buttonNamed(card, "Open the last attempt"));
@@ -1564,6 +1584,9 @@ test("an unprocessed message's item: retry, not-process and the attempt in one r
   assert.ok(details);
   assert.equal(details.contains(buttonNamed(card, "Retry")), false);
   assert.match(details.textContent, /429 too many requests/);
+  assert.equal(details.open, false);
+  assertBefore(details, buttonNamed(card, "Retry"));
+  assertBefore(buttonNamed(card, "Retry"), card.querySelector("time"));
   await act(async () => buttonNamed(card, "Retry").click());
   const retried = calls.find((call) =>
     call.path.endsWith("/api/pending-items/pnd_inbox_1/retry"),
@@ -1624,7 +1647,11 @@ test("a connector write says what would be written where, and allows exactly it"
           accountName: "OpenLark",
           operation: "新建云文档",
           expiresAt: "2099-01-01T00:00:00Z",
-          preview: ["docType: docx", "title: DEV-265 授权测试（可删）"],
+          preview: [
+            "docType: docx",
+            "title: DEV-265 授权测试（可删）",
+            "url: https://docs.example.com/docx/test-document-12345678",
+          ],
           body: '{\n  "docType": "docx",\n  "title": "DEV-265 授权测试（可删）"\n}',
           text: "",
         },
@@ -1656,7 +1683,7 @@ test("a connector write says what would be written where, and allows exactly it"
   assert.match(card.textContent, /Allow this write\?/);
   assert.match(
     card.textContent,
-    /The assistant wants to message Gao Yibin on OpenLark: hello/,
+    /Operation Send a message.*Target Gao Yibin.*Account OpenLark/,
   );
   assert.match(card.textContent, /from \/ai in OpenLark self chat/);
   assert.doesNotMatch(card.textContent, /oc_other/);
@@ -1665,12 +1692,7 @@ test("a connector write says what would be written where, and allows exactly it"
   assert.equal(cards.length, 3, host.innerHTML);
   // A generic write names the operation, previews its body, and keeps the
   // full JSON behind a disclosure.
-  assert.match(
-    cards[1].textContent,
-    /The assistant wants to run “新建云文档” on OpenLark/,
-  );
-  assert.match(cards[1].textContent, /docType: docx/);
-  assert.match(cards[1].textContent, /title: DEV-265 授权测试（可删）/);
+  assert.match(cards[1].textContent, /Operation 新建云文档/);
   const details = cards[1].querySelector("details");
   assert.ok(details, cards[1].innerHTML);
   assert.match(details.textContent, /"title": "DEV-265 授权测试（可删）"/);
@@ -1680,17 +1702,27 @@ test("a connector write says what would be written where, and allows exactly it"
     cards[1].querySelector("time").getAttribute("datetime"),
     "2099-01-01T00:00:00Z",
   );
-  const requestLine = [...cards[1].querySelectorAll("p")].find((line) =>
-    line.textContent.includes("The assistant wants to run"),
+  const target = cards[1].querySelector('a[href^="https://docs.example.com"]');
+  assert.ok(target);
+  assert.equal(
+    target.title,
+    "https://docs.example.com/docx/test-document-12345678",
   );
-  assert.ok(requestLine, cards[1].innerHTML);
-  assert.doesNotMatch(requestLine.textContent, /"title"/);
+  assert.equal(target.textContent, "docs.example.com/docx/…12345678");
+  assert.equal(details.open, false);
+  assertBefore(details, buttonNamed(cards[1], "Allow"));
+  assertBefore(buttonNamed(cards[1], "Allow"), cards[1].querySelector("time"));
+  assert.doesNotMatch(cards[1].textContent, /Assistant · Ada/);
   assert.match(
     cards[2].textContent,
-    /The assistant wants to write to unknown conversation \(oc_missing\) on OpenLark/,
+    /Target unknown conversation \(oc_missing\)/,
   );
   assert.ok(buttonNamed(card, "Allow"));
   assert.ok(buttonNamed(card, "Don't allow"));
+  assert.ok(
+    buttonNamed(card, "Allow").classList.contains("fdy-button-primary"),
+    "a write's Allow is primary, like every approval's positive action",
+  );
   await act(async () => buttonNamed(card, "Allow").click());
   const decided = calls.find((call) =>
     call.path.endsWith("/api/pending-items/pnd_write_1/decide"),
@@ -1784,6 +1816,12 @@ test("a notice is a short row the person can open or dismiss", async () => {
   assert.ok(buttonNamed(card, "Open message"), "it links to the conversation");
   const got = buttonNamed(card, "Got it");
   assert.ok(got, "it can be dismissed");
+  assert.ok(card.querySelector(".fdy-badge"));
+  assertBefore(
+    card.querySelector(".fdy-pending-item-title"),
+    card.querySelector("a"),
+  );
+  assertBefore(got, card.querySelector("time"));
   await act(async () => got.click());
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
   assert.ok(
@@ -1821,7 +1859,7 @@ test("a question shows the assistant’s hand-over note in its background previe
   host.remove();
 });
 
-test("a hand-over whose note only repeats the title says it was handed over on its meta line, without the title twice", async () => {
+test("a hand-over shows a header status without repeating the title", async () => {
   const handed = item({
     id: "handed-title",
     sessionId: "sess_1",
@@ -1837,12 +1875,12 @@ test("a hand-over whose note only repeats the title says it was handed over on i
     bySession: { sess_1: 1 },
     items: [handed],
   });
-  // Nothing more to say than the title: the hand-over is a fact on the meta
-  // line, not a block of its own.
   assert.equal(host.querySelector(".fdy-pending-item-handed"), null);
   assert.equal(
-    host.querySelector(".fdy-pending-item-handed-meta").textContent,
-    "handed over by your assistant",
+    host
+      .querySelector(".fdy-pending-item-title")
+      .parentElement.querySelector(".fdy-badge").textContent,
+    "Handed over",
   );
   assert.equal(
     host
@@ -1887,7 +1925,7 @@ test("a long hand-over whose title is its note cut short shows the note once", a
   assert.equal(ask.textContent, note);
   assert.ok(ask.classList.contains("line-clamp-3"));
   assert.equal(host.querySelector(".fdy-pending-item-handed"), null);
-  assert.ok(host.querySelector(".fdy-pending-item-handed-meta"));
+  assert.equal(card.querySelector(".fdy-badge").textContent, "Handed over");
   assert.equal(host.querySelectorAll(".fdy-pending-item-excerpt").length, 0);
   await act(async () => root.unmount());
   host.remove();
@@ -2107,6 +2145,33 @@ const cardTitled = (host, title, state) =>
     card.textContent.includes(title),
   );
 
+test("a stuck helper shows its status and puts actions ahead of timing", async () => {
+  const waiting = item({
+    id: "waiting-helper",
+    source: "helper_stuck",
+    title: "The export helper is waiting",
+    excerpt: "The export helper is waiting",
+  });
+  const { host, root } = await render({
+    open: 1,
+    bySession: {},
+    items: [waiting],
+  });
+  try {
+    const card = host.querySelector('[data-source="helper_stuck"]');
+    const badge = card.querySelector(".fdy-badge");
+    assert.equal(badge.textContent, "Waiting");
+    assertBefore(badge, card.querySelector("time"));
+    assertBefore(
+      card.querySelector("button:not([aria-haspopup])"),
+      card.querySelector("time"),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 test("an item the assistant closed with a reason says so, not that it decided it (assistant_closed)", async () => {
   const closed = item({
     id: "closed-reason",
@@ -2205,16 +2270,19 @@ test("an approval shows its command without the fence lines, open and resolved; 
   const openCard = cardTitled(host, "Allow this command?", "open");
   assert.ok(openCard, "the open approval card");
   const openDetail = openCard.querySelector(".fdy-pending-item-approval");
-  assert.ok(openDetail, "the detail shows in the open card");
+  assert.ok(openDetail, "the detail is available in the open card");
+  assert.ok(openCard.querySelector(".fdy-badge"));
+  assert.equal(openDetail.closest("details").open, false);
+  assertBefore(openDetail.closest("details"), buttonNamed(openCard, "Allow"));
   assert.ok(openDetail.querySelector("code"), "code is rendered as Markdown");
   assert.equal(openDetail.querySelector("code").textContent.trim(), command);
   assert.doesNotMatch(openDetail.textContent, /```/);
-  assert.ok(optionButton(openCard, "Approve"), "Approve stays");
-  assert.ok(optionButton(openCard, "Deny"), "Deny stays");
+  assert.ok(buttonNamed(openCard, "Allow"), "Allow stays");
+  assert.ok(buttonNamed(openCard, "Don't allow"), "Don't allow stays");
   const bareCard = cardTitled(host, "Allow this other command?", "open");
   assert.ok(bareCard, "the approval card without detail");
   assert.equal(bareCard.querySelector(".fdy-pending-item-approval"), null);
-  assert.ok(optionButton(bareCard, "Approve"));
+  assert.ok(buttonNamed(bareCard, "Allow"));
   await showResolvedItems(host);
   const resolvedCard = cardTitled(host, "Allow these file changes?", "replied");
   assert.ok(resolvedCard, "the resolved approval card");
@@ -2227,6 +2295,169 @@ test("an approval shows its command without the fence lines, open and resolved; 
   assert.doesNotMatch(resolvedDetail.textContent, /`/);
   await act(async () => root.unmount());
   host.remove();
+});
+
+test("every approval uses the action row: Approve primary, Deny, Deny with reason opening an inline input", async () => {
+  const approval = item({
+    id: "approval-actions",
+    sessionId: "sess_1",
+    title: "Allow this command?",
+    excerpt: "Allow this command?",
+    options: ["Approve", "Deny"],
+    approval: true,
+  });
+  const { host, root, calls } = await render({
+    open: 1,
+    bySession: { sess_1: 1 },
+    items: [approval],
+  });
+  try {
+    const card = cardTitled(host, "Review this permission", "open");
+    assert.ok(card, "the approval card");
+    assert.equal(card.querySelectorAll('input[type="radio"]').length, 0);
+    assert.equal(buttonNamed(card, "Send"), undefined);
+    assert.doesNotMatch(card.textContent, /\b1 question\b/);
+    const approve = buttonNamed(card, "Allow");
+    assert.ok(approve, "Allow is an action");
+    assert.ok(approve.classList.contains("fdy-button-primary"));
+    assert.ok(buttonNamed(card, "Don't allow"));
+    const withReason = buttonNamed(card, "Deny and say what to change");
+    assert.ok(withReason, "Deny with reason is an action");
+    await act(async () => withReason.click());
+    const field = card.querySelector("textarea, input[type='text']");
+    assert.ok(field, "the reason input opens inline");
+    await typeInto(field, "Use the staging path");
+    const sendReason = card.querySelector('button[aria-label="Send"]');
+    assert.ok(sendReason, "the reason is sent");
+    await act(async () => sendReason.click());
+    const posted = calls.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/queue"),
+    );
+    assert.equal(posted.length, 1);
+    assert.match(posted[0].body.text, /Use the staging path/);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("an approval that carries its native question still uses the action row and answers as the question form does", async () => {
+  const { parseAgentQuestionReply } = await import("@bd777/foundry-protocol");
+  const plan = item({
+    id: "plan-approval",
+    sessionId: "sess_1",
+    messageId: "turn/call_plan",
+    title: "Approve this plan?",
+    excerpt: "Approve this plan?",
+    options: ["Approve", "Deny"],
+    approval: true,
+    detail: "Run `touch plan.txt` in the workspace.",
+    questions: [
+      {
+        title: "Approve this plan?",
+        options: ["Approve", "Deny"],
+        approval: true,
+        detail: "Run `touch plan.txt` in the workspace.",
+      },
+    ],
+  });
+  const { host, root, calls } = await render({
+    open: 1,
+    bySession: { sess_1: 1 },
+    items: [plan],
+  });
+  try {
+    const card = host.querySelector("article");
+    assert.equal(card.querySelectorAll('input[type="radio"]').length, 0);
+    assert.equal(buttonNamed(card, "Send"), undefined);
+    assert.ok(
+      buttonNamed(card, "Allow").classList.contains("fdy-button-primary"),
+    );
+    assert.ok(buttonNamed(card, "Don't allow"));
+    assert.ok(buttonNamed(card, "Deny and say what to change"));
+    await act(async () => buttonNamed(card, "Allow").click());
+    const posted = calls.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/queue"),
+    );
+    assert.equal(posted.length, 1);
+    assert.deepEqual(
+      parseAgentQuestionReply(posted[0].body.text).map(
+        ({ itemId, index, answer }) => [itemId, index, answer],
+      ),
+      [["call_plan", 0, "Approve"]],
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("clicking Approve answers with the approve option", async () => {
+  const approval = item({
+    id: "approval-click",
+    sessionId: "sess_1",
+    title: "Allow this command?",
+    excerpt: "Allow this command?",
+    options: ["Approve", "Deny"],
+    approval: true,
+  });
+  const { host, root, calls } = await render({
+    open: 1,
+    bySession: { sess_1: 1 },
+    items: [approval],
+  });
+  try {
+    const card = cardTitled(host, "Review this permission", "open");
+    await act(async () => buttonNamed(card, "Allow").click());
+    const posted = calls.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/queue"),
+    );
+    assert.equal(posted.length, 1);
+    assert.match(posted[0].body.text, /Approve/);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("a single question shows no count, and a waiting card shows its words once", async () => {
+  const single = item({
+    id: "single-q",
+    source: "assistant_question",
+    sessionId: "sess_1",
+    title: "Which refund?",
+    excerpt: "Which refund?",
+    options: ["A", "B"],
+    questionDetails: { header: "Refund" },
+  });
+  const note =
+    "Done reading. " + "Check the boundary dates carefully. ".repeat(4);
+  const stuck = item({
+    id: "stuck-once",
+    source: "helper_stuck",
+    sessionId: "sess_2",
+    title: "Helper is waiting",
+    excerpt: "Check the boundary dates carefully. ".repeat(4),
+    handler: "person",
+    handedReason: "assistant",
+    note,
+  });
+  const { host, root } = await render({
+    open: 2,
+    bySession: { sess_1: 1, sess_2: 1 },
+    items: [single, stuck],
+  });
+  try {
+    assert.doesNotMatch(host.textContent, /\b1 question\b/);
+    const card = host.querySelector('article[data-source="helper_stuck"]');
+    assert.ok(card, "the waiting card");
+    const occurrences =
+      card.textContent.split("Check the boundary dates").length - 1;
+    assert.equal(occurrences, 4, "the note's text appears once, not twice");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });
 
 test("a reply to an older question item names that question's message, so it answers that question (DEV-292b)", async () => {

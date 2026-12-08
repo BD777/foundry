@@ -4,46 +4,39 @@ import type { TFunction } from "i18next";
 import { ArrowUpRight, Inbox, RotateCcw, X } from "lucide-react";
 import { ApiError, type PendingItem } from "../../api";
 import { Alert } from "../../components/ui/alert";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { ClampedText } from "../../components/ui/clamped-text";
+import { QuestionProse } from "../../components/conversation/question-fields";
 import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
-import { cn } from "../../lib/cn";
 import { CompactTime } from "../../components/ui/compact-time";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import {
   pendingInboxReason,
-  pendingOrigin,
   pendingResolved,
+  pendingStatusKey,
+  pendingTitle,
 } from "./pending-model";
 
 import type { PendingItems } from "./use-pending-items";
 import {
+  PendingCardBody,
   PendingCardFrame,
+  PendingCardHeader,
   type PendingCardRowHeader,
 } from "./pending-card-frame";
 
-/**
- * A saved message the assistant did not process: its words and why on one
- * line, then retry (the one thing to do), not-process (which closes it) and
- * its last attempt in one row of equal-size actions; the attempt's error
- * sits behind a disclosure on its own line, never among the buttons.
- */
 export function InboxItemCard({
   item,
   onOpenMessage,
-  inItem,
   pending,
-  showOrigin,
   rowHeader,
   sourceLine,
 }: {
   item: PendingItem;
-  inItem?: boolean;
   onOpenMessage: (item: PendingItem) => void;
   pending: Pick<PendingItems, "changeState" | "retry">;
-  showOrigin: boolean;
   rowHeader?: PendingCardRowHeader;
   sourceLine: ReactNode;
 }) {
@@ -57,12 +50,6 @@ export function InboxItemCard({
   const reason = pendingInboxReason(item, t);
   // The time the message was sent, not when its item was recorded (DEV-254).
   const when = item.messageAt || item.createdAt;
-  const origin = pendingOrigin(
-    item,
-    t("page.untitled"),
-    t("page.personal"),
-    t("page.defaultAssistant"),
-  );
   const run = async (action: "retry" | "dismiss") => {
     if (busy) return;
     setBusy(action);
@@ -80,12 +67,35 @@ export function InboxItemCard({
       setBusy("");
     }
   };
+  const heading = (
+    <PendingCardHeader
+      titleId={titleId}
+      title={pendingTitle(item, t)}
+      rowHeader={rowHeader}
+      sourceLine={sourceLine}
+      status={
+        <Badge
+          dot={false}
+          size="xs"
+          tone={resolved ? "neutral" : failed ? "error" : "warn"}
+        >
+          {t(
+            resolved
+              ? pendingStatusKey(item)
+              : failed
+                ? "item.failedStatus"
+                : "item.savedStatus",
+          )}
+        </Badge>
+      }
+    />
+  );
   return (
     <PendingCardFrame
       titleId={titleId}
       rowHeader={rowHeader}
       className="fdy-pending-item-inbox"
-      standaloneClassName="grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 not-first:border-t not-first:border-line-soft max-[640px]:px-3"
+      heading={heading}
       data-source={item.source}
       data-state={item.state}
       icon={
@@ -99,94 +109,72 @@ export function InboxItemCard({
         </IconBox>
       }
     >
-      <div className="grid min-w-0 gap-1.5">
-        {rowHeader ? (
-          <p className="text-xs text-ink-muted">{reason}</p>
-        ) : (
-          <p
-            className="flex min-w-0 items-baseline text-sm leading-[1.45]"
-            id={titleId}
-          >
-            <span
-              className={cn(
-                "min-w-0 truncate font-semibold",
-                resolved ? "text-ink-muted" : "text-ink",
-              )}
-              title={item.title}
-            >
-              “{item.title}”
-            </span>
-            <span className="shrink-0 whitespace-nowrap text-ink-muted">
-              {" · "}
-              {reason}
-            </span>
-          </p>
-        )}
-        {sourceLine}
-        {inItem ? (
-          !rowHeader ||
-          (item.excerpt && item.excerpt.trim() !== item.title.trim()) ? (
-            <ClampedText clamp={3} size="xs">
-              {item.excerpt || item.title}
-            </ClampedText>
-          ) : null
-        ) : null}
-        {rowHeader ? null : (
-          <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
-            {showOrigin ? (
-              <span className="text-ink">
-                {t(`item.origin.${origin.kind}`, { name: origin.name })}
-              </span>
-            ) : null}
-            {resolved ? (
-              <time
-                className="tabular-nums"
-                dateTime={resolvedAt}
-                title={fullWhen(resolvedAt)}
+      <PendingCardBody
+        rowHeader={rowHeader}
+        actions={
+          !resolved ? (
+            <>
+              <Button
+                data-busy={busy === "retry" ? "true" : undefined}
+                disabled={Boolean(busy)}
+                onClick={() => void run("retry")}
+                size="sm"
               >
-                {t("item.resolved", {
-                  state: t(`state.${item.state}`),
-                  when: relativeWhen(resolvedAt),
-                })}
-              </time>
-            ) : (
-              <CompactTime at={when} />
-            )}
-          </MetaLine>
-        )}
-        {!resolved ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Button
-              data-busy={busy === "retry" ? "true" : undefined}
-              disabled={Boolean(busy)}
-              onClick={() => void run("retry")}
-              size="sm"
-            >
-              <RotateCcw aria-hidden="true" size={14} />
-              {t("item.inboxRetry")}
-            </Button>
-            <Button
-              disabled={Boolean(busy)}
-              onClick={() => void run("dismiss")}
-              size="sm"
-              variant="ghost"
-            >
-              <X aria-hidden="true" size={14} />
-              {t("item.inboxDismiss")}
-            </Button>
-            {item.sessionId ? (
+                <RotateCcw aria-hidden="true" size={14} />
+                {t("item.inboxRetry")}
+              </Button>
               <Button
                 disabled={Boolean(busy)}
-                onClick={() => onOpenMessage(item)}
+                onClick={() => void run("dismiss")}
                 size="sm"
                 variant="ghost"
               >
-                <ArrowUpRight aria-hidden="true" size={14} />
-                {t("item.inboxOpenAttempt")}
+                <X aria-hidden="true" size={14} />
+                {t("item.inboxDismiss")}
               </Button>
-            ) : null}
-          </div>
-        ) : null}
+              {item.sessionId ? (
+                <Button
+                  disabled={Boolean(busy)}
+                  onClick={() => onOpenMessage(item)}
+                  size="sm"
+                  variant="ghost"
+                >
+                  <ArrowUpRight aria-hidden="true" size={14} />
+                  {t("item.inboxOpenAttempt")}
+                </Button>
+              ) : null}
+            </>
+          ) : null
+        }
+        meta={
+          rowHeader ? null : (
+            <MetaLine className="text-2xs leading-[1.4] text-ink-faint">
+              {resolved ? (
+                <time
+                  className="tabular-nums"
+                  dateTime={resolvedAt}
+                  title={fullWhen(resolvedAt)}
+                >
+                  {t("item.resolved", {
+                    state: t(`state.${item.state}`),
+                    when: relativeWhen(resolvedAt),
+                  })}
+                </time>
+              ) : (
+                <CompactTime at={when} />
+              )}
+            </MetaLine>
+          )
+        }
+      >
+        <blockquote className="min-w-0 border-s-2 border-line-soft ps-2.5">
+          <QuestionProse clamp={3} moreLabel={t("item.showMore")} size="sm">
+            {item.excerpt || item.title}
+          </QuestionProse>
+        </blockquote>
+        <p className="truncate text-xs text-ink-muted" title={reason}>
+          {reason}
+        </p>
         {item.context ? (
           <Disclosure>
             <DisclosureSummary>{t("item.inboxDetail")}</DisclosureSummary>
@@ -196,7 +184,7 @@ export function InboxItemCard({
           </Disclosure>
         ) : null}
         {error ? <Alert size="compact" title={error} tone="error" /> : null}
-      </div>
+      </PendingCardBody>
     </PendingCardFrame>
   );
 }
