@@ -728,7 +728,10 @@
       "additionalProperties": false,
       "properties": {
         "workspaceId": { "type": "string" },
-        "taskType": { "type": "string", "maxLength": 40 },
+        "taskType": {
+          "type": "string",
+          "description": "Free-form task label. Trim outer whitespace, lowercase and join words with hyphens. At most 40 characters after normalization."
+        },
         "profileId": { "type": "string" },
         "sessionId": { "type": "string" },
         "cursor": { "type": "string", "maxLength": 100 },
@@ -971,7 +974,7 @@
     "_meta": {
       "anthropic/searchHint": "models & execution: model guides, briefing advice, provider aliases, observations"
     },
-    "description": "Read guide summaries by task type, resolve a provider model, or get guide details, stats, revisions and observations. Update guides and task vocabulary with expectedRevision. Append observations with evidence. Agent writes require evidence from sessions the caller dispatched or follows.",
+    "description": "List guide summaries and task labels in use, resolve a provider model, or get guide details, stats, revisions and observations. Update guides with expectedRevision. Append observations with evidence. Agent writes require evidence from sessions the caller dispatched or follows.",
     "summary": "Reads and updates model guides: briefing advice per model, aliases per provider, observations and revisions.",
     "limits": [
       "Only your person’s guides. Issue and verifier sessions cannot write.",
@@ -991,9 +994,7 @@
             "upsert",
             "add_alias",
             "remove_alias",
-            "observe",
-            "get_vocabulary",
-            "edit_vocabulary"
+            "observe"
           ]
         },
         "id": {
@@ -1079,7 +1080,7 @@
         },
         "taskType": {
           "type": "string",
-          "maxLength": 40
+          "description": "Free-form task label. Trim outer whitespace, lowercase and join words with hyphens. At most 40 characters after normalization."
         },
         "expectedRevision": {
           "type": "integer",
@@ -1087,6 +1088,8 @@
         },
         "taskNotes": {
           "type": "object",
+          "description": "Task bullets by free-form task label. A null value clears the note.",
+          "maxProperties": 64,
           "additionalProperties": {
             "type": ["array", "null"],
             "maxItems": 2,
@@ -1094,28 +1097,6 @@
               "type": "string",
               "maxLength": 200
             }
-          }
-        },
-        "entries": {
-          "type": "array",
-          "maxItems": 64,
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              },
-              "description": {
-                "type": "string"
-              },
-              "archived": {
-                "type": "boolean"
-              }
-            },
-            "required": ["id", "label"]
           }
         },
         "evidenceInputIds": {
@@ -1426,7 +1407,7 @@
         },
         "taskType": {
           "type": "string",
-          "maxLength": 40
+          "description": "Free-form task label. Trim outer whitespace, lowercase and join words with hyphens. At most 40 characters after normalization."
         }
       },
       "required": ["prompt"]
@@ -2582,7 +2563,7 @@
         },
         "taskType": {
           "type": "string",
-          "maxLength": 40
+          "description": "Free-form task label. Trim outer whitespace, lowercase and join words with hyphens. At most 40 characters after normalization."
         },
         "provider": {
           "type": "string"

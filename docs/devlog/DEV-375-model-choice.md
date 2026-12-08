@@ -124,6 +124,13 @@
 - Server `222ab73a2ffb` 的 DEV-148 实测中，按 `haiku` 配限额后以 `claude-haiku-5-5` 启动，以及反向配置和启动，均返回 HTTP 402、模型级 `monthly_budget`、限额 1 美元微单位、已用 6806 美元微单位。`opus` 仍可用，临时限额已恢复。随 DEV-373 修复发布的 Web `3d4ae2aac5243238` 移除了仅有模型历史时的空「现在」标题，已有待处理内容仍可见。
 - Web `87fcf29f14143cc5` 保留当前模型名的宽度，让长账号名使用剩余空间。校验预构建文件和 Web 源码清单后发布，公网入口返回更新后的资源。最终事项历史在 1440 px 和 390 px 的明暗主题均显示完整的 `gpt-5.4`，截断的长账号名可通过提示查看全称，空「现在」标题不再出现。模型设置在 Web `986e7289ced8ad27` 的四张截图显示 `Limen · default`，偏好输入框有清晰边界且无重叠。八张截图位于 `.foundry/attachments/dev375-review-fixes/`。复验后已关闭浏览器和临时 Worker。
 
+## 任务标签简化（2026-12-08）
+
+- `taskType` 由派工方自由命名。创建会话、事项派工、观察与指南笔记统一去除首尾空白、转为小写，将连续空白改为连字符，结果最多 40 个字。统计按每次尝试绑定的标签聚合，旧的无标签记录仍为未知。
+- SQLite 启动迁移删除原词表，保留指南、笔记、观察和历史派工。MCP `model_guides list` 与 Web 筛选共用从任务笔记和观察派生的标签。指南的版本检查和证据权限仍适用。
+- 定向 Go 检查覆盖迁移、归一化、事项派工重放、指南版本冲突和证据权限。Web 的 28 项定向测试、类型检查与 15 项 UI 审计通过。Worker TypeScript 构建、11 项 CLI 测试及内置技能校验通过。
+- 验收时用一个新标签派工，完成后引用该会话的输入追加观察。检查 `list` 与 Web 任务筛选会显示规范化标签，指南统计能看到该次尝试。
+
 ## 切片 6 · 模型指南数据清理受证据权限限制
 
 - 实读本人模型指南和任务词表。词表为空（版本 0）。以版本 0 提交八项任务类型，引用 DEV-381 排查与修复会话。服务端拒绝该引用：它由父编排会话派出，本执行会话无直接派工或持久事项跟进关系。当前会话没有直接子会话。未改用其他身份或扩大证据授权。
@@ -137,6 +144,32 @@
 - 同一集成树的 Mac Go 全量通过 2,737 个测试，跳过 25 个，`go vet` 通过。Web 全量通过 1,456 个测试，跳过 4 个，类型检查、生产构建及 15 项 UI 审计通过。Protocol 通过 94 个测试。完整 Chromium 套件连续三次通过，Worker 重启套件三个场景通过。验收未放宽 Chromium 测试等待条件或增加重试。
 - dev e2e-alice 的 Claude 助理读 `model_options` 后因 `monthly_budget` 放弃临时受限的 Haiku，实际派 Sonnet 完成只读标记任务。恢复限额后同一会话切至 Haiku，并复述上一轮的标记。事项显示模型、账号、切换时间和原因。另实测两项并行写入、单字批准转达、Antigravity 原会话收到问题答复、交付写入读回及已加载技能修订 54 / 12。截图和日志见 `.foundry/attachments/dev375-unified/`。
 - Mac Worker 全套复跑为 1,603 个通过、91 个失败、54 个跳过。主要报错为 Mac 沙箱内无法读取运行时进程身份。清理假 runner 的操作提前登记后，涉及进程身份的三个定向文件 40 项全部通过。未修改的 `aca056a0` 在同一设备上仍能复现执行宿主清理、技能快照清理和会话沙箱夹具的五项失败。Mac Worker 全套仍有待处理项。
+
+## 2026-12-08 · 自由标签与额度倒计时联合发布
+
+- DEV-375 自由标签与 DEV-380b 倒计时发布到 Server `2e2dfc67acf7`（UTC 12:22:52）、Web `b754c971b7495535`、Worker `.1796731267`。集成树与发布制品的 3,210 个运行源码、Protocol 和契约清单项一致。CanWendeMac-mini 通过自更新加载执行宿主 PID 18131。DEV-148 的隔离安装通过新进程加载执行宿主 PID 2835717，三个 CLI 的 Foundry 技能投影均为 55。
+- CanWendeMac-mini 的最终 Web 全量 1,463 通过、4 跳过，类型检查、生产构建及 15 项 UI 审计通过。完整 Chromium 套件连续三次通过，每次 10 个场景。跟进对话测试先等待确切线程与工作区的消息窗口响应，再判断定位文案。模型历史测试从侧栏详情进入执行方案后以历史区域定位。保留原有等待上限。
+- e2e-alice 可读取派生标签字段、候选模型和真实指南详情。两种屏宽的截图与原始检查结果存于 `.foundry/attachments/dev375-unified/`。旧 Server 超过协议退出期限仍未结束，新进程可响应 HTTP，后台恢复仍在等待交接。新的合成标签派工已收到收件回执，端到端观察与统计仍待该回合完成。
+
+## 2026-12-08 · 模型指南身份与统计修正、测试数据清理
+
+问题：用请求别名（如 `haiku`）派发的会话，用量记录的是上报模型 ID（`claude-haiku-5-5`）。指南只按精确模型字符串匹配，所以观察写入被拒（"cited input's model does not resolve to this guide"），统计显示「No activity」。
+
+修复：`ResolveModelGuide` 与指南统计都沿用准入身份已有的请求↔上报关联（同一 owner、runtime、profile），精确别名匹配优先。新增测试 `TestModelGuideResolveLinksRequestedAndReportedModel`、`TestModelGuideTaskStatsFollowsReportedModelIdentity`。身份修复随 dev Server `608554e71afd` 发布，统计修复随下一次 Server 发布。
+
+测试数据清理：切片 4 会话的首轮线上检查把一条探针观察（`mobs_4bcf54e1…`，标签 `free-label-e2e-20261208`）和一行探针输入（`session_model_inputs`，会话 `sess_1796734742006881930`）写进了本人的指南存储。产品没有删除观察的路径，执行会话称本人授权直接改库，在一个事务里删除了这两行，备份在 `~/dev375-probe-backup-20261208/probe-rows.json`，探针会话已归档。随后按本人要求，在另一个事务里删除了该探针的用量与准入账本行（`usage_turns` 1、`usage_requests` 1、`model_admission_attempts` 1、`model_admission_meters` 2），备份在 `~/dev375-probe-backup-20261208/probe-ledger-rows.json`，删除后各表该会话行数均为 0。此后线上测试数据只写 e2e-alice。
+
+## 2026-12-08 · 自由标签统计 e2e-alice 验收证据
+
+环境：dev Server `87d296b28c97`，Web `fb6be67d56cafe96`，账号 e2e-alice，工作区 `dev367-timing-test`。
+
+- 派发：会话 `sess_1796739225561271176`，自由标签 `Free Label Alice 20261208`，规范化为 `free-label-alice-20261208`，模型 `limen_default` / `haiku`，结果 `OK`。
+- 观察：`mobs_af81c78b-e30a-4a37-a032-42c658068568`，写入 e2e-alice 自己的指南 `haiku`（测试指南，仅本账号可见）。
+- 指南页筛选：1280px 与 390px 下，「任务类型」下拉列出 `free-label-alice-20261208`，选中后列表只剩 Claude Haiku（Limen）。
+- 统计：1280px 与 390px 下，Claude Haiku 详情的「任务统计」列出 `free-label-alice-20261208 · Claude`（1 会话、1 次尝试、1 完成、0 失败），与派发一致。
+- 截图：`/tmp/dev375-e2e-alice/guide-stats-1280.png`、`guide-stats-390.png`、`guides-filter-390.png`；1280px 筛选截图 `guides-1280-filter.png`。
+
+限制：本次验收只覆盖上述两个宽度，浅色模式；未做深色模式截图。人在自己的指南存储中的探针数据已按上文清理。
 
 ## 2026-12-08 · 模型指南详情耗时复测（e2e-alice）
 

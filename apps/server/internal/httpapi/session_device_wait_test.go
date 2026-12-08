@@ -167,14 +167,14 @@ func TestAssistantHelperForAnOfflineComputerWaits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	arguments := map[string]any{"itemId": item.ID, "intentRevision": item.IntentRevision, "stepKey": "tidy", "workspaceId": "ws_alice", "prompt": "tidy the synthetic photos"}
+	arguments := map[string]any{"itemId": item.ID, "intentRevision": item.IntentRevision, "stepKey": "tidy", "workspaceId": "ws_alice", "prompt": "tidy the synthetic photos", "taskType": " Photo  Sorting "}
 	text, failed := f.tool(t, f.token, "dispatch_item", arguments)
 	var received struct {
 		store.PersonalAgentOperation
 		Helper helperPreview `json:"helper"`
 	}
 	if failed || json.Unmarshal([]byte(text), &received) != nil || received.Binding == nil ||
-		received.Binding.Reason != "inherited" || received.Helper.Runtime != f.conversation.Provider || received.Helper.Reason != "inherited" {
+		received.Binding.Reason != "inherited" || received.TaskType != "photo-sorting" || received.Helper.Runtime != f.conversation.Provider || received.Helper.Reason != "inherited" {
 		t.Fatalf("capture: %s", text)
 	}
 	op, err := f.server.store.GetPersonalAgentOperation(ctx, agent.ID, received.ID)
@@ -186,6 +186,7 @@ func TestAssistantHelperForAnOfflineComputerWaits(t *testing.T) {
 	if err != nil || waiting.Status != "waiting" || waiting.Reason != "device_offline" || waiting.SessionID != "" {
 		t.Fatalf("offline receipt: %+v %v", waiting, err)
 	}
+	arguments["taskType"] = "photo-sorting"
 	text, failed = f.tool(t, f.token, "dispatch_item", arguments)
 	var replay store.PersonalAgentOperation
 	if failed || json.Unmarshal([]byte(text), &replay) != nil || replay.ID != op.ID || replay.Binding == nil || *replay.Binding != *op.Binding {

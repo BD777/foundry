@@ -5971,30 +5971,6 @@
         }
       }
     },
-    "ModelTaskType": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "label"],
-      "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 40 },
-        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "description": { "type": "string", "maxLength": 120 },
-        "archived": { "type": "boolean" }
-      }
-    },
-    "ModelTaskVocabulary": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["revision", "taskTypes"],
-      "properties": {
-        "revision": { "type": "integer", "minimum": 0 },
-        "taskTypes": {
-          "type": "array",
-          "maxItems": 64,
-          "items": { "$ref": "#/$defs/ModelTaskType" }
-        }
-      }
-    },
     "ModelProviderLimits": {
       "type": "object",
       "additionalProperties": false,
@@ -6209,7 +6185,7 @@
           "items": { "$ref": "#/$defs/ModelGuideAlias" }
         },
         "taskNotes": {
-          "description": "Short notes keyed by the person's task type.",
+          "description": "Short notes keyed by a normalized task label of at most 40 characters.",
           "type": "object",
           "maxProperties": 64,
           "additionalProperties": {
@@ -6242,7 +6218,11 @@
         "owner": { "type": "string" },
         "displayName": { "type": "string" },
         "family": { "type": "string" },
-        "taskType": { "type": "string", "maxLength": 40 },
+        "taskType": {
+          "description": "Free-form task label, normalized to lower case with whitespace replaced by hyphens.",
+          "type": "string",
+          "maxLength": 40
+        },
         "taskBullets": {
           "type": "array",
           "maxItems": 2,
@@ -6257,12 +6237,17 @@
     },
     "ModelGuideList": {
       "type": "object",
-      "required": ["guides"],
+      "required": ["guides", "taskTypes"],
       "additionalProperties": false,
       "properties": {
         "guides": {
           "type": "array",
           "items": { "$ref": "#/$defs/ModelGuideSummary" }
+        },
+        "taskTypes": {
+          "description": "Sorted labels used in any of the person's guide task notes or observations.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 40 }
         }
       }
     },
@@ -6299,7 +6284,11 @@
         "guideId": { "type": "string" },
         "body": { "type": "string", "maxLength": 12000 },
         "sessionIds": { "type": "array", "items": { "type": "string" } },
-        "taskType": { "type": "string", "maxLength": 40 },
+        "taskType": {
+          "description": "Free-form task label, normalized to lower case with whitespace replaced by hyphens.",
+          "type": "string",
+          "maxLength": 40
+        },
         "runtime": { "type": "string" },
         "effort": { "type": "string", "maxLength": 64 },
         "outcome": {
@@ -6500,7 +6489,7 @@
         },
         "expectedRevision": { "type": "integer", "minimum": 0 },
         "taskNotes": {
-          "description": "Patch task notes by task type. A null value removes that entry.",
+          "description": "Patch task notes by free-form task label. Labels are trimmed, lowercased and joined with hyphens, up to 40 characters. Null removes an entry.",
           "type": "object",
           "maxProperties": 64,
           "additionalProperties": {
@@ -9631,7 +9620,7 @@
       "additionalProperties": false,
       "properties": {
         "taskType": {
-          "description": "Optional task vocabulary id selected by the dispatching agent.",
+          "description": "Free-form task label, normalized to lower case with whitespace replaced by hyphens.",
           "type": "string",
           "maxLength": 40
         },

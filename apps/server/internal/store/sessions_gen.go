@@ -705,7 +705,7 @@ type SessionFileReference struct {
 
 // SessionInput defines model for SessionInput.
 type SessionInput struct {
-	// TaskType Optional task vocabulary id selected by the dispatching agent.
+	// TaskType Free-form task label, normalized to lower case with whitespace replaced by hyphens.
 	TaskType          string `json:"taskType,omitempty"`
 	ModelChoiceReason string `json:"modelChoiceReason,omitempty"`
 

@@ -49,7 +49,7 @@ var sharedDefinitions = []struct {
 	dir, source string
 	revision    int
 }{
-	{dir: "foundry", source: "Foundry", revision: 54},
+	{dir: "foundry", source: "Foundry", revision: 55},
 	{dir: "foundry-orchestration", source: "Foundry", revision: 12},
 }
 

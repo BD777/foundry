@@ -3114,16 +3114,6 @@ interface components {
       sessionId: string;
       turns: components["schemas"]["MessageChannelOrigin"][];
     };
-    ModelTaskType: {
-      id: string;
-      label: string;
-      description?: string;
-      archived?: boolean;
-    };
-    ModelTaskVocabulary: {
-      revision: number;
-      taskTypes: components["schemas"]["ModelTaskType"][];
-    };
     ModelProviderLimits: {
       /** Format: int64 */
       qpm?: number;
@@ -3243,7 +3233,7 @@ interface components {
       displayName: string;
       family?: string;
       aliases: components["schemas"]["ModelGuideAlias"][];
-      /** @description Short notes keyed by the person's task type. */
+      /** @description Short notes keyed by a normalized task label of at most 40 characters. */
       taskNotes?: {
         [key: string]: string[];
       };
@@ -3257,6 +3247,7 @@ interface components {
       owner: string;
       displayName: string;
       family?: string;
+      /** @description Free-form task label, normalized to lower case with whitespace replaced by hyphens. */
       taskType?: string;
       taskBullets?: string[];
       aliasCount: number;
@@ -3267,6 +3258,8 @@ interface components {
     };
     ModelGuideList: {
       guides: components["schemas"]["ModelGuideSummary"][];
+      /** @description Sorted labels used in any of the person's guide task notes or observations. */
+      taskTypes: string[];
     };
     ModelGuideRevisionSummary: {
       revision: number;
@@ -3287,6 +3280,7 @@ interface components {
       guideId: string;
       body: string;
       sessionIds: string[];
+      /** @description Free-form task label, normalized to lower case with whitespace replaced by hyphens. */
       taskType?: string;
       runtime?: string;
       effort?: string;
@@ -3383,7 +3377,7 @@ interface components {
       /** @description Replaces the whole alias set when given. */
       aliases?: components["schemas"]["ModelGuideAlias"][];
       expectedRevision?: number;
-      /** @description Patch task notes by task type. A null value removes that entry. */
+      /** @description Patch task notes by free-form task label. Labels are trimmed, lowercased and joined with hyphens, up to 40 characters. Null removes an entry. */
       taskNotes?: {
         [key: string]: string[] | null;
       };
@@ -5195,7 +5189,7 @@ interface components {
       messageAt?: string;
     };
     SessionInput: {
-      /** @description Optional task vocabulary id selected by the dispatching agent. */
+      /** @description Free-form task label, normalized to lower case with whitespace replaced by hyphens. */
       taskType?: string;
       modelChoiceReason?: string;
       executionBudget?: components["schemas"]["SessionExecutionBudget"];
@@ -6227,8 +6221,6 @@ export type MessageChannelConversationSession =
 export type MessageChannelConversationList =
   components["schemas"]["MessageChannelConversationList"];
 export type SessionChannel = components["schemas"]["SessionChannel"];
-export type ModelTaskType = components["schemas"]["ModelTaskType"];
-export type ModelTaskVocabulary = components["schemas"]["ModelTaskVocabulary"];
 export type ModelProviderLimits = components["schemas"]["ModelProviderLimits"];
 export type ModelProviderModelSettings =
   components["schemas"]["ModelProviderModelSettings"];

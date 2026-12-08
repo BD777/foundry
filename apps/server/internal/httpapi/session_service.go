@@ -72,7 +72,12 @@ func (s *Server) resolveNewSession(ctx context.Context, actor Actor, input *stor
 			return startResolution{}, err
 		}
 	}
-	if err := s.validateSessionModelMetadata(ctx, s.sessionUserID(ctx, *input), input.TaskType, input.ModelChoiceReason); err != nil {
+	taskType, err := store.NormalizeModelTaskType(input.TaskType)
+	if err != nil {
+		return startResolution{}, modelGuideWriteError(err)
+	}
+	input.TaskType = taskType
+	if err := validateModelChoiceReason(input.ModelChoiceReason); err != nil {
 		return startResolution{}, err
 	}
 	if input.WorkerGroupID != "" {

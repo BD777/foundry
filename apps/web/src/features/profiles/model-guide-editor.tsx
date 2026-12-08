@@ -1,10 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  ModelGuide,
-  ModelGuideSections,
-  ModelTaskType,
-} from "@bd777/foundry-protocol";
+import type { ModelGuide, ModelGuideSections } from "@bd777/foundry-protocol";
 import { saveModelGuide } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -17,6 +13,21 @@ import { modelGuideSectionKeys } from "./model-guide-sections";
 
 const taskNoteRows = [0, 1] as const;
 
+function savedNotes(guide: ModelGuide, label: string): string[] {
+  const notes = guide.taskNotes;
+  return notes && Object.hasOwn(notes, label) ? (notes[label] ?? []) : [];
+}
+
+function normalizeTaskLabel(input: string): string {
+  const label = input.replace(/\p{White_Space}+/gu, " ").replace(/^ | $/g, "");
+  // Match the server's per-character lowercase mapping.
+  return Array.from(label, (character) =>
+    character === "İ" ? "i" : character.toLowerCase(),
+  )
+    .join("")
+    .replaceAll(" ", "-");
+}
+
 export function ModelGuideEditor({
   guide,
   taskTypes,
@@ -25,31 +36,43 @@ export function ModelGuideEditor({
   onSaved,
 }: {
   guide: ModelGuide;
-  taskTypes: ModelTaskType[];
+  taskTypes: string[];
   initialTaskType: string;
   onCancel: () => void;
   onSaved: (guide: ModelGuide) => void;
 }) {
   const { t } = useTranslation("profiles");
-  const activeTasks = taskTypes.filter((task) => !task.archived);
   const [base, setBase] = useState(guide);
   const [conflict, setConflict] = useState<ModelGuide>();
   const [sections, setSections] = useState<ModelGuideSections>({});
-  const [notes, setNotes] = useState<Record<string, string[]>>({});
-  const [taskId, setTaskId] = useState(
-    activeTasks.some((task) => task.id === initialTaskType)
-      ? initialTaskType
-      : (activeTasks[0]?.id ?? ""),
+  const [notes, setNotes] = useState(new Map<string, string[]>());
+  const [taskType, setTaskType] = useState(
+    initialTaskType ||
+      Object.keys(guide.taskNotes ?? {})[0] ||
+      taskTypes[0] ||
+      "",
   );
+  const [labelInput, setLabelInput] = useState("");
   const [changeSummary, setChangeSummary] = useState("");
   const [busy, setBusy] = useState(false);
   const notify = useToast();
-  const currentNotes = notes[taskId] ?? base.taskNotes?.[taskId] ?? [];
+  const currentNotes = notes.get(taskType) ?? savedNotes(base, taskType);
+  const labels = [
+    ...new Set([
+      ...taskTypes,
+      ...Object.keys(base.taskNotes ?? {}),
+      ...notes.keys(),
+      taskType,
+    ]),
+  ]
+    .filter(Boolean)
+    .sort();
+  const nextLabel = normalizeTaskLabel(labelInput);
 
   async function save() {
     if (conflict || busy) return;
     const taskNotes = Object.fromEntries(
-      Object.entries(notes).map(([id, raw]) => {
+      [...notes].map(([id, raw]) => {
         const bullets = raw.map((line) => line.trim()).filter(Boolean);
         return [id, bullets.length ? bullets : null];
       }),
@@ -103,16 +126,9 @@ export function ModelGuideEditor({
                   {conflict.sections[key] || t("modelGuides.sectionEmpty")}
                 </ClampedText>
               ))}
-            {Object.keys(notes).map((id) => (
-              <ClampedText
-                key={id}
-                clamp={2}
-                size="xs"
-                previewLabel={
-                  taskTypes.find((task) => task.id === id)?.label ?? id
-                }
-              >
-                {conflict.taskNotes?.[id]?.join("\n") ||
+            {[...notes.keys()].map((id) => (
+              <ClampedText key={id} clamp={2} size="xs" previewLabel={id}>
+                {savedNotes(conflict, id).join("\n") ||
                   t("modelGuides.sectionEmpty")}
               </ClampedText>
             ))}
@@ -145,37 +161,55 @@ export function ModelGuideEditor({
             />
           </FormField>
         ))}
-        {activeTasks.length && taskId ? (
-          <div className="grid min-w-0 gap-2">
+        <div className="grid min-w-0 gap-2">
+          {taskType ? (
             <SelectMenu
               ariaLabel={t("modelGuides.taskType")}
               insideDialog
-              options={activeTasks.map((task) => ({
-                value: task.id,
-                label: task.label,
-              }))}
-              value={taskId}
-              onChange={setTaskId}
+              options={labels.map((label) => ({ value: label, label }))}
+              value={taskType}
+              onChange={setTaskType}
               disabled={busy}
             />
-            {taskNoteRows.map((index) => (
-              <FormField key={index}>
-                <span>
-                  {t("modelGuides.bulletLabel", { index: index + 1 })}
-                </span>
-                <TextInput
-                  maxLength={200}
-                  value={currentNotes[index] ?? ""}
-                  onChange={(event) => {
-                    const next = [...currentNotes];
-                    next[index] = event.target.value;
-                    setNotes({ ...notes, [taskId]: next });
-                  }}
-                />
-              </FormField>
-            ))}
+          ) : null}
+          <div className="flex flex-wrap items-end gap-2">
+            <FormField className="min-w-0 flex-1">
+              <span>{t("modelGuides.newTaskLabel")}</span>
+              <TextInput
+                value={labelInput}
+                onChange={(event) => setLabelInput(event.target.value)}
+              />
+            </FormField>
+            <Button
+              type="button"
+              disabled={!nextLabel || Array.from(nextLabel).length > 40}
+              onClick={() => {
+                setTaskType(nextLabel);
+                setLabelInput("");
+              }}
+            >
+              {t("modelGuides.useTaskLabel")}
+            </Button>
           </div>
-        ) : null}
+          {taskType
+            ? taskNoteRows.map((index) => (
+                <FormField key={index}>
+                  <span>
+                    {t("modelGuides.bulletLabel", { index: index + 1 })}
+                  </span>
+                  <TextInput
+                    maxLength={200}
+                    value={currentNotes[index] ?? ""}
+                    onChange={(event) => {
+                      const next = [...currentNotes];
+                      next[index] = event.target.value;
+                      setNotes(new Map(notes).set(taskType, next));
+                    }}
+                  />
+                </FormField>
+              ))
+            : null}
+        </div>
         <FormField>
           <span>{t("modelGuides.changeSummary")}</span>
           <TextInput
@@ -196,7 +230,7 @@ export function ModelGuideEditor({
             busy ||
             Boolean(conflict) ||
             !changeSummary.trim() ||
-            !(Object.keys(sections).length || Object.keys(notes).length)
+            !(Object.keys(sections).length || notes.size)
           }
           busy={busy}
         >

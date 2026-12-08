@@ -43,9 +43,9 @@ func (s *Server) modelOptionsForMCP(call mcpCall) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	taskType := mcpArgString(call.args, "taskType")
-	if len(taskType) > 40 {
-		return "", invalid("taskType must be at most 40 bytes")
+	taskType, err := store.NormalizeModelTaskType(mcpArgString(call.args, "taskType"))
+	if err != nil {
+		return "", modelGuideWriteError(err)
 	}
 	profileID := mcpArgString(call.args, "profileId")
 	cursor := mcpArgString(call.args, "cursor")

@@ -54,8 +54,6 @@ export type {
   ModelProviderModelSettings,
   ModelProviderSettings,
   ModelQuotaWindow,
-  ModelTaskType,
-  ModelTaskVocabulary,
   ModelObservation,
   ModelObservationPage,
   WorkerGroup,

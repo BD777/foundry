@@ -455,7 +455,7 @@ func (s *Server) sendMessageForMCP(call mcpCall) (string, error) {
 		return s.sendInboxMessageForMCP(call, target, sender, attachments)
 	}
 	reason := mcpArgString(args, "modelChoiceReason")
-	if err := s.validateSessionModelMetadata(ctx, target.CreatedByUserID, "", reason); err != nil {
+	if err := validateModelChoiceReason(reason); err != nil {
 		return "", err
 	}
 	input := store.SendAgentSessionInput{

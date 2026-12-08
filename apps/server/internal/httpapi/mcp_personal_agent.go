@@ -303,8 +303,7 @@ func (s *Server) dispatchItemForMCP(call mcpCall) (string, error) {
 		call.args["prompt"] = raw
 	}
 	delete(call.args, "personQuote")
-	if err := s.validateSessionModelMetadata(ctx, scope.Agent.UserID, mcpArgString(call.args, "taskType"),
-		mcpArgString(call.args, "modelChoiceReason")); err != nil {
+	if err := validateModelChoiceReason(mcpArgString(call.args, "modelChoiceReason")); err != nil {
 		return "", err
 	}
 	op, err := s.assistant.DispatchItem(ctx, scope, call.args, func(sessionID string) (store.AgentSession, error) {

@@ -8,6 +8,12 @@ export const common: Translation<typeof en> = {
     hour: "{{count}}小时",
     day: "{{count}}天",
   },
+  compactCountdown: {
+    days: "{{days}}天{{hours}}小时",
+    hours: "{{hours}}小时{{minutes}}分",
+    minutes: "{{minutes}}分钟",
+    lessThanMinute: "<1分钟",
+  },
   actions: {
     copyFailed: "无法复制到剪贴板",
     save: "保存",

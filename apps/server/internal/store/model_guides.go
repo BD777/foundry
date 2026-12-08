@@ -25,7 +25,7 @@ const (
 	MaxModelTaskBullets         = 2
 	MaxModelTaskBullet          = 200
 	MaxModelTaskTypes           = 64
-	MaxModelTaskText            = 120
+	MaxModelTaskTypeLength      = 40
 	// MaxModelGuideSection bounds one section's bytes; MaxModelGuideBullets
 	// bounds its bullet points, so a section stays a short list.
 	MaxModelGuideSection = 4000
@@ -40,33 +40,46 @@ func invalidModelGuide(format string, args ...any) error {
 
 var modelGuideIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
-var modelTaskTypeIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,39}$`)
-
-func ValidModelTaskTypeID(id string) bool { return modelTaskTypeIDPattern.MatchString(id) }
-
-func ValidateModelTaskType(task ModelTaskType) error {
-	if !ValidModelTaskTypeID(task.ID) || task.Label == "" ||
-		utf8.RuneCountInString(task.Label) > MaxModelTaskText || utf8.RuneCountInString(task.Description) > MaxModelTaskText {
-		return invalidModelGuide("task type requires a stable slug of at most 40 characters and a label and optional description of at most %d characters each", MaxModelTaskText)
+// NormalizeModelTaskType canonicalizes an optional task label.
+func NormalizeModelTaskType(value string) (string, error) {
+	label := strings.ToLower(strings.Join(strings.Fields(value), "-"))
+	if utf8.RuneCountInString(label) > MaxModelTaskTypeLength {
+		return "", invalidModelGuide("taskType must be at most %d characters after normalization", MaxModelTaskTypeLength)
 	}
-	return nil
+	return label, nil
 }
 
-func ValidateModelTaskNotes(notes map[string][]string) error {
+// NormalizeModelTaskNotes canonicalizes keys without changing note bodies or null deletions.
+func NormalizeModelTaskNotes(notes map[string][]string) (map[string][]string, error) {
 	if len(notes) > MaxModelTaskTypes {
-		return invalidModelGuide("task notes support at most %d task types", MaxModelTaskTypes)
+		return nil, invalidModelGuide("task notes support at most %d task types", MaxModelTaskTypes)
 	}
-	for id, bullets := range notes {
-		if !ValidModelTaskTypeID(id) || len(bullets) > MaxModelTaskBullets {
-			return invalidModelGuide("invalid task notes for %q: use at most %d bullets", id, MaxModelTaskBullets)
+	if notes == nil {
+		return nil, nil
+	}
+	normalized := make(map[string][]string, len(notes))
+	for key, bullets := range notes {
+		label, err := NormalizeModelTaskType(key)
+		if err != nil {
+			return nil, err
+		}
+		if label == "" {
+			return nil, invalidModelGuide("task notes require a nonempty task type")
+		}
+		if _, exists := normalized[label]; exists {
+			return nil, invalidModelGuide("duplicate task notes for %q after normalization", label)
+		}
+		if len(bullets) > MaxModelTaskBullets {
+			return nil, invalidModelGuide("invalid task notes for %q: use at most %d bullets", label, MaxModelTaskBullets)
 		}
 		for _, bullet := range bullets {
 			if strings.TrimSpace(bullet) == "" || strings.ContainsAny(bullet, "\r\n") || utf8.RuneCountInString(bullet) > MaxModelTaskBullet {
-				return invalidModelGuide("task notes for %q must be single lines of at most %d characters", id, MaxModelTaskBullet)
+				return nil, invalidModelGuide("task notes for %q must be single lines of at most %d characters", label, MaxModelTaskBullet)
 			}
 		}
+		normalized[label] = bullets
 	}
-	return nil
+	return normalized, nil
 }
 
 var modelGuideBulletPattern = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s`)
@@ -207,11 +220,10 @@ type ModelGuideStore interface {
 	ModelGuideTaskStats(ctx context.Context, owner, guideID string) ([]ModelGuideTaskStats, error)
 	ModelGuideUsageBinding(ctx context.Context, owner, sessionID, inputID string) (ModelGuideAlias, error)
 	ModelGuideFollowedEvidence(ctx context.Context, owner, writer, sessionID string) (bool, error)
-	GetModelTaskVocabulary(ctx context.Context, owner string) (ModelTaskVocabulary, error)
-	EditModelTaskVocabulary(ctx context.Context, owner string, expectedRevision int, entries []ModelTaskType) (ModelTaskVocabulary, error)
 	// ModelUsage sums the owner's requests since a time for the targets.
 	ModelUsage(ctx context.Context, since time.Time, ownerUserID string, targets []ModelUsageTarget) (ModelUsage, error)
 	ListModelGuides(ctx context.Context, ownerUserID string) ([]ModelGuide, error)
+	ModelObservationTaskTypes(ctx context.Context, ownerUserID string) (map[string][]string, error)
 	GetModelGuide(ctx context.Context, ownerUserID, id string) (ModelGuide, error)
 	// EditModelGuide applies one edit in a transaction and reports whether it
 	// saved a new revision.

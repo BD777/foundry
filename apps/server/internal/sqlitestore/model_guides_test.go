@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -231,18 +232,13 @@ func TestModelUsageSumsWorkerRequestsOfAliases(t *testing.T) {
 	}
 }
 
-func TestModelGuideCASAndArchivedVocabulary(t *testing.T) {
+func TestModelGuideCASAndFreeFormTaskNotes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	db := openGuideStore(t)
-	task := store.ModelTaskType{ID: "review", Label: "Review"}
-	vocabulary, err := db.EditModelTaskVocabulary(ctx, "user_a", 0, []store.ModelTaskType{task})
-	if err != nil || vocabulary.Revision != 1 {
-		t.Fatalf("create vocabulary: %+v %v", vocabulary, err)
-	}
 	create := guideEdit(0, "create", func(g *store.ModelGuide) error {
 		g.DisplayName = "Flash"
-		g.TaskNotes = map[string][]string{"review": {"Check the diff."}}
+		g.TaskNotes = map[string][]string{"  Review  PASS  ": {"Check the diff."}}
 		return nil
 	})
 	if _, _, err := db.EditModelGuide(ctx, "user_a", "flash", create); err != nil {
@@ -274,25 +270,16 @@ func TestModelGuideCASAndArchivedVocabulary(t *testing.T) {
 		first.guide.Revision != 2 || second.guide.Revision != 2 || first.guide.Sections.Summary != second.guide.Sections.Summary {
 		t.Fatalf("concurrent edits = %+v %+v", first, second)
 	}
-	task.Archived = true
-	current, err := db.EditModelTaskVocabulary(ctx, "user_a", 1, []store.ModelTaskType{task})
-	if err != nil || current.Revision != 2 || !current.TaskTypes[0].Archived {
-		t.Fatalf("archive: %+v %v", current, err)
-	}
-	current, err = db.EditModelTaskVocabulary(ctx, "user_a", 1, []store.ModelTaskType{{ID: "review", Label: "Stale"}})
-	if !errors.Is(err, store.ErrModelGuideConflict) || current.Revision != 2 || !current.TaskTypes[0].Archived {
-		t.Fatalf("stale vocabulary: %+v %v", current, err)
-	}
 	guide, err := db.GetModelGuide(ctx, "user_a", "flash")
-	if err != nil || len(guide.TaskNotes["review"]) != 1 {
-		t.Fatalf("historical task notes: %+v %v", guide, err)
+	if err != nil || len(guide.TaskNotes["review-pass"]) != 1 {
+		t.Fatalf("normalized task notes: %+v %v", guide, err)
 	}
-	_, _, err = db.EditModelGuide(ctx, "user_a", "flash", guideEdit(2, "archived", func(g *store.ModelGuide) error {
-		g.TaskNotes["review"][0] = "new note"
+	_, _, err = db.EditModelGuide(ctx, "user_a", "flash", guideEdit(2, "duplicate", func(g *store.ModelGuide) error {
+		g.TaskNotes["Review Pass"] = []string{"A duplicate label."}
 		return nil
 	}))
 	if !errors.Is(err, store.ErrModelGuideInvalid) {
-		t.Fatalf("archived note edit: %v", err)
+		t.Fatalf("duplicate task note edit: %v", err)
 	}
 }
 
@@ -408,7 +395,14 @@ func TestModelGuideCapsAndLegacyObservation(t *testing.T) {
 	if !errors.Is(err, store.ErrModelGuideInvalid) {
 		t.Fatalf("oversize summary = %v", err)
 	}
-	if err := store.ValidateModelTaskNotes(map[string][]string{"review": {"1", "2", "3"}}); !errors.Is(err, store.ErrModelGuideInvalid) {
+	taskLabel := strings.Repeat("查", store.MaxModelTaskTypeLength)
+	if label, err := store.NormalizeModelTaskType("  " + taskLabel + "  "); err != nil || label != taskLabel {
+		t.Fatalf("task type at character cap: %q %v", label, err)
+	}
+	if _, err := store.NormalizeModelTaskType(taskLabel + "看"); !errors.Is(err, store.ErrModelGuideInvalid) {
+		t.Fatalf("oversize task type = %v", err)
+	}
+	if _, err := store.NormalizeModelTaskNotes(map[string][]string{"review": {"1", "2", "3"}}); !errors.Is(err, store.ErrModelGuideInvalid) {
 		t.Fatalf("oversize task notes = %v", err)
 	}
 	if _, err := db.AppendModelObservation(ctx, "user_a", store.ModelObservation{
@@ -424,6 +418,19 @@ func TestModelGuideCapsAndLegacyObservation(t *testing.T) {
 	if _, err := db.conn().ExecContext(ctx, `INSERT INTO model_observations (id,owner_user_id,guide_id,body,created_at)
 		VALUES ('legacy','user_a','flash',?,'2026-12-08T04:00:00Z')`, strings.Repeat("旧", 1200)); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := db.conn().ExecContext(ctx, `CREATE TABLE model_task_vocabulary (
+		owner_user_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, task_types_json TEXT NOT NULL
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.setupModelGuides(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var vocabularyTables int
+	if err := db.reader().QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema
+		WHERE type = 'table' AND name = 'model_task_vocabulary'`).Scan(&vocabularyTables); err != nil || vocabularyTables != 0 {
+		t.Fatalf("obsolete vocabulary table count = %d, %v", vocabularyTables, err)
 	}
 	page, total, err := db.ListModelObservations(ctx, store.ModelObservationFilter{OwnerUserID: "user_a", GuideID: "flash"})
 	if err != nil || total != 1 || len(page) != 1 || page[0].Body != strings.Repeat("旧", 1200) || page[0].TaskType != "" {
@@ -483,5 +490,138 @@ func TestModelGuideTaskStatsRecordsRetryAndSwitch(t *testing.T) {
 	if err != nil || len(stats) != 1 || stats[0].Attempts != 2 || stats[0].Sessions != 1 ||
 		stats[0].Failed != 1 || stats[0].Completed != 1 || stats[0].SwitchedAway != 1 || stats[0].TimedAttempts != 2 {
 		t.Fatalf("retried and switched stats = %+v (%v)", stats, err)
+	}
+}
+
+func TestModelGuideResolveLinksRequestedAndReportedModel(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := openGuideStore(t)
+	const owner = "user_a"
+	limen := store.ModelGuideAlias{ProviderKind: "environment", ProviderID: "limen_default", Runtime: "claude"}
+	for id, model := range map[string]string{"haiku-guide": "haiku", "opus-guide": "claude-opus-5-5"} {
+		alias := limen
+		alias.Model = model
+		if _, _, err := db.EditModelGuide(ctx, owner, id, guideEdit(0, "identity fixture", func(g *store.ModelGuide) error {
+			g.DisplayName, g.Aliases = id, []store.ModelGuideAlias{alias}
+			return nil
+		})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recordUsage := func(requested, reported string) {
+		t.Helper()
+		if err := db.RecordUsage(ctx, store.UsageRecord{Turn: &store.UsageTurn{
+			UserID: owner, SessionID: "usage-" + requested, InputID: "input", Runtime: "claude", ProfileID: "limen_default",
+			RequestedModel: requested, Model: reported, DurationMs: 100, OutputTokens: 20, UsageReported: true,
+			Entry: store.UsageEntryChatChild, StartedAt: "2026-12-08T04:00:00Z", EndedAt: "2026-12-08T04:00:00.100Z",
+			Outcome: store.UsageOutcomeFailed,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recordUsage("haiku", "claude-haiku-5-5")
+	recordUsage("opus", "claude-opus-5-5")
+
+	resolve := func(model string) string {
+		t.Helper()
+		target := limen
+		target.Model = model
+		guide, _, found, err := db.ResolveModelGuide(ctx, owner, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !found {
+			return ""
+		}
+		return guide.ID
+	}
+	// Input bound to the requested alias, guide lists the reported id.
+	if got := resolve("opus"); got != "opus-guide" {
+		t.Fatalf("requested alias opus -> %q, want opus-guide", got)
+	}
+	// Input bound to the reported id, guide lists the requested alias.
+	if got := resolve("claude-haiku-5-5"); got != "haiku-guide" {
+		t.Fatalf("reported id claude-haiku-5-5 -> %q, want haiku-guide", got)
+	}
+	if got := resolve("claude-sonnet-5-5"); got != "" {
+		t.Fatalf("unlinked model matched %q", got)
+	}
+	if got := resolve("haiku"); got != "haiku-guide" {
+		t.Fatalf("exact alias haiku -> %q, want haiku-guide", got)
+	}
+}
+
+func TestModelGuideTaskStatsFollowsReportedModelIdentity(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := openGuideStore(t)
+	const owner = "user_a"
+	alias := store.ModelGuideAlias{ProviderKind: "environment", ProviderID: "limen_default", Runtime: "claude", Model: "haiku"}
+	if _, _, err := db.EditModelGuide(ctx, owner, "haiku-guide", guideEdit(0, "stats identity fixture", func(g *store.ModelGuide) error {
+		g.DisplayName, g.Aliases = "haiku-guide", []store.ModelGuideAlias{alias}
+		return nil
+	})); err != nil {
+		t.Fatal(err)
+	}
+	session := store.AgentSession{ID: "alias-run", CreatedByUserID: owner, Provider: "claude", ProfileID: "limen_default", Model: "haiku",
+		Input: store.SessionInput{ID: "input", TaskType: "review-label"}, Status: "completed", StartedAt: "2026-12-08T04:00:00Z"}
+	payload, err := json.Marshal(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn().ExecContext(ctx, `INSERT INTO agent_sessions
+   (id, workspace_id, agent_id, device_id, provider, status, payload_json, created_at, updated_at)
+   VALUES (?, 'ws', 'agent', 'device', ?, ?, ?, ?, ?)`, session.ID, session.Provider, session.Status, payload, session.StartedAt, session.StartedAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RecordUsage(ctx, store.UsageRecord{Turn: &store.UsageTurn{
+		UserID: owner, SessionID: session.ID, InputID: "input", Runtime: "claude", ProfileID: "limen_default",
+		RequestedModel: "haiku", Model: "claude-haiku-5-5", DurationMs: 100, OutputTokens: 20, UsageReported: true,
+		Entry: store.UsageEntryChatChild, StartedAt: "2026-12-08T04:00:00Z", EndedAt: "2026-12-08T04:00:00.100Z",
+		Outcome: store.UsageOutcomeFailed,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := db.ModelGuideTaskStats(ctx, owner, "haiku-guide")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stats) != 1 || stats[0].TaskType != "review-label" || stats[0].Sessions != 1 {
+		t.Fatalf("reported-id turn stats for alias guide = %+v", stats)
+	}
+	other, err := db.ModelGuideTaskStats(ctx, owner, "missing-guide")
+	if err != nil || len(other) != 0 {
+		t.Fatalf("turn counted for a guide that does not name it: %+v %v", other, err)
+	}
+}
+
+func TestUsageRequestsPlanUsesOwnerModelIndex(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := openGuideStore(t)
+	// The guide facts scan of one owner's requests for a model since a time.
+	const query = `SELECT COUNT(*) FROM usage_requests WHERE at >= ? AND user_id = ? AND (lower(model) = lower(?) AND (? = '' OR profile_id = ?) AND (? = '' OR runtime = ?))`
+	rows, err := db.conn().QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, formatTime(time.Now().UTC().AddDate(0, 0, -30)), "user_a", "flash", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(plan, func(detail string) bool {
+		return strings.Contains(detail, "idx_usage_requests_user_model_at")
+	}) {
+		t.Fatalf("guide usage scans the table instead of the owner-model index: %v", plan)
 	}
 }

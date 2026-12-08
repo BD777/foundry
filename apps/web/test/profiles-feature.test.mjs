@@ -150,13 +150,11 @@ function serveProfiles({ path, body, method }) {
       },
     });
   if (path === "/api/worker-groups") return Response.json([]);
-  if (path === "/api/model-guides/vocabulary")
-    return Response.json({
-      revision: 1,
-      taskTypes: [{ id: "review", label: "Review" }],
-    });
   if (path === "/api/model-guides")
-    return Response.json({ guides: guidesOverride ?? [flashSummary] });
+    return Response.json({
+      guides: guidesOverride ?? [flashSummary],
+      taskTypes: ["review"],
+    });
   if (path === "/api/model-guides/resolve") {
     const resolution = resolveOverride ?? {
       guide: flashSummary,
@@ -1051,6 +1049,7 @@ test("guide task previews and stale edits preserve the draft and require the new
     )
       return Response.json({
         guides: [{ ...flashSummary, taskBullets: ["Inspect the diff first."] }],
+        taskTypes: ["review"],
       });
     if (request.path.endsWith("/flash-1017") && request.method === "PUT") {
       if (request.body.expectedRevision === 2)
@@ -1089,8 +1088,8 @@ test("guide task previews and stale edits preserve the draft and require the new
     await settle();
     const review = [
       ...document.querySelectorAll('[role="menuitemradio"], [role="option"]'),
-    ].find((row) => row.textContent.includes("Review"));
-    assert.ok(review, "vocabulary task can be selected");
+    ].find((row) => row.textContent.includes("review"));
+    assert.ok(review, "derived task label can be selected");
     await act(async () => {
       review.click();
     });
@@ -1102,6 +1101,15 @@ test("guide task previews and stale edits preserve the draft and require the new
     await view.clickButton("DeepSeek Flash 1017");
     await view.clickButton("Edit guide");
     await view.type("textarea", "My draft");
+    await view.type(
+      ".fdy-dialog input:not([required]):not([maxlength])",
+      " UI  Verification ",
+    );
+    await view.clickButton("Use label");
+    await view.type(
+      '.fdy-dialog input[maxlength="200"]',
+      "Check at 390 pixels.",
+    );
     await view.type(".fdy-dialog input[required]", "Tighten summary");
     await view.clickButton("Save");
     assert.match(view.query(".fdy-dialog").textContent, /now at revision 3/);
@@ -1118,6 +1126,9 @@ test("guide task previews and stale edits preserve the draft and require the new
       [2, 3],
     );
     assert.deepEqual(writes[1].body.sections, { summary: "My draft" });
+    assert.deepEqual(writes[1].body.taskNotes, {
+      "ui-verification": ["Check at 390 pixels."],
+    });
   } finally {
     await unmount(view.root);
   }

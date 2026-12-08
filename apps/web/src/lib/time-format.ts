@@ -1,9 +1,13 @@
 import { i18n } from "../i18n";
 
+const minuteMs = 60_000;
+const hourMs = 60 * minuteMs;
+const dayMs = 24 * hourMs;
+
 const relativeUnits = [
-  ["day", 86_400_000],
-  ["hour", 3_600_000],
-  ["minute", 60_000],
+  ["day", dayMs],
+  ["hour", hourMs],
+  ["minute", minuteMs],
 ] as const;
 
 /** "3 hours ago", "in 6 days": a timestamp relative to now. */
@@ -30,10 +34,9 @@ export function compactWhen(iso: string | undefined, now = Date.now()): string {
   const age = now - at.getTime();
   if (!Number.isFinite(age)) return "";
 
-  const minute = 60_000;
-  const week = 7 * 86_400_000;
+  const week = 7 * dayMs;
   // Future activity timestamps beyond slight clock skew read as dates.
-  if (age >= week || age <= -minute) {
+  if (age >= week || age <= -minuteMs) {
     return at.toLocaleDateString(i18n.language, {
       month: "numeric",
       day: "numeric",
@@ -51,6 +54,20 @@ export function compactWhen(iso: string | undefined, now = Date.now()): string {
     }
   }
   return i18n.t("common:compactTime.now");
+}
+
+/** Time remaining, to at most two units. Expired or invalid values have no countdown. */
+export function compactCountdown(remainingMs: number): string | undefined {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return undefined;
+  const days = Math.floor(remainingMs / dayMs);
+  const hours = Math.floor((remainingMs % dayMs) / hourMs);
+  const minutes = Math.floor((remainingMs % hourMs) / minuteMs);
+  if (days > 0) return i18n.t("common:compactCountdown.days", { days, hours });
+  if (hours > 0)
+    return i18n.t("common:compactCountdown.hours", { hours, minutes });
+  if (minutes > 0)
+    return i18n.t("common:compactCountdown.minutes", { minutes });
+  return i18n.t("common:compactCountdown.lessThanMinute");
 }
 
 /** The full date and time, in the reader's locale (for a tooltip). */

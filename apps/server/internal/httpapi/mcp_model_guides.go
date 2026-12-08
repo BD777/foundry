@@ -49,7 +49,7 @@ func (s *Server) modelGuidesForMCP(call mcpCall) (string, error) {
 	action := mcpArgString(call.args, "action")
 	taskType := mcpArgString(call.args, "taskType")
 	switch action {
-	case "upsert", "add_alias", "remove_alias", "edit_vocabulary", "observe":
+	case "upsert", "add_alias", "remove_alias", "observe":
 		evidence, err := s.modelGuideEvidence(call, owner, action == "observe")
 		if err != nil {
 			return "", err
@@ -103,27 +103,8 @@ func (s *Server) modelGuidesForMCP(call mcpCall) (string, error) {
 			return "", err
 		}
 		return s.editModelGuideAliasForMCP(call, owner, id, action == "add_alias")
-	case "get_vocabulary":
-		vocabulary, err := s.store.GetModelTaskVocabulary(ctx, owner)
-		if err != nil {
-			return "", err
-		}
-		return encodeJSON(vocabulary)
-	case "edit_vocabulary":
-		input, err := decodeModelVocabularyEdit(call.args)
-		if err != nil {
-			return "", err
-		}
-		result, err := s.editModelVocabulary(ctx, owner, input)
-		if errors.Is(err, store.ErrModelGuideConflict) {
-			return encodeJSON(modelVocabularyConflict{Code: "revision_conflict", Current: result})
-		}
-		if err != nil {
-			return "", modelGuideWriteError(err)
-		}
-		return encodeJSON(result)
 	default:
-		return "", modelGuideInvalid("action must be list, get, observations, resolve, upsert, add_alias, remove_alias, observe, get_vocabulary or edit_vocabulary")
+		return "", modelGuideInvalid("action must be list, get, observations, resolve, upsert, add_alias, remove_alias or observe")
 	}
 }
 
@@ -197,9 +178,10 @@ func (s *Server) upsertModelGuide(ctx context.Context, actor Actor, owner, id st
 	var notes map[string][]string
 	if raw, ok := args["taskNotes"]; ok {
 		if err := json.Unmarshal(raw, &notes); err != nil {
-			return modelGuideSave{}, modelGuideInvalid("taskNotes must map task type IDs to bullet lists or null")
+			return modelGuideSave{}, modelGuideInvalid("taskNotes must map task types to bullet lists or null")
 		}
-		if err := store.ValidateModelTaskNotes(notes); err != nil {
+		notes, err = store.NormalizeModelTaskNotes(notes)
+		if err != nil {
 			return modelGuideSave{}, err
 		}
 	}

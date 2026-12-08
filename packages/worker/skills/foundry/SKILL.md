@@ -39,8 +39,9 @@ under `$FOUNDRY_WORKSPACE/.foundry/attachments/` and write
   headroom and guide notes. Pass `profileId`, model, effort, `taskType` and
   a short `modelChoiceReason` when dispatching. To change the binding, use
   `send_message` on the same session.
-- `model_guides` records evidence with `observe` and uses `expectedRevision`
-  for guide edits. [Model providers](references/model-providers.md) covers
+- `model_guides list` shows task labels in use. Reuse a relevant label or
+  supply a short free-form label (up to 40 characters). Use `observe` to
+  record evidence and pass `expectedRevision` when editing a guide. [Model providers](references/model-providers.md) covers
   account setup and checks.
 
 ## Items and the Assistant
