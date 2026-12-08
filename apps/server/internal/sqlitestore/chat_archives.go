@@ -29,24 +29,30 @@ func archiveFilter(expr, mode string) string {
 		return "NOT " + expr
 	}
 }
+
+// nativeArchiveTargetsSQL is a session's archive targets: those naming it,
+// and those of its native thread. Two indexed lookups; one OR across them
+// scans the table for every session read (DEV-395).
+const nativeArchiveTargetsSQL = `SELECT payload_json FROM native_archive_targets WHERE rowid IN (
+	SELECT rowid FROM native_archive_targets WHERE workspace_id=?1 AND session_id=?2
+	UNION SELECT rowid FROM native_archive_targets WHERE provider=?3 AND native_id=?4 AND workspace_id=?1)
+	ORDER BY provider,native_id,device_id`
+
 func (s *Store) archiveInfo(ctx context.Context, ws, id, provider, native string) (store.ChatArchive, error) {
 	var a store.ChatArchive
 	err := s.reader().QueryRowContext(ctx, `SELECT archived_at,archived_by_user,archived_by_session,batch_id FROM chat_archives WHERE workspace_id=? AND archive_key IN (?,?) ORDER BY archived_at LIMIT 1`, ws, "id:"+id, "native:"+provider+":"+native).Scan(&a.ArchivedAt, &a.ArchivedByUser, &a.ArchivedBySession, &a.ArchiveBatchID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return a, err
 	}
-	a.NativeArchive, err = listJSON[store.NativeArchiveTarget](ctx, s.reader(), `SELECT payload_json FROM native_archive_targets WHERE workspace_id=? AND (session_id=? OR (provider=? AND native_id=?)) ORDER BY provider,native_id,device_id`, ws, id, provider, native)
+	a.NativeArchive, err = listJSON[store.NativeArchiveTarget](ctx, s.reader(), nativeArchiveTargetsSQL, ws, id, provider, native)
 
 	if err != nil {
 		return a, err
 	}
 	if a.ArchivedByUser != "" {
-		if user, e := s.GetUser(ctx, a.ArchivedByUser); e == nil {
-			a.ArchivedByLabel = user.DisplayName
-			if a.ArchivedByLabel == "" {
-				a.ArchivedByLabel = user.Username
-			}
-		}
+		// From the read pool, like the rest of a session read: the
+		// writer's queue must not delay it (DEV-395).
+		_ = s.reader().QueryRowContext(ctx, `SELECT COALESCE(NULLIF(display_name,''),username) FROM users WHERE id=?`, a.ArchivedByUser).Scan(&a.ArchivedByLabel)
 	}
 	if a.ArchivedBySession != "" {
 		_ = s.reader().QueryRowContext(ctx, `SELECT COALESCE(NULLIF((SELECT title FROM chat_titles WHERE workspace_id=?1 AND chat_id=?2),''),json_extract(payload_json,'$.title'),'') FROM agent_sessions WHERE workspace_id=?1 AND id=?2`, ws, a.ArchivedBySession).Scan(&a.ArchivedByLabel)

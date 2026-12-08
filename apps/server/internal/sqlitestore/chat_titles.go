@@ -29,6 +29,17 @@ func (s *Store) ListChatTitles(ctx context.Context, workspaceID string) ([]store
 	return result, rows.Err()
 }
 
+// GetChatTitle is the title stored for one chat in a workspace, "" when it has
+// none. It reads the (workspace_id, chat_id) primary key, not the whole list.
+func (s *Store) GetChatTitle(ctx context.Context, workspaceID, chatID string) (string, error) {
+	var title string
+	err := s.reader().QueryRowContext(ctx, `SELECT title FROM chat_titles WHERE workspace_id = ? AND chat_id = ?`, workspaceID, chatID).Scan(&title)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return title, err
+}
+
 func (s *Store) completeChatTitleJob(ctx context.Context, session store.AgentSession) error {
 	title, err := chattitle.Parse(session.Response)
 	if err != nil {

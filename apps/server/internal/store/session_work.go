@@ -178,6 +178,9 @@ type WorkStore interface {
 	ClaimWorkRun(context.Context, string, int64, string) (WorkRun, bool, error)
 	FinishWorkRun(context.Context, WorkRun) error
 	ListWorkRuns(context.Context, string) ([]WorkRun, error)
+	// GetWorkRun is one run of the work, or false when it has none of
+	// that id.
+	GetWorkRun(ctx context.Context, workID, runID string) (WorkRun, bool, error)
 	WorkRunInputSession(context.Context, string) (string, error)
 }
 

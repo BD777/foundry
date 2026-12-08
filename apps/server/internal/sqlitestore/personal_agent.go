@@ -807,10 +807,18 @@ func (s *Store) ListPersonalAgentRoutingDecisions(ctx context.Context, assistant
 var assistantSessions = `SELECT id FROM agent_sessions WHERE workspace_id = ? AND parent_session_id = ''
 	AND COALESCE(json_extract(payload_json, '$.source'), '') NOT IN ` + store.SQLStringList(store.SessionSourceDigest, store.SessionSourceVerification)
 
+// personalAgentActiveSessionsSQL starts from the few active sessions (the
+// partial status indexes) and keeps the assistant's: starting from its
+// workspace's top-level sessions read every one of them, every 5 s for each
+// assistant (drainRunControls, DEV-395).
+var personalAgentActiveSessionsSQL = `SELECT id FROM agent_sessions WHERE (status IN ('running','blocked') OR status = 'queued')
+		AND ((workspace_id = ?1 AND +parent_session_id = ''
+			AND COALESCE(json_extract(payload_json, '$.source'), '') NOT IN ` + store.SQLStringList(store.SessionSourceDigest, store.SessionSourceVerification) + `)
+		OR id IN (SELECT session_id FROM pa_tasks WHERE assistant_id = ?2 AND session_id != ''))
+		ORDER BY created_at`
+
 func (s *Store) PersonalAgentActiveSessions(ctx context.Context, agent store.PersonalAgent) ([]string, error) {
-	rows, err := s.conn().QueryContext(ctx, `SELECT id FROM agent_sessions WHERE status IN `+store.ActiveSessionStatusesSQL+`
-		AND (id IN (`+assistantSessions+`) OR id IN (SELECT session_id FROM pa_tasks WHERE assistant_id = ? AND session_id != ''))
-		ORDER BY created_at`, agent.WorkspaceID, agent.ID)
+	rows, err := s.reader().QueryContext(ctx, personalAgentActiveSessionsSQL, agent.WorkspaceID, agent.ID)
 	if err != nil {
 		return nil, fmt.Errorf("list the assistant's active sessions: %w", err)
 	}

@@ -20,6 +20,10 @@ func indexStatements() []string {
 		`CREATE INDEX IF NOT EXISTS idx_agent_sessions_active ON agent_sessions (status) WHERE status IN ('running','blocked')`,
 		// QueuedAgentSessions: only sessions waiting for their device.
 		`CREATE INDEX IF NOT EXISTS idx_agent_sessions_queued ON agent_sessions (status) WHERE status = 'queued'`,
+		// DeviceSessionTimers, on every device work poll: only the few
+		// sessions that hold timers (DEV-395; it read every Claude session of
+		// the device, 80–110 ms per poll on dev).
+		`CREATE INDEX IF NOT EXISTS idx_agent_sessions_scheduled ON agent_sessions (device_id) WHERE json_extract(payload_json, '$.scheduled') IS NOT NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_agent_session_events_session_created ON agent_session_events (session_id, created_at ASC)`,
 		// AgentSessionStateEvents: only the events that have a state key.
 		`CREATE INDEX IF NOT EXISTS idx_agent_session_events_state ON agent_session_events (session_id, created_at, state_key) WHERE state_key <> ''`,

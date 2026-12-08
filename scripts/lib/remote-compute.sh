@@ -21,6 +21,11 @@ rc_job_created=0
 rc_keep_job="${REMOTE_KEEP_JOB:-0}"
 rc_https_proxy="${REMOTE_HTTPS_PROXY:-}"
 rc_name="${rc_name:-remote}"
+# How long one run may wait on the device for a job (job): long when this script has the
+# lease to itself, short when other scripts share it (REMOTE_KEEP_LEASE=1), because a
+# lease's requests run one at a time on the device.
+if [ "${REMOTE_KEEP_LEASE:-0}" = 1 ]; then rc_wait_window="${REMOTE_WAIT_WINDOW:-15}"; else rc_wait_window="${REMOTE_WAIT_WINDOW:-300}"; fi
+[ "$rc_wait_window" -le 1770 ] || rc_wait_window=1770 # a run's timeoutSec is at most 1800
 
 die() { echo "$rc_name: $*" >&2; exit 1; }
 log() { echo "$rc_name: $*" >&2; }
@@ -186,35 +191,50 @@ export FOUNDRY_LOCK_DISABLE=1'
 # log, echoing new output to stderr unless quiet; answers its exit status (124 past the
 # timeout, 125 when the device stopped it).
 job() {
-  local out="$rc_job/run/$1.log" status="$rc_job/run/$1.status" pidfile="$rc_job/run/$1.pid" offset=0 count exit_code file alive before
+  local out="$rc_job/run/$1.log" status="$rc_job/run/$1.status" pidfile="$rc_job/run/$1.pid" offset=0 count exit_code file before streaming=0
+  [ "${5:-}" = quiet ] || streaming=1
   file="$(RC_REPO="$rc_remote_repo" RC_JOB="$rc_job" RC_JOB_CPUS="$rc_job_cpus" RC_HTTPS_PROXY="$rc_https_proxy" LINE="$3" OUT="$out" STATUS="$status" PIDFILE="$pidfile" SETUP="$rc_setup" args '{command: `mkdir -p "$(dirname "$JOB_OUT")"; rm -f "$JOB_OUT" "$JOB_STATUS" "$JOB_PID"; nohup sh -c '"'"'(eval "$JOB_SETUP"; eval "$JOB_LINE"); echo $? > "$JOB_STATUS"'"'"' > "$JOB_OUT" 2>&1 < /dev/null & echo $! > "$JOB_PID"`, env: {JOB_SETUP: process.env.SETUP, JOB_LINE: process.env.LINE, JOB_OUT: process.env.OUT, JOB_STATUS: process.env.STATUS, JOB_PID: process.env.PIDFILE, RC_REPO: process.env.RC_REPO, RC_JOB: process.env.RC_JOB, RC_JOB_CPUS: process.env.RC_JOB_CPUS, RC_HTTPS_PROXY: process.env.RC_HTTPS_PROXY}, timeoutSec: 60}')"
   operate "$file" run >/dev/null || return 125
-  local deadline=$(($(date +%s) + $2))
+  local deadline=$(($(date +%s) + $2)) window answer state size
   while :; do
-    before=$(wc -c <"$4" | tr -d ' ')
-    count="$(more_output "$out" "$offset" "$4")"
-    offset=$((offset + count))
-    [ "${5:-}" = quiet ] || [ "$count" -eq 0 ] || tail -c +"$((before + 1))" "$4" >&2
-    [ "$count" -eq 0 ] || continue
-    exit_code="$(run_shell 30 "cat $status 2>/dev/null || true" 2>/dev/null)" || exit_code=""
-    if [ -n "$exit_code" ]; then
+    window=$((deadline - $(date +%s)))
+    [ "$window" -le "$rc_wait_window" ] || window=$rc_wait_window
+    [ "$window" -ge 1 ] || window=1
+    # One run waits on the device until the job ends, its process is gone, new output
+    # arrives (unless quiet) or the window closes; it answers "<state> <log bytes> [exit]".
+    answer="$(run_shell $((window + 30)) "end=\$((\$(date +%s) + $window))
+while :; do
+  size=\$(wc -c < '$out' 2>/dev/null | tr -d ' '); size=\${size:-0}
+  if [ -s '$status' ]; then echo \"done \$size \$(cat '$status')\"; exit 0; fi
+  if ! kill -0 \$(cat '$pidfile' 2>/dev/null) 2>/dev/null; then
+    sleep 1
+    size=\$(wc -c < '$out' 2>/dev/null | tr -d ' ')
+    if [ -s '$status' ]; then echo \"done \${size:-0} \$(cat '$status')\"; else echo \"stopped \${size:-0}\"; fi
+    exit 0
+  fi
+  if [ \"\$(date +%s)\" -ge \"\$end\" ] || { [ $streaming = 1 ] && [ \"\$size\" -gt $offset ]; }; then echo \"running \$size\"; exit 0; fi
+  sleep 2
+done" 2>/dev/null)" || answer=""
+    read -r state size exit_code <<<"$answer" || true
+    while [ "${size:-0}" -gt "$offset" ]; do
       before=$(wc -c <"$4" | tr -d ' ')
-      more_output "$out" "$offset" "$4" >/dev/null
-      [ "${5:-}" = quiet ] || tail -c +"$((before + 1))" "$4" >&2
-      return "$exit_code"
-    fi
-    alive="$(run_shell 30 "kill -0 \$(cat $pidfile 2>/dev/null) 2>/dev/null && echo yes || echo no" 2>/dev/null || echo unknown)"
-    if [ "$alive" = no ] && [ -z "$(run_shell 30 "cat $status 2>/dev/null || true" 2>/dev/null)" ]; then
-      more_output "$out" "$offset" "$4" >/dev/null
-      log "$1 was stopped on the device before it finished (its worker restarted, or the lease ended or was handed to a waiting session)"
-      return 125
-    fi
+      count="$(more_output "$out" "$offset" "$4")"
+      offset=$((offset + count))
+      [ "${5:-}" = quiet ] || [ "$count" -eq 0 ] || tail -c +"$((before + 1))" "$4" >&2
+      [ "$count" -gt 0 ] || break
+    done
+    case "${state:-}" in
+      done) return "$exit_code" ;;
+      stopped)
+        log "$1 was stopped on the device before it finished (its worker restarted, or the lease ended or was handed to a waiting session)"
+        return 125 ;;
+    esac
     if [ "$(date +%s)" -ge "$deadline" ]; then
       run_shell 30 "kill -TERM -\$(cat $pidfile) 2>/dev/null || kill -TERM \$(cat $pidfile) 2>/dev/null; true" >/dev/null 2>&1 || true
       log "$1 ran past ${2}s and was stopped"
       return 124
     fi
-    sleep 3
+    [ -n "${state:-}" ] || sleep 3
   done
 }
 

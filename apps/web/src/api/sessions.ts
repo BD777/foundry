@@ -58,6 +58,22 @@ export function getSessionLink(
   return request("GET", `${sessionPath(sessionId)}/link`, options);
 }
 
+export interface SessionLinkBatch {
+  /** The link of each session the caller may view. */
+  links: Record<string, SessionLink>;
+  /** Sessions the caller may not view, or that do not exist. */
+  missing: string[];
+}
+
+/** Names up to 100 sessions in one request; see getSessionLink. */
+export function getSessionLinks(
+  sessionIds: readonly string[],
+  options: RequestOptions = {},
+): Promise<SessionLinkBatch> {
+  const ids = sessionIds.map(encodeURIComponent).join(",");
+  return request("GET", `/api/agent-sessions/links?ids=${ids}`, options);
+}
+
 /** The sessions that worked for one Issue, oldest first as the server lists them. */
 export function listIssueSessions(
   workspaceId: string,

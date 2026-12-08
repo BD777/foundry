@@ -1,6 +1,9 @@
 package store
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 type ChatLayoutGroup struct {
 	ArchivedAt     string `json:"archivedAt,omitempty"`
@@ -146,6 +149,12 @@ type DeleteChatGroupInput struct {
 	WorkspaceID      string `json:"workspaceId"`
 	GroupID          string `json:"groupId"`
 	ExpectedRevision *int64 `json:"expectedRevision"`
+}
+
+// ChatTitleStore reads one chat's stored title, "" when it has none: a
+// point lookup where a session link needs a single title (DEV-395).
+type ChatTitleStore interface {
+	GetChatTitle(ctx context.Context, workspaceID, chatID string) (string, error)
 }
 
 type ChatTitle struct {

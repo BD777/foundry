@@ -916,6 +916,17 @@ func TestSettledRunLeavesTheDevicesLaterObservation(t *testing.T) {
 	if got := current().Observation; got.Status != "stopped" || got.At != stopped.At {
 		t.Fatalf("settling a recorded run overwrote the device's observation: %+v", got)
 	}
+	// Every device poll reads what is left to settle; a settled schedule is
+	// not among it (DEV-395).
+	settle, err := backing.DeviceSessionWorkToSettle(ctx, "dev_queue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range settle {
+		if w.ID == saved.ID {
+			t.Fatalf("a settled schedule is still settled on every device poll: %+v", w.Observation)
+		}
+	}
 }
 
 // A background command's end is recorded on its work as its device reports

@@ -984,6 +984,14 @@ func (s *Store) FinishWorkRun(ctx context.Context, run store.WorkRun) error {
 		return err
 	})
 }
+func (s *Store) GetWorkRun(ctx context.Context, workID, runID string) (store.WorkRun, bool, error) {
+	run, err := getJSON[store.WorkRun](ctx, s.reader(), `SELECT payload_json FROM session_work_runs WHERE id=? AND work_id=?`, runID, workID)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.WorkRun{}, false, nil
+	}
+	return run, err == nil, err
+}
+
 func (s *Store) ListWorkRuns(ctx context.Context, id string) ([]store.WorkRun, error) {
 	result := []store.WorkRun{}
 	err := scanRows(ctx, s.conn(), `SELECT payload_json FROM session_work_runs WHERE work_id=? ORDER BY rowid DESC LIMIT 100`, func(rows *sql.Rows) error {
