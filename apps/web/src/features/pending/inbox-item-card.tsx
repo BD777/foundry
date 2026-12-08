@@ -11,7 +11,7 @@ import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
 import { CompactTime } from "../../components/ui/compact-time";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { compactWhen, fullWhen } from "../../lib/time-format";
 import {
   pendingInboxReason,
   pendingResolved,
@@ -157,7 +157,7 @@ export function InboxItemCard({
                 >
                   {t("item.resolved", {
                     state: t(`state.${item.state}`),
-                    when: relativeWhen(resolvedAt),
+                    when: compactWhen(resolvedAt),
                   })}
                 </time>
               ) : (

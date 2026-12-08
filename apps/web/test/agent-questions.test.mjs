@@ -138,6 +138,22 @@ async function typeAnswer(input, text) {
 
 const tabs = (container) => [...container.querySelectorAll('[role="tab"]')];
 
+test("the card header shows its age in the compact format with the full time on hover", async () => {
+  const at = new Date(Date.now() - 11 * 3_600_000 - 60_000).toISOString();
+  const { container, root } = await render({
+    active: false,
+    at,
+    itemId: "call_1",
+    questions,
+    state: "answered",
+  });
+  const time = container.querySelector("time");
+  assert.equal(time.textContent, "11h");
+  assert.equal(time.getAttribute("datetime"), at);
+  assert.ok(time.getAttribute("title"));
+  await act(async () => root.unmount());
+});
+
 test("the card picks with digits, sends once with Enter and collapses with Esc", async () => {
   const sent = [];
   const { container, root } = await render({

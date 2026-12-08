@@ -7,7 +7,7 @@ import { QuestionProse } from "../../components/conversation/question-fields";
 import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
-import { relativeWhen } from "../../lib/time-format";
+import { compactCountdown, compactWhen, fullWhen } from "../../lib/time-format";
 import {
   pendingNoticeText,
   pendingResolved,
@@ -95,6 +95,12 @@ export function ConnectorWriteItemCard({
       .join("/");
   }
   const requestDetails = detail?.body || detail?.preview?.join("\n");
+  const shownAt = resolved
+    ? item.resolvedAt
+    : (detail?.expiresAt ?? item.createdAt);
+  const expiresIn = detail?.expiresAt
+    ? compactCountdown(Date.parse(detail.expiresAt) - Date.now())
+    : undefined;
   const decide = async (allow: boolean) => {
     if (busy) return;
     setBusy("decide");
@@ -169,28 +175,22 @@ export function ConnectorWriteItemCard({
             <span className="text-ink-muted">{from}</span>
             <time
               className="tabular-nums"
-              dateTime={
-                resolved
-                  ? item.resolvedAt
-                  : (detail?.expiresAt ?? item.createdAt)
-              }
-              title={
-                resolved
-                  ? item.resolvedAt
-                  : (detail?.expiresAt ?? item.createdAt)
-              }
+              dateTime={shownAt}
+              title={fullWhen(shownAt)}
             >
               {resolved
                 ? t("item.resolved", {
                     state: t(`state.${item.state}`),
-                    when: relativeWhen(item.resolvedAt || item.updatedAt),
+                    when: compactWhen(item.resolvedAt || item.updatedAt),
                   })
                 : detail?.expiresAt
-                  ? t("item.connectorWrite.expires", {
-                      when: relativeWhen(detail.expiresAt),
-                    })
+                  ? expiresIn
+                    ? t("item.connectorWrite.expires", { when: expiresIn })
+                    : t("item.connectorWrite.expired", {
+                        when: compactWhen(detail.expiresAt),
+                      })
                   : t("item.connectorWrite.requested", {
-                      when: relativeWhen(item.createdAt),
+                      when: compactWhen(item.createdAt),
                     })}
             </time>
             {noticeText ? (

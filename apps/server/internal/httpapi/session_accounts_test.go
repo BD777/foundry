@@ -375,3 +375,29 @@ func TestRetryingHelperIsNotReportedAsAsking(t *testing.T) {
 		t.Fatalf("asking tasks = %+v", tasks)
 	}
 }
+
+// A model history names a connection by its display name, never by its id,
+// and only for a connection the person owns.
+func TestModelHistoryNamesConnectionsByDisplayName(t *testing.T) {
+	f := newAccountsFixture(t)
+	ctx := context.Background()
+	owned, err := f.db.SaveProfile(ctx, store.SaveProfileInput{
+		OwnerUserID: f.aliceID, Runtime: "claude", Label: "Limen · default", ConnectionType: "anthropic_compatible", BaseURL: "https://limen.internal",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := profileLabels{store: f.db, ownerUserID: f.aliceID, known: map[string]string{}}
+	if label, err := labels.of(ctx, owned.ID); err != nil || label != "Limen · default" {
+		t.Fatalf("owned connection label = %q, %v", label, err)
+	}
+	for _, id := range []string{"", "profile_missing"} {
+		if label, err := labels.of(ctx, id); err != nil || label != "" {
+			t.Fatalf("connection %q label = %q, %v", id, label, err)
+		}
+	}
+	other := profileLabels{store: f.db, ownerUserID: "user_other", known: map[string]string{}}
+	if label, err := other.of(ctx, owned.ID); err != nil || label != "" {
+		t.Fatalf("another person's connection label = %q, %v", label, err)
+	}
+}

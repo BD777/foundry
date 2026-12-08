@@ -15,7 +15,7 @@ export const personalAgent: Translation<typeof en> = {
     sessionLabel: "会话",
     expandReason: "展开原因",
     collapseReason: "收起原因",
-    defaultEffort: "运行时默认",
+    defaultEffort: "默认推理强度",
     session: "打开帮手会话",
     loading: "加载中…",
     older: "显示更早的切换",

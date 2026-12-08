@@ -1342,6 +1342,65 @@ test("one list: what the assistant handles waits apart, what came to the person 
   host.remove();
 });
 
+test("every relative time on a Needs you card is compact, with the full time in its tooltip", async () => {
+  const hour = 3_600_000;
+  const at = (hours) =>
+    new Date(Date.now() - hours * hour - 60_000).toISOString();
+  const resolved = { state: "done", resolvedAt: at(8), updatedAt: at(8) };
+  const sources = ["question", "notice", "assistant_inbox", "connector_write"];
+  const { host, root } = await render({
+    open: 0,
+    bySession: {},
+    items: sources.map((source) =>
+      item({
+        id: source,
+        source,
+        createdAt: at(30),
+        ...resolved,
+        ...(source === "question"
+          ? { questions: [{ header: "Office", title: "Which office?" }] }
+          : {}),
+        ...(source === "connector_write"
+          ? {
+              connectorWrite: {
+                proposalId: "p",
+                action: "write",
+                accountName: "OpenLark",
+                text: "",
+              },
+            }
+          : {}),
+      }),
+    ),
+  });
+  try {
+    const resolvedTab = [...host.querySelectorAll('[role="radio"]')].find(
+      (tab) => tab.textContent.startsWith("Resolved"),
+    );
+    assert.ok(resolvedTab, "the Resolved tab");
+    await act(async () => resolvedTab.click());
+    for (const source of sources) {
+      const times = [
+        ...host.querySelectorAll(`#${pendingItemDomId(source)} time`),
+      ];
+      assert.ok(times.length > 0, source);
+      for (const time of times) {
+        assert.doesNotMatch(time.textContent, /\bago\b|yesterday/, source);
+        assert.ok(time.getAttribute("title"), source);
+      }
+      assert.ok(
+        times.some((time) =>
+          /(Done|Replied) 8h$/.test(time.textContent.trim()),
+        ),
+        `${source}: ${times.map((time) => time.textContent)}`,
+      );
+    }
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 test("Needs you groups link to the shared source and cards link to their other sources", async () => {
   const itemText = "Renew the passport before the October trip";
   const sessionTitle = "Compare appointment dates at every nearby office";

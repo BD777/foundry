@@ -301,6 +301,7 @@ func (s *Server) itemModelHistory(r *http.Request, view store.PersonalAgentItem)
 		offset = 0
 	}
 	const pageSize = 10
+	labels := profileLabels{store: s.store, ownerUserID: scope.userID, known: map[string]string{}}
 	var history []store.ItemSessionModelHistory
 	for _, helper := range view.Helpers {
 		if (filter != "" && helper.SessionID != filter) || !scope.can(helper.WorkspaceID, store.WorkspaceRoleViewer) {
@@ -318,8 +319,15 @@ func (s *Server) itemModelHistory(r *http.Request, view store.PersonalAgentItem)
 			return nil, err
 		}
 		entry := store.ItemSessionModelHistory{SessionID: session.ID, Current: store.SessionModelBindingFacts{
-			Runtime: session.Provider, ProfileID: session.ProfileID, Model: session.Model, Effort: session.Effort(),
+			Runtime: session.Provider, ProfileID: session.ProfileID, ProfileLabel: session.ProfileLabel, Model: session.Model, Effort: session.Effort(),
 		}, Switches: switches[:min(len(switches), pageSize)]}
+		for i := range entry.Switches {
+			for _, binding := range []*store.SessionModelBindingFacts{&entry.Switches[i].From, &entry.Switches[i].To} {
+				if binding.ProfileLabel, err = labels.of(ctx, binding.ProfileID); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if len(switches) > pageSize {
 			entry.NextOffset = offset + pageSize
 		}
@@ -691,4 +699,32 @@ func (s *Server) personalAgentHelperView(ctx context.Context, task store.Persona
 		return helper, fmt.Errorf("read helper session: %w", err)
 	}
 	return helper, nil
+}
+
+// profileLabels names the connections a model history mentions by their
+// display name, for the ones the person owns; any other id stays unnamed.
+type profileLabels struct {
+	store       store.Store
+	ownerUserID string
+	known       map[string]string
+}
+
+func (l profileLabels) of(ctx context.Context, profileID string) (string, error) {
+	if profileID == "" {
+		return "", nil
+	}
+	if label, ok := l.known[profileID]; ok {
+		return label, nil
+	}
+	profile, err := l.store.GetProfile(ctx, profileID)
+	switch {
+	case errors.Is(err, store.ErrProfileNotFound):
+	case err != nil:
+		return "", err
+	case profile.OwnerUserID == l.ownerUserID:
+		l.known[profileID] = profile.Label
+		return profile.Label, nil
+	}
+	l.known[profileID] = ""
+	return "", nil
 }

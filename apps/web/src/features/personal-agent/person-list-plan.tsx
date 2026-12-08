@@ -66,6 +66,10 @@ export function ItemPlan({
     latest?.status === "review" &&
     (item.status === "done" || runHasEvidence(latest, plan?.evidence));
   const refs = plan?.workRefs ?? [];
+  // An entry with neither a summary nor a reference has nothing to show.
+  const shownEvidence = (plan?.evidence ?? []).filter(
+    (e) => e.summary?.trim() || e.ref?.trim(),
+  );
   const dependencies = (plan?.dependencies ?? [])
     .map((id) => items.find((i) => i.id === id))
     .filter((i) => i !== undefined);
@@ -269,15 +273,17 @@ export function ItemPlan({
             </ul>
           </div>
         ) : null}
-        {(plan?.evidence?.length ?? 0) > 0 ? (
+        {shownEvidence.length > 0 ? (
           <div className="mt-2 grid gap-1">
             <Subheading as="h4" size="caption">
               {t("planning.evidence")}
             </Subheading>
             <ul className="grid list-disc gap-1.5 ps-4.5">
-              {plan!.evidence!.map((e, i) => (
+              {shownEvidence.map((e, i) => (
                 <li key={i}>
-                  <ClampedText clamp={3}>{e.summary}</ClampedText>
+                  {e.summary ? (
+                    <ClampedText clamp={3}>{e.summary}</ClampedText>
+                  ) : null}
                   {e.kind === "session" ? (
                     <Button
                       size="sm"

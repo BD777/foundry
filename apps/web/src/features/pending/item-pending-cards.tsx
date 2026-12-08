@@ -20,7 +20,7 @@ import {
   pendingDecisionQuestion,
   pendingRequest,
 } from "../../lib/pending-display";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { compactWhen, fullWhen } from "../../lib/time-format";
 import { PendingItemCard, pendingKindIcon } from "./pending-item-card";
 import {
   pendingCards,
@@ -104,7 +104,7 @@ export function ItemPendingCards({
       entry.source === "assistant_question"
         ? t("items.needsYou.assistantAsking")
         : translatePending(`source.${entry.source}`),
-      relativeWhen(entry.createdAt),
+      compactWhen(entry.createdAt),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -129,7 +129,7 @@ export function ItemPendingCards({
             ? [t(`items.needsYou.${kind as keyof typeof counts}`, { count })]
             : [],
         ),
-        t("items.needsYou.oldest", { at: relativeWhen(oldest) }),
+        t("items.needsYou.oldest", { at: compactWhen(oldest) }),
       ].join(" · ");
   const titleTime = fullWhen(single?.item.createdAt ?? oldest);
   const pendingLink = selected?.item.id ?? cards[0]?.item.id;

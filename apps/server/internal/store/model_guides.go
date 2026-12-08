@@ -224,6 +224,9 @@ type ModelGuideStore interface {
 	ModelUsage(ctx context.Context, since time.Time, ownerUserID string, targets []ModelUsageTarget) (ModelUsage, error)
 	ListModelGuides(ctx context.Context, ownerUserID string) ([]ModelGuide, error)
 	ModelObservationTaskTypes(ctx context.Context, ownerUserID string) (map[string][]string, error)
+	// ModelGuideStatTaskTypes lists, per guide, the task labels with attempts
+	// in ModelGuideTaskStats.
+	ModelGuideStatTaskTypes(ctx context.Context, ownerUserID string) (map[string][]string, error)
 	GetModelGuide(ctx context.Context, ownerUserID, id string) (ModelGuide, error)
 	// EditModelGuide applies one edit in a transaction and reports whether it
 	// saved a new revision.

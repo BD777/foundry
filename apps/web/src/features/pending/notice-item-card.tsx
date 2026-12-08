@@ -9,7 +9,7 @@ import { QuestionProse } from "../../components/conversation/question-fields";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
 import { CompactTime } from "../../components/ui/compact-time";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { compactWhen, fullWhen } from "../../lib/time-format";
 
 import { pendingResolved, pendingStatusKey } from "./pending-model";
 import type { PendingItems } from "./use-pending-items";
@@ -135,7 +135,7 @@ export function NoticeItemCard({
                 >
                   {t("item.resolved", {
                     state: t(`state.${item.state}`),
-                    when: relativeWhen(resolvedAt),
+                    when: compactWhen(resolvedAt),
                   })}
                 </time>
               ) : (

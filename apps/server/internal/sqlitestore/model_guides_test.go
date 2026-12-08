@@ -596,6 +596,129 @@ func TestModelGuideTaskStatsFollowsReportedModelIdentity(t *testing.T) {
 	}
 }
 
+func seedGuideSession(t *testing.T, db *Store, owner, id, task, model string) {
+	t.Helper()
+	session := store.AgentSession{ID: id, CreatedByUserID: owner, Provider: "claude", ProfileID: "limen_default", Model: model,
+		Input: store.SessionInput{ID: "input", TaskType: task}, Status: "completed", StartedAt: "2026-12-08T04:00:00Z"}
+	payload, err := json.Marshal(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn().ExecContext(context.Background(), `INSERT INTO agent_sessions
+   (id, workspace_id, agent_id, device_id, provider, status, payload_json, created_at, updated_at)
+   VALUES (?, 'ws', 'agent', 'device', ?, ?, ?, ?, ?)`, id, session.Provider, session.Status, payload, session.StartedAt, session.StartedAt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func recordGuideTurn(t *testing.T, db *Store, owner, session, requested, served string) {
+	t.Helper()
+	if err := db.RecordUsage(context.Background(), store.UsageRecord{Turn: &store.UsageTurn{
+		UserID: owner, SessionID: session, InputID: "input", Runtime: "claude", ProfileID: "limen_default",
+		RequestedModel: requested, Model: served, DurationMs: 100, OutputTokens: 20, UsageReported: true,
+		Entry: store.UsageEntryChatChild, StartedAt: "2026-12-08T04:00:00Z", EndedAt: "2026-12-08T04:00:00.100Z",
+		Outcome: store.UsageOutcomeCompleted,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestModelGuideStatTaskTypesMatchTaskStats(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := openGuideStore(t)
+	const owner = "user_a"
+	for _, id := range []string{"haiku", "sonnet"} {
+		alias := store.ModelGuideAlias{ProviderKind: "environment", ProviderID: "limen_default", Runtime: "claude", Model: id}
+		if _, _, err := db.EditModelGuide(ctx, owner, id, guideEdit(0, "labels fixture", func(g *store.ModelGuide) error {
+			g.DisplayName, g.Aliases = id, []store.ModelGuideAlias{alias}
+			return nil
+		})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedGuideSession(t, db, owner, "free-label", "acceptance-file-write", "haiku")
+	seedGuideSession(t, db, owner, "other-guide", "review", "sonnet")
+	seedGuideSession(t, db, owner, "untagged", "", "haiku")
+	recordGuideTurn(t, db, owner, "free-label", "haiku", "claude-haiku-5-5")
+	recordGuideTurn(t, db, owner, "other-guide", "sonnet", "claude-sonnet-5-5")
+	recordGuideTurn(t, db, owner, "untagged", "haiku", "claude-haiku-5-5")
+	labels, err := db.ModelGuideStatTaskTypes(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(labels["haiku"], []string{"acceptance-file-write"}) || !slices.Equal(labels["sonnet"], []string{"review"}) || len(labels) != 2 {
+		t.Fatalf("task labels by guide = %+v", labels)
+	}
+	for guide, want := range labels {
+		stats, err := db.ModelGuideTaskStats(ctx, owner, guide)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, group := range stats {
+			got = append(got, group.TaskType)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("guide %s: stats labels %v differ from list labels %v", guide, got, want)
+		}
+	}
+}
+
+func TestModelGuideTaskStatsKeepDispatchedAliasWhenServedByAnotherModel(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := openGuideStore(t)
+	const owner = "user_a"
+	for _, id := range []string{"haiku", "sonnet"} {
+		alias := store.ModelGuideAlias{ProviderKind: "environment", ProviderID: "limen_default", Runtime: "claude", Model: id}
+		if _, _, err := db.EditModelGuide(ctx, owner, id, guideEdit(0, "plan mode fixture", func(g *store.ModelGuide) error {
+			g.DisplayName, g.Aliases = id, []store.ModelGuideAlias{alias}
+			return nil
+		})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Claude Code serves a haiku dispatch in plan mode with Sonnet, so one
+	// served id answers to two requested aliases.
+	seedGuideSession(t, db, owner, "plan-mode", "review", "haiku")
+	seedGuideSession(t, db, owner, "real-sonnet", "review", "sonnet")
+	recordGuideTurn(t, db, owner, "plan-mode", "haiku", "claude-sonnet-5-5")
+	recordGuideTurn(t, db, owner, "real-sonnet", "sonnet", "claude-sonnet-5-5")
+	for guide, sessions := range map[string]int{"haiku": 1, "sonnet": 1} {
+		stats, err := db.ModelGuideTaskStats(ctx, owner, guide)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(stats) != 1 || stats[0].Sessions != sessions || stats[0].Attempts != 1 {
+			t.Fatalf("guide %s stats = %+v, want its own single attempt", guide, stats)
+		}
+	}
+}
+
+func TestModelGuideTaskLabelsDoNotScanEverySession(t *testing.T) {
+	t.Parallel()
+	db := openGuideStore(t)
+	query := modelGuideAttemptSources + ` ) SELECT task_type FROM tagged`
+	rows, err := db.conn().QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+query, "[]", "user_a", "user_a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if !strings.Contains(strings.Join(plan, "\n"), "idx_agent_sessions_task_type") {
+		t.Fatalf("tagged sessions are found by scanning every session: %v", plan)
+	}
+}
+
 func TestUsageRequestsPlanUsesOwnerModelIndex(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

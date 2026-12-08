@@ -7548,6 +7548,10 @@
       "properties": {
         "runtime": { "type": "string" },
         "profileId": { "type": "string" },
+        "profileLabel": {
+          "description": "The connection's display name, set by the Server on reads.",
+          "type": "string"
+        },
         "model": { "type": "string" },
         "effort": { "type": "string" }
       }
