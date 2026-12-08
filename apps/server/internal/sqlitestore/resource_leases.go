@@ -81,6 +81,10 @@ func (s *Store) setupResourceLeases(ctx context.Context) error {
 			outcome_json TEXT NOT NULL DEFAULT '{}'
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_resource_operations_resource ON resource_operations (resource_id, started_at)`,
+		// The hourly sweep finds expired operations by start time
+		// (resourceOperationsExpired); without this index it read all 235k
+		// rows on dev, 9 s each sweep (DEV-399).
+		`CREATE INDEX IF NOT EXISTS idx_resource_operations_started ON resource_operations (started_at)`,
 	}
 	for _, statement := range statements {
 		if _, err := s.conn().ExecContext(ctx, statement); err != nil {
@@ -360,12 +364,15 @@ func (s *Store) ListResourceOperations(ctx context.Context, resourceID string, l
 	return records, err
 }
 
+// resourceOperationsExpired selects the operations the sweep deletes.
+const resourceOperationsExpired = `started_at < ?`
+
 // DeleteResourceOperations deletes the operation audit older than before,
 // in short batches (deleteInBatches). As one statement it scanned the whole
 // audit (235k rows on dev) on the writer after every start and every hour,
 // holding every request's write for 10-20 s (DEV-399).
 func (s *Store) DeleteResourceOperations(ctx context.Context, before time.Time) (int64, error) {
-	deleted, err := s.deleteInBatches(ctx, "resource_operations", `started_at < ?`, formatTime(before))
+	deleted, err := s.deleteInBatches(ctx, "resource_operations", resourceOperationsExpired, formatTime(before))
 	if err != nil {
 		return deleted, fmt.Errorf("delete resource operations: %w", err)
 	}

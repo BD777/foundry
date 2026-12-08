@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+// cleanupRowsSQL finds the rows deleteInBatches deletes.
+func cleanupRowsSQL(table, where string) string {
+	return `SELECT rowid FROM ` + table + ` WHERE ` + where
+}
+
 // cleanupBatch bounds the rows one cleanup write deletes (deleteInBatches).
 const cleanupBatch = 500
 
@@ -30,7 +35,7 @@ func (s *Store) deleteInBatches(ctx context.Context, table, where string, args .
 	}
 	started := time.Now()
 	var rowIDs []any
-	if err := scanRows(ctx, s.reader(), `SELECT rowid FROM `+table+` WHERE `+where, func(rows *sql.Rows) error {
+	if err := scanRows(ctx, s.reader(), cleanupRowsSQL(table, where), func(rows *sql.Rows) error {
 		var rowID int64
 		if err := rows.Scan(&rowID); err != nil {
 			return err
