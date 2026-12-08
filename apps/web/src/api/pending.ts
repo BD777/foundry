@@ -84,7 +84,9 @@ export type PendingOutcome =
   | "person_answered"
   | "person_dismissed_not_needed"
   | "person_abandoned"
-  | "withdrawn";
+  | "withdrawn"
+  /** The list item the card existed for was closed (done or dropped). */
+  | "item_closed";
 
 export type PendingState =
   "open" | "replied" | "superseded" | "done" | "dismissed" | "abandoned";

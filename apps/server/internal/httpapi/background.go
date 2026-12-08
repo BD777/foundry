@@ -128,6 +128,11 @@ func (s *Server) StartBackground(ctx context.Context) (stop func()) {
 		log.Printf("member health: restore rate-limit breakers: %v", err)
 	}
 	var running sync.WaitGroup
+	running.Add(1)
+	go func() {
+		defer running.Done()
+		s.settleAllClosedItemCards(ctx)
+	}()
 	for _, job := range s.backgroundJobs() {
 		running.Add(1)
 		go func() {

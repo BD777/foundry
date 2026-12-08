@@ -197,6 +197,10 @@ const (
 	// PendingOutcomeAssistantClosed: the assistant closed a helper's item with
 	// a reason and no answer (needs_you resolve with reason); CloseReason says why.
 	PendingOutcomeAssistantClosed = "assistant_closed"
+	// PendingOutcomeItemClosed: the list item the card existed for was closed
+	// (done or dropped), so Foundry settled it: a rule about the item's
+	// structure, not a judgement about the card's words.
+	PendingOutcomeItemClosed = "item_closed"
 )
 
 // PendingFailureCategory names the root cause a turn_failed item groups by.
