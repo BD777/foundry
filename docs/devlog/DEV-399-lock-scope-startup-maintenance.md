@@ -105,7 +105,34 @@ CanWendeMac-mini：`go vet ./internal/sqlitestore ./internal/resources`；两个
 
 ## 部署与线上核验
 
-待部署协调会话 `sess_1796699376756858932` 发布后补：dev Server 版本、WAL 文件大小与提交耗时（慢事务日志、心跳批次）、启动后 10 分钟窗口 `POST /api/mcp`（p50 / p99 / 最大、`context deadline exceeded` 次数）与前三次重启对比、整点资源清理前后的心跳批次。
+2026-12-08 由部署协调会话 `sess_1796699376756858932` 发布：dev Server `f58bb29f881d`（PR #380，补丁 A + B + C，同批带 DEV-397），22:32:28Z 重启，healthz 200。以下均只读 pm2 日志和文件大小（日志只记 ≥1 s 的请求）。
+
+### 启动后 10 分钟（22:32:28–22:42:28Z）
+
+|                             | 14:06Z（`608554e71afd`） | 15:45Z（`87d296b28c97`） | 19:04Z（`cfb88a65dc1e`） | 22:32Z（`f58bb29f881d`，本次）                           |
+| --------------------------- | ------------------------ | ------------------------ | ------------------------ | -------------------------------------------------------- |
+| `POST /api/mcp` ≥1 s        | 149，p99 24.4 s          | 60，最大 41.3 s          | 0                        | 28，p50 6.3 s，最大 31.3 s（其中 27 次是设备操作，见下） |
+| 全部路由 ≥1 s               | 700，p99 30.0 s          | 750，最大 52.2 s         | 91，最大 26.5 s          | 99，最大 31.3 s                                          |
+| `context deadline exceeded` | 245                      | 258                      | 1                        | 1（Skill 预热）                                          |
+| 慢数据库事务                | —                        | —                        | —                        | 0                                                        |
+| 资源清理后的心跳批次        | 有（10–22 s 同秒结束）   | 有                       | 有（14:04:31–48）        | 无                                                       |
+
+- 慢 MCP 调用按工具（补丁 7 的记录）：`operate_resource get_file` 18 次（runner 产物传输，其中两次跨过重启）、`operate_resource run` 9 次、`send_message` 7.1 s / 1.1 s、`create_session` 3.1 s / 1.3 s。设备操作的耗时是设备端的工作时间，不是 Server 排队；排除后 Server 自身的慢 MCP 调用是 4 次、最长 7.1 s。
+- 其余慢请求是设备重连潮中的 `foundry-data`（21 次，最长 17.9 s）、`chats/running`（23 次）、`session-work`（15 次）；≥5 s 的请求只有两处各 3 个同秒结束（22:32:39Z、22:32:47Z，重连）。主机 load1 约 5.5（2 核）。
+- 启动后第一次资源清理 22:32:51Z：`cleanup of resource_operations: 0 rows in 8.977s`，在读池上，之后没有心跳批次。
+
+### 第一次整点清理（23:32:45Z）
+
+发布前每次整点清理（14:54、15:54、16:54 EST）之后都有 13–20 s、同秒结束的心跳批次。本次：`cleanup of resource_operations: 0 rows in 2.467s`（读池），23:32–23:35Z 没有任何 ≥1 s 的请求、没有 `context deadline exceeded`、没有慢事务；load1 0.5。
+
+### WAL 与提交（CHAT-13）
+
+- WAL 文件：267 MB（`267495152`）→ 重启后一分钟内 64 MiB（`67108864`），之后一直保持。
+- 提交耗时没有直接读数（不能向本人数据写入测量）。替代证据：重启后到 23:36Z 慢事务 0 次（重启前 158 分钟 4 次：3 次 `SaveWorkspaceTermSource`、1 次 `DeleteEndedResourceLeases`），无心跳停顿。
+
+### 剩余：清理在读池上全表扫
+
+清理不再占写连接，但找过期行仍要读完 23.5 万行（只读 EXPLAIN：`SCAN resource_operations USING COVERING INDEX idx_resource_operations_resource`；负载高时 9 s，低时 2.5 s）。补丁 D（`/tmp/dev399-sweep-index.patch`）加 `idx_resource_operations_started (started_at)` 和查询计划守卫 `TestResourceOperationSweepUsesStartIndex`（去掉索引时失败为上面的 SCAN；`go test -race ./internal/sqlitestore` 全量通过），排入下一班发布；首次启动在迁移中建索引，发布后测建索引耗时与清理耗时。
 
 ## 验收步骤（本人）
 
@@ -118,6 +145,7 @@ CanWendeMac-mini：`go vet ./internal/sqlitestore ./internal/resources`；两个
 
 - 2026-12-08：CHAT-8、CHAT-9 补丁完成，CanWendeMac-mini 目标测试通过，基线逐个失败；补丁分别交给部署协调会话。
 - 2026-12-09：编排会话（Agent，不是本人）决定 CHAT-13，本人可以否决（`synchronous=NORMAL` + 64 MiB `journal_size_limit`），补丁 C 完成并交部署协调会话；CHAT-14、CHAT-15 记入 Roadmap。
+- 2026-12-08 22:32Z：dev Server `f58bb29f881d` 发布（PR #380 合入 main `07562474`）；启动窗口与 23:32Z 整点清理测量见上；补丁 D（清理索引）交部署协调会话排入下一班。
 
 ## 限制
 
