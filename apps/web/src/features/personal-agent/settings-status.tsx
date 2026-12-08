@@ -9,7 +9,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { SelectMenu } from "../../components/ui/select-menu";
 import { serverErrorText } from "../../lib/errors";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { fullWhen, compactWhen } from "../../lib/time-format";
 import { SettingsField, SettingsGroup } from "./settings-field";
 import type { AssistantController } from "./use-assistant";
 import { PaMuted } from "./pa-muted";
@@ -70,7 +70,7 @@ export function StatusSection({
             >
               {stopped
                 ? t("settings.status.stoppedSince", {
-                    when: relativeWhen(agent.stoppedAt),
+                    when: compactWhen(agent.stoppedAt),
                   })
                 : t("settings.status.running")}
             </Badge>

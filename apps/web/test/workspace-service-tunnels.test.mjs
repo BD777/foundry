@@ -205,7 +205,7 @@ test("a stopped server says so, and removal asks first", async () => {
   };
   const view = await mount();
   assert.match(view.container.textContent, /Not running/);
-  assert.match(view.container.textContent, /seen 5 minutes ago/);
+  assert.match(view.container.textContent, /seen 5min/);
   const open = [...view.container.querySelectorAll("button")].find(
     (b) => b.textContent === "Open",
   );

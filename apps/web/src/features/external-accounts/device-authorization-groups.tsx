@@ -13,7 +13,8 @@ import {
   DeviceSignInDialog,
   type DeviceSignInTarget,
 } from "./device-sign-in-dialog";
-import { relativeWhen } from "./account-format";
+import { fullWhen } from "../../lib/time-format";
+import { compactWhen } from "./account-format";
 import { ButtonRow } from "../../components/ui/button-row";
 import { DividedList } from "../../components/ui/divided-list";
 import { Identity } from "../../components/ui/identity";
@@ -106,9 +107,9 @@ export function DeviceAuthorizationGroups({
                   <ScopeChangeNote change={auth.lastChange} />
                 ) : null}
                 {auth ? (
-                  <small>
+                  <small title={fullWhen(auth.checkedAt)}>
                     {t("authorization.checked", {
-                      when: relativeWhen(auth.checkedAt),
+                      when: compactWhen(auth.checkedAt),
                     })}
                   </small>
                 ) : null}

@@ -27,7 +27,7 @@ import { Switch } from "../../components/ui/switch";
 import { ToastFeedback } from "../../components/ui/toast";
 import { serverErrorText } from "../../lib/errors";
 import { channelChatsHref } from "../../lib/in-app-navigation";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { fullWhen, compactWhen } from "../../lib/time-format";
 import {
   capabilitiesOf,
   inputFromChannel,
@@ -327,7 +327,7 @@ function ChannelRow({
                   title={fullWhen(status.lastEventAt)}
                 >
                   {t("settings.channels.lastEvent", {
-                    when: relativeWhen(status.lastEventAt),
+                    when: compactWhen(status.lastEventAt),
                   })}
                 </time>
               ) : (

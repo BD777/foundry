@@ -43,7 +43,7 @@ import { Subheading } from "../../components/ui/subheading";
 import { ToastFeedback } from "../../components/ui/toast";
 import { serverErrorText } from "../../lib/errors";
 import { CompactTime } from "../../components/ui/compact-time";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { fullWhen, compactWhen } from "../../lib/time-format";
 import { memoryItemMaxChars } from "./assistant-model";
 import { PaMuted } from "./pa-muted";
 import { SettingsGroup } from "./settings-field";
@@ -492,7 +492,7 @@ function MemoryLayerSection({
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                   <PaMuted as="span" title={fullWhen(entry.updatedAt)}>
                     {t("settings.memory.updated", {
-                      when: relativeWhen(entry.updatedAt),
+                      when: compactWhen(entry.updatedAt),
                     })}
                   </PaMuted>
                 </div>

@@ -93,7 +93,7 @@ export const resources: Translation<typeof en> = {
     parked: "为该会话保留到 {{time}}",
     parkedOpen: "为该会话保留",
     ending: "租用正在结束",
-    since: "{{when}}开始",
+    since: "开始 {{when}}",
     open: "打开会话",
     openLabel: "打开占用 {{name}} 的会话",
     queue_one: "{{count}} 个会话在等待",

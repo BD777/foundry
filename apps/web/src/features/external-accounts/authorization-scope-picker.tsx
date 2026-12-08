@@ -21,7 +21,7 @@ import { ScrollArea } from "../../components/ui/scroll-area";
 import { SegmentedControl } from "../../components/ui/segmented-control";
 import { MutedText } from "../../components/ui/text";
 import { cn } from "../../lib/cn";
-import { relativeWhen } from "./account-format";
+import { relativeWhen } from "../../lib/time-format";
 import { localized } from "./connector-text";
 import {
   filterScopes,

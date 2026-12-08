@@ -62,7 +62,7 @@ test("edge access credentials show their provider, match and recent use", async 
   assert.match(text, /Cloudflare Access/);
   assert.match(text, /openlark\.example\.com\/api/);
   assert.match(text, /Last used/);
-  assert.match(text, /3 hours ago/);
+  assert.match(text, /Last used\s*3h/);
   assert.deepEqual(
     [...page.container.querySelectorAll("button")].map((button) =>
       button.textContent.trim(),

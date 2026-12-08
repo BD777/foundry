@@ -15,7 +15,7 @@ import { Panel } from "../../components/ui/panel";
 import { SelectMenu } from "../../components/ui/select-menu";
 import { navigateToDeviceResources } from "../../lib/in-app-navigation";
 import { readPageQuery, replacePageQuery } from "../../lib/page-query";
-import { relativeWhen } from "../../lib/time-format";
+import { compactWhen } from "../../lib/time-format";
 import { useResourceInventory } from "../../lib/resource-inventory";
 import {
   detectionProblems,
@@ -245,7 +245,7 @@ function DeviceGroup({
         : t("stop.none", { device: source.label });
     });
   const report = status?.lastReportAt
-    ? t("source.lastReport", { when: relativeWhen(status.lastReportAt) })
+    ? t("source.lastReport", { when: compactWhen(status.lastReportAt) })
     : t("source.noReport");
   return (
     <section

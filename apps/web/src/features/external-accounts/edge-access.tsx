@@ -30,7 +30,7 @@ import { SectionHeader } from "../../components/ui/page-header";
 import { MutedText } from "../../components/ui/text";
 import { takeEdgeAccessPrefill } from "../../lib/in-app-navigation";
 import { serverErrorText } from "../../lib/errors";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { fullWhen, compactWhen } from "../../lib/time-format";
 import { ConnectorSection } from "./connector-section";
 
 interface EdgeAccessDraft {
@@ -154,7 +154,7 @@ export function EdgeAccessListView({
                       dateTime={item.lastUsedAt}
                       title={fullWhen(item.lastUsedAt)}
                     >
-                      {relativeWhen(item.lastUsedAt)}
+                      {compactWhen(item.lastUsedAt)}
                     </time>
                   ) : (
                     t("edgeAccess.neverUsed")
