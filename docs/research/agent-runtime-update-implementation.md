@@ -22,7 +22,7 @@
 
 Claude 子进程关闭自身后台 updater，由 Foundry 统一调度；不会改用户终端的全局配置。其他程序自行更新共享安装不受 Foundry 锁控制。已经安装的较新非 stable Claude 版本可在维护窗口切回 stable，依旧先验证再生效。
 
-新版候选验证失败时保留原生效描述文件。这里保证的是 staging 失败不切换，不承诺任意第三方配置/数据库 migration 的回滚。上一版描述保留；旧版本不在仍有工作时删除。
+新版候选验证失败时保留原生效描述文件。这里保证的是 staging 失败不切换，不承诺任意第三方配置/数据库 migration 的回滚。上一版描述保留；旧版本不在仍有工作时删除。已取代的安装目录由更新控制器在持有维护闸、且没有该运行时的 Agent 工作时清理（`pruneRuntimeVersions`）：保留当前与上一版描述文件的 `executable` / `sdkEntry` 所在目录，其余版本目录删除；描述文件读不到时不删。见 [DEV-400](../devlog/DEV-400-runtime-retention.md)。
 
 ## 验证证据
 

@@ -32,6 +32,7 @@ import {
 } from "../native/native-invocation.js";
 import {
   activateRuntime,
+  pruneRuntimeVersions,
   runtimeDescriptor,
   type AgentRuntimeId,
 } from "./state.js";
@@ -227,6 +228,7 @@ export function nativeUpdateAdapter(id: AgentRuntimeId): AgentUpdateAdapter {
           (id === "claude" && runtimeDescriptor(id)?.sdkVersion !== sdkTarget),
       };
     },
+    prune: () => pruneRuntimeVersions(id),
     async update(plan: UpdatePlan) {
       const root = resolve(
         foundryToolsRoot(),
