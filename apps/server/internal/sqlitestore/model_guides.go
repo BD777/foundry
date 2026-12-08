@@ -23,11 +23,7 @@ var _ store.ModelGuideStore = (*Store)(nil)
 func (s *Store) setupModelGuides(ctx context.Context) error {
 	for _, statement := range []string{
 		`DROP TABLE IF EXISTS model_notes`,
-		`CREATE TABLE IF NOT EXISTS model_task_vocabulary (
-   owner_user_id TEXT PRIMARY KEY,
-   revision INTEGER NOT NULL,
-   task_types_json TEXT NOT NULL
-  )`,
+		`DROP TABLE IF EXISTS model_task_vocabulary`,
 		`CREATE TABLE IF NOT EXISTS model_guides (
 			owner_user_id TEXT NOT NULL,
 			id TEXT NOT NULL,
@@ -217,15 +213,9 @@ func (s *Store) EditModelGuide(ctx context.Context, ownerUserID, id string, edit
 		if next.Sections.Summary != current.Sections.Summary && utf8.RuneCountInString(next.Sections.Summary) > store.MaxModelGuideSummary {
 			return fmt.Errorf("%w: summary supports at most %d characters", store.ErrModelGuideInvalid, store.MaxModelGuideSummary)
 		}
-		if err := store.ValidateModelTaskNotes(next.TaskNotes); err != nil {
+		next.TaskNotes, err = store.NormalizeModelTaskNotes(next.TaskNotes)
+		if err != nil {
 			return err
-		}
-		for taskType, bullets := range next.TaskNotes {
-			if !slices.Equal(bullets, current.TaskNotes[taskType]) {
-				if err := tx.requireModelTaskType(ctx, owner, taskType); err != nil {
-					return err
-				}
-			}
 		}
 		after, err := json.Marshal(guideContent(next))
 		if err != nil {
@@ -358,20 +348,33 @@ func (s *Store) GetModelGuideRevision(ctx context.Context, ownerUserID, id strin
 	return result, nil
 }
 
+// ResolveModelGuide finds the guide whose alias names the target's model or an
+// id linked to it. A provider may report a model under another id than the one
+// requested (`haiku` is recorded as `claude-haiku-5-5`); usage links the two,
+// as admission does, so either id finds the same guide. An exact alias match
+// wins over a linked one.
 func (s *Store) ResolveModelGuide(ctx context.Context, ownerUserID string, target store.ModelGuideAlias) (store.ModelGuide, store.ModelGuideAlias, bool, error) {
 	owner := strings.TrimSpace(ownerUserID)
+	names, err := s.modelGuideIdentityNames(ctx, owner, target)
+	if err != nil {
+		return store.ModelGuide{}, store.ModelGuideAlias{}, false, fmt.Errorf("resolve model guide identity: %w", err)
+	}
+	namesJSON, err := json.Marshal(names)
+	if err != nil {
+		return store.ModelGuide{}, store.ModelGuideAlias{}, false, err
+	}
 	var guideID string
 	var alias store.ModelGuideAlias
 	var runtime string
-	err := s.reader().QueryRowContext(ctx, `SELECT guide_id, provider_kind, provider_id, runtime, model FROM model_guide_aliases
-		WHERE owner_user_id = ? AND lower(model) = lower(?)
+	err = s.reader().QueryRowContext(ctx, `SELECT guide_id, provider_kind, provider_id, runtime, model FROM model_guide_aliases
+		WHERE owner_user_id = ? AND lower(model) IN (SELECT value FROM json_each(?))
 			AND (? = '' OR provider_kind = '' OR provider_kind = ?)
 			AND (? = '' OR provider_id = '' OR provider_id = ?)
 			AND (? = '' OR runtime = '' OR runtime = ?)
-		ORDER BY (provider_kind <> '') + (provider_id <> '') + (runtime <> '') DESC, guide_id LIMIT 1`,
-		owner, strings.TrimSpace(target.Model),
+		ORDER BY lower(model) = ? DESC, (provider_kind <> '') + (provider_id <> '') + (runtime <> '') DESC, guide_id LIMIT 1`,
+		owner, string(namesJSON),
 		target.ProviderKind, target.ProviderKind, target.ProviderID, target.ProviderID,
-		string(target.Runtime), string(target.Runtime)).Scan(&guideID, &alias.ProviderKind, &alias.ProviderID, &runtime, &alias.Model)
+		string(target.Runtime), string(target.Runtime), names[0]).Scan(&guideID, &alias.ProviderKind, &alias.ProviderID, &runtime, &alias.Model)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.ModelGuide{}, store.ModelGuideAlias{}, false, nil
 	}
@@ -381,6 +384,46 @@ func (s *Store) ResolveModelGuide(ctx context.Context, ownerUserID string, targe
 	alias.Runtime = store.NativeRuntimeID(runtime)
 	guide, err := s.GetModelGuide(ctx, owner, guideID)
 	return guide, alias, err == nil, err
+}
+
+// modelGuideIdentityNames returns the target's model first, then every model
+// id that this owner's usage on the same runtime and profile links to it,
+// transitively and lower-cased.
+func (s *Store) modelGuideIdentityNames(ctx context.Context, owner string, target store.ModelGuideAlias) ([]string, error) {
+	start := strings.ToLower(strings.TrimSpace(target.Model))
+	rows, err := s.reader().QueryContext(ctx, `SELECT DISTINCT lower(requested_model), lower(model) FROM usage_turns
+		WHERE user_id = ? AND requested_model <> '' AND model <> ''
+			AND (? = '' OR runtime = ?) AND (? = '' OR profile_id = ?)`,
+		owner, string(target.Runtime), string(target.Runtime), target.ProviderID, target.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	links := map[string][]string{}
+	for rows.Next() {
+		var requested, reported string
+		if err := rows.Scan(&requested, &reported); err != nil {
+			return nil, err
+		}
+		if requested != reported {
+			links[requested] = append(links[requested], reported)
+			links[reported] = append(links[reported], requested)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	names := []string{start}
+	seen := map[string]bool{start: true}
+	for i := 0; i < len(names); i++ {
+		for _, linked := range links[names[i]] {
+			if !seen[linked] {
+				seen[linked] = true
+				names = append(names, linked)
+			}
+		}
+	}
+	return names, nil
 }
 
 func (s *Store) AppendModelObservation(ctx context.Context, ownerUserID string, observation store.ModelObservation) (store.ModelObservation, error) {
@@ -413,11 +456,11 @@ type modelObservationDetails struct {
 }
 
 func (s *Store) appendModelObservation(ctx context.Context, owner string, observation store.ModelObservation) (store.ModelObservation, error) {
-	if observation.TaskType != "" {
-		if err := s.requireModelTaskType(ctx, owner, observation.TaskType); err != nil {
-			return store.ModelObservation{}, err
-		}
+	label, err := store.NormalizeModelTaskType(observation.TaskType)
+	if err != nil {
+		return store.ModelObservation{}, err
 	}
+	observation.TaskType = label
 	if _, err := s.GetModelGuide(ctx, owner, observation.GuideID); err != nil {
 		return store.ModelObservation{}, err
 	}
@@ -448,6 +491,25 @@ func (s *Store) appendModelObservation(ctx context.Context, owner string, observ
 		return store.ModelObservation{}, fmt.Errorf("append model observation: %w", err)
 	}
 	return observation, nil
+}
+
+// ModelObservationTaskTypes returns the labels each guide has used in observations.
+func (s *Store) ModelObservationTaskTypes(ctx context.Context, owner string) (map[string][]string, error) {
+	rows, err := s.reader().QueryContext(ctx, `SELECT DISTINCT guide_id, json_extract(details_json, '$.taskType') AS task_type
+		FROM model_observations WHERE owner_user_id = ? AND task_type <> ''`, owner)
+	if err != nil {
+		return nil, fmt.Errorf("list observation task types: %w", err)
+	}
+	defer rows.Close()
+	labels := make(map[string][]string)
+	for rows.Next() {
+		var id, label string
+		if err := rows.Scan(&id, &label); err != nil {
+			return nil, fmt.Errorf("read observation task type: %w", err)
+		}
+		labels[id] = append(labels[id], label)
+	}
+	return labels, rows.Err()
 }
 
 func (s *Store) ListModelObservations(ctx context.Context, filter store.ModelObservationFilter) ([]store.ModelObservation, int, error) {

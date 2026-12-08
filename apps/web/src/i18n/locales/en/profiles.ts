@@ -154,9 +154,8 @@ export const profiles = {
   modelGuides: {
     taskType: "Task type",
     allTasks: "All task types",
-    archivedTask: "{{label}} (archived)",
-    vocabularyFailed:
-      "Could not load task types. General guides are still available.",
+    newTaskLabel: "New task label (up to 40 characters)",
+    useTaskLabel: "Use label",
     emptyTask: "No guide has notes for this task type yet.",
     editGuide: "Edit guide",
     taskNotes: "Task notes",
@@ -711,6 +710,7 @@ export const profiles = {
     limitReached:
       "Limit reached · Login is valid, but this window has no remaining allowance.",
     usageLabel: "Account usage",
+    resetsIn: "in {{duration}}",
     resets: "Resets {{time}}",
     sourceGoneUnavailable:
       "<code>{{source}}</code> is no longer present on this device. It cannot be checked from here.",

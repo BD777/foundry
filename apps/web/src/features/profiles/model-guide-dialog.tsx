@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import type {
   ModelGuide,
   ModelGuideDetail,
-  ModelTaskType,
   ModelObservation,
   ModelObservationPage,
 } from "@bd777/foundry-protocol";
@@ -37,7 +36,7 @@ export function ModelGuideDialog({
 }: {
   guideId: string;
   taskType: string;
-  taskTypes: ModelTaskType[];
+  taskTypes: string[];
   onSaved: () => void;
   onClose: () => void;
 }) {
@@ -118,9 +117,7 @@ export function ModelGuideDialog({
                 <SectionHeader level={3} title={t("modelGuides.taskNotes")} />
                 {Object.entries(guide.taskNotes ?? {}).map(([id, bullets]) => (
                   <div key={id} className="grid min-w-0 gap-1">
-                    <strong className="text-xs wrap-anywhere">
-                      {taskTypes.find((task) => task.id === id)?.label ?? id}
-                    </strong>
+                    <strong className="text-xs wrap-anywhere">{id}</strong>
                     {bullets.map((bullet, index) => (
                       <ClampedText key={index} clamp={2}>
                         {bullet}
@@ -147,27 +144,19 @@ export function ModelGuideDialog({
               <DisclosureSummary>{t("modelGuides.facts")}</DisclosureSummary>
               <Aliases guide={guide} />
               <Facts facts={detail.facts} />
-              <TaskStats stats={detail.stats} taskTypes={taskTypes} />
+              <TaskStats stats={detail.stats} />
             </Disclosure>
             <Disclosure>
               <DisclosureSummary>
                 {t("modelGuides.observations")} · {detail.observations.total}
               </DisclosureSummary>
-              <Observations
-                guideId={guide.id}
-                initial={detail.observations}
-                taskTypes={taskTypes}
-              />
+              <Observations guideId={guide.id} initial={detail.observations} />
             </Disclosure>
             <Disclosure>
               <DisclosureSummary>
                 {t("modelGuides.history")} · {detail.revisions.length}
               </DisclosureSummary>
-              <ModelGuideRevisions
-                guide={guide}
-                revisions={detail.revisions}
-                taskTypes={taskTypes}
-              />
+              <ModelGuideRevisions guide={guide} revisions={detail.revisions} />
             </Disclosure>
           </>
         )}
@@ -176,13 +165,7 @@ export function ModelGuideDialog({
   );
 }
 
-function TaskStats({
-  stats,
-  taskTypes,
-}: {
-  stats: ModelGuideDetail["stats"];
-  taskTypes: ModelTaskType[];
-}) {
+function TaskStats({ stats }: { stats: ModelGuideDetail["stats"] }) {
   const { t } = useTranslation("profiles");
   return (
     <section className="grid min-w-0 gap-2">
@@ -196,9 +179,7 @@ function TaskStats({
             className="grid min-w-0 gap-0.5 border-t border-line-soft py-2"
           >
             <strong className="text-sm text-ink wrap-anywhere">
-              {taskTypes.find((task) => task.id === row.taskType)?.label ??
-                row.taskType}{" "}
-              ·{" "}
+              {row.taskType} ·{" "}
               {isNativeRuntime(row.runtime)
                 ? runtimeMeta(row.runtime).label
                 : row.runtime}
@@ -325,11 +306,9 @@ function Facts({ facts }: { facts: ModelGuideDetail["facts"] }) {
 function Observations({
   guideId,
   initial,
-  taskTypes,
 }: {
   guideId: string;
   initial: ModelObservationPage;
-  taskTypes: ModelTaskType[];
 }) {
   const { t } = useTranslation("profiles");
   const [items, setItems] = useState<ModelObservation[]>(initial.observations);
@@ -367,10 +346,7 @@ function Observations({
               </ClampedText>
               <MutedText as="small">
                 {[
-                  item.taskType &&
-                    (taskTypes.find((task) => task.id === item.taskType)
-                      ?.label ??
-                      item.taskType),
+                  item.taskType,
                   item.runtime &&
                     (isNativeRuntime(item.runtime)
                       ? runtimeMeta(item.runtime).label

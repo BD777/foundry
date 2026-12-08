@@ -106,6 +106,8 @@ func (s *Store) setupUsageStats(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_usage_turns_started ON usage_turns(started_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_usage_turns_dimensions ON usage_turns(started_at, user_id, entry, device_id, workspace_id, runtime, profile_id, model)`,
 		`CREATE INDEX IF NOT EXISTS idx_usage_requests_at ON usage_requests(at)`,
+		// Guide facts read one owner's requests for a model since a day.
+		`CREATE INDEX IF NOT EXISTS idx_usage_requests_user_model_at ON usage_requests(user_id, lower(model), at)`,
 		`CREATE INDEX IF NOT EXISTS idx_usage_daily_user_day ON usage_daily(user_id, day)`,
 	}
 	for _, statement := range statements {

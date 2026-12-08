@@ -612,20 +612,9 @@ test("every command calls its tool with the arguments its flags set", async (t) 
       },
     ],
     [
-      [
-        "model-guides",
-        "edit-vocabulary",
-        "--expected-revision",
-        "1",
-        "--entries",
-        '[{"id":"code","label":"Code"}]',
-      ],
+      ["model-guides", "list", "--task-type", "UI Verification"],
       "model_guides",
-      {
-        action: "edit_vocabulary",
-        expectedRevision: 1,
-        entries: [{ id: "code", label: "Code" }],
-      },
+      { action: "list", taskType: "UI Verification" },
     ],
     [
       [

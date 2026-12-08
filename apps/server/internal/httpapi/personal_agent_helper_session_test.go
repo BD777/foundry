@@ -42,13 +42,13 @@ func TestAssistantCreatesHelperThroughCreateSession(t *testing.T) {
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	helper, text, failed := f.createHelper(t, map[string]any{
-		"workspaceId": "ws_alice", "prompt": "tidy the synthetic photos", "title": "Tidy photos",
+		"workspaceId": "ws_alice", "prompt": "tidy the synthetic photos", "title": "Tidy photos", "taskType": " Photo  Sorting ",
 	})
 	if failed {
 		t.Fatalf("create_session: %s", text)
 	}
 	if helper.WorkspaceID != "ws_alice" || helper.ParentSessionID != f.conversation.ID ||
-		helper.CreatedByUserID != f.aliceID || helper.Source != store.SessionSourceAgent || helper.Title != "Tidy photos" {
+		helper.CreatedByUserID != f.aliceID || helper.Source != store.SessionSourceAgent || helper.Title != "Tidy photos" || helper.Input.TaskType != "photo-sorting" {
 		t.Fatalf("helper = %+v", helper)
 	}
 	agent := mustAgent(t, f)

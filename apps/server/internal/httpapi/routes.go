@@ -482,8 +482,6 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/model-preference", s.handleModelPreference, accountOnly()),
 		fn("PUT /api/model-preference", s.handleModelPreference, accountOnly()),
 		fn("GET /api/model-guides", s.handleListModelGuides, accountOnly()),
-		fn("GET /api/model-guides/vocabulary", s.handleGetModelTaskVocabulary, accountOnly()),
-		fn("PUT /api/model-guides/vocabulary", s.handlePutModelTaskVocabulary, accountOnly()),
 		fn("PUT /api/model-guides/{id}", s.handlePutModelGuide, accountOnly()),
 		fn("GET /api/model-guides/resolve", s.handleResolveModelGuide, accountOnly()),
 		fn("POST /api/model-guides/resolve", s.handleResolveModelGuides, accountOnly()),

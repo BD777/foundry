@@ -147,8 +147,8 @@ export const profiles: Translation<typeof en> = {
   modelGuides: {
     taskType: "任务类型",
     allTasks: "所有任务类型",
-    archivedTask: "{{label}}（已归档）",
-    vocabularyFailed: "无法读取任务词表，仍可查看通用指南。",
+    newTaskLabel: "新任务标签（最多 40 字）",
+    useTaskLabel: "使用标签",
     emptyTask: "此任务类型暂无指南提示。",
     editGuide: "编辑指南",
     taskNotes: "任务提示",
@@ -677,6 +677,7 @@ export const profiles: Translation<typeof en> = {
     used: "已用 {{percent}}%",
     limitReached: "已达上限 · 登录有效，但这个窗口已没有剩余额度。",
     usageLabel: "账号用量",
+    resetsIn: "{{duration}}后",
     resets: "{{time}} 重置",
     sourceGoneUnavailable:
       "<code>{{source}}</code> 已不在这台设备上，无法在这里检查。",

@@ -82,9 +82,8 @@ specific to the person's assistant.
 
 ## Choose the helper model
 
-- Read the active task IDs with `model_guides` using the get_vocabulary action. Use an
-  appropriate active ID. When the vocabulary is empty, start with the task
-  in plain words and create a task ID only if you are authorized.
+- Use a short task label (up to 40 characters). Reuse a relevant label from
+  `model_guides` with action `list`, or name the task if none fits.
 - Call `model_options` with the target workspace and `taskType` before
   dispatch. Pick the account, model and effort yourself using the device's
   available sources, the person's preference, limits and short guide notes.

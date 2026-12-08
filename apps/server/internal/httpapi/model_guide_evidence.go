@@ -113,9 +113,13 @@ func (s *Server) modelGuideEvidence(call mcpCall, owner string, observation bool
 
 func (s *Server) observeModelGuide(call mcpCall, owner, id string, evidence []guideEvidence) (string, error) {
 	ctx := call.r.Context()
+	taskType, err := store.NormalizeModelTaskType(mcpArgString(call.args, "taskType"))
+	if err != nil {
+		return "", modelGuideWriteError(err)
+	}
 	observation := store.ModelObservation{
 		GuideID: id, Body: mcpArgString(call.args, "body"), AuthorSessionID: call.actor.Identity.SessionID,
-		TaskType: mcpArgString(call.args, "taskType"), Outcome: mcpArgString(call.args, "outcome"),
+		TaskType: taskType, Outcome: mcpArgString(call.args, "outcome"),
 	}
 	switch observation.Outcome {
 	case "", "completed", "failed", "switched_away", "other":

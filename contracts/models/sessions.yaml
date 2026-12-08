@@ -1362,7 +1362,7 @@ components:
       additionalProperties: false
       properties:
         taskType:
-          description: Optional task vocabulary id selected by the dispatching agent.
+          description: Free-form task label, normalized to lower case with whitespace replaced by hyphens.
           type: string
           maxLength: 40
         modelChoiceReason:

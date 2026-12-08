@@ -31,7 +31,7 @@
 
 2026-12-08 Server / Web：[DEV-374 等你处理的事项与对话链接](DEV-374-needs-you-provenance.md)。分组标题链接到共同来源，卡片显示其余来源，dev 已发布。
 
-2026-12-08 Web：[DEV-380 列表中的紧凑相对时间](DEV-380-compact-relative-time.md)。dev Web `a9ae03032968e5d0` 已发布。e2e-alice 已核验三个列表的亮暗色与 1280／390 px，事项标题多出 31–46 px，待本人验收。
+2026-12-08 Web：[DEV-380 列表中的紧凑相对时间](DEV-380-compact-relative-time.md)。dev Web `a9ae03032968e5d0` 已发布。e2e-alice 已核验三个列表的亮暗色与 1280／390 px，事项标题多出 31–46 px，待本人验收。DEV-380b：订阅额度窗口在重置时间旁显示倒计时（如 `3d 5h`），对话侧栏与模型服务订阅页共用；dev Web `b754c971b7495535`，8 张 e2e-alice 截图核验单行与无溢出，待本人验收。
 
 2026-12-07 Server / Web / Worker：[DEV-373 等你处理的问题卡](DEV-373-needs-you-questions.md)。共享问题表单支持推荐、一次提交多题和助理代答，dev 已发布。
 

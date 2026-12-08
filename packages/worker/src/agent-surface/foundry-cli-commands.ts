@@ -737,20 +737,6 @@ export const foundryCommands: Record<
       fixed: { action: "list" },
       flags: { "--task-type": flag("taskType") },
     },
-    "get-vocabulary": {
-      tool: "model_guides",
-      fixed: { action: "get_vocabulary" },
-      flags: {},
-    },
-    "edit-vocabulary": {
-      tool: "model_guides",
-      fixed: { action: "edit_vocabulary" },
-      flags: {
-        ...GUIDE_EVIDENCE_FLAGS,
-        "--expected-revision": flag("expectedRevision", "nonnegative"),
-        "--entries": flag("entries", "json"),
-      },
-    },
     get: {
       tool: "model_guides",
       positional: "id",

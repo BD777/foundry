@@ -54,6 +54,11 @@ func (s *Service) DispatchItem(ctx context.Context, scope Scope, args map[string
 	if err := DecodeArgs(args, &spec); err != nil {
 		return store.PersonalAgentOperation{}, err
 	}
+	taskType, err := store.NormalizeModelTaskType(spec.TaskType)
+	if err != nil {
+		return store.PersonalAgentOperation{}, invalid("%s", err)
+	}
+	spec.TaskType = taskType
 	if err := checkConversationItemScope(scope, spec.ItemID); err != nil {
 		return store.PersonalAgentOperation{}, err
 	}

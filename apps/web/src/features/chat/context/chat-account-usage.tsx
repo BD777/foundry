@@ -165,6 +165,7 @@ function AccountUsage({
       status={status}
       warning={failed || !target.online}
       windows={result.usage}
+      resetAsOf={now}
       action={
         <Button
           size="icon"

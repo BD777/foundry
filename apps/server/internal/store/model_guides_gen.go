@@ -17,7 +17,7 @@ type ModelGuide struct {
 	Family      string                          `json:"family,omitempty"`
 	Aliases     jsonempty.List[ModelGuideAlias] `json:"aliases"`
 
-	// TaskNotes Short notes keyed by the person's task type.
+	// TaskNotes Short notes keyed by a normalized task label of at most 40 characters.
 	TaskNotes map[string][]string `json:"taskNotes,omitempty"`
 
 	// Sections Short Markdown sections (at most 8 bullet points each) of what handing work to the model takes.
@@ -62,6 +62,9 @@ type ModelGuideFacts struct {
 // ModelGuideList defines model for ModelGuideList.
 type ModelGuideList struct {
 	Guides jsonempty.List[ModelGuideSummary] `json:"guides"`
+
+	// TaskTypes Sorted labels used in any of the person's guide task notes or observations.
+	TaskTypes jsonempty.List[string] `json:"taskTypes"`
 }
 
 // ModelGuideProviderFacts What the server knows about one alias's provider. Computed on read, never stored.
@@ -143,10 +146,12 @@ type ModelGuideSections struct {
 
 // ModelGuideSummary defines model for ModelGuideSummary.
 type ModelGuideSummary struct {
-	ID          string            `json:"id"`
-	Owner       string            `json:"owner"`
-	DisplayName string            `json:"displayName"`
-	Family      string            `json:"family,omitempty"`
+	ID          string `json:"id"`
+	Owner       string `json:"owner"`
+	DisplayName string `json:"displayName"`
+	Family      string `json:"family,omitempty"`
+
+	// TaskType Free-form task label, normalized to lower case with whitespace replaced by hyphens.
 	TaskType    string            `json:"taskType,omitempty"`
 	TaskBullets []string          `json:"taskBullets,omitempty"`
 	AliasCount  int               `json:"aliasCount"`
@@ -195,7 +200,7 @@ type ModelGuideUpsertInput struct {
 	Aliases          []ModelGuideAlias `json:"aliases,omitempty"`
 	ExpectedRevision *int              `json:"expectedRevision,omitempty"`
 
-	// TaskNotes Patch task notes by task type. A null value removes that entry.
+	// TaskNotes Patch task notes by free-form task label. Labels are trimmed, lowercased and joined with hyphens, up to 40 characters. Null removes an entry.
 	TaskNotes map[string]*[]string `json:"taskNotes,omitempty"`
 
 	// ChangeSummary Why the guide changed: which sessions, what happened.
@@ -219,18 +224,20 @@ type ModelGuideUsageFacts struct {
 
 // ModelObservation One append-only observation about a guide's model, with the sessions that show it.
 type ModelObservation struct {
-	ID               string                 `json:"id"`
-	GuideID          string                 `json:"guideId"`
-	Body             string                 `json:"body"`
-	SessionIDs       jsonempty.List[string] `json:"sessionIds"`
-	TaskType         string                 `json:"taskType,omitempty"`
-	Runtime          string                 `json:"runtime,omitempty"`
-	Effort           string                 `json:"effort,omitempty"`
-	Outcome          string                 `json:"outcome,omitempty"`
-	AuthorUserID     string                 `json:"authorUserId,omitempty"`
-	EvidenceInputIDs []string               `json:"evidenceInputIds,omitempty"`
-	AuthorSessionID  string                 `json:"authorSessionId,omitempty"`
-	CreatedAt        string                 `json:"createdAt"`
+	ID         string                 `json:"id"`
+	GuideID    string                 `json:"guideId"`
+	Body       string                 `json:"body"`
+	SessionIDs jsonempty.List[string] `json:"sessionIds"`
+
+	// TaskType Free-form task label, normalized to lower case with whitespace replaced by hyphens.
+	TaskType         string   `json:"taskType,omitempty"`
+	Runtime          string   `json:"runtime,omitempty"`
+	Effort           string   `json:"effort,omitempty"`
+	Outcome          string   `json:"outcome,omitempty"`
+	AuthorUserID     string   `json:"authorUserId,omitempty"`
+	EvidenceInputIDs []string `json:"evidenceInputIds,omitempty"`
+	AuthorSessionID  string   `json:"authorSessionId,omitempty"`
+	CreatedAt        string   `json:"createdAt"`
 }
 
 // ModelObservationPage One page of observations, newest first.

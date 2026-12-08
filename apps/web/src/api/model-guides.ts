@@ -1,7 +1,6 @@
 import type {
   ModelGuide,
   ModelGuideUpsertInput,
-  ModelTaskVocabulary,
   ModelGuideDetail,
   ModelGuideList,
   ModelGuideResolution,
@@ -22,10 +21,6 @@ const guidePath = (id: string) => `/api/model-guides/${encodeURIComponent(id)}`;
 export function listModelGuides(taskType?: string): Promise<ModelGuideList> {
   const query = taskType ? `?${new URLSearchParams({ taskType })}` : "";
   return request("GET", `/api/model-guides${query}`);
-}
-
-export function getModelTaskVocabulary() {
-  return request<ModelTaskVocabulary>("GET", "/api/model-guides/vocabulary");
 }
 
 export async function saveModelGuide(input: ModelGuideUpsertInput) {

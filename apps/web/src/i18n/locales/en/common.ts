@@ -6,6 +6,12 @@ export const common = {
     hour: "{{count}}h",
     day: "{{count}}d",
   },
+  compactCountdown: {
+    days: "{{days}}d {{hours}}h",
+    hours: "{{hours}}h {{minutes}}m",
+    minutes: "{{minutes}}m",
+    lessThanMinute: "<1m",
+  },
   actions: {
     copyFailed: "Could not copy to clipboard",
     save: "Save",

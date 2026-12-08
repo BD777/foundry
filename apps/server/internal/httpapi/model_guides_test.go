@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,9 +44,8 @@ func TestModelGuidesHTTPAndMCP(t *testing.T) {
 	parent := createGuideSession(t, f, store.CreateAgentSessionInput{CreatedByUserID: f.aliceID})
 	alice := guideSessionTools(t, f, parent)
 	child := createGuideSession(t, f, store.CreateAgentSessionInput{CreatedByUserID: f.aliceID, ParentSessionID: parent.ID,
-		Model: "flash-1017", ProfileID: profile.ID, Provider: "codex"})
+		Model: "flash-1017", ProfileID: profile.ID, Provider: "codex", TaskType: "ui-verification"})
 	evidence := fmt.Sprintf(`"sessionIds":[%q]`, child.ID)
-	alice.ok("model_guides", `{"action":"edit_vocabulary","expectedRevision":0,`+evidence+`,"entries":[{"id":"review","label":"Review"}]}`, nil)
 	var resolution store.ModelGuideResolution
 	alice.ok("model_guides", `{"action":"resolve","providerKind":"api","providerId":"provider_hub","runtime":"codex","model":"Vendor/Flash-1017"}`, &resolution)
 	if resolution.Guide != nil || resolution.SuggestedID != "flash-1017" || resolution.SuggestedIDTaken {
@@ -55,7 +55,7 @@ func TestModelGuidesHTTPAndMCP(t *testing.T) {
 	var saved modelGuideSave
 	alice.ok("model_guides", `{"action":"upsert","expectedRevision":0,`+evidence+`,"id":"flash-1017","displayName":"Flash","owner":"deepseek","changeSummary":"first guide",
 		"sections":{"summary":"Fast and cheap.","briefing":"- Name files.\n- Ask for the diff."},
-		"taskNotes":{"review":["Check the diff.","Report regressions."]},"aliases":[{"providerKind":"api","providerId":"provider_hub","runtime":"codex","model":"flash-1017"}]}`, &saved)
+		"taskNotes":{"  Code  Review  ":["Check the diff.","Report regressions."]},"aliases":[{"providerKind":"api","providerId":"provider_hub","runtime":"codex","model":"flash-1017"}]}`, &saved)
 	if !saved.Saved || saved.Guide.Revision != 1 || saved.Guide.UpdatedBy.SessionID == "" || saved.Guide.UpdatedBy.UserID != f.aliceID {
 		t.Fatalf("created = %+v", saved)
 	}
@@ -68,13 +68,13 @@ func TestModelGuidesHTTPAndMCP(t *testing.T) {
 	if saved.Guide.Revision != 3 || len(saved.Guide.Aliases) != 2 {
 		t.Fatalf("add_alias = %+v", saved)
 	}
-	alice.ok("model_guides", `{"action":"resolve","model":"DeepSeek/Flash","providerId":"anywhere","taskType":"review"}`, &resolution)
+	alice.ok("model_guides", `{"action":"resolve","model":"DeepSeek/Flash","providerId":"anywhere","taskType":"  CODE Review "}`, &resolution)
 	if resolution.Guide == nil || resolution.Guide.ID != "flash-1017" || resolution.Guide.AliasCount != 2 || len(resolution.Guide.TaskBullets) != 2 || !resolution.SuggestedIDTaken {
 		t.Fatalf("resolve by alias = %+v", resolution)
 	}
 	var observation store.ModelObservation
-	alice.ok("model_guides", `{"action":"observe","id":"flash-1017","body":"Skipped the rerun.","taskType":"review","outcome":"failed",`+evidence+`}`, &observation)
-	if observation.AuthorSessionID == "" || observation.AuthorUserID != f.aliceID || len(observation.SessionIDs) != 1 || observation.EvidenceInputIDs[0] != child.Input.ID || observation.Runtime != "codex" {
+	alice.ok("model_guides", `{"action":"observe","id":"flash-1017","body":"Skipped the rerun.","taskType":"  UI Verification  ","outcome":"failed",`+evidence+`}`, &observation)
+	if observation.AuthorSessionID == "" || observation.AuthorUserID != f.aliceID || len(observation.SessionIDs) != 1 || observation.EvidenceInputIDs[0] != child.Input.ID || observation.Runtime != "codex" || observation.TaskType != "ui-verification" {
 		t.Fatalf("observation = %+v", observation)
 	}
 	alice.ok("model_guides", `{"action":"remove_alias","expectedRevision":3,`+evidence+`,"id":"flash-1017","model":"deepseek/flash"}`, &saved)
@@ -89,14 +89,23 @@ func TestModelGuidesHTTPAndMCP(t *testing.T) {
 	}
 
 	var list store.ModelGuideList
-	f.call(f.alice, http.MethodGet, "/api/model-guides?taskType=review", "", http.StatusOK, "list guides", &list)
-	if len(list.Guides) != 1 || list.Guides[0].Revision != 4 || list.Guides[0].AliasCount != 1 || list.Guides[0].Summary != "Fast and cheap." || len(list.Guides[0].TaskBullets) != 2 {
+	f.call(f.alice, http.MethodGet, "/api/model-guides?taskType=Code%20Review", "", http.StatusOK, "list guides", &list)
+	if len(list.Guides) != 1 || list.Guides[0].Revision != 4 || list.Guides[0].AliasCount != 1 || list.Guides[0].Summary != "Fast and cheap." || len(list.Guides[0].TaskBullets) != 2 || !slices.Equal(list.TaskTypes, []string{"code-review", "ui-verification"}) {
 		t.Fatalf("list = %+v", list)
+	}
+	var observedList store.ModelGuideList
+	alice.ok("model_guides", `{"action":"list","taskType":"Ui Verification"}`, &observedList)
+	if len(observedList.Guides) != 1 || len(observedList.Guides[0].TaskBullets) != 0 || observedList.Guides[0].TaskType != "ui-verification" {
+		t.Fatalf("list observation-only label = %+v", observedList)
+	}
+	f.call(f.bob, http.MethodGet, "/api/model-guides", "", http.StatusOK, "another person's guide list", &list)
+	if len(list.Guides) != 0 || len(list.TaskTypes) != 0 {
+		t.Fatalf("another owner's labels leaked: %+v", list)
 	}
 	var detail store.ModelGuideDetail
 	f.call(f.alice, http.MethodGet, "/api/model-guides/flash-1017", "", http.StatusOK, "guide detail", &detail)
 	if detail.Guide.ID != "flash-1017" || len(detail.Revisions) != 4 || detail.Revisions[0].Revision != 4 ||
-		detail.Observations.Total != 1 || len(detail.Facts.Providers) != 1 || len(detail.Stats) != 0 || detail.Observations.Observations[0].TaskType != "review" {
+		detail.Observations.Total != 1 || len(detail.Facts.Providers) != 1 || len(detail.Stats) != 0 || detail.Observations.Observations[0].TaskType != "ui-verification" {
 		t.Fatalf("detail = %+v", detail)
 	}
 	facts := detail.Facts

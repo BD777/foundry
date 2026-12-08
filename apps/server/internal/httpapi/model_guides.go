@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -71,17 +73,32 @@ func modelGuideNotFound(err error) error {
 }
 
 func (s *Server) listModelGuides(ctx context.Context, ownerUserID, taskType string) (store.ModelGuideList, error) {
-	if taskType != "" && !store.ValidModelTaskTypeID(taskType) {
-		return store.ModelGuideList{}, modelGuideInvalid("taskType must be a stable task ID of at most 40 characters")
+	taskType, err := store.NormalizeModelTaskType(taskType)
+	if err != nil {
+		return store.ModelGuideList{}, modelGuideWriteError(err)
 	}
 	guides, err := s.store.ListModelGuides(ctx, ownerUserID)
 	if err != nil {
 		return store.ModelGuideList{}, err
 	}
-	list := store.ModelGuideList{Guides: make([]store.ModelGuideSummary, 0, len(guides))}
-	for _, guide := range guides {
-		list.Guides = append(list.Guides, modelGuideSummary(guide, taskType))
+	observed, err := s.store.ModelObservationTaskTypes(ctx, ownerUserID)
+	if err != nil {
+		return store.ModelGuideList{}, err
 	}
+	list := store.ModelGuideList{Guides: make([]store.ModelGuideSummary, 0, len(guides))}
+	labels := make(map[string]struct{})
+	for _, guide := range guides {
+		for label := range guide.TaskNotes {
+			labels[label] = struct{}{}
+		}
+		for _, label := range observed[guide.ID] {
+			labels[label] = struct{}{}
+		}
+		if _, hasNotes := guide.TaskNotes[taskType]; taskType == "" || hasNotes || slices.Contains(observed[guide.ID], taskType) {
+			list.Guides = append(list.Guides, modelGuideSummary(guide, taskType))
+		}
+	}
+	list.TaskTypes = slices.Sorted(maps.Keys(labels))
 	return list, nil
 }
 
@@ -176,10 +193,11 @@ func (s *Server) modelGuideFacts(ctx context.Context, ownerUserID string, guide 
 // resolveModelGuide maps a provider's model id to the person's guide; with
 // none it suggests the canonical id to create one under.
 func (s *Server) resolveModelGuide(ctx context.Context, ownerUserID string, target store.ModelGuideAlias, taskType string) (store.ModelGuideResolution, error) {
-	if taskType != "" && !store.ValidModelTaskTypeID(taskType) {
-		return store.ModelGuideResolution{}, modelGuideInvalid("taskType must be a stable task ID of at most 40 characters")
+	taskType, err := store.NormalizeModelTaskType(taskType)
+	if err != nil {
+		return store.ModelGuideResolution{}, modelGuideWriteError(err)
 	}
-	target, err := normalizeModelGuideTarget(target)
+	target, err = normalizeModelGuideTarget(target)
 	if err != nil {
 		return store.ModelGuideResolution{}, err
 	}

@@ -9,26 +9,6 @@ x-oapi-codegen:
 paths: {}
 components:
   schemas:
-    ModelTaskType:
-      type: object
-      additionalProperties: false
-      required: [id, label]
-      properties:
-        id: { type: string, minLength: 1, maxLength: 40 }
-        label: { type: string, minLength: 1, maxLength: 120 }
-        description: { type: string, maxLength: 120 }
-        archived: { type: boolean }
-    ModelTaskVocabulary:
-      type: object
-      additionalProperties: false
-      required: [revision, taskTypes]
-      properties:
-        revision: { type: integer, minimum: 0 }
-        taskTypes:
-          type: array
-          maxItems: 64
-          items:
-            $ref: "#/components/schemas/ModelTaskType"
     ModelProviderLimits:
       type: object
       additionalProperties: false

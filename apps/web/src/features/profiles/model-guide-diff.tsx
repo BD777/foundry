@@ -1,10 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  ModelGuide,
-  ModelGuideSections,
-  ModelTaskType,
-} from "@bd777/foundry-protocol";
+import type { ModelGuide, ModelGuideSections } from "@bd777/foundry-protocol";
 import { getModelGuideRevision } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { FileDiff } from "../../components/ui/file-diff";
@@ -19,7 +15,6 @@ import { modelGuideSectionKeys } from "./model-guide-sections";
 function sectionText(
   guide: ModelGuide,
   heading: (key: keyof ModelGuideSections) => string,
-  taskHeading: (id: string) => string,
 ): string {
   return [
     ...modelGuideSectionKeys.map(
@@ -29,7 +24,7 @@ function sectionText(
       .sort(([a], [b]) => a.localeCompare(b))
       .map(
         ([id, bullets]) =>
-          `## ${taskHeading(id)}\n${bullets.map((bullet) => `- ${bullet}`).join("\n")}\n`,
+          `## ${id}\n${bullets.map((bullet) => `- ${bullet}`).join("\n")}\n`,
       ),
   ].join("\n");
 }
@@ -38,11 +33,9 @@ function sectionText(
 export function ModelGuideRevisions({
   guide,
   revisions,
-  taskTypes,
 }: {
   guide: ModelGuide;
   revisions: { revision: number; changeSummary: string }[];
-  taskTypes: ModelTaskType[];
 }) {
   const { t } = useTranslation("profiles");
   const [picked, setPicked] = useState("");
@@ -67,17 +60,15 @@ export function ModelGuideRevisions({
   }, [guide.id, picked]);
   const heading = (key: keyof ModelGuideSections) =>
     t(`modelGuides.sections.${key}`);
-  const taskHeading = (id: string) =>
-    taskTypes.find((task) => task.id === id)?.label ?? id;
   const before = useMemo(
-    () => (snapshot ? sectionText(snapshot, heading, taskHeading) : ""),
+    () => (snapshot ? sectionText(snapshot, heading) : ""),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [snapshot, t, taskTypes],
+    [snapshot, t],
   );
   const after = useMemo(
-    () => sectionText(guide, heading, taskHeading),
+    () => sectionText(guide, heading),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [guide, t, taskTypes],
+    [guide, t],
   );
   const options: SelectMenuOption[] = [
     { value: "", label: t("modelGuides.compareNone") },

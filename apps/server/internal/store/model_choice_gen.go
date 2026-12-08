@@ -89,17 +89,3 @@ type ModelQuotaWindow struct {
 	// ObservedAt RFC3339. Omitted when the source cannot attest observation time.
 	ObservedAt string `json:"observedAt,omitempty"`
 }
-
-// ModelTaskType defines model for ModelTaskType.
-type ModelTaskType struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Description string `json:"description,omitempty"`
-	Archived    bool   `json:"archived,omitempty"`
-}
-
-// ModelTaskVocabulary defines model for ModelTaskVocabulary.
-type ModelTaskVocabulary struct {
-	Revision  int                           `json:"revision"`
-	TaskTypes jsonempty.List[ModelTaskType] `json:"taskTypes"`
-}

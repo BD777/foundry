@@ -1,8 +1,8 @@
 import { ChevronRight } from "lucide-react";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ModelGuideSummary, ModelTaskType } from "@bd777/foundry-protocol";
-import { getModelTaskVocabulary, listModelGuides } from "../../api";
+import type { ModelGuideSummary } from "@bd777/foundry-protocol";
+import { listModelGuides } from "../../api";
 import { ClampedText } from "../../components/ui/clamped-text";
 import { SelectMenu } from "../../components/ui/select-menu";
 import { ActionRow } from "../../components/ui/action-row";
@@ -25,8 +25,7 @@ export function ModelGuidesSection({
   const { t } = useTranslation("profiles");
   const [guides, setGuides] = useState<ModelGuideSummary[]>();
   const [error, setError] = useState(false);
-  const [vocabularyFailed, setVocabularyFailed] = useState(false);
-  const [taskTypes, setTaskTypes] = useState<ModelTaskType[]>([]);
+  const [taskTypes, setTaskTypes] = useState<string[]>([]);
   const [taskType, setTaskType] = useState("");
   const [revision, setRevision] = useState(0);
   const requested = useRef(readPageQuery("guide"));
@@ -34,31 +33,15 @@ export function ModelGuidesSection({
 
   useEffect(() => {
     let active = true;
-    getModelTaskVocabulary().then(
-      (vocabulary) => {
-        if (active) setTaskTypes(vocabulary.taskTypes);
-      },
-      () => {
-        if (active) setVocabularyFailed(true);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
     setGuides(undefined);
     setError(false);
     listModelGuides(taskType).then(
-      (list) => {
-        if (active)
-          setGuides(
-            taskType
-              ? list.guides.filter((guide) => guide.taskBullets?.length)
-              : list.guides,
-          );
+      (next) => {
+        if (!active) return;
+        const labels = next.taskTypes ?? [];
+        setTaskTypes(labels);
+        setGuides(next.guides);
+        if (taskType && !labels.includes(taskType)) setTaskType("");
       },
       () => {
         if (active) setError(true);
@@ -87,21 +70,13 @@ export function ModelGuidesSection({
           value={taskType ? `task:${taskType}` : "all"}
           options={[
             { value: "all", label: t("modelGuides.allTasks") },
-            ...taskTypes.map((task) => ({
-              value: `task:${task.id}`,
-              label: task.archived
-                ? t("modelGuides.archivedTask", { label: task.label })
-                : task.label,
-            })),
+            ...taskTypes.map((label) => ({ value: `task:${label}`, label })),
           ]}
           onChange={(value) =>
             setTaskType(value === "all" ? "" : value.slice(5))
           }
         />
       </div>
-      {vocabularyFailed ? (
-        <MutedText>{t("modelGuides.vocabularyFailed")}</MutedText>
-      ) : null}
       <UnlinkedModels catalog={{ servers, agents }} />
       {error ? (
         <Alert

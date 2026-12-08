@@ -44,24 +44,9 @@ func (s *Server) modelSelectionRefusal(ctx context.Context, actor Actor, userID 
 	return &statusError{http.StatusConflict, e}
 }
 
-func (s *Server) validateSessionModelMetadata(ctx context.Context, userID, taskType, reason string) error {
+func validateModelChoiceReason(reason string) error {
 	if utf8.RuneCountInString(reason) > 300 {
 		return invalid("modelChoiceReason must be at most 300 characters")
-	}
-	if taskType == "" {
-		return nil
-	}
-	if userID == "" || utf8.RuneCountInString(taskType) > 40 {
-		return invalid("taskType must name an active task type in model_guides")
-	}
-	vocabulary, err := s.store.GetModelTaskVocabulary(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(vocabulary.TaskTypes, func(entry store.ModelTaskType) bool {
-		return entry.ID == taskType && !entry.Archived
-	}) {
-		return invalid("taskType must name an active task type in model_guides")
 	}
 	return nil
 }
