@@ -176,12 +176,36 @@ Server CPU（perf，60 s，199 Hz）：
 
 补丁 7 的慢 MCP 记录：自重启起没有出现 ≥1 s 的 MCP 工具调用。
 
+### 补丁 9（CHAT-12）：项目文件重写只读已存摘要
+
+**原因：** 每次重写都经 `PromptInput` → `workspaceCandidates` → `Digests.Sync`，对该用户所有可读工作区重新收集源数据（连接器、设备账号、会话、文件）。而触发重写的 `refreshWorkspaceDigests` 刚刚刷新过变化的那个工作区。
+
+**修复：**
+
+- 新增 `workspacedigest.Service.Stored`：返回该用户仍可读的工作区的已存摘要（用 `Readable` 重新核对权限），只为从未计算过的摘要收集源数据。重写改用它。
+- 真实回合的 `PromptInput` 仍用 `Sync`，运行看到的提示词不变；这些回合同时也让已存摘要保持新鲜。
+- 改名、改用途（`UpdateWorkspaceDetails`）现在调用 `refreshWorkspaceDigests`。`refreshWorkspaceDigests` 的注释本来就要求改名时刷新，但这条路由原先没有调用。
+- 测试：新增 `TestStoredDigestsCollectOnlyWhatIsMissing`（缺失的摘要收集一次、第二次读不再收集、失去权限的工作区被去掉）；归档与改名两个测试改为走真实路径刷新。
+
+2026-12-08 19:54:07Z 发布：dev Server `de79778c9b83`（PR #377），Web 不变（`e865c51b7ef358d2`）。
+
+| perf，60 s                      |                          补丁 5–8 后 |                                    补丁 9 后 |
+| ------------------------------- | -----------------------------------: | -------------------------------------------: |
+| 启动后第 1–2 分钟 Server 占单核 |                                  76% |       50%（第 1:45–2:45 分钟，load1 7.8–12） |
+| 其中项目文件重写（占样本比例）  | 62%，其中 `workspacedigest.Sync` 52% | 19.7%，`Sync`/`Collect` 不再出现在重写路径中 |
+| 启动后第 11 分钟 Server 占单核  |               22%（3 个 Claude CLI） |         44%（6 个 Claude CLI，load1 约 3.9） |
+| 其中项目文件重写                |                               未上榜 |                                       未上榜 |
+| 其中设备轮询 `handleDeviceWork` |                                34.7% |                                        24.1% |
+
+第 11 分钟的总 CPU 随主机上活跃会话的多少变化（这次的 Claude CLI 是上次的两倍），不能直接比；可比的是项目文件重写占比：启动时从 62% 降到约 20%，稳态不上榜。
+
+**补丁 7 的发现：** 这次启动后第 6–13 分钟，87 条 ≥1 s 的请求里有 85 条是 `POST /api/mcp`，按工具看全是 `operate_resource`：66 条 `op=run`，其余为 `cleanup`、`put_files`、`get_file`。这些是 `remote-check` / `remote-build` 的远端计算调用；DEVTOOL 补丁后 `run` 会在设备上一直等到任务结束（最长一个等待窗口），本来就是长调用。所以 `POST /api/mcp` 的“慢请求”主要是有意的长等待，不是 Server 慢；慢请求统计应把这类调用排除在外。
+
 ## 待办
 
-- 启动时的项目文件重写：`PromptInput` 经 `workspacedigest.Sync` 对每个可读工作区重新收集源数据；重写时应读取已存的摘要，只补缺失的（启动后第 1–2 分钟占 62% CPU）。
 - 助理维护 `CheckPinned` → `workspaceAccounts` → `RecentAccountSessions`（稳态 14%）。
 - `GET /api/model-guides/haiku` 34–54 s（DEV-375 的路由），已交给其负责人。
-- `POST /api/mcp` 的慢调用：补丁 7 已上线，等它在正常负载下记录到再定位。
-- `GET /api/pending-items` 每次读都在请求里做对账（列出全部打开的事项、每个助理最多 200 条收件箱、工作区标题）。
+- `POST /api/mcp` 的慢请求：补丁 7 显示主要是 `operate_resource` 的有意长等待；慢请求日志应排除这类工具，剩下的再定位。
+- `GET /api/pending-items` 每次读都在请求里做对账，当前开销小，暂不重做；终态与原因见 Roadmap CHAT-11。
 - 其余走写连接的热路径读；Web 工作面板 3 s 轮询（每次请求的开销已降，节奏暂不改）。
 - 主机：sg-chaos 2 核 7.7 GiB，swap 约 6–7 GiB，有 6 个两个月前起的交互式 `claude` 进程仍在运行（不归本事项处理）。
