@@ -1946,6 +1946,50 @@ test("a completed item keeps evidence in compact details and does not ask for ve
   await page.unmount();
 });
 
+test("completion evidence leaves out entries with nothing to show and keeps a reference without a summary", async () => {
+  const { ItemPlan } =
+    await import("../src/features/personal-agent/person-list-plan.tsx");
+  const item = {
+    id: "empty-evidence",
+    status: "done",
+    plan: {
+      mode: "execute",
+      evidence: [
+        { kind: "file", ref: "acc-fb6b/a.txt", summary: "" },
+        { kind: "note", ref: "  ", summary: "   " },
+      ],
+    },
+  };
+  const page = await render(ItemPlan, {
+    item,
+    items: [item],
+    workspaces: [],
+    operations: [],
+  });
+  const details = page.container.querySelector("[data-plan-details]");
+  const entries = [...details.querySelectorAll("li")];
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].textContent.trim(), "acc-fb6b/a.txt");
+  await page.unmount();
+
+  const none = {
+    ...item,
+    plan: {
+      mode: "execute",
+      evidence: [{ kind: "note", ref: "", summary: "" }],
+    },
+  };
+  const bare = await render(ItemPlan, {
+    item: none,
+    items: [none],
+    workspaces: [],
+    operations: [],
+  });
+  assert.doesNotMatch(bare.container.textContent, /Completion evidence/);
+  assert.equal(bare.container.querySelectorAll("li").length, 0);
+  await bare.unmount();
+});
+
 test("an open item whose run the assistant checked shows the result, not a pending check", async () => {
   const { ItemPlan } =
     await import("../src/features/personal-agent/person-list-plan.tsx");

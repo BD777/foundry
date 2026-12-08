@@ -17,7 +17,7 @@ export const personalAgent = {
     sessionLabel: "Session",
     expandReason: "Show reason",
     collapseReason: "Hide reason",
-    defaultEffort: "Runtime default",
+    defaultEffort: "Default effort",
     session: "Open helper session",
     loading: "Loading…",
     older: "Show earlier switches",

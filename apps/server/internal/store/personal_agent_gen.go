@@ -872,8 +872,11 @@ type PersonalAgentItemStatus = string
 type SessionModelBindingFacts struct {
 	Runtime   string `json:"runtime"`
 	ProfileID string `json:"profileId,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Effort    string `json:"effort,omitempty"`
+
+	// ProfileLabel The connection's display name, set by the Server on reads.
+	ProfileLabel string `json:"profileLabel,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Effort       string `json:"effort,omitempty"`
 }
 
 // SessionModelSwitch defines model for SessionModelSwitch.

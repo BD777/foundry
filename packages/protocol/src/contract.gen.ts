@@ -3926,6 +3926,8 @@ interface components {
     SessionModelBindingFacts: {
       runtime: string;
       profileId?: string;
+      /** @description The connection's display name, set by the Server on reads. */
+      profileLabel?: string;
       model?: string;
       effort?: string;
     };

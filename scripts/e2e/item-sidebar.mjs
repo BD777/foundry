@@ -567,9 +567,7 @@ export async function checkItemSidebar(stack, page, assistant, screenshots) {
   await addApproval();
   const view = article.getByRole("button", { name: "View", exact: true });
   await article.getByText("2 requests need you").waitFor();
-  await article
-    .getByText(/3 questions · 1 approval · Oldest 2 hours ago/)
-    .waitFor();
+  await article.getByText(/3 questions · 1 approval · Oldest 2h/).waitFor();
   await view.press("Enter");
   await needsDialog.getByRole("button", { name: /^批准只读权限/ }).click();
   const backToRequests = needsDialog.getByRole("button", {

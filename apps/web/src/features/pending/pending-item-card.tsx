@@ -40,7 +40,7 @@ import { MetaLine } from "../../components/ui/meta-line";
 import { RowMenu, type RowMenuItem } from "../../components/ui/row-menu";
 import { pendingDecisionQuestion } from "../../lib/pending-display";
 import { CompactTime } from "../../components/ui/compact-time";
-import { fullWhen, relativeWhen } from "../../lib/time-format";
+import { compactWhen, fullWhen } from "../../lib/time-format";
 import {
   pendingApprovalDetail,
   pendingCanReply,
@@ -665,7 +665,7 @@ export function PendingItemCard({
           >
             {t("item.resolved", {
               state: t(pendingStatusKey(item)),
-              when: relativeWhen(resolvedAt),
+              when: compactWhen(resolvedAt),
             })}
           </time>
         ) : grouped ? null : (

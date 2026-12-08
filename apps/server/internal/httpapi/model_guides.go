@@ -85,16 +85,21 @@ func (s *Server) listModelGuides(ctx context.Context, ownerUserID, taskType stri
 	if err != nil {
 		return store.ModelGuideList{}, err
 	}
+	attempted, err := s.store.ModelGuideStatTaskTypes(ctx, ownerUserID)
+	if err != nil {
+		return store.ModelGuideList{}, err
+	}
 	list := store.ModelGuideList{Guides: make([]store.ModelGuideSummary, 0, len(guides))}
 	labels := make(map[string]struct{})
 	for _, guide := range guides {
 		for label := range guide.TaskNotes {
 			labels[label] = struct{}{}
 		}
-		for _, label := range observed[guide.ID] {
+		for _, label := range slices.Concat(observed[guide.ID], attempted[guide.ID]) {
 			labels[label] = struct{}{}
 		}
-		if _, hasNotes := guide.TaskNotes[taskType]; taskType == "" || hasNotes || slices.Contains(observed[guide.ID], taskType) {
+		if _, hasNotes := guide.TaskNotes[taskType]; taskType == "" || hasNotes ||
+			slices.Contains(observed[guide.ID], taskType) || slices.Contains(attempted[guide.ID], taskType) {
 			list.Guides = append(list.Guides, modelGuideSummary(guide, taskType))
 		}
 	}

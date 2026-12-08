@@ -2,7 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
 import { AppLink } from "../../components/ui/app-link";
-import { relativeWhen } from "../../lib/time-format";
+import { CompactTime } from "../../components/ui/compact-time";
 import { chatHref, itemHref } from "../../lib/in-app-navigation";
 
 function SourceLink({
@@ -87,9 +87,7 @@ export function PendingSourceLine({
         {time ? (
           <span className="flex shrink-0 items-center gap-1.5">
             {hasSource ? <span aria-hidden="true">·</span> : null}
-            <time className="tabular-nums" dateTime={time} title={time}>
-              {relativeWhen(time)}
-            </time>
+            <CompactTime at={time} />
           </span>
         ) : null}
       </div>

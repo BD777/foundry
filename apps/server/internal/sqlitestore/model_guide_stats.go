@@ -9,14 +9,9 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
-// ModelGuideTaskStats joins usage to the binding and task recorded with each
-// accepted input and attempt. Older turns fall back to metered input facts.
-func (s *Store) ModelGuideTaskStats(ctx context.Context, owner, guideID string) ([]store.ModelGuideTaskStats, error) {
-	canonical, err := s.modelGuideCanonicalNames(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.reader().QueryContext(ctx, `WITH canon AS (
+// The attempt sources shared by the stats and by the task labels the guide
+// list offers: a label is offered exactly when it has an attempt here.
+const modelGuideAttemptSources = `WITH canon AS (
    SELECT json_extract(value, '$.runtime') AS runtime, json_extract(value, '$.profileId') AS profile_id,
     json_extract(value, '$.name') AS name, json_extract(value, '$.guideModel') AS guide_model
    FROM json_each(?)
@@ -50,12 +45,33 @@ func (s *Store) ModelGuideTaskStats(ctx context.Context, owner, guideID string) 
     COALESCE(MAX(CASE WHEN m.meter_id = '' THEN m.input_tokens + m.cache_read_tokens + m.cache_write_tokens + m.output_tokens END),
      SUM(m.input_tokens + m.cache_read_tokens + m.cache_write_tokens + m.output_tokens)) AS tokens
    FROM attempt_bindings b JOIN model_admission_meters m USING(session_id, attempt_id)
-   GROUP BY b.session_id, b.attempt_id
- ), attempts AS (
-   SELECT t.id, t.task_type,
+   GROUP BY b.session_id, b.attempt_id`
+
+const modelGuideAttemptIdentity = `
     COALESCE(NULLIF(u.runtime, ''), b.runtime, t.provider) AS runtime,
     COALESCE(NULLIF(u.profile_id, ''), b.profile_id, t.profile_id, '') AS profile_id,
-    COALESCE(c.guide_model, NULLIF(u.model, ''), NULLIF(u.requested_model, ''), NULLIF(b.model, ''), t.model, '') AS model,
+    COALESCE(c.guide_model, NULLIF(u.model, ''), NULLIF(u.requested_model, ''), NULLIF(b.model, ''), t.model, '') AS model`
+
+const modelGuideAttemptFrom = `
+   FROM tagged t LEFT JOIN attempt_bindings b ON b.session_id = t.id AND b.input_id = t.input_id
+   LEFT JOIN meters m ON m.session_id = b.session_id AND m.attempt_id = b.attempt_id
+   LEFT JOIN usage_turns u ON u.session_id = t.id AND u.input_id = t.input_id AND u.user_id = ?
+    AND COALESCE(b.latest, 1) = 1
+   LEFT JOIN canon c ON c.runtime = u.runtime AND c.profile_id = u.profile_id
+    AND c.name = lower(COALESCE(NULLIF(u.requested_model, ''), u.model))
+   WHERE u.input_id IS NOT NULL OR t.switched OR b.released_ms IS NOT NULL
+    OR (t.status IN ('completed','failed','canceled') AND json_extract(t.payload_json,'$.startedAt') <> '')`
+
+// modelGuideOfAttempt names the guide whose most specific alias matches the
+// attempt's runtime, provider and model.
+const modelGuideOfAttempt = `(SELECT guide_id FROM model_guide_aliases m
+   WHERE m.owner_user_id = ? AND lower(m.model) = lower(a.model)
+     AND (m.provider_id = '' OR m.provider_id = a.profile_id)
+     AND (m.runtime = '' OR m.runtime = a.runtime)
+   ORDER BY (m.provider_kind <> '') + (m.provider_id <> '') + (m.runtime <> '') DESC, m.guide_id
+   LIMIT 1)`
+
+const modelGuideAttemptMetrics = `
     COALESCE(NULLIF(b.outcome, ''), u.outcome, CASE WHEN COALESCE(b.latest, 1) = 1 THEN t.status ELSE '' END) AS outcome,
     COALESCE(u.duration_ms, MAX(b.released_ms - b.admitted_ms, 0), 0) AS duration_ms,
     COALESCE(m.tokens, u.input_tokens + u.cache_read_tokens + u.cache_write_tokens + u.output_tokens, 0) AS tokens,
@@ -68,27 +84,23 @@ func (s *Store) ModelGuideTaskStats(ctx context.Context, owner, guideID string) 
        ELSE t.input_id END)
      AND json_extract(e.payload_json, '$.metadata.workerFailure.code') IN ('model_rate_limit','model_quota_exhausted')
      AND (' ' || json_extract(e.payload_json, '$.detail') || ' ') GLOB '*[^0-9]429[^0-9]*') AS observed_429
-   FROM tagged t LEFT JOIN attempt_bindings b ON b.session_id = t.id AND b.input_id = t.input_id
-   LEFT JOIN meters m ON m.session_id = b.session_id AND m.attempt_id = b.attempt_id
-   LEFT JOIN usage_turns u ON u.session_id = t.id AND u.input_id = t.input_id AND u.user_id = ?
-    AND COALESCE(b.latest, 1) = 1
-   LEFT JOIN canon c ON c.runtime = u.runtime AND c.profile_id = u.profile_id
-    AND c.name = lower(COALESCE(NULLIF(u.model, ''), u.requested_model))
-   WHERE u.input_id IS NOT NULL OR t.switched OR b.released_ms IS NOT NULL
-    OR (t.status IN ('completed','failed','canceled') AND json_extract(t.payload_json,'$.startedAt') <> '')
- )
+`
+
+// ModelGuideTaskStats joins usage to the binding and task recorded with each
+// accepted input and attempt. Older turns fall back to metered input facts.
+func (s *Store) ModelGuideTaskStats(ctx context.Context, owner, guideID string) ([]store.ModelGuideTaskStats, error) {
+	canonical, err := s.modelGuideCanonicalNames(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.reader().QueryContext(ctx, modelGuideAttemptSources+` ), attempts AS (
+   SELECT t.id, t.task_type,`+modelGuideAttemptIdentity+","+modelGuideAttemptMetrics+modelGuideAttemptFrom+` )
  SELECT runtime, task_type, COUNT(DISTINCT id), COUNT(*),
   SUM(outcome = 'completed'), SUM(outcome = 'failed'), SUM(switched),
   SUM(duration_ms > 0), SUM(metered OR tokens > 0), SUM(duration_ms), SUM(tokens), SUM(observed_429)
- FROM attempts a WHERE runtime <> '' AND model <> '' AND ? = (
-   SELECT guide_id FROM model_guide_aliases m
-   WHERE m.owner_user_id = ? AND lower(m.model) = lower(a.model)
-     AND (m.provider_id = '' OR m.provider_id = a.profile_id)
-     AND (m.runtime = '' OR m.runtime = a.runtime)
-   ORDER BY (m.provider_kind <> '') + (m.provider_id <> '') + (m.runtime <> '') DESC, m.guide_id
-   LIMIT 1
- )
- GROUP BY runtime, task_type ORDER BY runtime, task_type`, canonical, owner, owner, owner, guideID, owner)
+ FROM (SELECT a.*, `+modelGuideOfAttempt+` AS guide_id FROM attempts a WHERE runtime <> '' AND model <> '')
+ WHERE guide_id = ?
+ GROUP BY runtime, task_type ORDER BY runtime, task_type`, canonical, owner, owner, owner, owner, guideID)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +116,35 @@ func (s *Store) ModelGuideTaskStats(ctx context.Context, owner, guideID string) 
 		stats = append(stats, group)
 	}
 	return stats, rows.Err()
+}
+
+// ModelGuideStatTaskTypes returns, for each guide, the task labels that have
+// an attempt in ModelGuideTaskStats. It skips the per-attempt metrics, so the
+// guide list can call it for every guide at once.
+func (s *Store) ModelGuideStatTaskTypes(ctx context.Context, owner string) (map[string][]string, error) {
+	canonical, err := s.modelGuideCanonicalNames(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.reader().QueryContext(ctx, modelGuideAttemptSources+` ), attempts AS (
+   SELECT t.id, t.task_type,`+modelGuideAttemptIdentity+`
+   `+modelGuideAttemptFrom+` )
+ SELECT DISTINCT guide_id, task_type
+ FROM (SELECT a.*, `+modelGuideOfAttempt+` AS guide_id FROM attempts a WHERE runtime <> '' AND model <> '')
+ WHERE guide_id IS NOT NULL`, canonical, owner, owner, owner, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	labels := make(map[string][]string)
+	for rows.Next() {
+		var guideID, label string
+		if err := rows.Scan(&guideID, &label); err != nil {
+			return nil, err
+		}
+		labels[guideID] = append(labels[guideID], label)
+	}
+	return labels, rows.Err()
 }
 
 // ModelGuideUsageBinding finds the binding metered for an exact input.
@@ -152,7 +193,9 @@ func (s *Store) ModelGuideFollowedEvidence(ctx context.Context, owner, writer, s
 // modelGuideCanonicalNames maps each model id that this owner's usage links
 // (requested alias ↔ id the provider reported) to the id a guide alias names,
 // as JSON rows for the stats query. A linked pair with no alias on either side
-// maps nothing.
+// maps nothing, and neither does an id that links to more than one guide (a
+// plan-mode turn dispatched as haiku is served by sonnet, which another
+// request also names): the stats then keep the turn's own id.
 func (s *Store) modelGuideCanonicalNames(ctx context.Context, owner string) (string, error) {
 	type canonicalName struct {
 		Runtime    string `json:"runtime"`
@@ -207,7 +250,22 @@ func (s *Store) modelGuideCanonicalNames(ctx context.Context, owner string) (str
 	if err := pairRows.Err(); err != nil {
 		return "", err
 	}
-	raw, err := json.Marshal(canonical)
+	type nameKey struct{ runtime, profileID, name string }
+	guides := map[nameKey]map[string]bool{}
+	for _, row := range canonical {
+		key := nameKey{row.Runtime, row.ProfileID, row.Name}
+		if guides[key] == nil {
+			guides[key] = map[string]bool{}
+		}
+		guides[key][row.GuideModel] = true
+	}
+	unambiguous := canonical[:0]
+	for _, row := range canonical {
+		if len(guides[nameKey{row.Runtime, row.ProfileID, row.Name}]) == 1 {
+			unambiguous = append(unambiguous, row)
+		}
+	}
+	raw, err := json.Marshal(unambiguous)
 	if err != nil {
 		return "", err
 	}

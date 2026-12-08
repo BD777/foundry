@@ -2,7 +2,7 @@ import { ChevronDown, ChevronUp, MessageCircleQuestion } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AgentQuestion } from "@bd777/foundry-protocol";
-import { relativeWhen } from "../../lib/time-format";
+import { CompactTime } from "../ui/compact-time";
 import { Button } from "../ui/button";
 import { FieldHint } from "../ui/field";
 import { IconBox } from "../ui/icon-box";
@@ -134,13 +134,7 @@ export function AgentQuestionCard({
             {at ? (
               <>
                 <span aria-hidden="true">·</span>
-                <time
-                  className="shrink-0 tabular-nums"
-                  dateTime={at}
-                  title={at}
-                >
-                  {relativeWhen(at)}
-                </time>
+                <CompactTime at={at} className="shrink-0" />
               </>
             ) : null}
           </div>

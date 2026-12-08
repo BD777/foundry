@@ -12,10 +12,6 @@ import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { AppLink } from "../../components/ui/app-link";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import {
-  ContextHeading,
-  ContextSection,
-} from "../../components/ui/context-card";
 import { serverErrorText } from "../../lib/errors";
 import { chatHref } from "../../lib/in-app-navigation";
 import { fullWhen } from "../../lib/time-format";
@@ -34,8 +30,8 @@ function ModelName({
         showAccount ? "min-w-0 truncate" : "max-w-[55%] shrink-0 truncate"
       }
       title={
-        showAccount && binding.profileId
-          ? `${model} · ${binding.profileId}`
+        showAccount && binding.profileLabel
+          ? `${model} · ${binding.profileLabel}`
           : model
       }
     >
@@ -109,8 +105,10 @@ export function ItemModelHistory({
   const { t } = useTranslation("personalAgent");
   if (!histories?.length) return null;
   return (
-    <ContextSection className="grid min-w-0 gap-3 px-3 py-3">
-      <ContextHeading>{t("modelHistory.title")}</ContextHeading>
+    <section className="grid min-w-0 gap-3">
+      <h3 className="text-sm font-semibold text-ink">
+        {t("modelHistory.title")}
+      </h3>
       {histories.map((history) => (
         <HistoryRow
           key={history.sessionId}
@@ -126,7 +124,7 @@ export function ItemModelHistory({
           }
         />
       ))}
-    </ContextSection>
+    </section>
   );
 }
 
@@ -206,12 +204,12 @@ function HistoryRow({
         <Badge dot={false} size="xs" className="shrink-0">
           {history.current.effort || t("modelHistory.defaultEffort")}
         </Badge>
-        {history.current.profileId ? (
+        {history.current.profileLabel ? (
           <span
             className="min-w-0 flex-1 truncate text-xs font-normal text-ink-muted"
-            title={history.current.profileId}
+            title={history.current.profileLabel}
           >
-            {history.current.profileId}
+            {history.current.profileLabel}
           </span>
         ) : null}
       </div>

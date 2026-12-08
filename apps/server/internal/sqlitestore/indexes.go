@@ -24,6 +24,10 @@ func indexStatements() []string {
 		// sessions that hold timers (DEV-395; it read every Claude session of
 		// the device, 80–110 ms per poll on dev).
 		`CREATE INDEX IF NOT EXISTS idx_agent_sessions_scheduled ON agent_sessions (device_id) WHERE json_extract(payload_json, '$.scheduled') IS NOT NULL`,
+		// The model guide stats and the guide list's task labels: only the
+		// sessions that carry a task type (they parsed every session's payload;
+		// 0.21 s on a copy of the dev tables, 0.03 s with it).
+		`CREATE INDEX IF NOT EXISTS idx_agent_sessions_task_type ON agent_sessions (json_extract(payload_json, '$.input.taskType')) WHERE json_extract(payload_json, '$.input.taskType') <> ''`,
 		`CREATE INDEX IF NOT EXISTS idx_agent_session_events_session_created ON agent_session_events (session_id, created_at ASC)`,
 		// AgentSessionStateEvents: only the events that have a state key.
 		`CREATE INDEX IF NOT EXISTS idx_agent_session_events_state ON agent_session_events (session_id, created_at, state_key) WHERE state_key <> ''`,
