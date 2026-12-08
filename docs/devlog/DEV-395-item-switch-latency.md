@@ -138,11 +138,50 @@ Linux CI 的 contracts 任务（run 48106397243）报 `store.Store grew from 73 
 - **补丁 6：切换事项读两次**（Web）：`ItemConversation` 在会话载入最新回合 id 时又读了一次事项（6 次切换读了 10 次）。改为只在回合进行中、已知回合被新回合替换、回合结束时重读。
 - **补丁 7：慢 MCP 调用记录工具名**（Server）：≥1 s 的工具调用记录 `slow mcp tool: <name> op=<op> took X (preflight Y)`；请求日志只写路由名，无法定位 `POST /api/mcp` 的慢调用。
 
+### 补丁 5–8 发布与复测
+
+2026-12-08 19:04:21Z 发布：dev Server `cfb88a65dc1e`（同批带 DEV-396）、Web `e865c51b7ef358d2`。补丁 8 只改测试：`TestAssistantOperationAdoptsExistingOwnerWithoutDuplicateTasks` 在 Completed 反应写任务之前就检查了任务状态，在负载下偶发失败；改为最多等 5 s，-race 下 40/40 通过。
+
+Server CPU（perf，60 s，199 Hz）：
+
+|                                                   | 补丁 1–4 后（15:57Z） |                          补丁 5–8 后 |
+| ------------------------------------------------- | --------------------: | -----------------------------------: |
+| 启动后第 1–2 分钟                                 |  67%（load1 约 10.8） |                    76%（load1 约 6） |
+| 启动后第 11–12 分钟                               | 75%（load1 7.4–10.5） |                  22%（load1 约 2.3） |
+| `refreshAssistantProjectFiles`，稳态              |                   40% |                        未上榜（<1%） |
+| `refreshAssistantProjectFiles`，启动后第 1–2 分钟 |                     — |                                  62% |
+| `handleDeviceWork` 设备轮询，稳态                 |                  7.1% | 34.7%（总量只有 22%，约合单核 7.6%） |
+
+- 合并之后，稳态下项目文件重写不再出现。
+- 启动时设备逐个重连，仍会连续跑几批重写，占 62%：每批为每个助理调用一次 `WriteProjectFiles`，而 `PromptInput` → `workspaceCandidates` → `workspacedigest.Sync` 会对该用户所有可读工作区重新 `Collect` 一遍。变化路径已经调过 `Refresh`，这里是重复计算，记入待办。
+- 稳态剩下的是设备轮询，以及助理维护里的 `CheckPinned` → `workspaceAccounts` → `RecentAccountSessions`（14%）。
+
+慢请求（≥1 s，启动后第 6–19 分钟）：0 条（补丁 1–4 后 424 条 / 1630 s，补丁前 647 条 / 2769 s）。自重启起只有 1 条慢请求：启动时的 `GET /api/agent-sessions/{id}/work`，6.2 s。
+
+主机（每 10 s 采样，13 分钟）：load1 平均 2.0、最高 6.1，swap 约 5.8 GiB，可用内存最低 2.3 GiB。
+
+**注意：** 这一时段（北京时间凌晨）主机上的活跃会话比之前少（只有 3 个 Claude CLI 在跑，此前常有 8 个以上），所以 load 和慢请求数量不能和前两次直接对比。可比的是 CPU 构成和每个请求的耗时。
+
+切换事项（真实浏览器，e2e-alice，3 个事项各切换 2 轮）。按每次切换触发的那组请求从发出到全部返回计时；Playwright 的 networkidle 因轮询一直达不到，不再用它计时：
+
+|                                              | 补丁 1–4 后                                | 补丁 5–8 后                       |
+| -------------------------------------------- | ------------------------------------------ | --------------------------------- |
+| 每次切换请求组完成                           | 448–1595 ms                                | 207–983 ms（6 次中 5 次 ≤390 ms） |
+| `GET /api/personal-agent/items/{id}`         | 每次切换 2 次（6 次切换 10 次），18–181 ms | 每次切换 1 次（6 次），23–40 ms   |
+| `GET /api/agent-sessions/{id}`               | p50 56 ms，最大 130 ms                     | p50 29 ms，最大 49 ms             |
+| `GET /api/assistants/{id}/composer-skills`   | 159 ms                                     | p50 86 ms，最大 137 ms            |
+| `GET /api/pending-items`（轮询）             | 749 ms                                     | p50 124 ms，最大 451 ms           |
+| `GET /api/foundry-data`                      | 1053 ms                                    | p50 80 ms，最大 158 ms            |
+| `GET /api/agent-sessions/links`（15 s 轮询） | 22 ms                                      | p50 5 ms，最大 14 ms              |
+
+补丁 7 的慢 MCP 记录：自重启起没有出现 ≥1 s 的 MCP 工具调用。
+
 ## 待办
 
+- 启动时的项目文件重写：`PromptInput` 经 `workspacedigest.Sync` 对每个可读工作区重新收集源数据；重写时应读取已存的摘要，只补缺失的（启动后第 1–2 分钟占 62% CPU）。
+- 助理维护 `CheckPinned` → `workspaceAccounts` → `RecentAccountSessions`（稳态 14%）。
 - `GET /api/model-guides/haiku` 34–54 s（DEV-375 的路由），已交给其负责人。
-- `POST /api/mcp` 的慢调用：补丁 7 上线后按工具名定位。
-- foundry-data（约 1 MB，p50 2.3 s，重启后各客户端同时拉取）。
+- `POST /api/mcp` 的慢调用：补丁 7 已上线，等它在正常负载下记录到再定位。
 - `GET /api/pending-items` 每次读都在请求里做对账（列出全部打开的事项、每个助理最多 200 条收件箱、工作区标题）。
 - 其余走写连接的热路径读；Web 工作面板 3 s 轮询（每次请求的开销已降，节奏暂不改）。
-- 主机：sg-chaos 2 核 7.7 GiB，swap 约 7 GiB，有 6 个两个月前起的交互式 `claude` 进程仍在运行（不归本事项处理）。
+- 主机：sg-chaos 2 核 7.7 GiB，swap 约 6–7 GiB，有 6 个两个月前起的交互式 `claude` 进程仍在运行（不归本事项处理）。
