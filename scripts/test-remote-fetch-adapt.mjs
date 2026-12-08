@@ -120,6 +120,27 @@ test("a server too slow for 4 MB answers gets 1 MiB pieces, and few in flight", 
   assert.ok(server.peak() <= 2, `peak ${server.peak()}`);
 });
 
+test("the piece size that worked after a slow probe is remembered, so the next run skips the 4 MB probe", async (t) => {
+  const cache = await mkdtemp(path.join(tmpdir(), "remote-fetch-hint-"));
+  t.after(() => rm(cache, { recursive: true, force: true }));
+  const slow = await fakeServer((r) => (r.length > MiB ? "hang" : "ok"));
+  t.after(() => slow.close());
+  const first = await fetchWith(t, slow, { cache });
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(slow.requests[0].length, 4 * MiB);
+
+  const again = await fakeServer((r) => (r.length > MiB ? "hang" : "ok"));
+  t.after(() => again.close());
+  const second = await fetchWith(t, again, { cache });
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(again.requests[0].length, MiB, "starts at the remembered size");
+  assert.doesNotMatch(second.stderr, /timed out/);
+  const hint = JSON.parse(
+    readFileSync(path.join(cache, "piece-size.json"), "utf8"),
+  );
+  assert.equal(hint.step, MiB);
+});
+
 test("when pieces start timing out, the size and the pace both drop", async (t) => {
   // The first piece is answered; from then on nothing over 1 MiB arrives in time.
   const server = await fakeServer((r) =>
