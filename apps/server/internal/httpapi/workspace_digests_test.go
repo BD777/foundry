@@ -26,6 +26,8 @@ import (
 // digestDaemon plays the assistant's home device: it answers file reads
 // and hands over the summary sessions it is given.
 type digestDaemon struct {
+	// heldReads, when set, holds the answers to file reads (holdReads).
+	heldReads    atomic.Pointer[readHold]
 	ignoreCancel atomic.Bool
 	// closing: the test is ending and closes the socket.
 	closing        atomic.Bool
@@ -37,6 +39,22 @@ type digestDaemon struct {
 	instructions   map[string]string
 	filesMu        sync.Mutex
 	files          map[string]string
+}
+
+// readHold holds a digestDaemon's file reads: seen closes at the first
+// read, and the reads are answered once release closes.
+type readHold struct {
+	seen    chan struct{}
+	once    sync.Once
+	release chan struct{}
+}
+
+// holdReads holds the device's file reads from now on until the test
+// closes release; reads closes when the first read arrives.
+func (d *digestDaemon) holdReads() (reads <-chan struct{}, release chan struct{}) {
+	hold := &readHold{seen: make(chan struct{}), release: make(chan struct{})}
+	d.heldReads.Store(hold)
+	return hold.seen, hold.release
 }
 
 func (d *digestDaemon) setInstruction(path, content string) {
@@ -119,12 +137,18 @@ func connectDigestDaemonReporting(t *testing.T, live *httptest.Server, connector
 				if instruction, ok := daemon.instruction(read.Path); ok {
 					content = instruction
 				}
+				reply := map[string]any{"workspaceId": read.WorkspaceID, "path": read.Path, "content": content}
+				if hold := daemon.heldReads.Load(); hold != nil {
+					hold.once.Do(func() { close(hold.seen) })
+					go func(id string) {
+						<-hold.release
+						answer(id, wsFileReadType, reply)
+					}(envelope.ID)
+					continue
+				}
 				// A read the server asks for as the test ends may meet the
 				// socket closed: nothing is left to answer.
-				if !answer(envelope.ID, wsFileReadType, map[string]any{
-					"workspaceId": read.WorkspaceID, "path": read.Path,
-					"content": content,
-				}) {
+				if !answer(envelope.ID, wsFileReadType, reply) {
 					return
 				}
 			case wsListWorkspaceTreeType:

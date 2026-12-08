@@ -357,9 +357,46 @@ const (
 // they may; the next starts when one of them ends.
 var errDigestBusy = errors.New("as many first summaries run as may")
 
-// digestDispatch runs one dispatch at a time: a summary is claimed only
-// after its session exists.
-var digestDispatch sync.Mutex
+// digestStarts are the summaries being started. A summary is claimed only
+// once its session exists, and starting it reads the project's files from
+// its device and hands the session to the assistant's: so a run reserves
+// the summary under mu, after checking the person's limits with what other
+// runs are starting counted in, and starts it outside (CHAT-8). The
+// reservation ends once the start returned, when the claim, if any, is
+// stored.
+type digestStarts struct {
+	mu      sync.Mutex
+	records map[string]bool
+	people  map[string]int
+}
+
+// reserve reserves record's summary for userID's assistant when admit,
+// told how many of the person's summaries other runs are starting, allows
+// it. release is nil, with no error, when another run is starting it.
+func (d *digestStarts) reserve(record store.WorkspaceDigestRecord, userID string, admit func(starting int) error) (release func(), err error) {
+	key := record.Digest.UserID + "\x00" + record.Digest.WorkspaceID
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.records[key] {
+		return nil, nil
+	}
+	if err := admit(d.people[userID]); err != nil {
+		return nil, err
+	}
+	if d.records == nil {
+		d.records, d.people = map[string]bool{}, map[string]int{}
+	}
+	d.records[key] = true
+	d.people[userID]++
+	return func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		delete(d.records, key)
+		if d.people[userID]--; d.people[userID] == 0 {
+			delete(d.people, userID)
+		}
+	}, nil
+}
 
 // wakeDigestSummaries runs the due summaries at at.
 func (s *Server) wakeDigestSummaries(at time.Time) {
@@ -373,8 +410,6 @@ func (s *Server) wakeDigestSummaries(at time.Time) {
 // DigestMigrationRate an hour), on their assistant's
 // home device. What cannot run now is postponed.
 func (s *Server) runDigestSummaries(ctx context.Context, ahead time.Duration) {
-	digestDispatch.Lock()
-	defer digestDispatch.Unlock()
 	service := s.workspaceDigests()
 	// One wake for everything postponed, at the earliest.
 	next := time.Time{}
@@ -424,19 +459,25 @@ func (s *Server) startDigestSummary(ctx context.Context, service *workspacediges
 	if !s.hub.HasConnection(agent.HomeDeviceID) {
 		return service.Postpone(ctx, record, now.Add(digestRetryOffline))
 	}
-	if record.Digest.SummarizedAt == "" {
-		// A project's first summary primes what the assistant knows (§14):
-		// every one runs, a few at a time, outside the steady-state limits.
-		running, err := s.runningDigestSummaries(ctx, agent.UserID)
-		if err != nil {
-			return err
+	release, err := s.digestStarts.reserve(record, agent.UserID, func(starting int) error {
+		if record.Digest.SummarizedAt == "" {
+			// A project's first summary primes what the assistant knows (§14):
+			// every one runs, a few at a time, outside the steady-state limits.
+			running, err := s.runningDigestSummaries(ctx, agent.UserID)
+			if err != nil {
+				return err
+			}
+			if running+starting >= digestPrimeConcurrency {
+				return errDigestBusy
+			}
+			return nil
 		}
-		if running >= digestPrimeConcurrency {
-			return errDigestBusy
-		}
-	} else if err := s.digestSummaryAllowed(ctx, service, record, agent, now); err != nil {
+		return s.digestSummaryAllowed(ctx, service, record, agent, now, starting)
+	})
+	if err != nil || release == nil {
 		return err
 	}
+	defer release()
 	prompt, err := s.digestSummaryPrompt(ctx, service, record, agent.Settings.Language)
 	if err != nil {
 		return err
@@ -504,12 +545,12 @@ func (s *Server) startDigestSummary(ctx context.Context, service *workspacediges
 var errDigestRunning = errors.New("another summary of this project is running")
 
 // digestSummaryAllowed postpones a summary past the rate of refreshing
-// summaries (§14: DigestMigrationRate an hour): errDigestPostponed when it
-// did.
-func (s *Server) digestSummaryAllowed(ctx context.Context, service *workspacedigest.Service, record store.WorkspaceDigestRecord, agent store.PersonalAgent, now time.Time) error {
+// summaries (§14: DigestMigrationRate an hour), counting the starting
+// ones other runs start: errDigestPostponed when it did.
+func (s *Server) digestSummaryAllowed(ctx context.Context, service *workspacedigest.Service, record store.WorkspaceDigestRecord, agent store.PersonalAgent, now time.Time, starting int) error {
 	if lastHour, err := service.SummariesSince(ctx, agent.UserID, now.Add(-time.Hour)); err != nil {
 		return err
-	} else if lastHour >= personalagent.DigestMigrationRate {
+	} else if lastHour+starting >= personalagent.DigestMigrationRate {
 		return postponed(service.Postpone(ctx, record, now.Add(digestRetryOffline)))
 	}
 	return nil

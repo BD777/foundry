@@ -463,10 +463,7 @@ func (s *Server) setSkillRepositorySource(ctx context.Context, actor Actor, repo
 		}
 	}
 	if !repo.Paused {
-		s.repoMu.Lock()
-		err := s.checkSkillRepository(ctx, repo)
-		s.repoMu.Unlock()
-		if err != nil && !errors.As(err, &errDeviceOffline{}) {
+		if err := s.checkSkillRepository(ctx, repo); err != nil && !errors.As(err, &errDeviceOffline{}) {
 			log.Printf("skill repository %s: checking at its new source: %v", repo.Label, err)
 		}
 	}
@@ -512,10 +509,7 @@ func (s *Server) checkWaitingRepositories(ctx context.Context, deviceID string) 
 		if repo.FetchDeviceID != deviceID || !repo.CheckWaiting {
 			continue
 		}
-		s.repoMu.Lock()
-		err := s.checkSkillRepository(ctx, repo)
-		s.repoMu.Unlock()
-		if err != nil && ctx.Err() == nil {
+		if err := s.checkSkillRepository(ctx, repo); err != nil && ctx.Err() == nil {
 			log.Printf("skill repository check of %s through %s: %v", repo.Label, deviceID, err)
 		}
 	}

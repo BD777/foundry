@@ -498,27 +498,18 @@ func (s *Server) connectorPackageReaderFor(ctx context.Context, ownerUserID stri
 	return store.DeviceProjection{}, &statusError{http.StatusBadRequest, errors.New("a selected device does not belong to you")}
 }
 
+// followConnectorPackageBundle is the bundle that follows the package's
+// upstream, followed now when nothing follows it yet. The upstream is read
+// outside repoMu; the bundle is looked up again and created under it, so
+// two packages of one upstream follow it once (CHAT-8).
 func (s *Server) followConnectorPackageBundle(ctx context.Context, ownerUserID string, descriptor store.ConnectorDescriptor, readerDevice store.DeviceProjection) (store.SkillRepository, error) {
 	remote, _, err := skillrepo.NormalizeURL(descriptor.Package.Upstream.Repository)
 	if err != nil {
 		return store.SkillRepository{}, err
 	}
 	tools := connectorPackageTools(*descriptor.Package)
-	repos, err := s.store.ListSkillRepositories(ctx)
-	if err != nil {
-		return store.SkillRepository{}, err
-	}
-	for _, repo := range repos {
-		if repo.URL != remote || repo.Ref != descriptor.Package.Upstream.Ref || repo.Subpath != descriptor.Package.Skills.Path {
-			continue
-		}
-		if repo.Mode != "bundle" {
-			return store.SkillRepository{}, errors.New("the package upstream is already followed by picking skills; it cannot become this package's bundle")
-		}
-		if !sameDeclaredTools(repo.DeclaredTools, tools) {
-			return store.SkillRepository{}, errors.New("the package upstream bundle has different tool declarations; not overwriting them")
-		}
-		return repo, nil
+	if repo, found, err := s.connectorPackageBundle(ctx, descriptor, remote, tools); err != nil || found {
+		return repo, err
 	}
 	source := store.SkillRepository{
 		FetchDeviceID: readerDevice.ID, FetchDeviceName: readerDevice.Label,
@@ -539,22 +530,49 @@ func (s *Server) followConnectorPackageBundle(ctx context.Context, ownerUserID s
 	if err != nil || len(found) == 0 {
 		return store.SkillRepository{}, errors.New("the package has no Skill folder at its upstream path")
 	}
-	created, err := s.store.CreateSkillRepository(ctx, store.SkillRepository{
+	repo := store.SkillRepository{
 		URL: remote, Label: descriptor.Package.Upstream.Repository,
 		Ref: descriptor.Package.Upstream.Ref, Subpath: descriptor.Package.Skills.Path,
 		Mode: "bundle", Name: descriptor.Extension.Name, DeclaredTools: tools,
 		FetchDeviceID: readerDevice.ID, FetchDeviceName: readerDevice.Label,
-	}, ownerUserID)
+	}
+	resolved := s.resolveBundleTools(ctx, repo, checkout, version)
+	s.repoMu.Lock()
+	defer s.repoMu.Unlock()
+	if existing, found, err := s.connectorPackageBundle(ctx, descriptor, remote, tools); err != nil || found {
+		return existing, err
+	}
+	created, err := s.store.CreateSkillRepository(ctx, repo, ownerUserID)
 	if err != nil {
 		return store.SkillRepository{}, err
 	}
-	if _, err := s.applyBundle(ctx, created, checkout, version, false); err != nil {
+	if _, err := s.applyBundle(ctx, created, checkout, version, false, resolved); err != nil {
 		_ = s.store.DeleteSkillRepository(ctx, created.ID)
 		return store.SkillRepository{}, err
 	}
-	created.Version = version
-	created.Commit = checkout.Commit
 	return s.store.GetSkillRepository(ctx, created.ID)
+}
+
+// connectorPackageBundle is the bundle already following the package's
+// upstream, if any; one that follows it differently is an error.
+func (s *Server) connectorPackageBundle(ctx context.Context, descriptor store.ConnectorDescriptor, remote string, tools []store.SkillToolDeclaration) (store.SkillRepository, bool, error) {
+	repos, err := s.store.ListSkillRepositories(ctx)
+	if err != nil {
+		return store.SkillRepository{}, false, err
+	}
+	for _, repo := range repos {
+		if repo.URL != remote || repo.Ref != descriptor.Package.Upstream.Ref || repo.Subpath != descriptor.Package.Skills.Path {
+			continue
+		}
+		if repo.Mode != "bundle" {
+			return store.SkillRepository{}, false, errors.New("the package upstream is already followed by picking skills; it cannot become this package's bundle")
+		}
+		if !sameDeclaredTools(repo.DeclaredTools, tools) {
+			return store.SkillRepository{}, false, errors.New("the package upstream bundle has different tool declarations; not overwriting them")
+		}
+		return repo, true, nil
+	}
+	return store.SkillRepository{}, false, nil
 }
 
 func connectorPackageTools(spec store.ConnectorPackage) []store.SkillToolDeclaration {

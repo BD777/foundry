@@ -186,8 +186,16 @@ type Server struct {
 	feishuGateway *feishugateway.Gateway
 	loginLimiter  *loginLimiter
 	setupMu       sync.Mutex
-	// Work dispatch and control serialize so a completed stop cannot race a new fire.
+	// Work dispatch and control serialize so a completed stop cannot race a
+	// new fire. It covers reads and writes of work records only, never a
+	// device or an event's reactions (CHAT-8).
 	workMu sync.Mutex
+	// digestStarts are the digest summaries being started
+	// (workspace_digests.go).
+	digestStarts digestStarts
+	// workChildStops are the child sessions a device poll is stopping
+	// (stopWorkChildren), so that another poll does not stop them again.
+	workChildStops sync.Map
 	// projectFiles coalesces rewrites of assistants' project files
 	// (queueAssistantProjectFiles).
 	projectFiles struct {
@@ -238,8 +246,9 @@ type Server struct {
 	// personNotices sends the notices about items that wait for the person
 	// (DEV-294); sinks register on it before the background jobs start.
 	personNotices *personnotice.Dispatcher
-	// skillRepos reads git repositories for the skill library; repoMu runs
-	// one repository operation at a time.
+	// skillRepos reads git repositories for the skill library; repoMu
+	// applies one repository operation's reading at a time. A repository's
+	// source, tools and devices are read and reached outside it (CHAT-8).
 	skillRepos skillrepo.Source
 	repoMu     sync.Mutex
 	// rollouts serializes each bundle rollout (skill_rollouts.go).

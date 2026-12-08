@@ -71,19 +71,22 @@ func (s *Server) archiveChats(ctx context.Context, actor Actor, input store.Arch
 		}
 	}
 	timing.mark(&timing.preview)
-	// Serialize with scheduled dispatch so an already admitted timer cannot
-	// create a new child after the archive transaction commits. A dry run
-	// commits nothing and reads one snapshot, so it does not wait for dispatch.
-	if !input.DryRun {
-		s.workMu.Lock()
-		defer s.workMu.Unlock()
-	}
-	timing.mark(&timing.lock)
 	input.ArchivedByUser = actor.AccountID()
 	if actor.Agent() {
 		input.ArchivedBySession = actor.Identity.SessionID
 	}
+	// Serialize with scheduled dispatch so an already admitted timer cannot
+	// create a new child after the archive transaction commits. A dry run
+	// commits nothing and reads one snapshot, so it does not wait for dispatch.
+	// What the archive tells afterwards runs outside the lock (CHAT-8).
+	if !input.DryRun {
+		s.workMu.Lock()
+	}
+	timing.mark(&timing.lock)
 	result, err := s.store.ArchiveChats(ctx, input, restore)
+	if !input.DryRun {
+		s.workMu.Unlock()
+	}
 	timing.mark(&timing.store)
 	defer timing.mark(&timing.after)
 	result.NativeAlsoHidden = hidden

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -59,14 +60,31 @@ func (s *Store) WorkspaceTermSources(ctx context.Context, workspaceID string) ([
 	return sources, nil
 }
 
+// termWriteBatch bounds the terms one statement of SaveWorkspaceTermSource
+// writes (four parameters each).
+const termWriteBatch = 250
+
+// SaveWorkspaceTermSource replaces the source's terms with terms, writing
+// only what differs from the stored ones, a batch of rows per statement.
+// It was the writer's most frequent long holder: a recount deleted and
+// inserted every term one statement at a time, thousands per source,
+// 1-6 s per transaction on dev (DEV-399).
 func (s *Store) SaveWorkspaceTermSource(ctx context.Context, source store.WorkspaceTermSource, terms map[string]int) error {
 	if source.WorkspaceID == "" || source.SourceID == "" {
 		return fmt.Errorf("save workspace term source: workspace and source are required")
 	}
 	return s.withTx(ctx, func(tx *Store) error {
-		if _, err := tx.conn().ExecContext(ctx, `DELETE FROM workspace_terms WHERE workspace_id = ? AND source_id = ?`,
-			source.WorkspaceID, source.SourceID); err != nil {
-			return fmt.Errorf("replace workspace terms: %w", err)
+		stored := map[string]int{}
+		if err := scanRows(ctx, tx.conn(), `SELECT term, count FROM workspace_terms WHERE workspace_id = ? AND source_id = ?`, func(rows *sql.Rows) error {
+			var term string
+			var count int
+			if err := rows.Scan(&term, &count); err != nil {
+				return err
+			}
+			stored[term] = count
+			return nil
+		}, source.WorkspaceID, source.SourceID); err != nil {
+			return fmt.Errorf("read workspace terms: %w", err)
 		}
 		if _, err := tx.conn().ExecContext(ctx, `INSERT INTO workspace_term_sources (workspace_id, source_id, kind, rev, title, at)
 			VALUES (?, ?, ?, ?, ?, ?)
@@ -74,9 +92,36 @@ func (s *Store) SaveWorkspaceTermSource(ctx context.Context, source store.Worksp
 			source.WorkspaceID, source.SourceID, source.Kind, source.Rev, source.Title, source.At); err != nil {
 			return fmt.Errorf("save workspace term source: %w", err)
 		}
+		var gone, changed []string
+		for term := range stored {
+			if _, kept := terms[term]; !kept {
+				gone = append(gone, term)
+			}
+		}
 		for term, count := range terms {
-			if _, err := tx.conn().ExecContext(ctx, `INSERT INTO workspace_terms (workspace_id, source_id, term, count) VALUES (?, ?, ?, ?)`,
-				source.WorkspaceID, source.SourceID, term, count); err != nil {
+			if previous, found := stored[term]; !found || previous != count {
+				changed = append(changed, term)
+			}
+		}
+		slices.Sort(gone)
+		slices.Sort(changed)
+		for batch := range slices.Chunk(gone, termWriteBatch) {
+			args := []any{source.WorkspaceID, source.SourceID}
+			for _, term := range batch {
+				args = append(args, term)
+			}
+			if _, err := tx.conn().ExecContext(ctx, `DELETE FROM workspace_terms WHERE workspace_id = ? AND source_id = ? AND term IN (`+sqlPlaceholders(len(batch))+`)`, args...); err != nil {
+				return fmt.Errorf("replace workspace terms: %w", err)
+			}
+		}
+		for batch := range slices.Chunk(changed, termWriteBatch) {
+			args := make([]any, 0, 4*len(batch))
+			for _, term := range batch {
+				args = append(args, source.WorkspaceID, source.SourceID, term, terms[term])
+			}
+			if _, err := tx.conn().ExecContext(ctx, `INSERT INTO workspace_terms (workspace_id, source_id, term, count) VALUES (?, ?, ?, ?)`+
+				strings.Repeat(`, (?, ?, ?, ?)`, len(batch)-1)+
+				` ON CONFLICT (workspace_id, source_id, term) DO UPDATE SET count = excluded.count`, args...); err != nil {
 				return fmt.Errorf("save workspace term: %w", err)
 			}
 		}

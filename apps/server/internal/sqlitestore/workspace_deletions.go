@@ -279,39 +279,19 @@ func deleteWorkspaceRows(ctx context.Context, exec dbExecutor, workspaceID strin
 // pruneOrphanedRows deletes owned rows whose owner no longer exists: a
 // workspace deletion before it cascaded left them behind. Idempotent. It runs
 // beside requests (RunMaintenance): each table's orphans are found on the
-// read pool and deleted in batches of orphanPruneBatch rows, each its own
-// short write that checks the owner is still gone, so the writer is never
-// held for the whole scan.
-// orphanPruneBatch bounds the rows one pruning write deletes.
-const orphanPruneBatch = 500
-
+// read pool and deleted in short batches (deleteInBatches), each checking
+// the owner is still gone, so the writer is never held for the whole scan.
 func (s *Store) pruneOrphanedRows(ctx context.Context) error {
 	removed := map[string]int64{}
 	for index := len(workspaceOwnedRows) - 1; index >= 0; index-- {
 		rows := workspaceOwnedRows[index]
 		orphaned := rows.key + ` <> '' AND ` + rows.key + ` NOT IN (` + rows.owner.existing() + `)`
-		var rowIDs []any
-		if err := scanRows(ctx, s.reader(), `SELECT rowid FROM `+rows.table+` WHERE `+orphaned, func(scanned *sql.Rows) error {
-			var rowID int64
-			if err := scanned.Scan(&rowID); err != nil {
-				return err
-			}
-			rowIDs = append(rowIDs, rowID)
-			return nil
-		}); err != nil {
-			return fmt.Errorf("find orphaned %s: %w", rows.table, err)
+		count, err := s.deleteInBatches(ctx, rows.table, orphaned)
+		if err != nil {
+			return fmt.Errorf("prune orphaned %s: %w", rows.table, err)
 		}
-		for len(rowIDs) > 0 {
-			batch := rowIDs[:min(len(rowIDs), orphanPruneBatch)]
-			rowIDs = rowIDs[len(batch):]
-			result, err := s.conn().ExecContext(ctx, `DELETE FROM `+rows.table+
-				` WHERE rowid IN (?`+strings.Repeat(`, ?`, len(batch)-1)+`) AND `+orphaned, batch...)
-			if err != nil {
-				return fmt.Errorf("prune orphaned %s: %w", rows.table, err)
-			}
-			if count, _ := result.RowsAffected(); count > 0 {
-				removed[rows.table] += count
-			}
+		if count > 0 {
+			removed[rows.table] += count
 		}
 	}
 	if len(removed) == 0 {

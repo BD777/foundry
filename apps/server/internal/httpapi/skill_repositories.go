@@ -145,8 +145,6 @@ func (s *Server) handleAddSkillRepository(w http.ResponseWriter, r *http.Request
 		s.addSkillBundle(w, r, input, source, remote, label, ref, subpath)
 		return
 	}
-	s.repoMu.Lock()
-	defer s.repoMu.Unlock()
 	reader := s.sourceFor(source)
 	fetchRef, _, version, err := s.bundleTarget(r.Context(), reader, remote, ref)
 	if err != nil {
@@ -172,21 +170,25 @@ func (s *Server) handleAddSkillRepository(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	created, err := s.store.CreateSkillRepository(r.Context(), repo, accountID(r))
-	if err != nil {
-		writeError(w, http.StatusConflict, err.Error())
+	s.repoMu.Lock()
+	created, createErr := s.store.CreateSkillRepository(r.Context(), repo, accountID(r))
+	if createErr == nil {
+		err = s.store.RecordRepositoryFolders(r.Context(), created.ID, len(available))
+		if err == nil && len(input.Dirs) > 0 {
+			_, err = s.applyPicked(r.Context(), created, checkout, version, input.Dirs)
+		}
+	}
+	s.repoMu.Unlock()
+	if createErr != nil {
+		writeError(w, http.StatusConflict, createErr.Error())
 		return
 	}
-	if err := s.store.RecordRepositoryFolders(r.Context(), created.ID, len(available)); err != nil {
+	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
 	s.describeRepository(r.Context(), created)
 	if len(input.Dirs) > 0 {
-		if _, err := s.applyPicked(r.Context(), created, checkout, version, input.Dirs); err != nil {
-			writeResult(w, nil, err)
-			return
-		}
 		s.projectionsChanged("", skillLibraryFields...)
 	}
 	created, err = s.store.GetSkillRepository(r.Context(), created.ID)
@@ -237,8 +239,6 @@ func (s *Server) handleListRepositorySkills(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	s.repoMu.Lock()
-	defer s.repoMu.Unlock()
 	reader := s.sourceFor(repo)
 	fetchRef, _, _, err := s.bundleTarget(r.Context(), reader, repo.URL, repo.Ref)
 	if err != nil {
@@ -285,8 +285,6 @@ func (s *Server) handleImportRepositorySkills(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusConflict, "this repository's skills are held at an earlier version; resume updates before adding skills")
 		return
 	}
-	s.repoMu.Lock()
-	defer s.repoMu.Unlock()
 	reader := s.sourceFor(repo)
 	fetchRef, _, version, err := s.bundleTarget(r.Context(), reader, repo.URL, repo.Ref)
 	if err != nil {
@@ -307,7 +305,17 @@ func (s *Server) handleImportRepositorySkills(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, err := s.applyPicked(r.Context(), repo, checkout, version, input.Dirs); err != nil {
+	err = func() error {
+		s.repoMu.Lock()
+		defer s.repoMu.Unlock()
+		current, err := s.unchangedRepository(r.Context(), repo)
+		if err != nil {
+			return err
+		}
+		_, err = s.applyPicked(r.Context(), current, checkout, version, input.Dirs)
+		return err
+	}()
+	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
@@ -321,9 +329,7 @@ func (s *Server) handleCheckSkillRepository(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	s.repoMu.Lock()
 	err := s.checkSkillRepository(r.Context(), repo)
-	s.repoMu.Unlock()
 	s.describeRepository(r.Context(), repo)
 	// An offline device is not a failure: the check is marked waiting and
 	// runs when the device is back, which the repository row says.
@@ -376,7 +382,6 @@ func (s *Server) CheckSkillRepositories(ctx context.Context) {
 			log.Printf("skill repository check: %v", err)
 		}
 		for _, repo := range items {
-			s.repoMu.Lock()
 			// A repository whose device is offline waits for it to return.
 			if err := s.checkSkillRepository(ctx, repo); err != nil && ctx.Err() == nil && !errors.As(err, &errDeviceOffline{}) {
 				log.Printf("skill repository check of %s: %v", repo.Label, err)
@@ -384,7 +389,6 @@ func (s *Server) CheckSkillRepositories(ctx context.Context) {
 			if repo.Description == "" {
 				s.describeRepository(ctx, repo)
 			}
-			s.repoMu.Unlock()
 		}
 		timer.Reset(skillRepositoryCheckInterval)
 	}
