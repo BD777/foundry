@@ -20,21 +20,23 @@
 #   <device> a label or dev_… id; the script leases it itself (needs FOUNDRY_SESSION_TOKEN).
 #            A preferred alias falls forward when it is offline. An explicit res_… id or
 #            lease never falls back.
-# The lease is released when the script ends unless REMOTE_KEEP_LEASE=1. Each invocation
+# A lease this script acquired itself (device alias, res_… id) is released when it ends
+# unless REMOTE_KEEP_LEASE=1; a lease handed over as <lease> is never released here unless
+# REMOTE_RELEASE_LEASE=1 (it is shared with the caller's other jobs). Each invocation
 # uses its own job checkout under the removable scratch root "foundry-remote"; shared
 # toolchains and caches make concurrent jobs fast. Run scripts/remote-clean.sh at the end
 # of a work batch.
 #
 # Environment: REMOTE_LOG (default /tmp/remote-check-<time>.log), REMOTE_CHECK_TIMEOUT
 # (seconds, default 1800), REMOTE_CHECK_SCRATCH (default foundry-remote),
-# REMOTE_KEEP_LEASE=1 for concurrent jobs on one lease, REMOTE_LEASE_MODE=exclusive
+# REMOTE_KEEP_LEASE=1 to keep even a lease acquired here, REMOTE_LEASE_MODE=exclusive
 # to opt out of shared leases, REMOTE_HTTPS_PROXY for a runner-local relay, FOUNDRY_CLI.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch="${REMOTE_CHECK_SCRATCH:-foundry-remote}"
 rc_name=remote-check
-usage() { sed -n '2,25p' "$0"; exit 2; }
+usage() { sed -n '2,33p' "$0"; exit 2; }
 target=""
 if [ $# -gt 0 ] && [[ "$1" != -* ]]; then
   target="$1"
@@ -93,6 +95,7 @@ rc_slot_acquire
 rc_sync "$tree" "$base"
 synced=$(date +%s)
 rc_bootstrap "$log_file"
+rc_trim_cache "$log_file"
 rc_deps "$log_file"
 prepared=$(date +%s)
 log "synced in $((synced - started))s, toolchain and dependencies ready in $((prepared - synced))s; running $mode"

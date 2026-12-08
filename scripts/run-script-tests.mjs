@@ -11,6 +11,7 @@ const nodeTests = [
   "scripts/assistant-trial-readings.test.mjs",
   "scripts/ci-changes.test.mjs",
   "scripts/go-test-shard.test.mjs",
+  "scripts/runner-trim.test.mjs",
   "scripts/pa-eval-connection-relay.test.mjs",
   "scripts/pa-eval-fixture.test.mjs",
   "scripts/pa-eval-journal.test.mjs",
@@ -22,6 +23,7 @@ const nodeTests = [
 const shellTests = [
   "scripts/test-deploy-lock-args.sh",
   "scripts/test-fdy-lock.sh",
+  "scripts/test-remote-lease-release.sh",
   "scripts/test-remote-runner-fallback.sh",
   "scripts/test-remote-slot-contention.sh",
 ];

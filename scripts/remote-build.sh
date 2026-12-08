@@ -21,7 +21,8 @@
 #
 # Environment: REMOTE_LOG (default /tmp/remote-build-<time>.log), REMOTE_BUILD_TIMEOUT
 # (seconds, default 1500), REMOTE_CHECK_SCRATCH (default foundry-remote),
-# REMOTE_KEEP_LEASE=1 for concurrent jobs on one lease, REMOTE_LEASE_MODE=exclusive
+# REMOTE_KEEP_LEASE=1 to keep a lease acquired here (a handed-over lease is never released
+# unless REMOTE_RELEASE_LEASE=1), REMOTE_LEASE_MODE=exclusive
 # to opt out of shared leases, REMOTE_HTTPS_PROXY for a runner-local relay, FOUNDRY_CLI.
 set -euo pipefail
 export REMOTE_KEEP_JOB=1
@@ -29,7 +30,7 @@ export REMOTE_KEEP_JOB=1
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch="${REMOTE_CHECK_SCRATCH:-foundry-remote}"
 rc_name=remote-build
-usage() { sed -n '2,22p' "$0"; exit 2; }
+usage() { sed -n '2,26p' "$0"; exit 2; }
 target=""
 if [ $# -gt 0 ] && [[ "$1" != -* ]]; then
   target="$1"
@@ -99,7 +100,9 @@ rc_detect_proxy
 [ -n "$base" ] || base="$(rc_default_base "$tree")" || die "no base commit for $tree (pass --base)"
 base="$(git -C "$root" rev-parse --verify "$base^{commit}")"
 if [ $fetch_only -eq 1 ]; then
-  rc_job="$(run_shell 30 'find jobs -mindepth 2 -maxdepth 2 -name build-out.tgz 2>/dev/null | LC_ALL=C sort | tail -1 | sed "s#/build-out.tgz$##"')"
+  # Only this session's builds (job ids start with the owner); `$#` inside a double-quoted
+  # sed script is the shell's argument count, so strip the file name with dirname.
+  rc_job="$(run_shell 30 "f=\$(find jobs -mindepth 2 -maxdepth 2 -path 'jobs/$rc_owner-*' -name build-out.tgz 2>/dev/null | LC_ALL=C sort | tail -1); [ -z \"\$f\" ] || dirname \"\$f\"")"
   [ -n "$rc_job" ] || die "no previous remote build is left to fetch"
   rc_remote_repo="$rc_job/repo"
   rc_job_created=1
@@ -110,6 +113,7 @@ else
   rc_sync "$tree" "$base"
   synced=$(date +%s)
   rc_bootstrap "$log_file"
+  rc_trim_cache "$log_file"
   rc_deps "$log_file"
   prepared=$(date +%s)
   log "synced in $((synced - started))s, dependencies ready in $((prepared - synced))s; building ${names[*]}${worker_version:+ (worker $worker_version)}"

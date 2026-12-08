@@ -11,6 +11,7 @@ rc_piece_bytes=$((512 * 1024))
 rc_cli_timeout=${REMOTE_CLI_TIMEOUT:-2100}
 rc_work="$(mktemp -d)"
 rc_lease=""
+rc_lease_owned=0 # 1 when this script acquired the lease itself (device or res_… target)
 rc_owner="$(printf '%s' "${FOUNDRY_SESSION_ID:-local}" | tr -c 'A-Za-z0-9_.-' '_')"
 rc_job_id="${rc_owner}-$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}"
 rc_job="jobs/$rc_job_id"
@@ -22,8 +23,9 @@ rc_keep_job="${REMOTE_KEEP_JOB:-0}"
 rc_https_proxy="${REMOTE_HTTPS_PROXY:-}"
 rc_name="${rc_name:-remote}"
 # How long one run may wait on the device for a job (job): long when this script has the
-# lease to itself, short when other scripts share it (REMOTE_KEEP_LEASE=1), because a
-# lease's requests run one at a time on the device.
+# lease to itself, short when other scripts share it (REMOTE_KEEP_LEASE=1, or a lease the
+# caller handed over: see rc_init_exact), because a lease's requests run one at a time on
+# the device.
 if [ "${REMOTE_KEEP_LEASE:-0}" = 1 ]; then rc_wait_window="${REMOTE_WAIT_WINDOW:-15}"; else rc_wait_window="${REMOTE_WAIT_WINDOW:-300}"; fi
 [ "$rc_wait_window" -le 1770 ] || rc_wait_window=1770 # a run's timeoutSec is at most 1800
 
@@ -388,14 +390,38 @@ pnpm --version'
   log "toolchain ready: $(tail -3 "$log_file" | tr '\n' ' ')"
 }
 
+# rc_trim_cache <local log>: bound the shared Go build cache (scripts/lib/runner-trim.mjs:
+# size cap, then LRU-by-mtime eviction; more when the disk is short of free space; entries
+# newer than 2 hours stay while another job slot is live). Needs the toolchain's node, so
+# call it after rc_bootstrap. A failed trim never fails the job.
+#   REMOTE_GO_CACHE_MAX_GIB (default 6), REMOTE_DISK_LOW_FREE_GIB (default 15)
+rc_trim_cache() {
+  local log_file="$1" before=0
+  before=$(wc -c <"$log_file" | tr -d ' ')
+  upload "$root/scripts/lib/runner-trim.mjs" file cache/runner-trim.mjs ||
+    { log "could not upload the cache trim script; skipping"; return 0; }
+  job trim 600 "node cache/runner-trim.mjs --root . --own-job \"\$RC_JOB\" --max-gib ${REMOTE_GO_CACHE_MAX_GIB:-6} --low-free-gib ${REMOTE_DISK_LOW_FREE_GIB:-15}" "$log_file" quiet ||
+    { tail -5 "$log_file" >&2; log "cache trim failed; continuing"; return 0; }
+  tail -c +"$((before + 1))" "$log_file" | grep '^runner-trim ' | tail -1 | sed 's/^runner-trim /cache trim: /' >&2 || true
+}
+
 # rc_slot_acquire: take one of the runner's CPU/memory-sized job slots. This is a
 # counting semaphore, not a device lock: byte-dev gets 16, byte-dev-sg 3 and a
 # 10-CPU/16-GiB Mac mini 4 from the same formula.
 rc_slot_acquire() {
-  local housekeeping='# A job left behind (a failed build kept for --fetch-only, a killed run) goes
-# after a day unless a live slot still names it.
-find jobs -mindepth 1 -maxdepth 1 -type d -mmin +1440 2>/dev/null | while read -r old; do
-  grep -qsxF "$old" .slots/*/job || rm -rf "$old"
+  local housekeeping='# Job directories no live slot names: a killed run goes after 2 hours (a job lasts well
+# under that); a finished build kept for --fetch-only, after a day.
+find jobs -mindepth 1 -maxdepth 1 -type d -mmin +120 2>/dev/null | while read -r old; do
+  grep -qsxF "$old" .slots/*/job && continue
+  if [ -e "$old/build-out.tgz" ] && ! find "$old" -maxdepth 0 -mmin +1440 | grep -q .; then continue; fi
+  rm -rf "$old"
+done
+# Per-commit source archives (rc_sync touches one each time it uses it): unused for a day,
+# or beyond the 16 most recent and unused for 2 hours (a job extracts within minutes),
+# or a half-finished upload.
+find cache/sources -maxdepth 1 -name "*.tar.gz" -mmin +1440 -exec rm -f {} + 2>/dev/null || true
+ls -t cache/sources/*.tar.gz 2>/dev/null | tail -n +17 | while read -r old; do
+  find "$old" -mmin +120 -exec rm -f {} + 2>/dev/null || true
 done'
   local line='cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"
 if [ -r /proc/meminfo ]; then
@@ -478,6 +504,8 @@ rc_cleanup() {
   if [ -n "$rc_lease" ]; then
     if [ "${REMOTE_KEEP_LEASE:-0}" = 1 ]; then
       log "kept $rc_lease for the rest of this concurrent batch"
+    elif [ "$rc_lease_owned" != 1 ] && [ "${REMOTE_RELEASE_LEASE:-0}" != 1 ]; then
+      log "kept $rc_lease: the caller handed it over and releases it (REMOTE_RELEASE_LEASE=1 releases it here)"
     else
       cli resource release "$rc_lease" >/dev/null 2>&1 &&
         log "released $rc_lease" ||
@@ -527,6 +555,7 @@ rc_acquire_resource() {
   acquired="$(rc_cli_timeout=660 cli "${args[@]}")" ||
     die "could not lease $label's compute (offline, busy with no slot, or remote commands off)"
   rc_lease="$(json 'v.lease?.id' <<<"$acquired")"
+  rc_lease_owned=1
   [ -n "$rc_lease" ] || die "$label's compute is still waiting after ${wait_ms}ms: $(json 'v.message ?? v.status ?? JSON.stringify(v)' <<<"$acquired")"
   rc_selected_device="$label"
   log "leased $label's compute ($rc_lease)"
@@ -555,6 +584,9 @@ rc_init_exact() {
     [ -n "${FOUNDRY_LEASE_TOKEN:-}${FOUNDRY_SESSION_TOKEN:-}" ] ||
       die "FOUNDRY_LEASE_TOKEN is not set: pass the commandToken acquire_resource answered with forCommands for $target"
     rc_lease="$target"
+    # A lease the caller handed over is shared with the caller's other jobs: short waits
+    # so they are not starved, and it outlives this job.
+    [ -n "${REMOTE_WAIT_WINDOW:-}" ] || rc_wait_window=15
     cli resource status --lease "$rc_lease" >/dev/null ||
       die "cannot use lease $rc_lease with this token (ended, or not a lease the session handed over?)"
     rc_selected_device="$rc_lease"
@@ -655,7 +687,7 @@ rc_sync() {
   log "base $2; diff $(wc -c <"$rc_work/changes.diff" | tr -d ' ') bytes"
   git -C "$root" archive --format=tar.gz -1 "$2" >"$archive" ||
     die "could not archive base $2"
-  if [ "$(run_shell 30 "test -f '$remote_archive' && echo yes || echo no")" != yes ]; then
+  if [ "$(run_shell 30 "if [ -f '$remote_archive' ]; then touch '$remote_archive'; echo yes; else echo no; fi")" != yes ]; then
     log "uploading base archive $(wc -c <"$archive" | tr -d ' ') bytes to the shared runner cache"
     run_shell 30 'mkdir -p cache/sources' >/dev/null
     upload "$archive" file "$upload_name"
