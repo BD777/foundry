@@ -225,7 +225,7 @@ func (s *Store) GetPersonalAgentItem(ctx context.Context, assistantID, id string
 }
 
 func (s *Store) GetPersonalAgentItemOfUser(ctx context.Context, userID, id string) (store.PersonalAgentListItem, error) {
-	item, err := scanItem(s.conn().QueryRowContext(ctx, `SELECT `+itemColumns+` FROM pa_items WHERE user_id = ? AND id = ?`, userID, id))
+	item, err := scanItem(s.reader().QueryRowContext(ctx, `SELECT `+itemColumns+` FROM pa_items WHERE user_id = ? AND id = ?`, userID, id))
 	if err == nil && item.Text == "" {
 		return item, store.ErrNotFound
 	}
