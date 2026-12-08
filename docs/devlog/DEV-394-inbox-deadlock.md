@@ -38,12 +38,12 @@ goroutine 86172（设备上报 `session_completed` → 汇报 → `SettleInboxIt
 
 时间线（日志为 EST，事件为 UTC）：
 
-| UTC | 事件 |
-| --- | --- |
-| 12:26:35 | 协调器发给 DEV-380 的普通消息（无 profileId，仍在 Codex）被 Codex 订阅阈值拒绝 |
-| 12:28:37 | 同上，切片 4 被拒 |
-| 12:36:37–47 | `send_message {profileId: limen_default, model: haiku}` 切换；两个会话 `Selected profile: Limen · default` 并正常运行（DEV-380 在 12:36:57 已在 Limen 上请求模型） |
-| 13:00:44–13:01:11 | 12:26/12:28 那两次失败的告警与汇报才到达协调器（`turn_end` 投递，等协调器长回合结束） |
+| UTC               | 事件                                                                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 12:26:35          | 协调器发给 DEV-380 的普通消息（无 profileId，仍在 Codex）被 Codex 订阅阈值拒绝                                                                                     |
+| 12:28:37          | 同上，切片 4 被拒                                                                                                                                                  |
+| 12:36:37–47       | `send_message {profileId: limen_default, model: haiku}` 切换；两个会话 `Selected profile: Limen · default` 并正常运行（DEV-380 在 12:36:57 已在 Limen 上请求模型） |
+| 13:00:44–13:01:11 | 12:26/12:28 那两次失败的告警与汇报才到达协调器（`turn_end` 投递，等协调器长回合结束）                                                                              |
 
 结论：切换本身被正确准入；拒绝发生在切换**之前**、仍在 Codex 时，迟到的汇报让它看起来像切换后失败。代码路径核对：`sendMessageForMCP` 的切换走 `Service.Send`，`SendAgentSessionInput` 在同一事务里写入新的 agent/profile 并返回新记录，`DispatchOrWait` 与 `modelAdmissionQuery` 都用这份新记录构造 `Binding`。没有发现用旧绑定的路径，所以不改准入代码，只补回归测试锁住这个行为。
 
@@ -71,13 +71,13 @@ goroutine 86172（设备上报 `session_completed` → 汇报 → `SettleInboxIt
 
 线上核验（e2e-alice，测试设备 VM-4-8-debian `dev_a870ddf7…`，工作区 `dev367-timing-test`，两个名为「DEV394 测试」的会话，验后已归档；临时给 `limen_default` 设了 `maxConcurrency: 1`，验后恢复为 `{}`）：
 
-| 步骤 | 结果 |
-| --- | --- |
-| 两个会话在 `codex_local` 上各跑一回合 | 均 completed（OK） |
-| A：会话 1 用 `profileId: limen_default, model: haiku` 切换 | 200，4.2 s，在 Limen haiku 上运行并完成 |
-| B：会话 2 切到 `limen_default`（唯一并发槽被会话 1 占着） | 429 `Model admission refused (concurrency, account)`：拒绝来自新账号 Limen，不是旧的 Codex |
-| C：连续 3 条普通消息发给已被拒的会话 2 | 429，4.3 s / 2.0 s / 1.8 s，全部及时返回，无挂起 |
-| D：会话 2 切回 `codex_local` | 429 `subscription_threshold`（resets 2026-12-14T07:28:41Z）：本机 Codex 订阅额度确实超阈值，拒绝来自切换后的账号 |
+| 步骤                                                       | 结果                                                                                                             |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 两个会话在 `codex_local` 上各跑一回合                      | 均 completed（OK）                                                                                               |
+| A：会话 1 用 `profileId: limen_default, model: haiku` 切换 | 200，4.2 s，在 Limen haiku 上运行并完成                                                                          |
+| B：会话 2 切到 `limen_default`（唯一并发槽被会话 1 占着）  | 429 `Model admission refused (concurrency, account)`：拒绝来自新账号 Limen，不是旧的 Codex                       |
+| C：连续 3 条普通消息发给已被拒的会话 2                     | 429，4.3 s / 2.0 s / 1.8 s，全部及时返回，无挂起                                                                 |
+| D：会话 2 切回 `codex_local`                               | 429 `subscription_threshold`（resets 2026-12-14T07:28:41Z）：本机 Codex 订阅额度确实超阈值，拒绝来自切换后的账号 |
 
 日志与负载观察（14:08:23–14:13:31Z，每 10 s 采样 `/proc/loadavg` 与 swap）：
 
