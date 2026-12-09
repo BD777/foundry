@@ -29,6 +29,16 @@
 - `personalagent/prompt`（含提示词版本摘要）、`builtinskills`、`personalagent/assistant` 整包通过，包括新增的事项文件测试。
 - httpapi 定向测试 `TestAssistantKeepsItemOwnerSummaryAndArchive`（带理由恢复）、`TestAssistantSettlesItemsWithoutAQuote`（不带理由被拒）、`TestItemDeliverable*` 和 `TestEveryFoundryToolFitsAgySchemaBudget` 通过。
 
+## dev 发布与冒烟（2026-12-09，部署指挥会话自验）
+
+- 发布：随 Server `dbdc79442222`（s24）上线，12:53:07Z 起运行。这次是带代码的 Server 重启；补丁 `DEV-411.patch`，sha256 `7ca119ef…`，在 DEV-406 v3 和它的文档补丁之后应用。
+- 助理冒烟（e2e-alice，合成事项 `pai_1c2c49bb…`）：
+  - 12:54:31Z 在这条已完成事项的对话里追加新工作。
+  - 55 秒后（12:55:26Z）助理把它恢复为未完成，理由「本人追加新工作：把结论整理成三条要点写进进展」。
+  - 同时更新 nextAction 为「等本人查看三条要点并验收」，并带 `changeReason` 修订了一条交付（DEV-406 的留痕规则同时生效）。
+  - 重启后没有 panic。
+- 未单独验证「只回一句谢谢时不恢复」，留给本人验收（见下方第 2 步）。
+
 ## 验收
 
 1. 等一条事项被助理标为完成后，在它的对话里提出一个新问题或打回：助理把它恢复为「进行中」，操作历史有一条带理由的状态变化，进展和下一步随之更新。
