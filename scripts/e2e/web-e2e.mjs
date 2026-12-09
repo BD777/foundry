@@ -304,7 +304,22 @@ async function checkInlineItemWait(stack, page, assistant) {
     database.close();
   }
 
-  const before = await stack.ownerRequest("GET", "/api/pending-items");
+  // The server keeps item waits from its own item changes, never when
+  // Needs you is read (DEV-399); this seed went straight to the database.
+  // The person's edit through the API is a real change, after which the
+  // server opens the item's wait.
+  await stack.ownerRequest("PUT", `/api/personal-agent/items/${itemId}`, {
+    text: "Compare the records.",
+  });
+  const before = await until(
+    () => stack.ownerRequest("GET", "/api/pending-items"),
+    (answer) =>
+      answer.items.some(
+        (entry) => entry.itemId === itemId && entry.source === "item_wait",
+      ),
+    15_000,
+    "the item's wait should open after its change",
+  );
   const pending = before.items.find(
     (entry) => entry.itemId === itemId && entry.source === "item_wait",
   );
