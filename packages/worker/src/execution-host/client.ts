@@ -84,6 +84,14 @@ function runnerStarting(root?: string): boolean {
 
 /** How long a failed switch is not tried again; new turns are not held. */
 const switchRetryMs = 5 * 60_000;
+
+/**
+ * Waits before a run whose acknowledgement was lost is checked and sent
+ * again, then every minute until runResendCapMs.
+ */
+const runResendDelaysMs = [2_000, 5_000, 15_000, 30_000];
+const runResendEveryMs = 60_000;
+const runResendCapMs = 10 * 60_000;
 /** What a client tells the device's session registry. */
 export type HostRegistry = Pick<
   SessionExecutionRegistry,
@@ -109,6 +117,17 @@ export class ExecutionHostClient {
   private quietSince?: number;
   private decision?: DrainDecision;
   /** New turns waiting for the new runner, by session/input. */
+  /**
+   * Rises for a session each time its runs change hands here: a new run
+   * asked for it, or a cancel. A delivery still retrying an older run of
+   * it stops then (deliver).
+   */
+  private runTurns = new Map<string, number>();
+  private turnRuns(sessionId: string): number {
+    const turn = (this.runTurns.get(sessionId) ?? 0) + 1;
+    this.runTurns.set(sessionId, turn);
+    return turn;
+  }
   private held = new Map<
     string,
     { workspacePath: string; payload: RunSessionPayload }
@@ -140,8 +159,14 @@ export class ExecutionHostClient {
       /** Stops a wedged runner whatever its job manager says. */
       reclaim: () => Promise<void>;
     },
-    /** How long a runner without a heartbeat is waited for (tests shorten it). */
-    private readonly timing?: { serviceStartMs?: number },
+    /**
+     * How long a runner without a heartbeat is waited for, and the waits
+     * before re-sending a run whose outcome is unknown (tests shorten them).
+     */
+    private readonly timing?: {
+      serviceStartMs?: number;
+      runResendMs?: number[];
+    },
   ) {
     this.token = token;
   }
@@ -647,9 +672,7 @@ export class ExecutionHostClient {
     const held = [...this.held.values()];
     this.held.clear();
     for (const { workspacePath, payload } of held)
-      void this.command("run", { workspacePath, payload })
-        .then(() => this.refresh())
-        .catch((error) =>
+      void this.deliver(workspacePath, payload).catch((error) =>
           console.error(
             `Execution dispatch acknowledgement: ${errorMessage(error)}`,
           ),
@@ -797,8 +820,64 @@ export class ExecutionHostClient {
         return;
       }
     }
-    await this.command("run", { workspacePath, payload });
-    await this.refresh();
+    await this.deliver(workspacePath, payload);
+  }
+  /**
+   * Sends a run until the host answers it. When its acknowledgement times
+   * out or the link drops, the host may or may not have taken the input:
+   * its snapshot tells, and one that has not is sent it again, which it
+   * takes only once (executions.ts: claims by dispatch key). Nothing else
+   * sends it again on this server connection. Past runResendCapMs the
+   * error is the caller's; the input stays queued on the server.
+   */
+  private async deliver(
+    workspacePath: string,
+    payload: RunSessionPayload,
+  ): Promise<void> {
+    const sessionId = payload.session.id;
+    const inputId = payload.session.input?.id ?? "";
+    const turn = this.turnRuns(sessionId);
+    const delays = this.timing?.runResendMs ?? runResendDelaysMs;
+    const every = this.timing?.runResendMs?.at(-1) ?? runResendEveryMs;
+    const started = Date.now();
+    let unknown: unknown;
+    for (let attempt = 0; ; attempt++) {
+      if (unknown !== undefined) {
+        const delay = delays[attempt - 1] ?? every;
+        if (this.closed || Date.now() - started + delay > runResendCapMs)
+          throw unknown;
+        console.error(
+          `Execution dispatch ${sessionId} ${inputId}: ${errorMessage(unknown)} Checking the runner again in ${Math.round(delay / 1000)} s.`,
+        );
+        await new Promise((done) => setTimeout(done, delay));
+        // The server sent a newer run of the session, or canceled it: this
+        // one is not sent again (the newer one has its own delivery).
+        if (this.runTurns.get(sessionId) !== turn) {
+          console.error(
+            `Execution dispatch ${sessionId} ${inputId}: superseded or canceled while its answer was unknown; not sent again.`,
+          );
+          return;
+        }
+        try {
+          await this.refresh();
+          if (this.owns(sessionId, inputId)) return;
+        } catch (error) {
+          unknown = error;
+          continue;
+        }
+      }
+      try {
+        await this.command("run", { workspacePath, payload });
+      } catch (error) {
+        // A definite refusal stands, first or after a lost answer; only a
+        // lost answer is sent again.
+        if (!(error instanceof ControlOutcomeUnknownError)) throw error;
+        unknown = error;
+        continue;
+      }
+      await this.refresh();
+      return;
+    }
   }
   async steer(
     sessionId: string,
@@ -831,6 +910,7 @@ export class ExecutionHostClient {
     sessionId: string,
     inputId?: string,
   ): Promise<SessionCancelOutcome> {
+    this.turnRuns(sessionId);
     const held = this.heldFor(sessionId, inputId);
     if (held.length) {
       for (const key of held) {
