@@ -82,6 +82,14 @@ export interface ReliableSessionTransportOptions {
    */
   pacedWindowBytes?: number;
   /**
+   * The most that window may grow to. It starts at pacedWindowBytes and grows
+   * while the server acknowledges pieces about as fast as the quickest it ever
+   * did (nothing is queuing on the way), shrinks when acknowledgements slow
+   * down, and never goes below pacedWindowBytes. A fixed window carries at
+   * most one window per round trip, whatever the link could carry.
+   */
+  pacedWindowMaxBytes?: number;
+  /**
    * A credit whose acknowledgement has not come in this long stops counting
    * against the window. It only lets more go: nothing is written again.
    */
@@ -154,6 +162,13 @@ const defaultPieceChars = 16 * 1024;
 // a reply behind at most this much (DEV-084 measured the size).
 const defaultPacedWindowBytes = 32 * 1024;
 const defaultStaleCreditMs = 30_000;
+// A window of 32 KiB per round trip is 250 KB/s at 130 ms: slower than the link,
+// so a 1 MiB reply took 6-7 s, 30 s once acknowledgements slowed. The window
+// may grow to this much while nothing queues.
+const defaultPacedWindowMaxBytes = 1024 * 1024;
+// The quickest acknowledgement counts for this long: a route that got slower for good
+// becomes the new normal.
+const baseLatencyMs = 60_000;
 
 /**
  * The outbox bound to a socket that takes pieces: sendWebSocket hands it
@@ -263,6 +278,12 @@ export class ReliableSessionTransport {
   private socket?: WebSocketSender;
   private pacedBulk = false;
   private readonly pacedWindowBytes: number;
+  private readonly pacedWindowMaxBytes: number;
+  /** The paced window now: between pacedWindowBytes and pacedWindowMaxBytes. */
+  private window: number;
+  /** The quickest piece acknowledgement lately: what a round trip costs unqueued. */
+  private quickestAck?: { ms: number; at: number };
+  private lastShrinkAt = 0;
   private readonly staleCreditMs: number;
   /**
    * Paced frames written to the bound socket that the server has not
@@ -281,6 +302,11 @@ export class ReliableSessionTransport {
       options.maxFailureRetries ?? defaultMaxFailureRetries;
     this.pieceChars = options.pieceChars ?? defaultPieceChars;
     this.pacedWindowBytes = options.pacedWindowBytes ?? defaultPacedWindowBytes;
+    this.pacedWindowMaxBytes = Math.max(
+      this.pacedWindowBytes,
+      options.pacedWindowMaxBytes ?? defaultPacedWindowMaxBytes,
+    );
+    this.window = this.pacedWindowBytes;
     this.staleCreditMs = options.staleCreditMs ?? defaultStaleCreditMs;
     this.now = options.now ?? Date.now;
     for (const envelope of options.store?.read() ?? [])
@@ -395,7 +421,13 @@ export class ReliableSessionTransport {
     socket?: WebSocketSender,
   ): void {
     if (socket && socket !== this.socket) return;
-    if (id !== undefined && this.releaseCredit(`${id}#${seq}`)) this.pump();
+    if (id !== undefined && this.releaseCredit(`${id}#${seq}`, true))
+      this.pump();
+  }
+
+  /** How many bytes of paced traffic may await acknowledgement now. */
+  pacedWindow(): number {
+    return this.window;
   }
 
   acknowledge(id: string | undefined): void {
@@ -720,8 +752,7 @@ export class ReliableSessionTransport {
     for (const [key, credit] of this.credits)
       if (now - credit.at >= this.staleCreditMs) this.releaseCredit(key);
     // One frame always may go, however large: a piece is at most 4 KiB.
-    if (this.credits.size === 0 || this.creditBytes < this.pacedWindowBytes)
-      return true;
+    if (this.credits.size === 0 || this.creditBytes < this.window) return true;
     this.scheduleCreditExpiry();
     return false;
   }
@@ -734,13 +765,49 @@ export class ReliableSessionTransport {
     this.creditBytes += bytes;
   }
 
-  private releaseCredit(key: string): boolean {
+  /** `measured`: the server acknowledged this piece itself, so how long it took says how the link is. */
+  private releaseCredit(key: string, measured = false): boolean {
     const credit = this.credits.get(key);
     if (!credit) return false;
     this.credits.delete(key);
     this.creditBytes -= credit.bytes;
     if (this.credits.size === 0) this.clearCreditExpiry();
+    if (measured) this.adaptWindow(this.now() - credit.at, credit.bytes);
     return true;
+  }
+
+  /**
+   * One piece was acknowledged `latencyMs` after it was written. Close to the
+   * quickest the link ever answered, nothing is queuing: the window opens by
+   * what was acknowledged (it doubles per round trip). Well past it, pieces wait
+   * somewhere on the way: the window halves, at most once per round trip.
+   * In between it stays. On a slow uplink the first piece of a window is the
+   * only quick one, so the window stays near its floor.
+   */
+  private adaptWindow(latencyMs: number, ackedBytes: number): void {
+    const now = this.now();
+    const quickest = this.quickestAck;
+    if (
+      !quickest ||
+      latencyMs <= quickest.ms ||
+      now - quickest.at > baseLatencyMs
+    )
+      this.quickestAck = { ms: latencyMs, at: now };
+    const base = this.quickestAck!.ms;
+    if (latencyMs > 2 * base + 100) {
+      if (now - this.lastShrinkAt >= latencyMs) {
+        this.lastShrinkAt = now;
+        this.window = Math.max(
+          this.pacedWindowBytes,
+          Math.floor(this.window / 2),
+        );
+      }
+    } else if (latencyMs <= 1.25 * base + 30) {
+      this.window = Math.min(
+        this.pacedWindowMaxBytes,
+        this.window + ackedBytes,
+      );
+    }
   }
 
   /** An envelope's acknowledgement settles it and every piece of it. */
@@ -755,6 +822,9 @@ export class ReliableSessionTransport {
   private clearCredits(): void {
     this.credits.clear();
     this.creditBytes = 0;
+    // A new connection may be a different route.
+    this.window = this.pacedWindowBytes;
+    this.quickestAck = undefined;
     this.clearCreditExpiry();
   }
 

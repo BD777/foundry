@@ -173,6 +173,7 @@ Foundry 的核心。工作流只组合它们；保证 Workspace 安全演进的�
 | WS-8  | Windows 窗口控制：按应用、可撤销、跨重启的持续授权，减少重复确认                                                                                 | 待定范围 | —        | 本人授权一次后同应用重启仍有效，可随时撤销                                                                                                            | 审计 DEV-372 F54                                                                                               |
 | WS-9  | 跨设备电脑操作慢：分段测量目标设备本地与跨机延迟                                                                                                 | 探索     | DEV-367  | 定位耗时所在环节并给出修复                                                                                                                            | 审计 DEV-372 F26                                                                                               |
 | WS-10 | Worker 从不删除被取代的 Agent 运行时安装目录：每次更新留下一个 `agent-runtimes/<id>/<版本>`，CanWendeMac-mini 上 19 个共 3.9 GiB                 | 待验收   | —        | 维护窗口内删除当前与上一版描述文件未指向的安装目录，保留仍有工作时的版本；CanWendeMac-mini 清理后 `agent-runtimes` 只剩被引用的 3 个目录              | [DEV-400](devlog/DEV-400-runtime-retention.md)                                                                 |
+| WS-11 | 设备经 WebSocket 回复大消息（`get_file`、技能扫描）的吞吐被固定 32 KiB 窗口按往返次数卡死：1 MiB 要 6–7 s，慢时 27 s，4 MB 超 120 s              | 待验收   | —        | 窗口跟随链路：确认快则翻倍增长（上限 1 MiB），确认变慢则减半，慢上行链路保持原行为；更新 Worker 后 1 MiB `get_file` 约 1–2 s                          | [DEV-402](devlog/DEV-402-reply-window.md)：逐段测量与原因；模拟 130 ms / 5 MB/s：5301 ms → 787 ms              |
 
 #### Foundry MCP / CLI
 
