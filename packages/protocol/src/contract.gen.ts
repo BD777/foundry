@@ -3898,6 +3898,10 @@ interface components {
       summary?: string;
       quote?: string;
       origin?: components["schemas"]["PersonalAgentItemOrigin"];
+      /** @description The assistant session that received the message the item came from; with sourceInputId it names that message in a conversation. */
+      sourceSessionId?: string;
+      /** @description The input of that message in sourceSessionId. */
+      sourceInputId?: string;
       plan?: components["schemas"]["PersonalAgentItemPlan"];
       /** @description The workspace responsible for the item; absent when the assistant looks after it in its own home (the inbox). */
       homeWorkspaceId?: string;
@@ -3951,6 +3955,16 @@ interface components {
       item: components["schemas"]["PersonalAgentItem"];
       modelHistory?: components["schemas"]["ItemSessionModelHistory"][];
       events: components["schemas"]["PersonalAgentItemEvent"][];
+      homeMessage?: components["schemas"]["PersonalAgentItemHomeMessage"];
+    };
+    /** @description The person's message on the Assistant home the item came from: the item's source message (sourceInboxId) when it was sent in the home conversation, not in an item's conversation or a message channel. Foundry reads it from the record; absent for every other item. */
+    PersonalAgentItemHomeMessage: {
+      /** @description The home conversation's session that holds the message. */
+      sessionId: string;
+      /** @description The message's input in that session. */
+      inputId: string;
+      /** @description When the person sent it (RFC 3339). */
+      sentAt: string;
     };
     /** @description GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); limit (default 50, max 200) and offset. Newest-updated first. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report. */
     PersonalAgentItemList: {
@@ -6357,6 +6371,8 @@ export type ItemSessionModelHistory =
   components["schemas"]["ItemSessionModelHistory"];
 export type PersonalAgentItemDetail =
   components["schemas"]["PersonalAgentItemDetail"];
+export type PersonalAgentItemHomeMessage =
+  components["schemas"]["PersonalAgentItemHomeMessage"];
 export type PersonalAgentItemList =
   components["schemas"]["PersonalAgentItemList"];
 export type PersonalAgentItemPlanChoice =

@@ -1,7 +1,7 @@
 import { useAssistantSkillPicker } from "./use-assistant-skill-picker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import type {
   ChatAttachment,
@@ -9,6 +9,7 @@ import type {
   PersonalAgent,
   PersonalAgentInboxEntry,
   PersonalAgentItem,
+  PersonalAgentItemDetail,
   PersonalAgentProposal,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
@@ -20,14 +21,17 @@ import type { ChatMessageItem } from "../../components/conversation/conversation
 import { hasComposerWorkspace } from "../../components/conversation/conversation-types";
 import type { SlashSuggestion } from "../../components/ui/slash-menu";
 import { isTrackedChatNotice } from "../../components/conversation/turn-source";
-import { chatHref } from "../../lib/in-app-navigation";
+import { assistantMessageHref, chatHref } from "../../lib/in-app-navigation";
+import { clockTime, fullWhen } from "../../lib/time-format";
+import { AppLink } from "../../components/ui/app-link";
 import type { ConversationAnnotation } from "../../components/conversation/annotations";
 import {
   viewHandoff,
   type TurnHandoff,
+  type TurnHandoffView,
 } from "../../components/conversation/turn-handoffs";
 import { Alert } from "../../components/ui/alert";
-import { Button } from "../../components/ui/button";
+import { Button, buttonVariants } from "../../components/ui/button";
 import { EmptyState } from "../../components/ui/empty-state";
 import { Skeleton } from "../../components/ui/loading";
 import type { ToastTone } from "../../components/ui/toast";
@@ -86,8 +90,85 @@ type ProposalActions = {
 
 const noProposals: PersonalAgentProposal[] = [];
 
+/**
+ * The items each of the person's messages started (DEV-414): an item records
+ * the session and input of its source message, so a message names the items
+ * that came from it. The open item's own source is not repeated on it.
+ */
+export function trackedItemsByMessage(
+  items: readonly PersonalAgentItem[],
+  openItemId: string | undefined,
+): Map<string, TurnHandoffView[]> {
+  const byMessage = new Map<string, TurnHandoffView[]>();
+  for (const item of items) {
+    if (item.id === openItemId || !item.sourceSessionId || !item.sourceInputId)
+      continue;
+    const key = `${item.sourceSessionId}:${item.sourceInputId}`;
+    if (byMessage.get(key)?.some((row) => row.itemId === item.id)) continue;
+    byMessage.set(key, [
+      ...(byMessage.get(key) ?? []),
+      {
+        id: `tracked-item:${item.id}`,
+        kind: "tracked_item",
+        itemId: item.id,
+        itemTitle: item.text,
+      },
+    ]);
+  }
+  return byMessage;
+}
+
+/** The row that says an item came from a message on the Assistant home. */
+const homeSourceId = "item-home-source";
+
+/**
+ * The first row of an item's conversation when the item came from a message
+ * on the Assistant home (DEV-414): when it was sent, and a link to it there.
+ */
+export function homeSourceRow(
+  assistantId: string,
+  homeMessage: NonNullable<PersonalAgentItemDetail["homeMessage"]>,
+): ChatMessageItem {
+  return {
+    id: homeSourceId,
+    role: "bot",
+    kind: "boundary",
+    text: (
+      <span title={fullWhen(homeMessage.sentAt)}>
+        <Trans
+          components={{
+            when: <span className="whitespace-nowrap" />,
+            home: (
+              <AppLink
+                className={buttonVariants({ size: "inline", variant: "link" })}
+                href={assistantMessageHref(
+                  assistantId,
+                  `${homeMessage.sessionId}:${homeMessage.inputId}`,
+                )}
+              />
+            ),
+          }}
+          i18nKey="items.chat.homeSource"
+          ns="personalAgent"
+          values={{ time: clockTime(homeMessage.sentAt, { date: "short" }) }}
+        />
+      </span>
+    ),
+  };
+}
+
+/** A message's handoffs and the items it started, or none. */
+function withTrackedItems(
+  handoffs: TurnHandoffView[] | undefined,
+  tracked: TurnHandoffView[] | undefined,
+): TurnHandoffView[] | undefined {
+  if (!tracked?.length) return handoffs;
+  return [...(handoffs ?? []), ...tracked];
+}
+
 export function AssistantConversation({
   focusMessageId,
+  homeMessage,
   onMessageFocused,
   agent,
   answerCommand,
@@ -109,6 +190,8 @@ export function AssistantConversation({
   devices: DeviceProjection[];
   itemId?: string;
   knownItems: PersonalAgentItem[];
+  /** In an item's conversation: the Assistant home message it came from. */
+  homeMessage?: PersonalAgentItemDetail["homeMessage"];
   focusMessageId?: string;
   onMessageFocused?: () => void;
   notify: (message: string, tone?: ToastTone) => Promise<void>;
@@ -253,6 +336,8 @@ export function AssistantConversation({
         (firstAt !== "" && proposal.createdAt >= firstAt),
     );
     const items: ChatMessageItem[] = [];
+    if (itemId && homeMessage) items.push(homeSourceRow(agent.id, homeMessage));
+    const trackedItems = trackedItemsByMessage(knownItems, itemId);
     const visibleLines = withoutRetiredUpkeepTurns(conversation.lines);
     // Where each later part of the conversation began, and why (DEV-336).
     const breakBefore = new Map(
@@ -341,7 +426,10 @@ export function AssistantConversation({
         copyText: line.text,
         at: line.at,
         streaming: line.streaming,
-        handoffs: line.handoffs?.map(handoffOf),
+        handoffs: withTrackedItems(
+          line.handoffs?.map(handoffOf),
+          line.role === "person" ? trackedItems.get(line.id) : undefined,
+        ),
         inputSource: line.inputSource,
         onOpenNoticeSession: onOpenTrackedChat,
         ...(trackedLink?.title && trackedLink.sessionId
@@ -419,6 +507,10 @@ export function AssistantConversation({
     conversation.inbox,
     devices,
     item,
+    itemId,
+    homeMessage,
+    knownItems,
+    agent.id,
     onOpenTrackedChat,
     handoffOf,
     retrySaved,
@@ -437,7 +529,7 @@ export function AssistantConversation({
           {t("retry")}
         </Button>
       </Alert>
-    ) : messages.length === 0 ? (
+    ) : messages.every((message) => message.id === homeSourceId) ? (
       <EmptyState
         body={t(itemId ? "items.chat.emptyBody" : "conversation.emptyBody")}
         title={t(itemId ? "items.chat.emptyTitle" : "conversation.emptyTitle")}

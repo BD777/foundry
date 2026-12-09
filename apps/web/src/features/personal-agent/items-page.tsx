@@ -379,6 +379,7 @@ export function AssistantItemsPage({
             <ItemConversation
               assistantId={selectedDetail.assistantId}
               devices={devices}
+              homeMessage={selectedDetail.homeMessage}
               item={selectedDetail.item}
               key={JSON.stringify([
                 selectedDetail.assistantId ?? "",

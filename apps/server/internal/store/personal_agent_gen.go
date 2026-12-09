@@ -517,6 +517,12 @@ type PersonalAgentItem struct {
 	// Origin Where the item started and the message it rests on. Foundry records this mechanically; the assistant never writes it. A channel item names the channel and the requester whose message asked for it.
 	Origin *PersonalAgentItemOrigin `json:"origin,omitempty"`
 
+	// SourceSessionID The assistant session that received the message the item came from; with sourceInputId it names that message in a conversation.
+	SourceSessionID string `json:"sourceSessionId,omitempty"`
+
+	// SourceInputID The input of that message in sourceSessionId.
+	SourceInputID string `json:"sourceInputId,omitempty"`
+
 	// Plan The assistant's plan for executing the item (plan_json), as it is today: how it routes, its progress, the next action and what it waits for, the project it runs in, items it depends on, the work it references, what it hands over (outcome and deliverables) and the completion evidence. Operational state, not the person's intent (their decisions are decided events); absent on items with none.
 	Plan *PersonalAgentItemPlan `json:"plan,omitempty"`
 
@@ -685,6 +691,9 @@ type PersonalAgentItemDetail struct {
 	Item         PersonalAgentItem                      `json:"item"`
 	ModelHistory []ItemSessionModelHistory              `json:"modelHistory,omitempty"`
 	Events       jsonempty.List[PersonalAgentItemEvent] `json:"events"`
+
+	// HomeMessage The person's message on the Assistant home the item came from: the item's source message (sourceInboxId) when it was sent in the home conversation, not in an item's conversation or a message channel. Foundry reads it from the record; absent for every other item.
+	HomeMessage *PersonalAgentItemHomeMessage `json:"homeMessage,omitempty"`
 }
 
 // PersonalAgentItemEditInput PUT /api/personal-agent/items/{id} (the older /api/personal-agent/list/{id} is the same route during the Web transition). The person's own edit of their item; absent fields stay. Changing when clears at and the reminder. archived true archives the item (only when closed and no helper runs; otherwise 409), false restores it. DELETE on the same path removes the item, as before.
@@ -767,6 +776,18 @@ type PersonalAgentItemHelper struct {
 
 	// Archived The helper's session is archived.
 	Archived bool `json:"archived,omitempty"`
+}
+
+// PersonalAgentItemHomeMessage The person's message on the Assistant home the item came from: the item's source message (sourceInboxId) when it was sent in the home conversation, not in an item's conversation or a message channel. Foundry reads it from the record; absent for every other item.
+type PersonalAgentItemHomeMessage struct {
+	// SessionID The home conversation's session that holds the message.
+	SessionID string `json:"sessionId"`
+
+	// InputID The message's input in that session.
+	InputID string `json:"inputId"`
+
+	// SentAt When the person sent it (RFC 3339).
+	SentAt string `json:"sentAt"`
 }
 
 // PersonalAgentItemList GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); limit (default 50, max 200) and offset. Newest-updated first. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report.

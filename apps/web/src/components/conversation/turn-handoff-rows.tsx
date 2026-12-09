@@ -1,9 +1,11 @@
-import { CornerDownRight } from "lucide-react";
+import { ArrowRight, CornerDownRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import type { ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { chatHref, itemHref } from "../../lib/in-app-navigation";
 import { AppLink } from "../ui/app-link";
 import { Button } from "../ui/button";
+import { Disclosure, DisclosureSummary } from "../ui/disclosure";
 import type { TurnHandoffKind, TurnHandoffView } from "./turn-handoffs";
 
 type Translate = ReturnType<typeof useTranslation<"conversation">>["t"];
@@ -19,6 +21,8 @@ function failureLabel(kind: TurnHandoffKind, t: Translate): string {
       return t("handoff.dispatchedFailed");
     case "steer_item":
       return t("handoff.steeredFailed");
+    case "tracked_item":
+      return t("handoff.item");
   }
 }
 
@@ -86,6 +90,32 @@ function SessionLink({
   );
 }
 
+/**
+ * An item a message started (DEV-414): its model-written title on one line,
+ * cut with an ellipsis, the whole title in the tooltip.
+ */
+function TrackedItemLink({ handoff }: { handoff: TurnHandoffView }) {
+  const { t } = useTranslation("conversation");
+  const label = handoff.itemTitle ?? t("handoff.item");
+  return (
+    <AppLink
+      className="flex min-w-0 items-center gap-1 font-medium text-ink underline-offset-2 hover:text-brand hover:underline"
+      href={itemHref(handoff.itemId!)}
+      title={label}
+    >
+      <span className="min-w-0 truncate">{label}</span>
+      <ArrowRight
+        aria-hidden="true"
+        className="flex-none text-ink-faint"
+        size={12}
+      />
+    </AppLink>
+  );
+}
+
+/** More items than this from one message fold under one summary row. */
+const trackedItemsShown = 2;
+
 function HandoffRow({ handoff }: { handoff: TurnHandoffView }) {
   const { t } = useTranslation("conversation");
   const muted = Boolean(handoff.failed);
@@ -99,6 +129,14 @@ function HandoffRow({ handoff }: { handoff: TurnHandoffView }) {
             {handoff.failure}
           </>
         ) : null}
+      </span>
+    );
+  }
+  if (handoff.kind === "tracked_item" && handoff.itemId) {
+    return (
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <span className="flex-none">{t("handoff.trackedItem")}</span>
+        <TrackedItemLink handoff={handoff} />
       </span>
     );
   }
@@ -170,26 +208,63 @@ export function TurnHandoffRows({
   className?: string;
   handoffs?: TurnHandoffView[];
 }) {
+  const { t } = useTranslation("conversation");
   if (!handoffs?.length) return null;
+  const tracked = handoffs.filter(
+    (handoff) => handoff.kind === "tracked_item" && handoff.itemId,
+  );
+  const folded = tracked.length > trackedItemsShown;
+  const rows = folded
+    ? handoffs.filter((handoff) => !tracked.includes(handoff))
+    : handoffs;
   return (
     <div
       className={cn("mt-2 grid min-w-0 gap-1", className)}
       data-handoff-rows=""
     >
-      {handoffs.map((handoff) => (
-        <div
-          className="flex min-w-0 items-start gap-1.5 text-xs leading-[1.5] text-ink-muted"
-          data-handoff-kind={handoff.kind}
-          key={handoff.id}
-        >
-          <CornerDownRight
-            aria-hidden="true"
-            className="mt-[3px] flex-none text-ink-faint"
-            size={12}
-          />
+      {rows.map((handoff) => (
+        <HandoffLine key={handoff.id} kind={handoff.kind}>
           <HandoffRow handoff={handoff} />
-        </div>
+        </HandoffLine>
       ))}
+      {folded ? (
+        <HandoffLine kind="tracked_item">
+          {/* A block, not the default grid: a grid's min-content would take
+              the one-line titles' full width and push past the bubble. */}
+          <Disclosure className="block min-w-0 flex-1 text-ink-muted">
+            <DisclosureSummary className="text-ink-muted">
+              {t("handoff.trackedItems", { count: tracked.length })}
+            </DisclosureSummary>
+            <div className="mt-1 flex min-w-0 flex-col gap-1">
+              {tracked.map((handoff) => (
+                <TrackedItemLink handoff={handoff} key={handoff.id} />
+              ))}
+            </div>
+          </Disclosure>
+        </HandoffLine>
+      ) : null}
+    </div>
+  );
+}
+
+function HandoffLine({
+  children,
+  kind,
+}: {
+  children: ReactNode;
+  kind: TurnHandoffKind;
+}) {
+  return (
+    <div
+      className="flex min-w-0 items-start gap-1.5 text-xs leading-[1.5] text-ink-muted"
+      data-handoff-kind={kind}
+    >
+      <CornerDownRight
+        aria-hidden="true"
+        className="mt-[3px] flex-none text-ink-faint"
+        size={12}
+      />
+      {children}
     </div>
   );
 }
