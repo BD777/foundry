@@ -7,7 +7,12 @@
 # lease and removes the local temporary folder however the script ends.
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-rc_piece_bytes=$((512 * 1024))
+# The host that runs these scripts is often the dev Server's (two cores): everything a
+# script and its children do goes below the Server in CPU and disk priority.
+renice -n 19 -p $$ >/dev/null 2>&1 || true
+ionice -c3 -p $$ >/dev/null 2>&1 || true
+# One put_files piece: its base64 must fit the server's 768 KiB limit.
+rc_piece_bytes=$((560 * 1024))
 rc_cli_timeout=${REMOTE_CLI_TIMEOUT:-2100}
 rc_work="$(mktemp -d)"
 rc_lease=""
@@ -71,9 +76,68 @@ json() { node -e '
     process.stdout.write(r===undefined||r===null?"":typeof r==="string"?r:JSON.stringify(r))
   })' "$1"; }
 
+# --- the long-lived helper (scripts/lib/remote-ops.mjs) ------------------------
+# One node process serves every call of a script, over the server's HTTP API: no
+# `foundry` CLI and no JSON parser per call. Without it (REMOTE_NO_HELPER=1, bash 3,
+# no server URL or token in the environment) the calls go through the CLI as before.
+rc_ops_pid=""
+rc_ops_in=""
+rc_ops_out=""
+rc_ops_reply=""
+
+# rc_ops_start: starts the helper for $rc_lease; call it from the main shell, not a $( ).
+# It talks over two named pipes held open as plain descriptors, which every subshell of
+# the script inherits.
+rc_ops_start() {
+  [ -z "${REMOTE_NO_HELPER:-}" ] || return 0
+  [ "${BASH_VERSINFO[0]:-0}" -gt 4 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 4 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 1 ]; } || return 0
+  [ -n "$rc_lease" ] && [ -n "${FOUNDRY_SERVER_URL:-}" ] || return 0
+  [ -n "${FOUNDRY_LEASE_TOKEN:-}${FOUNDRY_SESSION_TOKEN:-}" ] || return 0
+  [ -f "$root/scripts/lib/remote-ops.mjs" ] || return 0
+  local fifo_in="$rc_work/ops.in" fifo_out="$rc_work/ops.out"
+  mkfifo "$fifo_in" "$fifo_out" 2>/dev/null || return 0
+  node "$root/scripts/lib/remote-ops.mjs" "$rc_lease" <"$fifo_in" >"$fifo_out" 2>>"${REMOTE_OPS_LOG:-$rc_work/ops.err}" &
+  rc_ops_pid=$!
+  disown "$rc_ops_pid" 2>/dev/null || true
+  # Read-write: opening a pipe this way does not wait for the other end.
+  exec {rc_ops_in}<>"$fifo_in" {rc_ops_out}<>"$fifo_out"
+  rc_ops_call ping || rc_ops_stop
+  return 0
+}
+
+rc_ops_alive() { [ -n "$rc_ops_pid" ] && kill -0 "$rc_ops_pid" 2>/dev/null; }
+
+# rc_ops_call <request line>: sets rc_ops_reply to the helper's one-line answer; fails
+# when the helper is gone.
+rc_ops_call() {
+  rc_ops_alive || return 1
+  printf '%s\n' "$1" >&"$rc_ops_in" 2>/dev/null || return 1
+  while ! IFS= read -r -t 2 -u "$rc_ops_out" rc_ops_reply; do
+    rc_ops_alive || return 1
+  done
+}
+
+rc_ops_stop() {
+  [ -z "$rc_ops_pid" ] && return 0
+  printf 'quit\n' >&"$rc_ops_in" 2>/dev/null || true
+  kill "$rc_ops_pid" 2>/dev/null || true
+  exec {rc_ops_in}>&- {rc_ops_out}<&- 2>/dev/null || true
+  rc_ops_pid=""
+}
+
 # operate <args JSON file> <op>: one compute operation; prints its result's text.
 operate() {
-  local answer
+  local answer outfile
+  if rc_ops_alive; then
+    outfile="$rc_work/op-$BASHPID.out"
+    if rc_ops_call "op $2 $1 $outfile"; then
+      case "$rc_ops_reply" in
+        OK) cat "$outfile"; rm -f "$outfile"; return 0 ;;
+        ERR\ *) echo "${rc_ops_reply#ERR }" >&2; return 1 ;;
+      esac
+    fi
+    # The helper is gone: this call goes through the CLI instead.
+  fi
   answer="$(cli resource operate "$rc_lease" --op "$2" --args-file "$1")" || {
     echo "$2: the foundry CLI failed or timed out" >&2
     return 1
@@ -108,7 +172,23 @@ args_command() {
 
 # run_shell <timeout seconds> <shell line>: runs a line in the scratch folder; prints stdout, fails on non-zero.
 run_shell() {
-  local result code file
+  local result code file cmd out err
+  if rc_ops_alive; then
+    cmd="$rc_work/cmd-$BASHPID.sh" out="$rc_work/out-$BASHPID.txt" err="$rc_work/err-$BASHPID.txt"
+    printf '%s' "$2" >"$cmd"
+    if rc_ops_call "run $1 ${ARGS_SCRATCH:-$scratch} $cmd $out $err"; then
+      case "$rc_ops_reply" in
+        OK\ *)
+          code="${rc_ops_reply#OK }"
+          cat "$out"
+          [ "$code" = 0 ] || cat "$err" >&2
+          rm -f "$cmd" "$out" "$err"
+          [ "$code" = 0 ]
+          return ;;
+        ERR\ *) rm -f "$cmd" "$out" "$err"; echo "run failed: ${rc_ops_reply#ERR }" >&2; return 1 ;;
+      esac
+    fi
+  fi
   file="$(args_command "$2" "$1")"
   result="$(operate "$file" run)" || return 1
   code="$(json 'v.exitCode' <<<"$result")"
@@ -122,6 +202,16 @@ run_shell() {
 # upload <local file> <format> <dest>: sends a file in pieces.
 upload() {
   local size offset=0 name="rc$$"
+  if rc_ops_alive; then
+    # One request, pieces sent in order by the helper: the device takes a piece only at
+    # the offset it has reached, so there is nothing to run in parallel.
+    if rc_ops_call "upload $1 $2 $3 $name $scratch $rc_piece_bytes"; then
+      case "$rc_ops_reply" in
+        OK) return 0 ;;
+        *) echo "upload failed: ${rc_ops_reply#ERR }" >&2; return 1 ;;
+      esac
+    fi
+  fi
   size=$(wc -c <"$1" | tr -d ' ')
   while :; do
     FILE="$1" OFFSET=$offset PIECE=$rc_piece_bytes SIZE=$size NAME=$name FORMAT="$2" DEST="$3" SCRATCH="$scratch" node -e '
@@ -144,6 +234,14 @@ upload() {
 rc_get_bytes=$((4 * 1024 * 1024))
 get_piece() {
   local answer
+  if rc_ops_alive; then
+    if rc_ops_call "get $scratch $1 $2 $3"; then
+      case "$rc_ops_reply" in
+        OK\ *) echo "${rc_ops_reply#OK }"; return 0 ;;
+        *) echo "${rc_ops_reply#ERR }" >&2; return 1 ;;
+      esac
+    fi
+  fi
   [ ! -f "$rc_work/get.small" ] || rc_get_bytes=6000
   while :; do
     printf '{"scratch":"%s","path":"%s","offset":%s,"length":%s}' "$scratch" "$1" "$2" "$rc_get_bytes" >"$rc_work/get.json"
@@ -504,6 +602,7 @@ rc_cleanup() {
     file="$(args "{path: '$rc_job'}")"
     operate "$file" cleanup >/dev/null 2>&1 || true
   fi
+  rc_ops_stop
   if [ -n "$rc_lease" ]; then
     if [ "${REMOTE_KEEP_LEASE:-0}" = 1 ]; then
       log "kept $rc_lease for the rest of this concurrent batch"
@@ -613,6 +712,11 @@ rc_init_exact() {
 # rc_init <lease|device|resource>: a device alias falls back in runner order when its
 # preferred compute is offline. An explicit resource id and lease never fall back.
 rc_init() {
+  rc_init_route "$@"
+  rc_ops_start
+}
+
+rc_init_route() {
   local target="$1" preferred listing record online label resource candidate
   local -a order candidates
   if [[ "$target" == lease_* || "$target" == res_* || "$target" == dev_* ]]; then
@@ -682,20 +786,43 @@ rc_snapshot() {
 
 # rc_sync <tree> <base>: the device's persistent checkout (scratch/repo) at <base> with the
 # tree's changes applied. Ignored files there (node_modules, Go caches live outside) stay.
+# rc_device_fetch_base <commit>: the device fetches the commit from GitHub itself and
+# makes the base archive the job checkouts are extracted from (cache/sources/<commit>.tar.gz),
+# so nothing of the base crosses this host or the server. Fails when the device cannot
+# reach the repository or the commit is not on it (an unpushed base): the caller uploads then.
+rc_device_fetch_base() {
+  local url
+  url="$(rc_remote_url)" || return 1
+  run_shell 600 "set -e
+mkdir -p cache/sources
+work=\$(mktemp -d \"\${TMPDIR:-/tmp}/rc-base.XXXXXX\")
+trap 'rm -rf \"\$work\"' EXIT
+git init -q --bare \"\$work/repo\"
+GIT_TERMINAL_PROMPT=0 git -C \"\$work/repo\" fetch -q --depth=1 '$url' '$1'
+out=\"\$PWD/cache/sources/.$1.fetch.\$\$.tar.gz\"
+git -C \"\$work/repo\" archive --format=tar.gz -o \"\$out\" '$1'
+tar -tzf \"\$out\" >/dev/null
+if [ -f 'cache/sources/$1.tar.gz' ]; then rm -f \"\$out\"; else mv \"\$out\" 'cache/sources/$1.tar.gz'; fi" >/dev/null 2>&1
+}
+
 rc_sync() {
   local archive="$rc_work/source-$2.tar.gz" remote_archive="cache/sources/$2.tar.gz"
   local upload_name="cache/sources/.$2.$$.tar.gz" result code changes="$rc_job/changes.diff.gz"
   rc_job_created=1
   rc_snapshot "$1" "$2"
   log "base $2; diff $(wc -c <"$rc_work/changes.diff" | tr -d ' ') bytes"
-  git -C "$root" archive --format=tar.gz -1 "$2" >"$archive" ||
-    die "could not archive base $2"
   if [ "$(run_shell 30 "if [ -f '$remote_archive' ]; then touch '$remote_archive'; echo yes; else echo no; fi")" != yes ]; then
-    log "uploading base archive $(wc -c <"$archive" | tr -d ' ') bytes to the shared runner cache"
-    run_shell 30 'mkdir -p cache/sources' >/dev/null
-    upload "$archive" file "$upload_name"
-    run_shell 30 "if [ -f '$remote_archive' ]; then rm -f '$upload_name'; else mv '$upload_name' '$remote_archive'; fi" >/dev/null ||
-      die "could not install the shared base archive"
+    if [ "${REMOTE_DEVICE_FETCH:-1}" = 1 ] && rc_device_fetch_base "$2"; then
+      log "base $2 fetched on the device from GitHub (nothing uploaded)"
+    else
+      git -C "$root" archive --format=tar.gz -1 "$2" >"$archive" ||
+        die "could not archive base $2"
+      log "uploading base archive $(wc -c <"$archive" | tr -d ' ') bytes to the shared runner cache"
+      run_shell 30 'mkdir -p cache/sources' >/dev/null
+      upload "$archive" file "$upload_name"
+      run_shell 30 "if [ -f '$remote_archive' ]; then rm -f '$upload_name'; else mv '$upload_name' '$remote_archive'; fi" >/dev/null ||
+        die "could not install the shared base archive"
+    fi
   fi
   run_shell 60 "mkdir -p '$rc_job/run'" >/dev/null
   # The checkout is a git repository whose HEAD is the base, so the tree's changes show

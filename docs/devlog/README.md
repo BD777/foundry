@@ -1,6 +1,8 @@
 # Foundry Devlog
 
 按事项维护当前状态，并在事项下按时间追加进展。待办、优先级与完成标准只在 [Roadmap](../roadmap.md) 维护；本页记录已启动事项的执行过程与证据，Roadmap 的“详情”列链接到这里。同一事项跨 session 延续时沿用编号，不按 session 重复建项。
+2026-12-09 开发工具：[DEV-407 远程检查对 sg-chaos 的开销](DEV-407-remote-check-footprint.md)。`remote-check.sh` 每次设备调用都起新的 node 进程（拼 JSON、整个 Worker 包的 `foundry` CLI、解析 JSON），上传每 512 KiB 两个进程，新基线 13 MB 还要经 Server：sg-chaos 上一次检查 13.8–30.7 CPU 秒、101–217 个 node 进程，多个会话同时跑时 load 超过 20。现在一个长驻 helper（命名管道）经 HTTP 收发所有调用，上传一次请求分片依次发，新基线由设备自己从 GitHub 取，脚本整体 renice/ionice：1.0–1.3 CPU 秒、7 个 node 进程；回退上传 1.8 CPU 秒。补丁待交给部署指挥会话，脚本合并即生效。
+
 2026-12-07 Server / Web：[DEV-371 助理输入框技能目录](DEV-371-assistant-skill-catalog-speed.md)。dev Server `7632938f0e0e`、Web `f744d4cedbee2715` 已发布。浏览器验证加载态、热打开零新增请求及设备投影更新不触发目录请求，待本人验收。
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
