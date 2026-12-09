@@ -244,6 +244,9 @@ func ItemFile(item store.PersonalAgentListItem, helpers []store.PersonalAgentTas
 	field("id", item.ID)
 	field("title", itemFileLine(item.Text))
 	field("status", item.Status)
+	if item.ClosedAt != "" {
+		field("closed", item.ClosedAt)
+	}
 	field("owner", item.Owner)
 	field("home", item.HomeWorkspaceID)
 	field("touches", touches)

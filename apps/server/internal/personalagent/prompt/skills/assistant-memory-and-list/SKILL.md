@@ -71,6 +71,9 @@ page; read_list shows it.
   done with unfinished deliverables, give item.reason. For an item without deliverables,
   use plan.evidence to record the result. Archive it when the person no longer needs it.
   Foundry also archives closed items after a week.
+- When the person continues a done or dropped item with new work or a rejection, reopen it
+  (update_list status open, a short item.reason) and update progress and nextAction. A
+  question or thanks needs no reopen.
 - An item's home (update_list item.home) is the workspace responsible for it; without one you
   look after it here, in your inbox. touches are the other workspaces its helpers ran in. A
   session the person runs in a workspace keeps the items homed there and may claim one: the

@@ -191,3 +191,17 @@ func TestItemFileShowsDeliverableTrustFacts(t *testing.T) {
 		}
 	}
 }
+
+// A closed item's conversation can still get the person's next message, so
+// the file says when it closed: the assistant decides whether to reopen it.
+func TestItemFileShowsWhenAClosedItemClosed(t *testing.T) {
+	t.Parallel()
+	done := store.PersonalAgentListItem{ID: "pai_done", Text: "Ship equity valuation", Status: store.PersonalAgentItemDone, Owner: "assistant", ClosedAt: "2026-12-09T11:46:12Z"}
+	if file := ItemFile(done, nil, nil, time.UTC); !strings.Contains(file, "status: \"done\"\nclosed: \"2026-12-09T11:46:12Z\"\n") {
+		t.Fatalf("closed item front matter:\n%s", file)
+	}
+	done.Status, done.ClosedAt = store.PersonalAgentItemOpen, ""
+	if file := ItemFile(done, nil, nil, time.UTC); strings.Contains(file, "closed:") {
+		t.Fatalf("a reopened item still shows closed:\n%s", file)
+	}
+}
