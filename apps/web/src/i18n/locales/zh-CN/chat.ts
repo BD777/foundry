@@ -649,8 +649,7 @@ export const chat: Translation<typeof en> = {
       done: "正在下载 {{name}}",
       started: "{{size}}。下载进度请看浏览器的下载列表。",
       failed: "无法下载 {{name}}",
-      tooLarge:
-        "超过了下载上限 {{limit}}。请下载更小的文件夹，或单个文件。",
+      tooLarge: "超过了下载上限 {{limit}}。请下载更小的文件夹，或单个文件。",
       zipTooMany: "文件夹里超过 {{limit}} 个文件。请改为下载其中的子文件夹。",
       zipNoSpace: "设备的磁盘空间不足，无法压缩这个文件夹。",
       zipBusy: "设备正在压缩其他文件夹，请稍后重试。",
