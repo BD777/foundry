@@ -105,18 +105,33 @@ func (s *Server) sessionWorkList(ctx context.Context, session store.AgentSession
 	}
 	list, err := s.store.ListSessionWork(ctx, sessionwork.Thread(session), "")
 	if err == nil {
+		// A thread's items share a few sessions: each is read, and its
+		// access checked, once per list. Read per item, they were the read
+		// pool's second busiest caller (DEV-399).
+		type readable struct {
+			session store.AgentSession
+			ok      bool
+		}
+		seen := map[string]readable{}
+		read := func(id string) (store.AgentSession, bool) {
+			if known, ok := seen[id]; ok {
+				return known.session, known.ok
+			}
+			found, readErr := s.store.GetAgentSessionSummary(ctx, id)
+			known := readable{found, readErr == nil && s.canReadSession(ctx, actorFromContext(ctx), found)}
+			seen[id] = known
+			return known.session, known.ok
+		}
 		visible := list.Items[:0]
 		for _, item := range list.Items {
 			if !store.StandaloneSessionWork(item) {
 				continue
 			}
-			owner, readErr := s.store.GetAgentSessionSummary(ctx, item.SessionID)
-			if readErr == nil && s.canReadSession(ctx, actorFromContext(ctx), owner) {
+			if _, ok := read(item.SessionID); ok {
 				item.SharedSessionCount = len(item.RelatedSessionIDs)
 				refs := []string{}
 				for _, id := range item.RelatedSessionIDs {
-					related, err := s.store.GetAgentSessionSummary(ctx, id)
-					if err == nil && s.canReadSession(ctx, actorFromContext(ctx), related) {
+					if related, ok := read(id); ok {
 						refs = append(refs, id)
 						item.RelatedSessions = append(item.RelatedSessions, store.WorkSessionReference{ID: id, Title: related.Title, WorkspaceID: related.WorkspaceID})
 					}
