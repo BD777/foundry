@@ -28,6 +28,7 @@ import type {
   NativeRuntimeId,
 } from "@bd777/foundry-protocol";
 import { foundryStatePath } from "./state-root.js";
+import { mergeLoopbackNoProxy } from "./loopback-no-proxy.js";
 import {
   hardenPrivateFile,
   tryReadJSONFile,
@@ -45,8 +46,6 @@ export type ProviderProxyStore = Record<string, ProviderProxyConfig>;
 
 export const providerProxiesPath = (): string =>
   foundryStatePath("provider-proxies.json");
-
-const loopbackNoProxyEntries = ["localhost", "127.0.0.1", "::1"] as const;
 
 export function defaultSubscriptionProfileId(runtime: NativeRuntimeId): string {
   if (runtime === "antigravity") return "antigravity_local";
@@ -73,21 +72,7 @@ export function validateProviderProxyURL(raw: string): string {
 }
 
 export function mergeSafeNoProxy(noProxy?: string): string {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  const add = (entry: string) => {
-    const trimmed = entry.trim();
-    if (!trimmed) return;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push(trimmed);
-  };
-  for (const host of loopbackNoProxyEntries) add(host);
-  if (noProxy) {
-    for (const part of noProxy.split(/[\s,]+/)) add(part);
-  }
-  return out.join(",");
+  return mergeLoopbackNoProxy(noProxy);
 }
 
 function matchesNoProxy(target: URL, noProxy: string): boolean {

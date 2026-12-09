@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { signalProcessGroup } from "./process-group.js";
 import { probeWindowsProcess } from "./windows-identity.js";
 import { spawnWindowsJob, windowsJob } from "./windows-job.js";
+import { withLoopbackDirect } from "../loopback-no-proxy.js";
 import { foundryStatePath } from "../state-root.js";
 import { writeFileAtomic, writePrivateJSONAtomic } from "../storage.js";
 import { errorMessage } from "../utils.js";
@@ -378,9 +379,15 @@ const processStops = new WeakMap<ChildProcess, Promise<void>>();
 export function spawnAgentProcess(
   command: string,
   args: string[],
-  options: SpawnOptions,
+  spawnOptions: SpawnOptions,
   context?: AgentProcessContext,
 ): ChildProcess {
+  // Whatever proxy the agent runs under, its Foundry tools (the Worker's
+  // loopback MCP forwarder) are reached directly.
+  const options: SpawnOptions = {
+    ...spawnOptions,
+    env: withLoopbackDirect(spawnOptions.env ?? process.env),
+  };
   if (process.platform === "win32") {
     const child = spawnWindowsJob(command, args, options);
     child.once("close", () => closedProcesses.add(child));

@@ -1,3 +1,4 @@
+import { withLoopbackDirect } from "../../platform/loopback-no-proxy.js";
 import { restoreClaudeSessionForResume } from "../chat/native-archive.js";
 import { selectedExternalConnection } from "../../harness/external-connection.js";
 import { loadClaudeSdk } from "../../harness/agent-runtime/claude-sdk.js";
@@ -133,7 +134,7 @@ export async function loadClaudeQuery(): Promise<ClaudeQueryFunction> {
   return sdk.query;
 }
 
-function claudeTurnOptions(
+export function claudeTurnOptions(
   request: ClaudeTurnRequest,
   command: string,
 ): {
@@ -161,10 +162,13 @@ function claudeTurnOptions(
   const baseOptions: Record<string, unknown> = {
     additionalDirectories: [workspacePath],
     cwd: workspacePath,
-    env: {
+    // Claude's Foundry tools are the Worker's loopback forwarder: direct, whatever
+    // egress proxy the account runs under (the SDK starts the process itself
+    // when the Worker does not supervise agent processes).
+    env: withLoopbackDirect({
       ...env,
       CLAUDE_AGENT_SDK_CLIENT_APP: "foundry-worker",
-    },
+    }),
     forwardSubagentText: true,
     includePartialMessages: true,
     pathToClaudeCodeExecutable: command,
