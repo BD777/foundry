@@ -69,6 +69,9 @@ func (s *Server) backgroundJobs() []backgroundJob {
 			})
 		}},
 		{"pending-needs-you", s.runNeedsYouMaintenance},
+		{"item-waits", func(ctx context.Context) {
+			everyAfter(ctx, itemWaitSweepInterval, nil, s.sweepItemWaits)
+		}},
 		{"chat-queue-steers", func(ctx context.Context) {
 			everyFromNow(ctx, chatSteerPumpInterval, nil, s.pumpChatSteers)
 		}},

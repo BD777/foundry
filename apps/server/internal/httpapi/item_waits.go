@@ -31,6 +31,13 @@ import (
 // itemWaitDelay lets an item change commit before its waits are read again.
 const itemWaitDelay = time.Second
 
+// itemWaitSweepInterval is how often every person's item waits are
+// reconciled in the background. Each item change reconciles its person's
+// waits itemWaitDelay later; the sweep repairs a change whose reconcile was
+// lost (the Server stopped within itemWaitDelay of it, or the reconcile
+// failed), so no read of Needs you writes (DEV-399, CHAT-11).
+const itemWaitSweepInterval = 5 * time.Minute
+
 // itemWaitAnswerSpace names the inbox ids of answers to item waits.
 var itemWaitAnswerSpace = uuid.MustParse("5d2f9a61-0c4b-4e7a-b3f8-61a9c2e47d05")
 
@@ -81,6 +88,27 @@ func (s *Server) itemChangedForWaits(change store.PersonalAgentItemChange) {
 		s.settleClosedItemCards(ctx, assistantID, closedItems)
 		s.reconcileItemWaits(ctx, agent.UserID)
 	})
+}
+
+// sweepItemWaits reconciles the item waits of every person with an assistant.
+func (s *Server) sweepItemWaits(ctx context.Context) {
+	agents, err := s.store.ListPersonalAgents(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("item waits sweep: list assistants: %v", err)
+		}
+		return
+	}
+	users := map[string]bool{}
+	for _, agent := range agents {
+		users[agent.UserID] = true
+	}
+	for _, userID := range slices.Sorted(maps.Keys(users)) {
+		if ctx.Err() != nil {
+			return
+		}
+		s.reconcileItemWaits(ctx, userID)
+	}
 }
 
 // reconcileItemWaits makes the person's item_wait entries match their items:

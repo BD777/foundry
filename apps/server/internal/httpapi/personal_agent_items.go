@@ -138,9 +138,9 @@ func (s *Server) observeItemChanges() {
 	if source, ok := s.store.(store.PersonalAgentItemChangeSource); ok {
 		source.ObservePersonalAgentItemChanges(func(change store.PersonalAgentItemChange) {
 			s.assistant.ItemChanged(change)
-			if len(change.Workspaces) > 0 || change.Closed {
-				s.itemChangedForWaits(change)
-			}
+			// Every change, including one to an item with no home of its own
+			// (an inbox item): its waits are kept here, never when read.
+			s.itemChangedForWaits(change)
 		})
 	}
 }
