@@ -135,14 +135,6 @@ export async function checkConnectorWriteSet(
   await card.waitFor({ timeout: 20_000 });
   assert.equal(await card.count(), 1, "three writes of one group are one card");
   await card.getByText("Allow these 3 writes?").waitFor();
-  const openBefore = Number(
-    (
-      await page
-        .getByText(/Open · \d+/)
-        .first()
-        .innerText()
-    ).match(/\d+/)[0],
-  );
   const rows = card.locator("li[data-write-id]");
   assert.equal(await rows.count(), 3);
   for (const write of writes) await card.getByText(write.purpose).waitFor();
@@ -200,11 +192,33 @@ export async function checkConnectorWriteSet(
   await card.getByText("3 writes decided").waitFor();
   assert.equal(await card.locator("time").count(), 0, "no expiry once decided");
   assert.equal(await card.getAttribute("data-state"), "done");
-  // The count falls by exactly the three writes, whatever else is open.
-  await page
-    .getByText(new RegExp(`Open · ${openBefore - 3}(?!\\d)`))
-    .first()
-    .waitFor();
+  // The decided writes are not counted: none is open in the list, and the
+  // page's count is the list's (other requests may come and go meanwhile).
+  const countDeadline = Date.now() + 30_000;
+  for (;;) {
+    const listed = await stack.ownerRequest("GET", "/api/pending-items");
+    assert.equal(
+      listed.items.filter(
+        (entry) => entry.source === "connector_write" && entry.state === "open",
+      ).length,
+      0,
+      "a decided write is still open in the list",
+    );
+    const shown = Number(
+      (
+        await page
+          .getByText(/Open · \d+/)
+          .first()
+          .innerText()
+      ).match(/\d+/)[0],
+    );
+    if (shown === listed.open) break;
+    assert.ok(
+      Date.now() < countDeadline,
+      `the page counts ${shown} open, the list ${listed.open}`,
+    );
+    await page.waitForTimeout(1000);
+  }
   await shoot("write-set-answered");
 
   const database2 = new DatabaseSync(stack.database);
