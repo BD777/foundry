@@ -76,7 +76,7 @@ func TestReadsAnswerWhileTheWriterIsHeld(t *testing.T) {
 // instead of going around the writer.
 func TestReadPoolRefusesWrites(t *testing.T) {
 	db := newTestStore(t)
-	if db.read == nil || db.reader() != db.read {
+	if pooled, ok := db.reader().(pooledReads); db.read == nil || !ok || pooled.DB != db.read {
 		t.Fatal("a file database reads from its read pool")
 	}
 	_, err := db.read.ExecContext(context.Background(), `INSERT INTO workspace_display_names (workspace_id, name) VALUES ('ws', 'name')`)
@@ -93,7 +93,7 @@ func TestMemoryStoreReadsOnItsWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if db.read != nil || db.reader() != db.db {
+	if writer, ok := db.reader().(writerConn); db.read != nil || !ok || writer.db != db.db {
 		t.Fatal("an in-memory database has no read pool")
 	}
 	registerAgentSessionTestDaemon(t, db, "ws_memory", "agent_memory")

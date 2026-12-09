@@ -144,9 +144,16 @@ func (s *Store) DeleteSecret(ctx context.Context, id string) error {
 
 // HasSecret reports whether a record exists under id without unsealing it.
 func (s *Store) HasSecret(ctx context.Context, id string) (bool, error) {
-	var one int
-	err := s.reader().QueryRowContext(ctx, `SELECT 1 FROM secret_records WHERE id = ?`, id).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
+	db := s.reader()
+	_, err := memoFor(ctx, db).Remember(memoKey("secret", id, nil), func() (any, error) {
+		var one int
+		err := db.QueryRowContext(ctx, `SELECT 1 FROM secret_records WHERE id = ?`, id).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = store.ErrNotFound
+		}
+		return nil, err
+	})
+	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}
 	if err != nil {

@@ -88,6 +88,7 @@ func (s *Store) ObserveNativeAccountHold(ctx context.Context, sessionID, inputID
 	if code != "account_on_hold" {
 		return nil
 	}
+	defer forgetReads(ctx)()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

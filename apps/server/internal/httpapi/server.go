@@ -501,7 +501,7 @@ func (s *Server) Routes() http.Handler {
 	if s.options.WebDistDir != "" {
 		mux.Handle("GET /{path...}", s.serveWeb(s.options.WebDistDir))
 	}
-	return s.drain.track(s.withServicePreview(withSlowRequestLog(withCORS(s.options.AllowedOrigin, s.withAuthentication(onlyAgentRoutes(mux, agentRoutes))))))
+	return s.drain.track(s.withServicePreview(withSlowRequestLog(withCORS(s.options.AllowedOrigin, s.withAuthentication(withReadMemo(onlyAgentRoutes(mux, agentRoutes)))))))
 }
 
 func (s *Server) handleOptions(w http.ResponseWriter, _ *http.Request) {
