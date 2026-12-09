@@ -44,19 +44,19 @@ export function ConnectorWriteItemCard({
   sourceLine,
 }: {
   item: PendingItem;
-  pending: Pick<PendingItems, "decide" | "refresh" | "release">;
+  pending: Pick<PendingItems, "decide">;
   rowHeader?: PendingCardRowHeader;
   sourceLine: ReactNode;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
-  const decidedNow = Boolean(item.decidedHere);
+  const decidedNow = Boolean(item.connectorWrite?.groupHeld);
   const resolved = pendingResolved(item) || decidedNow;
   const detail = item.connectorWrite;
   const noticeText = pendingNoticeText(item, t);
   const view = connectorWriteView(item, t);
   const { account, from, operation, requestDetails, target, targetUrl } = view;
-  const decisions = useWriteDecisions(pending, [item]);
+  const decisions = useWriteDecisions(pending);
   const outcome = connectorWriteOutcome(item);
   const error = decisions.errors[item.id]
     ? t("item.connectorWrite.failed", { error: decisions.errors[item.id] })

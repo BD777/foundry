@@ -251,12 +251,17 @@ func TestAssistantAllowsAHelpersWriteWithThePersonsWords(t *testing.T) {
 
 func groupedWriteProposal(t *testing.T, f digestFixture, agent store.PersonalAgent, spec connectors.ConnectorConfirmationSpec) store.PersonalAgentProposal {
 	t.Helper()
+	return groupedWriteProposalIn(t, f, agent, "sess_grouped", spec)
+}
+
+func groupedWriteProposalIn(t *testing.T, f digestFixture, agent store.PersonalAgent, sessionID string, spec connectors.ConnectorConfirmationSpec) store.PersonalAgentProposal {
+	t.Helper()
 	raw, err := json.Marshal(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	proposal, err := f.db.CreatePersonalAgentProposal(context.Background(), store.PersonalAgentProposal{
-		UserID: f.aliceID, AssistantID: agent.ID, SessionID: "sess_grouped", Kind: store.PersonalAgentProposalConnectorWrite,
+		UserID: f.aliceID, AssistantID: agent.ID, SessionID: sessionID, Kind: store.PersonalAgentProposalConnectorWrite,
 		WorkspaceID: agent.WorkspaceID, Spec: raw, Summary: "wants a write",
 		ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
 	})
@@ -378,5 +383,172 @@ func TestGroupedConnectorWritesAreDecidedAndReplayedIndependently(t *testing.T) 
 		if item.State != store.PendingDone || item.Answer != want[index].answer || item.AnswerReason != want[index].reason {
 			t.Fatalf("write %d: state %s answer %q reason %q, want %q %q", index+1, item.State, item.Answer, item.AnswerReason, want[index].answer, want[index].reason)
 		}
+	}
+}
+
+func decideWriteItem(t *testing.T, f digestFixture, item store.PendingItem, allow bool) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]bool{"allow": allow})
+	request := httptest.NewRequest(http.MethodPost, "/api/pending-items/"+item.ID+"/decide", bytes.NewReader(body))
+	request.SetPathValue("id", item.ID)
+	request = request.WithContext(actorInContext(request.Context(), Actor{Kind: ActorAccount, Account: &store.User{ID: f.aliceID}}))
+	recorder := httptest.NewRecorder()
+	f.server.handleDecidePendingItem(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("decide %s = %d %s", item.ID, recorder.Code, recorder.Body.String())
+	}
+}
+
+// listedWrites reads the list as the page does and returns the connector
+// by item id with the open count.
+func listedWrites(t *testing.T, f digestFixture) (map[string]pendingItemView, int) {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodGet, "/api/pending-items", nil)
+	request = request.WithContext(actorInContext(request.Context(), Actor{Kind: ActorAccount, Account: &store.User{ID: f.aliceID}}))
+	recorder := httptest.NewRecorder()
+	f.server.handleListPendingItems(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("list = %d %s", recorder.Code, recorder.Body.String())
+	}
+	var list pendingItemList
+	if err := json.Unmarshal(recorder.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	writes := map[string]pendingItemView{}
+	for _, item := range list.Items {
+		if item.Source == store.PendingSourceConnectorWrite {
+			writes[item.ID] = item
+		}
+	}
+	return writes, list.Open
+}
+
+// A write answered in one tab stays in the list with its group, with its
+// outcome, so a fresh read (a reload, another tab, the phone) shows
+// "1 of 3 decided"; once the group is decided it stays only for the hold
+// and then leaves the open list (DEV-412).
+func TestAnsweredWriteStaysInTheListWithItsGroup(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	session, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		WorkspaceID: "ws_budget", AgentID: "agent_budget", Provider: "claude", Prompt: "update the review notes", Source: "chat", CreatedByUserID: f.aliceID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.server.assistant.ConnectorReplay = func(context.Context, store.PersonalAgentProposal) (string, error) { return "", nil }
+	proposals := make([]store.PersonalAgentProposal, 3)
+	for index, id := range []string{"1", "2", "3"} {
+		proposals[index] = groupedWriteProposalIn(t, f, agent, session.ID, connectors.ConnectorConfirmationSpec{
+			AccountID: "xacc_asc", AccountName: "Team key", Connector: "appstoreconnect",
+			Method: "PATCH", Path: "/v1/subscriptions/" + id, Replay: true, Group: "review-notes",
+			Purpose: "Subscription " + id + ": update the review note",
+		})
+		f.server.connectorProposalCreated(proposals[index])
+	}
+	writes, open := listedWrites(t, f)
+	if len(writes) != 3 || open != 3 {
+		t.Fatalf("before an answer: %d writes, open %d", len(writes), open)
+	}
+
+	// Tab A answers one write; a fresh read still lists all three.
+	decideWriteItem(t, f, pendingItemOfProposal(t, f, proposals[1].ID), true)
+	writes, open = listedWrites(t, f)
+	if len(writes) != 3 || open != 2 {
+		t.Fatalf("after one answer: %d writes, open %d, want 3 and 2", len(writes), open)
+	}
+	answered := writes[pendingItemOfProposal(t, f, proposals[1].ID).ID]
+	if answered.State != store.PendingDone || answered.Answer != store.PersonalAgentProposalApplied || answered.ConnectorWrite == nil || !answered.ConnectorWrite.GroupHeld {
+		t.Fatalf("the answered write = %s %q held=%v, want done applied held", answered.State, answered.Answer, answered.ConnectorWrite != nil && answered.ConnectorWrite.GroupHeld)
+	}
+	for _, id := range []string{proposals[0].ID, proposals[2].ID} {
+		waiting := writes[pendingItemOfProposal(t, f, id).ID]
+		if waiting.State != store.PendingOpen || (waiting.ConnectorWrite != nil && waiting.ConnectorWrite.GroupHeld) {
+			t.Fatalf("a waiting write = %+v", waiting)
+		}
+	}
+
+	// The group finishes: all three stay for the hold, none counts as open,
+	// and after the hold they are plain resolved rows.
+	decideWriteItem(t, f, pendingItemOfProposal(t, f, proposals[0].ID), true)
+	decideWriteItem(t, f, pendingItemOfProposal(t, f, proposals[2].ID), false)
+	writes, open = listedWrites(t, f)
+	if open != 0 {
+		t.Fatalf("a decided group still counts %d open", open)
+	}
+	for _, write := range writes {
+		if write.State != store.PendingDone || write.ConnectorWrite == nil || !write.ConnectorWrite.GroupHeld {
+			t.Fatalf("a decided group's write inside the hold = %+v", write)
+		}
+	}
+	items, err := f.db.ListPendingItems(ctx, f.aliceID, []string{store.PendingDone}, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(connectorWriteHold + time.Minute)
+	if held := heldConnectorWrites(items, later); len(held) != 0 {
+		t.Fatalf("after the hold %d writes are still held", len(held))
+	}
+}
+
+func heldTestItem(id, group, state, answer, createdAt, resolvedAt string) store.PendingItem {
+	return store.PendingItem{
+		ID: id, Source: store.PendingSourceConnectorWrite, SessionID: "sess_1", AssistantID: "asst_1",
+		State: state, Answer: answer, CreatedAt: createdAt, ResolvedAt: resolvedAt,
+		ConnectorWrite: &store.PendingConnectorWriteDetail{Group: group},
+	}
+}
+
+// Which answered writes a group holds (DEV-412).
+func TestHeldConnectorWritesBelongToTheirOpenGroup(t *testing.T) {
+	t.Parallel()
+	const t0, t1, t2, t3 = "2026-12-09T10:00:00Z", "2026-12-09T10:00:05Z", "2026-12-09T10:01:00Z", "2026-12-09T10:02:00Z"
+	now := func(text string) time.Time { parsed, _ := time.Parse(time.RFC3339, text); return parsed }
+
+	// A write still waits: the ones answered after it was made are held;
+	// one answered before it, a group that had finished, is not.
+	items := []store.PendingItem{
+		heldTestItem("early", "g", store.PendingDone, "applied", "2026-12-09T09:00:00Z", "2026-12-09T09:00:30Z"),
+		heldTestItem("answered", "g", store.PendingDone, "applied", t0, t2),
+		heldTestItem("waiting", "g", store.PendingOpen, "", t1, ""),
+		heldTestItem("other-group", "h", store.PendingDone, "applied", t0, t2),
+	}
+	held := heldConnectorWrites(items, now(t3))
+	if !held["answered"] || held["early"] || held["other-group"] || held["waiting"] {
+		t.Fatalf("held with a waiting write = %v", held)
+	}
+
+	// Nothing waits: the group's answers stay for the hold after its last one.
+	items = []store.PendingItem{
+		heldTestItem("a", "g", store.PendingDone, "applied", t0, t1),
+		heldTestItem("b", "g", store.PendingDone, "declined", t0, t2),
+	}
+	if held := heldConnectorWrites(items, now(t2).Add(connectorWriteHold-time.Second)); !held["a"] || !held["b"] {
+		t.Fatalf("inside the hold = %v", held)
+	}
+	if held := heldConnectorWrites(items, now(t2).Add(connectorWriteHold+time.Second)); len(held) != 0 {
+		t.Fatalf("after the hold = %v", held)
+	}
+
+	// A write that was not sent is held longer, so the failure is read.
+	items[1].Answer = "failed"
+	if held := heldConnectorWrites(items, now(t2).Add(connectorWriteHold+time.Minute)); !held["a"] || !held["b"] {
+		t.Fatalf("a failed write's group = %v", held)
+	}
+	if held := heldConnectorWrites(items, now(t2).Add(connectorWriteHoldFailure+time.Second)); len(held) != 0 {
+		t.Fatalf("after the failure hold = %v", held)
+	}
+
+	// The assistant's answer or a write of no group is never held.
+	items = []store.PendingItem{
+		heldTestItem("assistant", "g", store.PendingDone, "applied", t0, t1),
+		heldTestItem("waiting", "g", store.PendingOpen, "", t0, ""),
+		heldTestItem("loose", "", store.PendingDone, "applied", t0, t1),
+	}
+	items[0].AnsweredBy = store.PendingAnsweredByAssistant
+	if held := heldConnectorWrites(items, now(t2)); len(held) != 0 {
+		t.Fatalf("held = %v", held)
 	}
 }

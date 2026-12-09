@@ -61,15 +61,10 @@ export interface PendingItems {
   retry: (item: PendingItem) => Promise<void>;
   /**
    * Allows or refuses the connector write an item stands for (DEV-265). The
-   * answered item stays listed with its outcome (`decidedHere`), also across
-   * reads, until `release`; it leaves the open counts at once.
+   * answered item stays on its group's card with its outcome (the Server
+   * lists it as held) and leaves the open counts at once.
    */
   decide: (item: PendingItem, allow: boolean) => Promise<PendingWriteOutcome>;
-  /**
-   * Lets the list forget the writes answered here (kept on their card with
-   * `decidedHere` until then), and reads the list afresh, which drops them.
-   */
-  release: (ids: readonly string[]) => void;
 }
 
 /**
@@ -86,8 +81,6 @@ export function usePendingItems(enabled = true): PendingItems {
     controller: AbortController;
     refreshQueued: boolean;
   } | null>(null);
-  // Connector writes answered here, kept on their card with the outcome.
-  const decided = useRef(new Map<string, PendingItem>());
   const answerRequests = useRef(
     new Map<string, { payload: string; requestId: string }>(),
   );
@@ -113,7 +106,7 @@ export function usePendingItems(enabled = true): PendingItems {
     listPendingItems({ signal })
       .then((value) => {
         if (signal.aborted) return;
-        setList(withDecided(shownList(value), decided.current));
+        setList(shownList(value));
         setFailed(false);
       })
       .catch((reason: unknown) => {
@@ -254,19 +247,25 @@ export function usePendingItems(enabled = true): PendingItems {
     [refresh],
   );
 
-  const decide = useCallback<PendingItems["decide"]>(async (item, allow) => {
-    const outcome = await decidePendingItem(item.id, allow);
-    decided.current.set(item.id, { ...item, decidedHere: outcome });
-    setList((current) => current && withDecided(current, decided.current));
-    return outcome;
-  }, []);
-
-  const release = useCallback(
-    (ids: readonly string[]) => {
-      for (const id of ids) decided.current.delete(id);
-      // A read that began before the answers must not bring the writes back
-      // as open: the read that follows is a fresh one.
+  const decide = useCallback<PendingItems["decide"]>(
+    async (item, allow) => {
+      const outcome = await decidePendingItem(item.id, allow);
+      setList(
+        (shown) =>
+          shown &&
+          withItem(shown, {
+            ...item,
+            state: "open",
+            answer: outcome.status,
+            answerReason: outcome.error,
+            connectorWrite: item.connectorWrite && {
+              ...item.connectorWrite,
+              groupHeld: true,
+            },
+          }),
+      );
       refresh(true);
+      return outcome;
     },
     [refresh],
   );
@@ -280,17 +279,31 @@ export function usePendingItems(enabled = true): PendingItems {
     replySet,
     retry,
     decide,
-    release,
   };
 }
 
-/** The list the app shows: without Issues' items while Issues are off. */
+/**
+ * The list the app shows: without Issues' items while Issues are off, and
+ * with the answered writes the Server holds on their group's card (they are
+ * resolved there) shown as the card's rows, not counted as open.
+ */
 function shownList(list: PendingItemList): PendingItemList {
+  const held = list.items.some((item) => item.connectorWrite?.groupHeld);
+  const shown = held
+    ? {
+        ...list,
+        items: list.items.map((item) =>
+          item.connectorWrite?.groupHeld
+            ? { ...item, state: "open" as const }
+            : item,
+        ),
+      }
+    : list;
   return issuesEnabled
-    ? list
+    ? shown
     : recounted(
-        list.items.filter((item) => !item.issueId),
-        list.assistants,
+        shown.items.filter((item) => !item.issueId),
+        shown.assistants,
       );
 }
 
@@ -300,34 +313,6 @@ function withItem(list: PendingItemList, item: PendingItem): PendingItemList {
     list.items.map((shown) => (shown.id === item.id ? item : shown)),
     list.assistants,
   );
-}
-
-/**
- * The list with the writes answered here shown as answered: still on their
- * card with the outcome (as open, so a group's card keeps all its rows), and
- * not counted.
- */
-function withDecided(
-  list: PendingItemList,
-  decided: ReadonlyMap<string, PendingItem>,
-): PendingItemList {
-  if (!decided.size) return list;
-  const known = new Set(list.items.map((item) => item.id));
-  const items = [
-    ...list.items.map((item) => {
-      const kept = decided.get(item.id);
-      return kept
-        ? {
-            ...kept,
-            ...item,
-            state: "open" as const,
-            decidedHere: kept.decidedHere,
-          }
-        : item;
-    }),
-    ...[...decided.values()].filter((item) => !known.has(item.id)),
-  ];
-  return recounted(items, list.assistants);
 }
 
 /** `items` with their open counts; a notice counts only as a notice. */
@@ -340,7 +325,7 @@ function recounted(
   let assistantOpen = 0;
   let noticeOpen = 0;
   for (const shown of items) {
-    if (shown.state !== "open" || shown.decidedHere) continue;
+    if (shown.state !== "open" || shown.connectorWrite?.groupHeld) continue;
     if (shown.handler === "assistant") {
       assistantOpen += 1;
       continue;

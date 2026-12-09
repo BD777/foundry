@@ -328,7 +328,11 @@ type PendingConnectorWriteDetail struct {
 	OperationNamed bool `json:"operationNamed,omitempty"`
 	// Purpose is the session's own one-sentence account of the write, and
 	// Group the key that puts writes made for one purpose on one card.
-	Purpose          string   `json:"purpose,omitempty"`
+	Purpose string `json:"purpose,omitempty"`
+	// GroupHeld is set only on a list read: this write was answered by the
+	// person, and the card of its group keeps it, with its outcome, while
+	// the group is still being decided (DEV-412).
+	GroupHeld        bool     `json:"groupHeld,omitempty"`
 	Group            string   `json:"group,omitempty"`
 	ExpiresAt        string   `json:"expiresAt,omitempty"`
 	Preview          []string `json:"preview,omitempty"`

@@ -576,12 +576,19 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 	workspaces := map[string]string{}
 	bot := s.cachedNoticeBot()
 	seen := make(map[string]bool)
-	for _, item := range append(open, recent...) {
+	listed := append(open, recent...)
+	held := heldConnectorWrites(listed, time.Now())
+	for _, item := range listed {
 		if seen[item.ID] {
 			continue
 		}
 		seen[item.ID] = true
 		view := pendingItemView{PendingItem: item, AssistantName: assistantNames[item.AssistantID]}
+		if held[item.ID] {
+			detail := *item.ConnectorWrite
+			detail.GroupHeld = true
+			view.ConnectorWrite = &detail
+		}
 		if item.Source == store.PendingSourceQuestion {
 			index := item.QuestionIndex()
 			view.QuestionIndex = &index

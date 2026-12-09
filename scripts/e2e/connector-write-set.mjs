@@ -182,6 +182,17 @@ export async function checkConnectorWriteSet(
   await card.getByText("1 of 3 decided", { exact: true }).waitFor();
   await shoot("write-set-partial");
 
+  // The Server holds the answered write with its group: a fresh read of the
+  // page (a reload, another tab, the phone) shows the same partial state.
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await card.getByText("1 of 3 decided", { exact: true }).waitFor({
+    timeout: 20_000,
+  });
+  assert.equal(await card.locator("li[data-write-id]").count(), 3);
+  await yearly
+    .getByText(/Allowed, but not sent: the account is gone/)
+    .waitFor();
+
   // Don't allow the lifetime write; allow the monthly one.
   const lifetime = rowOf(writes[2]);
   await lifetime.getByRole("button", { name: "Don't allow" }).click();

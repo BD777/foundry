@@ -127,7 +127,10 @@ export function PendingItemCard({
   item: PendingItem;
   /** Opens the transcript at the item's message (or its Issue). */
   onOpenMessage: (item: PendingItem) => void;
-  pending: Omit<PendingItems, "list" | "failed">;
+  pending: Pick<
+    PendingItems,
+    "changeState" | "reply" | "replySet" | "retry" | "decide"
+  >;
   questionSet?: PendingItem[];
   rowHeader?: PendingCardRowHeader;
   density?: "comfortable" | "compact";

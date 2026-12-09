@@ -37,7 +37,7 @@ export function ConnectorWriteCard({
   sourceLine,
 }: {
   item: PendingItem;
-  pending: Pick<PendingItems, "decide" | "refresh" | "release">;
+  pending: Pick<PendingItems, "decide">;
   rowHeader?: PendingCardRowHeader;
   sourceLine: ReactNode;
 }) {
@@ -75,13 +75,13 @@ export function ConnectorWriteSetCard({
   sourceLine,
 }: {
   writes: readonly PendingItem[];
-  pending: Pick<PendingItems, "decide" | "refresh" | "release">;
+  pending: Pick<PendingItems, "decide">;
   rowHeader?: PendingCardRowHeader;
   sourceLine: ReactNode;
 }) {
   const { t } = useTranslation("pending");
   const titleId = useId();
-  const decisions = useWriteDecisions(pending, writes);
+  const decisions = useWriteDecisions(pending);
   const views = writes.map((write) => connectorWriteView(write, t));
   const outcomes = writes.map((write) => connectorWriteOutcome(write));
   const decided = outcomes.filter(Boolean).length;

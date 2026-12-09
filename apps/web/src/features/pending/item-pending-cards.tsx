@@ -251,8 +251,6 @@ export function ItemPendingCards({
                   replySet: after(pending.replySet),
                   retry: after(pending.retry),
                   decide: after(pending.decide),
-                  refresh: pending.refresh,
-                  release: pending.release,
                 }}
                 questionSet={selected.questionSet}
                 where="item"
