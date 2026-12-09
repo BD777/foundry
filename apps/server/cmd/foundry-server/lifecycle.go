@@ -136,14 +136,18 @@ func run(ctx context.Context, deps dependencies) error {
 	defer func() { <-maintained }()
 	// Schema steps that may hold the writer for long run here, once it is
 	// quiet, not while the replaced server still writes (CHAT-16).
+	// They end with run, however run ends: the wait for a quiet writer may
+	// last half an hour.
+	migrating, stopMigrating := context.WithCancel(ctx)
 	migrated := make(chan struct{})
 	go func() {
 		defer close(migrated)
-		if err := backing.RunDeferredMigrationsWhenQuiet(ctx); err != nil && ctx.Err() == nil {
+		if err := backing.RunDeferredMigrationsWhenQuiet(migrating); err != nil && migrating.Err() == nil {
 			deps.logf("deferred migrations: %v", err)
 		}
 	}()
 	defer func() { <-migrated }()
+	defer stopMigrating()
 
 	select {
 	case err := <-running.served:
