@@ -24,6 +24,7 @@ import {
 import { createCuaDriverProvider } from "./providers/cua-driver.js";
 import { errorMessage } from "../platform/utils.js";
 import { KeyedSerialQueue } from "../platform/serial-queue.js";
+import { opKind } from "../platform/slow-ops.js";
 
 export const defaultDeadlineMs = 30_000;
 export const maxDeadlineMs = 120_000;
@@ -123,8 +124,10 @@ export class ResourceOperations {
     );
     timer.unref();
     try {
-      return await state.requests.run(request.leaseId, () =>
-        this.run(state, request, controller.signal),
+      return await state.requests.run(
+        request.leaseId,
+        () => this.run(state, request, controller.signal),
+        opKind("resource_operate", request),
       );
     } catch (error) {
       return {

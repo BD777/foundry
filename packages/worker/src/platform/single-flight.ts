@@ -1,3 +1,5 @@
+import { currentOp } from "./slow-ops.js";
+
 export interface SingleFlightOptions {
   /**
    * Keeps a task's result once it resolves, so later callers share it too
@@ -20,7 +22,12 @@ export class SingleFlight<T = unknown> {
 
   run<R extends T>(key: string, task: () => Promise<R>): Promise<R> {
     const running = this.flights.get(key);
-    if (running) return running as Promise<R>;
+    if (running) {
+      // A request op joining a running task waits on it like on a lock.
+      const end = currentOp()?.begin(`awaiting in-flight ${key}`);
+      if (end) void running.then(end, end);
+      return running as Promise<R>;
+    }
     let flight: Promise<R>;
     try {
       flight = task();

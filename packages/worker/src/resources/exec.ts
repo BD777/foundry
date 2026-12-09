@@ -3,9 +3,11 @@
 // tool never blocks the worker's event loop or outlives its detector.
 
 import { spawn } from "node:child_process";
+import { basename } from "node:path";
 import { findOnPath } from "../platform/executable-path.js";
 import { signalChildGroup } from "../platform/process/process-group.js";
 import { isWindowsShim, windowsShimInvocation } from "../platform/windows.js";
+import { currentOp } from "../platform/slow-ops.js";
 
 export { findOnPath, isExecutableFile } from "../platform/executable-path.js";
 
@@ -35,6 +37,17 @@ export function execBounded(
   command: string,
   args: string[],
   options: ExecOptions = {},
+): Promise<ExecResult> {
+  const endWait = currentOp()?.begin(`child process ${basename(command)}`);
+  const run = runBounded(command, args, options);
+  if (endWait) void run.then(endWait, endWait);
+  return run;
+}
+
+function runBounded(
+  command: string,
+  args: string[],
+  options: ExecOptions,
 ): Promise<ExecResult> {
   const maxOutput = options.maxOutputBytes ?? defaultMaxOutputBytes;
   return new Promise((resolveRun) => {
