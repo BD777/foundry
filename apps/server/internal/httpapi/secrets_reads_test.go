@@ -47,3 +47,32 @@ func TestServerCredentialOverlayReadsOnce(t *testing.T) {
 		}
 	}
 }
+
+// Marking which server profiles hold a credential reads the stored
+// credentials once for the whole list, not once per profile (DEV-399:
+// per profile and device, it was the read pool's busiest caller after a
+// restart once the device-profile overlay read once).
+func TestServerProfileCredentialsReadOnce(t *testing.T) {
+	t.Parallel()
+	backing := newSecretTestStore(t)
+	counter := &secretLookups{Backend: backing}
+	server := NewServer(counter)
+	ctx := context.Background()
+	if err := server.sealServerProfileCredential(ctx, "prof_2", "relay-key"); err != nil {
+		t.Fatal(err)
+	}
+	profiles := []store.ProfileDefinition{}
+	for index := range 8 {
+		profiles = append(profiles, store.ProfileDefinition{ID: fmt.Sprintf("prof_%d", index)})
+	}
+	counter.lookups.Store(0)
+	profiles = server.overlayProfileCredentials(ctx, profiles)
+	if got := counter.lookups.Load(); got != 0 {
+		t.Fatalf("looked up %d credentials one by one for %d profiles; want one read of them all", got, len(profiles))
+	}
+	for index, profile := range profiles {
+		if profile.HasCredential != (index == 2) {
+			t.Fatalf("profile %s HasCredential %v", profile.ID, profile.HasCredential)
+		}
+	}
+}

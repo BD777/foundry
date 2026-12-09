@@ -648,8 +648,9 @@ func (s *Server) overlayProfileCredentials(ctx context.Context, profiles []store
 	if !secretsConfigured(s.store) {
 		return profiles
 	}
+	hasCredential := s.profileCredentials(ctx)
 	for i := range profiles {
-		profiles[i].HasCredential = s.profileHasCredential(ctx, profiles[i].ID)
+		profiles[i].HasCredential = hasCredential(profiles[i].ID)
 	}
 	return profiles
 }
@@ -996,10 +997,11 @@ func (s *Server) serverProfileProjections(
 		return nil, nil, err
 	}
 	workspaceDeviceID := strings.TrimSpace(workspace.DeviceID)
+	hasCredential := s.profileCredentials(ctx)
 	for _, binding := range resolved {
 		device := deviceByID[binding.DeviceID]
 		profile := profileByID[binding.ProfileID]
-		row := serverProfileRow(device, profile, health, s.profileHasCredential(ctx, profile.ID))
+		row := serverProfileRow(device, profile, health, hasCredential(profile.ID))
 		if device.ProviderProxies != nil {
 			if configured, ok := device.ProviderProxies[profile.ID]; ok {
 				row.Proxy = configured.Proxy

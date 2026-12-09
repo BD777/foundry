@@ -58,7 +58,31 @@ func agentProfileSecretID(deviceID string, profileID string) string {
 // profile is not tied to a device, so the record id carries no device segment;
 // promotion renames the device-scoped record onto this id.
 func serverProfileSecretID(profileID string) string {
-	return "agent-profile:" + profileID
+	return agentProfileSecretPrefix + profileID
+}
+
+// profileCredentials tells which server profiles hold a credential, from
+// one read of the stored credentials, for a loop over many profiles: one
+// HasSecret per profile and device was among the read pool's busiest
+// callers while devices reconnected (DEV-399).
+// The read happens at the first question, so a loop with no profile costs
+// nothing.
+func (s *Server) profileCredentials(ctx context.Context) func(profileID string) bool {
+	var stored map[string]bool
+	var read bool
+	return func(profileID string) bool {
+		if profileID == "" || !secretsConfigured(s.store) {
+			return false
+		}
+		if !read {
+			read = true
+			stored, _ = s.store.SecretIDsWithPrefix(ctx, agentProfileSecretPrefix)
+		}
+		if stored == nil {
+			return s.profileHasCredential(ctx, profileID)
+		}
+		return stored[serverProfileSecretID(profileID)]
+	}
 }
 
 // sealProfileCredential stores the credential for the upserted profile. It
