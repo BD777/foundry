@@ -17,6 +17,21 @@ export interface FileTreeItem {
   title?: string;
 }
 
+/**
+ * What a row stands for, as its actions see it. `path` is in the items' own
+ * coordinates: below the root, or absolute like theirs. A folder's is the
+ * deepest folder of its row's chain.
+ */
+export interface FileTreeTarget {
+  kind: "file" | "folder";
+  rootId: string;
+  path: string;
+  /** The row's name; a chain of folders keeps its `/` between them. */
+  name: string;
+  /** The file, for a file row. */
+  item?: FileTreeItem;
+}
+
 /** A group of files listed under one heading, such as "Workspace". */
 export interface FileTreeRoot {
   id: string;
@@ -140,6 +155,26 @@ export function fileTreeNodes(root: FileTreeRoot): FileTreeNode[] {
           : left.name.localeCompare(right.name),
       );
   return finish(top.children);
+}
+
+/** A folder's path in the items' coordinates: below the root's shared prefix. */
+export function folderTargetPath(root: FileTreeRoot, path: string): string {
+  const prefix = rootPrefix(root);
+  if (prefix) return `${prefix}/${path}`;
+  return root.items.some((item) => item.path.startsWith("/"))
+    ? `/${path}`
+    : path;
+}
+
+/** A file name as its stem and its extension (with the dot), when it has one. */
+export function splitFileName(name: string): {
+  stem: string;
+  extension: string;
+} {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && dot < name.length - 1
+    ? { stem: name.slice(0, dot), extension: name.slice(dot) }
+    : { stem: name, extension: "" };
 }
 
 export type FileTreeView = "tree" | "list";

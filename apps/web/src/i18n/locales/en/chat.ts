@@ -674,6 +674,31 @@ export const chat = {
     outsideRoot: "Outside workspace",
     turnFilter: "Files from one answer",
     showAllFiles: "Show all",
+    tree: {
+      download: "Download",
+      downloadZip: "Download zip",
+      preparingFile: "Preparing {{name}}",
+      zipping: "Zipping {{name}}",
+      preparing: "Preparing…",
+      zipProgress: "{{files}} files · {{bytes}} read",
+      zipProgressOf:
+        "{{files}} of {{totalFiles}} files · {{bytes}} of {{totalBytes}}",
+      retrying: "The request was interrupted. Retrying once…",
+      cancel: "Cancel",
+      retry: "Retry",
+      done: "Downloading {{name}}",
+      started: "{{size}}. Your browser shows the download's progress.",
+      failed: "Could not download {{name}}",
+      tooLarge:
+        "This is larger than {{limit}}, the most a download can be. Download a smaller folder, or single files.",
+      zipTooMany:
+        "The folder has more than {{limit}} files. Download a subfolder instead.",
+      zipNoSpace:
+        "The device does not have enough free disk space to zip this folder.",
+      zipBusy: "The device is already zipping folders. Try again in a moment.",
+      zipMissing: "It is no longer in the workspace.",
+      zipFailed: "The device could not zip the folder.",
+    },
     fileStatus: {
       created: "New",
       modified: "Edited",

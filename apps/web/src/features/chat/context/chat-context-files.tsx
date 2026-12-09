@@ -1,3 +1,4 @@
+import { Download, FolderArchive } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../../i18n";
@@ -11,7 +12,13 @@ import {
   FileTree,
   type FileTreeItem,
   type FileTreeRoot,
+  type FileTreeTarget,
 } from "../../../components/ui/file-tree";
+import type { RowMenuItem } from "../../../components/ui/row-menu";
+import {
+  downloadSessionFile,
+  downloadWorkspaceFolder,
+} from "./chat-tree-downloads";
 import type {
   ChatContextCardData,
   ChatContextSelection,
@@ -92,6 +99,38 @@ function FileSection({
     [files],
   );
   // A title sharing its row with the file view switch has no margin below.
+  const { t } = useTranslation("chat");
+  // The workspace's folders are folders of its device: zipped there as a
+  // whole, not only the files this chat touched. Outside files are
+  // listed under their absolute path, so only their own files download.
+  const workspaceId = files.find((file) => file.workspacePath)?.workspaceId;
+  const actions = (target: FileTreeTarget): RowMenuItem[] => {
+    if (target.kind === "file") {
+      const file = byId.get(target.item!.id);
+      // A deleted file is not on the device to download.
+      return file && file.op !== "deleted"
+        ? [
+            {
+              icon: <Download aria-hidden="true" size={14} />,
+              key: "download",
+              label: t("contextCard.tree.download"),
+              onSelect: () => downloadSessionFile(file),
+            },
+          ]
+        : [];
+    }
+    return workspaceId && target.rootId === "workspace"
+      ? [
+          {
+            icon: <FolderArchive aria-hidden="true" size={14} />,
+            key: "download-zip",
+            label: t("contextCard.tree.downloadZip"),
+            onSelect: () =>
+              downloadWorkspaceFolder({ path: target.path, workspaceId }),
+          },
+        ]
+      : [];
+  };
   const heading = (inRow: boolean) => (
     <ContextHeading className={inRow ? "mb-0" : undefined} count={files.length}>
       {title}
@@ -106,6 +145,7 @@ function FileSection({
         </>
       ) : (
         <FileTree
+          actions={actions}
           aria-label={label}
           heading={heading(true)}
           onSelect={(item) => {

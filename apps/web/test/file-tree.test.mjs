@@ -257,7 +257,7 @@ test("only the answer's verified paths become file buttons, and only once it set
   assert.deepEqual(opened, ["/tmp/out/atlas.md", "/w/docs/plan.md"]);
 });
 
-test("rows start at the heading's edge and step 12px a level", async () => {
+test("rows start at the heading's edge and step 12px a level, one guide each", async () => {
   const { FileTree } = await import("../src/components/ui/file-tree.tsx");
   await withDom(
     () =>
@@ -282,23 +282,23 @@ test("rows start at the heading's edge and step 12px a level", async () => {
       }),
     async (container) => {
       const rows = () => [...container.querySelectorAll(".fdy-file-tree-row")];
-      // Rows start at the heading's edge and step 12px (pl-3) a level.
+      // Rows start at the heading's edge; each level adds one 12px (w-3) guide.
       assert.deepEqual(
         rows().map((row) => [
           row.dataset.depth,
-          row.classList.contains(`pl-${1 + 3 * Number(row.dataset.depth)}`),
-          row.classList.contains("pr-1.5"),
+          row.classList.contains("pl-1"),
+          row.querySelectorAll(".fdy-file-tree-guides > span.w-3").length,
         ]),
         [
-          ["0", true, true],
-          ["1", true, true],
-          ["0", true, true],
-          ["0", true, true],
+          ["0", true, 0],
+          ["1", true, 1],
+          ["0", true, 0],
+          ["0", true, 0],
         ],
       );
       const shape = () =>
         rows().map((row) => [
-          row.querySelector(".fdy-file-tree-name").firstChild.textContent,
+          row.querySelector(".fdy-file-tree-name").textContent,
           row.dataset.depth,
           Boolean(row.querySelector(".fdy-file-tree-indent")),
         ]);

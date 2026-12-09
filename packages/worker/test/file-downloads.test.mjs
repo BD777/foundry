@@ -12,6 +12,7 @@ import {
   symlinkSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -222,4 +223,25 @@ test("changed files, invalid offsets and large files are refused before returnin
       .size,
     0,
   );
+});
+
+test("a file above the page limit is read in chunks to its last byte", (t) => {
+  const f = fixture(t);
+  const size = 150 * 1024 * 1024;
+  const tail = Buffer.from("the last bytes");
+  const fd = openSync(f.path, "w");
+  ftruncateSync(fd, size);
+  writeSync(fd, tail, 0, tail.length, size - tail.length);
+  closeSync(fd);
+  f.record();
+  const first = readSessionFileChunk({ ...f.input, download: { offset: 0 } });
+  assert.equal(first.downloadChunk.size, size);
+  const last = readSessionFileChunk({
+    ...f.input,
+    download: {
+      offset: size - tail.length,
+      revision: first.downloadChunk.revision,
+    },
+  });
+  assert.deepEqual(Buffer.from(last.downloadChunk.dataBase64, "base64"), tail);
 });

@@ -63,6 +63,7 @@ var wireDecls = []wireDecl{
 	{dir: "in", kind: wsReplyChunkType, goType: goShape[wsReplyChunkPayload]()},
 	// From the device: answers.
 	{dir: "in", kind: wsFileReadType, goType: goShape[wsFileReadPayload]()},
+	{dir: "in", kind: wsWorkspaceArchivedType, goType: goShape[wsWorkspaceArchivedPayload]()},
 	{dir: "in", kind: wsFileManagedType, goType: goShape[wsFileManagedPayload]()},
 	{dir: "in", kind: wsFileWrittenType, goType: goShape[wsFileWrittenPayload]()},
 	{dir: "in", kind: wsWorkerProxySetType, goType: goShape[wsWorkerProxySet]()},
@@ -152,6 +153,7 @@ var wireDecls = []wireDecl{
 	{dir: "out", kind: wsSteerSessionType, goType: goShape[wsSteerSessionPayload]()},
 	{dir: "out", kind: wsCancelSessionType, goType: goShape[wsCancelSessionPayload]()},
 	{dir: "out", kind: wsReadFileType, goType: goShape[wsReadFilePayload]()},
+	{dir: "out", kind: wsWorkspaceArchiveType, goType: goShape[wsWorkspaceArchivePayload]()},
 	{dir: "out", kind: wsManageFileType, goType: goShape[wsManageFilePayload]()},
 	{dir: "out", kind: wsWriteFileType, goType: goShape[wsWriteFilePayload]()},
 	{dir: "out", kind: wsSetWorkerProxyType, unchecked: fromAnonymous},

@@ -32,7 +32,7 @@ import { isFoundryManagedSkillPath } from "../../skills/managed-paths.js";
  * The one exception is a skill Foundry itself linked in (managedSkillDir):
  * its files are what the agent loads, so they are shown, read-only.
  */
-function workspaceRealPath(
+export function workspaceRealPath(
   workspacePath: string,
   path: string,
   outside: string,
@@ -89,7 +89,7 @@ function managedSkillDir(
 
 // Git internals can hold credentials (remote URLs, config) and are never
 // served to people who can only see the workspace.
-function refuseGitInternals(root: string, target: string): void {
+export function refuseGitInternals(root: string, target: string): void {
   if (relative(root, target).split(sep).includes(".git"))
     throw new Error("Git internals are not readable through Foundry");
 }

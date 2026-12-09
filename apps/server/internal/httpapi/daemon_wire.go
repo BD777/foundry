@@ -57,6 +57,8 @@ const (
 	wsListServiceListenersType     = "list_service_listeners"
 	wsServiceListenersListedType   = "service_listeners_listed"
 	wsWorkspaceTreeListedType      = "workspace_tree_listed"
+	wsWorkspaceArchiveType         = "workspace_archive"
+	wsWorkspaceArchivedType        = "workspace_archived"
 	wsInspectWorkspaceType         = "inspect_workspace"
 	wsInspectNativeAccountType     = "inspect_native_account"
 	wsNativeAccountInspectedType   = "native_account_inspected"
@@ -206,9 +208,12 @@ type wsEnvelope struct {
 }
 
 type wsReadFilePayload struct {
-	Download    *wsFileDownloadRequest `json:"download,omitempty"`
-	WorkspaceID string                 `json:"workspaceId"`
-	Path        string                 `json:"path"`
+	Download *wsFileDownloadRequest `json:"download,omitempty"`
+	// ArchiveID reads the download from a finished workspace archive (Path
+	// then only names it).
+	ArchiveID   string `json:"archiveId,omitempty"`
+	WorkspaceID string `json:"workspaceId"`
+	Path        string `json:"path"`
 }
 
 type wsFileReadPayload struct {

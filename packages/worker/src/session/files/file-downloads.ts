@@ -18,7 +18,12 @@ export function fileDownloadErrorCode(error: unknown): string {
 }
 
 export const fileDownloadChunkBytes = 64 * 1024;
-export const maxFileDownloadBytes = 100 * 1024 * 1024;
+/**
+ * The Worker's sanity cap, bound to what a download link may carry; each
+ * Server route applies its own limit below it (100 MiB for a page reading a
+ * file into memory, 2 GiB for a link the browser saves to disk).
+ */
+export const maxFileDownloadBytes = 2 * 1024 * 1024 * 1024;
 
 export function readFileDownloadChunk(
   path: string,
@@ -34,7 +39,7 @@ export function readFileDownloadChunk(
     if (stat.size > maxFileDownloadBytes)
       throw new FileDownloadError(
         "too_large",
-        "file exceeds the 100 MiB download limit",
+        "file exceeds the 2 GiB download limit",
       );
     if (request.offset > stat.size)
       throw new FileDownloadError(

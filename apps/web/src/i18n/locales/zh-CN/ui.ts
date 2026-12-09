@@ -94,6 +94,7 @@ export const ui: Translation<typeof en> = {
     list: "列表",
     noMatches: "没有与“{{query}}”匹配的文件。",
     lineChanges: "新增 {{added}} 行，删除 {{removed}} 行",
+    rowActions: "{{name}} 的操作",
   },
   setupChecklist: {
     states: {

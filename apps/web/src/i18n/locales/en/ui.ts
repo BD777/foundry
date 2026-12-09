@@ -107,6 +107,7 @@ export const ui = {
     list: "List",
     noMatches: "No files match “{{query}}”.",
     lineChanges: "{{added}} lines added, {{removed}} removed",
+    rowActions: "Actions for {{name}}",
   },
   setupChecklist: {
     states: {

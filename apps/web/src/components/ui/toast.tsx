@@ -28,6 +28,13 @@ export interface ToastOptions {
   description?: ReactNode;
   tone?: ToastTone;
   duration?: number;
+  /**
+   * False keeps a toast on screen until the app dismisses it (no swipe, no
+   * click-away): for work in progress the person must cancel, not lose track of.
+   */
+  dismissible?: boolean;
+  /** Called when the person presses the toast's close button. */
+  onClose?: () => void;
   action?: {
     label: string;
     onClick: () => void | Promise<unknown>;
@@ -60,6 +67,7 @@ function present(entry: ToastEntry) {
   sonner.custom(() => <ToastCard entry={entry} />, {
     id: entry.id,
     duration: entry.duration ?? defaultDuration(entry),
+    dismissible: entry.dismissible,
     onAutoClose: () => {
       live.delete(entry.id);
     },
@@ -218,7 +226,10 @@ function ToastCard({ entry }: { entry: ToastEntry }) {
         variant="ghost"
         size="icon"
         aria-label={t("toast.close")}
-        onClick={() => toast.dismiss(entry.id)}
+        onClick={() => {
+          entry.onClose?.();
+          toast.dismiss(entry.id);
+        }}
       >
         <X size={16} />
       </Button>

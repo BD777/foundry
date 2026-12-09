@@ -17,10 +17,20 @@ import (
 )
 
 const fileDownloadChunkBytes = 64 * 1024
+
+// maxFileDownloadBytes limits the downloads a page reads into memory (a
+// preview, the editor); maxLinkedDownloadBytes those the browser's own
+// download manager saves to disk through a single-use link.
 const maxFileDownloadBytes = 100 * 1024 * 1024
+const maxLinkedDownloadBytes = 2 * 1024 * 1024 * 1024
 
 var fileDownloadChunkTimeout = 30 * time.Second
 var fileDownloadTimeout = 10 * time.Minute
+
+// A link download is saved to disk, not held in a page: 2 GiB at the Worker
+// transfer rate (about 2 MiB/s measured through the Server, DEV-402) takes
+// far longer than a preview.
+var linkedDownloadTimeout = time.Hour
 
 type wsFileDownloadRequest struct {
 	Offset   int64  `json:"offset"`
@@ -46,6 +56,29 @@ func (p wsFileReadPayload) refusal() error {
 	return sessionFileRefused(p.Error)
 }
 
+// sessionFileReader reads a session's file chunks. A file outside the
+// workspace that only an answer named needs Member: `allowOutside` says
+// whether the caller has it (and answers the caller itself when not).
+func sessionFileReader(workspace store.WorkspaceProjection, session store.AgentSession, allowOutside func() bool) fileChunkReader {
+	return func(ctx context.Context, c *daemonConnection, path string, request wsFileDownloadRequest) (*wsFileDownloadChunk, error) {
+		value, err := callDevice[wsSessionFileReadPayload](ctx, c, wsReadSessionFileType, wsReadSessionFilePayload{WorkspaceID: workspace.ID, SessionID: session.ID, Path: path, Download: &request})
+		if err != nil {
+			return nil, err
+		}
+		if request.Offset == 0 && !sessionFileReadableByViewer(value.SessionFileRead) && !allowOutside() {
+			return nil, errDownloadForbidden
+		}
+		return value.DownloadChunk, nil
+	}
+}
+
+func workspaceFileReader(workspace store.WorkspaceProjection) fileChunkReader {
+	return func(ctx context.Context, c *daemonConnection, path string, request wsFileDownloadRequest) (*wsFileDownloadChunk, error) {
+		value, err := callDevice[wsFileReadPayload](ctx, c, wsReadFileType, wsReadFilePayload{WorkspaceID: workspace.ID, Path: path, Download: &request})
+		return value.DownloadChunk, err
+	}
+}
+
 func (s *Server) handleDownloadSessionFile(w http.ResponseWriter, r *http.Request) {
 	session := guardedSession(r)
 	workspace, err := s.store.GetWorkspace(r.Context(), session.WorkspaceID)
@@ -53,16 +86,10 @@ func (s *Server) handleDownloadSessionFile(w http.ResponseWriter, r *http.Reques
 		writeResult(w, nil, err)
 		return
 	}
-	s.downloadDeviceFile(w, r, workspace.DeviceID, func(ctx context.Context, c *daemonConnection, path string, request wsFileDownloadRequest) (*wsFileDownloadChunk, error) {
-		value, err := callDevice[wsSessionFileReadPayload](ctx, c, wsReadSessionFileType, wsReadSessionFilePayload{WorkspaceID: workspace.ID, SessionID: session.ID, Path: path, Download: &request})
-		if err != nil {
-			return nil, err
-		}
-		if request.Offset == 0 && !sessionFileReadableByViewer(value.SessionFileRead) && !s.requireWorkspace(w, r, session.WorkspaceID, store.WorkspaceRoleMember) {
-			return nil, errDownloadForbidden
-		}
-		return value.DownloadChunk, nil
+	read := sessionFileReader(workspace, session, func() bool {
+		return s.requireWorkspace(w, r, session.WorkspaceID, store.WorkspaceRoleMember)
 	})
+	s.downloadDeviceFile(w, r, workspace.DeviceID, read)
 }
 
 func (s *Server) handleDownloadWorkspaceFile(w http.ResponseWriter, r *http.Request) {
@@ -71,10 +98,7 @@ func (s *Server) handleDownloadWorkspaceFile(w http.ResponseWriter, r *http.Requ
 		writeResult(w, nil, err)
 		return
 	}
-	s.downloadDeviceFile(w, r, workspace.DeviceID, func(ctx context.Context, c *daemonConnection, path string, request wsFileDownloadRequest) (*wsFileDownloadChunk, error) {
-		value, err := callDevice[wsFileReadPayload](ctx, c, wsReadFileType, wsReadFilePayload{WorkspaceID: workspace.ID, Path: path, Download: &request})
-		return value.DownloadChunk, err
-	})
+	s.downloadDeviceFile(w, r, workspace.DeviceID, workspaceFileReader(workspace))
 }
 
 // The file's existing reader enforces ledger/path policy on every chunk. The
@@ -82,6 +106,27 @@ func (s *Server) handleDownloadWorkspaceFile(w http.ResponseWriter, r *http.Requ
 var errDownloadForbidden = errors.New("file download forbidden")
 
 type fileChunkReader func(context.Context, *daemonConnection, string, wsFileDownloadRequest) (*wsFileDownloadChunk, error)
+
+// deviceFileStream is one download: the device's file under the name `name`
+// (its base name is the download's file name), read in chunks. `maxBytes` is
+// the route's limit (the Worker has its own sanity cap) and `timeout` bounds
+// the whole transfer; one chunk always has fileDownloadChunkTimeout.
+// contentType "" lets the bytes decide: an image type only when extension and
+// bytes agree.
+type deviceFileStream struct {
+	deviceID    string
+	name        string
+	contentType string
+	maxBytes    int64
+	timeout     time.Duration
+	read        fileChunkReader
+}
+
+// inPageDownload is a file the page reads into memory (previews, the editor):
+// the whole file is one blob, so it stays small.
+func inPageDownload(deviceID, name string, read fileChunkReader) deviceFileStream {
+	return deviceFileStream{deviceID: deviceID, name: name, maxBytes: maxFileDownloadBytes, timeout: fileDownloadTimeout, read: read}
+}
 
 func (s *Server) downloadDeviceFile(w http.ResponseWriter, r *http.Request, deviceID string, read fileChunkReader) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -91,21 +136,36 @@ func (s *Server) downloadDeviceFile(w http.ResponseWriter, r *http.Request, devi
 		writeError(w, http.StatusBadRequest, "file path is required")
 		return
 	}
-	connection := s.hub.connectionFor(deviceID)
-	if connection == nil {
-		writeDownloadError(w, sessions.ErrLocalDaemonNotConnected)
-		return
+	s.streamDeviceFile(w, r, inPageDownload(deviceID, path, read))
+}
+
+func downloadLimitLabel(bytes int64) string {
+	if bytes%(1<<30) == 0 {
+		return fmt.Sprintf("%d GiB", bytes>>30)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), fileDownloadTimeout)
-	defer cancel()
-	readChunk := func(parent context.Context, offset int64, revision string) (*wsFileDownloadChunk, []byte, error) {
+	return fmt.Sprintf("%d MiB", bytes>>20)
+}
+
+type deviceChunkRead func(parent context.Context, offset int64, revision string) (*wsFileDownloadChunk, []byte, error)
+
+// chunkReader reads and checks one chunk of the stream's file: the device's
+// answer must be what was asked, within the route's limit.
+func (s *Server) chunkReader(stream deviceFileStream) (deviceChunkRead, error) {
+	connection := s.hub.connectionFor(stream.deviceID)
+	if connection == nil {
+		return nil, sessions.ErrLocalDaemonNotConnected
+	}
+	return func(parent context.Context, offset int64, revision string) (*wsFileDownloadChunk, []byte, error) {
 		chunkCtx, done := context.WithTimeout(parent, fileDownloadChunkTimeout)
 		defer done()
-		chunk, err := read(chunkCtx, connection, path, wsFileDownloadRequest{Offset: offset, Revision: revision})
+		chunk, err := stream.read(chunkCtx, connection, stream.name, wsFileDownloadRequest{Offset: offset, Revision: revision})
 		if err != nil {
 			return nil, nil, err
 		}
-		if chunk == nil || chunk.Offset != offset || chunk.Size < 0 || chunk.Size > maxFileDownloadBytes || chunk.Revision == "" || (revision != "" && revision != chunk.Revision) {
+		if chunk != nil && chunk.Size > stream.maxBytes {
+			return nil, nil, fileDownloadRefusal{"too_large", "file exceeds the " + downloadLimitLabel(stream.maxBytes) + " download limit"}
+		}
+		if chunk == nil || chunk.Offset != offset || chunk.Size < 0 || chunk.Revision == "" || (revision != "" && revision != chunk.Revision) {
 			return nil, nil, fmt.Errorf("invalid file chunk from device")
 		}
 		data, err := base64.StdEncoding.DecodeString(chunk.DataBase64)
@@ -113,7 +173,33 @@ func (s *Server) downloadDeviceFile(w http.ResponseWriter, r *http.Request, devi
 			return nil, nil, fmt.Errorf("invalid file bytes from device")
 		}
 		return chunk, data, nil
+	}, nil
+}
+
+// probeDeviceFile reads the stream's first chunk: what a download would
+// refuse (missing, too large, forbidden, offline) is refused here, and its
+// size is known. errDownloadForbidden means the read has already answered.
+func (s *Server) probeDeviceFile(ctx context.Context, stream deviceFileStream) (int64, error) {
+	readChunk, err := s.chunkReader(stream)
+	if err != nil {
+		return 0, err
 	}
+	chunk, _, err := readChunk(ctx, 0, "")
+	if err != nil {
+		return 0, err
+	}
+	return chunk.Size, nil
+}
+
+// streamDeviceFile streams the device's file chunk by chunk.
+func (s *Server) streamDeviceFile(w http.ResponseWriter, r *http.Request, stream deviceFileStream) {
+	readChunk, err := s.chunkReader(stream)
+	if err != nil {
+		writeDownloadError(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), stream.timeout)
+	defer cancel()
 	chunk, data, err := readChunk(ctx, 0, "")
 	if err != nil {
 		if !errors.Is(err, errDownloadForbidden) {
@@ -123,12 +209,15 @@ func (s *Server) downloadDeviceFile(w http.ResponseWriter, r *http.Request, devi
 	}
 	size, revision := chunk.Size, chunk.Revision
 	// HEAD answers the same size and safe type from the first chunk, then stops.
-	contentType := downloadImageContentType(path, data)
+	contentType := stream.contentType
+	if contentType == "" {
+		contentType = downloadImageContentType(stream.name, data)
+	}
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(path)}))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(stream.name)}))
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("X-Foundry-File-Size", strconv.FormatInt(size, 10))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -154,14 +243,17 @@ func (s *Server) downloadDeviceFile(w http.ResponseWriter, r *http.Request, devi
 		}
 		return data, nil
 	}, func(_ int64, data []byte) error { _, err := w.Write(data); return err }) // a failed stream ends short; the browser retries the whole read
-
 }
+
 func writeDownloadError(w http.ResponseWriter, err error) {
 	status := http.StatusBadGateway
 	code := "file_unavailable"
 	var refusal fileDownloadRefusal
 	var sessionRefusal sessionFileRefusal
+	var archiveRefusal workspaceArchiveRefusal
 	switch {
+	case errors.As(err, &archiveRefusal):
+		status, code = archiveRefusal.status(), archiveRefusal.apiCode()
 	case errors.Is(err, sessions.ErrLocalDaemonNotConnected), errors.Is(err, store.ErrNotFound):
 		status = http.StatusConflict
 		code = "device_offline"
@@ -189,7 +281,7 @@ func writeDownloadError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 		code = "file_missing"
 	}
-	if status == http.StatusConflict || status == http.StatusGatewayTimeout {
+	if status == http.StatusConflict || status == http.StatusGatewayTimeout || status == http.StatusTooManyRequests {
 		w.Header().Set("Retry-After", "1")
 	}
 	writeJSON(w, status, map[string]string{"code": code, "error": err.Error()})

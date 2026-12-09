@@ -301,6 +301,9 @@ export const daemonMessageTypes = {
   workspaceFolders: "workspace_folders",
   workspaceReady: "workspace_ready",
   workspaceTreeListed: "workspace_tree_listed",
+  /** Server asks: build, poll or cancel a zip of a workspace folder (answered workspace_archived). */
+  workspaceArchive: "workspace_archive",
+  workspaceArchived: "workspace_archived",
 } as const;
 
 export type DaemonMessageType =
@@ -588,6 +591,11 @@ export interface FileManagedPayload {
 /** read_file */
 export interface ReadFilePayload {
   download?: FileDownloadRequest;
+  /**
+   * With `download`: read chunks of this finished workspace archive instead
+   * of the file at `path` (which then only names it).
+   */
+  archiveId?: string;
   path: string;
   workspaceId: string;
 }
@@ -711,6 +719,57 @@ export const subagentDigestView = "digest";
 /** list_directories */
 export interface ListDirectoriesPayload {
   path: string;
+}
+
+/**
+ * workspace_archive: a zip of a workspace folder, built on the device into a
+ * temporary file. `start` builds `path` (workspace-relative; empty for the
+ * workspace itself), `status` and `cancel` name the `archiveId` it returned.
+ * Once `ready`, the zip is read with read_file `archiveId` + `download`.
+ */
+export interface WorkspaceArchivePayload {
+  workspaceId: string;
+  op: "start" | "status" | "cancel";
+  path?: string;
+  archiveId?: string;
+}
+
+export type WorkspaceArchiveState =
+  "running" | "ready" | "failed" | "cancelled";
+
+export type WorkspaceArchiveCode =
+  | "too_large"
+  | "too_many_files"
+  | "not_found"
+  | "cancelled"
+  | "busy"
+  | "no_space"
+  | "error";
+
+/**
+ * workspace_archived. A refused request (not a folder, outside the workspace,
+ * busy, unknown id) carries only `workspaceId`, `error` and `code`; a job
+ * that ran and failed or was cancelled has a `state` and its counters.
+ */
+export interface WorkspaceArchiveReply {
+  workspaceId: string;
+  archiveId?: string;
+  state?: WorkspaceArchiveState;
+  /** The download's file name: the folder's name plus `.zip`. */
+  name?: string;
+  /** Entries added so far. */
+  files?: number;
+  /** Source bytes read so far. */
+  bytes?: number;
+  /** The zip's size, once `ready`. */
+  archiveBytes?: number;
+  /** What the scan before the zip found (files, source bytes), once done. */
+  totalFiles?: number;
+  totalBytes?: number;
+  /** Files left out because they could not be read. */
+  skipped?: number;
+  code?: WorkspaceArchiveCode;
+  error?: string;
 }
 
 /** list_workspace_tree */

@@ -5,11 +5,18 @@ import { Button } from "./button";
 import { TextInput } from "./field";
 import {
   fileTreeFilterThreshold,
+  folderTargetPath,
   type FileTreeItem,
   type FileTreeRoot,
+  type FileTreeTarget,
   type FileTreeView,
 } from "./file-tree-model";
-import { FileTreeFileRow, FileTreeFolderRow } from "./file-tree-rows";
+import {
+  FileTreeFileRow,
+  FileTreeFolderRow,
+  type FileTreeRowActions,
+} from "./file-tree-rows";
+import type { RowMenuItem } from "./row-menu";
 import { SegmentedControl } from "./segmented-control";
 import { useFileTree } from "./use-file-tree";
 import { useFileTreeNavigation } from "./use-file-tree-navigation";
@@ -25,6 +32,7 @@ export {
   type FileTreeItem,
   type FileTreeNode,
   type FileTreeRoot,
+  type FileTreeTarget,
 } from "./file-tree-model";
 export { fileIconForName } from "./file-tree-rows";
 
@@ -40,6 +48,12 @@ export interface FileTreeProps {
    * the files in a folder an answer names. A new object is a new request.
    */
   reveal?: { ids: string[] };
+  /**
+   * What a row can do besides opening: the items of its context menu (right
+   * click, long press, Shift+F10) and of its "…" button. A row with none
+   * has no menu.
+   */
+  actions?: (target: FileTreeTarget) => Array<Omit<RowMenuItem, "confirm">>;
 }
 
 /**
@@ -50,6 +64,7 @@ export interface FileTreeProps {
  */
 export function FileTree({
   "aria-label": ariaLabel,
+  actions,
   heading,
   onSelect,
   reveal,
@@ -89,16 +104,40 @@ export function FileTree({
       previousRoot = row.rootId;
     }
     const focus = {
-      depth: Math.min(row.depth, 8),
+      depth: row.depth,
       onFocus: () => navigation.setActiveKey(row.key),
       rowRef: navigation.bind(row.key),
       tabbable: row.key === navigation.tabKey,
     };
     const node = row.node;
+    const target: FileTreeTarget =
+      node.kind === "folder"
+        ? {
+            kind: "folder",
+            name: node.name,
+            path: folderTargetPath(
+              tree.trees.find((each) => each.root.id === row.rootId)!.root,
+              node.path,
+            ),
+            rootId: row.rootId,
+          }
+        : {
+            item: node.item,
+            kind: "file",
+            name: node.name,
+            path: node.item.path,
+            rootId: row.rootId,
+          };
+    const items = actions?.(target) ?? [];
+    const rowActions: FileTreeRowActions | undefined =
+      items.length > 0
+        ? { items, label: t("fileTree.rowActions", { name: node.name }) }
+        : undefined;
     if (node.kind === "folder") {
       const open = tree.isOpen(row.rootId, node.path);
       elements.push(
         <FileTreeFolderRow
+          actions={rowActions}
           focus={focus}
           key={row.key}
           node={node}
@@ -113,6 +152,7 @@ export function FileTree({
     }
     elements.push(
       <FileTreeFileRow
+        actions={rowActions}
         focus={focus}
         key={row.key}
         node={node}
@@ -142,7 +182,7 @@ export function FileTree({
       ) : (
         <div
           aria-label={ariaLabel}
-          className="grid min-w-0 gap-px"
+          className="grid min-w-0"
           onKeyDown={navigation.onKeyDown}
           role="group"
         >

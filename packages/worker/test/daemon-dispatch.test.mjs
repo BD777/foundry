@@ -92,6 +92,7 @@ const serverMessages = [
   "setWorkerProxy",
   "setProviderProxy",
   "manageFile",
+  "workspaceArchive",
 ];
 
 test("the daemon handles every message type the server sends it", () => {
@@ -99,6 +100,6 @@ test("the daemon handles every message type the server sends it", () => {
     assert.ok(daemonMessageTypes[name], `${name} is a daemon message type`);
     return daemonMessageTypes[name];
   });
-  assert.equal(expected.length, 86);
+  assert.equal(expected.length, 87);
   assert.deepEqual(daemonDispatch.types().sort(), expected.sort());
 });

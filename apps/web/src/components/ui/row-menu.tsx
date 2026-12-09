@@ -8,6 +8,7 @@ import {
 import { MoreHorizontal } from "lucide-react";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
+import { cn } from "../../lib/cn";
 import { Button } from "./button";
 import { Dialog } from "./dialog";
 
@@ -38,12 +39,21 @@ export function RowMenu({
   items,
   disabled = false,
   triggerRef,
+  compact = false,
+  triggerClassName,
+  triggerTabIndex,
 }: {
   /** The button's accessible name, e.g. "Actions for <row>". */
   label: string;
   items: RowMenuItem[];
   disabled?: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
+  /** A square 24px button, for a dense row such as a file tree's. */
+  compact?: boolean;
+  /** Placement or visibility of the button within its row. */
+  triggerClassName?: string;
+  /** -1 when the row has its own keyboard path to the menu. */
+  triggerTabIndex?: number;
 }) {
   const { t } = useTranslation("common");
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -56,16 +66,21 @@ export function RowMenu({
         <DropdownMenuTrigger asChild>
           <Button
             aria-label={label}
-            className="flex-none"
+            className={cn(
+              "flex-none",
+              compact && "size-6 px-0",
+              triggerClassName,
+            )}
             ref={(element) => {
               trigger.current = element;
               if (typeof triggerRef === "function") triggerRef(element);
               else if (triggerRef) triggerRef.current = element;
             }}
             size="sm"
+            tabIndex={triggerTabIndex}
             variant="ghost"
           >
-            <MoreHorizontal size={17} />
+            <MoreHorizontal size={compact ? 15 : 17} />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuPortal>

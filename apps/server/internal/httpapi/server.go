@@ -144,6 +144,7 @@ type Backend interface {
 }
 
 type Server struct {
+	downloadLinks    downloadLinks
 	dispatchTiming   *dispatchtiming.Recorder
 	itemWaits        itemWaitWatch
 	attachmentImages attachmentImageCache
