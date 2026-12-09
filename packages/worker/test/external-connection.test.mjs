@@ -199,6 +199,34 @@ test("a failed helper reports only its error code", async () => {
     helperErrorCode("refused (invalid_host_request)"),
     "invalid_host_request",
   );
+  // Uncaught helper error as Bun 1.4 prints it (byte-dev, 2026-12-09).
+  assert.equal(
+    helperErrorCode(
+      [
+        '13984 |     throw new LimenError("client_connection_failed", "Could not verify the pinned gateway connection.", 4);',
+        "                  ^",
+        "error: Could not verify the pinned gateway connection.",
+        " exitCode: 4,",
+        '     hint: "Check proxy address, exported CA and trusted pin.",',
+        "  details: undefined,",
+        '     code: "client_connection_failed"',
+        "",
+        "      at clientPreflight (/home/someone/.local/share/limen/host-connection-v1/connection.js:13984:11)",
+        "",
+        "Bun v1.4.2 (Linux x64)",
+        "",
+      ].join("\n"),
+    ),
+    "client_connection_failed",
+  );
+  assert.equal(
+    helperErrorCode(
+      "Error: refused\n    at x (/a.js:1:1) {\n  code: 'client_auth_failed'\n}\n\nNode.js v22.12.0\n",
+    ),
+    "client_auth_failed",
+  );
+  assert.equal(helperErrorCode("  code: 'ECONNRESET'\n"), undefined);
+  assert.equal(helperErrorCode('  code: "/Users/someone/key"\n'), undefined);
   assert.equal(helperFailureRetryable("client_connection_failed"), true);
   assert.equal(helperFailureRetryable("client_preflight_timeout"), true);
   assert.equal(helperFailureRetryable("client_gateway_busy"), true);

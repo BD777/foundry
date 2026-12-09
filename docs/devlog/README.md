@@ -5,6 +5,9 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-09 Worker：[DEV-405 byte-dev Limen 身份确认间歇失败](DEV-405-limen-identity-intermittent.md)。helper `--describe` 连本机 Limen 适配器 :12263 时 1 ms 内被重置：适配器 worker 有 62 个 inbound CLOSE-WAIT 连接，`maxConnections = 64` 被泄漏的半开连接占满，名额偶尔释放时才通过（04:57–06:52Z 失败，06:59Z 起再失败）。不是 DEV-400 / DEV-403、出网代理或凭据。07:03Z 平滑轮换适配器 worker 后恢复（`--describe` 20/20）；Limen 修复在 Limen PR #417（draft，复现测试修复前失败、修复后通过）。Foundry 侧：Worker 只读 stderr 最后一行，Bun 的错误转储让提示只剩「exited with code 1」，现在读转储里的 `code:` 行；Worker 测试通过，补丁已交部署指挥会话。显示问题另记 MOD-3。
+
+2026-12-09 Worker：[DEV-403 Server 重启后运行中的智能体 Foundry MCP 断连](DEV-403-mcp-loopback-direct.md)。Claude Code 自己的 MCP 日志显示：会话连的是 Worker 的回环转发器，每次连接都在 4–30 ms 内被 ECONNRESET，持续约 90 s，04:08 和 04:37（交接之前）也有同样的风暴，所以不是重启特有。会话环境 `HTTP_PROXY` 指向设备的共享出口代理、`NO_PROXY` 只排除 Server 域名，回环请求也被送进代理；byte-dev 实测经代理 5 并发起就重置（40 次中 7 次，50 并发 33 次），直连转发器 800 次 0 次。修复：Foundry 起的 Agent 进程（`spawnAgentProcess`）和 Worker 子程序的环境保证回环直连；不改 Claude Code 配置。补丁待交给部署指挥会话。
 2026-12-08 Worker：[DEV-402 大回复经 WebSocket 的吞吐被固定窗口卡死](DEV-402-reply-window.md)。逐段测量 `operate_resource get_file`：Worker 读文件与编码、Server CPU、Server 装配都可忽略，1 MiB 的 6–7 s 全花在设备到 Server 的 WebSocket 回复上。原因是 DEV-084 为慢上行链路设的固定 32 KiB 未确认窗口，每个往返只送一个窗口（吞吐 ≈ 32 KiB ÷ RTT，约 215 KB/s），确认一慢就掉到 30–40 KB/s；并发请求共享同一窗口，不加速。现在窗口跟随链路：确认快则翻倍（上限 1 MiB），排队则减半，慢上行链路仍停在 32 KiB。虚拟时间模拟：130 ms / 5 MB/s 下 5301 ms → 787 ms。补丁待交给部署指挥会话，更新 Worker 后实测验收。
 
 2026-12-08 Web：[DEV-397b 列表行的相对时间一律紧凑](DEV-397b-compact-times-everywhere.md)。模型指南行及资源、连接器、助理设置、隧道等 16 个文件里的相对时间改用 DEV-380 紧凑写法，未来的到期用倒计时；设备恢复横幅等 6 处详情句子保留长格式并在审计里写明原因。新增 `audit:relative-time`（并入 `audit:ui`，16 项）和测试，列表行再写长格式会失败。类型检查、审计和目标测试通过，e2e-alice 的 1280 / 390 截图已采集，待合并发布。
