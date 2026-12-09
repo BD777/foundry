@@ -1,0 +1,62 @@
+# DEV-412 连接器写入审批：一句话说明与按目的合并
+
+2026-12-09 · Server / Web / 技能 · 已实现并通过目标检查，待合入与部署
+
+## 问题
+
+本人在 Needs you 看到两张「Allow this write?」卡，操作行是 `PATCH /api/connectors/appstoreconnect/gateway/v1/subscriptions/6837957460` 和 `…/6837957313`，请求内容几乎相同，以为是重复。两张卡其实是对两个订阅（月付和年付）各改了一次审核备注，卡上只有 URL 里的 id 能区分它们，标题永远是同一句问话。
+
+## 原因
+
+- 提案只有 `Operation`（路由摘要，没有就是「METHOD 路径」）。App Store Connect 网关没有路由摘要，卡片就显示原始请求行，本人读不出它在做什么。
+- 同一个会话为同一目的发出的多次写入各占一张卡、各占一条飞书通知，没有「一起处理」的办法。
+
+## 修改
+
+**助理提供一句话和分组键（可选，不改变发出的请求）。**
+
+- 网关流水线（`gateway.Pipeline.Serve`，所有网关共用）读取并移除两个请求头：`X-Foundry-Write-Summary`（一句白话，≤140 字，ASCII 或百分号编码的 UTF-8，作卡片标题）和 `X-Foundry-Write-Group`（≤60 字的短键，同一目的的写入共用）。头在任何转发之前移除，两种网关的上游都收不到。
+- 说明写在 Foundry 技能的 `references/device-and-accounts.md`（两份拷贝逐字节相同，技能 revision 55 → 56），不进提示词、不改工具结果。
+- 提案 `spec` 增加 `purpose`、`group`；有 `purpose` 时它也是提案的 `summary`（助理收到的「本人同意了：…」也用它）。重试已批准的请求不需要这两个头（指纹不含它们）。
+
+**事项和卡片。**
+
+- 事项的 `connectorWrite` 增加 `purpose`、`group`、`operationNamed`。`group` 的取值：助理给的键；否则连接器自己的操作名；再否则请求行中含数字的路径段折叠为 `{id}`（同一动作改多个对象仍合并）。页面再加上会话和处理人。
+- 标题：助理的一句话；没有就用连接器的操作名加目标名（如「Update a subscription · Blinklet Pro」）；都没有才是原来的问话。原始 id 仍在「Request details」里。
+- 同一会话、同一处理人、同一 `group` 的待处理写入合成一张卡（`pendingCards` 把它们收进第一条的 `writeSet`，其余五处消费者不用改）。卡内每条写入各有一句话、操作/目标/账号、请求内容折叠项和自己的「Allow / Don't allow」；卡底部有「Allow all N」和「Don't allow any」，只对还没答的写入生效。各写入的请求内容完全相同时只在卡底显示一次。
+- 每条写入单独调用 `POST /api/pending-items/{id}/decide`，在 Server 上各自走 `DecideProposal`：pending→accepted 的转换保证只发一次，各自重放（DEV-381），一条失败不影响另一条。「全部允许」是 Web 依次发这些请求。
+- 结果记在事项上：`decide` 返回提案状态，事项关闭时 `answer` 记为 `applied`（已发出）、`failed`（附原因，`answerReason`）、`declined` 或 `accepted`（助理重试的网关）。卡上每条写入显示自己的结果，约 6 秒（有失败则 30 秒）后列表才把它们收走；已处理列表里的写入同样显示结果。
+
+**飞书。** 每条写入仍是一张飞书卡，按钮只答这一条；卡片标题改用助理的一句话（`需要你批准：Blinklet Pro 月付：…`），同组的卡不再一模一样。合并成一张卡需要「一条通知对应多个事项」，现在通知与事项一一对应，没有在这个改动里硬做，登记为 PA-21。「全部允许」目前只在 Web。
+
+## v2（2026-12-09 复审后）
+
+- **已处理状态**：卡内每条写入答完后，页面给该事项记下结果（`decidedHere`），它立刻不再计入「待处理」数（侧栏与「Open · N」），下一次读取再把它从列表里拿走。全部答完：标题「3 writes decided」、徽标「Done」、图标变灰、没有过期时间；只答了一部分：仍是「Allow these 3 writes?」，徽标「1 of 3 decided」。单条写入答完后同样显示 Done 与结果。
+- **结果行**：已发出（成功色对勾）「Allowed — sent」；助理重试的网关「Allowed — the assistant will resend it」；不允许（禁止图标）「Not allowed — nothing was sent」；允许但没发出用警告样式整行显示原因「Allowed, but not sent: …」。
+- **每行一条静音行**：标题下是「PATCH subscriptions/6837957460 · 账号名」（去掉网关地址前缀与版本段；有连接器操作名时用操作名，有真实目标名时加上目标名）。完整请求行仍在「Request details」里。连接器标签目前只有账号名，没有「App Store Connect」这个标签。
+
+## dev 实测（2026-12-09，Server `76d542d5acd4`（s28）、Web `dace19b7380a8850`，e2e-alice）
+
+- 复用 e2e-alice 上已有的合成扩展实例「DEV-381 synthetic replay」（`xapp_89b13493-…`，经 DEV-148 测试设备访问 `127.0.0.1:31987` 的合成上游，用毕已停）。向 e2e-alice 的默认助理发合成收件消息，让它在自己的会话里用 curl 各发三条写入，带 `X-Foundry-Write-Summary` 与 `X-Foundry-Write-Group`。两批共六条，全部挂起为 Needs you 卡片，上游零写入。
+- 事项里 `purpose`、`group`（`key:dev412-live`、`key:dev412-live-b`）都在，操作名取扩展路由「POST /fixture/write」，所以 `operationNamed` 为真。
+- 第一批：一条「Allow」→ 真实重放，上游收到一条 201（`DEV381-dev412-live-1`）；另两条「不允许」，上游无写入。第二批：一张卡三行，标题是助理的一句话（Blinklet Pro monthly / yearly / lifetime: update the review note），每行一条静音行「POST /fixture/write · DEV-381 synthetic replay」；先点月付「Allow」→「Allowed — sent」，徽标「1 of 3 decided」，Open · 23 → 22；再点「Allow all 2」→ 三行都是「Allowed — sent」，标题「3 writes decided」、徽标「Done」、无过期时间，Open · 20；上游恰好收到三条各一次的 201（`…live-4/5/6`）。页面无 page error。截图见 `.foundry/attachments/dev412-live/`（1280/390，亮/暗，卡片与整页）。
+- 发现：v3 里 20 秒轮询读到服务端已把答完的写入记为 done，会把该行从卡上拿掉，部分答完的卡就变成「Allow these 2 writes?」。v4 在页面里保留本页答过的写入（含结果），跨轮询不丢，整张卡答完后过几秒才释放并重读。
+
+## 验证
+
+- Go（CanWendeMac-mini，`remote-check.sh --go`）：`gateway`（头的清理与移除）、`connectors`（提案保留 purpose/group 且 summary 取 purpose，无 purpose 时保持原文）、`httpapi`：分组键三种来源；三条同组写入分别允许（重放失败）、允许（重放成功）、拒绝，各自重放一次，事项各存各的结果（`TestGroupedConnectorWritesAreDecidedAndReplayedIndependently`）。
+- Web（`pending-items.test.mjs` 全部通过）：分组规则（会话、组、状态）、一卡多写入的逐条/全部决策与各自请求、部分决策后剩余数量、失败原因显示、标题三级回退、已处理写入的结果。
+- 浏览器：`scripts/e2e/connector-write-set.mjs`（新，接入 `web-e2e.mjs`，也可用 `--only-connector-write-set` 单跑）在真实 Server + 构建后的 Web + Chromium 中写入三条同组提案（真实长内容），验证一张卡三行，年付写入允许后因无连接器账号显示「Not sent: the account is gone」、终身写入不允许、月付写入允许并由助理重试，数据库里三条提案状态分别为 accepted / failed / declined；截图 1280 与 390 宽、浅色与深色。
+
+## 验收
+
+1. 让一个帮手会话对同一个连接器账号连发两条写入，请求头带 `X-Foundry-Write-Summary` 和同一个 `X-Foundry-Write-Group`：Needs you 里是一张「Allow these 2 writes?」卡，每行是助理的一句话，原始路径在「Request details」里。
+2. 点一行的「Allow」：该行显示「Sent」（或「Not sent: 原因」），另一行仍可单独允许或拒绝；点「Allow all N」：剩下的依次发出，各显示各的结果。
+3. 不带这两个头的单条写入：标题是连接器的操作名加目标名，没有就是「Allow this write?」，与以前相同。
+
+## 限制
+
+- 飞书仍是一条写入一张卡（见 PA-21）。
+- 没有助理给的键也没有操作名时，只按「同一方法 + 含数字段折叠后的同一路径」合并，只能合并对同类对象做同一动作的写入；助理给了键就以键为准。
+- 请求头方案要求助理读到技能说明后才会用；没有头时整体回退到旧行为，不会出错。
+- 技能 revision 56 与其他同时发布技能的补丁会撞号，合入时由部署会话重排。

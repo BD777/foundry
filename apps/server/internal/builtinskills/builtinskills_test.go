@@ -12,6 +12,7 @@ import (
 // bundled file changes, not just SKILL.md, for both native runtimes.
 func TestFoundrySkillPackageHasARecordedRevision(t *testing.T) {
 	revisions := map[int]string{
+		56: "8e6828af3d462e0011a823a07deba212dd5ddfc0b27a6ec0dd99173e8259544c", // DEV-412: optional write summary and group headers on gateway requests
 		55: "d9f03e00d842127d9ee7132313b0345ed78e3e4551e43164a2542645da40cd30", // DEV-375: free-form task labels
 		54: "8ca783b6bd8f5751d00a002648723e04e869cb5fd0a26c59f9655f77d4b6ffd0", // DEV-379: capability-first skill
 		53: "5fd2b5aa985c7715902a514c20c0a8f7daa5bec4f867ca14f8cfb6decb6065f3", // DEV-378: Foundry-enforced relay permissions

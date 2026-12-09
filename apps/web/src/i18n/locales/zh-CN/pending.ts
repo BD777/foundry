@@ -237,7 +237,22 @@ export const pending: Translation<typeof en> = {
       originHelper: "来自助理交给子会话的工作",
       allow: "允许",
       decline: "不允许",
+      outcome: {
+        applied: "已允许 — 已发出",
+        failed: "已允许，但没有发出：{{error}}",
+        failedNoReason: "已允许，但没有发出",
+        declined: "未允许 — 没有发出",
+        accepted: "已允许 — 助理会重新发出这个请求",
+      },
       failed: "没能记录你的回答：{{error}}",
+    },
+    writeSet: {
+      title: "允许这 {{count}} 次写入？",
+      allowAll: "全部允许（{{count}}）",
+      decidedTitle: "已处理 {{count}} 次写入",
+      progress: "已处理 {{done}}/{{count}}",
+      declineAll: "全部不允许",
+      sharedDetails: "请求内容（{{count}} 次写入相同）",
     },
   },
   failure: {

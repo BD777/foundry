@@ -151,6 +151,17 @@ export interface PendingItem extends PendingSessionReference {
   questions?: AgentQuestion[];
   /** Headers collected from legacy per-question rows by pendingCards. */
   questionSetHeaders?: (string | undefined)[];
+  /**
+   * The open connector writes of one session made for one purpose, oldest
+   * first, collected by pendingCards onto the first of them (DEV-412).
+   */
+  writeSet?: PendingItem[];
+  /**
+   * What became of this connector write when the person answered it here:
+   * set by the page until the next read confirms it, and not counted as open
+   * meanwhile (DEV-412).
+   */
+  decidedHere?: PendingWriteOutcome;
   options?: string[];
   recommendation?: string;
   questionDetails?: PendingQuestionDetails;
@@ -238,6 +249,12 @@ export interface PendingConnectorWriteDetail {
   action?: "message" | "reaction" | "write";
   /** The operation in the person's words, e.g. 新建云文档. */
   operation?: string;
+  /** The operation came from the connector, not from the request line. */
+  operationNamed?: boolean;
+  /** The session's own sentence on what the write does (DEV-412). */
+  purpose?: string;
+  /** Writes of one session with the same group share one card (DEV-412). */
+  group?: string;
   /** When the approval expires. */
   expiresAt?: string;
   /** Top-level string fields of the recorded body, as "key: value". */
@@ -336,12 +353,34 @@ export function answerPendingItem(
 export function decidePendingItem(
   id: string,
   allow: boolean,
-): Promise<unknown> {
-  return request(
+): Promise<PendingWriteOutcome> {
+  return request<{ status?: string; error?: string }>(
     "POST",
     `/api/pending-items/${encodeURIComponent(id)}/decide`,
     {
       body: { allow },
     },
-  );
+  ).then((proposal) => ({
+    status: pendingWriteStatus(proposal?.status),
+    error: proposal?.error || undefined,
+  }));
+}
+
+/**
+ * What became of one connector write the person answered: sent, not sent
+ * (with the reason), declined, or allowed with the assistant repeating it.
+ */
+export type PendingWriteStatus = "applied" | "failed" | "declined" | "accepted";
+export interface PendingWriteOutcome {
+  status: PendingWriteStatus;
+  error?: string;
+}
+
+export function pendingWriteStatus(status: string | undefined) {
+  return status === "applied" ||
+    status === "failed" ||
+    status === "declined" ||
+    status === "accepted"
+    ? status
+    : "accepted";
 }

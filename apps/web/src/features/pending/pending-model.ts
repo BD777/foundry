@@ -315,6 +315,28 @@ export function pendingReplyText(item: PendingItem, reply: string): string {
     : `${quoted}\n\n${text}`;
 }
 
+/**
+ * What puts open connector writes on one card (DEV-412): the same session,
+ * handler and group, the group being the agent's own key or what the server
+ * derived from the operation. Empty for any other item.
+ */
+export function pendingWriteSetKey(item: PendingItem): string {
+  const group = item.connectorWrite?.group;
+  if (
+    item.source !== "connector_write" ||
+    item.state !== "open" ||
+    !item.sessionId ||
+    !group
+  )
+    return "";
+  return JSON.stringify([
+    item.sessionId,
+    item.assistantId ?? "",
+    item.handler ?? "person",
+    group,
+  ]);
+}
+
 export interface PendingCardEntry {
   item: PendingItem;
   questionSet?: PendingItem[];
@@ -326,7 +348,20 @@ export function pendingCards(
 ): PendingCardEntry[] {
   const cards: PendingCardEntry[] = [];
   const sets = new Map<string, PendingCardEntry>();
+  const writeSets = new Map<string, PendingCardEntry>();
   for (const item of items) {
+    const writeKey = pendingWriteSetKey(item);
+    if (writeKey) {
+      const existing = writeSets.get(writeKey);
+      if (existing) {
+        existing.item.writeSet!.push(item);
+      } else {
+        const card = { item: { ...item, writeSet: [item] } };
+        cards.push(card);
+        writeSets.set(writeKey, card);
+      }
+      continue;
+    }
     if (
       item.state !== "open" ||
       Boolean(item.questions?.length) ||
@@ -351,6 +386,18 @@ export function pendingCards(
       const card = { item, questionSet: [item] };
       cards.push(card);
       sets.set(key, card);
+    }
+  }
+  for (const card of writeSets.values()) {
+    const writes = card.item.writeSet!;
+    if (writes.length > 1) {
+      writes.sort(
+        (a, b) =>
+          (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0),
+      );
+      card.item = { ...writes[0]!, writeSet: writes };
+    } else {
+      card.item = writes[0]!;
     }
   }
   for (const card of sets.values()) {

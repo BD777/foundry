@@ -194,6 +194,7 @@ func (p *Pipeline) Serve(w http.ResponseWriter, r *http.Request, device Device) 
 	if entries, ok := p.Provider.(Entries); ok {
 		entry = entries.Enter(r)
 	}
+	writeSummary, writeGroup := takeWriteLabels(r)
 	x := &Exchange{Device: device}
 	body := &countingBody{ReadCloser: r.Body}
 	writer := &countingWriter{ResponseWriter: w}
@@ -293,6 +294,7 @@ func (p *Pipeline) Serve(w http.ResponseWriter, r *http.Request, device Device) 
 			d = &Denial{Reason: ReasonInternal, Err: errors.New("risk write has no confirmation service")}
 		} else {
 			request, err := p.confirmationRequest(r, lease, need)
+			request.Purpose, request.Group = writeSummary, writeGroup
 			request.AssistantID = permissionAccess.Agent.ID
 			if err != nil {
 				d = &Denial{Reason: ReasonBadRequest, Message: err.Error()}

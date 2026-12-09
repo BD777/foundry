@@ -139,3 +139,49 @@ func TestProposalKeepsTheRequestWithinItsBodyLimit(t *testing.T) {
 		t.Fatalf("the oversized write made a proposal: %+v (%v)", proposals, err)
 	}
 }
+
+// The session's own sentence and group key are kept with the proposal, and
+// the sentence becomes the proposal's summary (DEV-412).
+func TestProposalKeepsThePurposeAndGroupTheSessionGave(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := sqlitestore.OpenTestTemplate(filepath.Join(t.TempDir(), "foundry.db"), sqlitestore.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	agent, err := db.CreatePersonalAgent(ctx, store.PersonalAgent{UserID: "alice", WorkspaceID: "ws_pa", HomeDeviceID: "dev_alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmations := &Confirmations{Store: db, ProposalTTL: time.Hour, Now: func() time.Time { return time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC) }}
+	request := gateway.ConfirmationRequest{
+		Lease: &gateway.Lease{
+			Grant:   store.FeishuGatewayGrant{UserID: "alice", SessionID: "sess_pa", AccountID: "acct_a"},
+			Session: store.AgentSession{WorkspaceID: agent.WorkspaceID},
+			Account: store.ExternalAccount{ID: "acct_a", Label: "Team key", Provider: "appstoreconnect"},
+		},
+		Need:   gateway.Need{Risk: "commerce_write"},
+		Method: "PATCH", Path: "/v1/subscriptions/1", BodyDigest: "d1", Fingerprint: "f1",
+		Purpose: "Blinklet Pro monthly: update the review note", Group: "review-notes",
+		AssistantID: agent.ID,
+	}
+	decision, denial := confirmations.Review(ctx, request)
+	if denial != nil || decision.Summary != request.Purpose {
+		t.Fatalf("decision = %+v (%+v)", decision, denial)
+	}
+	proposal, err := db.GetPersonalAgentProposal(ctx, agent.ID, decision.ProposalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec ConnectorConfirmationSpec
+	if err := json.Unmarshal(proposal.Spec, &spec); err != nil || spec.Purpose != request.Purpose || spec.Group != "review-notes" {
+		t.Fatalf("spec = %+v (%v)", spec, err)
+	}
+
+	request.Fingerprint, request.Purpose, request.Group = "f2", "", ""
+	plain, denial := confirmations.Review(ctx, request)
+	if denial != nil || !strings.HasPrefix(plain.Summary, "The assistant wants to make this appstoreconnect change") {
+		t.Fatalf("without a purpose: %+v (%+v)", plain, denial)
+	}
+}

@@ -105,6 +105,7 @@ func (s *Server) connectorWritePendingItem(ctx context.Context, proposal store.P
 		name = strings.TrimSpace(spec.Connector)
 	}
 	operation := strings.TrimSpace(spec.Operation)
+	operationNamed := operation != ""
 	if operation == "" {
 		operation = strings.TrimSpace(spec.Method + " " + spec.Path)
 	}
@@ -117,14 +118,17 @@ func (s *Server) connectorWritePendingItem(ctx context.Context, proposal store.P
 		action = "message"
 	}
 	detail := &store.PendingConnectorWriteDetail{
-		ProposalID:  proposal.ID,
-		Action:      action,
-		Operation:   operation,
-		ExpiresAt:   proposal.ExpiresAt,
-		AccountName: name,
-		Text:        textcut.Excerpt(spec.Text, pendingExcerptLimit),
-		Preview:     preview,
-		Body:        bodyText,
+		ProposalID:     proposal.ID,
+		Action:         action,
+		Operation:      operation,
+		ExpiresAt:      proposal.ExpiresAt,
+		OperationNamed: operationNamed,
+		Purpose:        spec.Purpose,
+		Group:          connectorWriteGroup(spec, operationNamed),
+		AccountName:    name,
+		Text:           textcut.Excerpt(spec.Text, pendingExcerptLimit),
+		Preview:        preview,
+		Body:           bodyText,
 	}
 	if len(spec.Objects) > 0 {
 		detail.TargetType, detail.TargetID = spec.Objects[0].Type, spec.Objects[0].ID
@@ -160,6 +164,27 @@ func (s *Server) connectorWritePendingItem(ctx context.Context, proposal store.P
 		Handler:        handler,
 		ConnectorWrite: detail,
 	}
+}
+
+// connectorWriteGroup is the key that puts writes of one session made for
+// one purpose on one card: the key the session gave them, else the
+// connector's own operation name, else the request line with its identifier
+// segments (those that hold a digit) folded, so the same change to several
+// objects groups. The page adds the session.
+func connectorWriteGroup(spec connectors.ConnectorConfirmationSpec, operationNamed bool) string {
+	if spec.Group != "" {
+		return "key:" + spec.Group
+	}
+	if operationNamed {
+		return "op:" + spec.AccountID + ":" + strings.TrimSpace(spec.Operation)
+	}
+	segments := strings.Split(spec.Path, "/")
+	for index, segment := range segments {
+		if strings.ContainsAny(segment, "0123456789") {
+			segments[index] = "{id}"
+		}
+	}
+	return "req:" + spec.AccountID + ":" + strings.ToUpper(spec.Method) + " " + strings.Join(segments, "/")
 }
 
 // assistantAllowsConnectorWrites reports whether a write session holds goes
@@ -297,7 +322,10 @@ func (s *Server) handleDecidePendingItem(w http.ResponseWriter, r *http.Request)
 		writeResult(w, proposal, err)
 		return
 	}
-	if _, err := s.store.ResolvePendingItem(ctx, user, item.ID, store.PendingDone, store.PendingOutcomePersonAnswered, store.PendingAnswer{}); err != nil {
+	// What became of the write stays on its item: allowed and sent, not sent
+	// with the reason, or declined. Each write of a group has its own.
+	result := store.PendingAnswer{Text: proposal.Status, Reason: proposal.Error}
+	if _, err := s.store.ResolvePendingItem(ctx, user, item.ID, store.PendingDone, store.PendingOutcomePersonAnswered, result); err != nil {
 		writeError(w, http.StatusInternalServerError, "the write was answered, but its item could not be closed")
 		return
 	}

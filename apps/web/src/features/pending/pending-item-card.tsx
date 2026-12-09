@@ -61,7 +61,7 @@ import {
 import { usePendingDraft, type PendingDrafts } from "./use-pending-draft";
 import type { PendingItems } from "./use-pending-items";
 import { PendingSourceLine } from "./pending-source-line";
-import { ConnectorWriteItemCard } from "./connector-write-item-card";
+import { ConnectorWriteCard } from "./connector-write-set-card";
 import { PendingReply } from "./pending-reply";
 import { InboxItemCard } from "./inbox-item-card";
 import { NoticeItemCard } from "./notice-item-card";
@@ -127,10 +127,7 @@ export function PendingItemCard({
   item: PendingItem;
   /** Opens the transcript at the item's message (or its Issue). */
   onOpenMessage: (item: PendingItem) => void;
-  pending: Pick<
-    PendingItems,
-    "changeState" | "reply" | "replySet" | "retry" | "decide"
-  >;
+  pending: Omit<PendingItems, "list" | "failed">;
   questionSet?: PendingItem[];
   rowHeader?: PendingCardRowHeader;
   density?: "comfortable" | "compact";
@@ -212,7 +209,7 @@ export function PendingItemCard({
     );
   if (item.source === "connector_write")
     return (
-      <ConnectorWriteItemCard
+      <ConnectorWriteCard
         item={item}
         pending={pending}
         rowHeader={rowHeader}

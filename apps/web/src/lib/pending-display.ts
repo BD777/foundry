@@ -276,8 +276,29 @@ export function pendingQuestionSummary(
   ].join(" · ");
 }
 
+/**
+ * What one connector write does, as its card's title: the session's own
+ * sentence, else the connector's operation name with the target's name, else
+ * the question the card asks (DEV-412).
+ */
+export function connectorWriteTitle(
+  detail: PendingItem["connectorWrite"],
+  t: TFunction<"pending">,
+): string {
+  const purpose = detail?.purpose?.trim();
+  if (purpose) return purpose;
+  const operation = detail?.operationNamed ? detail.operation?.trim() : "";
+  const target = detail?.targetName?.trim();
+  if (operation) return target ? `${operation} · ${target}` : operation;
+  return t("item.connectorWrite.title");
+}
+
 export function pendingTitle(
-  item: PendingDisplayItem & Pick<PendingItem, "questions" | "failureCategory">,
+  item: PendingDisplayItem &
+    Pick<
+      PendingItem,
+      "questions" | "failureCategory" | "connectorWrite" | "writeSet"
+    >,
   t: TFunction<"pending">,
 ): string {
   if (item.source === "assistant_inbox")
@@ -286,7 +307,11 @@ export function pendingTitle(
         ? "item.inboxFailedTitle"
         : "item.inboxSavedTitle",
     );
-  if (item.source === "connector_write") return t("item.connectorWrite.title");
+  if (item.source === "connector_write") {
+    if (item.writeSet && item.writeSet.length > 1)
+      return t("item.writeSet.title", { count: item.writeSet.length });
+    return connectorWriteTitle(item.connectorWrite, t);
+  }
   const firstQuestion = item.questions?.[0]?.title.trim();
   if (firstQuestion) return firstQuestion;
   if (pendingScopeUpdate(item))
