@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -16,6 +15,9 @@ type secretKeeper interface {
 	PutSecret(ctx context.Context, id string, plaintext []byte, additionalData string) error
 	GetSecret(ctx context.Context, id string) ([]byte, error)
 	HasSecret(ctx context.Context, id string) (bool, error)
+	// SecretIDsWithPrefix are the ids of the records under prefix, without
+	// unsealing any.
+	SecretIDsWithPrefix(ctx context.Context, prefix string) (map[string]bool, error)
 	DeleteSecret(ctx context.Context, id string) error
 	RenameSecret(ctx context.Context, oldID string, newID string) error
 	SecretKEKFingerprint() string
@@ -45,8 +47,11 @@ func openSecret(ctx context.Context, keeper secretKeeper, id string) (string, er
 // agentProfileSecretID binds a server-held credential to one profile on one
 // device. The same string is the record id and its additional data, so a row
 // moved between profiles fails to unseal.
+// agentProfileSecretPrefix begins every device profile's credential id.
+const agentProfileSecretPrefix = "agent-profile:"
+
 func agentProfileSecretID(deviceID string, profileID string) string {
-	return fmt.Sprintf("agent-profile:%s:%s", deviceID, profileID)
+	return agentProfileSecretPrefix + deviceID + ":" + profileID
 }
 
 // serverProfileSecretID binds a credential to a server profile. A server
@@ -126,15 +131,19 @@ func (h *DaemonHub) dispatchCredential(ctx context.Context, session store.AgentS
 // server, not the device, knows: which credentials it holds, so the UI can
 // show "managed by server" without ever reading the value.
 func (s *Server) overlayServerCredential(ctx context.Context, profiles []store.AgentProfileProjection) []store.AgentProfileProjection {
-	configured := secretsConfigured(s.store)
+	// One read of the stored device-profile credentials, not one per
+	// profile: every Web data read listed all of them (49 on dev), and
+	// they were among the read pool's busiest callers (DEV-399).
+	var stored map[string]bool
+	if secretsConfigured(s.store) {
+		stored, _ = s.store.SecretIDsWithPrefix(ctx, agentProfileSecretPrefix)
+	}
 	for i := range profiles {
 		hydrateDeviceProfile(&profiles[i])
-		if !configured || profiles[i].ID == "" {
+		if stored == nil || profiles[i].ID == "" {
 			continue
 		}
-		if stored, err := s.store.HasSecret(ctx, agentProfileSecretID(profiles[i].DeviceID, profiles[i].ID)); err == nil {
-			profiles[i].ServerCredential = stored
-		}
+		profiles[i].ServerCredential = stored[agentProfileSecretID(profiles[i].DeviceID, profiles[i].ID)]
 	}
 	return profiles
 }

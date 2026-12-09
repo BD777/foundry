@@ -155,6 +155,24 @@ func (s *Store) HasSecret(ctx context.Context, id string) (bool, error) {
 	return true, nil
 }
 
+// SecretIDsWithPrefix lists the ids of the records under prefix without
+// unsealing any.
+func (s *Store) SecretIDsWithPrefix(ctx context.Context, prefix string) (map[string]bool, error) {
+	ids := map[string]bool{}
+	err := scanRows(ctx, s.reader(), `SELECT id FROM secret_records WHERE substr(id, 1, ?) = ?`, func(rows *sql.Rows) error {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids[id] = true
+		return nil
+	}, len(prefix), prefix)
+	if err != nil {
+		return nil, fmt.Errorf("list secrets under %s: %w", prefix, err)
+	}
+	return ids, nil
+}
+
 // RenameSecret moves a record to a new id. A sealed record's identity includes
 // its additional data, so the row cannot simply be re-keyed: it is opened under
 // the old id, resealed under the new one with newID as its additional data, and
