@@ -290,3 +290,111 @@ export async function fetchFileDownload(
     throw apiErrorOf(await response.text(), request.endpoint, response.status);
   return response;
 }
+
+/**
+ * A folder's zip being built on its device, or ready to download. `bytes`
+ * counts the source bytes read so far; `archiveBytes` is the zip's size once
+ * `state` is `ready`. `code` says why a job `failed`: `too_large` and
+ * `too_many_files` (the limits), `no_space` (the device's disk), `not_found`,
+ * `busy` (the device is already zipping), or `error`.
+ */
+export interface WorkspaceArchive {
+  archiveId: string;
+  state: "running" | "ready" | "failed" | "cancelled";
+  name: string;
+  files: number;
+  bytes: number;
+  archiveBytes?: number;
+  /** What the device found to zip, once it has counted: for progress. */
+  totalFiles?: number;
+  totalBytes?: number;
+  code?: string;
+  error?: string;
+}
+
+const archivesPath = "/api/workspace-files/archives";
+
+export function startWorkspaceArchive(
+  input: { workspaceId: string; path: string },
+  options: RequestOptions = {},
+): Promise<WorkspaceArchive> {
+  const params = new URLSearchParams({
+    path: input.path,
+    workspaceId: input.workspaceId,
+  });
+  return request("POST", `${archivesPath}?${params}`, options);
+}
+
+export function getWorkspaceArchive(
+  input: { workspaceId: string; archiveId: string },
+  options: RequestOptions = {},
+): Promise<WorkspaceArchive> {
+  const params = new URLSearchParams({ workspaceId: input.workspaceId });
+  return request(
+    "GET",
+    `${archivesPath}/${encodeURIComponent(input.archiveId)}?${params}`,
+    options,
+  );
+}
+
+/** Stops a running zip and removes it from the device. */
+export function cancelWorkspaceArchive(
+  input: { workspaceId: string; archiveId: string },
+  options: RequestOptions = {},
+): Promise<void> {
+  const params = new URLSearchParams({ workspaceId: input.workspaceId });
+  return request(
+    "DELETE",
+    `${archivesPath}/${encodeURIComponent(input.archiveId)}?${params}`,
+    options,
+  );
+}
+
+/**
+ * A one-use address the browser's own download manager fetches: it writes
+ * the file to disk and shows its progress, so the page holds none of it.
+ * `url` is relative to the API's origin (see `startNativeDownload`).
+ */
+export interface DownloadLink {
+  url: string;
+  expiresAt: string;
+  name: string;
+  size: number;
+}
+
+/** A finished zip's download link. Refusals are the server's errors. */
+export function createArchiveDownloadLink(
+  input: { workspaceId: string; archiveId: string },
+  options: RequestOptions = {},
+): Promise<DownloadLink> {
+  const params = new URLSearchParams({ workspaceId: input.workspaceId });
+  return request(
+    "POST",
+    `${archivesPath}/${encodeURIComponent(input.archiveId)}/download-link?${params}`,
+    options,
+  );
+}
+
+/** A session's file's download link, read through the session's ledger. */
+export function createSessionFileDownloadLink(
+  input: { sessionId: string; path: string },
+  options: RequestOptions = {},
+): Promise<DownloadLink> {
+  const params = new URLSearchParams({ path: input.path });
+  return request(
+    "POST",
+    `/api/agent-sessions/${encodeURIComponent(input.sessionId)}/files/download-link?${params}`,
+    options,
+  );
+}
+
+/** Hands a download link to the browser: its download manager takes over. */
+export function startNativeDownload(link: DownloadLink): void {
+  const anchor = document.createElement("a");
+  anchor.href = `${apiBaseUrl}${link.url}`;
+  anchor.download = link.name;
+  anchor.rel = "noopener";
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+}

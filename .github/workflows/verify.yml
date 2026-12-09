@@ -276,6 +276,13 @@ jobs:
           node scripts/e2e/web-e2e.mjs \
             --server-binary "$RUNNER_TEMP/foundry-server" \
             --web-dist apps/web/dist
+      - name: Run the file tree and folder zip browser E2E
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+        run: |
+          node scripts/e2e/file-tree-zip.mjs \
+            --server-binary "$RUNNER_TEMP/foundry-server" \
+            --web-dist apps/web/dist
 
   verify:
     if: always()

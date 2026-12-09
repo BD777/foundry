@@ -27,6 +27,7 @@ import {
   type ListDirectoriesPayload,
   type ListSubagentsPayload,
   type ListWorkspaceTreePayload,
+  type WorkspaceArchivePayload,
   type ReadFilePayload,
   type ReadSessionFileDiffPayload,
   type ReadDeviceFilePayload,
@@ -68,6 +69,13 @@ import {
   otherSessionScratchDirectories,
 } from "../../resources/resource-pool.js";
 import { readDeviceFile } from "../../session/files/device-files.js";
+import {
+  ArchiveError,
+  cancelWorkspaceArchive,
+  readWorkspaceArchiveDownload,
+  startWorkspaceArchive,
+  workspaceArchiveStatus,
+} from "../../session/files/workspace-archive.js";
 import {
   safeDirectoryListing,
   safeWorkspaceFileRead,
@@ -127,7 +135,8 @@ export function registerFileHandlers(dispatch: DaemonDispatch): void {
     .on(daemonMessageTypes.readNativeHistory, onReadNativeHistory)
     .on(daemonMessageTypes.listSubagents, onListSubagents)
     .on(daemonMessageTypes.listDirectories, onListDirectories)
-    .on(daemonMessageTypes.listWorkspaceTree, onListWorkspaceTree);
+    .on(daemonMessageTypes.listWorkspaceTree, onListWorkspaceTree)
+    .on(daemonMessageTypes.workspaceArchive, onWorkspaceArchive);
 }
 
 function onAttachmentWrite(envelope: ProtocolEnvelope, ctx: DaemonContext) {
@@ -227,15 +236,22 @@ function onReadFile(envelope: ProtocolEnvelope, ctx: DaemonContext) {
     envelope,
     daemonMessageTypes.fileRead,
     () =>
-      payload.download
-        ? readWorkspaceFileDownload(ctx.roster.folderFor(payload.workspaceId), {
-            ...payload,
-            download: payload.download,
-          })
-        : safeWorkspaceFileRead(
-            ctx.roster.folderFor(payload.workspaceId),
-            payload,
-          ),
+      payload.download && payload.archiveId
+        ? readWorkspaceArchiveDownload(
+            payload.workspaceId,
+            payload.archiveId,
+            payload.path,
+            payload.download,
+          )
+        : payload.download
+          ? readWorkspaceFileDownload(
+              ctx.roster.folderFor(payload.workspaceId),
+              { ...payload, download: payload.download },
+            )
+          : safeWorkspaceFileRead(
+              ctx.roster.folderFor(payload.workspaceId),
+              payload,
+            ),
     (message, error) => ({
       workspaceId: payload.workspaceId,
       path: payload.path,
@@ -243,6 +259,39 @@ function onReadFile(envelope: ProtocolEnvelope, ctx: DaemonContext) {
       truncated: false,
       error: message,
       code: payload.download ? fileDownloadErrorCode(error) : undefined,
+    }),
+  );
+}
+
+/** A workspace folder's zip: started, polled or cancelled (workspace_archive). */
+function onWorkspaceArchive(envelope: ProtocolEnvelope, ctx: DaemonContext) {
+  const payload = envelope.payload as WorkspaceArchivePayload | undefined;
+  return reply(
+    ctx,
+    envelope,
+    daemonMessageTypes.workspaceArchived,
+    async () => {
+      if (!payload?.workspaceId)
+        throw new ArchiveError("error", "workspaceId is required");
+      switch (payload.op) {
+        case "start":
+          return startWorkspaceArchive(
+            ctx.roster.folderFor(payload.workspaceId),
+            payload.workspaceId,
+            payload.path ?? "",
+          );
+        case "status":
+          return workspaceArchiveStatus(payload.workspaceId, payload.archiveId);
+        case "cancel":
+          return cancelWorkspaceArchive(payload.workspaceId, payload.archiveId);
+        default:
+          throw new ArchiveError("error", "unknown workspace_archive op");
+      }
+    },
+    (message, error) => ({
+      workspaceId: payload?.workspaceId ?? "",
+      error: message,
+      code: error instanceof ArchiveError ? error.code : "error",
     }),
   );
 }

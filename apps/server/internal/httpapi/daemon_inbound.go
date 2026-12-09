@@ -109,6 +109,7 @@ var inboundHandlers = map[string]inboundHandler{
 	wsSubagentsListedType:              answer[wsSubagentsListedPayload],
 	wsDirectoriesListedType:            answer[wsDirectoriesListedPayload],
 	wsWorkspaceTreeListedType:          answer[wsWorkspaceTreeListedPayload],
+	wsWorkspaceArchivedType:            answer[wsWorkspaceArchivedPayload],
 	wsServiceListenersListedType:       answer[wsServiceListenersListedPayload],
 	wsWorkspaceForgottenType:           answer[wsWorkspaceForgottenPayload],
 	wsWorkspaceRelinkedType:            answer[wsWorkspaceRelinkedPayload],

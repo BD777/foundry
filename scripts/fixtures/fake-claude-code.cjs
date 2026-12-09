@@ -157,6 +157,16 @@ function answerFrom(past, text) {
     }
     return { text: "UNKNOWN" };
   }
+  // Names files in the answer, so the chat's file tree lists them.
+  const named = /\[FOUNDRY_E2E_NAME_FILES ([^\]]+)\]/.exec(text);
+  if (named)
+    return {
+      text: `Files: ${named[1]
+        .trim()
+        .split(/\s+/)
+        .map((path) => `\`${path}\``)
+        .join(", ")}`,
+    };
   const busy = /sleep (\d+)/.exec(text);
   if (busy) return { text: "DONE", delaySeconds: Number(busy[1]) };
   return { text: "OK" };

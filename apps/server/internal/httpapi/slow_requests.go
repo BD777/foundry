@@ -23,7 +23,7 @@ func withSlowRequestLog(next http.Handler) http.Handler {
 		started := time.Now()
 		next.ServeHTTP(w, r)
 		if elapsed := time.Since(started); elapsed >= slowRequestThreshold {
-			log.Printf("slow request: %s %s took %s", r.Method, r.URL.Path, elapsed.Round(time.Millisecond))
+			log.Printf("slow request: %s %s took %s", r.Method, loggablePath(r.URL.Path), elapsed.Round(time.Millisecond))
 		}
 	})
 }

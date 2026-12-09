@@ -34,6 +34,9 @@ func isPublicAuthRoute(r *http.Request) bool {
 		return true
 	case strings.HasPrefix(path, "/api/auth/invites/"):
 		return true
+	// A download link's token is its credential (download_links.go).
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(path, downloadLinkPath):
+		return true
 	case r.Method == http.MethodGet && (path == "/api/worker/release" || path == windowsInstallScriptPath || strings.HasPrefix(path, workerPackagesPath)):
 		return true
 	}

@@ -162,6 +162,8 @@ export const daemonPayloadGoNames = {
   WorkspaceMigrationAbortedPayload: "wsReplyError",
   ProviderProxySetPayload: "wsProviderProxySet",
   DispatchTimingPoint: "Point",
+  // DEV-410: the device's answer to workspace_archive.
+  WorkspaceArchiveReply: "wsWorkspaceArchivedPayload",
 };
 
 /** Payloads Go marshals from an anonymous struct or map: nothing to compare. */

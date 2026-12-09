@@ -68,7 +68,7 @@ func (d *drainState) track(next http.Handler) http.Handler {
 		if d.open == nil {
 			d.open = map[uint64]openRequest{}
 		}
-		d.open[id] = openRequest{method: r.Method, path: r.URL.Path, since: time.Now()}
+		d.open[id] = openRequest{method: r.Method, path: loggablePath(r.URL.Path), since: time.Now()}
 		d.mu.Unlock()
 		defer func() {
 			d.mu.Lock()
