@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"runtime"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/browserevent"
@@ -31,6 +33,9 @@ type dataChanges struct {
 type snapshotStream interface {
 	eventstream.Publisher
 	Invalidate()
+	// InvalidateFor is Invalidate, naming who caused it for the
+	// projection stats (eventstream.Hub.InvalidateFor).
+	InvalidateFor(cause string)
 }
 
 func newDataChanges(stream snapshotStream) *dataChanges {
@@ -47,12 +52,31 @@ func newDataChanges(stream snapshotStream) *dataChanges {
 // changed announces a committed change to the named foundry-data fields
 // for workspaceID ("" for every workspace); no field names any.
 func (d *dataChanges) changed(workspaceID string, resources ...string) {
-	d.stream.Invalidate()
+	d.stream.InvalidateFor(changeCaller())
 	fields := fieldsOf(resources)
 	if d.composerCatalog != nil && composerCatalogChanged(fields) {
 		d.composerCatalog.invalidate()
 	}
 	d.throttle.Add(workspaceID, fields)
+}
+
+// changeCaller names the function that announced a change, past
+// projectionsChanged, for the projection stats: which writes keep cached
+// snapshots out of date (DEV-399).
+func changeCaller() string {
+	for skip := 2; skip < 5; skip++ {
+		pc, _, _, ok := runtime.Caller(skip)
+		if !ok {
+			break
+		}
+		name := runtime.FuncForPC(pc).Name()
+		name = name[strings.LastIndex(name, "/")+1:]
+		name = strings.TrimPrefix(name, "httpapi.")
+		if name != "(*Server).projectionsChanged" {
+			return name
+		}
+	}
+	return ""
 }
 
 // publish sends one announcement. A global one carries no data, so it

@@ -165,8 +165,18 @@ func (h *Hub) Revision() uint64 {
 // Invalidate makes cached snapshots out of date without a message (one
 // that is announced later, or not at all).
 func (h *Hub) Invalidate() {
+	h.InvalidateFor("")
+}
+
+// InvalidateFor is Invalidate, counted under cause among what raised the
+// revision (TakeRevisionCauses): "invalidate <cause>".
+func (h *Hub) InvalidateFor(cause string) {
 	h.revision.Add(1)
-	h.countCause("invalidate")
+	if cause == "" {
+		h.countCause("invalidate")
+		return
+	}
+	h.countCause("invalidate " + cause)
 }
 
 func (h *Hub) countCause(kind string) {

@@ -53,7 +53,7 @@ func (e *deviceEvents) registrationChanged(registration store.DaemonRegistration
 	if device, ok := e.devices.deviceForEvent(context.Background(), registration.Device.ID); ok {
 		event.Device = &device
 	}
-	e.stream.Invalidate()
+	e.stream.InvalidateFor("device registration")
 	deviceStatusChangedEvent.Publish(e.stream, eventstream.Route{Workspace: event.WorkspaceID}, event)
 }
 
@@ -76,7 +76,7 @@ func (e *deviceEvents) changed(ctx context.Context, deviceID string) bool {
 			continue
 		}
 		if !published {
-			e.stream.Invalidate()
+			e.stream.InvalidateFor("device status")
 		}
 		deviceStatusChangedEvent.Publish(e.stream, eventstream.Route{Workspace: workspace.ID}, browserevent.DeviceStatusChangedPayload{
 			WorkspaceID: workspace.ID,
