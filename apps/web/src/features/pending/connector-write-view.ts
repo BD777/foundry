@@ -179,7 +179,6 @@ export function useWriteDecisions(
     if (!dirty.current || !shown.every((write) => write.decidedHere)) return;
     dirty.current = false;
     api.release(shown.map((write) => write.id));
-    api.refresh();
   };
   useEffect(
     () => () => {

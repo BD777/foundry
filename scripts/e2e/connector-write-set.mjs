@@ -135,6 +135,14 @@ export async function checkConnectorWriteSet(
   await card.waitFor({ timeout: 20_000 });
   assert.equal(await card.count(), 1, "three writes of one group are one card");
   await card.getByText("Allow these 3 writes?").waitFor();
+  const openBefore = Number(
+    (
+      await page
+        .getByText(/Open · \d+/)
+        .first()
+        .innerText()
+    ).match(/\d+/)[0],
+  );
   const rows = card.locator("li[data-write-id]");
   assert.equal(await rows.count(), 3);
   for (const write of writes) await card.getByText(write.purpose).waitFor();
@@ -192,8 +200,9 @@ export async function checkConnectorWriteSet(
   await card.getByText("3 writes decided").waitFor();
   assert.equal(await card.locator("time").count(), 0, "no expiry once decided");
   assert.equal(await card.getAttribute("data-state"), "done");
+  // The count falls by exactly the three writes, whatever else is open.
   await page
-    .getByText(/Open · 0/)
+    .getByText(new RegExp(`Open · ${openBefore - 3}(?!\\d)`))
     .first()
     .waitFor();
   await shoot("write-set-answered");

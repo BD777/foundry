@@ -67,7 +67,7 @@ export interface PendingItems {
   decide: (item: PendingItem, allow: boolean) => Promise<PendingWriteOutcome>;
   /**
    * Lets the list forget the writes answered here (kept on their card with
-   * `decidedHere` until then), so the next read drops them.
+   * `decidedHere` until then), and reads the list afresh, which drops them.
    */
   release: (ids: readonly string[]) => void;
 }
@@ -261,9 +261,15 @@ export function usePendingItems(enabled = true): PendingItems {
     return outcome;
   }, []);
 
-  const release = useCallback((ids: readonly string[]) => {
-    for (const id of ids) decided.current.delete(id);
-  }, []);
+  const release = useCallback(
+    (ids: readonly string[]) => {
+      for (const id of ids) decided.current.delete(id);
+      // A read that began before the answers must not bring the writes back
+      // as open: the read that follows is a fresh one.
+      refresh(true);
+    },
+    [refresh],
+  );
 
   return {
     list,
