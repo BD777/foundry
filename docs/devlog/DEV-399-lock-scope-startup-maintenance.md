@@ -355,12 +355,29 @@ macbook 上技能仓库检查一直失败：`.git/shallow.lock` 是 11-13 留下
 - Server 补发（`resend-unstarted` v2，已批准）：活连接上发出 3 分钟仍排队、同一尝试、设备未认领的输入，经排队发送再发一次；每次记 `unstarted resend: device= session= input= age=`。测试：未到时不发、到时发一次、紧接着不再发，并断言日志行。Worker 与执行宿主按会话/输入去重（`execution-host/executions.ts` 的 `claims.claim`），重发是幂等的。
 - Worker 重试（`worker-host-retry` v2，已随 Worker `1796817640` 发布）：确认丢失后刷新宿主快照，宿主已持有则停，否则按 2/5/15/30/60 s 退避重发，最长 10 分钟；任何一次得到明确拒绝立即报错；同一会话有了新的发送或取消就停止重发。测试覆盖：丢失后重发一次、宿主已持有不重发、丢失后被拒立即报错、退避中取消不再发。宿主测试套件 48/50，另两个在 main 上同样失败（CHAT-21）。
 
+### s28–s30：重连潮余项（CHAT-28、CHAT-30）
+
+- s28 的 projection-stats 首个 11 s：89 次数据变化，10 个快照全部重建、0 个命中；原因依次为 `invalidate device registration` 39、`invalidate (*rolloutRun).save` 24、`foundry_data_changed` 11、`invalidate (*deviceEvents).reported` 6。
+- 重启后 2 分钟慢请求 s26 / s27 / s28 = 242 / 363 / 427（10 分钟 278 / 374 / 472）。按路由：`foundry-data` 31 / 58 / 83、`composer-skills` 34 / 52 / 66、`daemon/chats/digests` 0 / 56 / 45（s27 新出现）、`daemon/chats/running` 39 / 55 / 48；事项详情 12 / 9 / 15、事项列表 5 / 7 / 11。三次的数据变化量相近（68 / 106 / 89）。
+- DEV-414 的 home 消息只在事项详情加一次按主键读，列表不读：事项路由的小幅上升随读池整体饱和，不是逐行读。
+- `chats/digests` 是 DEV-399 自己的回归：Worker 的摘要比对（dacc3587）从每进程一次改成每连接一次，Server 重启时每个 Worker 在重连潮里为每个工作区取摘要。
+- 修复：
+  - 设备注册经 `eventstream.Throttle` 合并（前沿立即、1 s 窗口）：一阵注册只失效一次快照，每个设备与工作区的事件各发一次，带发出时的设备，不会盖掉更新的状态。
+  - 技能包推送只在内容变化时保存和通告：设备重连触发的一轮多半原样重写（“rolling”、“offline”、末尾保存），现在什么都不写。推送进度在技能库页面显示，所以有变化时照常通告。
+  - `composer-skills` 的目录按视图存进 `composer_catalog_copies`：重启后某视图首次构建完成前，存档的权限范围指纹与实时一致就作为 stale 返回并在后台重建（一次一个）；任何目录失效都删掉存档，删除落地前不读存档；平时过期照旧在请求中重建。
+  - Worker 摘要比对推迟到连接后随机 1–4 分钟（之后的第一个 10 s 工作区轮次），每连接仍比对一次；没有上传记录时立即比对。新测试起初首轮同步 0 != 2：同一文件的测试共用一个 Claude 配置目录，而 Worker 把 `projects` 的列表复用 5 s（`listingReuseMs`），新测试拿到上一个测试的列表；测试改为先等过这 5 s。
+- 证据（byte-dev，`-race`）：注册与推送补丁的新测试在 s28 基线上失败（一阵 5 次修订；无变化的一轮 4 次），修复后连跑 3 次通过；`composer-skills` 的重启测试在 main 上失败（`desc=miss`，应为 stale）；两补丁合在一起的 `./internal/httpapi` 全包两分片通过（1106 s、998 s）；摘要推迟：Worker 构建、模块边界审计通过，相关 26 项测试连跑 3 次通过。
+- 部署：s29（`ec226addc45d`，calm-writer）17:43:22Z，pm2 配置设 `FOUNDRY_MAINTENANCE_HOURS="01:00-06:00 Asia/Shanghai"`（先备份），日志 “maintenance hours 01:00–06:00 Asia/Shanghai (FOUNDRY_MAINTENANCE_HOURS)”；只读核对 dev 库：34 个延后索引都在、545 个聊天无整行，所以没有待跑步骤。
+- s30（`9d7a7731e449`，19:10:02Z，交接重启；main `d6d998b9` + DEV-412 v5 + 注册/推送合并 + composer 存档）：首个 26 s 数据变化 45 次（s28 为 89），`invalidate device registration` 16（s28 39），`(*rolloutRun).save` 消失（s28 24）；前 2 分钟慢请求 318（s28 329），`composer-skills` 51（66）、`foundry-data` 52（83），p99 25.5 s，无 panic；维护时段日志在交接后保留。`composer-skills` 首次启动 25 次 `cache=miss`、0 次 stale：存档只由装了此补丁的进程写入，s29 没有；19:20Z 只读查到 s30 已写入 4 份存档，下一次重启应出现 `cache=stale`。
+- Worker 卡住（DEVTOOL-16）：对照探测在 main 上 cleanup 756 ms 后才应答（`_rmchildren` 扇出），修复后 Worker 测试 90 项通过；随 #398 合入。
+
 ## 验收步骤（本人）
 
 1. 在一个子会话运行时于工作面板停止它，同时打开其他会话的工作面板、发消息：其他操作不等这次停止。
 2. 设一个每分钟触发的定时任务，触发时归档 / 停止另一个会话的工作：各自秒级返回。
 3. 技能库“检查更新”一个较大的仓库时，同时对另一个仓库做回滚或导入：不等前者拉取完成。
 4. 重启 dev Server 后 10 分钟内正常使用：不出现成批同时结束的 10 s 以上请求。
+5. 下一次 dev Server 重启后：首批 `composer-skills` 日志先 `cache=stale` 后 `hit`；projection-stats 首行里 `invalidate device registration` 远低于 39、没有 `(*rolloutRun).save`；摘要推迟的 Worker 发布后，前 2 分钟没有 `daemon/chats/digests` 慢请求。
 
 ## 时间线
 
@@ -384,11 +401,16 @@ macbook 上技能仓库检查一直失败：`.git/shallow.lock` 是 11-13 留下
 - 2026-12-09 13:36Z：s25（`92b52153fbf3`）：`device_status_changed` 退出失效原因；本人账号事项列表不再有 ≥1 s。13:58Z s26（`7b3fa44ff496`，另含 DEV-410 v3）：重启后 2 分钟 242 个慢请求，当天最低。
 - 2026-12-09 14:00Z 合入：#387（33 个 DEV-399 提交与文档）。CI 两处修复：git-locks 改用 `platform/host` 的 `listCommandProcesses`（4c3f8302），web e2e 的事项等待改为真实变化后等待（7800ebfd）。
 - 2026-12-09 15:43Z：s27（`7a0ac7706b0a`，main + DEV-410 + 拆表），16:13Z 拆表迁移完成（见上）。
+- 2026-12-09 17:00:24Z：s28（`76d542d5acd4`，失效原因归因）：重启 2 分钟 427 个慢请求；按路由对比与修复见上。
+- 2026-12-09 17:43:22Z：s29（`ec226addc45d`，calm-writer 与维护时段配置）。
+- 2026-12-09 19:10:02Z：s30（`9d7a7731e449`）：注册失效 39 → 16，推送保存失效 24 → 0；#399 合入（main `177a92fa`），composer 存档待下一次重启验证。
+- 2026-12-09 19:24Z：摘要推迟验证通过，随后 Worker `0.5.7-dev.808.g177a92fa` 发布到 8 台设备；助理行缓存（CHAT-29）按本批收口暂停。
+- 2026-12-09 19:33:16Z：验证重启（同一 s30 二进制，交接）：`daemon/chats/digests` 慢请求 45 → 0；`composer-skills` 6 次 `cache=stale`（目录 0.4–0.96 s，原 10 s）、12 次未存档视图 miss；前 2 分钟慢请求 253（s30 318），`composer-skills` 43（51），`foundry-data` 60（52），无 panic。由部署协调会话（Agent）测量，待本人验收。
 
 ## 限制
 
-- 延后建索引仍会在构建期间冻结写入；大表步骤改为只在长时间安静时跑（补丁待发布）。
-- 重启后读池仍打满约 50 s：设备状态事件反复失效快照（`device-status-once` 待 s25 发布）；跨请求的助手读（`assistant-cache` 检查中）；聊天整行读（拆表检查中）。
+- 延后建索引仍会在构建期间冻结写入；大表步骤只在写连接平静（按负载判定）或维护时段运行（CHAT-28，s29 起；dev 维护时段 01:00–06:00 Asia/Shanghai）。
+- 重启后读池仍打满约 70 s（s30 前 2 分钟 318 个慢请求）：跨请求的助手读（CHAT-29，暂停）；许多慢请求的时间花在进入处理函数之前（鉴权与助手查找排队），见 CHAT-30。
 - `/api/pending-items` 读取时仍对收件箱、连接器写入和账号卡片对账（CHAT-11 余项）。
 - `authorize-target` v3 已批准，未重新交付。
 - `dispatchLocks` 仍覆盖派发准备（凭据、连接器、技能解析），这是按会话的锁，只挡同一会话的并发派发。
