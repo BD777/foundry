@@ -156,12 +156,6 @@ export interface PendingItem extends PendingSessionReference {
    * first, collected by pendingCards onto the first of them (DEV-412).
    */
   writeSet?: PendingItem[];
-  /**
-   * What became of this connector write when the person answered it here:
-   * set by the page until the next read confirms it, and not counted as open
-   * meanwhile (DEV-412).
-   */
-  decidedHere?: PendingWriteOutcome;
   options?: string[];
   recommendation?: string;
   questionDetails?: PendingQuestionDetails;
@@ -255,6 +249,12 @@ export interface PendingConnectorWriteDetail {
   purpose?: string;
   /** Writes of one session with the same group share one card (DEV-412). */
   group?: string;
+  /**
+   * The person answered this write and the Server still lists it with its
+   * group, because the group's card keeps it, with the outcome, while the
+   * group is decided; the item's `answer` is the outcome.
+   */
+  groupHeld?: boolean;
   /** When the approval expires. */
   expiresAt?: string;
   /** Top-level string fields of the recorded body, as "key: value". */

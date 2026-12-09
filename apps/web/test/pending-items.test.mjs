@@ -365,6 +365,34 @@ const answer = (data, status = 200) =>
     headers: { "Content-Type": "application/json" },
   });
 
+/** The Server's side of an answer: the write is done, with its outcome, and held on its group. */
+function serverDecides(list, id, outcome, held = true) {
+  const entry = list.items.find((candidate) => candidate.id === id);
+  Object.assign(entry, {
+    state: "done",
+    answer: outcome.status,
+    answerReason: outcome.error,
+  });
+  entry.connectorWrite = { ...entry.connectorWrite, groupHeld: held };
+}
+
+/** Answers to a write's /decide as the Server does, and keeps `list` as the Server would list it. */
+function serverAnswering(list, calls, outcomes) {
+  const listing = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const decided = String(url).match(/pending-items\/([^/]+)\/decide/);
+    if (!decided) return listing(url, init);
+    calls.push({
+      path: String(url),
+      method: init.method,
+      body: JSON.parse(init.body),
+    });
+    const outcome = outcomes[decided[1]] ?? { status: "accepted" };
+    serverDecides(list, decided[1], outcome);
+    return answer(outcome);
+  };
+}
+
 function Page() {
   const pending = usePendingItems();
   return createElement(PendingFeature, { pending });
@@ -1738,6 +1766,7 @@ test("a connector write says what would be written where, and allows exactly it"
     ],
   };
   const { host, root, calls } = await render(list);
+  serverAnswering(list, calls, {});
   const card = host.querySelector('[data-source="connector_write"]');
   assert.ok(card, host.innerHTML);
   assert.match(card.textContent, /Allow this write\?/);
@@ -3433,22 +3462,7 @@ test("a write group is one card whose writes are answered and reported one by on
     pnd_w2: { status: "applied" },
     pnd_w3: { status: "declined" },
   };
-  const listing = globalThis.fetch;
-  globalThis.fetch = async (url, init = {}) => {
-    const decided = String(url).match(/pending-items\/([^/]+)\/decide/);
-    if (decided) {
-      calls.push({
-        path: String(url),
-        method: init.method,
-        body: JSON.parse(init.body),
-      });
-      return answer(outcomes[decided[1]]);
-    }
-    if (String(url).endsWith("/api/pending-items") && serverList)
-      return answer({ assistants: [], ...serverList });
-    return listing(url, init);
-  };
-  let serverList;
+  serverAnswering(list, calls, outcomes);
   const cards = [...host.querySelectorAll('[data-source="connector_write"]')];
   assert.equal(cards.length, 1, host.innerHTML);
   const card = cards[0];
@@ -3498,16 +3512,8 @@ test("a write group is one card whose writes are answered and reported one by on
   assert.equal(card.dataset.state, "open");
   assert.equal(card.querySelector(".fdy-badge").textContent, "1 of 3 decided");
   assert.match(host.textContent, /Open · 2/);
-  // A read in between (the server already has the answered write as done)
+  // A read in between (the Server lists the answered write as done and held)
   // does not take the row off the card or reset its count.
-  serverList = {
-    ...list,
-    items: list.items.map((entry) =>
-      entry.id === "pnd_w2"
-        ? { ...entry, state: "done", answer: "applied" }
-        : entry,
-    ),
-  };
   await act(async () => {
     document.dispatchEvent(new window.Event("visibilitychange"));
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -3551,6 +3557,16 @@ test("a write group is one card whose writes are answered and reported one by on
       ["pnd_w1", true],
     ],
   );
+  // Once the Server stops holding the group (its hold is over) the next
+  // read takes the decided card off the open list.
+  for (const id of ["pnd_w1", "pnd_w2", "pnd_w3"])
+    serverDecides(list, id, { status: "applied" }, false);
+  await act(async () => {
+    document.dispatchEvent(new window.Event("visibilitychange"));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+  assert.equal(host.querySelector('[data-source="connector_write"]'), null);
+  assert.match(host.textContent, /Open · 0/);
   await act(async () => root.unmount());
   host.remove();
 });
@@ -3569,14 +3585,10 @@ test("Allow all answers every waiting write in order, each with its own request"
     ),
   };
   const { host, root, calls } = await render(list);
-  const listing = globalThis.fetch;
-  globalThis.fetch = async (url, init = {}) => {
-    if (/decide$/.test(String(url))) {
-      calls.push({ path: String(url), body: JSON.parse(init.body) });
-      return answer({ status: "applied" });
-    }
-    return listing(url, init);
-  };
+  serverAnswering(list, calls, {
+    pnd_a1: { status: "applied" },
+    pnd_a2: { status: "applied" },
+  });
   const card = host.querySelector('[data-source="connector_write"]');
   await act(async () => buttonNamed(card, "Allow all 2").click());
   assert.deepEqual(

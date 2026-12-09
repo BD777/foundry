@@ -30,6 +30,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		s.setupSessionMemberSwitches,
 		s.setupSkillCatalog,
 		s.setupWorkspaceDraftSkills,
+		s.setupComposerCatalogCopies,
 		s.setupSessionEventCompaction,
 		s.setupUsageStats,
 		s.setupModelAdmission,

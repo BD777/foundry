@@ -335,6 +335,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 		skillRepositoryFirstCheck: time.Minute,
 		toolResolver:              skilltools.Resolver{ReleaseAPI: "https://api.github.com", PyPIAPI: "https://pypi.org"},
 	}
+	server.composerCatalog.copies = store
 	data.composerCatalog = &server.composerCatalog
 	server.sessionService = newSessionService(server, sessionEvents)
 	server.sessionRetries = newSessionRetryService(server)
@@ -488,6 +489,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.stream.Shutdown()
 	err := s.hub.Shutdown(ctx)
 	_ = s.wire.Close()
+	// After the hub, whose device reports can still invalidate catalogs.
+	s.composerCatalog.stopCopies(ctx)
 	return err
 }
 

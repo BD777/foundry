@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/connectors"
@@ -185,6 +186,107 @@ func connectorWriteGroup(spec connectors.ConnectorConfirmationSpec, operationNam
 		}
 	}
 	return "req:" + spec.AccountID + ":" + strings.ToUpper(spec.Method) + " " + strings.Join(segments, "/")
+}
+
+// How long the writes of a group that was decided stay on its card in the
+// list once none is left to decide (the outcomes are read in that time), and
+// how far back from its last answer a group's decided writes belong to it.
+const (
+	connectorWriteHold        = 30 * time.Second
+	connectorWriteHoldFailure = 5 * time.Minute
+	connectorWriteHoldSpan    = 10 * time.Minute
+)
+
+// heldConnectorWrites names the answered writes the list shows with their
+// group (DEV-412): the ones the person answered while another write of the
+// group, made before the answer, was still waiting; and, once none waits,
+// the group's answered writes for connectorWriteHold after its last answer
+// (connectorWriteHoldFailure when one was not sent). Every client reading the
+// list then sees the same "1 of 3 decided", and a decided group leaves the
+// open list by itself.
+func heldConnectorWrites(items []store.PendingItem, now time.Time) map[string]bool {
+	type group struct{ open, decided []store.PendingItem }
+	groups := map[string]*group{}
+	for _, item := range items {
+		if item.Source != store.PendingSourceConnectorWrite || item.ConnectorWrite == nil || item.ConnectorWrite.Group == "" ||
+			store.PendingHandledBy(item) != store.PendingHandlerPerson {
+			continue
+		}
+		key := item.SessionID + "\x00" + item.AssistantID + "\x00" + item.ConnectorWrite.Group
+		g := groups[key]
+		if g == nil {
+			g = &group{}
+			groups[key] = g
+		}
+		switch {
+		case item.State == store.PendingOpen:
+			g.open = append(g.open, item)
+		case item.State == store.PendingDone && item.AnsweredBy != store.PendingAnsweredByAssistant && connectorWriteDecided(item):
+			g.decided = append(g.decided, item)
+		}
+	}
+	at := func(text string) time.Time {
+		parsed, _ := time.Parse(time.RFC3339Nano, text)
+		return parsed
+	}
+	held := map[string]bool{}
+	for _, g := range groups {
+		if len(g.decided) == 0 {
+			continue
+		}
+		var latest time.Time
+		for _, item := range g.decided {
+			latest = maxTime(latest, at(item.ResolvedAt))
+		}
+		if len(g.open) > 0 {
+			for _, item := range g.decided {
+				answered := at(item.ResolvedAt)
+				for _, waiting := range g.open {
+					if !at(waiting.CreatedAt).After(answered) {
+						held[item.ID] = true
+						break
+					}
+				}
+			}
+			continue
+		}
+		linger, failed := connectorWriteHold, false
+		for _, item := range g.decided {
+			if at(item.ResolvedAt).After(latest.Add(-connectorWriteHoldSpan)) && item.Answer == store.PersonalAgentProposalFailed {
+				failed = true
+			}
+		}
+		if failed {
+			linger = connectorWriteHoldFailure
+		}
+		if !now.Before(latest.Add(linger)) {
+			continue
+		}
+		for _, item := range g.decided {
+			if at(item.ResolvedAt).After(latest.Add(-connectorWriteHoldSpan)) {
+				held[item.ID] = true
+			}
+		}
+	}
+	return held
+}
+
+// connectorWriteDecided reports whether the item was closed by the person's
+// answer to its write, which records the proposal's outcome as its answer.
+func connectorWriteDecided(item store.PendingItem) bool {
+	switch item.Answer {
+	case store.PersonalAgentProposalApplied, store.PersonalAgentProposalFailed,
+		store.PersonalAgentProposalDeclined, store.PersonalAgentProposalAccepted:
+		return true
+	}
+	return false
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // assistantAllowsConnectorWrites reports whether a write session holds goes

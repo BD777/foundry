@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { connectorWriteTitle } from "../../lib/pending-display";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { PendingItem, PendingWriteOutcome } from "../../api";
 import type { PendingItems } from "./use-pending-items";
 
@@ -83,17 +83,19 @@ export function connectorWriteView(
 }
 
 /**
- * What became of a write the person answered: just now on this page
- * (`decidedHere`), or when it was closed, if the person decided it.
+ * What became of a write the person answered: the outcome the Server
+ * records as the item's answer, also while it is held on its group's card.
  */
 export function connectorWriteOutcome(
   item: Pick<
     PendingItem,
-    "state" | "answer" | "answerReason" | "answeredBy" | "decidedHere"
+    "state" | "answer" | "answerReason" | "answeredBy" | "connectorWrite"
   >,
 ): PendingWriteOutcome | undefined {
-  if (item.decidedHere) return item.decidedHere;
-  if (item.state === "open" || item.answeredBy === "assistant")
+  if (
+    (item.state === "open" && !item.connectorWrite?.groupHeld) ||
+    item.answeredBy === "assistant"
+  )
     return undefined;
   const status = item.answer;
   if (
@@ -150,43 +152,17 @@ export function connectorWriteRowLine(
     .join(" · ");
 }
 
-/** Whether a failed write's outcome needs longer on screen than a sent one. */
-const outcomeLingerMs = 6_000;
-const failureLingerMs = 30_000;
-
 /**
  * Answers connector writes from a card. Each write is answered on its own,
  * one after the other; one failing does not stop the others. The page marks
- * each answered write with its outcome and keeps it on the card, across
- * reads. Once every write of the card is answered, a few seconds later
- * (longer after a failure) or when the card goes, they are released and the
- * list is read again, so the person can read what became of every write.
+ * each answered write with its outcome at once, and the Server keeps it on
+ * the card with its group (DEV-412).
  */
-export function useWriteDecisions(
-  pending: Pick<PendingItems, "decide" | "refresh" | "release">,
-  writes: readonly PendingItem[],
-) {
+export function useWriteDecisions(pending: Pick<PendingItems, "decide">) {
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const latest = useRef({ pending, writes });
-  latest.current = { pending, writes };
-  const timer = useRef<number | undefined>(undefined);
-  const dirty = useRef(false);
-  const failed = useRef(false);
-
-  const finish = () => {
-    const { pending: api, writes: shown } = latest.current;
-    if (!dirty.current || !shown.every((write) => write.decidedHere)) return;
-    dirty.current = false;
-    api.release(shown.map((write) => write.id));
-  };
-  useEffect(
-    () => () => {
-      window.clearTimeout(timer.current);
-      finish();
-    },
-    [],
-  );
+  const latest = useRef(pending);
+  latest.current = pending;
 
   const decide = async (items: readonly PendingItem[], allow: boolean) => {
     const ids = items.map((item) => item.id);
@@ -197,9 +173,7 @@ export function useWriteDecisions(
     }));
     for (const item of items) {
       try {
-        const outcome = await latest.current.pending.decide(item, allow);
-        dirty.current = true;
-        failed.current ||= outcome.status === "failed";
+        await latest.current.decide(item, allow);
       } catch (reason) {
         setErrors((current) => ({
           ...current,
@@ -212,13 +186,6 @@ export function useWriteDecisions(
           return next;
         });
       }
-    }
-    if (dirty.current) {
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(
-        finish,
-        failed.current ? failureLingerMs : outcomeLingerMs,
-      );
     }
   };
   return { errors, busy, decide };

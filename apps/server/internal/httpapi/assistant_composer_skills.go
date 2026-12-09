@@ -37,15 +37,21 @@ func (s *Server) handleAssistantComposerSkills(w http.ResponseWriter, r *http.Re
 			return
 		}
 		authorized := time.Now()
-		entry, hit := s.composerCatalog.get(key, scope, version)
-		if !hit {
-			entry, err = s.composerCatalog.fill(ctx, key, scope, version, func(ctx context.Context) (store.AssistantComposerSkills, error) {
-				return s.buildComposerCatalog(ctx, agent, key, workspaces)
-			})
+		// A background build outlives this attempt; it keeps this attempt's agent.
+		builder := agent
+		build := func(ctx context.Context) (store.AssistantComposerSkills, error) {
+			return s.buildComposerCatalog(ctx, builder, key, workspaces)
+		}
+		entry, state := s.composerCatalog.lookup(ctx, key, scope, version)
+		switch state {
+		case composerCatalogMiss:
+			entry, err = s.composerCatalog.fill(ctx, key, scope, version, build)
 			if err != nil {
 				writeResult(w, nil, err)
 				return
 			}
+		case composerCatalogStale:
+			s.composerCatalog.refresh(ctx, key, scope, version, build)
 		}
 		if s.composerCatalog.version() != version {
 			agent, ok = s.personalAgentOf(w, r)
@@ -53,10 +59,6 @@ func (s *Server) handleAssistantComposerSkills(w http.ResponseWriter, r *http.Re
 				return
 			}
 			continue
-		}
-		state := "miss"
-		if hit {
-			state = "hit"
 		}
 		elapsed := time.Since(started)
 		w.Header().Set("Server-Timing", fmt.Sprintf("composer_catalog;desc=%s;dur=%.2f", state, elapsed.Seconds()*1000))
