@@ -192,7 +192,10 @@ export async function checkConnectorWriteSet(
   await card.getByText("3 writes decided").waitFor();
   assert.equal(await card.locator("time").count(), 0, "no expiry once decided");
   assert.equal(await card.getAttribute("data-state"), "done");
-  await page.getByText(/Open · 0/).first().waitFor();
+  await page
+    .getByText(/Open · 0/)
+    .first()
+    .waitFor();
   await shoot("write-set-answered");
 
   const database2 = new DatabaseSync(stack.database);
