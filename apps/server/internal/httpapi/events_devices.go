@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/browserevent"
 	"github.com/foundry-dev/foundry/apps/server/internal/eventstream"
@@ -14,6 +15,14 @@ import (
 // change, and during a reconnect wave no foundry-data snapshot outlived
 // them (DEV-399: device_status_changed was 106 of 135 revisions in 17 s).
 var deviceStatusChangedEvent = browserevent.Define[browserevent.DeviceStatusChangedPayload](browserevent.DeviceStatusChanged, eventstream.Options{KeepsSnapshot: true})
+
+// deviceRegistrationInterval is the most often device registrations put
+// cached snapshots out of date: the first of a burst is announced at once,
+// the rest together at the end of the interval after one invalidation. In a
+// reconnect wave every device registers each of its workspaces; one
+// invalidation each made 39 of 89 snapshot revisions in the first 11 s
+// after a restart (DEV-399).
+const deviceRegistrationInterval = time.Second
 
 // deviceEvents tells browsers what changed about the devices that serve
 // workspaces. A device going online or offline (or its worker update moving
@@ -29,6 +38,11 @@ type deviceEvents struct {
 	// opens).
 	reauthorizeOwner        func(ctx context.Context, deviceID string)
 	workspaceContentChanged func(context.Context, string)
+	// registrations holds the registrations of a burst until they are
+	// announced together, at most once per registrationInterval
+	// (deviceRegistrationInterval).
+	registrations        *eventstream.Throttle[struct{}, []store.DaemonRegistration]
+	registrationInterval time.Duration
 }
 
 // deviceProjector is the device as its event carries it (see
@@ -38,23 +52,74 @@ type deviceProjector interface {
 }
 
 func newDeviceEvents(stream snapshotStream, db store.Store, data *dataChanges, devices deviceProjector) *deviceEvents {
-	return &deviceEvents{stream: stream, store: db, data: data, devices: devices}
+	events := &deviceEvents{stream: stream, store: db, data: data, devices: devices, registrationInterval: deviceRegistrationInterval}
+	events.registrations = eventstream.NewThrottle(eventstream.ThrottleOptions[struct{}, []store.DaemonRegistration]{
+		Window:  func() time.Duration { return events.registrationInterval },
+		Leading: true,
+		Merge:   latestRegistrations,
+		Emit: func(_ struct{}, registrations []store.DaemonRegistration) {
+			events.announceRegistrations(registrations)
+		},
+	})
+	return events
 }
 
 // registrationChanged tells whoever can see the registration's workspace
 // that its device's status changed; a device registered without one
-// reaches only those who see every workspace.
+// reaches only those who see every workspace. A burst is announced
+// together (deviceRegistrationInterval).
 func (e *deviceEvents) registrationChanged(registration store.DaemonRegistration) {
-	event := browserevent.DeviceStatusChangedPayload{
-		WorkspaceID: registration.Workspace.ID,
-		DeviceID:    registration.Device.ID,
-		Status:      registration.Device.Status,
+	e.registrations.Add(struct{}{}, []store.DaemonRegistration{registration})
+}
+
+// latestRegistrations adds next to the registrations waiting, one per
+// device and workspace: a later one replaces an earlier in its place.
+func latestRegistrations(waiting, next []store.DaemonRegistration) []store.DaemonRegistration {
+	for _, registration := range next {
+		replaced := false
+		for i := range waiting {
+			if waiting[i].Device.ID == registration.Device.ID && waiting[i].Workspace.ID == registration.Workspace.ID {
+				waiting[i], replaced = registration, true
+				break
+			}
+		}
+		if !replaced {
+			waiting = append(waiting, registration)
+		}
 	}
-	if device, ok := e.devices.deviceForEvent(context.Background(), registration.Device.ID); ok {
-		event.Device = &device
+	return waiting
+}
+
+// announceRegistrations puts cached snapshots out of date once and sends
+// each registration's device event, with the device as it is now: an event
+// held back in a burst never carries an older status than one changed sent
+// meanwhile.
+func (e *deviceEvents) announceRegistrations(registrations []store.DaemonRegistration) {
+	if len(registrations) == 0 {
+		return
 	}
 	e.stream.InvalidateFor("device registration")
-	deviceStatusChangedEvent.Publish(e.stream, eventstream.Route{Workspace: event.WorkspaceID}, event)
+	devices := map[string]*store.DeviceProjection{}
+	for _, registration := range registrations {
+		deviceID := registration.Device.ID
+		device, read := devices[deviceID]
+		if !read {
+			if projection, ok := e.devices.deviceForEvent(context.Background(), deviceID); ok {
+				device = &projection
+			}
+			devices[deviceID] = device
+		}
+		event := browserevent.DeviceStatusChangedPayload{
+			WorkspaceID: registration.Workspace.ID,
+			DeviceID:    deviceID,
+			Status:      registration.Device.Status,
+			Device:      device,
+		}
+		if device != nil {
+			event.Status = device.Status
+		}
+		deviceStatusChangedEvent.Publish(e.stream, eventstream.Route{Workspace: event.WorkspaceID}, event)
+	}
 }
 
 // changed tells whoever sees the device what it is now, with one device

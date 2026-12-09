@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -203,12 +204,30 @@ type rolloutRun struct {
 	repo    store.SkillRepository
 	version store.SkillBundleVersion
 	rollout *store.SkillBundleRollout
+	// stored is the rollout as it was last stored, encoded.
+	stored []byte
 }
 
+func newRolloutRun(s *Server, repo store.SkillRepository, version store.SkillBundleVersion) *rolloutRun {
+	run := &rolloutRun{s: s, repo: repo, version: version, rollout: repo.Rollout}
+	run.stored, _ = json.Marshal(run.rollout)
+	return run
+}
+
+// save stores the rollout and announces it, unless it is as stored: a
+// pass that a device's reconnect starts mostly finds every device as it
+// was, and each save announced the skill library to every view (DEV-399:
+// 24 of 89 snapshot revisions in the first 11 s after a restart).
 func (r *rolloutRun) save(ctx context.Context) {
+	encoded, err := json.Marshal(r.rollout)
+	if err == nil && bytes.Equal(encoded, r.stored) {
+		return
+	}
 	if err := r.s.store.SetBundleRollout(ctx, r.repo.ID, r.rollout); err != nil {
 		log.Printf("bundle rollout %s: save: %v", r.repo.Label, err)
+		return
 	}
+	r.stored = encoded
 	r.s.projectionsChanged("", skillLibraryFields...)
 }
 
@@ -236,7 +255,7 @@ func (s *Server) runBundleRollout(ctx context.Context, repositoryID string) {
 		log.Printf("bundle rollout %s: version %d: %v", repo.Label, repo.Rollout.Seq, err)
 		return
 	}
-	run := &rolloutRun{s: s, repo: repo, version: version, rollout: repo.Rollout}
+	run := newRolloutRun(s, repo, version)
 	canary := run.device(run.rollout.CanaryDeviceID)
 	if canary == nil || canary.State != store.RolloutDeviceUpdated {
 		if !run.canary(ctx) {
