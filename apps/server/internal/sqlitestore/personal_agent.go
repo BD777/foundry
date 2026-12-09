@@ -738,11 +738,20 @@ func (s *Store) GetPersonalAgentAction(ctx context.Context, assistantID, actionI
 	return record, json.RawMessage(args), nil
 }
 
-func (s *Store) PersonalAgentCreatedWorkspace(ctx context.Context, assistantID, workspaceID string) (bool, error) {
-	var created bool
-	err := s.conn().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pa_actions WHERE assistant_id = ? AND workspace_id = ?
-		AND tool IN (?, ?) AND outcome = ?)`, assistantID, workspaceID, store.PersonalAgentActionCreateWorkspace,
-		store.PersonalAgentActionRegisterFolder, store.PersonalAgentOutcomeApplied).Scan(&created)
+// PersonalAgentCreatedWorkspaces reads, in one query on the read pool, what
+// callers asked one workspace at a time on the writer: listing a person's
+// workspaces asked it for every workspace and assistant (DEV-399).
+func (s *Store) PersonalAgentCreatedWorkspaces(ctx context.Context, assistantID string) (map[string]bool, error) {
+	created := map[string]bool{}
+	err := scanRows(ctx, s.reader(), `SELECT DISTINCT workspace_id FROM pa_actions WHERE assistant_id = ?
+		AND tool IN (?, ?) AND outcome = ?`, func(rows *sql.Rows) error {
+		var workspaceID string
+		if err := rows.Scan(&workspaceID); err != nil {
+			return err
+		}
+		created[workspaceID] = true
+		return nil
+	}, assistantID, store.PersonalAgentActionCreateWorkspace, store.PersonalAgentActionRegisterFolder, store.PersonalAgentOutcomeApplied)
 	return created, err
 }
 

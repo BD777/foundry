@@ -853,9 +853,9 @@ type PersonalAgentStore interface {
 	// arguments as recorded (the spec, for undoing a settings change),
 	// ErrNotFound when the assistant has no such row.
 	GetPersonalAgentAction(ctx context.Context, assistantID, actionID string) (PersonalAgentActionRecord, json.RawMessage, error)
-	// PersonalAgentCreatedWorkspace reports whether the assistant created
-	// the workspace.
-	PersonalAgentCreatedWorkspace(ctx context.Context, assistantID, workspaceID string) (bool, error)
+	// PersonalAgentCreatedWorkspaces are the workspaces the assistant
+	// created or registered, as a set.
+	PersonalAgentCreatedWorkspaces(ctx context.Context, assistantID string) (map[string]bool, error)
 	// PersonalAgentConnectorBoundBefore reports whether the assistant bound
 	// the account to the workspace before.
 	PersonalAgentConnectorBoundBefore(ctx context.Context, assistantID, workspaceID, accountID string) (bool, error)

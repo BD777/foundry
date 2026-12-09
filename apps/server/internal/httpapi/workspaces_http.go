@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -42,16 +43,14 @@ func selectWorkspace(ctx context.Context, st store.Store, workspaces []store.Wor
 func (s *Server) defaultWorkspacesFirst(ctx context.Context, userID string, workspaces []store.WorkspaceProjection) []store.WorkspaceProjection {
 	ordered := slices.Clone(workspaces)
 	assistants, _ := s.store.ListAssistants(ctx, userID)
+	created := map[string]bool{}
+	for _, agent := range assistants {
+		if workspaces, err := s.store.PersonalAgentCreatedWorkspaces(ctx, agent.ID); err == nil {
+			maps.Copy(created, workspaces)
+		}
+	}
 	background := func(workspace store.WorkspaceProjection) bool {
-		if workspace.Kind == store.WorkspaceKindPersonalAgent || workspace.ArchivedAt != "" {
-			return true
-		}
-		for _, agent := range assistants {
-			if created, err := s.store.PersonalAgentCreatedWorkspace(ctx, agent.ID, workspace.ID); err == nil && created {
-				return true
-			}
-		}
-		return false
+		return workspace.Kind == store.WorkspaceKindPersonalAgent || workspace.ArchivedAt != "" || created[workspace.ID]
 	}
 	rank := make(map[string]int, len(ordered))
 	for _, workspace := range ordered {
