@@ -32,6 +32,9 @@ type serverStore interface {
 	httpapi.Backend
 	// RunMaintenance is the recurring cleanup that runs beside requests.
 	RunMaintenance(ctx context.Context) error
+	// LogPoolWaits logs waits for the database's connections until ctx
+	// ends.
+	LogPoolWaits(ctx context.Context)
 	// RunDeferredMigrationsWhenQuiet runs the schema steps that may hold
 	// the writer for long, once it is quiet; only the process that owns the
 	// database runs them.
@@ -134,6 +137,15 @@ func run(ctx context.Context, deps dependencies) error {
 		}
 	}()
 	defer func() { <-maintained }()
+	// It ends with run, however run ends.
+	logging, stopLogging := context.WithCancel(ctx)
+	logged := make(chan struct{})
+	go func() {
+		defer close(logged)
+		backing.LogPoolWaits(logging)
+	}()
+	defer func() { <-logged }()
+	defer stopLogging()
 	// Schema steps that may hold the writer for long run here, once it is
 	// quiet, not while the replaced server still writes (CHAT-16).
 	// They end with run, however run ends: the wait for a quiet writer may
