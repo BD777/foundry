@@ -69,6 +69,7 @@ type Backend interface {
 	store.ChatTitleStore
 	store.ChatDigestStore
 	store.RunningChatStore
+	store.HelperSessionStore
 	store.ProfilePromotionStore
 	store.CodexTransportStore
 	store.ProfileCheckStore
