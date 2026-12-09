@@ -464,3 +464,129 @@ if(r.method==='turn/interrupt')reply({});});`,
   bad.close();
   complete = true;
 });
+
+// A run whose acknowledgement is lost (the host link drops, or the answer
+// is late) may or may not have been taken. The client asks the host again:
+// one that took it is not sent it twice; one that did not is sent it again
+// and takes it once. Before, the loss was only logged and the input stayed
+// queued until the device reconnected (sess_1796754067616501938, DEV-399).
+test("a run whose acknowledgement is lost is sent again only when the host does not hold it", async (t) => {
+  const serverURL = "http://127.0.0.1:1";
+  const identity = processIdentity(process.pid);
+  const payload = {
+    session: {
+      id: "sess_lost_ack",
+      workspaceId: "ws_lost_ack",
+      input: { id: "input_lost_ack" },
+    },
+  };
+  async function fakeHost({
+    takesFirstRun,
+    refusesAfterFirst = false,
+    resendMs = 20,
+  }) {
+    const root = mkdtempSync(join(tmpdir(), "host-lost-ack-"));
+    const socketPath = join(root, "control.sock");
+    const host = { runs: 0, claims: [] };
+    const server = createServer((socket) => {
+      socket.on("error", () => {});
+      createInterface({ input: socket }).on("line", (line) => {
+        const request = JSON.parse(line);
+        if (request.method === "run") {
+          host.runs++;
+          const { id, input } = request.payload.session;
+          const taken = host.claims.some(
+            (claim) => claim.sessionId === id && claim.inputId === input.id,
+          );
+          if (host.runs === 1) {
+            if (takesFirstRun)
+              host.claims.push({ sessionId: id, inputId: input.id });
+            // The answer never arrives.
+            return socket.destroy();
+          }
+          if (refusesAfterFirst)
+            return socket.write(
+              `${JSON.stringify({ id: request.id, error: "input superseded", outcomeUnknown: false })}\n`,
+            );
+          if (!taken) host.claims.push({ sessionId: id, inputId: input.id });
+          return socket.write(
+            `${JSON.stringify({ id: request.id, result: { status: "active" } })}\n`,
+          );
+        }
+        socket.write(
+          `${JSON.stringify({
+            id: request.id,
+            result: {
+              protocol: 1,
+              version: "test",
+              serverURL,
+              pid: process.pid,
+              startTime: identity.startTime,
+              claims: host.claims,
+              background: [],
+            },
+          })}\n`,
+        );
+      });
+    });
+    server.listen(socketPath);
+    await once(server, "listening");
+    const client = new ExecutionHostClient(
+      socketPath,
+      "token",
+      serverURL,
+      undefined,
+      {
+        runResendMs: [resendMs],
+      },
+    );
+    t.after(async () => {
+      await client.shutdown();
+      await new Promise((done) => server.close(done));
+      rmSync(root, { recursive: true, force: true });
+    });
+    return { host, client };
+  }
+  t.mock.method(console, "error", () => {});
+
+  const lost = await fakeHost({ takesFirstRun: false });
+  await lost.client.run("/tmp", payload);
+  assert.equal(
+    lost.host.runs,
+    2,
+    "the host that never took it is sent it again",
+  );
+  assert.deepEqual(lost.host.claims, [
+    { sessionId: "sess_lost_ack", inputId: "input_lost_ack" },
+  ]);
+  assert.equal(lost.client.owns("sess_lost_ack", "input_lost_ack"), true);
+
+  const taken = await fakeHost({ takesFirstRun: true });
+  await taken.client.run("/tmp", payload);
+  assert.equal(
+    taken.host.runs,
+    1,
+    "the host that took it is not sent it twice",
+  );
+  assert.equal(taken.client.owns("sess_lost_ack", "input_lost_ack"), true);
+
+  // A definite refusal after a lost answer stands at once.
+  const refused = await fakeHost({
+    takesFirstRun: false,
+    refusesAfterFirst: true,
+  });
+  const startedAt = Date.now();
+  await assert.rejects(refused.client.run("/tmp", payload), /input superseded/);
+  assert.equal(refused.host.runs, 2, "the refusal came on the resend");
+  assert.ok(Date.now() - startedAt < 5_000, "a refusal is not retried");
+
+  // Canceled while the answer is unknown: not sent again.
+  const canceled = await fakeHost({ takesFirstRun: false, resendMs: 300 });
+  const delivery = canceled.client.run("/tmp", payload);
+  await new Promise((done) => setTimeout(done, 50));
+  await canceled.client
+    .cancel("sess_lost_ack", "input_lost_ack")
+    .catch(() => {});
+  await delivery;
+  assert.equal(canceled.host.runs, 1, "a canceled run is not sent again");
+});

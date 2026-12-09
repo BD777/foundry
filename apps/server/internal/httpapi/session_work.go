@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
@@ -106,18 +105,33 @@ func (s *Server) sessionWorkList(ctx context.Context, session store.AgentSession
 	}
 	list, err := s.store.ListSessionWork(ctx, sessionwork.Thread(session), "")
 	if err == nil {
+		// A thread's items share a few sessions: each is read, and its
+		// access checked, once per list. Read per item, they were the read
+		// pool's second busiest caller (DEV-399).
+		type readable struct {
+			session store.AgentSession
+			ok      bool
+		}
+		seen := map[string]readable{}
+		read := func(id string) (store.AgentSession, bool) {
+			if known, ok := seen[id]; ok {
+				return known.session, known.ok
+			}
+			found, readErr := s.store.GetAgentSessionSummary(ctx, id)
+			known := readable{found, readErr == nil && s.canReadSession(ctx, actorFromContext(ctx), found)}
+			seen[id] = known
+			return known.session, known.ok
+		}
 		visible := list.Items[:0]
 		for _, item := range list.Items {
 			if !store.StandaloneSessionWork(item) {
 				continue
 			}
-			owner, readErr := s.store.GetAgentSessionSummary(ctx, item.SessionID)
-			if readErr == nil && s.canReadSession(ctx, actorFromContext(ctx), owner) {
+			if _, ok := read(item.SessionID); ok {
 				item.SharedSessionCount = len(item.RelatedSessionIDs)
 				refs := []string{}
 				for _, id := range item.RelatedSessionIDs {
-					related, err := s.store.GetAgentSessionSummary(ctx, id)
-					if err == nil && s.canReadSession(ctx, actorFromContext(ctx), related) {
+					if related, ok := read(id); ok {
 						refs = append(refs, id)
 						item.RelatedSessions = append(item.RelatedSessions, store.WorkSessionReference{ID: id, Title: related.Title, WorkspaceID: related.WorkspaceID})
 					}
@@ -574,9 +588,10 @@ func (s *Server) prepareDeviceWork(r *http.Request, deviceID string, list *store
 // to record how the dispatch went.
 func (s *Server) handleWorkFire(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var release sync.Once
-	unlock := func() { release.Do(s.workMu.Unlock) }
 	s.workMu.Lock()
+	// What its sessions would tell under the lock is told once it is
+	// released (CHAT-15).
+	dispatch, unlock := sessions.WorkDispatch(ctx, s.workMu.Unlock)
 	defer unlock()
 	session, err := s.store.GetAgentSessionSummary(ctx, r.PathValue("id"))
 	if err != nil || !actorFromContext(ctx).ActsAsDevice(session.DeviceID) {
@@ -631,12 +646,12 @@ func (s *Server) handleWorkFire(w http.ResponseWriter, r *http.Request) {
 	run.Status = "running"
 	if item.Spec.Target == "new_session" {
 		var execution store.AgentSession
-		execution, err = s.sessionService.Start(sessions.WorkDispatch(ctx, unlock), store.CreateAgentSessionInput{CreatedByUserID: session.CreatedByUserID, WorkspaceID: session.WorkspaceID, AgentID: session.AgentID, Provider: session.Provider, ProfileID: session.ProfileID, Model: session.Model, ParentSessionID: session.ID, Title: item.Title, Prompt: item.Spec.Prompt, Source: store.SessionSourceChat, InputID: scheduledWorkInputID(item, run), AntigravityEffort: session.AntigravityEffort, AntigravityPermissionMode: session.AntigravityPermissionMode, ClaudeEffort: session.ClaudeEffort, ClaudePermissionMode: session.ClaudePermissionMode, CodexReasoningEffort: session.CodexReasoningEffort, CodexSandboxMode: session.CodexSandboxMode, CodexApprovalPolicy: session.CodexApprovalPolicy, CodexSpeed: session.CodexSpeed})
+		execution, err = s.sessionService.Start(dispatch, store.CreateAgentSessionInput{CreatedByUserID: session.CreatedByUserID, WorkspaceID: session.WorkspaceID, AgentID: session.AgentID, Provider: session.Provider, ProfileID: session.ProfileID, Model: session.Model, ParentSessionID: session.ID, Title: item.Title, Prompt: item.Spec.Prompt, Source: store.SessionSourceChat, InputID: scheduledWorkInputID(item, run), AntigravityEffort: session.AntigravityEffort, AntigravityPermissionMode: session.AntigravityPermissionMode, ClaudeEffort: session.ClaudeEffort, ClaudePermissionMode: session.ClaudePermissionMode, CodexReasoningEffort: session.CodexReasoningEffort, CodexSandboxMode: session.CodexSandboxMode, CodexApprovalPolicy: session.CodexApprovalPolicy, CodexSpeed: session.CodexSpeed})
 		if err == nil {
 			run.ExecutionSessionID = execution.ID
 		}
 	} else {
-		_, err = s.sessionService.Send(sessions.WorkDispatch(ctx, unlock), session.ID, store.SendAgentSessionInput{Prompt: item.Spec.Prompt, RequireIdle: true, InputID: scheduledWorkInputID(item, run), TimerFire: &store.AgentSessionTimerFire{ID: item.ID, Origin: "scheduled", Prompt: item.Spec.Prompt, StartedAt: run.StartedAt}}, nil)
+		_, err = s.sessionService.Send(dispatch, session.ID, store.SendAgentSessionInput{Prompt: item.Spec.Prompt, RequireIdle: true, InputID: scheduledWorkInputID(item, run), TimerFire: &store.AgentSessionTimerFire{ID: item.ID, Origin: "scheduled", Prompt: item.Spec.Prompt, StartedAt: run.StartedAt}}, nil)
 	}
 	// Settle under the lock again. The execution may already have ended and
 	// been settled by its completion; that record stands.

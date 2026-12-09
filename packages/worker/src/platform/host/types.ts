@@ -29,6 +29,15 @@ export interface HostProcessEntry {
   readonly marked: boolean;
 }
 
+/** A running process of one command: its folder and its arguments. */
+export interface HostCommandProcess {
+  readonly pid: number;
+  /** Its current folder, when the host tells. */
+  readonly cwd?: string;
+  /** Its arguments, the command name first. */
+  readonly args: readonly string[];
+}
+
 export interface HostOsDescriptor {
   readonly os: string;
   readonly osVersion?: string;
@@ -74,6 +83,11 @@ export interface PlatformHost {
   ): ChildProcessWithoutNullStreams;
   signalProcessTree(child: ChildProcess, signal: NodeJS.Signals): void;
   listMarkedProcesses(marker: string, scratch?: string): HostProcessEntry[];
+  /**
+   * The running processes of command (a program name such as "git") with
+   * their folder and arguments; undefined where the host cannot tell.
+   */
+  listCommandProcesses(command: string): HostCommandProcess[] | undefined;
 
   osDescriptor(): HostOsDescriptor;
 }

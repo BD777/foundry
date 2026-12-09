@@ -477,11 +477,11 @@ func (s *Service) planUpdateWorkspace(ctx context.Context, scope Scope, args map
 		decide(store.PersonalAgentActionAddSkill)
 	}
 	if len(removeSkills) > 0 {
-		created, err := s.store.PersonalAgentCreatedWorkspace(ctx, scope.Agent.ID, workspace.ID)
+		created, err := s.store.PersonalAgentCreatedWorkspaces(ctx, scope.Agent.ID)
 		if err != nil {
 			return write, err
 		}
-		if created {
+		if created[workspace.ID] {
 			decide(store.PersonalAgentActionRemoveSkillCreated)
 		} else {
 			decide(store.PersonalAgentActionRemoveSkill)

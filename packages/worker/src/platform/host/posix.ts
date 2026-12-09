@@ -6,6 +6,7 @@ import {
   spawnProcessGroup,
 } from "../process/process-group.js";
 import type {
+  HostCommandProcess,
   HostOsDescriptor,
   HostProcessEntry,
   PlatformCapabilities,
@@ -31,6 +32,7 @@ export function createPosixPlatformHost(options: {
   platform: "darwin" | "linux";
   caseInsensitivePaths: boolean;
   listMarkedProcesses: (marker: string, scratch?: string) => HostProcessEntry[];
+  listCommandProcesses: (command: string) => HostCommandProcess[] | undefined;
   osDescriptor: () => HostOsDescriptor;
 }): PlatformHost {
   const { platform } = options;
@@ -77,6 +79,7 @@ export function createPosixPlatformHost(options: {
     spawnProcessGroup,
     signalProcessTree: signalChildGroup,
     listMarkedProcesses: options.listMarkedProcesses,
+    listCommandProcesses: options.listCommandProcesses,
     osDescriptor: options.osDescriptor,
   };
 }

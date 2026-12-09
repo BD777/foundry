@@ -2,6 +2,7 @@ package usagestats
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -295,5 +296,34 @@ func TestRepriceReplacesNonReportedCostsOnly(t *testing.T) {
 	updated := st.repriceUpdates[0]
 	if updated.CostSource != store.UsageCostEstimated || math.Abs(updated.CostUSD-0.005) > 1e-9 {
 		t.Fatalf("repriced cost = %.9f %s", updated.CostUSD, updated.CostSource)
+	}
+}
+
+// A reprice reads each profile once, not once per turn: at a start it ran
+// over every turn, and its profile reads were the read pool's busiest
+// caller (DEV-399: about 6,800 in 10 s).
+func TestRepriceReadsEachProfileOnce(t *testing.T) {
+	catalog, err := NewPriceCatalog([]byte(testPriceSnapshot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &recorderStore{
+		sessions: map[string]store.AgentSession{},
+		profiles: map[string]store.ProfileDefinition{"prof_relay": {ID: "prof_relay", Label: "Relay"}},
+	}
+	for index := range 5 {
+		st.repriceTurns = append(st.repriceTurns, store.UsageTurn{
+			SessionID: fmt.Sprintf("session_%d", index), InputID: "input", ProfileID: "prof_relay", Model: "claude-sonnet-4-5",
+			InputTokens: 1_000, OutputTokens: 1_000, CostUSD: 99, CostSource: store.UsageCostEstimated,
+			StartedAt: "2026-11-10T01:00:00Z", Outcome: store.UsageOutcomeCompleted,
+		})
+	}
+	recorder := New(st, nil)
+	recorder.prices = catalog
+	if err := recorder.Reprice(context.Background(), RepriceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if st.profileReads != 1 || len(st.repriceUpdates) != 5 {
+		t.Fatalf("read the profile %d times for %d repriced turns; want once", st.profileReads, len(st.repriceUpdates))
 	}
 }

@@ -41,7 +41,7 @@ func OpenTestTemplate(path string, options Options) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{db: db}
+	s := &Store{db: db, poolUses: newPoolUses()}
 	for _, stmt := range []string{
 		"PRAGMA journal_mode = WAL",
 		"PRAGMA synchronous = OFF",
@@ -82,6 +82,11 @@ func loadTestTemplateBytes(seedDemo bool) ([]byte, error) {
 	templatePath := filepath.Join(dir, "template.db")
 	store, err := OpenWithOptions(templatePath, Options{SeedDemo: seedDemo})
 	if err != nil {
+		return nil, fmt.Errorf("build sqlite test template: %w", err)
+	}
+	// Tests run on the schema a server has once it took over.
+	if err := store.RunDeferredMigrations(context.Background()); err != nil {
+		_ = store.Close()
 		return nil, fmt.Errorf("build sqlite test template: %w", err)
 	}
 	// Checkpoint and switch back to rollback journal so the entire initialized

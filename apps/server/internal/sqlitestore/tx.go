@@ -7,6 +7,8 @@ import (
 	"log"
 	"runtime"
 	"time"
+
+	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
 // slowTransactionThreshold is when a transaction is worth a log line: the
@@ -41,7 +43,8 @@ func (s *Store) conn() dbExecutor {
 	if s.exec != nil {
 		return s.exec
 	}
-	return s.db
+	s.poolUses.note(writerPool)
+	return writerConn{s.db}
 }
 
 // reader returns the executor for a read that takes no write decision of
@@ -56,9 +59,11 @@ func (s *Store) reader() dbExecutor {
 		return s.exec
 	}
 	if s.read != nil {
-		return s.read
+		s.poolUses.note(readPool)
+		return pooledReads{s.read}
 	}
-	return s.db
+	s.poolUses.note(writerPool)
+	return writerConn{s.db}
 }
 
 // readSnapshot runs fn's reads, which take no write decision of their own,
@@ -72,6 +77,9 @@ func (s *Store) readSnapshot(ctx context.Context, fn func(db dbExecutor) error) 
 	pool := s.read
 	if pool == nil {
 		pool = s.db
+		s.poolUses.note(writerPool)
+	} else {
+		s.poolUses.note(readPool)
 	}
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
@@ -89,6 +97,9 @@ func (s *Store) withTx(ctx context.Context, fn func(tx *Store) error) error {
 	if s.exec != nil {
 		return fn(s)
 	}
+	s.poolUses.note(writerPool)
+	// What the request read before it writes may change now.
+	defer forgetReads(ctx)()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
@@ -103,4 +114,33 @@ func (s *Store) withTx(ctx context.Context, fn func(tx *Store) error) error {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
 	return nil
+}
+
+// writerConn is the writer as conn and reader return it. Any use of it may
+// write what the request read, so it drops the request's read memo
+// (store.ReadMemo) before and after; a read the request ran meanwhile on
+// the read pool goes with it.
+type writerConn struct{ db *sql.DB }
+
+func (w writerConn) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	defer forgetReads(ctx)()
+	return w.db.ExecContext(ctx, query, args...)
+}
+
+func (w writerConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	defer forgetReads(ctx)()
+	return w.db.QueryContext(ctx, query, args...)
+}
+
+func (w writerConn) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	defer forgetReads(ctx)()
+	return w.db.QueryRowContext(ctx, query, args...)
+}
+
+// forgetReads drops ctx's read memo now, and again when the returned func
+// runs once the writer is done.
+func forgetReads(ctx context.Context) func() {
+	memo := store.ReadMemoFrom(ctx)
+	memo.Forget()
+	return memo.Forget
 }

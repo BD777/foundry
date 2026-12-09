@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -56,24 +58,89 @@ func (s *Server) openItemsBySession(ctx context.Context, userID string) (map[str
 	return links, nil
 }
 
-// pendingInboxItemLink uses the original inbox item's scope even if its
-// turn has not started or a different session has since taken over.
-func (s *Server) pendingInboxItemLink(ctx context.Context, entry store.PersonalAgentInboxEntry) pendingItemLink {
-	if entry.ItemID == "" {
-		return pendingItemLink{}
-	}
-	item, err := s.store.GetPersonalAgentItem(ctx, entry.AssistantID, entry.ItemID)
-	if err != nil || item.UserID != entry.UserID || item.ArchivedAt != "" || item.Status != store.PersonalAgentItemOpen {
-		return pendingItemLink{}
-	}
-	return pendingItemLink{AssistantID: entry.AssistantID, ItemID: item.ID, Text: item.Text}
+// pendingLinks finds the open item each of a list of entries is stuck on
+// from a fixed number of reads however long the list (DEV-399, CHAT-11): the
+// items the entries name, the inbox entries they came from with those
+// entries' items, and, only when an entry is left to its session, the
+// person's open items by session.
+type pendingLinks struct {
+	items map[string]store.PersonalAgentListItem
+	// inbox is each assistant_inbox entry's inbox entry, by the entry's id.
+	inbox     map[string]store.PersonalAgentInboxEntry
+	bySession map[string]pendingItemLink
 }
 
-// resolvePendingItemLink is shared by the pending snapshot and item summaries.
-func (s *Server) resolvePendingItemLink(ctx context.Context, userID string, item store.PendingItem, links map[string]pendingItemLink) (pendingItemLink, string) {
+// inboxEntryID is the inbox entry an assistant_inbox entry stands for.
+func inboxEntryID(item store.PendingItem) (string, bool) {
+	if item.Source != store.PendingSourceAssistantInbox || item.AssistantID == "" {
+		return "", false
+	}
+	id, found := strings.CutPrefix(item.Key, "inbox:")
+	return id, found && id != ""
+}
+
+func (s *Server) readPendingLinks(ctx context.Context, userID string, entries []store.PendingItem) (pendingLinks, error) {
+	links := pendingLinks{inbox: map[string]store.PersonalAgentInboxEntry{}}
+	var inboxIDs, itemIDs []string
+	for _, item := range entries {
+		if item.WaitItemID != "" {
+			itemIDs = append(itemIDs, item.WaitItemID)
+		}
+		if id, ok := inboxEntryID(item); ok {
+			inboxIDs = append(inboxIDs, id)
+		}
+	}
+	if len(inboxIDs) > 0 {
+		inbox, err := s.store.PersonalAgentInboxEntriesOfUser(ctx, userID, inboxIDs)
+		if err != nil {
+			return links, err
+		}
+		for _, item := range entries {
+			id, _ := inboxEntryID(item)
+			if entry, found := inbox[id]; found && entry.AssistantID == item.AssistantID {
+				links.inbox[item.ID] = entry
+				if entry.ItemID != "" {
+					itemIDs = append(itemIDs, entry.ItemID)
+				}
+			}
+		}
+	}
+	if len(itemIDs) > 0 {
+		items, err := s.store.PersonalAgentItemsOfUser(ctx, userID, itemIDs)
+		if err != nil {
+			return links, err
+		}
+		links.items = items
+	}
+	for _, item := range entries {
+		if item.SessionID != "" && links.leftToSession(item) {
+			bySession, err := s.openItemsBySession(ctx, userID)
+			if err != nil {
+				return links, err
+			}
+			links.bySession = bySession
+			break
+		}
+	}
+	return links, nil
+}
+
+// leftToSession reports whether nothing but the entry's session names its item.
+func (links pendingLinks) leftToSession(item store.PendingItem) bool {
 	if item.WaitItemID != "" {
-		target, err := s.store.GetPersonalAgentItemOfUser(ctx, userID, item.WaitItemID)
-		if err != nil || target.ArchivedAt != "" {
+		return false
+	}
+	entry, found := links.inbox[item.ID]
+	return !found || entry.ItemID == ""
+}
+
+// resolve is the item the entry is stuck on and, for an open item_wait entry,
+// what that item waits for. An inbox entry uses its original item's scope even
+// if its turn has not started or a different session has since taken over.
+func (links pendingLinks) resolve(item store.PendingItem) (pendingItemLink, string) {
+	if item.WaitItemID != "" {
+		target, found := links.items[item.WaitItemID]
+		if !found || target.ArchivedAt != "" {
 			return pendingItemLink{}, ""
 		}
 		link := pendingItemLink{AssistantID: target.AssistantID, ItemID: target.ID, Text: target.Text}
@@ -85,12 +152,16 @@ func (s *Server) resolvePendingItemLink(ctx context.Context, userID string, item
 		}
 		return link, ""
 	}
-	if item.Source == store.PendingSourceAssistantInbox {
-		if _, entry, err := s.inboxItemEntry(ctx, userID, item); err == nil && entry.ItemID != "" {
-			return s.pendingInboxItemLink(ctx, entry), ""
+	if !links.leftToSession(item) {
+		entry := links.inbox[item.ID]
+		target, found := links.items[entry.ItemID]
+		if !found || target.AssistantID != entry.AssistantID || target.UserID != entry.UserID ||
+			target.ArchivedAt != "" || target.Status != store.PersonalAgentItemOpen {
+			return pendingItemLink{}, ""
 		}
+		return pendingItemLink{AssistantID: entry.AssistantID, ItemID: target.ID, Text: target.Text}, ""
 	}
-	return links[item.SessionID], ""
+	return links.bySession[item.SessionID], ""
 }
 
 func showsOnItem(item store.PendingItem) bool {
@@ -107,31 +178,29 @@ func waitsOnPerson(item store.PendingItem) bool {
 }
 
 // needsYouByItem is what waits on the person for each of their open items, by
-// item id, newest first: the visible entries Needs you lists and counts.
+// item id, newest first: the visible entries Needs you lists and counts. It
+// only reads: item_wait entries follow their items as the items change
+// (itemChangedForWaits) and in the periodic sweep (sweepItemWaits).
 func (s *Server) needsYouByItem(ctx context.Context, userID string) (map[string][]store.PersonalAgentItemNeedsYou, error) {
-	s.reconcileItemWaits(ctx, userID)
 	pending, err := s.store.ListVisibleOpenPendingItems(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list pending items: %w", err)
 	}
 	byItem := map[string][]store.PersonalAgentItemNeedsYou{}
-	if len(pending) == 0 {
+	shown := slices.DeleteFunc(pending, func(item store.PendingItem) bool { return !showsOnItem(item) })
+	if len(shown) == 0 {
 		return byItem, nil
 	}
-	links, err := s.openItemsBySession(ctx, userID)
+	links, err := s.readPendingLinks(ctx, userID, shown)
 	if err != nil {
 		return nil, err
 	}
-	for _, item := range pending {
-		if !showsOnItem(item) {
+	for _, item := range shown {
+		link, _ := links.resolve(item)
+		if link.ItemID == "" {
 			continue
 		}
-		link, _ := s.resolvePendingItemLink(ctx, userID, item, links)
-		itemID := link.ItemID
-		if itemID == "" {
-			continue
-		}
-		byItem[itemID] = append(byItem[itemID], store.PersonalAgentItemNeedsYou{
+		byItem[link.ItemID] = append(byItem[link.ItemID], store.PersonalAgentItemNeedsYou{
 			ID: item.ID, Source: item.Source, Title: item.Title, SessionID: item.SessionID, CreatedAt: item.CreatedAt,
 		})
 	}

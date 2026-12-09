@@ -16,25 +16,35 @@ import (
 
 func (s *Server) handleListAgentSessions(w http.ResponseWriter, r *http.Request) {
 	workspaceID := requestedWorkspace(actorFromContext(r.Context()), r.URL.Query().Get("workspaceId"))
-	items, err := s.store.ListAgentSessionSummaries(r.Context(), workspaceID)
+	timer := newPhaseTimer("session list")
+	defer timer.logIfSlow(time.Second)
+	timer.mark("list")
+	var items []store.AgentSession
+	var err error
 	if mode := r.URL.Query().Get("archived"); mode != "" {
 		if mode != "exclude" && mode != "only" && mode != "include" {
 			writeError(w, 400, "archived must be exclude, only or include")
 			return
 		}
 		items, err = s.store.ListArchivedSessions(r.Context(), workspaceID, mode)
+	} else {
+		items, err = s.store.ListAgentSessionSummaries(r.Context(), workspaceID)
 	}
 	// issueId narrows the list to the sessions that worked for one Issue.
 	if issueID := strings.TrimSpace(r.URL.Query().Get("issueId")); err == nil && issueID != "" {
 		items = slices.DeleteFunc(items, func(session store.AgentSession) bool { return session.IssueID != issueID })
 	}
 	if err == nil {
+		timer.mark("ReconcileAll")
 		items = summarizeAgentSessionsForList(s.sessionService.ReconcileAll(r.Context(), items))
+		timer.mark("withWaitingChildCounts")
 		items, err = s.withWaitingChildCounts(r.Context(), items)
 		if err == nil {
+			timer.mark("presentSessions")
 			items = s.presentSessions(r.Context(), items)
 		}
 	}
+	timer.mark("write")
 	writeResult(w, items, err)
 }
 

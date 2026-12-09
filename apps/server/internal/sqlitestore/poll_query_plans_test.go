@@ -55,3 +55,26 @@ func TestDeviceSessionTimersReadOnlyScheduledSessions(t *testing.T) {
 		t.Fatalf("device timers do not read through the scheduled-session index: %q", plan)
 	}
 }
+
+// The hourly resource sweep finds the expired operation audit through its
+// start time, not by reading every operation (235k rows, 9 s per sweep on
+// dev; DEV-399).
+func TestResourceOperationSweepUsesStartIndex(t *testing.T) {
+	t.Parallel()
+	db := newTestStore(t)
+	plan := []string{}
+	if err := scanRows(context.Background(), db.reader(), `EXPLAIN QUERY PLAN `+cleanupRowsSQL("resource_operations", resourceOperationsExpired), func(rows *sql.Rows) error {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			return err
+		}
+		plan = append(plan, detail)
+		return nil
+	}, "2026-12-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(plan, "\n"), "SEARCH resource_operations USING COVERING INDEX idx_resource_operations_started") {
+		t.Fatalf("the resource sweep does not find expired operations through their start time: %q", plan)
+	}
+}

@@ -111,7 +111,34 @@ func (r *Recorder) RefreshPrices(ctx context.Context, source string) error {
 // LiteLLM estimated, then unknown. Custom prices belong to the provider
 // profile that served the turn, never to a model name shared by every
 // provider.
+// profileCache keeps the profiles one run of many turns (Backfill,
+// Reprice) read: a startup reprice read the same few profiles once per
+// turn, thousands a second through the read pool (DEV-399).
+type profileCache map[string]profileLookup
+
+type profileLookup struct {
+	profile store.ProfileDefinition
+	err     error
+}
+
+// profile is the turn's profile, from profiles when it holds it.
+func (r *Recorder) profile(ctx context.Context, id string, profiles profileCache) (store.ProfileDefinition, error) {
+	if lookup, ok := profiles[id]; ok {
+		return lookup.profile, lookup.err
+	}
+	profile, err := r.store.GetProfile(ctx, id)
+	if profiles != nil {
+		profiles[id] = profileLookup{profile, err}
+	}
+	return profile, err
+}
+
 func (r *Recorder) applyCost(ctx context.Context, turn *store.UsageTurn) {
+	r.applyCostWith(ctx, turn, nil)
+}
+
+// applyCostWith is applyCost reading profiles through profiles.
+func (r *Recorder) applyCostWith(ctx context.Context, turn *store.UsageTurn, profiles profileCache) {
 	if r == nil || turn == nil || !turn.UsageReported || turn.CostSource == store.UsageCostReported {
 		return
 	}
@@ -127,7 +154,7 @@ func (r *Recorder) applyCost(ctx context.Context, turn *store.UsageTurn) {
 		return
 	}
 	if turn.ProfileID != "" {
-		profile, err := r.store.GetProfile(ctx, turn.ProfileID)
+		profile, err := r.profile(ctx, turn.ProfileID, profiles)
 		if err == nil {
 			if price, ok := customModelPrice(profile.ModelPrices, turn.Model); ok {
 				if cost, ok := costForTokens(price, tokens); ok {

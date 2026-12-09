@@ -472,7 +472,7 @@ type pendingItemView struct {
 	// entry's time, which the item (recorded later) does not carry (DEV-254).
 	MessageAt string `json:"messageAt,omitempty"`
 	// ItemID, ItemAssistantID and ItemText name the open item the entry is
-	// stuck on (openItemsBySession), when its session works on one.
+	// stuck on (readPendingLinks), when its session works on one.
 	ItemID          string `json:"itemId,omitempty"`
 	ItemAssistantID string `json:"itemAssistantId,omitempty"`
 	ItemText        string `json:"itemText,omitempty"`
@@ -538,7 +538,6 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 	}
 	since := formatPendingTime(time.Now().Add(-pendingResolvedWindow))
 	resolvedStates := []string{store.PendingReplied, store.PendingSuperseded, store.PendingDone, store.PendingDismissed, store.PendingAbandoned}
-	s.reconcileItemWaits(ctx, user)
 	open, err := s.store.ListVisibleOpenPendingItems(ctx, user)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "list open pending items")
@@ -566,7 +565,7 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	links, err := s.openItemsBySession(ctx, user)
+	links, err := s.readPendingLinks(ctx, user, append(open, recent...))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "read the items pending items are stuck on")
 		return
@@ -587,13 +586,11 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 			index := item.QuestionIndex()
 			view.QuestionIndex = &index
 		}
-		link, waitText := s.resolvePendingItemLink(ctx, user, item, links)
+		link, waitText := links.resolve(item)
 		view.ItemID, view.ItemAssistantID, view.ItemText = link.ItemID, link.AssistantID, link.Text
 		view.ItemWaitText = waitText
-		if item.Source == store.PendingSourceAssistantInbox {
-			if _, entry, err := s.inboxItemEntry(ctx, user, item); err == nil {
-				view.MessageAt = entry.CreatedAt
-			}
+		if entry, found := links.inbox[item.ID]; found {
+			view.MessageAt = entry.CreatedAt
 		}
 		if item.SessionID != "" {
 			session, seen := sessions[item.SessionID]

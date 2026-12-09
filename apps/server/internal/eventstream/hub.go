@@ -76,6 +76,10 @@ type Hub struct {
 	// its access last changed: a stream resuming from there or earlier was
 	// authorized under the old access. One entry per account.
 	reauthorized map[string]uint64
+	// causes counts, by message kind, what raised the revision since
+	// TakeRevisionCauses last asked ("invalidate" for Invalidate).
+	causesMu sync.Mutex
+	causes   map[string]int
 }
 
 // New is a hub that tells its streams about themselves with control.
@@ -162,11 +166,32 @@ func (h *Hub) Revision() uint64 {
 // that is announced later, or not at all).
 func (h *Hub) Invalidate() {
 	h.revision.Add(1)
+	h.countCause("invalidate")
+}
+
+func (h *Hub) countCause(kind string) {
+	h.causesMu.Lock()
+	if h.causes == nil {
+		h.causes = map[string]int{}
+	}
+	h.causes[kind]++
+	h.causesMu.Unlock()
+}
+
+// TakeRevisionCauses answers what raised the revision since it last asked,
+// by message kind, and starts counting again.
+func (h *Hub) TakeRevisionCauses() map[string]int {
+	h.causesMu.Lock()
+	defer h.causesMu.Unlock()
+	causes := h.causes
+	h.causes = nil
+	return causes
 }
 
 func (h *Hub) publish(message publication) {
 	if !message.keepsSnapshot {
 		h.revision.Add(1)
+		h.countCause(message.kind)
 	}
 	encoded, err := json.Marshal(Message{Type: message.kind, Payload: message.payload})
 	if err != nil {

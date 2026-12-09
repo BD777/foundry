@@ -40,6 +40,7 @@ import {
   toolEnvironment,
 } from "./managed-tools.js";
 import { packZip, type ZipEntry } from "./skill-zip.js";
+import { clearStaleGitLocks, lockedRepositoryError } from "./git-locks.js";
 import { KeyedSerialQueue } from "../platform/serial-queue.js";
 
 export interface RepositoryRefs {
@@ -309,13 +310,34 @@ async function inCache<T>(
 
 /**
  * Fetches ref (a branch, else a tag; the default branch when empty) one
- * commit deep and checks it out in the remote's cache folder.
+ * commit deep and checks it out in the remote's cache folder. A lock a dead
+ * git command left in the cache is removed first, and again once when git
+ * cannot take its lock (git-locks.ts).
  */
 async function checkoutRef(
   dir: string,
   remote: string,
   ref: string,
   config: string[] = [],
+): Promise<string> {
+  if (existsSync(join(dir, ".git"))) await clearStaleGitLocks(dir);
+  try {
+    return await checkoutRefOnce(dir, remote, ref, config);
+  } catch (error) {
+    if (
+      !lockedRepositoryError(error) ||
+      !(await clearStaleGitLocks(dir)).length
+    )
+      throw error;
+    return checkoutRefOnce(dir, remote, ref, config);
+  }
+}
+
+async function checkoutRefOnce(
+  dir: string,
+  remote: string,
+  ref: string,
+  config: string[],
 ): Promise<string> {
   if (!existsSync(join(dir, ".git"))) {
     rmSync(dir, { recursive: true, force: true });

@@ -72,6 +72,7 @@ func accountReadiness(agent store.AgentProjection) (bool, string) {
 // device is connected, since a session for an offline device waits for
 // it. userID's completed sessions there date each account's LastWorkedAt.
 func (s *Server) workspaceAccounts(ctx context.Context, workspace store.WorkspaceProjection, userID string) ([]workspaceAccount, error) {
+	hasCredential := s.profileCredentials(ctx)
 	deviceID := strings.TrimSpace(workspace.DeviceID)
 	agents, err := s.store.ListAgents(ctx, workspace.ID, deviceID)
 	if err != nil {
@@ -99,7 +100,7 @@ func (s *Server) workspaceAccounts(ctx context.Context, workspace store.Workspac
 			if err != nil {
 				return nil, err
 			}
-			row := serverProfileRow(device, profile, health, s.profileHasCredential(ctx, profile.ID))
+			row := serverProfileRow(device, profile, health, hasCredential(profile.ID))
 			agents = upsertAgentRow(agents, serverAgentRow(workspace, device, row))
 			services[profile.ID] = true
 		}

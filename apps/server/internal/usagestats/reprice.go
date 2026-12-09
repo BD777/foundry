@@ -31,6 +31,7 @@ func (r *Recorder) Reprice(ctx context.Context, options RepriceOptions) error {
 		options.Pause = DefaultRepricePause
 	}
 	cursor := store.UsageRepriceCursor{}
+	profiles := profileCache{}
 	batches := 0
 	for {
 		turns, next, err := r.store.UsageTurnsForReprice(ctx, cursor, options.BatchSize)
@@ -47,7 +48,7 @@ func (r *Recorder) Reprice(ctx context.Context, options RepriceOptions) error {
 			}
 			repriced := turn
 			repriced.UsageReported = true
-			r.applyCost(ctx, &repriced)
+			r.applyCostWith(ctx, &repriced, profiles)
 			if repriced.CostUSD == turn.CostUSD && repriced.CostSource == turn.CostSource {
 				continue
 			}

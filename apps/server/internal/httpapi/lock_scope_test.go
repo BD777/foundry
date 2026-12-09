@@ -469,3 +469,71 @@ func TestDispatchFailureTellsObserversWithoutDispatchLock(t *testing.T) {
 		t.Fatalf("session = %s (%v), want failed", failed.Status, err)
 	}
 }
+
+// A new-session fire reconciles its workspace's sessions before it writes
+// the execution, under workMu. A stale session failed there is told to its
+// observers once workMu is released, not under it (CHAT-15): their
+// reactions wait on devices and start other work.
+func TestWorkFireTellsReconciledSessionsAfterTheWorkLock(t *testing.T) {
+	t.Parallel()
+	backing := newEmptyTestStore(t)
+	ctx := context.Background()
+	registerQueueDevice(t, backing, "claude")
+	owner, err := backing.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: "ws_queue", AgentID: "agent_queue", Provider: "claude", Prompt: "own", Source: "chat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = backing.CompleteAgentSession(ctx, owner.ID, "ready", "native_owner"); err != nil {
+		t.Fatal(err)
+	}
+	// Running on the device, which does not report it: stale at once.
+	stale, err := backing.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: "ws_queue", AgentID: "agent_queue", Provider: "claude", Prompt: "orphan", Source: "chat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = backing.StartAgentSession(ctx, stale.ID); err != nil {
+		t.Fatal(err)
+	}
+	options := DefaultServerOptions()
+	options.AgentSessionStaleAfter = time.Nanosecond
+	server := withTestOwner(NewServerWithOptions(backing, options))
+	// No device connects: its hello would settle the orphan before the fire.
+	live := serveForTest(t, server)
+	client := queueClient{t: t, server: server, url: live.URL}
+	path := "/api/agent-sessions/" + owner.ID + "/work"
+	status, raw := client.call(http.MethodPost, path, `{"title":"inspection","spec":{"schedule":"0 9 * * *","target":"new_session","prompt":"inspect"},"idempotencyKey":"timer"}`, "")
+	if status != http.StatusOK {
+		t.Fatalf("create %d %s", status, raw)
+	}
+	var work store.SessionWork
+	if err = json.Unmarshal(raw, &work); err != nil {
+		t.Fatal(err)
+	}
+	var told atomic.Int32
+	var lockFree atomic.Bool
+	sessionEventsForTest(server).Observe(sessions.Observers{Changes: []sessions.ChangeObserver{changeObserverFunc(func(_ context.Context, change sessions.Change, session store.AgentSession) {
+		if change != sessions.Completed || session.ID != stale.ID || told.Add(1) != 1 {
+			return
+		}
+		if server.workMu.TryLock() {
+			server.workMu.Unlock()
+			lockFree.Store(true)
+		}
+	})}})
+	fire := fmt.Sprintf(`{"id":%q,"generation":%d,"scheduledAt":"2026-10-17T01:00:00Z"}`, work.ID, work.Generation)
+	status, raw = client.call(http.MethodPost, "/api/daemon/sessions/"+owner.ID+"/work-fire", fire, "")
+	if status != http.StatusAccepted {
+		t.Fatalf("fire %d %s", status, raw)
+	}
+	if told.Load() == 0 {
+		failed, _ := backing.GetAgentSessionSummary(ctx, stale.ID)
+		t.Fatalf("the stale session's failure was never told (it is %s)", failed.Status)
+	}
+	if !lockFree.Load() {
+		t.Fatal("the stale session's failure was told while the fire held workMu")
+	}
+	var run store.WorkRun
+	if err = json.Unmarshal(raw, &run); err != nil || run.ExecutionSessionID == "" || run.ExecutionSessionID == owner.ID {
+		t.Fatalf("fire answered %s (%v), want a new execution session", raw, err)
+	}
+}

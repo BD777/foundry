@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,14 @@ type Store struct {
 	kek  secretstore.KEK
 	// itemChanges is told of every item change (ObservePersonalAgentItemChanges).
 	itemChanges func(store.PersonalAgentItemChange)
+	// extraDeferred are deferred migrations a test adds (Options).
+	extraDeferred []deferredMigration
+	// poolUses names who takes the pools' connections while they are
+	// contended (LogPoolWaits); nil in a transaction's Store, which holds
+	// its connection.
+	poolUses *poolUses
+	// deferredTiming replaces defaultDeferredTiming, for tests (Options).
+	deferredTiming *deferredTiming
 }
 
 // readerConnections bounds the read pool. The server runs on small
@@ -47,6 +56,10 @@ type Options struct {
 	// canary, and kept in memory for request-time sealing. Empty disables
 	// the feature entirely.
 	SecretKeyPath string
+	// extraDeferred adds deferred migrations, for tests.
+	extraDeferred []deferredMigration
+	// deferredTiming replaces defaultDeferredTiming, for tests.
+	deferredTiming *deferredTiming
 }
 
 func Open(path string) (*Store, error) {
@@ -66,7 +79,7 @@ func OpenWithOptions(path string, options Options) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{db: db}
+	s := &Store{db: db, extraDeferred: options.extraDeferred, deferredTiming: options.deferredTiming, poolUses: newPoolUses()}
 	if err := s.configure(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -1160,7 +1173,37 @@ func listJSON[T any](ctx context.Context, db dbExecutor, query string, args ...a
 	return items, nil
 }
 
+// pooledReads is the read pool as reader returns it: its reads may be
+// answered from the request's memo (store.ReadMemo).
+type pooledReads struct{ *sql.DB }
+
+// memoKey names a read for the request's memo.
+func memoKey(kind, query string, args []any) string {
+	return kind + "\x00" + query + "\x00" + fmt.Sprintf("%#v", args)
+}
+
+// memoFor is the memo a read on db may use: the request's, for the read
+// pool only.
+func memoFor(ctx context.Context, db dbExecutor) *store.ReadMemo {
+	if _, pooled := db.(pooledReads); !pooled {
+		return nil
+	}
+	return store.ReadMemoFrom(ctx)
+}
+
 func listPayloads(ctx context.Context, db dbExecutor, query string, args ...any) ([][]byte, error) {
+	memo := memoFor(ctx, db)
+	if memo == nil {
+		return readPayloads(ctx, db, query, args...)
+	}
+	value, err := memo.Remember(memoKey("rows", query, args), func() (any, error) {
+		return readPayloads(ctx, db, query, args...)
+	})
+	payloads, _ := value.([][]byte)
+	return slices.Clone(payloads), err
+}
+
+func readPayloads(ctx context.Context, db dbExecutor, query string, args ...any) ([][]byte, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -1179,11 +1222,18 @@ func listPayloads(ctx context.Context, db dbExecutor, query string, args ...any)
 
 func getJSON[T any](ctx context.Context, db dbExecutor, query string, args ...any) (T, error) {
 	var payload string
-	if err := db.QueryRowContext(ctx, query, args...).Scan(&payload); err != nil {
-		var zero T
+	read := func() (any, error) {
+		var payload string
+		err := db.QueryRowContext(ctx, query, args...).Scan(&payload)
 		if errors.Is(err, sql.ErrNoRows) {
-			return zero, store.ErrNotFound
+			err = store.ErrNotFound
 		}
+		return payload, err
+	}
+	value, err := memoFor(ctx, db).Remember(memoKey("row", query, args), read)
+	payload, _ = value.(string)
+	if err != nil {
+		var zero T
 		return zero, err
 	}
 	var item T

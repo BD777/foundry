@@ -29,6 +29,17 @@ func (d *digestDaemon) nextChatRun() wsRunSessionPayload {
 	}
 }
 
+// nextRunWithInput is the next run of the input inputID; runs of other
+// inputs that reach the device first are passed over.
+func (d *digestDaemon) nextRunWithInput(inputID string) wsRunSessionPayload {
+	d.t.Helper()
+	for {
+		if run := d.nextRun(); run.Session.Input.ID == inputID {
+			return run
+		}
+	}
+}
+
 // Every run of the person's conversation with the assistant runs as the
 // assistant, with its instructions, and its input carries Foundry's context
 // for the turn after the person's words; the stored input stays theirs. A

@@ -200,10 +200,10 @@ func TestPersonalAgentAuditFindsCreatedProjectsAndBoundAccounts(t *testing.T) {
 	record(store.PersonalAgentActionCreateWorkspace, "ws_new", store.PersonalAgentOutcomeApplied, `{}`)
 	record("update_workspace", "ws_new", store.PersonalAgentOutcomeApplied, `{"connectors":{"add":["acct_1"]}}`)
 	record("update_workspace", "ws_new", store.PersonalAgentOutcomeRefused, `{"connectors":{"add":["acct_2"]}}`)
-	if created, _ := db.PersonalAgentCreatedWorkspace(ctx, "asst_a", "ws_new"); !created {
+	if created, _ := db.PersonalAgentCreatedWorkspaces(ctx, "asst_a"); !created["ws_new"] {
 		t.Error("the created project is not found")
 	}
-	if created, _ := db.PersonalAgentCreatedWorkspace(ctx, "asst_a", "ws_old"); created {
+	if created, _ := db.PersonalAgentCreatedWorkspaces(ctx, "asst_a"); created["ws_old"] {
 		t.Error("a project the assistant did not create")
 	}
 	for account, want := range map[string]bool{"acct_1": true, "acct_2": false} {

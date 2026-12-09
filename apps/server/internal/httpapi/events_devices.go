@@ -8,15 +8,19 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
-// A device's message.
-var deviceStatusChangedEvent = browserevent.Define[browserevent.DeviceStatusChangedPayload](browserevent.DeviceStatusChanged, eventstream.Options{})
+// A device's message. One status change goes out once per workspace on the
+// device, so it keeps snapshots and its publisher drops them once instead
+// (deviceEvents): a device on 11 workspaces made 11 snapshot revisions per
+// change, and during a reconnect wave no foundry-data snapshot outlived
+// them (DEV-399: device_status_changed was 106 of 135 revisions in 17 s).
+var deviceStatusChangedEvent = browserevent.Define[browserevent.DeviceStatusChangedPayload](browserevent.DeviceStatusChanged, eventstream.Options{KeepsSnapshot: true})
 
 // deviceEvents tells browsers what changed about the devices that serve
 // workspaces. A device going online or offline (or its worker update moving
 // on) travels as the device itself; what a device's report changed beyond
 // that is announced as foundry-data fields to read again (dataChanges).
 type deviceEvents struct {
-	stream  eventstream.Publisher
+	stream  snapshotStream
 	store   store.Store
 	data    *dataChanges
 	devices deviceProjector
@@ -33,7 +37,7 @@ type deviceProjector interface {
 	deviceForEvent(ctx context.Context, deviceID string) (store.DeviceProjection, bool)
 }
 
-func newDeviceEvents(stream eventstream.Publisher, db store.Store, data *dataChanges, devices deviceProjector) *deviceEvents {
+func newDeviceEvents(stream snapshotStream, db store.Store, data *dataChanges, devices deviceProjector) *deviceEvents {
 	return &deviceEvents{stream: stream, store: db, data: data, devices: devices}
 }
 
@@ -49,6 +53,7 @@ func (e *deviceEvents) registrationChanged(registration store.DaemonRegistration
 	if device, ok := e.devices.deviceForEvent(context.Background(), registration.Device.ID); ok {
 		event.Device = &device
 	}
+	e.stream.Invalidate()
 	deviceStatusChangedEvent.Publish(e.stream, eventstream.Route{Workspace: event.WorkspaceID}, event)
 }
 
@@ -69,6 +74,9 @@ func (e *deviceEvents) changed(ctx context.Context, deviceID string) bool {
 	for _, workspace := range workspaces {
 		if workspace.DeviceID != deviceID {
 			continue
+		}
+		if !published {
+			e.stream.Invalidate()
 		}
 		deviceStatusChangedEvent.Publish(e.stream, eventstream.Route{Workspace: workspace.ID}, browserevent.DeviceStatusChangedPayload{
 			WorkspaceID: workspace.ID,

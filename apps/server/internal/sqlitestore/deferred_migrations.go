@@ -1,0 +1,238 @@
+package sqlitestore
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+)
+
+// deferredMigration is a schema step that may hold the writer for long on
+// a large database: an index on a table that grows without bound, or a
+// backfill. migrate leaves it out. During a restart handoff the server
+// being replaced keeps writing while the new one migrates, and a step that
+// holds the write lock past the busy timeout fails its writes with
+// SQLITE_BUSY (CHAT-16: an index over 235k rows took 15 s). The server runs
+// these steps once it is the only process using the database, when its
+// writer is quiet (RunDeferredMigrationsWhenQuiet).
+//
+// A step still holds the writer for as long as it runs: the server's own
+// writes queue behind it (they wait for the connection, they do not fail),
+// and SQLite builds an index in one statement, so a big index freezes
+// writes for its whole build. A deferred step never changes what a query
+// returns (a non-unique index; a backfill queries do without until done),
+// and a large backfill is a step that writes in short batches, never one
+// statement.
+type deferredMigration struct {
+	name string
+	run  func(ctx context.Context, s *Store) error
+	// table and columns name a deferred index (deferredIndex); it is
+	// pending while no index has its name.
+	table, columns string
+	// rows is the table's size when the step was found pending.
+	rows int64
+}
+
+// deferredIndex is a deferred step that creates a non-unique index.
+func deferredIndex(name, table, columns string) deferredMigration {
+	statement := `CREATE INDEX IF NOT EXISTS ` + name + ` ON ` + table + ` (` + columns + `)`
+	return deferredMigration{name: name, table: table, columns: columns, run: func(ctx context.Context, s *Store) error {
+		_, err := s.conn().ExecContext(ctx, statement)
+		return err
+	}}
+}
+
+// deferredMigrations are run in this order; each is idempotent.
+var deferredMigrations = []deferredMigration{
+	// The hourly resource sweep finds expired operations by start time
+	// (resourceOperationsExpired); without it the sweep read all 235k
+	// rows on dev, 9 s each time (DEV-399).
+	deferredIndex("idx_resource_operations_started", "resource_operations", "started_at"),
+	// Purging a removed device or a deleted workspace finds its rows by
+	// these keys (deviceRemovalPlan, workspaceOwnedRows); without them a
+	// device with 4 sessions held the writer for 20 s on dev (CHAT-14).
+	deferredIndex("idx_resource_operations_source", "resource_operations", "source_id"),
+	deferredIndex("idx_resource_operations_session", "resource_operations", "session_id"),
+	deferredIndex("idx_resource_leases_holder_device", "resource_leases", "holder_device_id"),
+	deferredIndex("idx_resource_leases_source", "resource_leases", "source_id"),
+	deferredIndex("idx_resource_waits_device", "resource_waits", "device_id"),
+	deferredIndex("idx_resource_waits_session", "resource_waits", "session_id"),
+	deferredIndex("idx_agent_session_native_ids_device", "agent_session_native_ids", "device_id"),
+	deferredIndex("idx_native_account_dispatches_device", "native_account_dispatches", "device_id"),
+	deferredIndex("idx_native_archive_targets_device", "native_archive_targets", "device_id"),
+	deferredIndex("idx_native_archive_targets_session_id", "native_archive_targets", "session_id"),
+	deferredIndex("idx_feishu_gateway_grants_device", "feishu_gateway_grants", "device_id"),
+	deferredIndex("idx_feishu_gateway_grants_workspace", "feishu_gateway_grants", "workspace_id"),
+	deferredIndex("idx_session_input_senders_sender", "session_input_senders", "sender_session_id"),
+	deferredIndex("idx_session_alerts_child", "session_alerts", "child_session_id"),
+	deferredIndex("idx_session_alerts_recipient", "session_alerts", "recipient_session_id"),
+	deferredIndex("idx_chat_queue_items_workspace", "chat_queue_items", "workspace_id"),
+	deferredIndex("idx_chat_queue_items_sent_session", "chat_queue_items", "sent_session_id"),
+	deferredIndex("idx_chat_titles_generation_session", "chat_titles", "generation_session_id"),
+	deferredIndex("idx_chat_archive_events_workspace", "chat_archive_events", "workspace_id"),
+	deferredIndex("idx_pending_items_workspace", "pending_items", "workspace_id"),
+	deferredIndex("idx_pa_items_source_session", "pa_items", "source_session_id"),
+	deferredIndex("idx_pa_tasks_conversation_session", "pa_tasks", "conversation_session_id"),
+	deferredIndex("idx_pa_tasks_workspace", "pa_tasks", "workspace_id"),
+	deferredIndex("idx_pa_item_signals_sender", "pa_item_signals", "sender_session_id"),
+	deferredIndex("idx_account_unusable_observations_session", "account_unusable_observations", "session_id"),
+	deferredIndex("idx_model_observations_author_session", "model_observations", "author_session_id"),
+	deferredIndex("idx_pa_memory_source_session", "pa_memory", "source_session_id"),
+	deferredIndex("idx_pa_proposals_session", "pa_proposals", "session_id"),
+	deferredIndex("idx_pa_proposals_workspace", "pa_proposals", "workspace_id"),
+	deferredIndex("idx_workspace_chat_reads_session", "workspace_chat_reads", "session_id"),
+	deferredIndex("idx_workspace_chat_reads_workspace_id", "workspace_chat_reads", "workspace_id"),
+	deferredIndex("idx_workspace_chat_reviewed_session", "workspace_chat_reviewed", "session_id"),
+	deferredIndex("idx_evidence_records_workspace", "evidence_records", "workspace_id"),
+}
+
+// deferredTiming is when the server runs the deferred steps
+// (RunDeferredMigrationsWhenQuiet). A small step runs once the writer has
+// been quiet for quietFor, looked at every sample, or after maxWait
+// whatever the load. A large step, on a table of largeRows rows or more,
+// holds the writer for as long as it reads that table (an index over
+// dev's 237k resource operations: 46 s, cold): it waits for largeQuietFor
+// of quiet writer, however long that takes, and is never forced.
+type deferredTiming struct {
+	quietFor, sample, maxWait time.Duration
+	largeRows                 int64
+	largeQuietFor             time.Duration
+}
+
+var defaultDeferredTiming = deferredTiming{
+	quietFor:      30 * time.Second,
+	sample:        200 * time.Millisecond,
+	maxWait:       30 * time.Minute,
+	largeRows:     50_000,
+	largeQuietFor: 5 * time.Minute,
+}
+
+func (s *Store) deferredSteps() []deferredMigration {
+	return append(deferredMigrations[:len(deferredMigrations):len(deferredMigrations)], s.extraDeferred...)
+}
+
+// pendingDeferred are the deferred steps still to run: an index that does
+// not exist yet, with the rows of its table, and every other step.
+func (s *Store) pendingDeferred(ctx context.Context) ([]deferredMigration, error) {
+	var pending []deferredMigration
+	for _, step := range s.deferredSteps() {
+		if step.table != "" {
+			var exists int
+			if err := s.reader().QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, step.name).Scan(&exists); err != nil {
+				return nil, fmt.Errorf("deferred migration %s: %w", step.name, err)
+			}
+			if exists > 0 {
+				continue
+			}
+			// The estimate: an index build reads the whole table.
+			if err := s.reader().QueryRowContext(ctx, `SELECT count(*) FROM `+step.table).Scan(&step.rows); err != nil {
+				return nil, fmt.Errorf("deferred migration %s: %w", step.name, err)
+			}
+		}
+		pending = append(pending, step)
+	}
+	return pending, nil
+}
+
+// RunDeferredMigrations runs every deferred step now (tests, and the test
+// template, which need the whole schema).
+func (s *Store) RunDeferredMigrations(ctx context.Context) error {
+	return s.runDeferred(ctx, s.deferredSteps())
+}
+
+// RunDeferredMigrationsWhenQuiet runs the deferred steps that are still
+// pending, once the writer is quiet (waitForQuietWriter). The server calls
+// it once the server it replaced has exited; until the steps ran, their
+// queries run without them.
+func (s *Store) RunDeferredMigrationsWhenQuiet(ctx context.Context) error {
+	pending, err := s.pendingDeferred(ctx)
+	if err != nil || len(pending) == 0 {
+		return err
+	}
+	timing := s.timing()
+	var small, large []deferredMigration
+	for _, step := range pending {
+		if step.rows >= timing.largeRows {
+			large = append(large, step)
+			log.Printf("deferred migration %s reads %d rows of %s: it waits for %s of quiet writer, however long that takes", step.name, step.rows, step.table, timing.largeQuietFor)
+			continue
+		}
+		small = append(small, step)
+	}
+	if len(small) > 0 {
+		waited, quiet := s.waitForQuietWriter(ctx, timing.quietFor, timing.sample, timing.maxWait)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if quiet {
+			log.Printf("deferred migrations: %d small to run, the writer was quiet after %s", len(small), waited.Round(time.Second))
+		} else {
+			log.Printf("deferred migrations: %d small to run, the writer was not quiet within %s; running them anyway", len(small), waited.Round(time.Second))
+		}
+		if err := s.runDeferred(ctx, small); err != nil {
+			return err
+		}
+	}
+	for _, step := range large {
+		waited, _ := s.waitForQuietWriter(ctx, timing.largeQuietFor, timing.sample, 0)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		log.Printf("deferred migration %s: the writer was quiet after %s", step.name, waited.Round(time.Second))
+		if err := s.runDeferred(ctx, []deferredMigration{step}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// timing is defaultDeferredTiming, or a test's (Options).
+func (s *Store) timing() deferredTiming {
+	if s.deferredTiming != nil {
+		return *s.deferredTiming
+	}
+	return defaultDeferredTiming
+}
+
+func (s *Store) runDeferred(ctx context.Context, steps []deferredMigration) error {
+	for _, step := range steps {
+		started := time.Now()
+		if err := step.run(ctx, s); err != nil {
+			return fmt.Errorf("deferred migration %s: %w", step.name, err)
+		}
+		// The step held the writer's one connection while it ran.
+		log.Printf("deferred migration %s held the writer for %s", step.name, time.Since(started).Round(time.Millisecond))
+	}
+	return nil
+}
+
+// waitForQuietWriter returns once the writer has been quiet for quietFor:
+// at every look, every sample, its connection was free and no caller had
+// waited for it since the look before. It gives up after maxWait (quiet
+// false; never when maxWait is 0), or when ctx ends.
+func (s *Store) waitForQuietWriter(ctx context.Context, quietFor, sample, maxWait time.Duration) (waited time.Duration, quiet bool) {
+	started := time.Now()
+	deadline := started.Add(maxWait)
+	ticker := time.NewTicker(sample)
+	defer ticker.Stop()
+	quietSince := started
+	waits := s.db.Stats().WaitCount
+	for {
+		select {
+		case <-ctx.Done():
+			return time.Since(started), false
+		case now := <-ticker.C:
+			stats := s.db.Stats()
+			if stats.InUse > 0 || stats.WaitCount != waits {
+				quietSince = now
+			}
+			waits = stats.WaitCount
+			if now.Sub(quietSince) >= quietFor {
+				return now.Sub(started), true
+			}
+			if maxWait > 0 && !now.Before(deadline) {
+				return now.Sub(started), false
+			}
+		}
+	}
+}

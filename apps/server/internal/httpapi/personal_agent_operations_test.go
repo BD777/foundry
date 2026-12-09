@@ -204,9 +204,11 @@ func TestAssistantOperationDispatchBudget(t *testing.T) {
 			if got.Status != "delivered" {
 				t.Fatalf("operation not delivered: %+v", got)
 			}
-			run := f.daemon.nextChatRun()
-			if run.Session.ID != got.SessionID || run.Session.Input.ID != op.InputID {
-				t.Fatalf("worker got a different input: %+v", run.Session)
+			// The assistant's own runs may reach the device while this
+			// one's preparation is slow: wait for the operation's input.
+			run := f.daemon.nextRunWithInput(op.InputID)
+			if run.Session.ID != got.SessionID {
+				t.Fatalf("worker got the operation's input in another session: %+v", run.Session)
 			}
 			want := 1
 			if scenario == "transient" {

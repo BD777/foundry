@@ -134,6 +134,213 @@ CanWendeMac-mini：`go vet ./internal/sqlitestore ./internal/resources`；两个
 
 清理不再占写连接，但找过期行仍要读完 23.5 万行（只读 EXPLAIN：`SCAN resource_operations USING COVERING INDEX idx_resource_operations_resource`；负载高时 9 s，低时 2.5 s）。补丁 D（`/tmp/dev399-sweep-index.patch`）加 `idx_resource_operations_started (started_at)` 和查询计划守卫 `TestResourceOperationSweepUsesStartIndex`（去掉索引时失败为上面的 SCAN；`go test -race ./internal/sqlitestore` 全量通过），排入下一班发布；首次启动在迁移中建索引，发布后测建索引耗时与清理耗时。
 
+### 补丁 D 发布：清理索引（Server `d17233ebb4f2`，2026-12-08 23:47:29Z）
+
+- 线上查询计划（只读连接）：`SEARCH resource_operations USING COVERING INDEX idx_resource_operations_started (started_at<?)`。
+- 清理耗时：启动后第一次与 00:47Z 整点清理都没有 `cleanup of resource_operations` 记录（该记录只在 ≥1 s 时写），此前 8.98 s（高负载）/ 2.47 s（低负载）。00:46–00:50Z 只有 1 个 ≥1 s 请求（1.1 s），无心跳批次、无慢事务、无 `context deadline exceeded`。
+- 稳态一小时（23:50–00:50Z）：≥1 s 请求 58 个，p50 1.8 s、最大 7.7 s；其中 `foundry-data` 22、设备 `operate_resource` 17、设备 `session-work` 15。WAL 保持 64 MiB。
+- **一次性代价：建索引在平滑接管期间占写锁。** 迁移 `setupResourceLeases` 用 15.07 s（23.5 万行建索引），新进程在 16.36 s 后才开始服务；这期间旧进程仍在服务，它的写等写锁：1 次 `database is locked (SQLITE_BUSY)`（person notices），23:47:28–39Z 约 50 个慢请求同时结束（含随后的设备重连潮）。只在首次启动发生；迁移中的长步骤与平滑接管的冲突记入 Roadmap CHAT-16。
+
+## 第二轮：CHAT-14 / CHAT-15 / CHAT-16 与 CHAT-9 余项（2026-12-09）
+
+编排会话 `sess_1796492438672280674` 指派；每项单独补丁，经部署协调会话 `sess_1796699376756858932` 发布到 dev。
+
+### CHAT-16：迁移长步骤与平滑接管
+
+- 问题：新进程迁移时旧进程仍在服务；补丁 D 在 `setupResourceLeases` 里给 23.5 万行建索引用了 15.07 s，旧进程 1 次 `SQLITE_BUSY`、约 50 个请求同秒结束。
+- 修复（v1 → v2 → v3）：新增“延后迁移”（`sqlitestore/deferred_migrations.go`）：大表上的非唯一索引与可分批的回填不在 `migrate()` 里跑，而在被替换的进程退出之后、写连接安静时跑（连续 30 s 每 200 ms 采样写连接都空闲且无新的等待者，最长 30 分钟）。已存在的索引不算待办，普通重启不等待也不记日志。每步记 `deferred migration X held the writer for Y`。v3 修正 v2 的问题：`run` 不经 ctx 取消而结束时，等待安静的协程会让关闭最多卡 30 分钟。
+- 限制（写入代码注释）：延后的建索引仍在整个构建期间独占写连接，本进程的写排队等待（不失败，但带截止时间的请求会超时）；SQLite 不能增量建索引。以后的大回填必须写成分批步骤，不能是一条语句。
+- 测试：`TestOpenLeavesLargeTableIndexesToTheServer`（基线失败：打开存储时建了索引）；`TestOldServerWritesThroughTheNewServersMigration`（旧进程持续写，新进程带 6 s 延后步骤打开存储，旧写全部成功；对照组同一步骤直接跑时旧写失败）；`TestServerWritesQueueBehindADeferredStep`（本进程的写排队后成功，最长等待不超过步骤时长）；`TestDeferredMigrationsWaitForAQuietWriter`；`TestBuiltDeferredIndexesAreNotPending`。
+- dev：v1 `2312e6cd8673`（01:09Z）、v2 `3efa865aab33`（01:29Z）发布后就绪 1.2–2.2 s，无 `slow migration step`、无 `SQLITE_BUSY`，无待办延后步骤。
+
+### CHAT-15：`workMu` 下的观察者扇出
+
+- 问题：定时触发在写入输入 / 会话之前 reconcile stale 会话，失败会话的 `Completed` 在 `workMu` 内告诉观察者。
+- 修复：`sessions.WorkDispatch(ctx, unlock)` 返回 `(ctx, release)`；持锁期间 `Events.Changed` / `Recorded` 把要告诉的排队，`release` 解锁一次后再告诉；代持锁的嵌套工作（`underWork`）既不取锁也不释放。
+- 测试：`TestWorkFireTellsReconciledSessionsAfterTheWorkLock`（基线失败：`the stale session's failure was told while the fire held workMu`）；带真实 Worker supervisor 的 `TestSessionWorkResidentSupervisorActuallyWakesAnIdleSession` 在构建 Worker 后 `-race` 通过。
+
+### CHAT-14：移除设备的清理慢
+
+- 调查：对清理计划的每条语句做 EXPLAIN（测试 `TestDevicePurgeReadsThroughIndexes` 列出全部全表扫）。最大的是 `resource_operations` 的两次全表扫（按 `source_id` 与 `session_id`；dev 23.5 万行），外加 20 张随会话增长的表。
+- 修复：33 个非唯一索引，作为 CHAT-16 的延后迁移；只有大小随配置而非使用增长、或键是表达式的表不建索引（测试里逐个列出理由）。`TestDeferredIndexesAreBuiltAsDeclared` 发现并修正了一个与已有索引重名的情况。
+- 测试：计划守卫基线失败（22 张表全表扫），修复后通过；全部移除设备相关测试与 sqlitestore 全量 `-race` 通过。
+
+### 46 s 事件（2026-12-09 03:25:49Z，dev Server `aa2521ed7523`）
+
+- 组合发布（CHAT-14/15/16 v3/连接池等待日志）后，33 个延后索引在等待 29 分 47 秒后找到 30 s 安静窗口开始构建：`idx_resource_operations_source` 占写连接 46.46 s，`idx_resource_operations_session` 1.02 s，其余 ≤1.12 s。期间 115 个慢请求成批结束（最多 16 个同秒，若干 30 s），2 次 `context deadline exceeded`，healthz 一直 200。编排会话当晚接受（索引已在 dev 上建好）。
+- 原因（只读核实）：`source_id` 平均 40 字节、只有 8 个取值，不宽也不是高基数；两次构建的差别是第一次要把 126 MB 的 `resource_operations` 表冷读一遍（主机 swap 约 6 GB），第二次表页已在缓存里。清理移除设备时按 `source_id` 删行，需要这个索引。
+- 后续两个补丁（已交部署协调会话）：
+  - **审计保留期**：表大的根因不是清理失效。审计按文档保留 30 天，dev 最早一行是 29.9 天前，所以还没有可删的行。23.7 万行里 23.4 万是 compute 操作（run 11.4 万、get_file 10.3 万（每个传输分片一行）、put_files 1.3 万、cleanup 3 千），12-08 一天就有 2.1 万行。现 compute 操作审计保留 7 天，其余（屏幕操作）仍 30 天；`docs/resources.md` 同步修改。测试 `TestComputeAuditIsKeptAWeekAndTheRestAMonth`。发布后测行数。
+  - **大表延后步骤不再强制**：每个待办索引先按表行数估算并记日志；≥5 万行的步骤不受 30 分钟上限强制，等写连接连续安静 5 分钟，等多久都行；小步骤不变。用实测的安静而不是固定时段（如北京 01:00–06:00），因为自托管服务器的忙闲取决于谁在用。测试 `TestLargeDeferredStepsWaitForALongQuietWriter`。
+
+### CHAT-9 余项：读池拥堵（证据）
+
+- 先猜 `GET /api/daemon/chats/running`：它自己的查询在 dev 只读测得约 0.1 s，改成只查 id 也不更快，放弃。
+- 连接池等待日志（每 10 s，等待合计 ≥1 s 时记一行）在 `aa2521ed7523` 启动后头 40 s 显示：读池每 10 s 新增 3 千–6 千个等待者，一个窗口内合计等待 4 分 28 s，4 个连接全占；写连接 545–711 个等待者。稳态下也会反复出现（如 03:06Z 2.5 千个读等待者）。慢请求本身解释不了几千次读，说明有代码路径在发大量小读。
+- 下一步：带采样（1/16，只在拥堵窗口）的调用方归因补丁 `pool-attribution-v2` 已交部署协调会话；发布后按日志里的“读池被谁占用”定位具体路径再改。
+
+### 其他
+
+- `TestAssistantOperationDispatchBudget/slow` 负载下偶发失败（31 s 准备期间助理自己的另一次运行先到设备）：测试改为等该操作输入的那次运行（补丁 `flakefix`，编排会话已批准）。
+
+### 第三班发布：审计保留期、大表延后、采样归因（dev Server `255ccad89ef1`，2026-12-09 04:00:02Z）
+
+- **审计保留期（CHAT-17）**：发布前 `resource_operations` 237,543 行。重启后第一次清理 `cleanup of resource_operations: 186413 rows in 1m17.813s, in writes of at most 500`，剩 51,130 行（最早 2026-11-10，即 30 天内的非 compute 操作与 7 天内的 compute 操作：run 27,185、get_file 16,520、put_files 4,235、cleanup 948）。每批写入的持有时间由部署协调会话监看。
+- **启动窗口**：重启后 3 分钟 264 个 ≥1 s 请求（p50 2.76 s、p99 25.0 s、最大 30.9 s），1 次 `context deadline exceeded`；其间清理在跑 78 s。
+- **采样归因（1/16，只在拥堵窗口）**：连接池等待日志首次给出占用者：
+  - 写连接：`(*Store).PersonalAgentCreatedWorkspace <- httpapi.(*Server).defaultWorkspacesFirst` 每 10 s 采样 19–52 次（约 300–800 次调用），是只读查询却走写连接，且按“工作区 × 助理”逐个查；其次 `ClaimIssueExecution <- claimAndSend`（采样 5–27 次）。
+  - 读池：`(*Store).GetProfile <- usagestats.(*Recorder).applyCost` 每 10 s 采样最多 428 次（约 6,800 次调用）；`GetAgentSessionSummary <- (*Server).sessionWorkList` 采样 50–198 次；`GetSkillRepository <- deviceSkillRefs`、`HasSecret <- overlayServerCredential` 次之。
+  - 结论：读池拥堵来自逐项查询（N+1），不是单条慢查询；按以上顺序逐个修（补丁另交）。
+
+### 第四班发布：三处 N+1 与清理节流（dev Server `6729d93cb0a4`，2026-12-09 04:38:40Z）
+
+包含 `nplus1-workspaces`（`defaultWorkspacesFirst` 每个助理一次读池查询）、`nplus1-usagestats`（重算 / 回填每次运行每个 profile 读一次）、`nplus1-worklist`（工作列表每个会话读一次）、`sweep-pacing`（清理日志记最慢一批与让出时间；有人等写连接时每批后暂停；≥5 万行的清理等写连接安静 5 分钟）。各自的计数测试在基线上失败：`read the profile 5 times for 5 repriced turns`、`read the conversation 6 times for its 6 work items`、`asked 5 times for 1 assistants and 6 workspaces`、`0 of 300 rows left while the writer was busy`。
+
+重启后 10 分钟的采样归因（各窗口前 5 名的 1/16 采样次数之和），与上一班 `255ccad89ef1`（04:00Z）对比：
+
+|        | 上一班前列                                                                                                                                                          | 本班前列                                                                                                                                                                                                                      |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 写连接 | `PersonalAgentCreatedWorkspace ← defaultWorkspacesFirst` 354、`ClaimIssueExecution ← claimAndSend` 111                                                              | `ClaimIssueExecution ← claimAndSend` 46、`SavePersonalAgentRunControl ← ReconcileRunControl` 24、`DeviceRemoved ← RequireDeviceAvailable` 12                                                                                  |
+| 读池   | `GetProfile ← applyCost` 844、`GetAgentSessionSummary ← sessionWorkList` 832、`GetSkillRepository ← deviceSkillRefs` 241、`HasSecret ← overlayServerCredential` 144 | `GetAgentSessionSummary ← personalAgentHelperView` 85、`HasSecret ← overlayServerCredential` 83、`GetAgentSessionSummary ← ReconcileRunControl` 57、`AssistantForWorkspace ← Conversation` 54、`ListIssues ← claimAndSend` 47 |
+
+- 修掉的三处已不在前列。写连接等待在重启 50 s 后降到每 10 s 不足 1 s（上一班前两分钟每个窗口 1–2 分钟）；稳态下的连接池等待窗口只剩 1–3 s 量级。
+- 读池在重启后约 60 s 内仍然打满（每 10 s 2.8 千–7.2 千个等待者），慢请求集中在头两分钟：10 分钟内 282 个 ≥1 s（上一班 290 个，其中 263 个在头两分钟、并与 78 s 清理重叠；本班清理没有在启动窗口运行），主要是重连潮里的 `chats/running`（54）、`composer-skills`（40）、`foundry-data`（32）。
+- 下一批目标（按采样次数）：写连接 `ClaimIssueExecution ← claimAndSend`（补丁 `nplus1-issueclaim` 已就绪：先在读池判断有无可认领的 Issue，基线测试 `begin transaction: context deadline exceeded after 1.002s`）；读池 `personalAgentHelperView`、`overlayServerCredential`、`ReconcileRunControl`、`AssistantForWorkspace ← Conversation`、`ListIssues ← claimAndSend`。
+
+### 第五班发布：认领一次读、凭据一次读、注册合并（dev Server `07ab5601cac8`（`dev399-stack17`），2026-12-09 06:40:18Z）
+
+包含 `nplus1-issueclaim`（无可认领 Issue 时不进写连接）、`nplus1-credentials`（凭据标记一次读）、`claims-per-device`（每次认领：一次读工作区、一次读 Issue，无可认领时不尝试认领）、`reconnect-coalesce-v2`（每台设备的认领与排队发送合并：一阵注册最多跑两次；不设跨设备的共享名额，排队发送不等别的设备或等设备的工作）。v1 曾加跨设备 2 个名额，评审指出慢的设备往返会占着名额拖慢排队发送，v2 去掉。测试基线：`ClaimIssueExecution:8 GetWorkspace:8 ListIssues:8`（每次认领按工作区各读一次）、`looked up 10 credentials one by one`、`begin transaction: context deadline exceeded after 1.002s`。
+
+重启后 10 分钟，对比 `6729d93cb0a4`（04:38Z）：
+
+|                             | 04:38Z                            | 06:40Z                          |
+| --------------------------- | --------------------------------- | ------------------------------- |
+| 读池前 5 个窗口的合计等待   | 9m03s、7m08s、5m34s、4m19s、3m55s | 2m43s、2m08s、2m12s、2m12s、38s |
+| 写连接前 5 个窗口的合计等待 | 2m22s、23s、21s、8s、8s           | 1m59s、22s、22s、6s、7s         |
+| ≥1 s 请求 / p99 / 最大      | 282 / 30.1 s / 120 s              | 267 / 20.0 s / 20.6 s           |
+| ≥5 s 请求                   | 82                                | 64                              |
+
+- 认领相关的调用方（`claimAndSend` 的 `ClaimIssueExecution`、`ListIssues`）和 `overlayServerCredential` 已不在前列；写连接前列只剩正常写入（`RecordAgentSessionEvent`、`RegisterDaemonChanges`）。
+- 读池拥堵减到约三分之一，但启动后约 70 s 内仍打满。新的前列：`HasSecret ← profileHasCredential`（72）、`AssistantForWorkspace ← Conversation`（54）、`GetWorkspace ← resolveHome`（32）、`GetAgentSessionSummary ← authorizeTarget`（27）、`AssistantForSession ← resolvePackage`（26）。慢请求仍集中在头两分钟（199 个在第一分钟），主要是 `foundry-data`、`chats/running`、`composer-skills`。
+
+- 第一分钟排队发送的延迟：06:40:17–06:41:17Z 之间没有 `delivery_at` 落在窗口内的 `chat_queue_items`，即窗口内没有排队发送，没有可比的数字。
+
+### 第六批：请求内的认证读与读池大小（s20–s23 发布）
+
+`foundry-data` 在 06:40Z 重启后头两分钟有 42 次 ≥1 s 的构建，按阶段合计（同一行的阶段时间相加）：
+
+| 阶段                                       |   合计 |   平均 | 次数 |
+| ------------------------------------------ | -----: | -----: | ---: |
+| `ListAgentSessionSummaries`（含逐行角色）  | 85.1 s | 3.27 s |   26 |
+| `serverProfileProjections`                 | 53.5 s | 1.37 s |   39 |
+| `ListWorkspaceSkillBindings`（含技能解析） | 34.7 s | 1.83 s |   19 |
+| `ListChats`                                | 12.2 s | 0.87 s |   14 |
+
+前两项都是逐行重复读：会话列表每行用 `assistant.Conversation` 读一次工作区的助手，服务端配置每个配置读一次凭据。`composer-skills` 的慢请求是重启后缓存为空时的目录构建（41 个工作区，1–4 s），不是反复失效。
+
+本批补丁（每个都有在基线上失败的测试）：
+
+- `nplus1-profilecreds`：服务端配置列表、会话账号一次读出全部 `agent-profile:` 凭据 id。基线 `looked up 8 credentials one by one for 8 profiles`。
+- `read-memo`（v2，按编排会话评审改）：只读请求（GET/HEAD，不含长连接与 `/api/daemon/`）带一个请求内的读备忘，读池上的 `getJSON`、`listPayloads`、`HasSecret` 同一请求只读一次。写连接的任何使用（事务、事务外的单条写，如读时对账、助手准备）前后都清空备忘；只留答案与 `ErrNotFound`，取消、超时、忙等失败不留；同一请求的多个 goroutine 可并发使用（`-race` 测试）。v1 基线：`read after the request's own write = "Memo"`、取消后的读把 `context canceled` 回放给后续读。
+- `memo-assistants`：助手行（`AssistantForWorkspace`、`AssistantForSession` 等）也进备忘，存原始列、每次各自解码，读者改不到彼此。基线 `second read in the request = "Renamed"; want the memo's "Home"`。
+- `permission-lineage`、`authorize-target`、`running-chats` 不依赖读备忘，两种应用顺序都与测试树一致。
+- `permission-lineage`：一次 `permission.Resolve` 里包、渠道、授权三处沿父链各读一遍，改为每个父会话只读一次。基线 `read parent child 3 times for one Resolve; want once`。
+- `authorize-target`：设备连接上的会话消息逐条读会话核对设备，改为确认过的会话在 2 s 内不再读；外设备的会话每次都核对、每次都拒。代价：会话交给另一台设备后的 2 s 内，旧设备的消息仍可能被收下，与已在路上的消息相同。基线 `read the session 50 times for 50 events in a burst; want once`。
+- `running-chats`：设备重连时问的 `chats/running` 原来读出整个工作区的聊天列表并逐条解码、查归档，改为在 SQLite 里按状态筛出 id（`RunningChatIDs`），与聊天列表的筛法逐条对照测试。
+
+读池大小（CanWendeMac-mini 上的合成重连潮：40 个工作区、2000 个会话、32 个并发读写者，另有一个交互读者计时；非 sg-chaos）：
+
+| 读池 | GOMAXPROCS=2 读/秒 | 交互 p99 | GOMAXPROCS=10 读/秒 | 交互 p99 |
+| ---: | -----------------: | -------: | ------------------: | -------: |
+|    2 |              4,002 |    38 ms |               3,957 |    39 ms |
+|    4 |              4,667 |    40 ms |               6,300 |    27 ms |
+|    6 |              4,934 |    32 ms |               5,539 |    63 ms |
+|    8 |              4,923 |    34 ms |               6,721 |    36 ms |
+
+两核时受 CPU 限制，读池从 4 加到 6/8 吞吐只多约 6%，交互延迟不变；十核时 4 的尾延迟最好。读池保持 4，办法是少读。限制：测试库在页缓存里，没有模拟 sg-chaos 冷启动时的磁盘读；Mac 单核比 sg-chaos 快。
+
+### s20–s24：发布与启动窗口
+
+每次重启后 10 分钟（部署协调会话测量，pm2 日志，只记 ≥1 s 的请求）：
+
+| dev Server            | 时间（Z） | 含本项补丁                                                                              | ≥1 s（2 min / 10 min） | p99    | 读池打满      | 备注                                                            |
+| --------------------- | --------- | --------------------------------------------------------------------------------------- | ---------------------- | ------ | ------------- | --------------------------------------------------------------- |
+| `a9cffcdce3ca`（s20） | 08:40:25  | `permission-lineage`、`authorize-target`（2 s）、`running-chats`、`nplus1-profilecreds` | 538 / 845              | 31 s   | 约 6 min 断续 | 与 sg-chaos 负载 21 重叠（并行上传），不可比                    |
+| `fe7995e7e590`（s22） | 09:41:13  | + `resend-unstarted` v3、`read-memo` v2、`memo-assistants` v2                           | 377 / 414              | 25.6 s | 约 65 s       | `authorizeTarget` 退出读池前列；无陈旧读，无 `unstarted resend` |
+| `b46dbc4df236`（s23） | 10:48:44  | + `item-helpers`、`session-list-timer`（另含 DEV-406）                                  | 301 / 306              | 21.4 s | 约 50 s       | `personalAgentHelperView` 退出前列                              |
+| `dbdc79442222`（s24） | 12:53:07  | + `projection-stats`（另含 DEV-409/411）                                                | 312 / 327              | 20.1 s | —             | 见下“重连潮的来源”                                              |
+
+s24 时读池前列：`AssistantForWorkspace ← Conversation`（15–19）、`GetMessageChannelSession`（10–20）、`DeviceExtensionConnectors`（19）、`AssistantForSession ← permission`（12–17）、`GetWorkspace ← resolveHome`（8）。
+
+- `authorize-target` v2（窗口 30 s）被编排会话退回：会话换设备后 30 s 内旧设备的事件仍可能落到新一轮的记录里。v3 在每次派发、新输入（`Created`/`Queued`）和结束（`Completed`）时主动清掉该会话在所有连接上的确认，测试 `TestDaemonTargetConfirmationEndsAtAHandoff`；编排会话已批准，检查中两处失败经核对是下面的测试竞争与包超时，尚未重新交付。
+- `chats/running` 改成一条查询后 s20 窗口仍有 41–49 次慢：EXPLAIN 走 `idx_chats_workspace_activity`，耗时在每行约 274 KB 的 `payload_json`（见下“聊天记录拆表”），不是缺索引。
+
+### 测试自身的数据竞争（CHAT-20）
+
+s20 的 httpapi `-race` 分片 2 有 5 个测试失败、没有断言信息。在 s20 与发布前基线（stack17 + profilecreds）上逐个比对：同一个竞争——`message_channel_followup_test.go` 的假时钟 `now` 由测试写、由 `channels.(*Runner).pollOnce`（runner.go:319）读，与 s20 无关，未回滚。补丁 `test-race-followup` 把假时钟改为 `atomic.Int64` 后，同批 7 个测试（`TestAssistant*DispatchBudget`、`TestAssistantChannels*`、`TestMessageChannelReadEndpoints`、`TestFollowUpInTheSameThread…`、`TestAttachmentsHandFiles…`）在 `-race` 下 ×2 全过、0 个竞争。
+
+### 重连潮的来源：projection-stats（s24）
+
+`projection-stats` 每 10 s 记录 foundry-data 快照怎么答出、以及数据被哪些事件改动。s24 重启后：
+
+| 时间（EST）      | 构建 | 命中缓存 | 数据改动 | 其中 `device_status_changed` |
+| ---------------- | ---: | -------: | -------: | ---------------------------: |
+| 07:53:29（17 s） |    7 |        0 |      135 |    106（另 `invalidate` 35） |
+| 07:54:35         |   19 |        1 |       66 |                           40 |
+| 07:55:42         |    — |        — |      143 |                          114 |
+| 07:56:15         |    — |        — |      103 |                           96 |
+| 07:57:12         |   22 |        1 |       24 |                           18 |
+| 07:59:50         |    — |        — |        6 |                            0 |
+
+原因（`httpapi/events_devices.go`）：一次设备状态变化按设备上的每个工作区各发一份 `device_status_changed`（byte-dev、Mac mini 各 11 个），每一份都抬高快照版本；1 s 的快照有效期内没有一个快照活得下来，每个标签页的读取都重建整份投影。补丁 `device-status-once`：该事件改为不动快照（`KeepsSnapshot`），发布方每次真实变化只 `Invalidate` 一次，各工作区的事件照发；测试 `TestDeviceStatusChangeOutdatesSnapshotsOnce`（3 个工作区的设备一次变化，基线 3 次、修复后 1 次）。编排会话已批准，随 s25 发布。之后剩下的 `invalidate` / `foundry_data_changed` 是否按字段失效，看下一次重启的统计再定。
+
+慢请求的组成也说明了这一点：s22 重启后 2 分钟 376 个慢请求中 287 个是 Web 路由，89 个是设备路由（只有 9 台设备、约 1.5 s 内全部重连）。
+
+### Worker 发布也是重连潮
+
+- 11:08Z 7 台设备同时更新 Worker：11:08–11:10 约 270 个慢请求（67 / 181 / 21 每分钟），`GET /api/foundry-data` 占 112，前后都安静——不需要 Server 重启，设备同时重连就会触发。
+- Worker `1796817640`（`worker-host-retry` v2、`worker-stale-git-locks`、DEV-409 v2）逐台发布到 8 台设备：慢请求保持每分钟 1–11 个。部署协调会话此后逐台发布。
+
+### 读池余项
+
+- 请求内备忘不挂到 `POST /api/mcp`：MCP 有在请求上下文里轮询存储的循环（`preparedResource` 每 50 ms 读一次资源列表，最长 2 s），备忘会把第一次的答案一直重放。
+- `assistant-cache`（编排会话批准，检查中）：助手行跨请求缓存。每个写 assistants 表的函数在写后（事务内则提交后）清空；读开始后若有写入就不留答案；60 s 有效期兜底；新进程接管（旧进程退出）后整体清空；负载下每 10 s 记命中率。源码扫描测试保证新的写入路径不会漏掉清空。sqlitestore 全量 `-race`（缓存对全部测试开启）通过；httpapi 全量 `-race` 待跑。
+
+### 聊天记录拆表（检查中）
+
+dev 上 `chats` 545 行、132 MB，最大的工作区平均每行 274 KB，其中 `$.transcript` 占 98.8%；列表、`chats/running`、摘要每次都要读完整行。拆表补丁：记录移到 `chat_transcripts`，`chats` 加 `status`、`transcript_messages`、`split_at` 列；`split_at = updated_at` 表示已拆，旧版本整行写回时照旧从整行读（平滑接管与回滚都正确）；删除聊天由触发器带走记录；迁移是延后的分批迁移（每次写不超过 50 ms）。在 dev 聊天表的副本上（只读取数）：
+
+| 查询            |       之前 |       之后 |
+| --------------- | ---------: | ---------: |
+| 聊天列表        |   40–50 ms | 1.4–1.9 ms |
+| `chats/running` |  81–103 ms |     0.2 ms |
+| 摘要            | 120–205 ms | 2.3–2.8 ms |
+
+行大小 139 MB → 2 MB，前后结果一致。sqlitestore 全量 `-race`、构建、模块审计已过；基线失败与 httpapi 子集检查待完成。
+
+### 事项列表的 Needs you 卡片（CHAT-19）
+
+s23 起事项列表有分阶段日志：本人账号上 `needsYouByItem` p50 1.1 s、最长 3.3 s，约占 60%。原因：读取时调 `reconcileItemWaits`（会写），再按卡片逐个查链接。补丁 `needsyou`：读路径（事项列表、事项详情、闲置扫描、`GET /api/pending-items`）不再对账；每次事项变化都触发对账（以前跳过没有自己归属的收件箱事项，正是读时对账补的缺口）；另有 5 分钟一次的后台补漏；卡片链接按页固定几次批量读。基线：一次读写 2 次、3 张卡 4 次读 / 10 张卡 10 次读、收件箱事项的卡片从不经事件打开；修复后各测试 ×3 通过。e2e-alice 发布前：事项列表 p50 61 ms、详情 127 ms、`/api/pending-items` 272 ms；随 s25 发布后复测（`/tmp/dev399-needsyou-measure.sh`）。
+
+### 技能仓库的过期锁（CHAT-22）
+
+macbook 上技能仓库检查一直失败：`.git/shallow.lock` 是 11-13 留下的（26 天），没有 git 进程在用；部署协调会话手动移除后恢复。补丁 `worker-stale-git-locks`：拉取前、以及遇到 “Unable to create '…lock': File exists” 时，删除超过 10 分钟（Worker 的每个 git 命令 5 分钟必被结束）且没有 git 进程在用（按进程目录，或 `-C`/`--git-dir`/`--work-tree` 参数；Linux 读 /proc，macOS 用 lsof 与 ps，其他平台不删）的锁，每删一个记一行。基线：`Unable to create '…/shallow.lock': File exists`；修复后 9/9 ×3。已随 Worker `1796817640` 发布。
+
+### 事故：执行宿主确认丢失后消息卡在排队（2026-12-09，CHAT-18）
+
+本人 07:18:44Z 发给 `sess_1796754067616501938`（cottoncpp）的消息一直显示“Waiting for cottoncpp to start this message”。编排会话起初怀疑注册合并 v2，查证不是：
+
+- Server 日志：cottoncpp 07:12:15Z 因 ping 超时断开、约 07:12:34Z 重连，之后没有断开；07:18:44Z 的消息是普通 `run_session` 直接发出，不经过 hello 的排队发送。
+- cottoncpp（负载约 50–68，4 核）`daemon.err.log`：07:19:44Z “Execution host acknowledgement timed out; outcome unknown”，07:20:06Z “acknowledgement lost; outcome unknown. Reconnect before retrying”。
+- 根因：`packages/worker/src/daemon/handlers/sessions.ts` 的 `onRunSession` 对 `host.run(...)` 只 `catch` 记日志（`execution-host/client.ts` 的 `flushHeld` 同样）；Server 的 `dispatchQueuedAgentSessions` 不在同一连接上重发同一输入（`sessionDispatched`），所以输入一直排队到设备下次重连。
+
+当场处理：执行宿主 `claims.json` 与会话 `inputs/` 都没有这条输入、也没有它的进程，重发不会重复；只重启 `foundry-worker.service`（执行宿主 `foundry-execution-*.service` 未动）。08:16:25Z 重连，08:16:26Z 会话进入运行，宿主只有一个声明、一个进程。
+
+修复（两部分）：
+
+- Server 补发（`resend-unstarted` v2，已批准）：活连接上发出 3 分钟仍排队、同一尝试、设备未认领的输入，经排队发送再发一次；每次记 `unstarted resend: device= session= input= age=`。测试：未到时不发、到时发一次、紧接着不再发，并断言日志行。Worker 与执行宿主按会话/输入去重（`execution-host/executions.ts` 的 `claims.claim`），重发是幂等的。
+- Worker 重试（`worker-host-retry` v2，已随 Worker `1796817640` 发布）：确认丢失后刷新宿主快照，宿主已持有则停，否则按 2/5/15/30/60 s 退避重发，最长 10 分钟；任何一次得到明确拒绝立即报错；同一会话有了新的发送或取消就停止重发。测试覆盖：丢失后重发一次、宿主已持有不重发、丢失后被拒立即报错、退避中取消不再发。宿主测试套件 48/50，另两个在 main 上同样失败（CHAT-21）。
+
 ## 验收步骤（本人）
 
 1. 在一个子会话运行时于工作面板停止它，同时打开其他会话的工作面板、发消息：其他操作不等这次停止。
@@ -146,10 +353,26 @@ CanWendeMac-mini：`go vet ./internal/sqlitestore ./internal/resources`；两个
 - 2026-12-08：CHAT-8、CHAT-9 补丁完成，CanWendeMac-mini 目标测试通过，基线逐个失败；补丁分别交给部署协调会话。
 - 2026-12-09：编排会话（Agent，不是本人）决定 CHAT-13，本人可以否决（`synchronous=NORMAL` + 64 MiB `journal_size_limit`），补丁 C 完成并交部署协调会话；CHAT-14、CHAT-15 记入 Roadmap。
 - 2026-12-08 22:32Z：dev Server `f58bb29f881d` 发布（PR #380 合入 main `07562474`）；启动窗口与 23:32Z 整点清理测量见上；补丁 D（清理索引）交部署协调会话排入下一班。
+- 2026-12-08 23:47Z：补丁 D（清理索引）发布 dev Server `d17233ebb4f2`（PR #387）；整点清理降到 1 s 以下；首次启动建索引 15 s，记入 CHAT-16。
+- 2026-12-09 01:09–02:56Z：CHAT-16 v1、v2 先后上 dev；02:56Z 组合版 `aa2521ed7523`（sweep 索引、CHAT-16 v2+v3、CHAT-15、CHAT-14、连接池等待日志）。
+- 2026-12-09 03:25Z：延后索引构建，`idx_resource_operations_source` 占写连接 46.46 s（见上）；审计保留期与大表延后两个补丁交部署协调会话。
+- 2026-12-09 04:00Z：dev Server `255ccad89ef1`（审计保留期、大表延后、采样归因、测试修正）；清理删除 186,413 行，余 51,130 行；归因定位读池与写连接的 N+1 来源。
+- 2026-12-09 04:38Z：dev Server `6729d93cb0a4`（三处 N+1、清理节流）；修掉的调用方退出前列，写连接等待在 50 s 后接近 0；读池启动 60 s 内仍打满，下一批目标见上。
+- 2026-12-09 06:40Z：dev Server `07ab5601cac8`（认领一次读、凭据一次读、注册合并 v2）；读池启动拥堵降到约三分之一，p99 30.1 s → 20.0 s。
+- 2026-12-09 07:00–08:10Z：第六批（请求内读备忘、助手行备忘、权限父链一次读、设备消息核对、`chats/running` 筛选、配置凭据一次读）与读池大小评估，交部署协调会话。
+- 2026-12-09 08:16Z：cottoncpp 上卡住 1 小时的消息送达（只重启 Worker）；CHAT-18 的 Server 补发与 Worker 重试补丁。
+- 2026-12-09 08:40Z：s20（`a9cffcdce3ca`）；窗口与 sg-chaos 负载 21 重叠。编排会话规定远端检查一次一个、发布前后冻结上传（DEV-407 脚本）。
+- 2026-12-09 09:41Z：s22（`fe7995e7e590`）：读备忘 v2、助手行备忘、补发 v3。
+- 2026-12-09 10:30–10:50Z：s20 `-race` 分片失败排查：测试假时钟竞争，发布前基线同样出现，未回滚（CHAT-20）。
+- 2026-12-09 10:48Z：s23（`b46dbc4df236`）：事项帮手批量读、会话列表与事项列表的分阶段日志。
+- 2026-12-09 11:08Z：Worker 同时更新 7 台设备，约 270 个慢请求；之后 Worker `1796817640`（宿主重试 v2、过期锁）逐台发布，每分钟 1–11 个。
+- 2026-12-09 12:53Z：s24（`dbdc79442222`）：projection-stats 找到 `device_status_changed` 按工作区重复失效快照；`device-status-once` 与 `needsyou` 补丁批准，随 s25 发布。
 
 ## 限制
 
-- 移除设备时 `PurgeRemovedDevice` 单个事务 10–21 s（不在启动时），记入 Roadmap CHAT-14。
-- 写入之前的 stale 会话 reconcile 仍可能在 `workMu` 内扇出，记入 Roadmap CHAT-15。
+- 延后建索引仍会在构建期间冻结写入；大表步骤改为只在长时间安静时跑（补丁待发布）。
+- 重启后读池仍打满约 50 s：设备状态事件反复失效快照（`device-status-once` 待 s25 发布）；跨请求的助手读（`assistant-cache` 检查中）；聊天整行读（拆表检查中）。
+- `/api/pending-items` 读取时仍对收件箱、连接器写入和账号卡片对账（CHAT-11 余项）。
+- `authorize-target` v3 已批准，未重新交付。
 - `dispatchLocks` 仍覆盖派发准备（凭据、连接器、技能解析），这是按会话的锁，只挡同一会话的并发派发。
 - 手动导入 / 转 bundle 与并发检查相撞时返回 409，需要重试。

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -213,5 +214,105 @@ func TestWorkspaceTermRecountWritesOnlyTheDifference(t *testing.T) {
 	sources, err := db.WorkspaceTermSources(ctx, "ws_a")
 	if err != nil || len(sources) != 2 || sources[0].Rev != "2" && sources[1].Rev != "2" {
 		t.Fatalf("sources = %+v, %v", sources, err)
+	}
+}
+
+// cleanupRowsForTest fills table with n rows.
+func cleanupRowsForTest(t *testing.T, db *Store, table string, n int) {
+	t.Helper()
+	if _, err := db.db.Exec(`CREATE TABLE ` + table + ` (n INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec(`WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < ?) INSERT INTO `+table+` SELECT n FROM c`, n); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A large cleanup (the first after a retention change deleted 186k rows on
+// dev while devices reconnected) waits for a long quiet writer before its
+// first write, as a large deferred migration does.
+func TestLargeCleanupWaitsForAQuietWriter(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := OpenWithOptions(filepath.Join(t.TempDir(), "foundry.db"), Options{deferredTiming: &deferredTiming{
+		quietFor: 100 * time.Millisecond, sample: 10 * time.Millisecond, maxWait: 300 * time.Millisecond,
+		largeRows: 100, largeQuietFor: 500 * time.Millisecond,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	cleanupRowsForTest(t, db, "expiring", 300)
+	stop, busy := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(busy)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_ = db.withTx(ctx, func(*Store) error { time.Sleep(40 * time.Millisecond); return nil })
+		}
+	}()
+	done := make(chan int64, 1)
+	go func() {
+		deleted, err := db.deleteInBatches(ctx, "expiring", `n > 0`)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- deleted
+	}()
+	time.Sleep(1500 * time.Millisecond)
+	var left int
+	if err := db.read.QueryRow(`SELECT count(*) FROM expiring`).Scan(&left); err != nil {
+		close(stop)
+		t.Fatal(err)
+	}
+	close(stop)
+	<-busy
+	if left != 300 {
+		t.Fatalf("%d of 300 rows left while the writer was busy; the large cleanup should not have started", left)
+	}
+	select {
+	case deleted := <-done:
+		if deleted != 300 {
+			t.Fatalf("deleted %d rows once quiet, want 300", deleted)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the large cleanup did not run once the writer was quiet")
+	}
+}
+
+// A cleanup that others wait behind pauses after each batch they waited
+// for, as long as the batch held the writer, and reports its slowest write.
+func TestCleanupPausesForWaitingWriters(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestStore(t)
+	cleanupRowsForTest(t, db, "expiring", 6*cleanupBatch)
+	if _, err := db.db.Exec(`CREATE TABLE beside (at TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	stop, writing := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(writing)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_, _ = db.db.Exec(`INSERT INTO beside (at) VALUES ('x')`)
+		}
+	}()
+	report, err := db.cleanUp(ctx, "expiring", `n > 0`)
+	close(stop)
+	<-writing
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.deleted != 6*cleanupBatch || report.slowest <= 0 || report.paused <= 0 {
+		t.Fatalf("report %+v; want every row deleted, the slowest write, and pauses for the waiting writer", report)
 	}
 }

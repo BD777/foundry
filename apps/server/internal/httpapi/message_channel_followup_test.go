@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,7 +169,9 @@ func TestFollowUpInTheSameThreadContinuesTheChannelSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	feed, inbox := &followUpFeed{wake: make(chan struct{}, 1), pollPath: followUpSpec(t).Poll.Path}, &followUpInbox{status: map[string]channels.InboxStatus{}, turns: map[string]channels.Turn{}}
-	now := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
+	// The runner reads the clock in its own goroutine while the test moves it.
+	var now atomic.Int64
+	now.Store(time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC).UnixNano())
 	runner := channels.NewRunner(channels.Ports{
 		Store: f.db,
 		Open: func(context.Context, store.MessageChannelRecord) (channels.Source, error) {
@@ -178,7 +181,7 @@ func TestFollowUpInTheSameThreadContinuesTheChannelSession(t *testing.T) {
 		ReplyCommand: func(context.Context, store.MessageChannelRecord, string) string {
 			return "olk im reply {message.id} --thread"
 		},
-		Now: func() time.Time { return now },
+		Now: func() time.Time { return time.Unix(0, now.Load()).UTC() },
 	})
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -195,7 +198,7 @@ func TestFollowUpInTheSameThreadContinuesTheChannelSession(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		time.Sleep(300 * time.Millisecond)
-		now = now.Add(channels.Debounce + time.Second)
+		now.Add(int64(channels.Debounce + time.Second))
 		runner.Dispatch(ctx)
 	}
 

@@ -244,6 +244,21 @@ func (s *Store) ClaimIssueExecution(ctx context.Context, deviceID string, worksp
 		issue   store.Issue
 		session store.AgentSession
 	)
+	// Devices ask on every registration, for each of their workspaces,
+	// and almost always nothing is claimable: look on the read pool first
+	// and take the writer only for a claim (DEV-399: these empty claims
+	// were the writer's second busiest caller while devices reconnected).
+	// The claim checks again under the write lock; an Issue confirmed
+	// after this look asks the devices again (ClaimReady).
+	if s.exec == nil {
+		claimable, err := s.claimableIssue(ctx, s.reader(), deviceID, workspaceID)
+		if err != nil {
+			return store.Issue{}, store.AgentSession{}, err
+		}
+		if !claimable {
+			return store.Issue{}, store.AgentSession{}, store.ErrNotFound
+		}
+	}
 	err := s.withTx(ctx, func(tx *Store) error {
 		claimed, err := tx.claimNextIssue(ctx, deviceID, workspaceID)
 		if err != nil {
@@ -315,6 +330,20 @@ func (s *Store) ExecutionIssue(ctx context.Context, issueID string) (store.Issue
 	return issue, nil
 }
 
+// claimableIssueSQL selects the Issues a device of workspace (?, twice)
+// may claim: confirmed and pending, in it or in no workspace.
+const claimableIssueSQL = "status = 'pending' AND json_extract(payload_json, '$.contractState') = 'confirmed' AND (? = '' OR workspace_id = ? OR workspace_id = '')"
+
+// claimableIssue reports whether claimNextIssue would find an Issue.
+func (s *Store) claimableIssue(ctx context.Context, db dbExecutor, deviceID, workspaceID string) (bool, error) {
+	if workspaceID = strings.TrimSpace(workspaceID); workspaceID == "" {
+		workspaceID = s.workspaceIDForDevice(ctx, deviceID)
+	}
+	var found int
+	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM issues WHERE `+claimableIssueSQL+`)`, workspaceID, workspaceID).Scan(&found)
+	return found == 1, err
+}
+
 func (s *Store) claimNextIssue(ctx context.Context, deviceID string, workspaceID string) (store.Issue, error) {
 	workspaceID = strings.TrimSpace(workspaceID)
 	var issue store.Issue
@@ -328,9 +357,7 @@ func (s *Store) claimNextIssue(ctx context.Context, deviceID string, workspaceID
 		if workspaceID == "" {
 			workspaceID = tx.workspaceIDForDevice(ctx, deviceID)
 		}
-		rowID, found, err := timeEdgeRowID(ctx, tx.conn(), "issues", "updated_at",
-			"status = 'pending' AND json_extract(payload_json, '$.contractState') = 'confirmed' AND (? = '' OR workspace_id = ? OR workspace_id = '')",
-			[]any{workspaceID, workspaceID}, false)
+		rowID, found, err := timeEdgeRowID(ctx, tx.conn(), "issues", "updated_at", claimableIssueSQL, []any{workspaceID, workspaceID}, false)
 		if err != nil {
 			return err
 		}

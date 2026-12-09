@@ -25,7 +25,8 @@ var staleSessionSweepInterval = 30 * time.Second
 // ends, the running and blocked sessions whose device stopped reporting
 // (see reconcileAgentSession); each failure is published like any other.
 // Queued sessions a connected device has not started for a while are told
-// so (see sessions.Service.NoticeUnstarted); those that waited for an
+// so (see sessions.Service.NoticeUnstarted) and sent again
+// (DaemonHub.ResendUnstarted); those that waited for an
 // offline device past sessions.OfflineWaitLimit fail (ExpireDeviceWaits).
 func (s *Server) ReconcileStaleSessions(ctx context.Context) {
 	everyAfter(ctx, staleSessionSweepInterval, nil, func(ctx context.Context) {
@@ -34,6 +35,9 @@ func (s *Server) ReconcileStaleSessions(ctx context.Context) {
 		}
 		if err := s.sessionService.NoticeUnstarted(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("unstarted session sweep: %v", err)
+		}
+		if s.hub != nil {
+			s.hub.ResendUnstarted(ctx, time.Now())
 		}
 		if err := s.sessionService.ExpireDeviceWaits(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			log.Printf("offline device wait sweep: %v", err)

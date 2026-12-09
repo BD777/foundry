@@ -360,12 +360,23 @@ func (s *Store) ListResourceOperations(ctx context.Context, resourceID string, l
 	return records, err
 }
 
-// DeleteResourceOperations deletes the operation audit older than before,
-// in short batches (deleteInBatches). As one statement it scanned the whole
-// audit (235k rows on dev) on the writer after every start and every hour,
-// holding every request's write for 10-20 s (DEV-399).
-func (s *Store) DeleteResourceOperations(ctx context.Context, before time.Time) (int64, error) {
-	deleted, err := s.deleteInBatches(ctx, "resource_operations", `started_at < ?`, formatTime(before))
+// resourceOperationsExpired selects the operations the sweep deletes.
+const resourceOperationsExpired = `started_at < ?`
+
+// DeleteResourceOperations deletes the audit of ops (all operations when
+// none) older than before, in short batches (deleteInBatches). As one
+// statement it scanned the whole audit (235k rows on dev) on the writer
+// after every start and every hour, holding every request's write for
+// 10-20 s (DEV-399).
+func (s *Store) DeleteResourceOperations(ctx context.Context, before time.Time, ops ...string) (int64, error) {
+	where, args := resourceOperationsExpired, []any{formatTime(before)}
+	if len(ops) > 0 {
+		where += ` AND op IN (` + sqlPlaceholders(len(ops)) + `)`
+		for _, op := range ops {
+			args = append(args, op)
+		}
+	}
+	deleted, err := s.deleteInBatches(ctx, "resource_operations", where, args...)
 	if err != nil {
 		return deleted, fmt.Errorf("delete resource operations: %w", err)
 	}

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -175,9 +177,8 @@ var inboundHandlers = map[string]inboundHandler{
 				}
 				c.reply(wsEnvelope{Type: wsRegisteredType, ID: envelope.ID})
 				c.hub.queueSkillPreparation()
-				workspaceID := reply.Registration.Workspace.ID
-				c.hub.work.Go(func() { c.dispatchQueuedAgentSessions(workspaceID) })
-				c.hub.work.Go(c.claimAndSend)
+				c.dispatchQueued(reply.Registration.Workspace.ID)
+				c.askForClaims()
 			}
 			return nil
 		})
@@ -248,9 +249,9 @@ func (c *daemonConnection) onHello(_ context.Context, envelope wsEnvelope) error
 	if c.hub.onDeviceConnected != nil {
 		c.hub.work.Go(func() { c.hub.onDeviceConnected(c.lifetime, deviceID) })
 	}
-	c.hub.work.Go(c.claimAndSend)
+	c.askForClaims()
 	// A daemon serves several workspaces; hello names only one of them.
-	c.hub.work.Go(func() { c.dispatchQueuedAgentSessions("") })
+	c.dispatchQueued("")
 	c.hub.work.Go(c.recoverOrphanedAgentSessions)
 	c.hub.work.Go(func() { c.hub.reconcileNativeArchives(deviceID) })
 	return nil
@@ -276,7 +277,7 @@ func (c *daemonConnection) onHeartbeat(_ context.Context, envelope wsEnvelope) e
 
 func (c *daemonConnection) onReadyForIssue(_ context.Context, envelope wsEnvelope) error {
 	c.reply(wsEnvelope{Type: wsAckType, ID: envelope.ID})
-	c.hub.work.Go(c.claimAndSend)
+	c.askForClaims()
 	return nil
 }
 
@@ -312,6 +313,9 @@ func (c *daemonConnection) authorizeTarget(ctx context.Context, envelope wsEnvel
 	if envelope.Type == wsSessionEventType {
 		sessionID = probe.Event.SessionID
 	}
+	if c.targets.confirmed(sessionID, time.Now()) {
+		return nil
+	}
 	session, err := c.hub.store.GetAgentSessionSummary(ctx, sessionID)
 	if err != nil {
 		return fmt.Errorf("authorize session %q input %q from device %q: %w", sessionID, probe.InputID, deviceID, err)
@@ -319,7 +323,43 @@ func (c *daemonConnection) authorizeTarget(ctx context.Context, envelope wsEnvel
 	if session.DeviceID != deviceID {
 		return fmt.Errorf("%w: session %q input %q belongs to %q, actor %q", errForeignTarget, sessionID, probe.InputID, session.DeviceID, deviceID)
 	}
+	c.targets.confirm(sessionID, time.Now())
 	return nil
+}
+
+// targetConfirmation is how long a session the device was just confirmed
+// to run stays confirmed. A running turn streams many events a second and
+// a reconnecting device replays its outbox, each one checked against the
+// store (DEV-399: the read pool's busiest callers after a restart). A
+// session handed to another device within it may still take the old
+// device's events for that moment, as one already in flight would.
+const targetConfirmation = 2 * time.Second
+
+// confirmedTargets are the sessions a connection's device was confirmed to
+// run, until when.
+type confirmedTargets struct {
+	mu    sync.Mutex
+	until map[string]time.Time
+}
+
+func (t *confirmedTargets) confirmed(sessionID string, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return now.Before(t.until[sessionID])
+}
+
+func (t *confirmedTargets) confirm(sessionID string, now time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.until == nil {
+		t.until = map[string]time.Time{}
+	}
+	for id, until := range t.until {
+		if !now.Before(until) {
+			delete(t.until, id)
+		}
+	}
+	t.until[sessionID] = now.Add(targetConfirmation)
 }
 
 // sessionLifecycleTypes are the session messages a worker keeps until the

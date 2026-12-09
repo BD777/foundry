@@ -245,12 +245,26 @@ func (l *Leases) Sweep(ctx context.Context) error {
 	if err := l.save(ctx, state); err != nil {
 		return err
 	}
-	if now.Sub(l.lastCleanup) > time.Hour {
-		l.lastCleanup = now
-		if _, err := l.store.DeleteEndedResourceLeases(ctx, now.Add(-l.Config.EndedRetention)); err != nil {
-			return err
-		}
-		if _, err := l.store.DeleteResourceOperations(ctx, now.Add(-l.Config.EndedRetention)); err != nil {
+	return nil
+}
+
+// cleanupEvery is how often Run deletes what the retention lets go.
+const cleanupEvery = time.Hour
+
+// Cleanup deletes ended leases and waits, and the audit, past their
+// retention. Run calls it on its own, beside the sweeps: a large cleanup
+// waits for a quiet writer (sqlitestore), which must hold neither the
+// leases' lock nor a request (DEV-399).
+func (l *Leases) Cleanup(ctx context.Context) error {
+	now := l.Now().UTC()
+	if _, err := l.store.DeleteEndedResourceLeases(ctx, now.Add(-l.Config.EndedRetention)); err != nil {
+		return err
+	}
+	if _, err := l.store.DeleteResourceOperations(ctx, now.Add(-l.Config.EndedRetention)); err != nil {
+		return err
+	}
+	if l.Config.ComputeAuditRetention > 0 {
+		if _, err := l.store.DeleteResourceOperations(ctx, now.Add(-l.Config.ComputeAuditRetention), computeOperationNames()...); err != nil {
 			return err
 		}
 	}
@@ -262,8 +276,24 @@ func (l *Leases) awayTooLong(sourceID string, now time.Time) bool {
 	return away && !since.Add(l.Config.HostOfflineGrace).After(now)
 }
 
-// Run sweeps every interval until ctx ends.
+// Run sweeps every interval until ctx ends, and cleans up (Cleanup) once
+// at the start and every cleanupEvery beside the sweeps.
 func (l *Leases) Run(ctx context.Context, interval time.Duration) {
+	cleaned := make(chan struct{})
+	go func() {
+		defer close(cleaned)
+		for {
+			if err := l.Cleanup(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("resource leases cleanup: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(cleanupEvery):
+			}
+		}
+	}()
+	defer func() { <-cleaned }()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
