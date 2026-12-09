@@ -10,7 +10,7 @@ import { setupDom } from "./harness/dom.mjs";
 const dom = await setupDom({
   url: "https://foundry.example/assistants/asst_1?message=sess_b%3Ain_b",
 });
-const { homeSourceRow, trackedItemsByMessage } =
+const { homeSourceRow, loneHomeSource, trackedItemsByMessage } =
   await import("../src/features/personal-agent/assistant-conversation.tsx");
 const { TurnHandoffRows } =
   await import("../src/components/conversation/turn-handoff-rows.tsx");
@@ -43,6 +43,20 @@ test("an item from a home message opens with when it was sent and a link there",
   } finally {
     await view.unmount();
   }
+});
+
+test("a source row alone goes into the empty notice, not the transcript", () => {
+  const row = homeSourceRow("asst_1", {
+    sessionId: "sess_home",
+    inputId: "in_1",
+    sentAt: "2026-12-09T15:00:32Z",
+  });
+  assert.equal(loneHomeSource([row]), row);
+  assert.equal(loneHomeSource([]), undefined);
+  assert.equal(
+    loneHomeSource([row, { id: "sess_x:in_2", role: "user", text: "hi" }]),
+    undefined,
+  );
 });
 
 test("a home message names each item that came from it, not the open one", () => {
