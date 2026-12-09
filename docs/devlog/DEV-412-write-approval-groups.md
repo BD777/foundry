@@ -42,6 +42,8 @@
 - 飞书仍是每条写入一张卡（PA-21）。
 - 测试：Go `TestAnsweredWriteStaysInTheListWithItsGroup`（三条写入，一个标签页答一条，新读列表仍是 3 行、1 条已处理且被留下、open 为 2；再答完，open 为 0、三行仍被留下；留存期过后无一被留下）和 `TestHeldConnectorWritesBelongToTheirOpenGroup`（等待中的写入之前才答的不属于该组、别的组/会话、留存期与失败的更长留存、助理代答不被留下）；Web 轮询穿插与组结束后卡片离开列表；e2e 在部分答完后刷新页面，仍是 3 行与「1 of 3 decided」。
 
+v5 实测（Server `9d7a7731e449`（s30）、Web `33d45bfc66b826ef`，e2e-alice，第五批三条写入，不拦截轮询）：答月付一条 → 同一页刷新后仍是三行、「Allow these 3 writes?」、徽标「1 of 3 decided」、月付行「Allowed — sent」、Open · 22；另开第二个标签页读到的也是三行与「1 of 3 decided」；在第一页「Allow all 2」→ 三行「Allowed — sent」、「3 writes decided」、Done、无过期时间、Open · 20；约 50 秒后（留存 30 秒加一次轮询）该组离开 open 列表，Open 仍是 20。上游恰好收到 …live-13/14/15 各一条 201，无 page error。截图 v5-*.png。
+
 ## dev 实测（2026-12-09，Server `76d542d5acd4`（s28）、Web `dace19b7380a8850`，e2e-alice）
 
 - 复用 e2e-alice 上已有的合成扩展实例「DEV-381 synthetic replay」（`xapp_89b13493-…`，经 DEV-148 测试设备访问 `127.0.0.1:31987` 的合成上游，用毕已停）。向 e2e-alice 的默认助理发合成收件消息，让它在自己的会话里用 curl 各发三条写入，带 `X-Foundry-Write-Summary` 与 `X-Foundry-Write-Group`。两批共六条，全部挂起为 Needs you 卡片，上游零写入。
