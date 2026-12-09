@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -14,6 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { removeTreeWhenReleased } from "./tree-cleanup.mjs";
 import { windowsShimInvocation } from "../dist/platform/windows.js";
 import { discoverBrowsers } from "../dist/resources/detectors/browser.js";
 import {
@@ -97,7 +92,7 @@ test("Windows launcher quotes cmd paths and carries the browser configuration as
 
 test("Windows launcher publication and cleanup are scoped to the session scratch directory", async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), "foundry-browser-unit-"));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  t.after(() => removeTreeWhenReleased(scratch));
   const bin = join(scratch, "bin");
   mkdirSync(bin);
   const browsers = [
@@ -167,9 +162,16 @@ test(
       if (priorTemp === undefined) delete process.env.TEMP;
       else process.env.TEMP = priorTemp;
     }
+    // The browsers' profiles live under scratch: disconnect first, have the
+    // sessions' browsers (and their jobs) reclaimed, then wait out the
+    // handles Windows holds while they exit.
+    const connections = [];
     t.after(async () => {
+      await Promise.allSettled(
+        connections.map((connection) => connection.close()),
+      );
       await Promise.all(sessions.map(reclaimSessionResources));
-      rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+      await removeTreeWhenReleased(scratch);
     });
 
     const launch = async (environment) => {
@@ -197,7 +199,9 @@ test(
     const neighborEndpoint = await launch(environments[1]);
     assert.notEqual(endpoint, neighborEndpoint);
     const browser = await chromium.connectOverCDP(endpoint);
+    connections.push(browser);
     const neighbor = await chromium.connectOverCDP(neighborEndpoint);
+    connections.push(neighbor);
 
     const context = browser.contexts()[0];
     const page = context.pages()[0];

@@ -8,12 +8,12 @@ import {
   processLabels,
   subagentResponseFingerprint,
 } from "@bd777/foundry-protocol";
-import { currentPlatformHost } from "../dist/platform/host/index.js";
 import {
   antigravityBinDir,
   antigravityHome,
   bindAntigravityProfile,
 } from "../dist/harness/native/antigravity.js";
+import { removeTreeWhenReleased } from "./tree-cleanup.mjs";
 import { registerSessionAmbientEnv } from "../dist/session/session-ambient.js";
 import { runWorkspaceSession } from "../dist/session/workspace.js";
 import {
@@ -64,7 +64,7 @@ test(
       else process.env.GEMINI_API_KEY = prevGeminiKey;
       if (prevAdcAuth === undefined) delete process.env.AGY_ADC_AUTH;
       else process.env.AGY_ADC_AUTH = prevAdcAuth;
-      currentPlatformHost.removeTree(cwd);
+      await removeTreeWhenReleased(cwd);
     });
 
     await installFakeAgy(t);
@@ -185,7 +185,7 @@ test(
     t.after(async () => {
       if (prevToolsRoot === undefined) delete process.env.FOUNDRY_TOOLS_ROOT;
       else process.env.FOUNDRY_TOOLS_ROOT = prevToolsRoot;
-      currentPlatformHost.removeTree(cwd);
+      await removeTreeWhenReleased(cwd);
     });
 
     await installFakeAgy(t);
