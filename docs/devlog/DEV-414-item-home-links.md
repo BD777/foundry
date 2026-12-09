@@ -45,6 +45,7 @@
   - 首版在 `?message=` 刚找到消息时就滚动，后续部分读入后消息被推出视野，因此加了 600 ms 的稳定等待。
 
 v2 检查（CanWendeMac-mini）：
+
 - Prettier 通过。
 - 新测试（单行截断 + tooltip；两个事项保持两行，三个及以上折叠）连同 turn-handoffs、assistant-item-conversation 共 20 项通过。
 - `tsc` 通过，16 项 UI 审计通过。
