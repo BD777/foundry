@@ -232,21 +232,41 @@ func (s *Store) migratePersonalAgentDirectChats(ctx context.Context) error {
 }
 
 func scanPersonalAgent(row interface{ Scan(...any) error }) (store.PersonalAgent, error) {
-	var agent store.PersonalAgent
-	var settings, former string
-	var isDefault int
-	if err := row.Scan(&agent.ID, &agent.UserID, &agent.Name, &isDefault, &agent.WorkspaceID, &agent.HomeDeviceID, &agent.State, &settings,
-		&agent.PermissionPackageID, &agent.PromptVersion, &agent.CreatedAt, &agent.UpdatedAt, &agent.StoppedAt, &former); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.PersonalAgent{}, store.ErrNotFound
-		}
+	read, err := scanAssistantRow(row)
+	if err != nil {
 		return store.PersonalAgent{}, err
 	}
-	agent.IsDefault = isDefault == 1
-	if err := json.Unmarshal([]byte(settings), &agent.Settings); err != nil {
+	return read.decode()
+}
+
+// assistantRow is an assistant's row as stored. It holds no references, so
+// a request's memo can keep it and each reader decodes its own copy.
+type assistantRow struct {
+	fields           store.PersonalAgent
+	isDefault        int
+	settings, former string
+}
+
+func scanAssistantRow(row interface{ Scan(...any) error }) (assistantRow, error) {
+	var read assistantRow
+	agent := &read.fields
+	if err := row.Scan(&agent.ID, &agent.UserID, &agent.Name, &read.isDefault, &agent.WorkspaceID, &agent.HomeDeviceID, &agent.State, &read.settings,
+		&agent.PermissionPackageID, &agent.PromptVersion, &agent.CreatedAt, &agent.UpdatedAt, &agent.StoppedAt, &read.former); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return assistantRow{}, store.ErrNotFound
+		}
+		return assistantRow{}, err
+	}
+	return read, nil
+}
+
+func (r assistantRow) decode() (store.PersonalAgent, error) {
+	agent := r.fields
+	agent.IsDefault = r.isDefault == 1
+	if err := json.Unmarshal([]byte(r.settings), &agent.Settings); err != nil {
 		return store.PersonalAgent{}, fmt.Errorf("assistant settings: %w", err)
 	}
-	if err := json.Unmarshal([]byte(former), &agent.FormerWorkspaceIDs); err != nil {
+	if err := json.Unmarshal([]byte(r.former), &agent.FormerWorkspaceIDs); err != nil {
 		return store.PersonalAgent{}, fmt.Errorf("assistant former workspaces: %w", err)
 	}
 	return agent, nil
@@ -270,7 +290,14 @@ func (s *Store) queryAssistants(ctx context.Context, where string, args ...any) 
 }
 
 func (s *Store) getAssistantWhere(ctx context.Context, where string, args ...any) (store.PersonalAgent, error) {
-	return scanPersonalAgent(s.reader().QueryRowContext(ctx, `SELECT `+assistantColumns+` FROM assistants WHERE `+where, args...))
+	db := s.reader()
+	value, err := memoFor(ctx, db).Remember(memoKey("assistant", where, args), func() (any, error) {
+		return scanAssistantRow(db.QueryRowContext(ctx, `SELECT `+assistantColumns+` FROM assistants WHERE `+where, args...))
+	})
+	if err != nil {
+		return store.PersonalAgent{}, err
+	}
+	return value.(assistantRow).decode()
 }
 
 // GetPersonalAgent is the person's default assistant. Transitional
@@ -364,14 +391,19 @@ func (s *Store) AssistantForFeishuApp(ctx context.Context, ownerUserID, appID st
 }
 
 func (s *Store) AssistantForSession(ctx context.Context, sessionID string) (store.PersonalAgent, error) {
-	var workspaceID string
-	err := s.reader().QueryRowContext(ctx, `SELECT workspace_id FROM agent_sessions WHERE id = ?`, sessionID).Scan(&workspaceID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return store.PersonalAgent{}, store.ErrNotFound
-	}
+	db := s.reader()
+	value, err := memoFor(ctx, db).Remember(memoKey("session-workspace", sessionID, nil), func() (any, error) {
+		var workspaceID string
+		err := db.QueryRowContext(ctx, `SELECT workspace_id FROM agent_sessions WHERE id = ?`, sessionID).Scan(&workspaceID)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = store.ErrNotFound
+		}
+		return workspaceID, err
+	})
 	if err != nil {
 		return store.PersonalAgent{}, err
 	}
+	workspaceID := value.(string)
 	agent, err := s.getAssistantWhere(ctx, `home_workspace_id = ? OR EXISTS (SELECT 1 FROM json_each(former_workspace_ids) WHERE value = ?)
 		ORDER BY home_workspace_id = ? DESC LIMIT 1`, workspaceID, workspaceID, workspaceID)
 	if !errors.Is(err, store.ErrNotFound) {
