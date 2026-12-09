@@ -115,5 +115,11 @@ export const windowsPlatformHost: PlatformHost = {
   // Windows managed browser sessions are tracked directly via Job Objects in
   // windows-browser-leases.ts rather than scanning process environments.
   listMarkedProcesses: () => [],
+  // Which folder a Windows process works in is not told without native
+  // calls: callers treat the answer as unknown.
+  listCommandProcesses() {
+    return undefined;
+  },
+
   osDescriptor: windowsOsDescriptor,
 };

@@ -5,6 +5,7 @@ import type { PlatformHost } from "./types.js";
 import { windowsPlatformHost } from "./win32.js";
 
 export type {
+  HostCommandProcess,
   HostOsDescriptor,
   HostProcessEntry,
   PlatformCapabilities,
