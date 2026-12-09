@@ -380,7 +380,9 @@ type ResourceLeaseStore interface {
 	RecordResourceOperation(ctx context.Context, record ResourceOperationRecord) error
 	// ListResourceOperations lists an instance's operations, newest first.
 	ListResourceOperations(ctx context.Context, resourceID string, limit int) ([]ResourceOperationRecord, error)
-	DeleteResourceOperations(ctx context.Context, before time.Time) (int64, error)
+	// DeleteResourceOperations deletes the audit of the operations named
+	// ops (all of them when none) that started before before.
+	DeleteResourceOperations(ctx context.Context, before time.Time, ops ...string) (int64, error)
 }
 
 // ResourceOperateRequest is resource_operate.

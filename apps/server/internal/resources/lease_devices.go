@@ -253,6 +253,11 @@ func (l *Leases) Sweep(ctx context.Context) error {
 		if _, err := l.store.DeleteResourceOperations(ctx, now.Add(-l.Config.EndedRetention)); err != nil {
 			return err
 		}
+		if l.Config.ComputeAuditRetention > 0 {
+			if _, err := l.store.DeleteResourceOperations(ctx, now.Add(-l.Config.ComputeAuditRetention), computeOperationNames()...); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

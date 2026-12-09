@@ -110,6 +110,16 @@ var computeOperations = []OperationSpec{
 	{Name: "cleanup", Mutates: true},
 }
 
+// computeOperationNames are the compute operations' names
+// (ComputeAuditRetention).
+func computeOperationNames() []string {
+	names := make([]string, 0, len(computeOperations))
+	for _, op := range computeOperations {
+		names = append(names, op.Name)
+	}
+	return names
+}
+
 // Bounds of compute operations; the worker enforces the same.
 const (
 	// MaxComputeRun bounds one run's timeoutSec.

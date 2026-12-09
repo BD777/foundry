@@ -61,6 +61,10 @@ type LeaseConfig struct {
 	MaxWait time.Duration
 	// EndedRetention: ended leases and the audit are kept this long.
 	EndedRetention time.Duration
+	// ComputeAuditRetention: the audit of compute operations is kept this
+	// long. Agents run and transfer on build machines in bulk (one
+	// get_file per piece): 234k of dev's 237k audit rows in 30 days.
+	ComputeAuditRetention time.Duration
 	// MaxResources bounds one all-or-nothing acquire.
 	MaxResources int
 }
@@ -75,6 +79,7 @@ func DefaultLeaseConfig() LeaseConfig {
 		QueueRetention:        time.Minute,
 		MaxWait:               10 * time.Minute,
 		EndedRetention:        30 * 24 * time.Hour,
+		ComputeAuditRetention: 7 * 24 * time.Hour,
 		MaxResources:          8,
 	}
 }
