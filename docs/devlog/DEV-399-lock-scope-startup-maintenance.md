@@ -329,6 +329,7 @@ dev 上 `chats` 545 行、132 MB，最大的工作区平均每行 274 KB，其�
   4. `env -i HOME="$HOME" PATH="$PATH" pm2 start foundry-server`，检查 healthz
 
   不要用 SIGHUP 平滑接管：交接时旧进程仍按拆表方式写聊天。dev 数据上合回约 5 s，停机约 10–20 s。
+
 - Worker 补发（`chat-digest-resend`）：Worker 以前对本地记录里已上传过的聊天一律跳过（`packages/worker/src/daemon/chat-uploads.ts:184`），且每个进程只比对一次，Server 交接时 Worker 只重连不重启，丢失的记录不会补。现在每个连接比对一次：记录里内容未变、但 Server 的消息数不同的聊天，整份重发一次；缺少计数视为未知。基线两条新测试失败，修复后 15/15（含 `native-chat-sync`）。随下一个 Worker 版本逐台发布。
 
 ### 事项列表的 Needs you 卡片（CHAT-19）
