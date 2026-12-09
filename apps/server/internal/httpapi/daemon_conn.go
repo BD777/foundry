@@ -123,12 +123,14 @@ type daemonConnection struct {
 	// sent, guarding against sending the same input twice; it is
 	// bookkeeping, not request correlation.
 	dispatchedSessions map[string]string
-	dispatchedMu       sync.Mutex
-	send               chan wsEnvelope
-	socket             *websocket.Conn
-	closeOnce          sync.Once
-	writeStarted       atomic.Bool
-	writeFinished      chan struct{}
+	// dispatchedAt is when each of those was sent (resendUnstarted).
+	dispatchedAt  map[string]time.Time
+	dispatchedMu  sync.Mutex
+	send          chan wsEnvelope
+	socket        *websocket.Conn
+	closeOnce     sync.Once
+	writeStarted  atomic.Bool
+	writeFinished chan struct{}
 	// closeCause is the first reason given for ending the connection; it is
 	// what the close frame tells the device.
 	closeCause   daemonCloseCause

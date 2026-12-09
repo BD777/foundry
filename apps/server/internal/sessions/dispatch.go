@@ -214,8 +214,9 @@ func (s *Service) ExpireDeviceWaits(ctx context.Context, now time.Time) error {
 
 // NoticeUnstarted tells each session that waits for a connected
 // device to start it, once per input, that it is waiting and on what. It
-// only says so: the session stays queued, nothing is failed or sent again
-// (a device that reconnects is sent its queued sessions as always).
+// only says so: the session stays queued and nothing is failed (the
+// daemon hub sends a long-unstarted input again, and a device that
+// reconnects is sent its queued sessions as always).
 func (s *Service) NoticeUnstarted(ctx context.Context) error {
 	queued, err := s.store.QueuedAgentSessions(ctx)
 	if err != nil {

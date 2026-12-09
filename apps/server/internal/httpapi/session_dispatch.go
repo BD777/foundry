@@ -57,6 +57,10 @@ func (c *daemonConnection) dispatchAgentSession(ctx context.Context, session sto
 		return nil
 	}
 	c.dispatchedSessions[session.ID] = attempt.ID
+	if c.dispatchedAt == nil {
+		c.dispatchedAt = map[string]time.Time{}
+	}
+	c.dispatchedAt[session.ID] = time.Now()
 	c.dispatchedMu.Unlock()
 	if err := c.sendAgentSession(ctx, session); err != nil {
 		c.clearDispatchedSession(session.ID)
@@ -325,7 +329,81 @@ func (c *daemonConnection) sessionDispatched(sessionID string, attemptID string)
 func (c *daemonConnection) clearDispatchedSession(sessionID string) {
 	c.dispatchedMu.Lock()
 	delete(c.dispatchedSessions, sessionID)
+	delete(c.dispatchedAt, sessionID)
 	c.dispatchedMu.Unlock()
+}
+
+// unstartedResendAfter is how long an input sent on a live connection may
+// stay queued before it is sent on that connection again. A Worker that
+// lost its execution host's acknowledgement (outcome unknown) neither
+// started it nor said so, and the input waited until the device happened
+// to reconnect (DEV-399, 2026-12-09: an hour). The Worker and its host
+// drop a repeat of an input they already hold, so a resend is safe.
+var unstartedResendAfter = 3 * time.Minute
+
+// ResendUnstarted sends each live connection's long-unstarted inputs again
+// (resendUnstarted).
+func (h *DaemonHub) ResendUnstarted(ctx context.Context, now time.Time) {
+	h.mu.Lock()
+	connections := make([]*daemonConnection, 0, len(h.connections))
+	for _, connection := range h.connections {
+		connections = append(connections, connection)
+	}
+	h.mu.Unlock()
+	for _, connection := range connections {
+		connection.resendUnstarted(ctx, now)
+	}
+}
+
+// resendUnstarted sends again the inputs this connection sent at least
+// unstartedResendAfter ago that are still queued under the same attempt
+// and that the device does not claim, through the queued-session sweep
+// (dispatchQueuedAgentSessions) so they go out in order with its checks.
+// Inputs that started or moved on are forgotten.
+func (c *daemonConnection) resendUnstarted(ctx context.Context, now time.Time) {
+	deviceID, _ := c.registrationSnapshot()
+	if deviceID == "" {
+		return
+	}
+	type sent struct {
+		attempt string
+		at      time.Time
+	}
+	due := map[string]sent{}
+	c.dispatchedMu.Lock()
+	for sessionID, at := range c.dispatchedAt {
+		if now.Sub(at) >= unstartedResendAfter {
+			due[sessionID] = sent{attempt: c.dispatchedSessions[sessionID], at: at}
+		}
+	}
+	c.dispatchedMu.Unlock()
+	workspaces := map[string]bool{}
+	for sessionID, input := range due {
+		session, err := c.hub.store.GetAgentSessionSummary(ctx, sessionID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		waiting := err == nil && session.Status == "queued" && session.DeviceID == deviceID &&
+			modeladmission.SessionAttempt(session).ID == input.attempt && !c.hub.HasActiveSession(deviceID, sessionID)
+		// Forget it only if no dispatcher sent it again meanwhile.
+		c.dispatchedMu.Lock()
+		current := c.dispatchedAt[sessionID]
+		if current.Equal(input.at) && c.dispatchedSessions[sessionID] == input.attempt {
+			delete(c.dispatchedSessions, sessionID)
+			delete(c.dispatchedAt, sessionID)
+		} else {
+			waiting = false
+		}
+		c.dispatchedMu.Unlock()
+		if waiting {
+			log.Printf("unstarted resend: device=%s session=%s input=%s age=%s: sent on this connection, still not started; sending it again",
+				deviceID, sessionID, session.Input.ID, now.Sub(input.at).Round(time.Second))
+			workspaces[session.WorkspaceID] = true
+		}
+	}
+	for workspaceID := range workspaces {
+		c.dispatchQueuedAgentSessions(workspaceID)
+	}
 }
 
 // channelLineage reports whether session came from a message channel,
