@@ -3,7 +3,13 @@ package sqlitestore
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -43,13 +49,112 @@ func (s *Store) logPoolWaits(ctx context.Context, every time.Duration, logf func
 		}
 		writerWaits, writerWaited := nextWriter.WaitCount-writer.WaitCount, nextWriter.WaitDuration-writer.WaitDuration
 		readerWaits, readerWaited := nextReader.WaitCount-reader.WaitCount, nextReader.WaitDuration-reader.WaitDuration
-		if writerWaited+readerWaited >= poolWaitLogFloor {
+		contended := writerWaited+readerWaited >= poolWaitLogFloor
+		uses := s.poolUses.take(contended)
+		if contended {
 			// A wait counts when it starts and adds its time when it ends,
 			// so the two may fall in different looks.
-			logf("sqlite pool waits in %s: writer waited %s (%d new waiters); read pool waited %s (%d new waiters, %d of %d connections in use)",
+			logf("sqlite pool waits in %s: writer waited %s (%d new waiters); read pool waited %s (%d new waiters, %d of %d connections in use)%s",
 				every, writerWaited.Round(time.Millisecond), writerWaits, readerWaited.Round(time.Millisecond), readerWaits,
-				nextReader.InUse, nextReader.MaxOpenConnections)
+				nextReader.InUse, nextReader.MaxOpenConnections, uses)
 		}
 		writer, reader = nextWriter, nextReader
+	}
+}
+
+// The pools poolUses counts.
+const (
+	writerPool = 0
+	readPool   = 1
+)
+
+// poolUsesTop is how many callers a contended look names per pool.
+const poolUsesTop = 5
+
+// poolUseSample: of the connections taken while the pools are contended,
+// every poolUseSample-th is attributed. Reading the caller's stack costs
+// CPU the starved host is short of, so only a sample pays it; the counts
+// are of that sample.
+const poolUseSample = 16
+
+// poolUses counts, while the pools are contended, who takes their
+// connections: the store method and the code outside the store that called
+// it, for one in poolUseSample of them. It counts only from the look after
+// one that found waits, so a calm server pays one atomic load per query.
+type poolUses struct {
+	on    atomic.Bool
+	seen  atomic.Uint64
+	mu    sync.Mutex
+	sites [2]map[string]int
+}
+
+func newPoolUses() *poolUses {
+	return &poolUses{sites: [2]map[string]int{{}, {}}}
+}
+
+// note counts the caller of the store method that takes a connection of
+// pool, while counting is on.
+func (u *poolUses) note(pool int) {
+	if u == nil || !u.on.Load() || u.seen.Add(1)%poolUseSample != 0 {
+		return
+	}
+	site := poolUseSite()
+	u.mu.Lock()
+	u.sites[pool][site]++
+	u.mu.Unlock()
+}
+
+// take returns what was counted since the last look, as text for the log
+// line, and counts on during the next look only if this one was contended.
+func (u *poolUses) take(contended bool) string {
+	if u == nil {
+		return ""
+	}
+	u.mu.Lock()
+	sites := u.sites
+	u.sites = [2]map[string]int{{}, {}}
+	u.mu.Unlock()
+	u.on.Store(contended)
+	var text strings.Builder
+	for pool, label := range []string{"writer", "read pool"} {
+		if len(sites[pool]) == 0 {
+			continue
+		}
+		type count struct {
+			site string
+			n    int
+		}
+		counts := make([]count, 0, len(sites[pool]))
+		for site, n := range sites[pool] {
+			counts = append(counts, count{site, n})
+		}
+		slices.SortFunc(counts, func(a, b count) int { return b.n - a.n })
+		parts := make([]string, 0, poolUsesTop)
+		for _, c := range counts[:min(len(counts), poolUsesTop)] {
+			parts = append(parts, fmt.Sprintf("%d %s", c.n, c.site))
+		}
+		fmt.Fprintf(&text, "; %s taken by (1 in %d sampled) %s", label, poolUseSample, strings.Join(parts, ", "))
+	}
+	return text.String()
+}
+
+// poolUseSite is "storeMethod <- caller": the outermost Store method on the
+// stack, and the first frame outside the package.
+func poolUseSite() string {
+	pcs := make([]uintptr, 16)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs)])
+	method := ""
+	for {
+		frame, more := frames.Next()
+		name := frame.Function[strings.LastIndex(frame.Function, "/")+1:]
+		if !strings.HasPrefix(name, "sqlitestore.") {
+			return method + " <- " + name
+		}
+		if strings.HasPrefix(name, "sqlitestore.(*Store).") {
+			method = strings.TrimPrefix(name, "sqlitestore.")
+		}
+		if !more {
+			return method
+		}
 	}
 }

@@ -41,7 +41,7 @@ func OpenTestTemplate(path string, options Options) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{db: db}
+	s := &Store{db: db, poolUses: newPoolUses()}
 	for _, stmt := range []string{
 		"PRAGMA journal_mode = WAL",
 		"PRAGMA synchronous = OFF",

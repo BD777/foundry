@@ -31,6 +31,10 @@ type Store struct {
 	itemChanges func(store.PersonalAgentItemChange)
 	// extraDeferred are deferred migrations a test adds (Options).
 	extraDeferred []deferredMigration
+	// poolUses names who takes the pools' connections while they are
+	// contended (LogPoolWaits); nil in a transaction's Store, which holds
+	// its connection.
+	poolUses *poolUses
 }
 
 // readerConnections bounds the read pool. The server runs on small
@@ -70,7 +74,7 @@ func OpenWithOptions(path string, options Options) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{db: db, extraDeferred: options.extraDeferred}
+	s := &Store{db: db, extraDeferred: options.extraDeferred, poolUses: newPoolUses()}
 	if err := s.configure(); err != nil {
 		_ = db.Close()
 		return nil, err

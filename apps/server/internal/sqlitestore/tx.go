@@ -41,6 +41,7 @@ func (s *Store) conn() dbExecutor {
 	if s.exec != nil {
 		return s.exec
 	}
+	s.poolUses.note(writerPool)
 	return s.db
 }
 
@@ -56,8 +57,10 @@ func (s *Store) reader() dbExecutor {
 		return s.exec
 	}
 	if s.read != nil {
+		s.poolUses.note(readPool)
 		return s.read
 	}
+	s.poolUses.note(writerPool)
 	return s.db
 }
 
@@ -72,6 +75,9 @@ func (s *Store) readSnapshot(ctx context.Context, fn func(db dbExecutor) error) 
 	pool := s.read
 	if pool == nil {
 		pool = s.db
+		s.poolUses.note(writerPool)
+	} else {
+		s.poolUses.note(readPool)
 	}
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
@@ -89,6 +95,7 @@ func (s *Store) withTx(ctx context.Context, fn func(tx *Store) error) error {
 	if s.exec != nil {
 		return fn(s)
 	}
+	s.poolUses.note(writerPool)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)

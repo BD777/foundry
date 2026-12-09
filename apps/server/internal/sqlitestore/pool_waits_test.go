@@ -58,3 +58,34 @@ func TestPoolWaitsAreLogged(t *testing.T) {
 		t.Fatalf("logged %q; want the read that waited about 1.5 s for the read pool", joined)
 	}
 }
+
+// While the pools are contended, the look names the store methods, and
+// their callers, that took the connections: one in poolUseSample of them,
+// so a starved host does not read the stack of every query.
+func TestContendedPoolUsesAreSampled(t *testing.T) {
+	t.Parallel()
+	db := newTestStore(t)
+	ctx := context.Background()
+	if _, err := db.RemovedDeviceCredential(ctx, "before"); err != nil {
+		t.Fatal(err)
+	}
+	if got := db.poolUses.take(true); got != "" {
+		t.Fatalf("counted %q while not contended", got)
+	}
+	db.poolUses.seen.Store(0)
+	for range 2 * poolUseSample {
+		if _, err := db.RemovedDeviceCredential(ctx, "nobody"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := db.poolUses.take(false)
+	if !strings.Contains(got, "read pool taken by (1 in 16 sampled) 2 (*Store).RemovedDeviceCredential <- ") {
+		t.Fatalf("counted %q; want 2 of the %d reads of RemovedDeviceCredential", got, 2*poolUseSample)
+	}
+	if _, err := db.RemovedDeviceCredential(ctx, "after"); err != nil {
+		t.Fatal(err)
+	}
+	if got := db.poolUses.take(false); got != "" {
+		t.Fatalf("counted %q after the contention ended", got)
+	}
+}
