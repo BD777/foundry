@@ -89,9 +89,13 @@ type daemonConnection struct {
 	nativeArchiveMu sync.Mutex
 	claimMu         sync.Mutex
 	claimCursor     int
-	activeSessions  map[string]bool
-	activeMu        sync.Mutex
-	deviceID        string
+	// claims and queued coalesce the claim passes and queued-session
+	// sends its registrations ask for (reconnect_work.go).
+	claims         coalesced
+	queued         queuedDispatch
+	activeSessions map[string]bool
+	activeMu       sync.Mutex
+	deviceID       string
 	// actor is the device credential behind the socket; every registration
 	// on it must name that device.
 	actor Actor

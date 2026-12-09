@@ -175,9 +175,8 @@ var inboundHandlers = map[string]inboundHandler{
 				}
 				c.reply(wsEnvelope{Type: wsRegisteredType, ID: envelope.ID})
 				c.hub.queueSkillPreparation()
-				workspaceID := reply.Registration.Workspace.ID
-				c.hub.work.Go(func() { c.dispatchQueuedAgentSessions(workspaceID) })
-				c.hub.work.Go(c.claimAndSend)
+				c.dispatchQueued(reply.Registration.Workspace.ID)
+				c.askForClaims()
 			}
 			return nil
 		})
@@ -248,9 +247,9 @@ func (c *daemonConnection) onHello(_ context.Context, envelope wsEnvelope) error
 	if c.hub.onDeviceConnected != nil {
 		c.hub.work.Go(func() { c.hub.onDeviceConnected(c.lifetime, deviceID) })
 	}
-	c.hub.work.Go(c.claimAndSend)
+	c.askForClaims()
 	// A daemon serves several workspaces; hello names only one of them.
-	c.hub.work.Go(func() { c.dispatchQueuedAgentSessions("") })
+	c.dispatchQueued("")
 	c.hub.work.Go(c.recoverOrphanedAgentSessions)
 	c.hub.work.Go(func() { c.hub.reconcileNativeArchives(deviceID) })
 	return nil
@@ -276,7 +275,7 @@ func (c *daemonConnection) onHeartbeat(_ context.Context, envelope wsEnvelope) e
 
 func (c *daemonConnection) onReadyForIssue(_ context.Context, envelope wsEnvelope) error {
 	c.reply(wsEnvelope{Type: wsAckType, ID: envelope.ID})
-	c.hub.work.Go(c.claimAndSend)
+	c.askForClaims()
 	return nil
 }
 
