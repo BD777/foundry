@@ -382,8 +382,9 @@ func defaultDependencies() dependencies {
 		logf: log.Printf,
 		openStore: func(cfg config) (serverStore, error) {
 			return sqlitestore.OpenWithOptions(cfg.DBPath, sqlitestore.Options{
-				SeedDemo:      cfg.SeedDemo,
-				SecretKeyPath: cfg.SecretKeyPath,
+				SeedDemo:         cfg.SeedDemo,
+				SecretKeyPath:    cfg.SecretKeyPath,
+				MaintenanceHours: cfg.MaintenanceHours,
 			})
 		},
 	}

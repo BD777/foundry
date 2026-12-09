@@ -106,6 +106,16 @@ type deferredTiming struct {
 	quietFor, sample, maxWait time.Duration
 	largeRows                 int64
 	largeQuietFor             time.Duration
+	// calmWindow, calmBusy and calmWait say when the writer is calm
+	// (waitForQuietWriter); 0 for calmWindow is ten samples.
+	calmWindow time.Duration
+	calmBusy   float64
+	calmWait   time.Duration
+	// maintenance are the hours in which a large step needs only quietFor
+	// of calm (Options.MaintenanceHours).
+	maintenance MaintenanceHours
+	// now is the clock, time.Now unless a test sets it.
+	now func() time.Time
 	// splitBudget bounds one write of a batched step
 	// (splitChatTranscripts): it goes on while under the budget, and does
 	// at least one item. The largest chat on dev (1 MB) took 135 ms to
@@ -120,6 +130,74 @@ var defaultDeferredTiming = deferredTiming{
 	largeRows:     50_000,
 	largeQuietFor: 5 * time.Minute,
 	splitBudget:   50 * time.Millisecond,
+	// On dev a 10 s look with the pools under 1 s of waits in all is not
+	// logged as contended; outside restart waves and bursts most are not
+	// (pool-wait lines 2026-12-08/09: 30–150 contended looks an hour of 360).
+	// A calm look is well under that: the writer in use in at most half of
+	// its samples, its waiters waiting at most 100 ms.
+	calmWindow:  10 * time.Second,
+	calmBusy:    0.5,
+	calmWait:    100 * time.Millisecond,
+	maintenance: MaintenanceHours{From: 0, To: 6 * time.Hour},
+}
+
+// MaintenanceHours is the part of each day, in Location (the server's own
+// when nil), in which large deferred steps need only the calm small ones
+// need: From and To are times of day, To after From.
+type MaintenanceHours struct {
+	From, To time.Duration
+	Location *time.Location
+}
+
+// String is the hours as "HH:MM–HH:MM Zone".
+func (h MaintenanceHours) String() string {
+	clock := func(d time.Duration) string { return fmt.Sprintf("%02d:%02d", int(d.Hours()), int(d.Minutes())%60) }
+	location := h.Location
+	if location == nil {
+		location = time.Local
+	}
+	return clock(h.From) + "–" + clock(h.To) + " " + location.String()
+}
+
+// resolveMaintenanceHours gives the hours their zone: the one
+// FOUNDRY_MAINTENANCE_HOURS named (Options), else the owner's own timezone
+// as their assistant knows it, else the server's. The server's zone is not
+// the person's: on dev (UTC-5) 00:00–06:00 there is 13:00–19:00 in Beijing,
+// the person's working hours. Its answer says which it is, for the log.
+func (s *Store) resolveMaintenanceHours(ctx context.Context, hours MaintenanceHours) (MaintenanceHours, string) {
+	if s.maintenance != nil {
+		return *s.maintenance, "FOUNDRY_MAINTENANCE_HOURS"
+	}
+	if hours.Location != nil {
+		return hours, "set"
+	}
+	var zone string
+	err := s.reader().QueryRowContext(ctx, `SELECT json_extract(a.settings_json, '$.timezone') FROM assistants a
+		JOIN users u ON u.id = a.owner_user_id
+		WHERE u.role = 'admin' AND u.disabled_at IS NULL AND COALESCE(json_extract(a.settings_json, '$.timezone'), '') <> ''
+		ORDER BY u.created_at, u.id, a.is_default DESC LIMIT 1`).Scan(&zone)
+	if err == nil {
+		if location, loadErr := time.LoadLocation(zone); loadErr == nil {
+			hours.Location = location
+			return hours, "the owner's timezone"
+		}
+	}
+	return hours, "the server's zone"
+}
+
+// contains reports whether at falls in the hours.
+func (h MaintenanceHours) contains(at time.Time) bool {
+	if h.To <= h.From {
+		return false
+	}
+	location := h.Location
+	if location == nil {
+		location = time.Local
+	}
+	local := at.In(location)
+	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
+	since := local.Sub(day)
+	return since >= h.From && since < h.To
 }
 
 func (s *Store) deferredSteps() []deferredMigration {
@@ -169,11 +247,14 @@ func (s *Store) RunDeferredMigrations(ctx context.Context) error {
 // it once the server it replaced has exited; until the steps ran, their
 // queries run without them.
 func (s *Store) RunDeferredMigrationsWhenQuiet(ctx context.Context) error {
+	timing := s.timing()
+	var source string
+	timing.maintenance, source = s.resolveMaintenanceHours(ctx, timing.maintenance)
+	log.Printf("deferred migrations: maintenance hours %s (%s)", timing.maintenance, source)
 	pending, err := s.pendingDeferred(ctx)
 	if err != nil || len(pending) == 0 {
 		return err
 	}
-	timing := s.timing()
 	var small, large []deferredMigration
 	for _, step := range pending {
 		if step.rows >= timing.largeRows {
@@ -189,20 +270,27 @@ func (s *Store) RunDeferredMigrationsWhenQuiet(ctx context.Context) error {
 			return err
 		}
 		if quiet {
-			log.Printf("deferred migrations: %d small to run, the writer was quiet after %s", len(small), waited.Round(time.Second))
+			log.Printf("deferred migrations: %d small to run, the writer was calm after %s", len(small), waited.Round(time.Second))
 		} else {
-			log.Printf("deferred migrations: %d small to run, the writer was not quiet within %s; running them anyway", len(small), waited.Round(time.Second))
+			log.Printf("deferred migrations: %d small to run, the writer was not calm within %s; running them anyway", len(small), waited.Round(time.Second))
 		}
 		if err := s.runDeferred(ctx, small); err != nil {
 			return err
 		}
 	}
 	for _, step := range large {
-		waited, _ := s.waitForQuietWriter(ctx, timing.largeQuietFor, timing.sample, 0)
+		// Outside the maintenance hours a large step needs largeQuietFor of
+		// calm writer; inside them, what a small one needs.
+		waited, _ := s.waitForCalmWriter(ctx, timing.sample, func(now time.Time) time.Duration {
+			if timing.maintenance.contains(now) {
+				return timing.quietFor
+			}
+			return timing.largeQuietFor
+		}, 0)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		log.Printf("deferred migration %s: the writer was quiet after %s", step.name, waited.Round(time.Second))
+		log.Printf("deferred migration %s: the writer was calm after %s", step.name, waited.Round(time.Second))
 		if err := s.runDeferred(ctx, []deferredMigration{step}); err != nil {
 			return err
 		}
@@ -212,10 +300,14 @@ func (s *Store) RunDeferredMigrationsWhenQuiet(ctx context.Context) error {
 
 // timing is defaultDeferredTiming, or a test's (Options).
 func (s *Store) timing() deferredTiming {
+	timing := defaultDeferredTiming
 	if s.deferredTiming != nil {
-		return *s.deferredTiming
+		timing = *s.deferredTiming
 	}
-	return defaultDeferredTiming
+	if s.maintenance != nil {
+		timing.maintenance = *s.maintenance
+	}
+	return timing
 }
 
 func (s *Store) runDeferred(ctx context.Context, steps []deferredMigration) error {
@@ -234,29 +326,67 @@ func (s *Store) runDeferred(ctx context.Context, steps []deferredMigration) erro
 // at every look, every sample, its connection was free and no caller had
 // waited for it since the look before. It gives up after maxWait (quiet
 // false; never when maxWait is 0), or when ctx ends.
+// waitForQuietWriter waits until the writer has been calm for quietFor,
+// looked at every sample, or until maxWait (0: no limit). Calm is a load,
+// not silence: on a live server something writes every few seconds, and a
+// writer that had to be idle for 30 s never was (DEV-399, CHAT-28: both
+// deferred steps of 2026-12-09 ran only when forced). A window of
+// calmWindow is calm when the writer was in use in at most calmBusy of the
+// looks and its waiters waited at most calmWait in all.
 func (s *Store) waitForQuietWriter(ctx context.Context, quietFor, sample, maxWait time.Duration) (waited time.Duration, quiet bool) {
-	started := time.Now()
+	return s.waitForCalmWriter(ctx, sample, func(time.Time) time.Duration { return quietFor }, maxWait)
+}
+
+// waitForCalmWriter is waitForQuietWriter with the calm it needs asked at
+// each look (a large step needs less in the maintenance hours).
+func (s *Store) waitForCalmWriter(ctx context.Context, sample time.Duration, need func(time.Time) time.Duration, maxWait time.Duration) (waited time.Duration, quiet bool) {
+	timing := s.timing()
+	clock := timing.now
+	if clock == nil {
+		clock = time.Now
+	}
+	started := clock()
+	// A look covers calmWindow, and at most a third of the calm needed, so
+	// the calm is seen over several looks.
+	window := timing.calmWindow
+	if third := need(started) / 3; window <= 0 || third < window {
+		window = third
+	}
+	window = max(window, sample)
 	deadline := started.Add(maxWait)
 	ticker := time.NewTicker(sample)
 	defer ticker.Stop()
-	quietSince := started
-	waits := s.db.Stats().WaitCount
+	var calmFor time.Duration
+	windowStart, looks, busy := started, 0, 0
+	stats := s.db.Stats()
+	waitedBefore := stats.WaitDuration
 	for {
 		select {
 		case <-ctx.Done():
-			return time.Since(started), false
-		case now := <-ticker.C:
-			stats := s.db.Stats()
-			if stats.InUse > 0 || stats.WaitCount != waits {
-				quietSince = now
+			return clock().Sub(started), false
+		case <-ticker.C:
+		}
+		now := clock()
+		stats = s.db.Stats()
+		looks++
+		if stats.InUse > 0 {
+			busy++
+		}
+		if now.Sub(windowStart) >= window {
+			waitedIn := stats.WaitDuration - waitedBefore
+			calm := float64(busy) <= timing.calmBusy*float64(looks) && waitedIn <= timing.calmWait
+			if calm {
+				calmFor += now.Sub(windowStart)
+			} else {
+				calmFor = 0
 			}
-			waits = stats.WaitCount
-			if now.Sub(quietSince) >= quietFor {
+			windowStart, looks, busy, waitedBefore = now, 0, 0, stats.WaitDuration
+			if calm && calmFor >= need(now) {
 				return now.Sub(started), true
 			}
-			if maxWait > 0 && !now.Before(deadline) {
-				return now.Sub(started), false
-			}
+		}
+		if maxWait > 0 && !now.Before(deadline) {
+			return now.Sub(started), false
 		}
 	}
 }
