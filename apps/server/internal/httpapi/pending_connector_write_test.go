@@ -1,8 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -242,5 +246,137 @@ func TestAssistantAllowsAHelpersWriteWithThePersonsWords(t *testing.T) {
 	}
 	if text, failed := call("needs_you", map[string]any{"op": "resolve", "itemId": ownItem.ID, "answer": "Approve", "personQuote": "没写的话补充一下"}); !failed || !strings.Contains(text, "only the person allows") {
 		t.Fatalf("the assistant allowing its own write = %v %s", failed, text)
+	}
+}
+
+func groupedWriteProposal(t *testing.T, f digestFixture, agent store.PersonalAgent, spec connectors.ConnectorConfirmationSpec) store.PersonalAgentProposal {
+	t.Helper()
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposal, err := f.db.CreatePersonalAgentProposal(context.Background(), store.PersonalAgentProposal{
+		UserID: f.aliceID, AssistantID: agent.ID, SessionID: "sess_grouped", Kind: store.PersonalAgentProposalConnectorWrite,
+		WorkspaceID: agent.WorkspaceID, Spec: raw, Summary: "wants a write",
+		ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return proposal
+}
+
+func pendingItemOfProposal(t *testing.T, f digestFixture, proposalID string) store.PendingItem {
+	t.Helper()
+	items, err := f.db.ListPendingItems(context.Background(), f.aliceID, []string{store.PendingOpen, store.PendingDone}, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if item.Key == connectorWritePendingKey(proposalID) {
+			return item
+		}
+	}
+	t.Fatalf("no item for proposal %s", proposalID)
+	return store.PendingItem{}
+}
+
+// The agent's sentence and group key reach the item, and writes of one
+// purpose share a group: by the agent's key, else by the operation, else by
+// the same request line over different objects (DEV-412).
+func TestConnectorWriteItemCarriesThePurposeAndGroup(t *testing.T) {
+	t.Parallel()
+	asc := func(id string) connectors.ConnectorConfirmationSpec {
+		return connectors.ConnectorConfirmationSpec{
+			AccountID: "xacc_asc", AccountName: "Team key", Connector: "appstoreconnect",
+			Method: "PATCH", Path: "/api/connectors/appstoreconnect/gateway/v1/subscriptions/" + id,
+		}
+	}
+	monthly, yearly := asc("6837957460"), asc("6837957313")
+	if connectorWriteGroup(monthly, false) != connectorWriteGroup(yearly, false) {
+		t.Fatalf("the same change to two objects is two groups: %q, %q", connectorWriteGroup(monthly, false), connectorWriteGroup(yearly, false))
+	}
+	other := asc("6837957313")
+	other.Method = "DELETE"
+	if connectorWriteGroup(other, false) == connectorWriteGroup(yearly, false) {
+		t.Fatal("a delete grouped with a patch")
+	}
+	keyed := monthly
+	keyed.Group = "review-notes"
+	if got := connectorWriteGroup(keyed, false); got != "key:review-notes" {
+		t.Fatalf("the agent's key = %q", got)
+	}
+	named := monthly
+	named.Operation = "Update a subscription"
+	if got := connectorWriteGroup(named, true); got != "op:xacc_asc:Update a subscription" {
+		t.Fatalf("the operation group = %q", got)
+	}
+
+	f := newDigestFixture(t)
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	keyed.Purpose = "Blinklet Pro monthly: update the review note"
+	proposal := groupedWriteProposal(t, f, agent, keyed)
+	f.server.connectorProposalCreated(proposal)
+	detail := pendingItemOfProposal(t, f, proposal.ID).ConnectorWrite
+	if detail == nil || detail.Purpose != keyed.Purpose || detail.Group != "key:review-notes" || detail.OperationNamed {
+		t.Fatalf("the item's detail = %+v", detail)
+	}
+}
+
+// Writes of one group are decided one by one: each replays on its own, a
+// failed one does not stop another, a declined one sends nothing, and each
+// item keeps its own outcome (DEV-412).
+func TestGroupedConnectorWritesAreDecidedAndReplayedIndependently(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	proposals := make([]store.PersonalAgentProposal, 3)
+	for index, id := range []string{"1", "2", "3"} {
+		spec := connectors.ConnectorConfirmationSpec{
+			AccountID: "xacc_asc", AccountName: "Team key", Connector: "appstoreconnect",
+			Method: "PATCH", Path: "/v1/subscriptions/" + id, Replay: true, Group: "review-notes",
+			Purpose: "Subscription " + id + ": update the review note",
+		}
+		proposals[index] = groupedWriteProposal(t, f, agent, spec)
+		f.server.connectorProposalCreated(proposals[index])
+	}
+	var replayed []string
+	f.server.assistant.ConnectorReplay = func(_ context.Context, proposal store.PersonalAgentProposal) (string, error) {
+		replayed = append(replayed, proposal.ID)
+		if proposal.ID == proposals[0].ID {
+			return "", errors.New("the connector answered 409")
+		}
+		return "", nil
+	}
+	decide := func(proposal store.PersonalAgentProposal, allow bool) {
+		t.Helper()
+		item := pendingItemOfProposal(t, f, proposal.ID)
+		body, _ := json.Marshal(map[string]bool{"allow": allow})
+		request := httptest.NewRequest(http.MethodPost, "/api/pending-items/"+item.ID+"/decide", bytes.NewReader(body))
+		request.SetPathValue("id", item.ID)
+		request = request.WithContext(actorInContext(request.Context(), Actor{Kind: ActorAccount, Account: &store.User{ID: f.aliceID}}))
+		recorder := httptest.NewRecorder()
+		f.server.handleDecidePendingItem(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("decide %s = %d %s", proposal.ID, recorder.Code, recorder.Body.String())
+		}
+	}
+	decide(proposals[0], true)
+	decide(proposals[1], true)
+	decide(proposals[2], false)
+
+	if len(replayed) != 2 || replayed[0] != proposals[0].ID || replayed[1] != proposals[1].ID {
+		t.Fatalf("replays = %v, want the two allowed writes only", replayed)
+	}
+	want := []struct{ answer, reason string }{
+		{store.PersonalAgentProposalFailed, "the connector answered 409"},
+		{store.PersonalAgentProposalApplied, ""},
+		{store.PersonalAgentProposalDeclined, ""},
+	}
+	for index, proposal := range proposals {
+		item := pendingItemOfProposal(t, f, proposal.ID)
+		if item.State != store.PendingDone || item.Answer != want[index].answer || item.AnswerReason != want[index].reason {
+			t.Fatalf("write %d: state %s answer %q reason %q, want %q %q", index+1, item.State, item.Answer, item.AnswerReason, want[index].answer, want[index].reason)
+		}
 	}
 }

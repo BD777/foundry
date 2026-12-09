@@ -213,6 +213,11 @@ type ConfirmationRequest struct {
 	Replay bool
 	// Operation names what the write does in the person's words.
 	Operation string
+	// Purpose is the session's own one-sentence account of the write and
+	// Group the key it shares with the writes made for the same purpose
+	// (WriteSummaryHeader, WriteGroupHeader); both may be empty.
+	Purpose string
+	Group   string
 	// AssistantID is the assistant whose permission package required the
 	// confirmation (DEV-191); its proposals hold the card.
 	AssistantID string

@@ -54,6 +54,16 @@ Never run a tool's own login, logout, token export or profile switch:
 credentials stay with Foundry or on the device, and a missing permission is
 re-authorized by the person in Foundry's Connectors.
 
+A write that needs the person's approval waits on a card. On any request
+through a gateway you may add two optional headers; Foundry removes them and
+they change nothing that is sent. `X-Foundry-Write-Summary` is one plain
+sentence on what this write does (at most 140 characters, ASCII or
+percent-encoded UTF-8), e.g. `Blinklet Pro monthly: update the review note`;
+it is the card's title. `X-Foundry-Write-Group` is a short key (at most 60
+characters) shared by the writes you make for one purpose: they share one
+card, and the person can allow them together or one by one. Repeating an
+approved request needs neither header.
+
 - **Feishu** (`FEISHU_PROFILE`): `feishu-cli` uses the selected profile;
   other connected accounts are further `foundry-…` profiles for `--profile`.
   Calls go through Foundry's gateway, as the person or as the app's bot; the

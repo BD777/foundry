@@ -321,8 +321,15 @@ type PendingConnectorWriteDetail struct {
 	// Action says what the write does: message (it carries a message's
 	// text), reaction, or write (anything else). Operation names it in the
 	// person's words; Preview and Body show what the recorded request sends.
-	Action           string   `json:"action,omitempty"`
-	Operation        string   `json:"operation,omitempty"`
+	Action    string `json:"action,omitempty"`
+	Operation string `json:"operation,omitempty"`
+	// OperationNamed says Operation came from the connector's own route or
+	// write summary, not from the request line.
+	OperationNamed bool `json:"operationNamed,omitempty"`
+	// Purpose is the session's own one-sentence account of the write, and
+	// Group the key that puts writes made for one purpose on one card.
+	Purpose          string   `json:"purpose,omitempty"`
+	Group            string   `json:"group,omitempty"`
 	ExpiresAt        string   `json:"expiresAt,omitempty"`
 	Preview          []string `json:"preview,omitempty"`
 	Body             string   `json:"body,omitempty"`

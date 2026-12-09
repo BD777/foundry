@@ -11,6 +11,7 @@ import {
   answerIssueQuestion,
   answerPendingItem,
   decidePendingItem,
+  type PendingWriteOutcome,
   enqueueChatMessage,
   isAbortError,
   listPendingItems,
@@ -58,8 +59,17 @@ export interface PendingItems {
   ) => Promise<void>;
   /** Asks for one more attempt of an unprocessed assistant message. */
   retry: (item: PendingItem) => Promise<void>;
-  /** Allows or refuses the connector write an item stands for (DEV-265). */
-  decide: (item: PendingItem, allow: boolean) => Promise<void>;
+  /**
+   * Allows or refuses the connector write an item stands for (DEV-265). The
+   * answered item stays listed with its outcome (`decidedHere`), also across
+   * reads, until `release`; it leaves the open counts at once.
+   */
+  decide: (item: PendingItem, allow: boolean) => Promise<PendingWriteOutcome>;
+  /**
+   * Lets the list forget the writes answered here (kept on their card with
+   * `decidedHere` until then), and reads the list afresh, which drops them.
+   */
+  release: (ids: readonly string[]) => void;
 }
 
 /**
@@ -76,6 +86,8 @@ export function usePendingItems(enabled = true): PendingItems {
     controller: AbortController;
     refreshQueued: boolean;
   } | null>(null);
+  // Connector writes answered here, kept on their card with the outcome.
+  const decided = useRef(new Map<string, PendingItem>());
   const answerRequests = useRef(
     new Map<string, { payload: string; requestId: string }>(),
   );
@@ -101,7 +113,7 @@ export function usePendingItems(enabled = true): PendingItems {
     listPendingItems({ signal })
       .then((value) => {
         if (signal.aborted) return;
-        setList(shownList(value));
+        setList(withDecided(shownList(value), decided.current));
         setFailed(false);
       })
       .catch((reason: unknown) => {
@@ -242,15 +254,34 @@ export function usePendingItems(enabled = true): PendingItems {
     [refresh],
   );
 
-  const decide = useCallback<PendingItems["decide"]>(
-    async (item, allow) => {
-      await decidePendingItem(item.id, allow);
+  const decide = useCallback<PendingItems["decide"]>(async (item, allow) => {
+    const outcome = await decidePendingItem(item.id, allow);
+    decided.current.set(item.id, { ...item, decidedHere: outcome });
+    setList((current) => current && withDecided(current, decided.current));
+    return outcome;
+  }, []);
+
+  const release = useCallback(
+    (ids: readonly string[]) => {
+      for (const id of ids) decided.current.delete(id);
+      // A read that began before the answers must not bring the writes back
+      // as open: the read that follows is a fresh one.
       refresh(true);
     },
     [refresh],
   );
 
-  return { list, failed, refresh, changeState, reply, replySet, retry, decide };
+  return {
+    list,
+    failed,
+    refresh,
+    changeState,
+    reply,
+    replySet,
+    retry,
+    decide,
+    release,
+  };
 }
 
 /** The list the app shows: without Issues' items while Issues are off. */
@@ -271,6 +302,34 @@ function withItem(list: PendingItemList, item: PendingItem): PendingItemList {
   );
 }
 
+/**
+ * The list with the writes answered here shown as answered: still on their
+ * card with the outcome (as open, so a group's card keeps all its rows), and
+ * not counted.
+ */
+function withDecided(
+  list: PendingItemList,
+  decided: ReadonlyMap<string, PendingItem>,
+): PendingItemList {
+  if (!decided.size) return list;
+  const known = new Set(list.items.map((item) => item.id));
+  const items = [
+    ...list.items.map((item) => {
+      const kept = decided.get(item.id);
+      return kept
+        ? {
+            ...kept,
+            ...item,
+            state: "open" as const,
+            decidedHere: kept.decidedHere,
+          }
+        : item;
+    }),
+    ...[...decided.values()].filter((item) => !known.has(item.id)),
+  ];
+  return recounted(items, list.assistants);
+}
+
 /** `items` with their open counts; a notice counts only as a notice. */
 function recounted(
   items: PendingItem[],
@@ -281,7 +340,7 @@ function recounted(
   let assistantOpen = 0;
   let noticeOpen = 0;
   for (const shown of items) {
-    if (shown.state !== "open") continue;
+    if (shown.state !== "open" || shown.decidedHere) continue;
     if (shown.handler === "assistant") {
       assistantOpen += 1;
       continue;

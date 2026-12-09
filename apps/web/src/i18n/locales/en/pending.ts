@@ -243,7 +243,22 @@ export const pending = {
       originHelper: "from a helper of the assistant",
       allow: "Allow",
       decline: "Don't allow",
+      outcome: {
+        applied: "Allowed — sent",
+        failed: "Allowed, but not sent: {{error}}",
+        failedNoReason: "Allowed, but not sent",
+        declined: "Not allowed — nothing was sent",
+        accepted: "Allowed — the assistant will resend it",
+      },
       failed: "The answer could not be recorded: {{error}}",
+    },
+    writeSet: {
+      title: "Allow these {{count}} writes?",
+      allowAll: "Allow all {{count}}",
+      decidedTitle: "{{count}} writes decided",
+      progress: "{{done}} of {{count}} decided",
+      declineAll: "Don't allow any",
+      sharedDetails: "Request details, the same for all {{count}} writes",
     },
   },
   failure: {

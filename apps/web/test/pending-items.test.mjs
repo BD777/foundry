@@ -16,6 +16,7 @@ const { i18n } = await import("../src/i18n/index.ts");
 await i18n.changeLanguage("en");
 const {
   groupPendingItems,
+  pendingCards,
   pendingForSession,
   pendingFailure,
   pendingHeadline,
@@ -1789,11 +1790,14 @@ test("a connector write says what would be written where, and allows exactly it"
   assert.ok(decided, JSON.stringify(calls));
   assert.equal(decided.method, "POST");
   assert.deepEqual(decided.body, { allow: true });
-  await act(async () => buttonNamed(card, "Don't allow")?.click());
-  const declined = calls.filter((call) =>
-    call.path.endsWith("/api/pending-items/pnd_write_1/decide"),
+  // The answer stays on the card as what became of the write; the buttons go.
+  assert.match(card.textContent, /Allowed — the assistant will resend it/);
+  assert.equal(buttonNamed(card, "Allow"), undefined);
+  await act(async () => buttonNamed(cards[2], "Don't allow").click());
+  const declined = calls.find((call) =>
+    call.path.endsWith("/api/pending-items/pnd_write_3/decide"),
   );
-  assert.deepEqual(declined.at(-1).body, { allow: false });
+  assert.deepEqual(declined.body, { allow: false });
   await act(async () => root.unmount());
   host.remove();
 });
@@ -3343,4 +3347,324 @@ test("an assistant question set sends one complete ordered answer", async () => 
     await act(async () => root.unmount());
     host.remove();
   }
+});
+
+const subscriptionWrite = (id, createdAt, fields = {}, detail = {}) =>
+  item({
+    id,
+    source: "connector_write",
+    assistantId: "asst_1",
+    assistantName: "Ada",
+    sessionId: "sess_1",
+    title: "Canwen Deng 团队密钥",
+    excerpt: "",
+    createdAt,
+    connectorWrite: {
+      proposalId: `p_${id}`,
+      action: "write",
+      accountName: "Canwen Deng 团队密钥",
+      operation:
+        "PATCH /api/connectors/appstoreconnect/gateway/v1/subscriptions/1",
+      expiresAt: "2099-01-01T00:00:00Z",
+      body: '{\n  "data": {\n    "attributes": {\n      "reviewNote": "新用户前 14 天免费不限次数，之后每月 10 次"\n    }\n  }\n}',
+      fromHelper: true,
+      group: "key:review-notes",
+      ...detail,
+    },
+    ...fields,
+  });
+
+test("open writes of one session and group share one card; other writes stay apart (DEV-412)", () => {
+  const writes = [
+    subscriptionWrite("pnd_w2", "2026-12-09T05:00:02Z"),
+    subscriptionWrite("pnd_w1", "2026-12-09T05:00:01Z"),
+    subscriptionWrite(
+      "pnd_other_group",
+      "2026-12-09T05:00:03Z",
+      {},
+      { group: "key:other" },
+    ),
+    subscriptionWrite("pnd_other_session", "2026-12-09T05:00:04Z", {
+      sessionId: "sess_2",
+    }),
+    subscriptionWrite(
+      "pnd_ungrouped",
+      "2026-12-09T05:00:05Z",
+      {},
+      { group: undefined },
+    ),
+    subscriptionWrite("pnd_done", "2026-12-09T05:00:06Z", { state: "done" }),
+  ];
+  const cards = pendingCards(writes);
+  assert.deepEqual(
+    cards.map((card) => [
+      card.item.id,
+      card.item.writeSet?.map((write) => write.id),
+    ]),
+    [
+      ["pnd_w1", ["pnd_w1", "pnd_w2"]],
+      ["pnd_other_group", undefined],
+      ["pnd_other_session", undefined],
+      ["pnd_ungrouped", undefined],
+      ["pnd_done", undefined],
+    ],
+  );
+});
+
+test("a write group is one card whose writes are answered and reported one by one (DEV-412)", async () => {
+  const list = {
+    open: 3,
+    bySession: { sess_1: 3 },
+    items: [1, 2, 3].map((n) =>
+      subscriptionWrite(
+        `pnd_w${n}`,
+        `2026-12-09T05:00:0${n}Z`,
+        {},
+        {
+          purpose: `Subscription ${n}: update the review note`,
+          targetName: undefined,
+        },
+      ),
+    ),
+  };
+  const { host, root, calls } = await render(list);
+  const outcomes = {
+    pnd_w1: { status: "failed", error: "the connector answered 409" },
+    pnd_w2: { status: "applied" },
+    pnd_w3: { status: "declined" },
+  };
+  const listing = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const decided = String(url).match(/pending-items\/([^/]+)\/decide/);
+    if (decided) {
+      calls.push({
+        path: String(url),
+        method: init.method,
+        body: JSON.parse(init.body),
+      });
+      return answer(outcomes[decided[1]]);
+    }
+    if (String(url).endsWith("/api/pending-items") && serverList)
+      return answer({ assistants: [], ...serverList });
+    return listing(url, init);
+  };
+  let serverList;
+  const cards = [...host.querySelectorAll('[data-source="connector_write"]')];
+  assert.equal(cards.length, 1, host.innerHTML);
+  const card = cards[0];
+  assert.match(card.textContent, /Allow these 3 writes\?/);
+  assert.equal(card.querySelector(".fdy-badge").textContent, "Approval");
+  assert.match(host.textContent, /Open · 3/);
+  assert.ok(card.querySelector("time"), "an open card says when it expires");
+  const rows = [...card.querySelectorAll("li[data-write-id]")];
+  // Each row says which object it is without opening the details.
+  for (const row of rows) {
+    const line = row.querySelector("strong + p");
+    assert.equal(
+      line.textContent,
+      "PATCH subscriptions/1 · Canwen Deng 团队密钥",
+    );
+    // One line with an ellipsis; the full text is the title.
+    assert.equal(line.title, line.textContent);
+    assert.ok(line.classList.contains("truncate"));
+  }
+  assert.deepEqual(
+    rows.map((row) => row.querySelector("strong").textContent),
+    [1, 2, 3].map((n) => `Subscription ${n}: update the review note`),
+  );
+  // The three bodies are the same: one disclosure says so, not three.
+  assert.equal(card.querySelectorAll("details").length, 1);
+  assert.match(
+    card.querySelector("details").textContent,
+    /the same for all 3 writes/,
+  );
+  assert.ok(buttonNamed(card, "Allow all 3"));
+  assert.ok(buttonNamed(card, "Don't allow any"));
+  const decideCalls = () => calls.filter((call) => /\/decide$/.test(call.path));
+
+  // Partial answer: allow the middle write alone; the others keep waiting.
+  await act(async () => buttonNamed(rows[1], "Allow").click());
+  assert.deepEqual(
+    decideCalls().map((call) => [call.path.split("/").at(-2), call.body.allow]),
+    [["pnd_w2", true]],
+  );
+  assert.match(rows[1].textContent, /Allowed — sent/);
+  assert.equal(
+    rows[1].querySelector('[data-outcome="applied"] svg') !== null,
+    true,
+  );
+  assert.equal(buttonNamed(rows[1], "Allow"), undefined);
+  // Partly answered: still open, says how far, and the count has dropped.
+  assert.equal(card.dataset.state, "open");
+  assert.equal(card.querySelector(".fdy-badge").textContent, "1 of 3 decided");
+  assert.match(host.textContent, /Open · 2/);
+  // A read in between (the server already has the answered write as done)
+  // does not take the row off the card or reset its count.
+  serverList = {
+    ...list,
+    items: list.items.map((entry) =>
+      entry.id === "pnd_w2"
+        ? { ...entry, state: "done", answer: "applied" }
+        : entry,
+    ),
+  };
+  await act(async () => {
+    document.dispatchEvent(new window.Event("visibilitychange"));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+  assert.equal(host.querySelectorAll("li[data-write-id]").length, 3);
+  assert.equal(card.querySelector(".fdy-badge").textContent, "1 of 3 decided");
+  assert.match(rows[1].textContent, /Allowed — sent/);
+  assert.match(host.textContent, /Open · 2/);
+  assert.ok(buttonNamed(rows[0], "Allow"));
+  assert.ok(buttonNamed(card, "Allow all 2"));
+
+  // Refuse the third alone, then let the first fail: each write shows its
+  // own outcome and the others are unaffected.
+  await act(async () => buttonNamed(rows[2], "Don't allow").click());
+  assert.match(rows[2].textContent, /Not allowed — nothing was sent/);
+  assert.equal(card.querySelector(".fdy-badge").textContent, "2 of 3 decided");
+  assert.match(host.textContent, /Open · 1/);
+  assert.equal(buttonNamed(card, "Allow all 1"), undefined);
+  await act(async () => buttonNamed(rows[0], "Allow").click());
+  // A failure is a warning, not a quiet line.
+  const failure = rows[0].querySelector('[data-outcome="failed"]');
+  assert.equal(failure?.getAttribute("role"), "alert");
+  assert.match(
+    failure.textContent,
+    /Allowed, but not sent: the connector answered 409/,
+  );
+  // Every write decided: the card reads as resolved, with no expiry, and
+  // nothing is left open.
+  assert.equal(card.dataset.state, "done");
+  assert.match(card.textContent, /3 writes decided/);
+  assert.doesNotMatch(card.textContent, /Allow these 3 writes/);
+  assert.equal(card.querySelector(".fdy-badge").textContent, "Done");
+  assert.equal(card.querySelector("time"), null);
+  assert.equal(buttonNamed(card, "Allow all 1"), undefined);
+  assert.match(host.textContent, /Open · 0/);
+  assert.deepEqual(
+    decideCalls().map((call) => [call.path.split("/").at(-2), call.body.allow]),
+    [
+      ["pnd_w2", true],
+      ["pnd_w3", false],
+      ["pnd_w1", true],
+    ],
+  );
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+test("Allow all answers every waiting write in order, each with its own request", async () => {
+  const list = {
+    open: 2,
+    bySession: { sess_1: 2 },
+    items: [1, 2].map((n) =>
+      subscriptionWrite(
+        `pnd_a${n}`,
+        `2026-12-09T05:00:0${n}Z`,
+        {},
+        { purpose: `Write ${n}` },
+      ),
+    ),
+  };
+  const { host, root, calls } = await render(list);
+  const listing = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (/decide$/.test(String(url))) {
+      calls.push({ path: String(url), body: JSON.parse(init.body) });
+      return answer({ status: "applied" });
+    }
+    return listing(url, init);
+  };
+  const card = host.querySelector('[data-source="connector_write"]');
+  await act(async () => buttonNamed(card, "Allow all 2").click());
+  assert.deepEqual(
+    calls
+      .filter((call) => /decide$/.test(call.path))
+      .map((call) => [call.path.split("/").at(-2), call.body.allow]),
+    [
+      ["pnd_a1", true],
+      ["pnd_a2", true],
+    ],
+  );
+  assert.equal(card.querySelectorAll("li[data-write-id]").length, 2);
+  assert.equal(
+    [...card.querySelectorAll("[role=status]")].filter(
+      (el) => el.textContent === "Allowed — sent",
+    ).length,
+    2,
+  );
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+test("a single write is titled by what it does and keeps its outcome after the answer (DEV-412)", async () => {
+  const withPurpose = subscriptionWrite(
+    "pnd_s1",
+    "2026-12-09T05:00:01Z",
+    {},
+    {
+      purpose: "Blinklet Pro monthly: update the review note",
+      group: undefined,
+    },
+  );
+  const named = subscriptionWrite(
+    "pnd_s2",
+    "2026-12-09T05:00:02Z",
+    {},
+    {
+      operation: "Update a subscription",
+      operationNamed: true,
+      targetName: "Blinklet Pro",
+      group: undefined,
+    },
+  );
+  const plain = subscriptionWrite(
+    "pnd_s3",
+    "2026-12-09T05:00:03Z",
+    {},
+    { group: undefined },
+  );
+  const resolved = subscriptionWrite(
+    "pnd_s4",
+    "2026-12-09T05:00:04Z",
+    {
+      state: "done",
+      answer: "failed",
+      answerReason: "the connector answered 415",
+      resolvedAt: "2026-12-09T05:01:00Z",
+    },
+    { group: undefined },
+  );
+  const { host, root } = await render({
+    open: 3,
+    bySession: {},
+    items: [withPurpose, named, plain],
+  });
+  const titles = [
+    ...host.querySelectorAll(
+      '[data-source="connector_write"] .fdy-pending-item-title',
+    ),
+  ].map((el) => el.textContent);
+  assert.deepEqual(
+    titles.sort(),
+    [
+      "Allow this write?",
+      "Blinklet Pro monthly: update the review note",
+      "Update a subscription · Blinklet Pro",
+    ].sort(),
+  );
+  await act(async () => root.unmount());
+  host.remove();
+  const { connectorWriteOutcome } =
+    await import("../src/features/pending/connector-write-view.ts");
+  assert.deepEqual(connectorWriteOutcome(resolved), {
+    status: "failed",
+    error: "the connector answered 415",
+  });
+  assert.equal(
+    connectorWriteOutcome({ ...resolved, answeredBy: "assistant" }),
+    undefined,
+  );
 });

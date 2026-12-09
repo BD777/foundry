@@ -80,14 +80,15 @@ export function ItemPendingCards({
   const loading = !pending.list && Boolean(item.needsYou?.length);
   if (!cards.length && !loading) return null;
 
-  function after<Args extends unknown[]>(
-    action: (...args: Args) => Promise<void>,
+  function after<Args extends unknown[], Result>(
+    action: (...args: Args) => Promise<Result>,
   ) {
     return async (...args: Args) => {
       setBusy(true);
       try {
-        await action(...args);
+        const result = await action(...args);
         void onChanged();
+        return result;
       } finally {
         setBusy(false);
       }
@@ -250,6 +251,8 @@ export function ItemPendingCards({
                   replySet: after(pending.replySet),
                   retry: after(pending.retry),
                   decide: after(pending.decide),
+                  refresh: pending.refresh,
+                  release: pending.release,
                 }}
                 questionSet={selected.questionSet}
                 where="item"

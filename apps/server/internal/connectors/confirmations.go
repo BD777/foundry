@@ -52,6 +52,12 @@ type ConnectorConfirmationSpec struct {
 	// Operation names what the write does in the person's words, from the
 	// route's probed summary, the descriptor's write summary, or METHOD path.
 	Operation string `json:"operation,omitempty"`
+	// Purpose is the session's own one-sentence account of the write, and
+	// Group the key it gave the writes made for one purpose (request headers
+	// gateway.WriteSummaryHeader and WriteGroupHeader). Both only word the
+	// person's card; neither is part of the request that is replayed.
+	Purpose string `json:"purpose,omitempty"`
+	Group   string `json:"group,omitempty"`
 }
 
 // connectorProposalBodyLimit bounds what a proposal keeps to replay for the
@@ -152,6 +158,9 @@ func (c *Confirmations) Review(ctx context.Context, request gateway.Confirmation
 	}
 
 	summary := strings.TrimSpace(request.Summary)
+	if request.Purpose != "" {
+		summary = request.Purpose
+	}
 	if summary == "" {
 		summary = fmt.Sprintf("The assistant wants to make this %s change: %s %s.", request.Lease.Account.Provider, request.Method, request.Path)
 	}
@@ -162,6 +171,7 @@ func (c *Confirmations) Review(ctx context.Context, request gateway.Confirmation
 		BodyDigest: request.BodyDigest, Body: request.Body, Fingerprint: request.Fingerprint, Summary: summary,
 		Objects: request.Objects, Labels: request.Labels, Auxiliary: request.Auxiliary, Text: request.Text, Replay: request.Replay,
 		Operation: request.Operation, Headers: request.Need.Headers,
+		Purpose: request.Purpose, Group: request.Group,
 	}
 	spec.DeviceID = request.Lease.Grant.DeviceID
 	if spec.DeviceID == "" {

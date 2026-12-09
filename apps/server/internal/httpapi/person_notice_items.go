@@ -81,6 +81,12 @@ func noticeWords(item store.PendingItem, kind string) (title, text string) {
 	if item.ConnectorWrite != nil {
 		title = "需要你批准一次写入：" + item.Title
 		text = strings.TrimSpace(item.ConnectorWrite.Operation + "\n\n" + item.Excerpt)
+		if purpose := item.ConnectorWrite.Purpose; purpose != "" {
+			// The session's own sentence says what this write is, so several
+			// cards of one group read differently.
+			title = "需要你批准：" + purpose
+			text = strings.TrimSpace(item.Title + " · " + item.ConnectorWrite.Operation + "\n\n" + item.Excerpt)
+		}
 	}
 	if item.Source == store.PendingSourceItemWait {
 		text = strings.TrimSpace("事项：" + item.Context + "\n\n" + item.Excerpt)

@@ -89,6 +89,7 @@ type ProposalActions = {
 };
 
 const noProposals: PersonalAgentProposal[] = [];
+const noMessages: ChatMessageItem[] = [];
 
 /**
  * The items each of the person's messages started (DEV-414): an item records
@@ -155,6 +156,15 @@ export function homeSourceRow(
       </span>
     ),
   };
+}
+
+/** The source row when it is all an item's conversation holds. */
+export function loneHomeSource(
+  messages: readonly ChatMessageItem[],
+): ChatMessageItem | undefined {
+  return messages.length === 1 && messages[0]!.id === homeSourceId
+    ? messages[0]
+    : undefined;
 }
 
 /** A message's handoffs and the items it started, or none. */
@@ -519,6 +529,11 @@ export function AssistantConversation({
     t,
   ]);
 
+  // An item conversation with nothing in it yet says where the item came
+  // from inside its empty notice: as the transcript's only row it would sit
+  // at the bottom, far from the notice at the top.
+  const onlySource = messages.every((message) => message.id === homeSourceId);
+  const sourceRow = loneHomeSource(messages);
   const historyNotice =
     conversation.state === "loading" ? (
       <Skeleton label={t("loading")} rows={3} />
@@ -529,11 +544,23 @@ export function AssistantConversation({
           {t("retry")}
         </Button>
       </Alert>
-    ) : messages.every((message) => message.id === homeSourceId) ? (
-      <EmptyState
-        body={t(itemId ? "items.chat.emptyBody" : "conversation.emptyBody")}
-        title={t(itemId ? "items.chat.emptyTitle" : "conversation.emptyTitle")}
-      />
+    ) : onlySource ? (
+      <>
+        <EmptyState
+          body={t(itemId ? "items.chat.emptyBody" : "conversation.emptyBody")}
+          title={t(
+            itemId ? "items.chat.emptyTitle" : "conversation.emptyTitle",
+          )}
+        />
+        {sourceRow ? (
+          <p
+            className="mt-2 text-center text-xs text-ink-faint"
+            data-item-home-source=""
+          >
+            {sourceRow.text}
+          </p>
+        ) : null}
+      </>
     ) : undefined;
   // In the transcript's column, as wide as its messages.
   const history = historyNotice ? (
@@ -574,7 +601,7 @@ export function AssistantConversation({
       onAttachmentsRestore={attachments.restore}
       onAttachmentRemove={attachments.remove}
       inputLabel={t("conversation.inputLabel")}
-      messages={messages}
+      messages={sourceRow ? noMessages : messages}
       onSend={send}
       onStop={() => conversation.stopReply()}
       placeholder={t(

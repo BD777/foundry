@@ -19,6 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { HermeticStack, check, until } from "../lib/hermetic-stack.mjs";
+import { checkConnectorWriteSet } from "./connector-write-set.mjs";
 import { checkItemSidebar } from "./item-sidebar.mjs";
 
 const { values } = parseArgs({
@@ -30,6 +31,7 @@ const { values } = parseArgs({
     keep: { type: "boolean" },
     "only-workspace-chat-tracking": { type: "boolean" },
     "only-model-cutover": { type: "boolean" },
+    "only-connector-write-set": { type: "boolean" },
   },
 });
 
@@ -1097,6 +1099,20 @@ async function runSuite(stack, playwright) {
       );
       return;
     }
+    if (values["only-connector-write-set"]) {
+      await checkConnectorWriteSet(
+        stack,
+        page,
+        assistant,
+        process.env.WEB_E2E_SCREENSHOTS,
+      );
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
     await checkAssistantSlashSkills(stack, page, assistant);
     if (values["only-workspace-chat-tracking"]) {
       await checkInlineItemWait(stack, page, assistant);
@@ -1177,6 +1193,12 @@ async function runSuite(stack, playwright) {
       process.env.WEB_E2E_SCREENSHOTS,
     );
     await checkUnreadWorkspaceChats(stack, page, assistant);
+    await checkConnectorWriteSet(
+      stack,
+      page,
+      assistant,
+      process.env.WEB_E2E_SCREENSHOTS,
+    );
 
     check(
       pageErrors.length === 0,
