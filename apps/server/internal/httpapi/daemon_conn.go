@@ -99,6 +99,9 @@ type daemonConnection struct {
 	// actor is the device credential behind the socket; every registration
 	// on it must name that device.
 	actor Actor
+	// targets are the sessions the device was just confirmed to run
+	// (authorizeTarget).
+	targets confirmedTargets
 	// sessionWorkspaces caches where streamed session events belong.
 	sessionWorkspaces   map[string]string
 	sessionWorkspacesMu sync.Mutex
