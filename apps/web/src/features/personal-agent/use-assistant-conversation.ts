@@ -321,11 +321,21 @@ export function useAssistantConversation(
         .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)),
     [ownInbox],
   );
-  const needsInboxRefresh = ownInbox.some(
-    (entry) =>
-      ["pending", "waiting", "dispatching"].includes(entry.status) ||
-      (entry.status === "delivered" && !entry.resultStatus),
+  // The person's messages not answered yet. One the inbox already gave to a
+  // session stays shown from the inbox until that session's read shows it:
+  // a new session (a fresh context) is listed only by a later read.
+  const unansweredInbox = useMemo(
+    () =>
+      ownInbox
+        .filter(
+          (entry) =>
+            ["pending", "waiting", "dispatching"].includes(entry.status) ||
+            (entry.status === "delivered" && !entry.resultStatus),
+        )
+        .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)),
+    [ownInbox],
   );
+  const needsInboxRefresh = unansweredInbox.length > 0;
   useEffect(() => {
     if (!needsInboxRefresh) return;
     let cancelled = false;
@@ -468,8 +478,12 @@ export function useAssistantConversation(
   const lines = useMemo<Array<AssistantLine & { clientId?: string }>>(
     () => [
       ...assistantLines(ordered),
-      ...waitingInbox
-        .filter((entry) => !shownInputs.has(entry.inputId))
+      ...unansweredInbox
+        .filter(
+          (entry) =>
+            !shownInputs.has(entry.inputId) &&
+            !shownInputs.has(entry.messageId),
+        )
         .map((entry) => ({
           id: `received:${entry.id}`,
           clientId: entry.messageId,
@@ -491,7 +505,7 @@ export function useAssistantConversation(
           at: line.at,
         })),
     ],
-    [ordered, pending, shownInputs, waitingInbox],
+    [ordered, pending, shownInputs, unansweredInbox],
   );
   const latest = ordered[ordered.length - 1];
   // The parts before the ones shown, newest last.
