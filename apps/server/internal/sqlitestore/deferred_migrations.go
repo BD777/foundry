@@ -46,6 +46,42 @@ var deferredMigrations = []deferredMigration{
 	// (resourceOperationsExpired); without it the sweep read all 235k
 	// rows on dev, 9 s each time (DEV-399).
 	deferredIndex("idx_resource_operations_started", "resource_operations", "started_at"),
+	// Purging a removed device or a deleted workspace finds its rows by
+	// these keys (deviceRemovalPlan, workspaceOwnedRows); without them a
+	// device with 4 sessions held the writer for 20 s on dev (CHAT-14).
+	deferredIndex("idx_resource_operations_source", "resource_operations", "source_id"),
+	deferredIndex("idx_resource_operations_session", "resource_operations", "session_id"),
+	deferredIndex("idx_resource_leases_holder_device", "resource_leases", "holder_device_id"),
+	deferredIndex("idx_resource_leases_source", "resource_leases", "source_id"),
+	deferredIndex("idx_resource_waits_device", "resource_waits", "device_id"),
+	deferredIndex("idx_resource_waits_session", "resource_waits", "session_id"),
+	deferredIndex("idx_agent_session_native_ids_device", "agent_session_native_ids", "device_id"),
+	deferredIndex("idx_native_account_dispatches_device", "native_account_dispatches", "device_id"),
+	deferredIndex("idx_native_archive_targets_device", "native_archive_targets", "device_id"),
+	deferredIndex("idx_native_archive_targets_session_id", "native_archive_targets", "session_id"),
+	deferredIndex("idx_feishu_gateway_grants_device", "feishu_gateway_grants", "device_id"),
+	deferredIndex("idx_feishu_gateway_grants_workspace", "feishu_gateway_grants", "workspace_id"),
+	deferredIndex("idx_session_input_senders_sender", "session_input_senders", "sender_session_id"),
+	deferredIndex("idx_session_alerts_child", "session_alerts", "child_session_id"),
+	deferredIndex("idx_session_alerts_recipient", "session_alerts", "recipient_session_id"),
+	deferredIndex("idx_chat_queue_items_workspace", "chat_queue_items", "workspace_id"),
+	deferredIndex("idx_chat_queue_items_sent_session", "chat_queue_items", "sent_session_id"),
+	deferredIndex("idx_chat_titles_generation_session", "chat_titles", "generation_session_id"),
+	deferredIndex("idx_chat_archive_events_workspace", "chat_archive_events", "workspace_id"),
+	deferredIndex("idx_pending_items_workspace", "pending_items", "workspace_id"),
+	deferredIndex("idx_pa_items_source_session", "pa_items", "source_session_id"),
+	deferredIndex("idx_pa_tasks_conversation_session", "pa_tasks", "conversation_session_id"),
+	deferredIndex("idx_pa_tasks_workspace", "pa_tasks", "workspace_id"),
+	deferredIndex("idx_pa_item_signals_sender", "pa_item_signals", "sender_session_id"),
+	deferredIndex("idx_account_unusable_observations_session", "account_unusable_observations", "session_id"),
+	deferredIndex("idx_model_observations_author_session", "model_observations", "author_session_id"),
+	deferredIndex("idx_pa_memory_source_session", "pa_memory", "source_session_id"),
+	deferredIndex("idx_pa_proposals_session", "pa_proposals", "session_id"),
+	deferredIndex("idx_pa_proposals_workspace", "pa_proposals", "workspace_id"),
+	deferredIndex("idx_workspace_chat_reads_session", "workspace_chat_reads", "session_id"),
+	deferredIndex("idx_workspace_chat_reads_workspace_id", "workspace_chat_reads", "workspace_id"),
+	deferredIndex("idx_workspace_chat_reviewed_session", "workspace_chat_reviewed", "session_id"),
+	deferredIndex("idx_evidence_records_workspace", "evidence_records", "workspace_id"),
 }
 
 // When the server runs the deferred steps (RunDeferredMigrationsWhenQuiet):
