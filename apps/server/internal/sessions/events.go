@@ -184,6 +184,9 @@ func (e *Events) Observing() Observers {
 // Changed tells the session's viewers about a change of its state, then
 // its observers.
 func (e *Events) Changed(ctx context.Context, change Change, session store.AgentSession) {
+	if tellAfterWork(ctx, func(ctx context.Context) { e.Changed(ctx, change, session) }) {
+		return
+	}
 	session = Slim(session)
 	viewed := session
 	if e.Presented != nil {
@@ -200,6 +203,9 @@ func (e *Events) Changed(ctx context.Context, change Change, session store.Agent
 // Recorded streams an event added to a session's transcript to the
 // viewers of workspaceID, the session's, then tells its observers.
 func (e *Events) Recorded(ctx context.Context, workspaceID string, event store.AgentSessionEvent) {
+	if tellAfterWork(ctx, func(ctx context.Context) { e.Recorded(ctx, workspaceID, event) }) {
+		return
+	}
 	// The live copy shows the time a later read returns: the store wrote it in
 	// its canonical width, which the caller's text may not have.
 	event.At = store.CanonicalTime(event.At)

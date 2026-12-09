@@ -24,46 +24,106 @@ import (
 // session's device to answer.
 var ControlTimeout = 8 * time.Second
 
-// workDispatchKey carries the release of the work lock a caller holds
-// (WorkDispatch).
+// workDispatchKey carries the work lock a caller holds (WorkDispatch).
 type workDispatchKey struct{}
+
+// heldWorkLock is the work lock automatic work's dispatch holds. What the
+// sessions' observers would be told while it is held (a stale session
+// reconciled before the write) is told once it is released: their
+// reactions wait on devices and start other work (CHAT-15).
+type heldWorkLock struct {
+	once     sync.Once
+	unlock   func()
+	mu       sync.Mutex
+	released bool
+	told     []func()
+}
+
+// release releases the lock, once, then tells what waited for it.
+func (h *heldWorkLock) release() {
+	h.once.Do(func() {
+		h.unlock()
+		h.mu.Lock()
+		told := h.told
+		h.told, h.released = nil, true
+		h.mu.Unlock()
+		for _, tell := range told {
+			tell()
+		}
+	})
+}
+
+// later keeps tell for the release; false once released, when the caller
+// tells at once.
+func (h *heldWorkLock) later(tell func()) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.released {
+		return false
+	}
+	h.told = append(h.told, tell)
+	return true
+}
+
+// heldWork is the work lock ctx carries: nested, when ctx is that of work
+// done under the lock on the holder's behalf (underWork), which neither
+// takes nor releases it.
+type heldWork struct {
+	lock   *heldWorkLock
+	nested bool
+}
 
 // WorkDispatch marks ctx as automatic work's own dispatch, which holds the
 // work lock (Ports.Work) itself: its session starts, or takes its input,
-// without taking it, and release runs once the store has the session or
-// the input, before any event or device hears of it (CHAT-8). release must
-// be safe to call more than once; the caller still releases on its own
-// paths that never reach the write.
-func WorkDispatch(ctx context.Context, release func()) context.Context {
-	return context.WithValue(ctx, workDispatchKey{}, release)
+// without taking it, and the lock is released once the store has the
+// session or the input, before any event or device hears of it (CHAT-8).
+// unlock releases the lock. The caller defers release on its own paths:
+// it unlocks once and tells what was told under the lock.
+func WorkDispatch(ctx context.Context, unlock func()) (context.Context, func()) {
+	lock := &heldWorkLock{unlock: unlock}
+	return context.WithValue(ctx, workDispatchKey{}, heldWork{lock: lock}), lock.release
 }
 
-// heldWork is the release of the work lock ctx's caller holds, if any.
-func heldWork(ctx context.Context) func() {
-	release, _ := ctx.Value(workDispatchKey{}).(func())
-	return release
+func heldWorkOf(ctx context.Context) heldWork {
+	held, _ := ctx.Value(workDispatchKey{}).(heldWork)
+	return held
 }
 
-// underWork is ctx for what may react to other sessions while the
-// caller's work lock is still held (reconciling stale sessions): a session
-// those reactions start runs under the same lock, without releasing it.
+// tellAfterWork defers tell until the work lock ctx carries is released;
+// false when there is none (or it was released), and the caller tells now.
+func tellAfterWork(ctx context.Context, tell func(ctx context.Context)) bool {
+	held := heldWorkOf(ctx)
+	if held.lock == nil {
+		return false
+	}
+	return held.lock.later(func() { tell(withoutWork(ctx)) })
+}
+
+func withoutWork(ctx context.Context) context.Context {
+	return context.WithValue(ctx, workDispatchKey{}, heldWork{})
+}
+
+// underWork is ctx for what runs under the caller's work lock on its
+// behalf (reconciling stale sessions): a session it starts runs under the
+// same lock without releasing it, and what it tells waits for the release.
 func underWork(ctx context.Context) context.Context {
-	if heldWork(ctx) == nil {
+	held := heldWorkOf(ctx)
+	if held.lock == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, workDispatchKey{}, func() {})
+	return context.WithValue(ctx, workDispatchKey{}, heldWork{lock: held.lock, nested: true})
 }
 
 // releaseWork releases the work lock ctx's caller holds, if any, and
 // returns ctx without it: what follows (events, reactions, dispatch) is no
 // longer the automatic work's own dispatch.
 func releaseWork(ctx context.Context) context.Context {
-	release := heldWork(ctx)
-	if release == nil {
+	held := heldWorkOf(ctx)
+	if held.lock == nil || held.nested {
 		return ctx
 	}
-	release()
-	return context.WithValue(ctx, workDispatchKey{}, nil)
+	held.lock.release()
+	return withoutWork(ctx)
 }
 
 // StartOptions are how CreateAndDispatch starts a session beyond what every
@@ -101,7 +161,7 @@ func (s *Service) CreateAndDispatch(ctx context.Context, input store.CreateAgent
 	// the events and the dispatch that follow, whose reactions can wait on
 	// devices and start other work.
 	unlockWork := func() {}
-	if heldWork(ctx) != nil {
+	if held := heldWorkOf(ctx); held.lock != nil {
 		unlockWork = func() { ctx = releaseWork(ctx) }
 		defer unlockWork()
 	} else if input.ParentSessionID != "" {
