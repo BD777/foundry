@@ -76,6 +76,8 @@ function homeSession(id, at, prompt, overrides = {}) {
 let sessions;
 let inbox;
 let breaks;
+/** When set, each session-list read waits here until released (a slow server). */
+let heldLists;
 
 globalThis.fetch = async (url, init = {}) => {
   const target = new URL(String(url), "https://foundry.example");
@@ -85,8 +87,15 @@ globalThis.fetch = async (url, init = {}) => {
       status,
       headers: { "Content-Type": "application/json" },
     });
-  if (method === "GET" && target.pathname === "/api/agent-sessions")
-    return json(sessions.map((session) => ({ ...session, events: undefined })));
+  if (method === "GET" && target.pathname === "/api/agent-sessions") {
+    // The answer is what the server held when the read reached it.
+    const listed = sessions.map((session) => ({
+      ...session,
+      events: undefined,
+    }));
+    if (heldLists) await new Promise((release) => heldLists.push(release));
+    return json(listed);
+  }
   const one = sessions.find(
     (session) => target.pathname === `/api/agent-sessions/${session.id}`,
   );
@@ -210,6 +219,49 @@ test("a delivered message stays shown while the list does not have its new sessi
       `still shown before the new part is listed: ${JSON.stringify(personLines(view))}`,
     );
   } finally {
+    await view.close();
+  }
+});
+
+test("reads asked for faster than a slow server answers still show the new session", async () => {
+  sessions = [homeSession("sess_a", earlierAt, "earlier question")];
+  inbox = [];
+  breaks = [];
+  heldLists = undefined;
+  const view = await mountConversation();
+  try {
+    // The new session exists; the server is slow to list it.
+    const next = homeSession("sess_b", "2026-12-09T15:00:33Z", text, {
+      status: "running",
+    });
+    sessions = [...sessions, next];
+    heldLists = [];
+    await act(async () => void view.conversation.retry());
+    await settle();
+    assert.equal(heldLists.length, 1, "the first read waits on the list");
+
+    // The inbox poll and the stream ask again before it answers.
+    await act(async () => void view.conversation.retry());
+    await act(async () => void view.conversation.retry());
+    await settle();
+
+    // The first read's answer arrives; it holds the new session.
+    heldLists.shift()();
+    await settle();
+    assert.equal(
+      view.conversation.latestSession?.id,
+      "sess_b",
+      "the answer that arrived is shown, not dropped for a newer read",
+    );
+    assert.ok(personLines(view).includes(text));
+
+    // The requests made meanwhile share one more read, not one each.
+    assert.equal(heldLists.length, 1);
+    heldLists.shift()();
+    await settle();
+    assert.equal(heldLists.length, 0);
+  } finally {
+    heldLists = undefined;
     await view.close();
   }
 });

@@ -49,6 +49,8 @@ export type AssistantRuntime = NonNullable<ReturnType<typeof assistantRuntime>>;
  * shows at first, and how many more each "earlier" adds.
  */
 const shownSessions = 3;
+// A read running longer than this is taken as stuck and replaced.
+const staleReadMs = 30_000;
 
 /** How long a failed read waits before it is made again (DEV-287). */
 export const failedReadRetryMs = 5000;
@@ -142,7 +144,19 @@ export function useAssistantConversation(
   const [conversationIds, setConversationIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  // Bumped when the conversation is reset: a read of an earlier one applies
+  // nothing.
   const readSequence = useRef(0);
+  // The read under way; a read asked for meanwhile runs once after it.
+  const reading = useRef<
+    | {
+        sequence: number;
+        startedAt: number;
+        again: boolean;
+        done: Promise<void>;
+      }
+    | undefined
+  >(undefined);
   // The membership read classifies the whole candidate snapshot, even
   // sessions beyond the displayed scope and window.
   const membership = useRef({
@@ -183,102 +197,141 @@ export function useAssistantConversation(
     });
   }, []);
 
-  const read = useCallback(async () => {
-    if (!workspaceId || !mounted.current) return;
-    const mine = ++readSequence.current;
-    const startedAt = Date.now();
-    try {
-      const [listed, received] = await Promise.all([
-        Promise.all([
-          listPersonalAgentSessions(workspaceId, includeArchived),
-          // A project it left may be gone; its conversations go with it.
-          ...former
-            .split("\n")
-            .filter(Boolean)
-            .map((id) =>
-              listPersonalAgentSessions(id, includeArchived).catch(() => []),
-            ),
-        ]).then((workspaces) => workspaces.flat()),
-        readInbox(),
-      ]);
-      // Read membership after the session list. A session first seen on the
-      // stream stays out until these server indexes have classified it.
-      const [itemSessions, channels] = await Promise.all([
-        listItemConversationSessions(assistantId, itemId),
-        itemId ? undefined : listMessageChannels(assistantId),
-      ]).catch((reason: unknown) => {
-        if (mine === readSequence.current) {
-          membership.current = { classified: new Set(), scoped: new Set() };
-          setConversationIds(new Set());
-          setState("failed");
-        }
-        throw reason;
-      });
-      if (mine !== readSequence.current) return;
-      const itemSessionsSet = new Set(itemSessions);
-      const channelSessions = channelSessionIds(channels, received);
-      const scoped = listed.filter(
-        (session) =>
-          isAssistantSession(session) &&
-          (itemId
-            ? itemSessionsSet.has(session.id)
-            : !itemSessionsSet.has(session.id)) &&
-          !session.channelOrigin &&
-          !session.input?.channelOrigin &&
-          !channelSessions.has(session.id),
-      );
-      const scopedIds = new Set(scoped.map((session) => session.id));
-      membership.current = {
-        classified: new Set(listed.map((session) => session.id)),
-        scoped: scopedIds,
-      };
-      setInbox(received);
-      setConversationIds(scopedIds);
-      setKnownSessions(listed);
-      void readBreaks();
-      const recent = recentAssistantSessions(scoped, shownRef.current);
-      const events = new Map(
-        recent.map(({ id }) => [id, loadingEvents.current.get(id) ?? []]),
-      );
-      loadingEvents.current = events;
-      const loaded = await Promise.all(
-        recent.map((session) => getAgentSession(session.id)),
-      );
-      if (mine !== readSequence.current) return;
-      loadingEvents.current = new Map();
-      for (const session of loaded) readInFull.current.add(session.id);
-      setSessions((current) => {
-        const next = new Map<string, AgentSession>();
-        for (const session of loaded) {
-          const shown = current.get(session.id);
-          const merged = mergeLoadedAgentSession(
-            shown,
-            readAsOf(shown, session, streamedAt.current, startedAt),
-          );
-          for (const event of events.get(session.id) ?? [])
-            merged.events = mergeAgentSessionEvent(merged.events, event);
-          next.set(session.id, merged);
-        }
-        return next;
-      });
-      setState("ready");
-      setError("");
-    } catch (reason) {
-      if (mine !== readSequence.current) return;
-      loadingEvents.current = new Map();
-      setError(serverErrorText(reason));
-      setFailedReads((count) => count + 1);
-      setState((current) => (current === "ready" ? current : "failed"));
+  const readOnce = useCallback(
+    async (current: () => boolean) => {
+      const startedAt = Date.now();
+      try {
+        const [listed, received] = await Promise.all([
+          Promise.all([
+            listPersonalAgentSessions(workspaceId, includeArchived),
+            // A project it left may be gone; its conversations go with it.
+            ...former
+              .split("\n")
+              .filter(Boolean)
+              .map((id) =>
+                listPersonalAgentSessions(id, includeArchived).catch(() => []),
+              ),
+          ]).then((workspaces) => workspaces.flat()),
+          readInbox(),
+        ]);
+        // Read membership after the session list. A session first seen on the
+        // stream stays out until these server indexes have classified it.
+        const [itemSessions, channels] = await Promise.all([
+          listItemConversationSessions(assistantId, itemId),
+          itemId ? undefined : listMessageChannels(assistantId),
+        ]).catch((reason: unknown) => {
+          if (current()) {
+            membership.current = { classified: new Set(), scoped: new Set() };
+            setConversationIds(new Set());
+            setState("failed");
+          }
+          throw reason;
+        });
+        if (!current()) return;
+        const itemSessionsSet = new Set(itemSessions);
+        const channelSessions = channelSessionIds(channels, received);
+        const scoped = listed.filter(
+          (session) =>
+            isAssistantSession(session) &&
+            (itemId
+              ? itemSessionsSet.has(session.id)
+              : !itemSessionsSet.has(session.id)) &&
+            !session.channelOrigin &&
+            !session.input?.channelOrigin &&
+            !channelSessions.has(session.id),
+        );
+        const scopedIds = new Set(scoped.map((session) => session.id));
+        membership.current = {
+          classified: new Set(listed.map((session) => session.id)),
+          scoped: scopedIds,
+        };
+        setInbox(received);
+        setConversationIds(scopedIds);
+        setKnownSessions(listed);
+        void readBreaks();
+        const recent = recentAssistantSessions(scoped, shownRef.current);
+        const events = new Map(
+          recent.map(({ id }) => [id, loadingEvents.current.get(id) ?? []]),
+        );
+        loadingEvents.current = events;
+        const loaded = await Promise.all(
+          recent.map((session) => getAgentSession(session.id)),
+        );
+        if (!current()) return;
+        loadingEvents.current = new Map();
+        for (const session of loaded) readInFull.current.add(session.id);
+        setSessions((current) => {
+          const next = new Map<string, AgentSession>();
+          for (const session of loaded) {
+            const shown = current.get(session.id);
+            const merged = mergeLoadedAgentSession(
+              shown,
+              readAsOf(shown, session, streamedAt.current, startedAt),
+            );
+            for (const event of events.get(session.id) ?? [])
+              merged.events = mergeAgentSessionEvent(merged.events, event);
+            next.set(session.id, merged);
+          }
+          return next;
+        });
+        setState("ready");
+        setError("");
+      } catch (reason) {
+        if (!current()) return;
+        loadingEvents.current = new Map();
+        setError(serverErrorText(reason));
+        setFailedReads((count) => count + 1);
+        setState((current) => (current === "ready" ? current : "failed"));
+      }
+    },
+    [
+      assistantId,
+      workspaceId,
+      former,
+      itemId,
+      includeArchived,
+      readInbox,
+      readBreaks,
+    ],
+  );
+
+  // Reads do not cancel each other: on a slow server the inbox poll, the
+  // stream and resyncs ask for reads faster than one ends, and each newer
+  // read cancelling the older one left a new session unshown for minutes.
+  // One read runs at a time; the requests made meanwhile share one more
+  // read after it. Only a read stuck longer than staleReadMs is replaced.
+  const read = useCallback((): Promise<void> => {
+    if (!workspaceId || !mounted.current) return Promise.resolve();
+    const running = reading.current;
+    if (
+      running?.sequence === readSequence.current &&
+      Date.now() - running.startedAt < staleReadMs
+    ) {
+      running.again = true;
+      return running.done;
     }
-  }, [
-    assistantId,
-    workspaceId,
-    former,
-    itemId,
-    includeArchived,
-    readInbox,
-    readBreaks,
-  ]);
+    const run = {
+      sequence: readSequence.current,
+      startedAt: Date.now(),
+      again: true,
+      done: Promise.resolve(),
+    };
+    const current = () =>
+      reading.current === run && run.sequence === readSequence.current;
+    reading.current = run;
+    run.done = (async () => {
+      try {
+        while (run.again && current()) {
+          run.again = false;
+          run.startedAt = Date.now();
+          await readOnce(current);
+        }
+      } finally {
+        if (reading.current === run) reading.current = undefined;
+      }
+    })();
+    return run.done;
+  }, [workspaceId, readOnce]);
 
   useEffect(() => {
     mounted.current = true;
