@@ -33,7 +33,7 @@ export function PendingCardFrame({
         className,
         rowHeader
           ? "grid-cols-1 py-2 ps-11 pe-1.5"
-          : "overflow-hidden rounded-xl border border-line-soft bg-panel",
+          : "overflow-clip rounded-xl border border-line-soft bg-panel",
       )}
     >
       {!rowHeader ? (

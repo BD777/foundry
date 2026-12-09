@@ -83,6 +83,11 @@ export function PendingQuestionContent({
         ),
     ),
   ).join("\n\n");
+  const details = background ? (
+    <QuestionBackground className={structured ? "mx-3 sm:mx-4" : undefined}>
+      {background}
+    </QuestionBackground>
+  ) : null;
   return (
     <div
       className={
@@ -130,12 +135,9 @@ export function PendingQuestionContent({
           </QuestionProse>
         </div>
       ) : null}
+      {structured ? details : null}
       {children}
-      {background ? (
-        <QuestionBackground className={structured ? "mx-3 sm:mx-4" : undefined}>
-          {background}
-        </QuestionBackground>
-      ) : null}
+      {structured ? null : details}
       {item.origin || meta ? (
         <div
           className={

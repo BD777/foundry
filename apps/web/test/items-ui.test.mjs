@@ -754,6 +754,11 @@ test("the Needs-you bar opens one request or a list and keeps the reply draft ac
   };
   dialog = await openRequest("Can we run");
   assert.ok(dialog.querySelector('article button[aria-haspopup="menu"]'));
+  // A selected card's sticky footer sits on the body's bottom edge: no bottom
+  // padding there (the card's wrapper keeps the end space), the list keeps it.
+  const body = dialog.querySelector(".fdy-dialog-body");
+  assert.ok(body.classList.contains("pb-0"));
+  assert.ok(body.firstElementChild.classList.contains("pb-6"));
   assert.equal(dialog.querySelector("[data-clamped]").textContent, reason);
   const link = dialog.querySelector('a[href="/pending?item=pending_wait"]');
   assert.ok(link);

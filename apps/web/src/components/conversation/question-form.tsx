@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
@@ -20,6 +22,13 @@ import {
   type QuestionChoice,
   type QuestionResponse,
 } from "./question-fields";
+
+/**
+ * A scroller that has no bottom padding of its own (the Needs you sheet) lets
+ * the action footer stick flush to its bottom edge. Padding would leave a gap
+ * under a sticky footer, with the options scrolling through it.
+ */
+export const StickyQuestionFooterContext = createContext(false);
 
 const nativeApprovalTitle = "Approve this plan?";
 
@@ -64,6 +73,7 @@ export function QuestionForm({
 }) {
   const { t } = useTranslation("conversation");
   const tabId = useId();
+  const stickyFooter = useContext(StickyQuestionFooterContext);
   const [step, setStep] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
@@ -248,7 +258,12 @@ export function QuestionForm({
         </div>
       ))}
       {!readOnly ? (
-        <div className="grid min-w-0 gap-2 border-t border-line-soft bg-panel-soft px-3 py-2.5 sm:px-4">
+        <div
+          className={cn(
+            "grid min-w-0 gap-2 border-t border-line-soft bg-panel-soft px-3 py-2.5 sm:px-4",
+            stickyFooter && "sticky bottom-0 z-1",
+          )}
+        >
           {hint}
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
             {multiple ? (
@@ -286,6 +301,7 @@ export function QuestionForm({
                 <Button
                   busy={busy}
                   disabled={!ready}
+                  key="submit"
                   size="sm"
                   type="submit"
                   variant="primary"
@@ -299,6 +315,7 @@ export function QuestionForm({
               ) : (
                 <Button
                   aria-keyshortcuts="Meta+Enter Control+Enter"
+                  key="next"
                   disabled={busy}
                   onClick={() => goTo(index + 1)}
                   size="sm"

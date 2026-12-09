@@ -3145,6 +3145,131 @@ test("a structured item wait keeps prompt breaks and submits choice indexes with
   }
 });
 
+test("a question set keeps its Background above the action footer inside a card that does not clip its own height", async () => {
+  const { host, root } = await render({
+    open: 1,
+    bySession: {},
+    items: [
+      item({
+        source: "assistant_question",
+        context: "Before deciding:\n\n- Check PPE\n- Check the logs",
+        questions: [
+          { title: "Which environment?", options: ["PPE", "Local"] },
+          { title: "Which checks?", options: ["Reconciliation", "Logs"] },
+        ],
+      }),
+    ],
+  });
+  try {
+    const card = host.querySelector(".fdy-pending-item");
+    // overflow-hidden makes the card a scroll container: inside a fixed-height
+    // dialog body its grid row shrinks to the body and clips the footer
+    // instead of letting the body scroll. overflow-clip keeps the rounded
+    // corners without that, and keeps the footer's sticky scroller the body.
+    assert.ok(card.classList.contains("overflow-clip"));
+    assert.ok(!card.classList.contains("overflow-hidden"));
+    const background = buttonNamed(card, "Background");
+    const footer = buttonNamed(card, "Next question").closest(".border-t");
+    // Only a scroller without bottom padding provides the sticky context.
+    assert.ok(!footer.classList.contains("sticky"));
+    assert.ok(
+      background.compareDocumentPosition(footer) &
+        window.Node.DOCUMENT_POSITION_FOLLOWING,
+      "Background is part of the content above the actions",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test("the question form sticks its footer only where the scroller has no bottom padding, and Next never turns into Submit mid-click", async () => {
+  const { QuestionForm, StickyQuestionFooterContext } =
+    await import("../src/components/conversation/question-form.tsx");
+  const questions = [
+    { title: "One?", options: ["a", "b"] },
+    { title: "Two?", options: ["c", "d"] },
+  ];
+  const responses = [
+    { indexes: [0], custom: "", text: "" },
+    { indexes: [0], custom: "", text: "" },
+  ];
+  const submitted = [];
+  for (const sticky of [false, true]) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const form = createElement(QuestionForm, {
+      questions,
+      responses,
+      onChange: () => {},
+      onSubmit: (answers) => submitted.push(answers),
+    });
+    await act(async () =>
+      root.render(
+        createElement(
+          StickyQuestionFooterContext.Provider,
+          { value: sticky },
+          form,
+        ),
+      ),
+    );
+    try {
+      const next = buttonNamed(host, "Next question");
+      const footer = next.closest(".border-t");
+      assert.equal(footer.classList.contains("sticky"), sticky);
+      assert.equal(footer.classList.contains("bottom-0"), sticky);
+      await act(async () => next.click());
+      // React reused the Next button's element for Submit, so the click that
+      // moved to the last page also submitted the form (its type changed
+      // during the click). Each action is its own element.
+      const submit = buttonNamed(host, "Submit 2 answers");
+      assert.notEqual(submit, next);
+      assert.equal(submit.type, "submit");
+      assert.deepEqual(submitted, []);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  }
+});
+
+test("a structured question card puts its Background before the answer form", async () => {
+  const { host, root } = await render({
+    open: 1,
+    bySession: {},
+    items: [
+      item({
+        source: "question",
+        sessionId: "sess_1",
+        messageId: "msg_1",
+        context: "Before deciding:\n\n- Check PPE\n- Check the logs",
+        questions: [
+          { title: "Which environment?", options: ["PPE", "Local"] },
+          { title: "Which checks?", options: ["Reconciliation", "Logs"] },
+        ],
+      }),
+    ],
+  });
+  try {
+    const card = host.querySelector(".fdy-pending-item");
+    const background = buttonNamed(card, "Background");
+    const form = card.querySelector("form");
+    assert.ok(form);
+    assert.ok(
+      background.compareDocumentPosition(form) &
+        window.Node.DOCUMENT_POSITION_FOLLOWING,
+      "Background precedes the form and its footer",
+    );
+    assert.ok(!form.contains(background));
+    assert.ok(card.classList.contains("overflow-clip"));
+    assert.ok(!card.classList.contains("overflow-hidden"));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 test("an assistant question set sends one complete ordered answer", async () => {
   const { host, root, calls } = await render({
     open: 1,

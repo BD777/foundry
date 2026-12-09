@@ -5,6 +5,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-09 Web：[DEV-404 「等你处理」弹窗里的问题卡滚不动](DEV-404-needs-you-sheet-scroll.md)。卡片外框 `overflow-hidden` 使网格行收缩到弹窗正文高度，操作栏与 Background 被裁；改 `overflow-clip`、操作栏 sticky、Background 移到表单之前。1280/390 宽、600 高下浅深色 Chromium 复核。
+
 2026-12-09 Worker：[DEV-405 byte-dev Limen 身份确认间歇失败](DEV-405-limen-identity-intermittent.md)。helper `--describe` 连本机 Limen 适配器 :12263 时 1 ms 内被重置：适配器 worker 有 62 个 inbound CLOSE-WAIT 连接，`maxConnections = 64` 被泄漏的半开连接占满，名额偶尔释放时才通过（04:57–06:52Z 失败，06:59Z 起再失败）。不是 DEV-400 / DEV-403、出网代理或凭据。07:03Z 平滑轮换适配器 worker 后恢复（`--describe` 20/20）；Limen 修复在 Limen PR #417（draft，复现测试修复前失败、修复后通过）。Foundry 侧：Worker 只读 stderr 最后一行，Bun 的错误转储让提示只剩「exited with code 1」，现在读转储里的 `code:` 行；Worker 测试通过，补丁已交部署指挥会话。显示问题另记 MOD-3。
 
 2026-12-09 Worker：[DEV-403 Server 重启后运行中的智能体 Foundry MCP 断连](DEV-403-mcp-loopback-direct.md)。Claude Code 自己的 MCP 日志显示：会话连的是 Worker 的回环转发器，每次连接都在 4–30 ms 内被 ECONNRESET，持续约 90 s，04:08 和 04:37（交接之前）也有同样的风暴，所以不是重启特有。会话环境 `HTTP_PROXY` 指向设备的共享出口代理、`NO_PROXY` 只排除 Server 域名，回环请求也被送进代理；byte-dev 实测经代理 5 并发起就重置（40 次中 7 次，50 并发 33 次），直连转发器 800 次 0 次。修复：Foundry 起的 Agent 进程（`spawnAgentProcess`）和 Worker 子程序的环境保证回环直连；不改 Claude Code 配置。补丁待交给部署指挥会话。
