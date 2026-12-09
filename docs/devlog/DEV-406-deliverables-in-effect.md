@@ -72,9 +72,25 @@
   - 中途 `items-ui` 有一次看起来卡住约 50 秒，是新断言写错：拿 DOM 节点做 `assert.equal`，失败时 Node 生成节点差异要算很久。用 `--prof` 定位到 `myersDiff`，改为布尔断言。
 - **截图**在 `.foundry/attachments/20261209/dev406/`，按横带方案重拍，共 20 张。四种组合都有：交付页顶部、中段、编辑器、已保存待发送、已发送。
 
-## 待补
+## dev 发布与部署后检查（2026-12-09，Agent 自验）
 
-- 补丁交给部署指挥会话 `sess_1796699376756858932`。dev 部署后补上版本号和部署后检查（真实助理改一条交付时被要求写理由；本人修改的消息真实进入事项对话）。
+- **发布**：部署指挥会话发布 Server `b46dbc4df236`（s23 = s22 + DEV-406 v3 + DEV-399 的事项帮手和会话列表计时修复），10:48:43Z 重启后运行；以及 Web `512ae31466f37c29`（DEV-404 v2 + DEV-408 + DEV-406 v3），替换 `067122686ffe3cad`。补丁为 `DEV-406-v3.patch`，sha256 `2129fd72…`。部署前指挥会话在 s23 上跑过 sqlitestore、personalagent/...、builtinskills 和完整 httpapi（230 s），均通过。
+- **版本核对**：sg-chaos 上运行中的 Server 二进制 sha256 前缀为 `b46dbc4df236`，日志显示 10:48:43Z 重启；`/version.json` 返回 `512ae31466f37c29`。
+- **API（e2e-alice 合成事项 `pai_21175a0116ec4134b3e24aa037739584`）**：
+  - `POST …/deliverables/confirm` 返回 405。
+  - 不带 `deliverableId` 的验收返回 400。
+  - 本人改完成标准时不写理由，返回 200。多出的空行被去掉，各行首尾空白被去掉。
+  - 时间线的 `edited` 事件带改前和改后。
+  - 发布后没有新的 `deliverable_confirmed` 事件。
+- **浏览器（直接用已发布的 Web，不替换静态资源）**，1280 浅色和 390 深色：
+  - 页面上没有确认按钮，也没有「After confirmation」说明，完成标准显示为列表。
+  - 保存后 304–323 ms 出现「1 change saved」横带，位置和尺寸与发布前的截图一致。
+  - 点「Send now」后显示「Sent 1 change to the assistant」，没有页面错误。
+  - 事项对话的 `POST /inbox` 在浏览器内直接应答，没有触发 e2e-alice 助理的模型回合。消息正文已核对。
+  - 截图 `*-live*.png` 在 `.foundry/attachments/20261209/dev406/`。
+- **限制**：
+  - 没有在 dev 上用真实 agent 会话验证「不带理由修改会被拒」：需要 agent 会话令牌。这一点由 Go 测试覆盖（`TestItemDeliverableTrustLifecycle`、`TestItemDeliverableInEffectOnceWritten`）。
+  - 本人修改的消息真正进入事项对话这一步，由隔离 e2e 覆盖（真实 Server + Worker + Chromium），没有在 dev 上触发模型回合。
 
 ## 验收
 
