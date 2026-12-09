@@ -324,10 +324,19 @@ async function fullChatsForUpload(
   ).chats.filter((chat) => wanted.has(chat.id));
 }
 
+/**
+ * Sends a workspace's native chats that changed since this worker uploaded
+ * them. comparedOnConnection, the workspaces whose upload record the
+ * current connection already compared with the server's chats
+ * (reconcileWithServer): the first sync of each connection compares it once,
+ * as a server that restarted or rolled back may hold other data than this
+ * worker sent. Without it, the record is compared once per process.
+ */
 export async function syncNativeChats(
   serverURL: string,
   workspacePath: string,
   historicalChatIds?: readonly string[],
+  comparedOnConnection?: Set<string>,
 ): Promise<number> {
   const device = getDevice();
   const workspace = workspaceProjectionForPath(workspacePath, device);
@@ -358,7 +367,13 @@ export async function syncNativeChats(
   // keeps (deleted, or a Foundry session owns them: its native chat changes
   // all the time it runs), are kept across restarts in the state root.
   const { uploaded, refused } = uploads;
-  if (!uploads.reconciled) {
+  const compare = comparedOnConnection
+    ? !comparedOnConnection.has(workspace.id)
+    : !uploads.reconciled;
+  if (compare) {
+    // Marked before it runs: a comparison that fails waits for the next
+    // connection, it is never retried in a loop.
+    comparedOnConnection?.add(workspace.id);
     await reconcileWithServer(
       serverURL,
       workspace.id,
