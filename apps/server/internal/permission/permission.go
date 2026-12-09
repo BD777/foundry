@@ -67,11 +67,12 @@ const maxLineage = 8
 // assistant started (store.AssistantForSession), or a session one of those
 // started.
 func Resolve(ctx context.Context, st Store, session store.AgentSession) (Access, error) {
-	access, err := resolvePackage(ctx, st, session)
+	line := &lineage{st: st, read: map[string]lineageRead{}}
+	access, err := resolvePackage(ctx, st, line, session)
 	if err != nil || !access.Applicable {
 		return access, err
 	}
-	channel, own, err := channelOf(ctx, st, session)
+	channel, own, err := channelOf(ctx, st, line, session)
 	if err != nil {
 		return Access{}, err
 	}
@@ -82,7 +83,7 @@ func Resolve(ctx context.Context, st Store, session store.AgentSession) (Access,
 	if own {
 		access.Home = true
 	}
-	grants, err := sessionGrants(ctx, st, session, channel)
+	grants, err := sessionGrants(ctx, st, line, session, channel)
 	if err != nil {
 		return Access{}, err
 	}
@@ -94,7 +95,7 @@ func Resolve(ctx context.Context, st Store, session store.AgentSession) (Access,
 // its own grants, else the nearest granted ancestor's. A channel session
 // dispatched before grants existed derives the same grant the channel layer
 // writes on every turn.
-func sessionGrants(ctx context.Context, st Store, session store.AgentSession, channel *store.MessageChannel) ([]store.SessionConnectorGrant, error) {
+func sessionGrants(ctx context.Context, st Store, line *lineage, session store.AgentSession, channel *store.MessageChannel) ([]store.SessionConnectorGrant, error) {
 	grants, ok := st.(grantSessions)
 	if !ok {
 		return nil, nil
@@ -115,7 +116,7 @@ func sessionGrants(ctx context.Context, st Store, session store.AgentSession, ch
 		if current.ParentSessionID == "" {
 			break
 		}
-		parent, err := st.GetAgentSessionSummary(ctx, current.ParentSessionID)
+		parent, err := line.parent(ctx, current)
 		if errors.Is(err, store.ErrNotFound) {
 			break
 		}
@@ -135,7 +136,7 @@ func sessionGrants(ctx context.Context, st Store, session store.AgentSession, ch
 
 // channelOf is the message channel whose session started session's
 // lineage, nil for any other.
-func channelOf(ctx context.Context, st Store, session store.AgentSession) (*store.MessageChannel, bool, error) {
+func channelOf(ctx context.Context, st Store, line *lineage, session store.AgentSession) (*store.MessageChannel, bool, error) {
 	channels, ok := st.(channelSessions)
 	if !ok {
 		return nil, false, nil
@@ -152,7 +153,7 @@ func channelOf(ctx context.Context, st Store, session store.AgentSession) (*stor
 		if current.ParentSessionID == "" {
 			return nil, false, nil
 		}
-		current, err = st.GetAgentSessionSummary(ctx, current.ParentSessionID)
+		current, err = line.parent(ctx, current)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, false, nil
 		}
@@ -163,7 +164,7 @@ func channelOf(ctx context.Context, st Store, session store.AgentSession) (*stor
 	return nil, false, nil
 }
 
-func resolvePackage(ctx context.Context, st Store, session store.AgentSession) (Access, error) {
+func resolvePackage(ctx context.Context, st Store, line *lineage, session store.AgentSession) (Access, error) {
 	home, err := resolveHome(ctx, st, session)
 	if err != nil || home.Applicable {
 		return home, err
@@ -186,7 +187,7 @@ func resolvePackage(ctx context.Context, st Store, session store.AgentSession) (
 		if current.ParentSessionID == "" {
 			return Access{}, nil
 		}
-		current, err = st.GetAgentSessionSummary(ctx, current.ParentSessionID)
+		current, err = line.parent(ctx, current)
 		if errors.Is(err, store.ErrNotFound) {
 			return Access{}, nil
 		}
@@ -195,6 +196,28 @@ func resolvePackage(ctx context.Context, st Store, session store.AgentSession) (
 		}
 	}
 	return Access{}, nil
+}
+
+// lineage reads a session's parents once for one Resolve: the package,
+// the channel and the grants each walk the same chain (DEV-399, CHAT-9).
+type lineage struct {
+	st   Store
+	read map[string]lineageRead
+}
+
+type lineageRead struct {
+	session store.AgentSession
+	err     error
+}
+
+func (l *lineage) parent(ctx context.Context, session store.AgentSession) (store.AgentSession, error) {
+	id := session.ParentSessionID
+	if read, ok := l.read[id]; ok {
+		return read.session, read.err
+	}
+	parent, err := l.st.GetAgentSessionSummary(ctx, id)
+	l.read[id] = lineageRead{session: parent, err: err}
+	return parent, err
 }
 
 func resolveHome(ctx context.Context, st Store, session store.AgentSession) (Access, error) {
