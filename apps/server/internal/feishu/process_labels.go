@@ -15,6 +15,7 @@ var chineseProcessLabels = map[string]string{
 	store.ProcessLabelRequestingModel:        "正在请求模型",
 	store.ProcessLabelCompactingContext:      "正在压缩上下文",
 	store.ProcessLabelModelRetry:             "模型请求重试",
+	store.ProcessLabelTurnRetry:              "模型请求失败，正在重试本轮",
 	store.ProcessLabelModelRequestUsage:      "模型请求用量",
 	store.ProcessLabelRateLimited:            "模型限流，等待重试",
 	store.ProcessLabelStartingSubtask:        "正在启动子任务",
