@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -181,7 +183,86 @@ func TestAssistantComposerCatalogCoalescesAndInvalidatesFill(t *testing.T) {
 	if err := <-finished; err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := cache.get(key, "scope", cache.version()); ok {
-		t.Fatal("invalidated fill repopulated the catalog")
+	if _, state := cache.lookup(ctx, key, "scope", cache.version()); state != composerCatalogMiss {
+		t.Fatalf("invalidated fill repopulated the catalog: %s", state)
+	}
+}
+
+type countedComposerCopies struct {
+	mu    sync.Mutex
+	reads int
+	copy  store.ComposerCatalogCopy
+}
+
+func (c *countedComposerCopies) ComposerCatalogCopy(_ context.Context, key store.ComposerCatalogKey) (store.ComposerCatalogCopy, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads++
+	if key != c.copy.Key {
+		return store.ComposerCatalogCopy{}, store.ErrNotFound
+	}
+	return c.copy, nil
+}
+
+func (c *countedComposerCopies) PutComposerCatalogCopy(_ context.Context, stored store.ComposerCatalogCopy) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.copy = stored
+	return nil
+}
+
+func (c *countedComposerCopies) DeleteComposerCatalogCopies(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.copy = store.ComposerCatalogCopy{}
+	return nil
+}
+
+func (c *countedComposerCopies) readCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads
+}
+
+// A stored copy answers a view only until the process has built it; after
+// that a catalog past its TTL is missing, not stale.
+func TestAssistantComposerCatalogStoredCopyOnlyBeforeFirstBuild(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	key := composerCatalogKey{user: "alice", assistant: "assistant"}
+	copies := &countedComposerCopies{copy: store.ComposerCatalogCopy{Key: key.storeKey(), Scope: "scope", ETag: `"stored"`, Body: []byte(`{}`)}}
+	cache := composerCatalogCache{copies: copies}
+	version := cache.version()
+	if entry, state := cache.lookup(ctx, key, "other scope", version); state != composerCatalogMiss {
+		t.Fatalf("a copy of another scope was served: %s %s", state, entry.etag)
+	}
+	if entry, state := cache.lookup(ctx, key, "scope", version); state != composerCatalogStale || entry.etag != `"stored"` {
+		t.Fatalf("unbuilt view = %s %s, want the stored copy as stale", state, entry.etag)
+	}
+	if _, err := cache.fill(ctx, key, "scope", version, func(context.Context) (store.AssistantComposerSkills, error) {
+		return store.AssistantComposerSkills{WorkspaceID: "home"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, state := cache.lookup(ctx, key, "scope", version); state != composerCatalogHit {
+		t.Fatalf("built view = %s, want hit", state)
+	}
+	reads := copies.readCount()
+	cache.mu.Lock()
+	entry := cache.entries[key]
+	entry.until = time.Now().Add(-time.Second)
+	cache.entries[key] = entry
+	cache.mu.Unlock()
+	if _, state := cache.lookup(ctx, key, "scope", version); state != composerCatalogMiss || copies.readCount() != reads {
+		t.Fatalf("expired view = %s after %d copy reads, want a miss without reading the copy", state, copies.readCount()-reads)
+	}
+	cache.mu.Lock()
+	delete(cache.entries, key)
+	cache.mu.Unlock()
+	if _, state := cache.lookup(ctx, key, "scope", version); state != composerCatalogMiss || copies.readCount() != reads {
+		t.Fatalf("evicted view = %s after %d copy reads, want a miss without reading the copy", state, copies.readCount()-reads)
+	}
+	if err := cache.flushCopies(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

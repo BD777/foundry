@@ -197,4 +197,24 @@ type ComposerSkillStore interface {
 	ComposerWorkspaces(ctx context.Context) ([]WorkspaceProjection, error)
 	ComposerDeviceLabels(ctx context.Context) (map[string]string, error)
 	ComposerSkillInputs(ctx context.Context, workspaceIDs []string) (map[string]ComposerSkillInputs, error)
+	// ComposerCatalogCopy returns key's stored catalog, or ErrNotFound.
+	ComposerCatalogCopy(ctx context.Context, key ComposerCatalogKey) (ComposerCatalogCopy, error)
+	PutComposerCatalogCopy(ctx context.Context, stored ComposerCatalogCopy) error
+	DeleteComposerCatalogCopies(ctx context.Context) error
+}
+
+// ComposerCatalogKey names one Assistant view of the composer catalog: its
+// home, or an item's (Item) with the item's home workspace.
+type ComposerCatalogKey struct {
+	UserID, AssistantID, ItemHome string
+	Item                          bool
+}
+
+// ComposerCatalogCopy is the last composer catalog response built for a
+// view. Scope is the fingerprint of the access it was built for: a reader
+// serves the copy only to the same live scope.
+type ComposerCatalogCopy struct {
+	Key         ComposerCatalogKey
+	Scope, ETag string
+	Body        []byte
 }
