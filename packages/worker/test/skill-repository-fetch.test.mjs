@@ -7,6 +7,8 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -208,6 +210,37 @@ async function fakeRegistry(name, versions) {
   origin = `http://127.0.0.1:${server.address().port}`;
   return { server, registry: `${origin}/` };
 }
+
+test("a stale lock a dead git left in the cache is removed; a fresh one is reported", async () => {
+  const { work, remote } = deviceOnlyRepository();
+  const cache = join(
+    process.env.FOUNDRY_STATE_ROOT,
+    "skill-repositories",
+    createHash("sha256").update(remote).digest("hex").slice(0, 24),
+  );
+  await fetchSkillRepository({ remote, uploadPath: "/x" }, async () => {});
+  const shallow = join(cache, ".git", "shallow.lock");
+  const plant = (minutesOld) => {
+    writeFileSync(shallow, "");
+    const at = new Date(Date.now() - minutesOld * 60_000);
+    utimesSync(shallow, at, at);
+  };
+  commit(work, { "skills/review/SKILL.md": "---\nname: review\n---\nv3\n" });
+  execFileSync("git", ["push", "--quiet", "--force", readFileSync(process.env.GIT_CONFIG_GLOBAL, "utf8").match(/\[url "([^"]+)"\]/)[1], "HEAD:main"], { cwd: work, env: gitEnv });
+
+  plant(26 * 24 * 60);
+  const fetched = await fetchSkillRepository({ remote, ref: "main", uploadPath: "/x" }, async () => {});
+  assert.equal(fetched.commit, git(work, "rev-parse", "HEAD"));
+  assert.equal(existsSync(shallow), false, "the stale lock is gone");
+
+  plant(1);
+  await assert.rejects(
+    fetchSkillRepository({ remote, ref: "main", uploadPath: "/x" }, async () => {}),
+    /Unable to create '[^']*shallow\.lock': File exists/,
+  );
+  assert.equal(existsSync(shallow), true, "a fresh lock is left alone");
+  rmSync(shallow);
+});
 
 test("an npm package is read and its tool installed with the device's own npm settings", async () => {
   const cli = (label) => `#!/usr/bin/env node\nconsole.log("${label}");\n`;
