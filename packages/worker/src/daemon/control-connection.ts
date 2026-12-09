@@ -68,9 +68,11 @@ import { errorMessage, safeID } from "../platform/utils.js";
 import { workspaceFolderPresent } from "../workspace/workspace-registration.js";
 import {
   availableDaemonCapabilities,
+  connectionChatComparison,
   recheckRunningNativeChats,
   syncNativeChats,
   withServedWorkspaces,
+  type ConnectionChatComparison,
 } from "./workspace-ops.js";
 import {
   logTime,
@@ -218,27 +220,31 @@ function presentRegistrations(
 }
 
 /**
- * A workspace's native chats; the first time on a connection the upload
- * record is compared with the server's chats (see syncNativeChats) and its
- * running ones are rechecked as well (see recheckRunningNativeChats).
+ * A workspace's native chats; once on a connection the upload record is
+ * compared with the server's chats (see syncNativeChats), and the first
+ * time its running ones are rechecked as well (see
+ * recheckRunningNativeChats).
  */
 async function syncWorkspaceNativeChats(
   serverURL: string,
   workspacePath: string,
   runningChatsRechecked: Set<string>,
-  chatsCompared: Set<string>,
+  chatComparison: ConnectionChatComparison,
 ): Promise<void> {
   try {
     await duringActivity("native chat sync", () =>
-      syncNativeChats(serverURL, workspacePath, undefined, chatsCompared),
+      syncNativeChats(serverURL, workspacePath, undefined, chatComparison),
     );
     if (!runningChatsRechecked.has(workspacePath)) {
       runningChatsRechecked.add(workspacePath);
-      await recheckRunningNativeChats(serverURL, workspacePath).catch(
-        (error: unknown) =>
-          console.error(
-            `Rechecking running native chats failed for ${workspacePath}: ${errorMessage(error)}`,
-          ),
+      await recheckRunningNativeChats(
+        serverURL,
+        workspacePath,
+        chatComparison,
+      ).catch((error: unknown) =>
+        console.error(
+          `Rechecking running native chats failed for ${workspacePath}: ${errorMessage(error)}`,
+        ),
       );
     }
   } catch (error) {
@@ -272,8 +278,9 @@ class ControlConnection {
   private nativeChatSyncPromise: Promise<void> | undefined;
   // Once per connection and workspace (see recheckRunningNativeChats).
   private readonly runningChatsRechecked = new Set<string>();
-  // Once per connection and workspace (see syncNativeChats).
-  private readonly chatsCompared = new Set<string>();
+  // Once per connection and workspace, 1–4 minutes after it starts; the
+  // workspace rounds run it once due (see syncNativeChats).
+  private readonly chatComparison = connectionChatComparison();
   private stopEnvironmentChanges: (() => void) | undefined;
 
   constructor(
@@ -553,7 +560,7 @@ class ControlConnection {
             this.options.serverURL,
             workspacePath,
             this.runningChatsRechecked,
-            this.chatsCompared,
+            this.chatComparison,
           );
         }),
     )

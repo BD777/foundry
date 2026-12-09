@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -14,7 +14,8 @@ process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
 const { chatFingerprint, chatUploads, reconcileWithServer, rememberUpload } =
   await import("../dist/daemon/chat-uploads.js");
 const { initWorkspace } = await import("../dist/workspace/workspaces.js");
-const { syncNativeChats } = await import("../dist/daemon/workspace-ops.js");
+const { connectionChatComparison, syncNativeChats } =
+  await import("../dist/daemon/workspace-ops.js");
 
 function chat(id, messages) {
   return {
@@ -140,8 +141,9 @@ test("a recorded chat the server lost transcript messages of is sent again once"
 function claudeSession(workspace, id, text) {
   const dir = join(process.env.CLAUDE_CONFIG_DIR, "projects", "p");
   mkdirSync(dir, { recursive: true });
+  const path = join(dir, `${id}.jsonl`);
   writeFileSync(
-    join(dir, `${id}.jsonl`),
+    path,
     [
       { type: "user", message: { role: "user", content: text } },
       { type: "assistant", message: { role: "assistant", content: "reply" } },
@@ -156,12 +158,27 @@ function claudeSession(workspace, id, text) {
       )
       .join("\n") + "\n",
   );
+  return path;
+}
+
+function reply(workspace, path, id, text) {
+  appendFileSync(
+    path,
+    `${JSON.stringify({
+      sessionId: id,
+      cwd: workspace,
+      timestamp: "2026-10-02T00:00:00Z",
+      type: "assistant",
+      message: { role: "assistant", content: text },
+    })}\n`,
+  );
 }
 
 // The server loses a transcript at a restart, which workers see only as a
-// reconnect: the first sync of each connection compares the record with
-// the server once, and sends the lost transcript in full again. Further
-// syncs on the same connection ask nothing, whatever the server reports.
+// reconnect: a sync of each connection, once the comparison is due, compares
+// the record with the server once, and sends the lost transcript in full
+// again. Further syncs on the same connection ask nothing, whatever the
+// server reports.
 test(
   "each connection compares the upload record with the server once",
   { timeout: 60000 },
@@ -173,7 +190,7 @@ test(
     const id = "44444444-4444-4444-4444-444444444444";
     claudeSession(workspace, id, "hello");
 
-    const first = new Set();
+    const first = connectionChatComparison(0);
     assert.equal(
       await syncNativeChats(server.url, workspace, undefined, first),
       1,
@@ -195,7 +212,7 @@ test(
     assert.equal(server.posts.length, 0);
 
     // A reconnect, same worker process: compared once, sent in full again.
-    const second = new Set();
+    const second = connectionChatComparison(0);
     assert.equal(
       await syncNativeChats(server.url, workspace, undefined, second),
       1,
@@ -218,10 +235,96 @@ test(
       0,
     );
     assert.equal(
-      await syncNativeChats(server.url, workspace, undefined, new Set()),
+      await syncNativeChats(
+        server.url,
+        workspace,
+        undefined,
+        connectionChatComparison(0),
+      ),
       0,
     );
     assert.equal(server.digestRequests(), 3);
     assert.equal(server.posts.length, 0);
+  },
+);
+
+// Every worker reconnects at once when the server restarts: a connection
+// compares with the server's digests only once its comparison is due, 1–4
+// minutes in, while the chats that changed are sent at once.
+test(
+  "a connection compares with the server only once its comparison is due",
+  { timeout: 60000 },
+  async (t) => {
+    const delay = connectionChatComparison().dueAt - Date.now();
+    assert.ok(delay > 59_000 && delay <= 240_000, `due in ${delay}ms`);
+
+    const server = await chatServer(t);
+    const workspace = join(root, "ws-due");
+    mkdirSync(workspace);
+    initWorkspace(workspace);
+    const changed = "55555555-5555-5555-5555-555555555551";
+    const lost = "55555555-5555-5555-5555-555555555552";
+    const changedPath = claudeSession(workspace, changed, "hello");
+    claudeSession(workspace, lost, "hello");
+    // A sync round reuses its listing of the Claude projects folder for 5 s
+    // (native-chat.ts listingReuseMs); the previous test's listing does not
+    // hold these two logs.
+    await new Promise((settle) => setTimeout(settle, 5_100));
+    assert.equal(
+      await syncNativeChats(
+        server.url,
+        workspace,
+        undefined,
+        connectionChatComparison(0),
+      ),
+      2,
+    );
+    assert.equal(server.digestRequests(), 1);
+    const lostId = `native_claude_${lost}`;
+    const messages = server.digests.get(lostId);
+    assert.ok(messages > 0, "the chat went up with its transcript");
+
+    // The server restarts without the transcript; the worker reconnects.
+    server.digests.set(lostId, 0);
+    server.posts.length = 0;
+    const connection = connectionChatComparison(60_000);
+    reply(workspace, changedPath, changed, "later");
+    assert.equal(
+      await syncNativeChats(server.url, workspace, undefined, connection),
+      1,
+      "the changed chat is sent at once",
+    );
+    assert.deepEqual(
+      server.posts.flatMap((post) => post.chats.map((sent) => sent.id)),
+      [`native_claude_${changed}`],
+    );
+    assert.equal(server.digestRequests(), 1, "no comparison before it is due");
+    assert.equal(
+      await syncNativeChats(server.url, workspace, undefined, connection),
+      0,
+    );
+    assert.equal(server.digestRequests(), 1);
+
+    // Due: the next sync compares once and sends the lost transcript.
+    server.posts.length = 0;
+    connection.dueAt = Date.now();
+    assert.equal(
+      await syncNativeChats(server.url, workspace, undefined, connection),
+      1,
+    );
+    assert.equal(server.digestRequests(), 2);
+    assert.ok(
+      server.posts.some((post) =>
+        post.chats.some(
+          (sent) => sent.id === lostId && sent.transcript?.length === messages,
+        ),
+      ),
+      "the lost transcript is sent in full",
+    );
+    assert.equal(
+      await syncNativeChats(server.url, workspace, undefined, connection),
+      0,
+    );
+    assert.equal(server.digestRequests(), 2, "one comparison per connection");
   },
 );

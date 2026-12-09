@@ -154,15 +154,16 @@ interface ServerChatDigest {
 
 /**
  * Compares the record with what the server holds, once per connection to
- * the server (see syncNativeChats). A chat the server does not hold (its
- * data was reset or lost) is sent again, and so is one recorded as uploaded
- * as it is here whose transcript the server holds with another number of
- * messages (it lost the transcript: a server rolled back, or one that kept
- * an older copy). On a first run without a record (the first after updating from a worker that
- * kept none, or a lost state root), the chats the server already holds as
- * they are here count as uploaded: same activity time, status, answer,
- * title, preview and transcript length, a transcript included. Unanswered,
- * it is asked again with the next sync.
+ * the server, a while after it starts (see syncNativeChats). A chat the
+ * server does not hold (its data was reset or lost) is sent again, and so
+ * is one recorded as uploaded as it is here whose transcript the server
+ * holds with another number of messages (it lost the transcript: a server
+ * rolled back, or one that kept an older copy). On a first run without a
+ * record (the first after updating from a worker that kept none, or a lost
+ * state root), the chats the server already holds as they are here count
+ * as uploaded: same activity time, status, answer, title, preview and
+ * transcript length, a transcript included. Unanswered, it is asked again
+ * with the next sync.
  */
 export async function reconcileWithServer(
   serverURL: string,

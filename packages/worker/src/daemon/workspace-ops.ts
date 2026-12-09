@@ -325,18 +325,38 @@ async function fullChatsForUpload(
 }
 
 /**
+ * A connection's comparisons of the upload record with the server's chats
+ * (reconcileWithServer): at most once per workspace, and not before dueAt
+ * (epoch ms), so the workers that reconnect together when the server
+ * restarts do not all read its digests at once.
+ */
+export interface ConnectionChatComparison {
+  /** Workspace ids compared on this connection. */
+  compared: Set<string>;
+  dueAt: number;
+}
+
+/** A connection's comparisons, due after delayMs: 1–4 minutes at random. */
+export function connectionChatComparison(
+  delayMs = 60_000 + Math.random() * 180_000,
+): ConnectionChatComparison {
+  return { compared: new Set(), dueAt: Date.now() + delayMs };
+}
+
+/**
  * Sends a workspace's native chats that changed since this worker uploaded
- * them. comparedOnConnection, the workspaces whose upload record the
- * current connection already compared with the server's chats
- * (reconcileWithServer): the first sync of each connection compares it once,
- * as a server that restarted or rolled back may hold other data than this
- * worker sent. Without it, the record is compared once per process.
+ * them. With a connection, its first sync once the comparison is due
+ * compares the upload record with the server's chats, as a server that
+ * restarted or rolled back may hold other data than this worker sent;
+ * without a record it compares at once, so chats the server already holds
+ * are not sent again. Without a connection, the record is compared once per
+ * process.
  */
 export async function syncNativeChats(
   serverURL: string,
   workspacePath: string,
   historicalChatIds?: readonly string[],
-  comparedOnConnection?: Set<string>,
+  connection?: ConnectionChatComparison,
 ): Promise<number> {
   const device = getDevice();
   const workspace = workspaceProjectionForPath(workspacePath, device);
@@ -367,13 +387,14 @@ export async function syncNativeChats(
   // keeps (deleted, or a Foundry session owns them: its native chat changes
   // all the time it runs), are kept across restarts in the state root.
   const { uploaded, refused } = uploads;
-  const compare = comparedOnConnection
-    ? !comparedOnConnection.has(workspace.id)
+  const compare = connection
+    ? !connection.compared.has(workspace.id) &&
+      (!uploads.recorded || Date.now() >= connection.dueAt)
     : !uploads.reconciled;
   if (compare) {
     // Marked before it runs: a comparison that fails waits for the next
     // connection, it is never retried in a loop.
-    comparedOnConnection?.add(workspace.id);
+    connection?.compared.add(workspace.id);
     await reconcileWithServer(
       serverURL,
       workspace.id,
@@ -494,6 +515,7 @@ export async function syncNativeChats(
 export async function recheckRunningNativeChats(
   serverURL: string,
   workspacePath: string,
+  connection?: ConnectionChatComparison,
 ): Promise<number> {
   const workspace = workspaceProjectionForPath(workspacePath, getDevice());
   const { chatIds } = await getJSON<{ chatIds?: string[] }>(
@@ -501,7 +523,7 @@ export async function recheckRunningNativeChats(
     `/api/daemon/chats/running?workspaceId=${encodeURIComponent(workspace.id)}`,
   );
   return chatIds?.length
-    ? syncNativeChats(serverURL, workspacePath, chatIds)
+    ? syncNativeChats(serverURL, workspacePath, chatIds, connection)
     : 0;
 }
 
