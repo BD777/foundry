@@ -11,6 +11,7 @@ import (
 
 	"github.com/foundry-dev/foundry/apps/server/internal/httpapi"
 	"github.com/foundry-dev/foundry/apps/server/internal/integrations"
+	"github.com/foundry-dev/foundry/apps/server/internal/sqlitestore"
 )
 
 const (
@@ -39,6 +40,11 @@ type config struct {
 	ShutdownTimeout time.Duration
 	// IntegrationsErr refuses a FOUNDRY_INTEGRATIONS value other than on/off.
 	IntegrationsErr error
+	// MaintenanceHours (FOUNDRY_MAINTENANCE_HOURS) replaces the default
+	// hours in which large deferred migrations run on less calm; nil keeps
+	// the default. MaintenanceErr refuses a value it cannot read.
+	MaintenanceHours *sqlitestore.MaintenanceHours
+	MaintenanceErr   error
 }
 
 // loadConfig resolves the environment contract through an injected lookup so
@@ -52,6 +58,7 @@ func loadConfig(getenv func(string) string) config {
 	}
 	// The one place FOUNDRY_INTEGRATIONS is read; the server is handed the switch.
 	integrationsSwitch, integrationsErr := integrations.Parse(getenv(integrations.Env))
+	maintenance, maintenanceErr := parseMaintenanceHours(getenv("FOUNDRY_MAINTENANCE_HOURS"))
 	return config{
 		Addr:   net.JoinHostPort(host, port),
 		DBPath: dbPath,
@@ -70,15 +77,59 @@ func loadConfig(getenv func(string) string) config {
 			// (scripts/wire-drift-report.mjs).
 			WireRecordDir: strings.TrimSpace(getenv("FOUNDRY_WIRE_RECORD_DIR")),
 		},
-		SeedDemo:        getenv("FOUNDRY_DEMO_SEED") == "1",
-		ShutdownTimeout: shutdownTimeout,
-		IntegrationsErr: integrationsErr,
+		SeedDemo:         getenv("FOUNDRY_DEMO_SEED") == "1",
+		ShutdownTimeout:  shutdownTimeout,
+		IntegrationsErr:  integrationsErr,
+		MaintenanceHours: maintenance,
+		MaintenanceErr:   maintenanceErr,
 	}
+}
+
+// parseMaintenanceHours reads "HH:MM-HH:MM" with an optional IANA zone
+// after a space ("00:00-06:00 Asia/Shanghai"); the server's own zone
+// without one. Empty keeps the default.
+func parseMaintenanceHours(value string) (*sqlitestore.MaintenanceHours, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	span, zone, _ := strings.Cut(value, " ")
+	from, to, ok := strings.Cut(span, "-")
+	if !ok {
+		return nil, fmt.Errorf("FOUNDRY_MAINTENANCE_HOURS %q: want HH:MM-HH:MM [zone]", value)
+	}
+	clock := func(text string) (time.Duration, error) {
+		at, err := time.Parse("15:04", strings.TrimSpace(text))
+		if err != nil {
+			return 0, fmt.Errorf("FOUNDRY_MAINTENANCE_HOURS %q: %w", value, err)
+		}
+		return time.Duration(at.Hour())*time.Hour + time.Duration(at.Minute())*time.Minute, nil
+	}
+	hours := &sqlitestore.MaintenanceHours{}
+	var err error
+	if hours.From, err = clock(from); err != nil {
+		return nil, err
+	}
+	if hours.To, err = clock(to); err != nil {
+		return nil, err
+	}
+	if hours.To <= hours.From {
+		return nil, fmt.Errorf("FOUNDRY_MAINTENANCE_HOURS %q: the end must come after the start", value)
+	}
+	if zone = strings.TrimSpace(zone); zone != "" {
+		if hours.Location, err = time.LoadLocation(zone); err != nil {
+			return nil, fmt.Errorf("FOUNDRY_MAINTENANCE_HOURS %q: %w", value, err)
+		}
+	}
+	return hours, nil
 }
 
 func validateSettings(cfg config) error {
 	if cfg.Options.PreviewSameSite && !strings.HasPrefix(cfg.Options.AllowedOrigin, "https://") {
 		return fmt.Errorf("FOUNDRY_PREVIEW_SAME_SITE requires an HTTPS FOUNDRY_WEB_ORIGIN")
+	}
+	if cfg.MaintenanceErr != nil {
+		return cfg.MaintenanceErr
 	}
 	return cfg.IntegrationsErr
 }
