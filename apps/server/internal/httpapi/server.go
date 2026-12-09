@@ -319,6 +319,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server := &Server{
 		dispatchTiming:            dispatchtiming.New(8192),
 		stream:                    stream,
+		projections:               projectionCache{causes: stream.TakeRevisionCauses},
 		sessions:                  sessionEvents,
 		issues:                    issueEvents,
 		chats:                     chats,
