@@ -1,9 +1,13 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PersonalAgentItemDeliverable } from "@bd777/foundry-protocol";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
-import { Textarea, type TextareaProps } from "../../components/ui/field";
+import {
+  FieldHint,
+  Textarea,
+  type TextareaProps,
+} from "../../components/ui/field";
 import { FieldLabel } from "../../components/ui/form-field";
 import { SegmentedControl } from "../../components/ui/segmented-control";
 
@@ -11,13 +15,27 @@ const states = ["planned", "in_progress", "delivered", "dropped"] as const;
 
 export function DeliverableField({
   label,
+  hint,
   ...props
-}: TextareaProps & { label: string }) {
+}: TextareaProps & { label: string; hint?: string }) {
+  const hintId = useId();
   return (
-    <label className="grid min-w-0 gap-1">
-      <FieldLabel as="span">{label}</FieldLabel>
-      <Textarea autoGrow tone="boxed" {...props} />
-    </label>
+    <div className="grid min-w-0 gap-1">
+      <label className="grid min-w-0 gap-1">
+        <FieldLabel as="span">{label}</FieldLabel>
+        <Textarea
+          autoGrow
+          tone="boxed"
+          aria-describedby={hint ? hintId : undefined}
+          {...props}
+        />
+      </label>
+      {hint ? (
+        <FieldHint id={hintId} className="mt-0">
+          {hint}
+        </FieldHint>
+      ) : null}
+    </div>
   );
 }
 
@@ -147,8 +165,9 @@ export function DeliverableEditor({
       />
       <DeliverableField
         label={t("items.deliverables.doneWhen")}
+        hint={t("items.deliverables.doneWhenHint")}
         required
-        maxLength={300}
+        maxLength={500}
         readOnly={actions.busy}
         value={draft.doneWhen}
         onChange={(event) =>

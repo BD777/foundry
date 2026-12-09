@@ -58,7 +58,9 @@ const (
 
 // Kinds of an item's timeline events (pa_item_events.kind).
 const (
-	PersonalAgentItemEventDeliverablesUpdated  = "deliverables_updated"
+	PersonalAgentItemEventDeliverablesUpdated = "deliverables_updated"
+	// PersonalAgentItemEventDeliverableConfirmed is history: DEV-406 removed
+	// the confirmation step, so no new event has this kind.
 	PersonalAgentItemEventDeliverableConfirmed = "deliverable_confirmed"
 	PersonalAgentItemEventDeliverableVerified  = "deliverable_verified"
 	PersonalAgentItemEventDeliverableAccepted  = "deliverable_accepted"
@@ -177,10 +179,10 @@ type PersonalAgentListItem struct {
 
 // ItemDeliverableAction is an authorized mutation, separate from editable plan data.
 type ItemDeliverableAction struct {
-	Kind             string
-	ID               string
-	Verification     *PersonalAgentItemDeliverableVerificationInput
-	RejectionMessage *PersonalAgentInboxEntry
+	Kind         string
+	ID           string
+	Verification *PersonalAgentItemDeliverableVerificationInput
+	Rejection    string
 }
 
 // PersonalAgentListItemInput is the person's edit of an item on the web;

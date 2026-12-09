@@ -7239,7 +7239,7 @@
           "type": "string"
         },
         "doneWhen": {
-          "description": "The standard it is checked by, one checkable line of at most 300 characters. Required: a deliverable without one is refused.",
+          "description": "The criteria it is checked by: short checkable criteria, one per line (\"- \" optional), at most 500 characters in all. A single line is one criterion. Required: a deliverable without one is refused.",
           "type": "string"
         },
         "state": {
@@ -7260,7 +7260,7 @@
           "type": "string"
         },
         "confirmedAt": {
-          "description": "When the person confirmed the current contract.",
+          "description": "History only: when the person confirmed it under the confirmation step DEV-406 removed. A deliverable is in effect once written.",
           "type": "string",
           "readOnly": true
         },
@@ -7269,7 +7269,7 @@
           "type": "string"
         },
         "changeReason": {
-          "description": "Reason for revising or dropping a confirmed deliverable, at most 300 characters.",
+          "description": "Why an agent revises the text or doneWhen of an existing deliverable, or drops it, at most 300 characters. Required for agents; the timeline keeps it with the before and after.",
           "type": "string",
           "writeOnly": true
         },
@@ -7381,9 +7381,9 @@
       }
     },
     "PersonalAgentItemDeliverableActionInput": {
-      "description": "A person's revision-guarded confirm, accept or reject request. Confirm can omit deliverableId to confirm all drafts.",
+      "description": "A person's revision-guarded accept or reject of one delivered deliverable. A rejection is recorded on the deliverable; the Web sends it to the item conversation with the person's other changes.",
       "type": "object",
-      "required": ["revision"],
+      "required": ["revision", "deliverableId"],
       "additionalProperties": false,
       "properties": {
         "revision": { "type": "integer" },

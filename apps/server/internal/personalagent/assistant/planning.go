@@ -171,8 +171,8 @@ func validateItemDeliverables(outcome *string, deliverables []store.PersonalAgen
 		if n := utf8.RuneCountInString(strings.TrimSpace(deliverable.Text)); n < 1 || n > 200 {
 			return invalid("%s.text must be 1 to 200 characters", field)
 		}
-		if n := utf8.RuneCountInString(strings.TrimSpace(deliverable.DoneWhen)); n < 1 || n > 300 {
-			return invalid("%s.doneWhen must be 1 to 300 characters", field)
+		if n := utf8.RuneCountInString(strings.TrimSpace(deliverable.DoneWhen)); n < 1 || n > 500 {
+			return invalid("%s.doneWhen must be 1 to 500 characters: short criteria, one per line", field)
 		}
 		if !deliverable.State.Valid() {
 			return invalid("%s.state must be planned, in_progress, delivered or dropped", field)

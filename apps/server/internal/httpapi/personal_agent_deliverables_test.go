@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -72,16 +71,17 @@ func TestItemDeliverableTrustLifecycle(t *testing.T) {
 		body := fmt.Sprintf(`{"revision":%d,"deliverableId":%q,"text":%q}`, revision, deliverableID, text)
 		expectStatus(t, doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, path, body)), want, kind)
 	}
-	for _, kind := range []string{"confirm", "accept", "reject"} {
+	for _, kind := range []string{"accept", "reject"} {
 		expectStatus(t, doAuthCall(t, f.handler, authCall{method: http.MethodPost, path: base + "/deliverables/" + kind, body: `{}`,
 			headers: map[string]string{"Authorization": "Bearer " + token}}), http.StatusForbidden, kind+" with a session token")
 	}
-	action("confirm", "", "", item.Revision, http.StatusOK)
-	d := read()
-	if d.ConfirmedAt == "" || item.Plan.Deliverables[1].ConfirmedAt == "" {
-		t.Fatal("confirm all did not confirm both drafts")
+	// DEV-406: no confirmation step. A deliverable is in effect once written.
+	if code := doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, base+"/deliverables/confirm", fmt.Sprintf(`{"revision":%d}`, item.Revision))).Code; code == http.StatusOK {
+		t.Fatal("the removed confirm route still answers")
 	}
-	action("confirm", "d1", "", item.Revision-1, http.StatusConflict)
+	d := read()
+	action("accept", "", "", item.Revision, http.StatusBadRequest)
+	action("accept", "d1", "", item.Revision+1, http.StatusConflict)
 	action("accept", "d1", "", item.Revision, http.StatusBadRequest)
 
 	set := func(deliverables []store.PersonalAgentItemDeliverable, refusal string) {
@@ -102,10 +102,18 @@ func TestItemDeliverableTrustLifecycle(t *testing.T) {
 	appendix.State = "dropped"
 	set([]store.PersonalAgentItemDeliverable{read(), appendix}, "changeReason")
 	d.ChangeReason = "The person asked for quarterly figures"
+	d.DoneWhen = "  - Includes quarterly totals  \n\n- Totals add up  "
 	change(d, "")
 	d = read()
-	if d.ConfirmedAt != "" || d.ChangeReason != "" {
+	if d.ConfirmedAt != "" || d.ChangeReason != "" || d.DoneWhen != "- Includes quarterly totals\n- Totals add up" {
 		t.Fatalf("revised contract = %+v", d)
+	}
+	revision := item.Revision
+	personEdit := fmt.Sprintf(`{"revision":%d,"plan":{"deliverables":[{"id":"d1","text":"Report","doneWhen":"Includes quarterly totals","state":"planned"},{"id":"d2","text":"Appendix","doneWhen":"Appendix","state":"planned"}]}}`, revision)
+	expectStatus(t, doAuthCall(t, f.handler, f.as(f.alice, http.MethodPut, base, personEdit)), http.StatusOK, "the person revises without a reason")
+	d = read()
+	if d.DoneWhen != "Includes quarterly totals" || item.Revision != revision+1 {
+		t.Fatalf("person revision = %+v", d)
 	}
 
 	d.State = "delivered"
@@ -167,7 +175,7 @@ func TestItemDeliverableTrustLifecycle(t *testing.T) {
 	deliverables := listed.Items[0].Deliverables
 	if len(deliverables) != 2 || !deliverables[0].VerificationStale || deliverables[0].Conclusion != d.Conclusion || deliverables[0].CreatedAt != created.CreatedAt ||
 		deliverables[0].CreatedBy == nil || *deliverables[0].CreatedBy != *created.CreatedBy ||
-		deliverables[0].HelpersEndedSinceUpdate == nil || *deliverables[0].HelpersEndedSinceUpdate != 0 || deliverables[1].ConfirmedAt == "" {
+		deliverables[0].HelpersEndedSinceUpdate == nil || *deliverables[0].HelpersEndedSinceUpdate != 0 || deliverables[1].ConfirmedAt != "" {
 		t.Fatalf("read_list deliverables: %s", page)
 	}
 	action("accept", "d1", "", item.Revision, http.StatusOK)
@@ -181,8 +189,10 @@ func TestItemDeliverableTrustLifecycle(t *testing.T) {
 	if d.State != "in_progress" || d.AcceptedAt != "" || d.Rejection != "Please reconcile the Q4 number." || d.RejectedAt == "" {
 		t.Fatalf("returned deliverable = %+v", d)
 	}
+	// The Web sends the person's changes, rejections included, as one
+	// message; the action itself adds none to the item conversation.
 	inbox, err := f.server.assistant.ListConversationInbox(ctx, agent, id)
-	if err != nil || len(inbox) != 1 || inbox[0].Text != d.Rejection || inbox[0].Channel != assistant.HomeInboxChannel || inbox[0].ItemID != id {
+	if err != nil || len(inbox) != 0 {
 		t.Fatalf("item conversation messages = %+v (%v)", inbox, err)
 	}
 	_, response, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": item.Revision, "status": "done"})
@@ -197,9 +207,13 @@ func TestItemDeliverableTrustLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(string(raw), "deliverable_confirmed") {
+		t.Fatalf("timeline records a confirmation: %s", raw)
+	}
 	for _, want := range []string{
-		"deliverables_updated", "deliverable_confirmed", "deliverable_verified", "deliverable_accepted", "deliverable_rejected",
-		`"beforeDoneWhen":"Includes totals"`, `"afterDoneWhen":"Includes quarterly totals"`, "The person asked for quarterly figures",
+		"deliverables_updated", "deliverable_verified", "deliverable_accepted", "deliverable_rejected",
+		`"beforeDoneWhen":"Includes totals"`, `"afterDoneWhen":"- Includes quarterly totals\n- Totals add up"`, "The person asked for quarterly figures",
+		`"beforeDoneWhen":"- Includes quarterly totals\n- Totals add up","afterDoneWhen":"Includes quarterly totals"`,
 		"Please reconcile the Q4 number.", "Appendix moved to another item",
 	} {
 		if !strings.Contains(string(raw), want) {
@@ -212,7 +226,7 @@ func TestItemDeliverableMCPHints(t *testing.T) {
 	for _, tool := range remoteMCPTools {
 		if tool.name == "update_list" {
 			body := string(tool.definition)
-			for _, want := range []string{"changeReason", "unfinished deliverables", "op verify", "Only the person confirms", "refs or a conclusion"} {
+			for _, want := range []string{"changeReason", "unfinished deliverables", "op verify", "Only the person accepts or rejects", "one per line", "refs or a conclusion"} {
 				if !strings.Contains(body, want) {
 					t.Errorf("update_list hint missing %q", want)
 				}
@@ -221,37 +235,4 @@ func TestItemDeliverableMCPHints(t *testing.T) {
 		}
 	}
 	t.Fatal("update_list tool missing")
-}
-
-func TestItemDeliverableRejectionDispatchesPersonMessage(t *testing.T) {
-	t.Parallel()
-	f := newDigestFixture(t)
-	ctx := t.Context()
-	agent := defaultAssistantOf(t, f.server, f.aliceID)
-	item, err := f.server.store.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{
-		UserID: f.aliceID, AssistantID: agent.ID, Text: "Write a report",
-		Plan: &store.PersonalAgentItemPlan{Mode: "execute", Progress: "review", Deliverables: []store.PersonalAgentItemDeliverable{
-			{Text: "Report", DoneWhen: "Includes totals", State: "delivered", Conclusion: "Totals are 10 and 11."},
-		}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	const words = "Please reconcile the second total."
-	_, err = f.server.assistant.ActOnDeliverable(ctx, agent, item.ID, "reject", store.PersonalAgentItemDeliverableActionInput{
-		Revision: int(item.Revision), DeliverableID: "d1", Text: words,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.server.assistant.DrainInbox(ctx)
-	run := f.daemon.nextChatRun()
-	saved, err := f.db.GetAgentSession(ctx, run.Session.ID)
-	if err != nil || saved.Input.Prompt != words || run.AssistantConversation != wsAssistantItemConversation {
-		t.Fatalf("native item message = %q, mode %q (%v)", saved.Input.Prompt, run.AssistantConversation, err)
-	}
-	latest, err := f.server.store.GetPersonalAgentItem(ctx, agent.ID, item.ID)
-	if err != nil || latest.HolderSessionID != run.Session.ID {
-		t.Fatalf("item conversation holder = %q (%v)", latest.HolderSessionID, err)
-	}
 }

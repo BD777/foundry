@@ -287,15 +287,16 @@ func ItemFile(item store.PersonalAgentListItem, helpers []store.PersonalAgentTas
 		fmt.Fprintf(&out, "完成即：%s\n\n", itemFileLine(*plan.Outcome))
 	}
 	for _, d := range plan.Deliverables {
-		contract := "草案 (draft)"
-		if d.ConfirmedAt != "" {
-			contract = "已确认 (confirmed) · " + zonedTime(d.ConfirmedAt, location)
-		}
-		fmt.Fprintf(&out, "- %s [%s] %s · %s\n", itemFileLine(d.ID), d.State, itemFileLine(d.Text), contract)
+		fmt.Fprintf(&out, "- %s [%s] %s\n", itemFileLine(d.ID), d.State, itemFileLine(d.Text))
 		if strings.TrimSpace(d.Text) == strings.TrimSpace(d.DoneWhen) {
 			out.WriteString("  - 完成标准待补 (done-when still to write)\n")
-		} else {
+		} else if criteria := strings.Split(d.DoneWhen, "\n"); len(criteria) == 1 {
 			fmt.Fprintf(&out, "  - 完成标准：%s\n", itemFileLine(d.DoneWhen))
+		} else {
+			out.WriteString("  - 完成标准：\n")
+			for _, criterion := range criteria {
+				fmt.Fprintf(&out, "    - %s\n", itemFileLine(strings.TrimLeft(criterion, "-*•· ")))
+			}
 		}
 		if d.Note != "" {
 			fmt.Fprintf(&out, "  - 备注：%s\n", itemFileLine(d.Note))

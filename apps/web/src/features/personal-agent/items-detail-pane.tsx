@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { reviewPersonalAgentDeliverable } from "../../api";
@@ -18,6 +18,8 @@ import { SegmentedControl } from "../../components/ui/segmented-control";
 import { findFoundryIds } from "../../lib/foundry-ids";
 import { fullWhen } from "../../lib/time-format";
 import { ItemDeliverables } from "./items-deliverables";
+import { useDeliverableChanges } from "./item-deliverable-changes";
+import { DeliverableChangesBar } from "./item-deliverable-changes-bar";
 import {
   ItemReference,
   type OpenTrackedChat,
@@ -96,6 +98,22 @@ export function ItemDetailPane({
     await personalItemActions.setPlan(assistantId, target, choice);
     await onChanged();
   };
+  // The person's deliverable changes in this sitting go to the item
+  // conversation as one message; leaving the tab sends what is waiting.
+  const [editingDeliverable, setEditingDeliverable] = useState(false);
+  const changes = useDeliverableChanges(assistantId, item, editingDeliverable);
+  const { send: sendChanges } = changes;
+  useEffect(() => {
+    if (tab !== "deliverables") void sendChanges();
+  }, [tab, sendChanges]);
+  /**
+   * The deliverables tab shows the saved item at once; the list and the
+   * detail catch up without holding the person's next action.
+   */
+  const refreshInBackground = () =>
+    void onChanged().catch((reason: unknown) =>
+      console.warn("item refresh after a deliverable change", reason),
+    );
   const savePlan = (target: PersonalAgentItem, plan: PersonalAgentItemPlan) =>
     save(
       target,
@@ -155,25 +173,39 @@ export function ItemDetailPane({
           />
         </div>
       ) : null}
+      {tab === "deliverables" ? (
+        <DeliverableChangesBar
+          status={changes.status}
+          onSend={() => void changes.send()}
+        />
+      ) : null}
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto" ref={scroll}>
         <div className="mx-auto grid w-full max-w-[640px] min-w-0 content-start gap-5 px-4 py-5 sm:px-6">
           {tab === "deliverables" ? (
             <ItemDeliverables
               key={item.id}
               item={item}
-              onSave={(target, fields) => save(target, choiceOf(fields))}
+              onChange={changes.record}
+              onEditing={setEditingDeliverable}
+              onSave={async (target, fields) => {
+                const saved = await personalItemActions.setPlan(
+                  assistantId,
+                  target,
+                  choiceOf(fields),
+                );
+                refreshInBackground();
+                return saved;
+              }}
               onOpenTrackedChat={onOpenTrackedChat}
               onReview={async (target, action, input) => {
-                await reviewPersonalAgentDeliverable(
+                const saved = await reviewPersonalAgentDeliverable(
                   assistantId,
                   target.id,
                   action,
-                  {
-                    ...input,
-                    revision: target.revision,
-                  },
+                  { ...input, revision: target.revision },
                 );
-                await onChanged();
+                refreshInBackground();
+                return saved;
               }}
             />
           ) : null}

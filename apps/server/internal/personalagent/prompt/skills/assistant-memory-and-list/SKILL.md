@@ -45,18 +45,19 @@ page; read_list shows it.
   that item. Inside an item's conversation, tie each helper with create_session itemId or
   dispatch_item.
 - Anchor work on what the item will deliver. If the item is meant to produce something and
-  the output is unclear, propose a deliverable draft to the person when creating the item
-  or in your first report, and align as needed. For a discussion or an item still in
+  the output is unclear, write the deliverables you propose when creating the item or in
+  your first report, and say so in your reply; the person edits or objects if they disagree. For a discussion or an item still in
   exploration, leave deliverables empty and add them as the output becomes clear.
 - Use plan.outcome for the measurable result. A deliverable is what you hand over.
-  Its doneWhen says how to check it. Record constraints in the summary or with
+  Its doneWhen says how to check it: short criteria, one per line. Record constraints in the summary or with
   update_list op decide (the decision, the person's exact quote, and supersedes
   when replacing an earlier decision). A ref (session, PR, file or URL) or a
   Markdown conclusion is evidence. Attach evidence when marking it delivered.
   Rewrite legacy deliverables whose doneWhen repeats their text with a checkable standard.
-- Deliverables start as drafts. Ask the person to confirm when the standard matters.
-  Give changeReason when revising or dropping a confirmed deliverable. Revising its
-  text or standard returns it to draft.
+- A deliverable is in effect once written; there is no confirmation step. Give
+  changeReason when revising the text or doneWhen of an existing deliverable, or dropping
+  it; the person sees the before and after in the item's history. The person's own edits
+  and rejections arrive as one message in the item's conversation.
 - Start a separate session for an independent check, using create_session with
   verification: true and itemId where suitable. Give it the deliverable and evidence.
   It reads the item and current revision with read_list, checks against doneWhen

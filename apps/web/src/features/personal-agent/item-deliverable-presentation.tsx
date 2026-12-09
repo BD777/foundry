@@ -127,6 +127,33 @@ export function missingStandard(value: PersonalAgentItemDeliverable) {
   return value.text === value.doneWhen;
 }
 
+const criterionMarker = /^(?:[-*•·]|\d+[.)、])\s+/;
+
+/**
+ * doneWhen as its criteria: one per line, list markers removed. A single
+ * line without a marker is prose and stays as written (undefined).
+ */
+export function deliverableCriteria(doneWhen: string): string[] | undefined {
+  const lines = doneWhen
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length < 2 && !criterionMarker.test(lines[0] ?? "")) return;
+  return lines.map((line) => line.replace(criterionMarker, ""));
+}
+
+export function DeliverableCriteria({ doneWhen }: { doneWhen: string }) {
+  const criteria = deliverableCriteria(doneWhen);
+  if (!criteria) return doneWhen;
+  return (
+    <ul className="grid list-disc gap-1 ps-5 whitespace-normal marker:text-ink-faint">
+      {criteria.map((criterion, index) => (
+        <li key={index}>{criterion}</li>
+      ))}
+    </ul>
+  );
+}
+
 export function DeliverableRow({
   value,
   onOpen,
@@ -139,15 +166,13 @@ export function DeliverableRow({
     ? "awaitingAcceptance"
     : missingStandard(value)
       ? "missingStandard"
-      : !value.confirmedAt
-        ? "awaitingConfirmation"
-        : value.verification?.verdict === "failed"
-          ? "failed"
-          : value.verificationStale
-            ? "stale"
-            : value.acceptedAt
-              ? "accepted"
-              : undefined;
+      : value.verification?.verdict === "failed"
+        ? "failed"
+        : value.verificationStale
+          ? "stale"
+          : value.acceptedAt
+            ? "accepted"
+            : undefined;
   const status = t(`items.deliverables.state.${value.state}`);
   return (
     <ContextRow className="items-start gap-2 px-0 py-1" onClick={onOpen}>

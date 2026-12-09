@@ -1,17 +1,11 @@
-import {
-  ArrowDown,
-  ArrowUp,
-  Check,
-  CircleMinus,
-  Plus,
-  Trash2,
-} from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, CircleMinus, Plus, Trash2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   PersonalAgentItem,
   PersonalAgentItemDeliverable,
   PersonalAgentItemDeliverableActionInput,
+  PersonalAgentItemPlan,
   PersonalAgentItemPlanChoice,
 } from "@bd777/foundry-protocol";
 import type { DeliverableAction } from "../../api";
@@ -34,6 +28,7 @@ import {
   awaitsAcceptance,
   type OpenTrackedChat,
 } from "./item-deliverable-presentation";
+import type { DeliverableChange } from "./item-deliverable-changes";
 
 const newDeliverable: PersonalAgentItemDeliverable = {
   id: "",
@@ -45,22 +40,37 @@ const newDeliverable: PersonalAgentItemDeliverable = {
 type Interaction =
   { kind: "outcome" | "add" } | { kind: "edit" | "reject"; id: string };
 
+/** The newer of two copies of one item. */
+function newest(a: PersonalAgentItem, b?: PersonalAgentItem) {
+  return b && b.id === a.id && b.revision > a.revision ? b : a;
+}
+
+/**
+ * The item's deliverables. Each change is saved at once and shown before the
+ * server answers; the changes then go to the item conversation as one
+ * message: onChange reports each saved change to the pane, which holds
+ * them (useDeliverableChanges); onEditing says when an editor is open.
+ */
 export function ItemDeliverables({
-  item,
+  item: current,
+  onChange,
+  onEditing,
   onSave,
   onReview,
   onOpenTrackedChat,
 }: {
   item: PersonalAgentItem;
+  onChange: (change: DeliverableChange) => void;
+  onEditing: (editing: boolean) => void;
   onSave: (
     target: PersonalAgentItem,
     choice: Pick<PersonalAgentItemPlanChoice, "deliverables" | "outcome">,
-  ) => Promise<void>;
+  ) => Promise<PersonalAgentItem>;
   onReview: (
     target: PersonalAgentItem,
     action: DeliverableAction,
     input: Omit<PersonalAgentItemDeliverableActionInput, "revision">,
-  ) => Promise<void>;
+  ) => Promise<PersonalAgentItem>;
   onOpenTrackedChat?: OpenTrackedChat;
 }) {
   const { t } = useTranslation("personalAgent");
@@ -68,16 +78,20 @@ export function ItemDeliverables({
     interaction: Interaction;
     base: PersonalAgentItem;
   }>();
+  const [saved, setSaved] = useState<PersonalAgentItem>();
+  const [optimistic, setOptimistic] = useState<PersonalAgentItem>();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const [error, setError] = useState("");
   const opener = useRef<HTMLElement>(null);
   const returnFocus = useRef(false);
+  const item = optimistic ?? newest(current, saved);
   const deliverables = (active?.base ?? item).plan?.deliverables ?? [];
   const editable = item.status === "open" && !item.archivedAt;
-  const drafts = deliverables.filter((value) => !value.confirmedAt).length;
   const awaiting = deliverables.filter(awaitsAcceptance).length;
   const disabled = busy || !!active;
+  const editing = !!active;
+  useEffect(() => onEditing(editing), [editing, onEditing]);
 
   useLayoutEffect(() => {
     if (!active && !busy && returnFocus.current) {
@@ -97,38 +111,86 @@ export function ItemDeliverables({
     setActive(undefined);
     setError("");
   };
-  const run = async (write: () => Promise<void>, onSuccess?: () => void) => {
+  /**
+   * Shows the change at once and saves it. The page refreshes in the
+   * background (onSave); a refusal puts the saved state back.
+   */
+  const run = async (
+    write: () => Promise<PersonalAgentItem>,
+    options: {
+      preview?: PersonalAgentItem;
+      onSuccess?: () => void;
+      changes?: (savedItem: PersonalAgentItem) => DeliverableChange[];
+    } = {},
+  ) => {
     if (running.current) return;
     running.current = true;
     setBusy(true);
     setError("");
+    if (options.preview) {
+      setOptimistic(options.preview);
+      options.onSuccess?.();
+    }
     try {
-      await write();
-      onSuccess?.();
+      const result = await write();
+      setSaved(result);
+      if (!options.preview) options.onSuccess?.();
+      for (const change of options.changes?.(result) ?? []) onChange(change);
     } catch (reason) {
       setError(serverErrorText(reason));
     } finally {
+      setOptimistic(undefined);
       setBusy(false);
       running.current = false;
     }
   };
+  /** The item as it reads once a plan change is saved; none without a plan. */
+  const withPlan = (
+    base: PersonalAgentItem,
+    patch: Pick<PersonalAgentItemPlan, "deliverables" | "outcome">,
+  ): PersonalAgentItem | undefined =>
+    base.plan ? { ...base, plan: { ...base.plan, ...patch } } : undefined;
+  const updateRows = (
+    base: PersonalAgentItem,
+    rows: PersonalAgentItemDeliverable[],
+    describe: (
+      savedRows: PersonalAgentItemDeliverable[],
+    ) => DeliverableChange[],
+    onSuccess?: () => void,
+  ) =>
+    void run(() => onSave(base, { deliverables: rows }), {
+      preview: withPlan(base, { deliverables: rows }),
+      onSuccess,
+      changes: (result) => describe(result.plan?.deliverables ?? []),
+    });
   const saveRow = (value: PersonalAgentItemDeliverable) => {
     if (!active) return;
-    const rows = active.base.plan?.deliverables ?? [];
-    const next = value.id
+    const base = active.base;
+    const rows = base.plan?.deliverables ?? [];
+    const before = rows.find((row) => row.id === value.id);
+    const next = before
       ? rows.map((row) => (row.id === value.id ? value : row))
       : [...rows, value];
-    void run(() => onSave(active.base, { deliverables: next }), close);
+    updateRows(
+      base,
+      next,
+      (savedRows) => {
+        if (before) return [{ kind: "edited", before, after: value }];
+        const added = savedRows.find(
+          (row) => !rows.some((old) => old.id === row.id),
+        );
+        return [{ kind: "added", value: added ?? value }];
+      },
+      close,
+    );
   };
-  const review = (action: DeliverableAction, deliverableId?: string) =>
-    void run(() => onReview(item, action, { deliverableId }));
-  const updateRows = (rows: PersonalAgentItemDeliverable[]) =>
-    void run(() => onSave(item, { deliverables: rows }));
+  const accept = (deliverableId: string) =>
+    void run(() => onReview(item, "accept", { deliverableId }));
   const move = (index: number, offset: number) => {
     const rows = [...deliverables];
     const target = index + offset;
     [rows[index], rows[target]] = [rows[target]!, rows[index]!];
-    updateRows(rows);
+    updateRows(item, rows, () => []);
   };
   const editorActions = { busy, error, onCancel: close };
   const interaction = active?.interaction;
@@ -138,53 +200,27 @@ export function ItemDeliverables({
 
   return (
     <section aria-busy={busy} className="grid min-w-0 gap-3">
-      {!item.archivedAt && (drafts || awaiting || editable) ? (
+      {!item.archivedAt && (awaiting || editable) ? (
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-          {drafts || awaiting ? (
-            <p className="mr-auto flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
-              {drafts ? (
-                <span>
-                  {t("items.deliverables.draftCount", { count: drafts })}
-                </span>
-              ) : null}
-              {drafts && awaiting ? <span aria-hidden="true">·</span> : null}
-              {awaiting ? (
-                <span>
-                  {t("items.deliverables.acceptanceCount", { count: awaiting })}
-                </span>
-              ) : null}
+          {awaiting ? (
+            <p className="mr-auto text-xs text-ink-muted">
+              {t("items.deliverables.acceptanceCount", { count: awaiting })}
             </p>
           ) : null}
-          {drafts || editable ? (
-            <div className="flex min-w-0 flex-wrap justify-end gap-2">
-              {drafts ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={disabled}
-                  onClick={() => review("confirm")}
-                >
-                  <Check size={14} aria-hidden="true" />
-                  {t("items.deliverables.confirmAll")}
-                </Button>
-              ) : null}
-              {editable ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={disabled || deliverables.length >= 12}
-                  onClick={(event) =>
-                    start({ kind: "add" }, event.currentTarget)
-                  }
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  {t("items.deliverables.add")}
-                </Button>
-              ) : null}
-            </div>
+          {editable ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={disabled || deliverables.length >= 12}
+              onClick={(event) => start({ kind: "add" }, event.currentTarget)}
+            >
+              <Plus size={14} aria-hidden="true" />
+              {t("items.deliverables.add")}
+            </Button>
           ) : null}
         </div>
       ) : null}
+
       {error && !active ? (
         <Alert tone="error" title={t("items.detail.actionFailed")}>
           {error}
@@ -221,7 +257,14 @@ export function ItemDeliverables({
               {...editorActions}
               initial={active.base.plan?.outcome ?? ""}
               onSave={(outcome) =>
-                void run(() => onSave(active.base, { outcome }), close)
+                void run(() => onSave(active.base, { outcome }), {
+                  preview: withPlan(active.base, { outcome }),
+                  onSuccess: close,
+                  changes: () =>
+                    outcome === (active.base.plan?.outcome ?? "")
+                      ? []
+                      : [{ kind: "outcome", outcome }],
+                })
               }
             />
           ) : null}
@@ -250,24 +293,30 @@ export function ItemDeliverables({
                 label: t("items.deliverables.drop"),
                 icon: <CircleMinus size={15} aria-hidden="true" />,
                 disabled: value.state === "dropped",
-                onSelect: () =>
+                onSelect: () => {
+                  const after = { ...value, state: "dropped" as const };
                   updateRows(
+                    item,
                     deliverables.map((row) =>
-                      row.id === value.id ? { ...row, state: "dropped" } : row,
+                      row.id === value.id ? after : row,
                     ),
-                  ),
+                    () => [{ kind: "edited", before: value, after }],
+                  );
+                },
               },
-            ];
-            if (!value.confirmedAt) {
-              menu.push({
+              {
                 key: "delete",
                 label: t("items.deliverables.remove"),
                 icon: <Trash2 size={15} aria-hidden="true" />,
                 tone: "danger",
                 onSelect: () =>
-                  updateRows(deliverables.filter((row) => row.id !== value.id)),
-              });
-            }
+                  updateRows(
+                    item,
+                    deliverables.filter((row) => row.id !== value.id),
+                    () => [{ kind: "removed", value }],
+                  ),
+              },
+            ];
             return (
               <li key={value.id} className="min-w-0">
                 <div hidden={editedId === value.id}>
@@ -285,8 +334,7 @@ export function ItemDeliverables({
                             )
                         : undefined
                     }
-                    onConfirm={() => review("confirm", value.id)}
-                    onAccept={() => review("accept", value.id)}
+                    onAccept={() => accept(value.id)}
                     onReject={(event) =>
                       start(
                         { kind: "reject", id: value.id },
@@ -306,9 +354,14 @@ export function ItemDeliverables({
                                   deliverableId: value.id,
                                   text,
                                 }),
-                              () => {
-                                opener.current = card;
-                                close();
+                              {
+                                onSuccess: () => {
+                                  opener.current = card;
+                                  close();
+                                },
+                                changes: () => [
+                                  { kind: "rejected", value, reason: text },
+                                ],
                               },
                             );
                           }}

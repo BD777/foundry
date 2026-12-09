@@ -456,7 +456,7 @@ export function updatePersonalAgentItem(
   );
 }
 
-export type DeliverableAction = "confirm" | "accept" | "reject";
+export type DeliverableAction = "accept" | "reject";
 
 /** Review the exact item revision the person saw. */
 export function reviewPersonalAgentDeliverable(

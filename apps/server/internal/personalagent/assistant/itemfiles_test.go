@@ -95,8 +95,8 @@ func TestItemFileListsDecisionsAndDeliverables(t *testing.T) {
 		"## 决定\n\n- ~~2026-11-19 06:00 UTC · `pie_a` · Post a short text line~~（已被 `pie_b` 取代）\n  > 回一句\n" +
 			"- 2026-11-19 07:00 UTC · `pie_b` · React with an emoji only\n  > 用表情\n",
 		"## 交付\n\n完成即：Group replies stay quiet\n\n" +
-			"- d1 [in_progress] Emoji reply · 草案 (draft)\n  - 完成标准：No text in a chat with others when blocked\n  - 备注：Waiting for a review\n  - Helpers ended since this deliverable last changed: 0\n" +
-			"- d2 [delivered] Feishu card · 草案 (draft)\n  - 完成标准：The person gets a Feishu card\n  - [pr] Card PR (https://example.test/pull/3)\n  - [file] docs/card.md\n",
+			"- d1 [in_progress] Emoji reply\n  - 完成标准：No text in a chat with others when blocked\n  - 备注：Waiting for a review\n  - Helpers ended since this deliverable last changed: 0\n" +
+			"- d2 [delivered] Feishu card\n  - 完成标准：The person gets a Feishu card\n  - [pr] Card PR (https://example.test/pull/3)\n  - [file] docs/card.md\n",
 	} {
 		if !strings.Contains(file, want) {
 			t.Fatalf("missing %q in:\n%s", want, file)
@@ -174,11 +174,15 @@ func TestItemFileShowsDeliverableTrustFacts(t *testing.T) {
 					Refs: []store.PersonalAgentItemDeliverableRef{{Kind: "file", Ref: "check.txt"}},
 				}},
 			{ID: "d2", Text: "Appendix", DoneWhen: "Appendix", State: "planned"},
+			{ID: "d3", Text: "Charts", DoneWhen: "- One chart per quarter\n- Axis labels in the person's language", State: "planned"},
 		},
 	}}
 	file := ItemFile(item, helpers, nil, time.UTC)
+	if strings.Contains(file, "confirmed") || strings.Contains(file, "draft") {
+		t.Errorf("item file still shows the removed confirmation step:\n%s", file)
+	}
 	for _, want := range []string{
-		"已确认 (confirmed)", "**Q4** is 34.", "passed (stale) · sess_verifier", "方法：Recomputed", "结论：Totals match",
+		"- d3 [planned] Charts\n  - 完成标准：\n    - One chart per quarter\n    - Axis labels in the person's language\n", "**Q4** is 34.", "passed (stale) · sess_verifier", "方法：Recomputed", "结论：Totals match",
 		"[file] check.txt", "提出：session sess_writer · 2026-12-07 12:00 UTC", "已验收", "Please add Q4.", "最近更新", "Helpers ended since this deliverable last changed: 1",
 		"done-when still to write", "Helpers ended since this deliverable last changed: 2",
 	} {

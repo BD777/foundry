@@ -57,7 +57,7 @@ func resolveItemDeliverables(item *store.PersonalAgentListItem, previous *store.
 			}
 			seen[d.ID] = true
 			old, exists := prior[d.ID]
-			change, err := resolveDeliverable(d, old, actor, item.WritingSessionID, now, i)
+			change, err := resolveDeliverable(d, old, exists, actor, item.WritingSessionID, now, i)
 			if err != nil {
 				return nil, err
 			}
@@ -85,8 +85,8 @@ func resolveItemDeliverables(item *store.PersonalAgentListItem, previous *store.
 			if seen[d.ID] {
 				continue
 			}
-			if d.ConfirmedAt != "" {
-				return nil, invalidDeliverable("confirmed deliverable %q cannot be removed; set state to dropped with changeReason", d.ID)
+			if actor != store.PersonalAgentActorPerson {
+				return nil, invalidDeliverable("deliverable %q is in effect and cannot be removed; set state to dropped with changeReason", d.ID)
 			}
 			changes = append(changes, store.PersonalAgentItemDeliverableChange{ID: d.ID, Kind: "removed", From: string(d.State)})
 		}
@@ -95,8 +95,12 @@ func resolveItemDeliverables(item *store.PersonalAgentListItem, previous *store.
 	return changes, nil
 }
 
-func resolveDeliverable(d *store.PersonalAgentItemDeliverable, old store.PersonalAgentItemDeliverable, actor, sessionID, now string, index int) (store.PersonalAgentItemDeliverableChange, error) {
-	d.Text, d.DoneWhen = strings.TrimSpace(d.Text), strings.TrimSpace(d.DoneWhen)
+// resolveDeliverable applies one written deliverable over its stored self. A
+// deliverable is in effect once written (DEV-406): an agent revising the text
+// or doneWhen of an existing one, or dropping it, gives changeReason, and every
+// revision keeps its before and after in the timeline.
+func resolveDeliverable(d *store.PersonalAgentItemDeliverable, old store.PersonalAgentItemDeliverable, exists bool, actor, sessionID, now string, index int) (store.PersonalAgentItemDeliverableChange, error) {
+	d.Text, d.DoneWhen = strings.TrimSpace(d.Text), deliverableCriteria(d.DoneWhen)
 	d.Note, d.Conclusion = strings.TrimSpace(d.Note), strings.TrimSpace(d.Conclusion)
 	d.Refs = normalizeDeliverableRefs(d.Refs)
 	reason := strings.TrimSpace(d.ChangeReason)
@@ -120,17 +124,17 @@ func resolveDeliverable(d *store.PersonalAgentItemDeliverable, old store.Persona
 	if stateChanged {
 		change.From, change.To = string(old.State), string(d.State)
 	}
+	// confirmedAt is history from the confirmation step DEV-406 removed.
 	d.ConfirmedAt = old.ConfirmedAt
-	if old.ConfirmedAt != "" && (revised || drop) {
+	if exists && (revised || drop) {
 		if reason == "" && actor != store.PersonalAgentActorPerson {
-			return change, invalidDeliverable("%s.changeReason is required to revise or drop a confirmed deliverable", field)
+			return change, invalidDeliverable("%s.changeReason is required to revise the text or doneWhen of a deliverable in effect, or to drop it", field)
 		}
-		change.BeforeText, change.AfterText = old.Text, d.Text
-		change.BeforeDoneWhen, change.AfterDoneWhen = old.DoneWhen, d.DoneWhen
-		change.ChangeReason = reason
 		if revised {
-			d.ConfirmedAt = ""
+			change.BeforeText, change.AfterText = old.Text, d.Text
+			change.BeforeDoneWhen, change.AfterDoneWhen = old.DoneWhen, d.DoneWhen
 		}
+		change.ChangeReason = reason
 	}
 	// Plan writes carry editable fields only. Foundry owns the workflow facts.
 	d.DeliveredAt, d.DeliveredBySessionID = old.DeliveredAt, old.DeliveredBySessionID
@@ -159,6 +163,18 @@ func resolveDeliverable(d *store.PersonalAgentItemDeliverable, old store.Persona
 	d.Verification = old.Verification
 	d.VerificationStale = false
 	return change, nil
+}
+
+// deliverableCriteria is doneWhen with each criterion line trimmed and blank
+// lines dropped; one criterion per line is the list form the Web renders.
+func deliverableCriteria(doneWhen string) string {
+	var lines []string
+	for _, line := range strings.Split(doneWhen, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func normalizeDeliverableRefs(refs []store.PersonalAgentItemDeliverableRef) []store.PersonalAgentItemDeliverableRef {
@@ -223,7 +239,7 @@ func applyDeliverableAction(item *store.PersonalAgentListItem, actor, now string
 	if item.Plan != nil {
 		for i := range item.Plan.Deliverables {
 			d := &item.Plan.Deliverables[i]
-			if action.ID != d.ID && !(action.ID == "" && action.Kind == "confirm") {
+			if action.ID != d.ID {
 				continue
 			}
 			kind, detail, err := changeDeliverable(d, action, item.WritingSessionID, now)
@@ -245,13 +261,6 @@ func applyDeliverableAction(item *store.PersonalAgentListItem, actor, now string
 
 func changeDeliverable(d *store.PersonalAgentItemDeliverable, action *store.ItemDeliverableAction, sessionID, now string) (string, store.PersonalAgentItemEventDetail, error) {
 	var detail store.PersonalAgentItemEventDetail
-	if action.Kind == "confirm" {
-		if d.ConfirmedAt != "" {
-			return "", detail, nil
-		}
-		d.ConfirmedAt = now
-		return store.PersonalAgentItemEventDeliverableConfirmed, detail, nil
-	}
 	if d.State != store.PersonalAgentItemDeliverableStateDelivered {
 		return "", detail, invalidDeliverable("deliverable %q must be delivered to %s", d.ID, action.Kind)
 	}
@@ -278,11 +287,11 @@ func changeDeliverable(d *store.PersonalAgentItemDeliverable, action *store.Item
 		}
 		return store.PersonalAgentItemEventDeliverableAccepted, detail, nil
 	case "reject":
-		if action.RejectionMessage == nil {
+		if strings.TrimSpace(action.Rejection) == "" {
 			return "", detail, invalidDeliverable("rejection text is required")
 		}
 		d.State, d.DeliveredAt, d.AcceptedAt = store.PersonalAgentItemDeliverableStateInProgress, "", ""
-		d.RejectedAt, d.Rejection = now, action.RejectionMessage.Text
+		d.RejectedAt, d.Rejection = now, strings.TrimSpace(action.Rejection)
 		detail.Quote = d.Rejection
 		return store.PersonalAgentItemEventDeliverableRejected, detail, nil
 	default:

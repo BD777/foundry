@@ -11,7 +11,7 @@ func TestItemDeliverableValidationNamesFields(t *testing.T) {
 	t.Parallel()
 	unicodeText := strings.Repeat("交", 200)
 	valid := store.PersonalAgentItemDeliverable{
-		ID: "d1", Text: unicodeText, DoneWhen: strings.Repeat("付", 300), State: "delivered", Note: unicodeText,
+		ID: "d1", Text: unicodeText, DoneWhen: strings.Repeat("付", 500), State: "delivered", Note: unicodeText,
 	}
 	ref := store.PersonalAgentItemDeliverableRef{Kind: "pr", Ref: "https://example.test/pull/1", Label: strings.Repeat("成", 80)}
 	valid.Refs = []store.PersonalAgentItemDeliverableRef{ref}

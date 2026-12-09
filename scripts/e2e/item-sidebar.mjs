@@ -94,7 +94,11 @@ export async function checkItemSidebar(stack, page, assistant, screenshots) {
       {
         id: "d1",
         text: "盘清抽奖、实物链路每一跳的资源、schema、ACL 与阻塞点",
-        doneWhen: "报告列出两条链路的资源清单和当前权限",
+        doneWhen: [
+          "- 报告列出两条链路的资源清单和当前权限",
+          "- 每一跳标出阻塞点和负责人",
+          "- 预检全程只读，不改动线上配置",
+        ].join("\n"),
         state: "delivered",
         deliveredAt: now,
         confirmedAt: now,
@@ -131,7 +135,12 @@ export async function checkItemSidebar(stack, page, assistant, screenshots) {
         id: "d3",
         text: "对齐抽奖三人群路线并核对实物测试环境的账号权限",
         doneWhen: "路线与账号权限由业务方确认，保留可追溯记录",
-        note: "等权限单审批",
+        note: [
+          "需要你确认 NDB 只读权限单的提交范围。",
+          "先对齐抽奖和实物链路的环境差异。",
+          "审批后记录生效时间，再复核下游接收记录。",
+          "如果数据量不符，先检查采集覆盖范围。",
+        ].join("\n"),
         confirmedAt: now,
         state: "in_progress",
       },
@@ -289,42 +298,6 @@ export async function checkItemSidebar(stack, page, assistant, screenshots) {
   await standard.press("Escape");
   await pencil.and(focused).waitFor();
 
-  const progress = pane.getByRole("button", {
-    name: /^Edit deliverable: 对齐抽奖三人群/,
-  });
-  await progress.click();
-  const note = pane.getByRole("textbox", { name: "Progress", exact: true });
-  const originalHeight = (await note.boundingBox()).height;
-  await note.fill(
-    [
-      "需要你确认 NDB 只读权限单的提交范围。",
-      "先对齐抽奖和实物链路的环境差异。",
-      "审批后记录生效时间，再复核下游接收记录。",
-      "如果数据量不符，先检查采集覆盖范围。",
-    ].join("\n"),
-  );
-  assert.ok(
-    (await note.boundingBox()).height > originalHeight,
-    "textarea grows with its content",
-  );
-  assert.equal(await pane.getByRole("form").count(), 1);
-  const response = page.waitForResponse(
-    (response) =>
-      response.request().method() === "PUT" &&
-      new URL(response.url()).pathname.endsWith(`/items/${id}`),
-  );
-  await note.press("Control+Enter");
-  const saved = await response;
-  assert.ok(saved.ok(), `deliverable save responded with ${saved.status()}`);
-  assert.deepEqual(
-    saved
-      .request()
-      .postDataJSON()
-      .plan.deliverables.map(({ id }) => id),
-    ["d1", "d2", "d3", "d4"],
-  );
-  await pane.getByText(/需要你确认 NDB 只读权限单/).waitFor();
-  await progress.and(focused).waitFor();
   await pane.getByRole("button", { name: "Close reading pane" }).click();
   await opener.and(focused).waitFor();
 
@@ -592,24 +565,68 @@ export async function checkItemSidebar(stack, page, assistant, screenshots) {
           `/items/${id}/deliverables/${action}`,
         ),
     );
-  const draft = reviewPane.locator("article").filter({
+  const legacyDraft = reviewPane.locator("article").filter({
     has: page.getByRole("heading", { name: /平台侧 BMQ DBusProto 实测/ }),
   });
-  await draft.getByRole("button", { name: /More actions/ }).click();
-  await page.getByRole("menuitem", { name: "Delete draft" }).waitFor();
-  await page.keyboard.press("Escape");
-
-  const confirmed = actionResponse("confirm");
-  await reviewPane.getByRole("button", { name: "Confirm all drafts" }).click();
-  assert.ok((await confirmed).ok());
-  await draft.getByText("Confirmed", { exact: true }).waitFor();
-  await draft.getByRole("button", { name: /More actions/ }).click();
-  await page.getByRole("menuitem", { name: "Drop" }).waitFor();
   assert.equal(
-    await page.getByRole("menuitem", { name: "Delete draft" }).count(),
+    await reviewPane.getByRole("button", { name: /Confirm/ }).count(),
     0,
+    "no confirmation step",
   );
+  await legacyDraft.getByRole("button", { name: /More actions/ }).click();
+  await page.getByRole("menuitem", { name: "Drop" }).waitFor();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).waitFor();
   await page.keyboard.press("Escape");
+  const messages = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/inbox")
+    )
+      messages.push(request.postDataJSON());
+  });
+
+  const progress = reviewPane.getByRole("button", {
+    name: /^Edit deliverable: 对齐抽奖三人群/,
+  });
+  await progress.click();
+  const note = reviewPane.getByRole("textbox", {
+    name: "Progress",
+    exact: true,
+  });
+  const originalHeight = (await note.boundingBox()).height;
+  await note.fill(
+    [
+      "需要你确认 NDB 只读权限单的提交范围。",
+      "先对齐抽奖和实物链路的环境差异。",
+      "审批后记录生效时间，再复核下游接收记录。",
+      "如果数据量不符，先检查采集覆盖范围。",
+      "权限单批下来后，同步更新风险清单。",
+      "最后把读回样本附到报告里。",
+    ].join("\n"),
+  );
+  assert.ok(
+    (await note.boundingBox()).height > originalHeight,
+    "textarea grows with its content",
+  );
+  assert.equal(await reviewPane.getByRole("form").count(), 1);
+  const response = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      new URL(response.url()).pathname.endsWith(`/items/${id}`),
+  );
+  await note.press("Control+Enter");
+  const saved = await response;
+  assert.ok(saved.ok(), `deliverable save responded with ${saved.status()}`);
+  assert.deepEqual(
+    saved
+      .request()
+      .postDataJSON()
+      .plan.deliverables.map(({ id }) => id),
+    ["d1", "d2", "d3", "d4"],
+  );
+  await reviewPane.getByText(/同步更新风险清单/).waitFor();
+  await progress.and(focused).waitFor();
 
   const card = reviewPane
     .locator("article")
@@ -641,6 +658,20 @@ export async function checkItemSidebar(stack, page, assistant, screenshots) {
     await card.getByRole("button", { name: "Accept", exact: true }).count(),
     0,
   );
+  await reviewPane.getByText(/3 changes saved/).waitFor();
+  assert.equal(messages.length, 0, "no message per card");
+  const sent = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/inbox"),
+  );
+  await reviewPane.getByRole("button", { name: "Send now" }).click();
+  assert.ok((await sent).ok());
+  await reviewPane.getByText("Sent 3 changes to the assistant").waitFor();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].itemId, id);
+  assert.match(messages[0].text, new RegExp(rejectionText));
+  assert.match(messages[0].text, /同步更新风险清单/);
 
   await reviewPane.getByRole("button", { name: "Close reading pane" }).click();
   const detail = page.getByRole("article", { name: "Details" });
@@ -695,6 +726,6 @@ export async function checkItemSidebar(stack, page, assistant, screenshots) {
 
   await page.setViewportSize(viewport);
   console.log(
-    "✔ item-sidebar: inline editing and focus, draft confirmation, rejection, person acceptance, and completion with a reason",
+    "✔ item-sidebar: inline editing and focus, no confirmation step, rejection and edits sent as one message, person acceptance, and completion with a reason",
   );
 }

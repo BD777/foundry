@@ -4,12 +4,10 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -49,12 +47,13 @@ func (s *Service) planDeliverableVerification(scope Scope, item store.PersonalAg
 	return write, nil
 }
 
-// ActOnDeliverable applies a person-authenticated action to the revision the
-// person saw. A rejection is captured as a person message in the same write.
+// ActOnDeliverable applies the person's accept or reject to the revision the
+// person saw. The rejection text is recorded on the deliverable; the Web sends
+// it to the item conversation with the person's other changes, as one message.
 func (s *Service) ActOnDeliverable(ctx context.Context, agent store.PersonalAgent, itemID, kind string, input store.PersonalAgentItemDeliverableActionInput) (store.PersonalAgentListItem, error) {
 	id := strings.TrimSpace(input.DeliverableID)
-	if input.Revision <= 0 || (kind != "confirm" && id == "") {
-		return store.PersonalAgentListItem{}, invalid("revision and, for accept or reject, deliverableId are required")
+	if input.Revision <= 0 || id == "" {
+		return store.PersonalAgentListItem{}, invalid("revision and deliverableId are required")
 	}
 	item, err := s.conversationItem(ctx, agent, itemID)
 	if err != nil {
@@ -71,10 +70,7 @@ func (s *Service) ActOnDeliverable(ctx context.Context, agent store.PersonalAgen
 		if strings.TrimSpace(input.Text) == "" || utf8.RuneCountInString(input.Text) > 500 {
 			return store.PersonalAgentListItem{}, invalid("text must be 1 to 500 characters")
 		}
-		entry := s.inboxCaptureEntry(ctx, agent, HomeInboxChannel, store.PersonalAgentInboxCapture{
-			ItemID: itemID, Text: input.Text, MessageID: flow.Key("deliverable_rejected", itemID, id, strconv.FormatInt(item.Revision, 10)),
-		}, nil)
-		action.RejectionMessage = &entry
+		action.Rejection = input.Text
 	} else if input.Text != "" {
 		return store.PersonalAgentListItem{}, invalid("text belongs to reject")
 	}

@@ -82,12 +82,18 @@ func TestWorkspaceSessionRecordsDecisionsAndDeliverables(t *testing.T) {
 		!reflect.DeepEqual(listed.Items[0].Deliverables, planned.Item.Plan.Deliverables) || strings.Contains(page, `"plan"`) {
 		t.Fatalf("read_list deliverables: %s", page)
 	}
-	cleared, text, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": moved.Item.Revision,
-		"plan": map[string]any{"mode": "record", "progress": "review", "outcome": "", "deliverables": []any{}, "acceptance": []string{"Superseded"}}, "quote": "reply in group chats"})
-	if failed || cleared.Item.Plan == nil || len(cleared.Item.Plan.Deliverables) != 0 || cleared.Item.Plan.Outcome != nil {
-		t.Fatalf("an explicitly cleared deliverables list and outcome: %s", text)
+	// DEV-406: deliverables are in effect once written; an agent drops them
+	// with a reason instead of clearing the list.
+	if _, text, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": moved.Item.Revision,
+		"plan": map[string]any{"mode": "record", "progress": "review", "deliverables": []any{}, "acceptance": []string{"Superseded"}}, "quote": "reply in group chats"}); !failed || !strings.Contains(text, "cannot be removed") {
+		t.Fatalf("an agent cleared deliverables in effect: %s", text)
 	}
-	long := strings.Repeat("x", 301)
+	cleared, text, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": moved.Item.Revision,
+		"plan": map[string]any{"mode": "record", "progress": "review", "outcome": ""}, "quote": "reply in group chats"})
+	if failed || cleared.Item.Plan == nil || len(cleared.Item.Plan.Deliverables) != 2 || cleared.Item.Plan.Outcome != nil {
+		t.Fatalf("an explicitly cleared outcome: %s", text)
+	}
+	long := strings.Repeat("x", 501)
 	if _, text, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": cleared.Item.Revision,
 		"plan": map[string]any{"mode": "record", "progress": "review", "deliverables": []map[string]string{{"text": "A report", "doneWhen": long, "state": "planned"}}}}); !failed || !strings.Contains(text, "plan.deliverables[0].doneWhen") {
 		t.Fatalf("an over-long doneWhen: %s", text)
