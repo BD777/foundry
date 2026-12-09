@@ -11,7 +11,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { agentQuestionReplyText } from "@bd777/foundry-protocol";
+import { agentQuestionReplyText, processLabels } from "@bd777/foundry-protocol";
 import {
   bindAntigravityProfile,
   antigravityBinDir,
@@ -90,6 +90,7 @@ test(
     };
     const chunks = [];
     const emittedMetadata = [];
+    const boundaries = [];
     let reported;
     const run = () =>
       runWorkspaceSession({
@@ -103,6 +104,7 @@ test(
         },
         async emit(_label, _detail, _level, metadata, message) {
           if (metadata) emittedMetadata.push(metadata);
+          if (message?.kind === "boundary") boundaries.push(message.text);
           if (message?.questions) {
             const replyAnswers =
               message.questions.length === 2
@@ -213,12 +215,23 @@ test(
     session.input = { id: "cases", prompt: "same input" };
     const auth = "⚠ UNAUTHENTICATED (code 401)";
     const busy = "⚠ UNAVAILABLE (code 503)";
+    const notFound = "⚠ NOT_FOUND (code 404): Requested entity was not found.";
     for (const [attempts, expected] of [
       [[[auth], ["ok"]], "ok"],
       [[[auth], [auth]], /auth.*401/],
       [[[busy], [busy], [busy]], /transient.*503/],
       [[["⚠ network error"], ["ok"]], "ok"],
-      [[["partial", busy]], /transient.*503/],
+      [[["partial", busy], ["ok"]], "ok"],
+      [[[{ kind: "read" }, { kind: "search" }, notFound], ["ok"]], "ok"],
+      [
+        [[notFound], [notFound], [notFound]],
+        /still failing after 2 automatic retries/,
+      ],
+      [[[{ kind: "execute" }, notFound]], /Not retried automatically/],
+      [
+        [[{ kind: "read" }, {}, busy]],
+        /transient.*503.*Not retried automatically/,
+      ],
       [[["User location is not supported"]], /region/],
       [
         [["⚠ FAILED_PRECONDITION (code 400): User location is not supported"]],
@@ -239,12 +252,18 @@ test(
     ]) {
       await writeFile(join(cwd, "scenario"), JSON.stringify(attempts));
       await writeFile(join(cwd, "attempts"), "");
+      boundaries.length = 0;
       if (typeof expected === "string")
         assert.equal((await run()).response, expected);
       else await assert.rejects(run(), expected);
       assert.equal(
         (await readFile(join(cwd, "attempts"), "utf8")).length,
         attempts.length,
+      );
+      // Each retry leaves one divider in the chat.
+      assert.deepEqual(
+        boundaries,
+        Array(attempts.length - 1).fill(processLabels.turnRetry),
       );
     }
     session.model = "gemini-3.5-flash";

@@ -430,7 +430,37 @@ for await (const line of createInterface({ input: process.stdin })) {
         ? readFileSync("attempts", "utf8").length
         : 0;
       appendFileSync("attempts", "X");
-      for (const chunk of scenario[calls]) update(chunk);
+      for (const [index, chunk] of scenario[calls].entries()) {
+        if (typeof chunk === "string") {
+          update(chunk);
+          continue;
+        }
+        const toolCallId = `tool_${calls}_${index}`;
+        send({
+          method: "session/update",
+          params: {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId,
+              title: chunk.title ?? "Tool",
+              ...(chunk.kind ? { kind: chunk.kind } : {}),
+              status: "pending",
+            },
+          },
+        });
+        send({
+          method: "session/update",
+          params: {
+            sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId,
+              status: "completed",
+            },
+          },
+        });
+      }
       reply(id, { stopReason: "end_turn" });
     } else {
       assert.deepEqual(

@@ -35,6 +35,7 @@ const (
 	ProcessLabelRequestingModel        = "Requesting model"
 	ProcessLabelCompactingContext      = "Compacting context"
 	ProcessLabelModelRetry             = "Model request retry"
+	ProcessLabelTurnRetry              = "The model request failed; retrying the turn."
 	ProcessLabelModelRequestUsage      = "Model request usage"
 	ProcessLabelRateLimited            = "Rate limited, waiting to retry"
 	ProcessLabelStartingSubtask        = "Starting subtask"

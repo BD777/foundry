@@ -13,6 +13,7 @@ export const processLabels = {
   requestingModel: "Requesting model",
   compactingContext: "Compacting context",
   modelRetry: "Model request retry",
+  turnRetry: "The model request failed; retrying the turn.",
   modelRequestUsage: "Model request usage",
   rateLimited: "Rate limited, waiting to retry",
   startingSubtask: "Starting subtask",

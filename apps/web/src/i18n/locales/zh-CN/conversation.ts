@@ -55,6 +55,7 @@ export const conversation: Translation<typeof en> = {
     requestingModel: "正在请求模型",
     compactingContext: "正在压缩上下文",
     modelRetry: "模型请求重试",
+    turnRetry: "模型请求失败，正在重试本轮",
     modelRequestUsage: "模型请求用量",
     rateLimited: "模型限流，等待重试",
     startingSubtask: "正在启动子任务",

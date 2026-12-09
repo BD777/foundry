@@ -338,6 +338,77 @@ test("bookkeeping after an answer never forms a process row of its own", () => {
   assert.deepEqual(answer.turnFiles, { turnId: "in_1", count: 2 });
 });
 
+// DEV-409: an Antigravity turn that failed partway is sent again; its retry
+// event carries a divider, so the answer streamed again below reads as a
+// second attempt rather than a glitch.
+test("a retried turn shows a divider between the failed attempt and the new answer", () => {
+  const at = (second) => `2026-12-09T09:40:${String(second).padStart(2, "0")}Z`;
+  const answer = (id, second, text) =>
+    event(id, second, "Response stream", text, "info", {
+      id: `stream_${id}`,
+      kind: "assistant",
+      text,
+    });
+  const event = (id, second, label, detail, level = "info", message) => ({
+    id,
+    at: at(second),
+    label,
+    detail,
+    level,
+    sessionId: "s",
+    ...(message ? { message } : {}),
+  });
+  const messages = chatMessagesForThread({
+    id: "t",
+    sessions: [
+      {
+        id: "s",
+        provider: "antigravity",
+        prompt: "Q",
+        status: "completed",
+        events: [
+          event("input", 1, "User message", "", "info", {
+            id: "in_1",
+            kind: "user",
+            text: "Do it in the background",
+          }),
+          answer("partial", 2, "Checking the device first."),
+          event("tool", 3, "Antigravity tool", "File notes.md"),
+          answer(
+            "warning",
+            4,
+            "⚠ NOT_FOUND (code 404): Requested entity was not found.",
+          ),
+          event(
+            "retry",
+            5,
+            "Model request retry",
+            "Antigravity transient service error: ⚠ NOT_FOUND (code 404): Requested entity was not found. Retrying the turn (1 of 2).",
+            "warning",
+            {
+              id: "turn_retry_1",
+              kind: "boundary",
+              text: "The model request failed; retrying the turn.",
+            },
+          ),
+          answer("again", 6, "Checking the device first."),
+          answer("done", 7, "Done."),
+        ],
+      },
+    ],
+  });
+  const divider = messages.find((m) => m.kind === "boundary");
+  assert.ok(divider, "the retry shows as a divider");
+  assert.equal(divider.text, "The model request failed; retrying the turn.");
+  const index = messages.indexOf(divider);
+  assert.ok(
+    messages.slice(0, index).some((m) => String(m.text).includes("NOT_FOUND")),
+    "the failed attempt stays above the divider",
+  );
+  assert.equal(messages.at(-1).text, "Done.");
+  assert.ok(index < messages.length - 1, "the new answer follows the divider");
+});
+
 // Trimmed from sess_1791538912480523679: a message steered in while a tool
 // runs puts that call's start and its result in two groups. Rows are keyed by
 // id, and a repeated key left stale copies of the row and blank space.

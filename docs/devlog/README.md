@@ -13,6 +13,8 @@
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-09 Worker：[DEV-409 Antigravity 回合中途的 NOT_FOUND 404](DEV-409-antigravity-midturn-404.md)。事项 `pai_47c35c18` 换新持有会话后，第一条消息在只读了文件之后失败。agy 日志显示对话是新建的，模型和账号都正常；Google 的 Code Assist 后端间歇性地对回合中的后续请求返回 404，当天 167 次 gemini-4-neon 请求里出现 2 次，另一次发生在续用的对话上。Worker 以前把 404 当成不可重试，暂时性错误也只在回合没有任何活动时才重试。现在 404 与 5xx 一样归为暂时性错误；只要回合里只跑过只读工具（ACP `read` / `search` / `think`），就自动重试；跑过会改变状态的工具时不重试，并写清原因。实测 agy 在 `tool_call` 里带有 `kind`（`read_file` → `read`，`run_command` → `execute`），RT-5 已关闭。重试时聊天里会出现分隔线「模型请求失败，正在重试本轮」。本人的消息已在持有会话中重发并正常运行。byte-dev 上 Antigravity 的三组 worker 测试全部通过，补丁待交给部署指挥会话。
+
 2026-12-09 Web：[DEV-404 「等你处理」弹窗里的问题卡滚不动](DEV-404-needs-you-sheet-scroll.md)。卡片外框 `overflow-hidden` 使网格行收缩到弹窗正文高度，操作栏与 Background 被裁；改 `overflow-clip`、操作栏 sticky、Background 移到表单之前。1280/390 宽、600 高下浅深色 Chromium 复核。
 
 2026-12-09 Worker：[DEV-405 byte-dev Limen 身份确认间歇失败](DEV-405-limen-identity-intermittent.md)。helper `--describe` 连本机 Limen 适配器 :12263 时 1 ms 内被重置：适配器 worker 有 62 个 inbound CLOSE-WAIT 连接，`maxConnections = 64` 被泄漏的半开连接占满，名额偶尔释放时才通过（04:57–06:52Z 失败，06:59Z 起再失败）。不是 DEV-400 / DEV-403、出网代理或凭据。07:03Z 平滑轮换适配器 worker 后恢复（`--describe` 20/20）；Limen 修复在 Limen PR #417（draft，复现测试修复前失败、修复后通过）。Foundry 侧：Worker 只读 stderr 最后一行，Bun 的错误转储让提示只剩「exited with code 1」，现在读转储里的 `code:` 行；Worker 测试通过，补丁已交部署指挥会话。显示问题另记 MOD-3。

@@ -266,23 +266,24 @@ function quotaPool(model: string | undefined): string {
   return /gemini/i.test(model) ? "Gemini " : "Claude/GPT ";
 }
 
+/** ACP tool kinds that only observe, so repeating a turn that ran them is
+ * safe after a provider failure. */
+const readOnlyToolKinds = new Set(["read", "search", "think"]);
+
 function terminalFailure(
   text: string,
   profile: string,
   model?: string,
-):
-  | { reason: string; onlyWarning: boolean; retry?: "auth" | "transient" }
-  | undefined {
+): { reason: string; retry?: "auth" | "transient" } | undefined {
   const end = text.trimEnd();
   const lineStart = end.lastIndexOf("\n") + 1;
   const native = end.slice(lineStart).trim();
-  const onlyWarning = !end.slice(0, lineStart).trim();
   const warning = /^⚠\uFE0F?\s*/.test(native);
   if (
     /^(?:⚠\uFE0F?\s*)?User location is not supported\.?$/i.test(native) ||
     (warning && /User location is not supported/i.test(native))
   )
-    return { reason: "Antigravity region: " + native, onlyWarning };
+    return { reason: "Antigravity region: " + native };
   if (!warning) return;
   const status = /\(code (\d+)\)/i.exec(native);
   const network =
@@ -304,19 +305,24 @@ function terminalFailure(
         profile +
         (model ? ", model " + model : "") +
         (reset ? " (" + reset[0].trim() + ")" : ""),
-      onlyWarning,
     };
   }
   const auth = code === 401 || code === 403;
-  const transient = (code >= 500 && code < 600) || network;
+  // Google's Code Assist backend intermittently answers a follow-up model
+  // request with NOT_FOUND (404) for a model and account it served seconds
+  // earlier (2 of 167 gemini-4-neon requests on 2026-12-09).
+  const transient =
+    (code >= 500 && code < 600) ||
+    code === 404 ||
+    /\bNOT_FOUND\b/.test(native) ||
+    network;
   return {
     reason:
       "Antigravity " +
-      (auth ? "auth" : transient ? "transient" : "API error") +
+      (auth ? "auth" : transient ? "transient service error" : "API error") +
       ": " +
       native,
     retry: code === 401 ? "auth" : transient ? "transient" : undefined,
-    onlyWarning,
   };
 }
 
@@ -639,7 +645,11 @@ export async function runAntigravityWorkspaceSession(
       "bypassPermissions";
     const bypass = permission === "bypassPermissions";
     if (bypass) invocation.args.push("--dangerously-skip-permissions");
-    let hadActivity = false;
+    // Set once the turn may have changed something outside the conversation
+    // (a tool that is not a read or search, or a question to the person), so
+    // re-sending the prompt after a provider failure could repeat it.
+    let unsafeToRepeat = false;
+    const toolKinds = new Map<string, string>();
     let terminalText = "";
     const openClient = () =>
       new AcpClient(invocation, cwd, {
@@ -652,15 +662,7 @@ export async function runAntigravityWorkspaceSession(
             kind === "agent_thought_chunk"
           ) {
             if (firstTokenAt === undefined) firstTokenAt = Date.now();
-            if (update.content?.type !== "text") {
-              hadActivity = true;
-              return;
-            }
-            if (
-              kind === "agent_thought_chunk" &&
-              (response || update.content.text)
-            )
-              hadActivity = true;
+            if (update.content?.type !== "text") return;
             if (streamKind !== kind) {
               streamKind = kind;
               streamText = "";
@@ -673,10 +675,8 @@ export async function runAntigravityWorkspaceSession(
                 /^\s*(?:⚠|User location is not supported)/i.test(
                   update.content.text,
                 )
-              ) {
-                if (terminalText.trim()) hadActivity = true;
+              )
                 terminalText = "";
-              }
               terminalText += update.content.text;
               response = streamText;
             }
@@ -693,7 +693,10 @@ export async function runAntigravityWorkspaceSession(
               },
             );
           } else if (kind === "tool_call" || kind === "tool_call_update") {
-            hadActivity = true;
+            if (typeof update.kind === "string")
+              toolKinds.set(update.toolCallId, update.kind);
+            if (!readOnlyToolKinds.has(toolKinds.get(update.toolCallId) ?? ""))
+              unsafeToRepeat = true;
             streamKind = "";
             const status =
               update.status === "completed" || update.status === "failed"
@@ -801,8 +804,6 @@ export async function runAntigravityWorkspaceSession(
                 subagentRetryTimer.unref();
               }
             }
-          } else if (kind === "plan") {
-            hadActivity = true;
           } else if (kind === "usage_update") {
             await emit("Context usage", "", undefined, {
               contextUsage: {
@@ -839,7 +840,7 @@ export async function runAntigravityWorkspaceSession(
             }
           }
           if (sessionQuestionsTo(session) !== "person") return cancelled;
-          hadActivity = true;
+          unsafeToRepeat = true;
           const id = randomUUID();
           const detail = toolCall.rawInput
             ? JSON.stringify(toolCall.rawInput, null, 2).slice(0, 4000)
@@ -908,7 +909,7 @@ export async function runAntigravityWorkspaceSession(
             return cancelled;
           const form = parseElicitationForm(params.requestedSchema);
           if (!form) return { action: "decline" };
-          hadActivity = true;
+          unsafeToRepeat = true;
           const id =
             typeof params.elicitationId === "string" && params.elicitationId
               ? `elicitation_${params.elicitationId}`
@@ -1301,7 +1302,7 @@ export async function runAntigravityWorkspaceSession(
           streamKind = "";
           response = "";
           terminalText = "";
-          hadActivity = false;
+          unsafeToRepeat = false;
           continue;
         }
         throw error;
@@ -1323,7 +1324,7 @@ export async function runAntigravityWorkspaceSession(
         streamKind = "";
         response = "";
         terminalText = "";
-        hadActivity = false;
+        unsafeToRepeat = false;
         continue;
       }
       if (result.stopReason === "cancelled")
@@ -1335,15 +1336,32 @@ export async function runAntigravityWorkspaceSession(
       );
       if (!failure) break;
       const retry = failure.retry;
-      if (
-        !retry ||
-        !failure.onlyWarning ||
-        hadActivity ||
-        !sessionCapabilities?.resume ||
-        retries[retry] >= (retry === "auth" ? 1 : 2)
-      )
+      if (!retry || !sessionCapabilities?.resume)
         throw new Error(failure.reason);
+      if (unsafeToRepeat)
+        throw new Error(
+          failure.reason +
+            " Not retried automatically: this turn had already run tools that can change things. Send the message again to continue.",
+        );
+      if (retries[retry] >= (retry === "auth" ? 1 : 2))
+        throw new Error(
+          failure.reason +
+            ` (still failing after ${retries[retry]} automatic ${retries[retry] === 1 ? "retry" : "retries"})`,
+        );
       retries[retry]++;
+      // A divider in the chat: the turn starts over, so text it already
+      // streamed may appear again below.
+      await emit(
+        processLabels.modelRetry,
+        `${failure.reason} Retrying the turn (${retries[retry]} of ${retry === "auth" ? 1 : 2}).`,
+        "warning",
+        undefined,
+        {
+          id: `turn_retry_${randomUUID()}`,
+          kind: "boundary",
+          text: processLabels.turnRetry,
+        },
+      );
       await delay(3500, undefined, { signal: cancel.signal });
       acp.close();
       acp = await connect();
