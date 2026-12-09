@@ -14,7 +14,10 @@ import (
 // every start, so every step is idempotent; the steps run in this order.
 // The server does not answer until it returns, so a step that scans whole
 // tables on every start belongs in RunMaintenance (recurring cleanup that
-// runs beside requests), not here.
+// runs beside requests), not here. During a restart handoff the server
+// being replaced still writes while this runs: a step that can hold the
+// writer for seconds on a large table (an index on it, a backfill) is a
+// deferred migration (deferred_migrations.go), not a step here.
 func (s *Store) migrate(ctx context.Context) error {
 	steps := []func(context.Context) error{
 		s.createCoreSchema,

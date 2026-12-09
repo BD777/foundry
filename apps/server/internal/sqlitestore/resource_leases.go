@@ -81,10 +81,6 @@ func (s *Store) setupResourceLeases(ctx context.Context) error {
 			outcome_json TEXT NOT NULL DEFAULT '{}'
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_resource_operations_resource ON resource_operations (resource_id, started_at)`,
-		// The hourly sweep finds expired operations by start time
-		// (resourceOperationsExpired); without this index it read all 235k
-		// rows on dev, 9 s each sweep (DEV-399).
-		`CREATE INDEX IF NOT EXISTS idx_resource_operations_started ON resource_operations (started_at)`,
 	}
 	for _, statement := range statements {
 		if _, err := s.conn().ExecContext(ctx, statement); err != nil {

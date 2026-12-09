@@ -84,6 +84,11 @@ func loadTestTemplateBytes(seedDemo bool) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build sqlite test template: %w", err)
 	}
+	// Tests run on the schema a server has once it took over.
+	if err := store.RunDeferredMigrations(context.Background()); err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("build sqlite test template: %w", err)
+	}
 	// Checkpoint and switch back to rollback journal so the entire initialized
 	// database lives in one self-contained file with no -wal/-shm sidecars.
 	if store.read != nil {

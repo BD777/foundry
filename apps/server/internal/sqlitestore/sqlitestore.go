@@ -29,6 +29,8 @@ type Store struct {
 	kek  secretstore.KEK
 	// itemChanges is told of every item change (ObservePersonalAgentItemChanges).
 	itemChanges func(store.PersonalAgentItemChange)
+	// extraDeferred are deferred migrations a test adds (Options).
+	extraDeferred []deferredMigration
 }
 
 // readerConnections bounds the read pool. The server runs on small
@@ -47,6 +49,8 @@ type Options struct {
 	// canary, and kept in memory for request-time sealing. Empty disables
 	// the feature entirely.
 	SecretKeyPath string
+	// extraDeferred adds deferred migrations, for tests.
+	extraDeferred []deferredMigration
 }
 
 func Open(path string) (*Store, error) {
@@ -66,7 +70,7 @@ func OpenWithOptions(path string, options Options) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{db: db}
+	s := &Store{db: db, extraDeferred: options.extraDeferred}
 	if err := s.configure(); err != nil {
 		_ = db.Close()
 		return nil, err

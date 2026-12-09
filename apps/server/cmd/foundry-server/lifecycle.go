@@ -32,6 +32,10 @@ type serverStore interface {
 	httpapi.Backend
 	// RunMaintenance is the recurring cleanup that runs beside requests.
 	RunMaintenance(ctx context.Context) error
+	// RunDeferredMigrationsWhenQuiet runs the schema steps that may hold
+	// the writer for long, once it is quiet; only the process that owns the
+	// database runs them.
+	RunDeferredMigrationsWhenQuiet(ctx context.Context) error
 }
 
 var _ serverStore = (*sqlitestore.Store)(nil)
@@ -130,6 +134,16 @@ func run(ctx context.Context, deps dependencies) error {
 		}
 	}()
 	defer func() { <-maintained }()
+	// Schema steps that may hold the writer for long run here, once it is
+	// quiet, not while the replaced server still writes (CHAT-16).
+	migrated := make(chan struct{})
+	go func() {
+		defer close(migrated)
+		if err := backing.RunDeferredMigrationsWhenQuiet(ctx); err != nil && ctx.Err() == nil {
+			deps.logf("deferred migrations: %v", err)
+		}
+	}()
+	defer func() { <-migrated }()
 
 	select {
 	case err := <-running.served:
