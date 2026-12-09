@@ -4,12 +4,10 @@ import type { Translation } from "../../translation";
 export const shell: Translation<typeof en> = {
   nav: {
     yoursSection: "我的",
-    assistantSection: "助理",
     assistant: "助理",
     items: "事项",
     assistants: "助理",
     pending: "等你处理",
-    assistantSettings: "助理设置",
     workspace: "工作区",
     manage: "全局管理",
     overview: "概览",

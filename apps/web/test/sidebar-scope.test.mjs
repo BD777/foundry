@@ -99,7 +99,7 @@ test("selector belongs only to Workspace; global navigation works without a work
     [...v.container.querySelectorAll("[data-section-id]")].map(
       (e) => e.dataset.sectionId,
     ),
-    ["yours", "workspace", "assistant", "manage"],
+    ["yours", "workspace", "manage"],
   );
   // The workspace's scope is bounded on both sides by global entries.
   assert.deepEqual(
@@ -111,7 +111,7 @@ test("selector belongs only to Workspace; global navigation works without a work
     ),
     [
       ["yours", "workspace"],
-      ["workspace", "assistant"],
+      ["workspace", "manage"],
     ],
   );
   assert.equal(
@@ -127,7 +127,7 @@ test("selector belongs only to Workspace; global navigation works without a work
     false,
   );
   for (const b of v.container.querySelectorAll(
-    '[data-section-id="manage"] [data-nav-id], [data-section-id="assistant"] [data-nav-id], [data-section-id="yours"] [data-nav-id]',
+    '[data-section-id="manage"] [data-nav-id], [data-section-id="yours"] [data-nav-id]',
   )) {
     assert.equal(b.disabled, false);
     assert.equal(workspaceScopedViews.has(b.dataset.navId), false);
@@ -138,35 +138,43 @@ test("selector belongs only to Workspace; global navigation works without a work
   await v.close();
 });
 
-test("the assistant section has one dynamic entry and no switcher row", async () => {
+test("the assistant is one dynamic entry in Yours, without a section or a settings row", async () => {
   const v = await mounted({ assistantName: "ByteWork" });
-  const section = v.container.querySelector('[data-section-id="assistant"]');
-  assert.ok(section);
-  assert.equal(section.querySelector(".fdy-sidebar-section-header"), null);
-  assert.deepEqual(
-    [...section.querySelectorAll("[data-nav-id]")].map(
-      (item) => item.dataset.navId,
-    ),
-    ["assistant", "assistantSettings"],
+  assert.equal(
+    v.container.querySelector('[data-section-id="assistant"]'),
+    null,
   );
-  const assistant = section.querySelector('[data-nav-id="assistant"]');
-  assert.match(assistant.textContent, /ByteWork/);
-  // Needs you and items are the person's across assistants: their own
-  // section, first, with Global tooltips.
+  assert.equal(
+    v.container.querySelector('[data-nav-id="assistantSettings"]'),
+    null,
+  );
+  // Needs you, items and the assistant are the person's own section, first.
   const yours = v.container.querySelector("[data-section-id]");
   assert.equal(yours.dataset.sectionId, "yours");
+  assert.equal(yours.querySelector(".fdy-sidebar-section-header"), null);
   assert.deepEqual(
     [...yours.querySelectorAll("[data-nav-id]")].map((b) => b.dataset.navId),
-    ["pending", "items"],
+    ["pending", "items", "assistant"],
   );
   assert.equal(
     yours.querySelector('[data-nav-id="items"]').title,
     "Global · Items",
   );
+  const assistant = yours.querySelector('[data-nav-id="assistant"]');
+  assert.match(assistant.textContent, /ByteWork/);
   assert.match(assistant.title, /^Assistant: ByteWork · /);
   assert.match(
     assistant.querySelector("svg").getAttribute("class"),
     /sparkles/,
+  );
+  await v.close();
+});
+
+test("the assistant's settings view keeps the Assistant entry current", async () => {
+  const v = await mounted({ activeView: "assistantSettings" });
+  assert.equal(
+    v.container.querySelector('[aria-current="page"]').dataset.navId,
+    "assistant",
   );
   await v.close();
 });
@@ -349,7 +357,7 @@ test("narrow navigation opens the current page in a left drawer and closes on se
     assert.ok(dialog.querySelector('[data-nav-id="devices"]'));
     assert.equal(
       dialog.querySelector('[aria-current="page"]').dataset.navId,
-      "assistantSettings",
+      "assistant",
     );
     assert.equal(trigger.getAttribute("aria-expanded"), "true");
 

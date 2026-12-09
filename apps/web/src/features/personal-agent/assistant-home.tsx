@@ -317,6 +317,14 @@ function AssistantHomeReady({
                 ? t("home.status.working")
                 : t("home.status.ready")}
           </Badge>
+          <Button
+            className="ml-auto"
+            onClick={() => onEvent({ type: "settings.open" })}
+            variant="ghost"
+          >
+            <SlidersHorizontal aria-hidden="true" size={15} />
+            {t("home.openSettings")}
+          </Button>
         </div>
         <p className="max-w-[680px] text-sm leading-[1.55] text-ink-muted max-sidebar:hidden">
           {t("home.intro")}
@@ -351,13 +359,6 @@ function AssistantHomeReady({
           >
             <MessageSquarePlus aria-hidden="true" size={15} />
             {t("conversation.newTopic")}
-          </Button>
-          <Button
-            onClick={() => onEvent({ type: "settings.open" })}
-            variant="ghost"
-          >
-            <SlidersHorizontal aria-hidden="true" size={15} />
-            {t("home.openSettings")}
           </Button>
         </div>
         {channelLinks.length ? (

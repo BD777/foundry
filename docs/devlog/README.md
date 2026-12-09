@@ -1,6 +1,8 @@
 # Foundry Devlog
 
 按事项维护当前状态，并在事项下按时间追加进展。待办、优先级与完成标准只在 [Roadmap](../roadmap.md) 维护；本页记录已启动事项的执行过程与证据，Roadmap 的“详情”列链接到这里。同一事项跨 session 延续时沿用编号，不按 session 重复建项。
+2026-12-09 Web：[DEV-408 侧栏：助理并入 Yours，助理设置不再常驻](DEV-408-assistant-into-yours.md)。本人要求：把 Assistant 挪进 Yours、Assistant settings 不再占侧栏，在助理页给入口。现在 Yours = Needs you / Items / Assistant（完整与简洁界面一致），没有 Assistant 分组；助理页标题行右侧有「Settings」按钮，设置视图 URL 不变且侧栏高亮 Assistant。远程 typecheck、audit:ui、全量 Web 测试通过，真实浏览器 1280/390 × 浅/深 + 折叠侧栏 + 窄屏菜单核对；未部署，Web-only 补丁交部署指挥。
+
 2026-12-09 开发工具：[DEV-407 远程检查对 sg-chaos 的开销](DEV-407-remote-check-footprint.md)。`remote-check.sh` 每次设备调用都起新的 node 进程（拼 JSON、整个 Worker 包的 `foundry` CLI、解析 JSON），上传每 512 KiB 两个进程，新基线 13 MB 还要经 Server：sg-chaos 上一次检查 13.8–30.7 CPU 秒、101–217 个 node 进程，多个会话同时跑时 load 超过 20。现在一个长驻 helper（命名管道）经 HTTP 收发所有调用，上传一次请求分片依次发，新基线由设备自己从 GitHub 取，脚本整体 renice/ionice：1.0–1.3 CPU 秒、7 个 node 进程；回退上传 1.8 CPU 秒。补丁待交给部署指挥会话，脚本合并即生效。
 
 2026-12-07 Server / Web：[DEV-371 助理输入框技能目录](DEV-371-assistant-skill-catalog-speed.md)。dev Server `7632938f0e0e`、Web `f744d4cedbee2715` 已发布。浏览器验证加载态、热打开零新增请求及设备投影更新不触发目录请求，待本人验收。
