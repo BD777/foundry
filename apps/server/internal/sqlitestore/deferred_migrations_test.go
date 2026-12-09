@@ -286,3 +286,79 @@ func TestBuiltDeferredIndexesAreNotPending(t *testing.T) {
 		t.Fatalf("waited %s with nothing pending", elapsed)
 	}
 }
+
+// A deferred step on a large table (its row count is the estimate) is never
+// forced by the longest wait: it waits for a long quiet writer, however
+// long that takes, while small steps go at the longest wait. Each large
+// step logs its estimate (DEV-399: a forced index over 237k rows held the
+// writer for 46 s).
+func TestLargeDeferredStepsWaitForALongQuietWriter(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	timing := &deferredTiming{quietFor: 100 * time.Millisecond, sample: 10 * time.Millisecond, maxWait: 300 * time.Millisecond, largeRows: 100, largeQuietFor: 800 * time.Millisecond}
+	db, err := OpenWithOptions(filepath.Join(t.TempDir(), "foundry.db"), Options{deferredTiming: timing, extraDeferred: []deferredMigration{
+		deferredIndex("idx_large_rows_n", "large_rows", "n"),
+		deferredIndex("idx_small_rows_n", "small_rows", "n"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	for table, rows := range map[string]int{"large_rows": 200, "small_rows": 10} {
+		if _, err := db.db.Exec(`CREATE TABLE ` + table + ` (n INTEGER)`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.Exec(`WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < ?) INSERT INTO `+table+` SELECT n FROM c`, rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, err := db.pendingDeferred(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range pending {
+		if step.name == "idx_large_rows_n" && step.rows != 200 {
+			t.Fatalf("estimate for %s = %d rows, want 200", step.name, step.rows)
+		}
+	}
+	stop, busy := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(busy)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_ = db.withTx(ctx, func(*Store) error { time.Sleep(40 * time.Millisecond); return nil })
+		}
+	}()
+	ran := make(chan error, 1)
+	go func() { ran <- db.RunDeferredMigrationsWhenQuiet(ctx) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for !indexExists(t, db, "idx_small_rows_n") {
+		if time.Now().After(deadline) {
+			close(stop)
+			t.Fatal("the small step did not run at the longest wait")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(time.Second)
+	if indexExists(t, db, "idx_large_rows_n") {
+		close(stop)
+		t.Fatal("the large step ran while the writer was busy")
+	}
+	close(stop)
+	<-busy
+	select {
+	case err := <-ran:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the large step did not run once the writer was quiet")
+	}
+	if !indexExists(t, db, "idx_large_rows_n") {
+		t.Fatal("the large index is missing after its pass")
+	}
+}

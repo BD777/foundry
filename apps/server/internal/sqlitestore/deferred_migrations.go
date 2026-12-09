@@ -29,6 +29,8 @@ type deferredMigration struct {
 	// table and columns name a deferred index (deferredIndex); it is
 	// pending while no index has its name.
 	table, columns string
+	// rows is the table's size when the step was found pending.
+	rows int64
 }
 
 // deferredIndex is a deferred step that creates a non-unique index.
@@ -84,21 +86,33 @@ var deferredMigrations = []deferredMigration{
 	deferredIndex("idx_evidence_records_workspace", "evidence_records", "workspace_id"),
 }
 
-// When the server runs the deferred steps (RunDeferredMigrationsWhenQuiet):
-// once its writer has been quiet for deferredQuietFor, looked at every
-// deferredQuietSample, or after deferredMaxWait whatever the load.
-const (
-	deferredQuietFor    = 30 * time.Second
-	deferredQuietSample = 200 * time.Millisecond
-	deferredMaxWait     = 30 * time.Minute
-)
+// deferredTiming is when the server runs the deferred steps
+// (RunDeferredMigrationsWhenQuiet). A small step runs once the writer has
+// been quiet for quietFor, looked at every sample, or after maxWait
+// whatever the load. A large step, on a table of largeRows rows or more,
+// holds the writer for as long as it reads that table (an index over
+// dev's 237k resource operations: 46 s, cold): it waits for largeQuietFor
+// of quiet writer, however long that takes, and is never forced.
+type deferredTiming struct {
+	quietFor, sample, maxWait time.Duration
+	largeRows                 int64
+	largeQuietFor             time.Duration
+}
+
+var defaultDeferredTiming = deferredTiming{
+	quietFor:      30 * time.Second,
+	sample:        200 * time.Millisecond,
+	maxWait:       30 * time.Minute,
+	largeRows:     50_000,
+	largeQuietFor: 5 * time.Minute,
+}
 
 func (s *Store) deferredSteps() []deferredMigration {
 	return append(deferredMigrations[:len(deferredMigrations):len(deferredMigrations)], s.extraDeferred...)
 }
 
 // pendingDeferred are the deferred steps still to run: an index that does
-// not exist yet, and every other step.
+// not exist yet, with the rows of its table, and every other step.
 func (s *Store) pendingDeferred(ctx context.Context) ([]deferredMigration, error) {
 	var pending []deferredMigration
 	for _, step := range s.deferredSteps() {
@@ -109,6 +123,10 @@ func (s *Store) pendingDeferred(ctx context.Context) ([]deferredMigration, error
 			}
 			if exists > 0 {
 				continue
+			}
+			// The estimate: an index build reads the whole table.
+			if err := s.reader().QueryRowContext(ctx, `SELECT count(*) FROM `+step.table).Scan(&step.rows); err != nil {
+				return nil, fmt.Errorf("deferred migration %s: %w", step.name, err)
 			}
 		}
 		pending = append(pending, step)
@@ -131,16 +149,49 @@ func (s *Store) RunDeferredMigrationsWhenQuiet(ctx context.Context) error {
 	if err != nil || len(pending) == 0 {
 		return err
 	}
-	waited, quiet := s.waitForQuietWriter(ctx, deferredQuietFor, deferredQuietSample, deferredMaxWait)
-	if err := ctx.Err(); err != nil {
-		return err
+	timing := s.timing()
+	var small, large []deferredMigration
+	for _, step := range pending {
+		if step.rows >= timing.largeRows {
+			large = append(large, step)
+			log.Printf("deferred migration %s reads %d rows of %s: it waits for %s of quiet writer, however long that takes", step.name, step.rows, step.table, timing.largeQuietFor)
+			continue
+		}
+		small = append(small, step)
 	}
-	if quiet {
-		log.Printf("deferred migrations: %d to run, the writer was quiet after %s", len(pending), waited.Round(time.Second))
-	} else {
-		log.Printf("deferred migrations: %d to run, the writer was not quiet within %s; running them anyway", len(pending), waited.Round(time.Second))
+	if len(small) > 0 {
+		waited, quiet := s.waitForQuietWriter(ctx, timing.quietFor, timing.sample, timing.maxWait)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if quiet {
+			log.Printf("deferred migrations: %d small to run, the writer was quiet after %s", len(small), waited.Round(time.Second))
+		} else {
+			log.Printf("deferred migrations: %d small to run, the writer was not quiet within %s; running them anyway", len(small), waited.Round(time.Second))
+		}
+		if err := s.runDeferred(ctx, small); err != nil {
+			return err
+		}
 	}
-	return s.runDeferred(ctx, pending)
+	for _, step := range large {
+		waited, _ := s.waitForQuietWriter(ctx, timing.largeQuietFor, timing.sample, 0)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		log.Printf("deferred migration %s: the writer was quiet after %s", step.name, waited.Round(time.Second))
+		if err := s.runDeferred(ctx, []deferredMigration{step}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// timing is defaultDeferredTiming, or a test's (Options).
+func (s *Store) timing() deferredTiming {
+	if s.deferredTiming != nil {
+		return *s.deferredTiming
+	}
+	return defaultDeferredTiming
 }
 
 func (s *Store) runDeferred(ctx context.Context, steps []deferredMigration) error {
@@ -158,7 +209,7 @@ func (s *Store) runDeferred(ctx context.Context, steps []deferredMigration) erro
 // waitForQuietWriter returns once the writer has been quiet for quietFor:
 // at every look, every sample, its connection was free and no caller had
 // waited for it since the look before. It gives up after maxWait (quiet
-// false), or when ctx ends.
+// false; never when maxWait is 0), or when ctx ends.
 func (s *Store) waitForQuietWriter(ctx context.Context, quietFor, sample, maxWait time.Duration) (waited time.Duration, quiet bool) {
 	started := time.Now()
 	deadline := started.Add(maxWait)
@@ -179,7 +230,7 @@ func (s *Store) waitForQuietWriter(ctx context.Context, quietFor, sample, maxWai
 			if now.Sub(quietSince) >= quietFor {
 				return now.Sub(started), true
 			}
-			if !now.Before(deadline) {
+			if maxWait > 0 && !now.Before(deadline) {
 				return now.Sub(started), false
 			}
 		}

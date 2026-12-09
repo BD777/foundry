@@ -35,6 +35,8 @@ type Store struct {
 	// contended (LogPoolWaits); nil in a transaction's Store, which holds
 	// its connection.
 	poolUses *poolUses
+	// deferredTiming replaces defaultDeferredTiming, for tests (Options).
+	deferredTiming *deferredTiming
 }
 
 // readerConnections bounds the read pool. The server runs on small
@@ -55,6 +57,8 @@ type Options struct {
 	SecretKeyPath string
 	// extraDeferred adds deferred migrations, for tests.
 	extraDeferred []deferredMigration
+	// deferredTiming replaces defaultDeferredTiming, for tests.
+	deferredTiming *deferredTiming
 }
 
 func Open(path string) (*Store, error) {
@@ -74,7 +78,7 @@ func OpenWithOptions(path string, options Options) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{db: db, extraDeferred: options.extraDeferred, poolUses: newPoolUses()}
+	s := &Store{db: db, extraDeferred: options.extraDeferred, deferredTiming: options.deferredTiming, poolUses: newPoolUses()}
 	if err := s.configure(); err != nil {
 		_ = db.Close()
 		return nil, err
