@@ -3,13 +3,7 @@
 // the browser exits or the Worker revokes this session's lease.
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -19,6 +13,7 @@ import {
   windowsPowerShell,
 } from "../platform/process/windows-job.js";
 import { errorMessage } from "../platform/utils.js";
+import { readCdpEndpoint } from "./windows-browser-endpoint.js";
 import {
   windowsBrowserLeaseRoot,
   windowsBrowserPolicyKeys,
@@ -64,27 +59,6 @@ async function startBrowser(): Promise<void> {
 
 function report(result: LaunchResult): void {
   if (process.connected) process.send!(result, () => undefined);
-}
-
-function cdpEndpoint(profile: string): string | undefined {
-  try {
-    const [port, path] = readFileSync(
-      join(profile, "DevToolsActivePort"),
-      "utf8",
-    ).split(/\r?\n/);
-    if (
-      port &&
-      /^[0-9]{1,5}$/.test(port) &&
-      Number(port) > 0 &&
-      Number(port) <= 65535 &&
-      path &&
-      /^\/devtools\/browser\/[0-9a-f-]+$/i.test(path)
-    )
-      return `http://127.0.0.1:${port}`;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-  return undefined;
 }
 
 // Mandatory browser policy can override --user-data-dir. Read only the
@@ -207,7 +181,7 @@ async function runBrowser(
       if (!endpoint) {
         if (!process.connected)
           throw new Error("The browser launch request was canceled");
-        endpoint = cdpEndpoint(profile);
+        endpoint = readCdpEndpoint(profile);
         if (endpoint) report({ endpoint });
         else if (Date.now() >= deadline)
           throw new Error("The browser did not open its CDP endpoint");
