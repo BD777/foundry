@@ -218,17 +218,19 @@ function presentRegistrations(
 }
 
 /**
- * A workspace's native chats; the first time on a connection its running
- * ones are rechecked as well (see recheckRunningNativeChats).
+ * A workspace's native chats; the first time on a connection the upload
+ * record is compared with the server's chats (see syncNativeChats) and its
+ * running ones are rechecked as well (see recheckRunningNativeChats).
  */
 async function syncWorkspaceNativeChats(
   serverURL: string,
   workspacePath: string,
   runningChatsRechecked: Set<string>,
+  chatsCompared: Set<string>,
 ): Promise<void> {
   try {
     await duringActivity("native chat sync", () =>
-      syncNativeChats(serverURL, workspacePath),
+      syncNativeChats(serverURL, workspacePath, undefined, chatsCompared),
     );
     if (!runningChatsRechecked.has(workspacePath)) {
       runningChatsRechecked.add(workspacePath);
@@ -270,6 +272,8 @@ class ControlConnection {
   private nativeChatSyncPromise: Promise<void> | undefined;
   // Once per connection and workspace (see recheckRunningNativeChats).
   private readonly runningChatsRechecked = new Set<string>();
+  // Once per connection and workspace (see syncNativeChats).
+  private readonly chatsCompared = new Set<string>();
   private stopEnvironmentChanges: (() => void) | undefined;
 
   constructor(
@@ -549,6 +553,7 @@ class ControlConnection {
             this.options.serverURL,
             workspacePath,
             this.runningChatsRechecked,
+            this.chatsCompared,
           );
         }),
     )

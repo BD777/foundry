@@ -172,6 +172,9 @@ func (s *Store) createCoreSchema(ctx context.Context) error {
 	if err := s.addChatQueueAnnotationsColumn(ctx); err != nil {
 		return err
 	}
+	if err := s.setupChatTranscripts(ctx); err != nil {
+		return err
+	}
 	for _, statement := range indexStatements() {
 		if _, err := s.conn().ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("migrate sqlite: %w", err)

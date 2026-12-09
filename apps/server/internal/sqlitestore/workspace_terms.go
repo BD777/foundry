@@ -240,7 +240,7 @@ func (s *Store) ChatTermTexts(ctx context.Context, chatID, sessionID string) ([]
 		err = scanRows(ctx, s.reader(), `SELECT text FROM (
 			SELECT 0 AS part, 0 AS position, json_extract(payload_json, '$.title') AS text FROM chats WHERE id = ?1
 			UNION ALL SELECT 2, 0, json_extract(payload_json, '$.handoffContext') FROM chats WHERE id = ?1
-			UNION ALL SELECT 3, CAST(m.key AS INTEGER), json_extract(m.value, '$.text') FROM chats, json_each(chats.payload_json, '$.transcript') m
+			UNION ALL SELECT 3, CAST(m.key AS INTEGER), json_extract(m.value, '$.text') FROM chats, json_each(`+chatTranscriptJSONSQL+`) m
 				WHERE chats.id = ?1 AND json_extract(m.value, '$.kind') IN `+termMessageKinds+`
 		) ORDER BY part, position`, collect, chatID)
 	}
