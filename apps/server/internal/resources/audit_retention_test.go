@@ -31,7 +31,9 @@ func TestComputeAuditIsKeptAWeekAndTheRestAMonth(t *testing.T) {
 	record("op_put_files_old", "res_compute", "put_files", 10*day)
 	record("op_click_old", f.screen, "click", 10*day)
 	record("op_click_expired", f.screen, "click", 31*day)
-	f.sweep()
+	if err := f.leases.Cleanup(f.ctx); err != nil {
+		t.Fatal(err)
+	}
 	kept := func(resource string) []string {
 		t.Helper()
 		records, err := f.db.ListResourceOperations(f.ctx, resource, 100)

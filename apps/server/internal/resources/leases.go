@@ -198,8 +198,7 @@ type Leases struct {
 	hostOffline map[string]time.Time
 	// agentTurns: the sessions whose agent runs a turn of its own, by
 	// session, with the device that runs it (see AgentTurn).
-	agentTurns  map[string]string
-	lastCleanup time.Time
+	agentTurns map[string]string
 }
 
 // NewLeases decides leases over inventory, keeping them in st.
