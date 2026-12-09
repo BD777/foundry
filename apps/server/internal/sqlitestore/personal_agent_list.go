@@ -407,11 +407,6 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 		if err := tx.recordDeliverableChanges(ctx, item, actor, now, previous.Plan, changes, events); err != nil {
 			return err
 		}
-		if action := item.DeliverableAction; action != nil && action.Kind == "reject" {
-			if _, err := tx.CapturePersonalAgentInbox(ctx, *action.RejectionMessage); err != nil {
-				return err
-			}
-		}
 		item.StatusReason, item.WritingSessionID, item.DeliverableAction = "", "", nil
 		if item.Status != store.PersonalAgentItemOpen && item.Status != previous.Status {
 			tx.itemClosed(item, previous.HomeWorkspaceID, item.HomeWorkspaceID)

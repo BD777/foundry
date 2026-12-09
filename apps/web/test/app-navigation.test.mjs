@@ -406,20 +406,24 @@ test("a direct load or reload of the items page opens the default assistant, not
   );
 });
 
-test("Needs you and items are the person's own section, first, in both interfaces, once", () => {
+test("Needs you, items and the assistant are the person's own section, first, in both interfaces, once, with no settings entry", () => {
   for (const sections of [navSections, simpleNavSections]) {
     assert.equal(sections[0].id, "yours");
     assert.deepEqual(
       sections[0].items.map((item) => item.id),
-      ["pending", "items"],
+      ["pending", "items", "assistant"],
     );
-    assert.deepEqual(
-      sections
-        .find((section) => section.id === "assistant")
-        ?.items.map((item) => item.id),
-      ["assistant", "assistantSettings"],
+    assert.equal(
+      sections.some((section) => section.id === "assistant"),
+      false,
     );
-    for (const id of ["pending", "items"]) {
+    assert.equal(
+      sections.some((section) =>
+        section.items.some((item) => item.id === "assistantSettings"),
+      ),
+      false,
+    );
+    for (const id of ["pending", "items", "assistant"]) {
       const entries = sections.flatMap((section) =>
         section.items.filter((item) => item.id === id),
       );

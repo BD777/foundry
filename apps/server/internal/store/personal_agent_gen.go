@@ -547,7 +547,7 @@ type PersonalAgentItemDeliverable struct {
 	// Text What is handed over, at most 200 characters.
 	Text string `json:"text"`
 
-	// DoneWhen The standard it is checked by, one checkable line of at most 300 characters. Required: a deliverable without one is refused.
+	// DoneWhen The criteria it is checked by: short checkable criteria, one per line ("- " optional), at most 500 characters in all. A single line is one criterion. Required: a deliverable without one is refused.
 	DoneWhen string                            `json:"doneWhen"`
 	State    PersonalAgentItemDeliverableState `json:"state"`
 
@@ -560,13 +560,13 @@ type PersonalAgentItemDeliverable struct {
 	// DeliveredAt When it became delivered (RFC 3339); Foundry sets it on that change and clears it when the deliverable leaves delivered.
 	DeliveredAt string `json:"deliveredAt,omitempty"`
 
-	// ConfirmedAt When the person confirmed the current contract.
+	// ConfirmedAt History only: when the person confirmed it under the confirmation step DEV-406 removed. A deliverable is in effect once written.
 	ConfirmedAt string `json:"confirmedAt,omitempty"`
 
 	// Conclusion The result in Markdown, at most 1000 characters. A delivered result needs this or a reference.
 	Conclusion string `json:"conclusion,omitempty"`
 
-	// ChangeReason Reason for revising or dropping a confirmed deliverable, at most 300 characters.
+	// ChangeReason Why an agent revises the text or doneWhen of an existing deliverable, or drops it, at most 300 characters. Required for agents; the timeline keeps it with the before and after.
 	ChangeReason string `json:"changeReason,omitempty"`
 
 	// DeliveredBySessionID Session that last set the deliverable to delivered, when known.
@@ -601,10 +601,10 @@ type PersonalAgentItemDeliverable struct {
 // PersonalAgentItemDeliverableState defines model for PersonalAgentItemDeliverable.State.
 type PersonalAgentItemDeliverableState string
 
-// PersonalAgentItemDeliverableActionInput A person's revision-guarded confirm, accept or reject request. Confirm can omit deliverableId to confirm all drafts.
+// PersonalAgentItemDeliverableActionInput A person's revision-guarded accept or reject of one delivered deliverable. A rejection is recorded on the deliverable; the Web sends it to the item conversation with the person's other changes.
 type PersonalAgentItemDeliverableActionInput struct {
 	Revision      int    `json:"revision"`
-	DeliverableID string `json:"deliverableId,omitempty"`
+	DeliverableID string `json:"deliverableId"`
 
 	// Text The person's rejection message, 1 to 500 characters.
 	Text string `json:"text,omitempty"`

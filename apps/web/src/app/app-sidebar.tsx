@@ -19,7 +19,7 @@ import type { ShellPreferences } from "./use-shell-preferences";
 export interface AppSidebarProps {
   activeView: NavView;
   assistantName: string;
-  /** Simple: only the assistant and its settings (its simpleInterface). */
+  /** Simple: only what is the person's and the assistant (its simpleInterface). */
   interfaceMode: InterfaceMode;
   /** Issues waiting for review, Issues running, and skills on. */
   counts: {
@@ -87,17 +87,19 @@ export function AppSidebar({
             ? t("sidebar.workspaceScope", {
                 workspace: workspaceName || t("nav.workspace"),
               })
-            : section.id === "assistant"
-              ? t("sidebar.assistantScope", {
-                  assistant: assistantName || t("nav.assistantSection"),
-                })
-              : t("sidebar.globalScope"),
+            : t("sidebar.globalScope"),
         items: section.items.map((item) => ({
           ...item,
           label:
-            section.id === "assistant" && item.id === "assistant"
+            item.id === "assistant"
               ? assistantName || t("nav.assistant")
               : t(`nav.${item.label as NavLabel}`),
+          scopeLabel:
+            item.id === "assistant"
+              ? t("sidebar.assistantScope", {
+                  assistant: assistantName || t("nav.assistant"),
+                })
+              : undefined,
           badge: navBadge(item, {
             review,
             running,
@@ -129,7 +131,7 @@ export function AppSidebar({
       activeItemId={
         activeView === "issue"
           ? "issues"
-          : activeView === "assistants"
+          : activeView === "assistants" || activeView === "assistantSettings"
             ? "assistant"
             : activeView
       }

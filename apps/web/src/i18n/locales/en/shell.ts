@@ -2,12 +2,10 @@
 export const shell = {
   nav: {
     yoursSection: "Yours",
-    assistantSection: "Assistant",
     assistant: "Assistant",
     items: "Items",
     assistants: "Assistants",
     pending: "Needs you",
-    assistantSettings: "Assistant settings",
     workspace: "Workspace",
     manage: "Global management",
     overview: "Overview",

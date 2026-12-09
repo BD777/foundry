@@ -754,6 +754,11 @@ test("the Needs-you bar opens one request or a list and keeps the reply draft ac
   };
   dialog = await openRequest("Can we run");
   assert.ok(dialog.querySelector('article button[aria-haspopup="menu"]'));
+  // A selected card's sticky footer sits on the body's bottom edge: no bottom
+  // padding there (the card's wrapper keeps the end space), the list keeps it.
+  const body = dialog.querySelector(".fdy-dialog-body");
+  assert.ok(body.classList.contains("pb-0"));
+  assert.ok(body.firstElementChild.classList.contains("pb-6"));
   assert.equal(dialog.querySelector("[data-clamped]").textContent, reason);
   const link = dialog.querySelector('a[href="/pending?item=pending_wait"]');
   assert.ok(link);
@@ -1823,10 +1828,9 @@ test("the rail shows one priority per deliverable and the pane retains evidence 
       verification: failed,
       verificationStale: true,
     }),
-    delivery("draft", {
+    delivery("unconfirmed", {
       confirmedAt: undefined,
-      verification: failed,
-      verificationStale: true,
+      doneWhen: "- Dashboards for all three regions\n- Rollout log linked",
     }),
     delivery("failed", {
       state: "delivered",
@@ -1858,7 +1862,7 @@ test("the rail shows one priority per deliverable and the pane retains evidence 
       ),
       [
         "Waiting for your acceptance",
-        "Draft awaiting your confirmation",
+        "Planned",
         "Verification failed",
         "Verification out of date",
         "Completion standard needed",
@@ -1866,10 +1870,19 @@ test("the rail shows one priority per deliverable and the pane retains evidence 
       ],
     );
     const pane = await openReadingPane(page.container, /^Edit$/);
-    const card = [...pane.querySelectorAll("article")].find(
-      (element) =>
-        element.querySelector("h3")?.textContent === "Deliverable stale",
+    assert.doesNotMatch(pane.textContent, /Confirm|Draft|After confirmation/);
+    const cardOf = (text) =>
+      [...pane.querySelectorAll("article")].find(
+        (element) => element.querySelector("h3")?.textContent === text,
+      );
+    assert.deepEqual(
+      [...cardOf("Deliverable unconfirmed").querySelectorAll("dd li")].map(
+        (entry) => entry.textContent,
+      ),
+      ["Dashboards for all three regions", "Rollout log linked"],
     );
+    assert.equal(cardOf("Deliverable stale").querySelector("dd ul"), null);
+    const card = cardOf("Deliverable stale");
     assert.match(card.textContent, /Verification out of date/);
     assert.match(
       card.textContent,
@@ -1965,13 +1978,13 @@ test("the inline editor validates the standard, saves one card by keyboard, and 
   }
 });
 
-test("review actions use the item revision and only a draft offers deletion", async () => {
-  const draft = delivery("Draft", { confirmedAt: undefined });
+test("review actions use the item revision and any deliverable can be dropped or deleted", async () => {
+  const legacy = delivery("Legacy", { confirmedAt: undefined });
   const result = delivery("Result", {
     state: "delivered",
     verification: verification("uncertain"),
   });
-  const selected = deliveryItem([draft, result]);
+  const selected = deliveryItem([legacy, result]);
   answer = (method, url) =>
     method === "POST" && url.pathname.includes("/items/delivery/deliverables/")
       ? selected
@@ -1983,16 +1996,11 @@ test("review actions use the item revision and only a draft offers deletion", as
   try {
     const pane = await openReadingPane(page.container, /^Edit$/);
     calls.length = 0;
-    for (const label of [
-      "Confirm all drafts",
-      "Confirm",
-      "Accept",
-      "Send back",
-    ]) {
+    for (const label of ["Accept", "Send back"]) {
       await act(async () => namedButton(pane, label).click());
     }
     const form = pane.querySelector("form");
-    assert.match(form.textContent, /sent as your message to the assistant/);
+    assert.match(form.textContent, /with your other changes/);
     await typeTextarea(
       form.querySelector("textarea"),
       "  Please include June costs.  ",
@@ -2009,8 +2017,6 @@ test("review actions use the item revision and only a draft offers deletion", as
           body,
         ]),
       [
-        ["confirm", { revision: 8 }],
-        ["confirm", { revision: 8, deliverableId: "Draft" }],
         ["accept", { revision: 8, deliverableId: "Result" }],
         [
           "reject",
@@ -2022,16 +2028,156 @@ test("review actions use the item revision and only a draft offers deletion", as
         ],
       ],
     );
-    const confirmedMenu = await openMenu(pane, "Deliverable Result");
-    assert.ok(confirmedMenu.some((entry) => entry.textContent === "Drop"));
-    assert.ok(
-      !confirmedMenu.some((entry) => entry.textContent === "Delete draft"),
-    );
-    await press(confirmedMenu[0], "Escape");
-    const draftMenu = await openMenu(pane, "Deliverable Draft");
-    assert.ok(draftMenu.some((entry) => entry.textContent === "Delete draft"));
+    for (const name of ["Deliverable Result", "Deliverable Legacy"]) {
+      const menu = await openMenu(pane, name);
+      assert.ok(menu.some((entry) => entry.textContent === "Drop"));
+      assert.ok(menu.some((entry) => entry.textContent === "Delete"));
+      await press(menu[0], "Escape");
+    }
   } finally {
     await page.unmount();
+  }
+});
+
+test("deliverable changes show at once and reach the assistant as one message", async () => {
+  const plan = delivery("d1", { text: "Price table" });
+  const shipped = delivery("d2", { text: "Release notes", state: "planned" });
+  const result = delivery("d3", {
+    text: "Dashboard",
+    state: "delivered",
+    conclusion: "Linked in the rollout log.",
+  });
+  let current = deliveryItem([plan, shipped, result]);
+  let releasePut;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    if ((init.method ?? "GET").toUpperCase() === "PUT" && releasePut === null)
+      await new Promise((resolve) => (releasePut = resolve));
+    return realFetch(input, init);
+  };
+  answer = (method, url) => {
+    const body = calls.at(-1)?.body;
+    if (method === "PUT" && url.pathname.endsWith("/items/delivery")) {
+      current = {
+        ...current,
+        revision: current.revision + 1,
+        plan: { ...current.plan, deliverables: body.plan.deliverables },
+      };
+      return current;
+    }
+    if (method === "POST" && url.pathname.endsWith("/deliverables/reject")) {
+      current = {
+        ...current,
+        revision: current.revision + 1,
+        plan: {
+          ...current.plan,
+          deliverables: current.plan.deliverables.map((value) =>
+            value.id === "d3"
+              ? { ...value, state: "in_progress", rejection: body.text }
+              : value,
+          ),
+        },
+      };
+      return current;
+    }
+    if (method === "POST" && url.pathname === "/api/assistants/asst_1/inbox")
+      return { id: "inbox_1", text: body.text, status: "pending" };
+    return undefined;
+  };
+  const page = await mount(
+    ItemDetail,
+    detailProps({ item: current, events: [] }),
+  );
+  try {
+    const pane = await openReadingPane(page.container, /^Edit$/);
+    calls.length = 0;
+    releasePut = null;
+    await act(async () =>
+      namedButton(pane, "Edit deliverable: Price table").click(),
+    );
+    const [, standard] = pane.querySelectorAll("form textarea");
+    await typeTextarea(standard, "- Prices for all plans\n- Currency shown");
+    await press(standard, "Enter", { metaKey: true });
+    assert.equal(pane.querySelector("form"), null, "the editor closes at once");
+    const shown = [...pane.querySelectorAll("article")].find(
+      (element) => element.querySelector("h3")?.textContent === "Price table",
+    );
+    assert.deepEqual(
+      [...shown.querySelectorAll("dd li")].map((entry) => entry.textContent),
+      ["Prices for all plans", "Currency shown"],
+    );
+    assert.ok(
+      pane.querySelector('section[aria-busy="true"]'),
+      "the save is in flight",
+    );
+    await act(async () => releasePut());
+    releasePut = undefined;
+    assert.match(pane.textContent, /1 change saved/);
+
+    const releaseMenu = await openMenu(pane, "Release notes");
+    await act(async () =>
+      releaseMenu.find((entry) => entry.textContent === "Drop").click(),
+    );
+    await act(async () => namedButton(pane, "Send back").click());
+    const form = pane.querySelector("form");
+    await typeTextarea(form.querySelector("textarea"), "Add the June link.");
+    await press(form.querySelector("textarea"), "Enter", { ctrlKey: true });
+    assert.match(pane.textContent, /3 changes saved/);
+    assert.equal(
+      calls.filter(({ path }) => path.endsWith("/inbox")).length,
+      0,
+      "nothing goes to the assistant per card",
+    );
+
+    await act(async () => namedButton(pane, "Send now").click());
+    const sent = calls.filter(({ path }) => path.endsWith("/inbox"));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].body.itemId, "delivery");
+    assert.equal(
+      sent[0].body.text,
+      [
+        "I changed this item’s deliverables (saved, in effect now):",
+        "- Changed “Price table”:",
+        "  - Done when is now:",
+        "    - Prices for all plans",
+        "    - Currency shown",
+        "- Dropped “Release notes”",
+        "- Sent back “Dashboard”: Add the June link.",
+      ].join("\n"),
+    );
+    assert.match(pane.textContent, /Sent 3 changes to the assistant/);
+    assert.equal(
+      calls.filter(({ path }) => path.includes("/deliverables/confirm")).length,
+      0,
+    );
+
+    const outcome = namedButton(pane, "Edit outcome");
+    await act(async () => outcome.click());
+    const field = pane.querySelector("form textarea");
+    await typeTextarea(field, "Pricing page is live");
+    await press(field, "Enter", { ctrlKey: true });
+    const strip = [...pane.querySelectorAll("[aria-live=polite]")].find(
+      (element) => /1 change saved/.test(element.textContent),
+    );
+    assert.ok(strip, "the state is a strip of the pane");
+    const scroller = pane.querySelector(".overflow-y-auto");
+    assert.ok(
+      scroller &&
+        !scroller.contains(strip) &&
+        strip.nextElementSibling === scroller,
+      "the strip sits above the pane's scrolling content, not over it",
+    );
+    calls.length = 0;
+    const background = [
+      ...pane.querySelectorAll("button, [role=tab], [role=radio]"),
+    ].find((element) => element.textContent.trim() === "Background & request");
+    await act(async () => background.click());
+    const flushed = calls.filter(({ path }) => path.endsWith("/inbox"));
+    assert.equal(flushed.length, 1, "leaving the tab sends what is left");
+    assert.match(flushed[0].body.text, /Outcome is now: Pricing page is live/);
+  } finally {
+    await page.unmount();
+    globalThis.fetch = realFetch;
   }
 });
 

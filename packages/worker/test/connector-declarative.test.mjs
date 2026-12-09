@@ -52,6 +52,11 @@ writeFileSync(
   `#!/usr/bin/env node
 const fs = require("node:fs");
 const state = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, "utf8"));
+if (state.describeFails === "uncaught") {
+  // An escaped error as Bun prints it: the code is not on the last line.
+  process.stderr.write('error: Could not verify the pinned gateway connection.\\n exitCode: 4,\\n     code: "client_connection_failed"\\n\\n      at preflight (/x.js:1:1)\\n\\nBun v1.4.2 (Linux x64)\\n');
+  process.exit(1);
+}
 if (state.describeFails) process.exit(3);
 if (state.describeFailures > 0) {
   state.describeFailures -= 1;
@@ -289,6 +294,12 @@ test("a declarative extension reads, signs in and out, and lists model providers
   assert.match(
     unconfirmed[0].problem,
     /Gateway · default could not confirm its identity \(the helper exited with code 3\) after 3 attempts\./,
+  );
+  // An escaped helper error still names the helper's code.
+  patchState({ describeFails: "uncaught" });
+  assert.match(
+    (await listed())[0].problem,
+    /Gateway · default could not confirm its identity \(client_connection_failed\) after 3 attempts\./,
   );
   patchState({ describeFails: false });
   assert.equal((await listed())[0].problem, undefined);

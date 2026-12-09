@@ -336,7 +336,11 @@ export async function prepareExternalConnection(
  */
 export function helperErrorCode(stderr: string): string | undefined {
   const line = stderr.trimEnd().split("\n").pop() ?? "";
-  const code = /\(([a-z]+(?:_[a-z]+){0,7})\)\.?$/.exec(line)?.[1];
+  // A helper that lets its error escape is printed by the runtime instead
+  // (Bun: `code: "client_connection_failed"`, Node: `code: '…'`).
+  const code =
+    /\(([a-z]+(?:_[a-z]+){0,7})\)\.?$/.exec(line)?.[1] ??
+    /^\s*code: ["']([a-z]+(?:_[a-z]+){1,7})["'],?$/m.exec(stderr)?.[1];
   return code && code.length <= 64 ? code : undefined;
 }
 

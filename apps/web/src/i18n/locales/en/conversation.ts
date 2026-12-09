@@ -56,6 +56,7 @@ export const conversation = {
     requestingModel: "Requesting the model",
     compactingContext: "Compacting context",
     modelRetry: "Retrying the model request",
+    turnRetry: "The model request failed; retrying the turn",
     modelRequestUsage: "Model request usage",
     rateLimited: "Rate limited, waiting to retry",
     startingSubtask: "Starting a subtask",

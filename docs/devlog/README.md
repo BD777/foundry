@@ -1,10 +1,25 @@
 # Foundry Devlog
 
+2026-12-09 Server：[DEV-411 本人在已完成事项里继续提出新工作时，由助理恢复为未完成](DEV-411-reopen-continued-items.md)。助理 Skill 加一句：本人带着新工作或打回继续一条已关闭的事项时，用 `update_list status open` 加简短理由恢复；提问或道谢不恢复。事项文件写出 `closed:` 时间。Foundry 不自动恢复，由助理判断。已随 Server `dbdc79442222`（s24）发布；e2e-alice 冒烟中，助理在本人追加新工作后 55 秒带理由恢复了事项，待本人验收。
+
+2026-12-09 Server / Web：[DEV-406 交付写下即生效，本人修改合成一条消息](DEV-406-deliverables-in-effect.md)。按本人 2026-12-09 的五点反馈：去掉逐条确认和每张卡底部的说明；agent 改内容、标准或放弃一条交付要写理由，时间线保留前后对比；完成标准每行一条，显示为列表。本人的编辑、放弃、删除和打回立即显示，合成一条消息发到事项对话（20 秒内无新修改、点「现在发送」或离开标签页时发出）。确认慢是因为确认后要等列表和详情刷新完，当时读连接池已满；新的修改路径改为后台刷新。Mac 上 Go、Web、合约和隔离 Chromium e2e 已通过；e2e-alice 真实浏览器 1280/390 浅深色截图已完成，状态条改为吸顶后复测通过。已发布 dev：Server `b46dbc4df236`、Web `512ae31466f37c29`，e2e-alice 部署后检查通过，待本人验收。
+
 按事项维护当前状态，并在事项下按时间追加进展。待办、优先级与完成标准只在 [Roadmap](../roadmap.md) 维护；本页记录已启动事项的执行过程与证据，Roadmap 的“详情”列链接到这里。同一事项跨 session 延续时沿用编号，不按 session 重复建项。
+2026-12-09 Web：[DEV-408 侧栏：助理并入 Yours，助理设置不再常驻](DEV-408-assistant-into-yours.md)。本人要求：把 Assistant 挪进 Yours、Assistant settings 不再占侧栏，在助理页给入口。现在 Yours = Needs you / Items / Assistant（完整与简洁界面一致），没有 Assistant 分组；助理页标题行右侧有「Settings」按钮，设置视图 URL 不变且侧栏高亮 Assistant。远程 typecheck、audit:ui、全量 Web 测试通过，真实浏览器 1280/390 × 浅/深 + 折叠侧栏 + 窄屏菜单核对；未部署，Web-only 补丁交部署指挥。
+
+2026-12-09 开发工具：[DEV-407 远程检查对 sg-chaos 的开销](DEV-407-remote-check-footprint.md)。`remote-check.sh` 每次设备调用都起新的 node 进程（拼 JSON、整个 Worker 包的 `foundry` CLI、解析 JSON），上传每 512 KiB 两个进程，新基线 13 MB 还要经 Server：sg-chaos 上一次检查 13.8–30.7 CPU 秒、101–217 个 node 进程，多个会话同时跑时 load 超过 20。现在一个长驻 helper（命名管道）经 HTTP 收发所有调用，上传一次请求分片依次发，新基线由设备自己从 GitHub 取，脚本整体 renice/ionice：1.0–1.3 CPU 秒、7 个 node 进程；回退上传 1.8 CPU 秒。补丁待交给部署指挥会话，脚本合并即生效。
+
 2026-12-07 Server / Web：[DEV-371 助理输入框技能目录](DEV-371-assistant-skill-catalog-speed.md)。dev Server `7632938f0e0e`、Web `f744d4cedbee2715` 已发布。浏览器验证加载态、热打开零新增请求及设备投影更新不触发目录请求，待本人验收。
 
 首次整理：2026-10-19。初始证据范围为北京时间 2026-10-18 00:00 至 2026-10-19 13:35 有活动的本 workspace session，包括其中追溯的较早进展。初始状态以该时间点为准；2026-10-19 已按用户反馈更新验收和接续安排，不代表持续实时监控。
 
+2026-12-09 Worker：[DEV-409 Antigravity 回合中途的 NOT_FOUND 404](DEV-409-antigravity-midturn-404.md)。事项 `pai_47c35c18` 换新持有会话后，第一条消息在只读了文件之后失败。agy 日志显示对话是新建的，模型和账号都正常；Google 的 Code Assist 后端间歇性地对回合中的后续请求返回 404，当天 167 次 gemini-4-neon 请求里出现 2 次，另一次发生在续用的对话上。Worker 以前把 404 当成不可重试，暂时性错误也只在回合没有任何活动时才重试。现在 404 与 5xx 一样归为暂时性错误；只要回合里只跑过只读工具（ACP `read` / `search` / `think`），就自动重试；跑过会改变状态的工具时不重试，并写清原因。实测 agy 在 `tool_call` 里带有 `kind`（`read_file` → `read`，`run_command` → `execute`），RT-5 已关闭。重试时聊天里会出现分隔线「模型请求失败，正在重试本轮」。本人的消息已在持有会话中重发并正常运行。byte-dev 上 Antigravity 的三组 worker 测试全部通过，补丁待交给部署指挥会话。
+
+2026-12-09 Web：[DEV-404 「等你处理」弹窗里的问题卡滚不动](DEV-404-needs-you-sheet-scroll.md)。卡片外框 `overflow-hidden` 使网格行收缩到弹窗正文高度，操作栏与 Background 被裁；改 `overflow-clip`、操作栏 sticky、Background 移到表单之前。1280/390 宽、600 高下浅深色 Chromium 复核。
+
+2026-12-09 Worker：[DEV-405 byte-dev Limen 身份确认间歇失败](DEV-405-limen-identity-intermittent.md)。helper `--describe` 连本机 Limen 适配器 :12263 时 1 ms 内被重置：适配器 worker 有 62 个 inbound CLOSE-WAIT 连接，`maxConnections = 64` 被泄漏的半开连接占满，名额偶尔释放时才通过（04:57–06:52Z 失败，06:59Z 起再失败）。不是 DEV-400 / DEV-403、出网代理或凭据。07:03Z 平滑轮换适配器 worker 后恢复（`--describe` 20/20）；Limen 修复在 Limen PR #417（draft，复现测试修复前失败、修复后通过）。Foundry 侧：Worker 只读 stderr 最后一行，Bun 的错误转储让提示只剩「exited with code 1」，现在读转储里的 `code:` 行；Worker 测试通过，补丁已交部署指挥会话。显示问题另记 MOD-3。
+
+2026-12-09 Worker：[DEV-403 Server 重启后运行中的智能体 Foundry MCP 断连](DEV-403-mcp-loopback-direct.md)。Claude Code 自己的 MCP 日志显示：会话连的是 Worker 的回环转发器，每次连接都在 4–30 ms 内被 ECONNRESET，持续约 90 s，04:08 和 04:37（交接之前）也有同样的风暴，所以不是重启特有。会话环境 `HTTP_PROXY` 指向设备的共享出口代理、`NO_PROXY` 只排除 Server 域名，回环请求也被送进代理；byte-dev 实测经代理 5 并发起就重置（40 次中 7 次，50 并发 33 次），直连转发器 800 次 0 次。修复：Foundry 起的 Agent 进程（`spawnAgentProcess`）和 Worker 子程序的环境保证回环直连；不改 Claude Code 配置。补丁待交给部署指挥会话。
 2026-12-08 Worker：[DEV-402 大回复经 WebSocket 的吞吐被固定窗口卡死](DEV-402-reply-window.md)。逐段测量 `operate_resource get_file`：Worker 读文件与编码、Server CPU、Server 装配都可忽略，1 MiB 的 6–7 s 全花在设备到 Server 的 WebSocket 回复上。原因是 DEV-084 为慢上行链路设的固定 32 KiB 未确认窗口，每个往返只送一个窗口（吞吐 ≈ 32 KiB ÷ RTT，约 215 KB/s），确认一慢就掉到 30–40 KB/s；并发请求共享同一窗口，不加速。现在窗口跟随链路：确认快则翻倍（上限 1 MiB），排队则减半，慢上行链路仍停在 32 KiB。虚拟时间模拟：130 ms / 5 MB/s 下 5301 ms → 787 ms。补丁待交给部署指挥会话，更新 Worker 后实测验收。
 
 2026-12-08 Web：[DEV-397b 列表行的相对时间一律紧凑](DEV-397b-compact-times-everywhere.md)。模型指南行及资源、连接器、助理设置、隧道等 16 个文件里的相对时间改用 DEV-380 紧凑写法，未来的到期用倒计时；设备恢复横幅等 6 处详情句子保留长格式并在审计里写明原因。新增 `audit:relative-time`（并入 `audit:ui`，16 项）和测试，列表行再写长格式会失败。类型检查、审计和目标测试通过，e2e-alice 的 1280 / 390 截图已采集，待合并发布。
@@ -25,7 +40,7 @@
 
 2026-12-08 Server / Web：[DEV-396 结项时清理该事项的等你处理卡片](DEV-396-item-close-settles-needs-you.md)。事项结项（done / dropped，无论谁关）后，Server 一秒内结算只为它而存在的卡片：持有会话与帮手会话的卡（包括已转交本人的）、事项自己的等待，以及这些会话提出的连接器写入（拒绝，不执行）；同时服务另一个未结事项的会话不动。结果记为 `item_closed`。只结算结项前产生的卡，结项后会话里新产生的卡不动；Server 每次启动对最近 7 天结项的事项再跑一遍同一规则（幂等）。目标用例与相关包回归通过，待合并发布。
 
-2026-12-08 Server：[DEV-381 连接器审批重放返回 415](DEV-381-connector-replay-415.md)。重放保留原请求的内容头，旧 JSON 提案有兼容回退。已盘点 6 次历史失败，dev 合成审批重放实测一次写入，两张真实提案待本人审批。
+2026-12-08 Server：[DEV-381 连接器审批重放返回 415](DEV-381-connector-replay-415.md)。重放保留原请求的内容头，旧 JSON 提案有兼容回退。已盘点 6 次历史失败，dev 合成审批重放实测一次写入，两张真实提案均未批准（一张拒绝、一张 2026-12-09 过期），线上重放未验证，由测试覆盖。
 
 2026-12-08 Server / Worker：[DEV-379 精简 Foundry 内置技能](DEV-379-foundry-skill-trim.md)。两份技能正文压缩约四分之三。dev Server 与 Worker 已发布，DEV-148 执行宿主版本已核实，e2e-alice 的 Claude 与 Antigravity Assistant 实测通过，待本人验收。
 

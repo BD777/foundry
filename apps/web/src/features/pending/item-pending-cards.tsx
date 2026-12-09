@@ -13,6 +13,7 @@ import {
   ContextRowIcon,
   ContextSection,
 } from "../../components/ui/context-card";
+import { StickyQuestionFooterContext } from "../../components/conversation/question-form";
 import { Dialog } from "../../components/ui/dialog";
 import { Skeleton } from "../../components/ui/loading";
 import { pendingHref } from "../../lib/in-app-navigation";
@@ -192,6 +193,9 @@ export function ItemPendingCards({
         </div>
       ) : null}
       <Dialog
+        // The card's own footer sticks to the body's bottom edge, so the body
+        // has no bottom padding there; the wrapper below restores the space.
+        bodyClassName={selected ? "pb-0 max-[700px]:pb-0" : undefined}
         busy={busy}
         description={item.text}
         footer={
@@ -224,30 +228,34 @@ export function ItemPendingCards({
         title={t("home.needsYou.title")}
       >
         {selected ? (
-          <PendingItemCard
-            drafts={drafts}
-            item={selected.item}
-            key={selected.item.id}
-            onOpenMessage={(entry) => {
-              const focused = document.activeElement;
-              onOpenSource(
-                entry,
-                focused instanceof HTMLElement &&
-                  focused.closest('[role="dialog"]')
-                  ? focused
-                  : (selection?.trigger ?? null),
-              );
-            }}
-            pending={{
-              changeState: after(pending.changeState),
-              reply: after(pending.reply),
-              replySet: after(pending.replySet),
-              retry: after(pending.retry),
-              decide: after(pending.decide),
-            }}
-            questionSet={selected.questionSet}
-            where="item"
-          />
+          <div className="min-w-0 pb-6 max-[700px]:pb-4.5">
+            <StickyQuestionFooterContext.Provider value>
+              <PendingItemCard
+                drafts={drafts}
+                item={selected.item}
+                key={selected.item.id}
+                onOpenMessage={(entry) => {
+                  const focused = document.activeElement;
+                  onOpenSource(
+                    entry,
+                    focused instanceof HTMLElement &&
+                      focused.closest('[role="dialog"]')
+                      ? focused
+                      : (selection?.trigger ?? null),
+                  );
+                }}
+                pending={{
+                  changeState: after(pending.changeState),
+                  reply: after(pending.reply),
+                  replySet: after(pending.replySet),
+                  retry: after(pending.retry),
+                  decide: after(pending.decide),
+                }}
+                questionSet={selected.questionSet}
+                where="item"
+              />
+            </StickyQuestionFooterContext.Provider>
+          </div>
         ) : showingList ? (
           <ContextList className="gap-0">
             {cards.map((card, index) => {

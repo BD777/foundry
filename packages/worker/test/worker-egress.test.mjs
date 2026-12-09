@@ -31,7 +31,7 @@ test("the saved proxy wins over the Worker's environment", () => {
   assert.equal(variables.HTTPS_PROXY, saved);
   assert.equal(variables.https_proxy, saved);
   assert.equal(variables.ALL_PROXY, saved);
-  assert.equal(variables.NO_PROXY, "localhost,127.0.0.1");
+  assert.equal(variables.NO_PROXY, "localhost,127.0.0.1,::1");
   assert.equal(variables.FOUNDRY_PROXY, undefined);
   assert.equal(extensionBaseEnvironment().HTTPS_PROXY, saved);
   assert.equal(
@@ -80,10 +80,10 @@ test("a connection helper starts with the Worker's proxy", async () => {
   // for the run (Limen's run note) instead of keeping a proxy of its own.
   const requested = JSON.parse(readFileSync(`${seen}.request`, "utf8"));
   assert.equal(requested.HTTPS_PROXY, saved);
-  assert.equal(requested.NO_PROXY, "localhost,127.0.0.1");
+  assert.equal(requested.NO_PROXY, "localhost,127.0.0.1,::1");
   assert.equal(prepared.env.HTTPS_PROXY, undefined);
   assert.deepEqual(JSON.parse(readFileSync(seen, "utf8")), {
     https: saved,
-    no: "localhost,127.0.0.1",
+    no: "localhost,127.0.0.1,::1",
   });
 });

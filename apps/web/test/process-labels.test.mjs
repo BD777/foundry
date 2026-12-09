@@ -11,6 +11,10 @@ test("a current worker label shows in the viewer's language", () => {
   assert.equal(displayProcessLabel("Using tool"), "Using a tool");
   assert.equal(displayProcessLabel("Session failed"), "Session failed");
   assert.equal(
+    displayProcessLabel("The model request failed; retrying the turn."),
+    "The model request failed; retrying the turn",
+  );
+  assert.equal(
     processLabelKey("Rate limited, waiting to retry"),
     "rateLimited",
   );
@@ -29,6 +33,10 @@ test("current English labels and details show in Chinese for a Chinese viewer", 
   await i18n.changeLanguage("zh-CN");
   try {
     assert.equal(displayProcessLabel("Requesting model"), "正在请求模型");
+    assert.equal(
+      displayProcessLabel("The model request failed; retrying the turn."),
+      "模型请求失败，正在重试本轮",
+    );
     assert.equal(
       displayProcessDetail("Claude is generating a response."),
       "Claude 正在生成响应。",

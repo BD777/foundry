@@ -9,6 +9,7 @@ import { Agent, Dispatcher, ProxyAgent, fetch as undiciFetch } from "undici";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { SocksProxyAgent } from "socks-proxy-agent";
 import { SocksClient } from "socks";
+import { withLoopbackDirect } from "../loopback-no-proxy.js";
 import { foundryStatePath } from "../state-root.js";
 import {
   hardenPrivateFile,
@@ -469,7 +470,7 @@ export function workerProxyEnvironment(
           env.http_proxy,
         noProxy: saved?.noProxy ?? env.NO_PROXY ?? env.no_proxy ?? "",
       };
-  if (!target && !saved) return next;
+  if (!target && !saved) return withLoopbackDirect(next);
   for (const name of [
     "FOUNDRY_PROXY",
     "HTTP_PROXY",
@@ -498,7 +499,7 @@ export function workerProxyEnvironment(
     next.NO_PROXY = resolved.noProxy;
     next.no_proxy = resolved.noProxy;
   }
-  return next;
+  return withLoopbackDirect(next);
 }
 
 /** The standard proxy variables, as programs read them. */

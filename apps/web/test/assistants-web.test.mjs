@@ -708,7 +708,10 @@ test("assistant title menu switches, checks the current row, lists all, and crea
     false,
   );
   assert.ok(button(page.container, "Stop assistant work"));
-  assert.ok(button(page.container, "Settings"));
+  // Settings is not in the sidebar: the assistant page is its entry.
+  await act(async () => button(page.container, "Settings").click());
+  assert.deepEqual(events.at(-1), { type: "settings.open" });
+  events.length = 0;
 
   let items = await openRowMenu(page.container, "Switch assistant: Personal");
   const current = items.find((node) =>

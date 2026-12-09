@@ -1,13 +1,6 @@
-import {
-  Check,
-  FileText,
-  Link2,
-  Pencil,
-  ShieldCheck,
-  UserRound,
-} from "lucide-react";
+import { FileText, Link2, Pencil, ShieldCheck, UserRound } from "lucide-react";
 import type { MouseEventHandler, ReactNode } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import type {
   PersonalAgentItem,
   PersonalAgentItemDeliverable,
@@ -18,9 +11,9 @@ import { FieldHint } from "../../components/ui/field";
 import { Button } from "../../components/ui/button";
 import { RowMenu, type RowMenuItem } from "../../components/ui/row-menu";
 import { fullWhen } from "../../lib/time-format";
-import { cn } from "../../lib/cn";
 import {
   awaitsAcceptance,
+  DeliverableCriteria,
   DeliverableMark,
   ItemReference,
   missingStandard,
@@ -103,35 +96,12 @@ function CardField({
   );
 }
 
-function DraftLabel({ value }: { value: PersonalAgentItemDeliverable }) {
-  const { t, i18n } = useTranslation("personalAgent");
-  if (!value.createdAt || !value.createdBy)
-    return t("items.deliverables.review.draft");
-  return (
-    <Trans
-      ns="personalAgent"
-      i18nKey={
-        value.createdBy.kind === "person"
-          ? "items.deliverables.review.draftByPerson"
-          : "items.deliverables.review.draftByAssistant"
-      }
-      values={{ at: shortWhen(value.createdAt, i18n.language) }}
-      components={{
-        stamp: (
-          <time dateTime={value.createdAt} title={fullWhen(value.createdAt)} />
-        ),
-      }}
-    />
-  );
-}
-
 export function DeliverableCard({
   item,
   value,
   disabled,
   onEdit,
   menu,
-  onConfirm,
   onAccept,
   onReject,
   rejectionForm,
@@ -142,7 +112,6 @@ export function DeliverableCard({
   disabled: boolean;
   onEdit?: MouseEventHandler<HTMLButtonElement>;
   menu: RowMenuItem[];
-  onConfirm: () => void;
   onAccept: () => void;
   onReject: MouseEventHandler<HTMLButtonElement>;
   rejectionForm?: ReactNode;
@@ -150,14 +119,9 @@ export function DeliverableCard({
 }) {
   const { t } = useTranslation("personalAgent");
   const { verification, verificationStale } = value;
-  const draft = !value.confirmedAt;
-  const reviewable = !item.archivedAt;
-  const needsReview = awaitsAcceptance(value);
+  const needsReview = !item.archivedAt && awaitsAcceptance(value);
   return (
-    <article
-      tabIndex={-1}
-      className={cn(deliverableCardClass, draft && "border-dashed")}
-    >
+    <article tabIndex={-1} className={deliverableCardClass}>
       <div className="flex min-w-0 items-start gap-2">
         <DeliverableMark state={value.state} />
         <h3 className="min-w-0 flex-1 self-center text-sm leading-snug font-semibold whitespace-pre-wrap text-ink wrap-anywhere">
@@ -179,13 +143,6 @@ export function DeliverableCard({
         ) : null}
       </div>
       <div className="flex min-w-0 flex-wrap gap-1.5">
-        <CardTag tone={draft ? "brass" : "neutral"}>
-          {draft ? (
-            <DraftLabel value={value} />
-          ) : (
-            t("items.deliverables.review.confirmed")
-          )}
-        </CardTag>
         <CardTag tone={stateTone[value.state]}>
           {t(`items.deliverables.state.${value.state}`)}
         </CardTag>
@@ -211,9 +168,11 @@ export function DeliverableCard({
       </div>
       <dl className="grid min-w-0 gap-2">
         <CardField label={t("items.deliverables.doneWhen")}>
-          {missingStandard(value)
-            ? t("items.deliverables.review.missingStandard")
-            : value.doneWhen}
+          {missingStandard(value) ? (
+            t("items.deliverables.review.missingStandard")
+          ) : (
+            <DeliverableCriteria doneWhen={value.doneWhen} />
+          )}
         </CardField>
         {value.note ? (
           <CardField label={t("items.deliverables.note")}>
@@ -237,54 +196,33 @@ export function DeliverableCard({
         value={value}
         onOpenTrackedChat={onOpenTrackedChat}
       />
-      {reviewable && (draft || needsReview) ? (
+      {needsReview ? (
         <footer className="grid gap-2 border-t border-line pt-3">
           <div hidden={Boolean(rejectionForm)}>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {needsReview &&
-              (verificationStale ||
-                (verification && verification.verdict !== "passed")) ? (
+              {verificationStale ||
+              (verification && verification.verdict !== "passed") ? (
                 <FieldHint className="mt-0 mr-auto flex-1 basis-48">
                   {t("items.deliverables.acceptHint")}
                 </FieldHint>
               ) : null}
-              {draft && !needsReview ? (
-                <FieldHint className="mt-0 mr-auto flex-1 basis-48">
-                  {t("items.deliverables.confirmHint")}
-                </FieldHint>
-              ) : null}
               <div className="flex min-w-0 flex-wrap justify-end gap-2">
-                {draft ? (
-                  <Button
-                    disabled={disabled}
-                    size="sm"
-                    variant={needsReview ? "secondary" : "primary"}
-                    onClick={onConfirm}
-                  >
-                    <Check size={14} aria-hidden="true" />
-                    {t("items.deliverables.confirm")}
-                  </Button>
-                ) : null}
-                {needsReview ? (
-                  <>
-                    <Button
-                      disabled={disabled}
-                      size="sm"
-                      variant="ghost"
-                      onClick={onReject}
-                    >
-                      {t("items.deliverables.reject")}
-                    </Button>
-                    <Button
-                      disabled={disabled}
-                      size="sm"
-                      variant="primary"
-                      onClick={onAccept}
-                    >
-                      {t("items.deliverables.accept")}
-                    </Button>
-                  </>
-                ) : null}
+                <Button
+                  disabled={disabled}
+                  size="sm"
+                  variant="ghost"
+                  onClick={onReject}
+                >
+                  {t("items.deliverables.reject")}
+                </Button>
+                <Button
+                  disabled={disabled}
+                  size="sm"
+                  variant="primary"
+                  onClick={onAccept}
+                >
+                  {t("items.deliverables.accept")}
+                </Button>
               </div>
             </div>
           </div>

@@ -10,7 +10,6 @@ import {
   Monitor,
   Plug,
   Server,
-  SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 import type { SidebarNavSection } from "../components/ui/app-shell";
@@ -79,8 +78,9 @@ export function toastPlacementForView(view: string): "top" | "bottom" {
 }
 
 /**
- * What is the person's across every workspace and assistant: what waits for
- * them and the items they follow. Neither belongs to one assistant.
+ * What is the person's: what waits for them, the items they follow, and the
+ * assistant they talk to. The assistant's settings are not an entry here; the
+ * assistant page opens them (assistantSettings highlights "assistant").
  */
 const yoursNavSection: SidebarNavSection<SidebarView> = {
   id: "yours",
@@ -88,26 +88,14 @@ const yoursNavSection: SidebarNavSection<SidebarView> = {
   items: [
     { id: "pending", label: "pending", icon: Inbox },
     { id: "items", label: "items", icon: ListChecks },
-  ],
-};
-
-const assistantNavSection: SidebarNavSection<SidebarView> = {
-  id: "assistant",
-  label: "assistantSection",
-  items: [
     { id: "assistant", label: "assistant", icon: Sparkles },
-    {
-      id: "assistantSettings",
-      label: "assistantSettings",
-      icon: SlidersHorizontal,
-    },
   ],
 };
 
 /**
- * The sidebar: what is the person's (Needs you, items), the selected
- * workspace, then the global assistant and management. Labels are keys of the shell namespace's `nav`; the shell
- * translates them.
+ * The sidebar: what is the person's (Needs you, items, the assistant), the
+ * selected workspace, then management. Labels are keys of the shell
+ * namespace's `nav`; the shell translates them.
  */
 export const navSections: Array<SidebarNavSection<SidebarView>> = [
   yoursNavSection,
@@ -123,8 +111,8 @@ export const navSections: Array<SidebarNavSection<SidebarView>> = [
       { id: "chats", label: "chats", icon: MessageSquareText },
     ],
   },
-  { ...assistantNavSection, dividerBefore: true },
   {
+    dividerBefore: true,
     id: "manage",
     label: "manage",
     items: [
@@ -139,12 +127,10 @@ export const navSections: Array<SidebarNavSection<SidebarView>> = [
 ];
 
 /**
- * The simple interface's sidebar: Needs you and items, the assistant and its
- * settings; the
- * account entries join the empty "manage" section (withAccountNav).
+ * The simple interface's sidebar: what is the person's; the account entries
+ * join the empty "manage" section (withAccountNav).
  */
 export const simpleNavSections: Array<SidebarNavSection<SidebarView>> = [
   yoursNavSection,
-  assistantNavSection,
   { id: "manage", label: "manage", items: [] },
 ];

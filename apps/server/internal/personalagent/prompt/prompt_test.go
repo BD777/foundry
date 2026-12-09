@@ -23,6 +23,8 @@ var update = flag.Bool("update", false, "rewrite testdata/*.golden from the outp
 // system.md alone; from that version it covers system.md and every skill.
 // Changing any instruction fails here until it gets a new Version and line.
 var promptVersions = map[string]string{
+	"2026-12-09.2": "8298cd5f6da6a835df1af157813b36edd16fb113969b4263bcacc7758cba0da6", // DEV-411: reopen a closed item the person continues with new work or a rejection.
+	"2026-12-09.1": "e92f83bb4892422650fa406231209e988d3d80be5d48b8293ce987656f175f37", // DEV-406: deliverables are in effect once written; done-when criteria one per line.
 	"2026-12-08.4": "751931c470e602439b64bd1d99d6939c0aff23063f508c5b38c376ce78e8d327", // DEV-375: free-form task labels.
 	"2026-12-08.3": "5a52ecaa5c1faa621d0674f254344595994b809594064aed6a9b193855f5f670", // Deliverable verification and relayed approvals.
 	"2026-12-08.2": "1e6c7cff29ccc5e1e1c94d7db8bab62a2983c3c7c88dfccac7c14d93cf800bec", // DEV-377: coordinate from active workspace turns.

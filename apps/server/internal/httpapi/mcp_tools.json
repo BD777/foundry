@@ -2601,14 +2601,14 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: add or update the person's items, plans, done things"
     },
-    "description": "Update one item by id and revision. Add, decide and text/timing edits need a verbatim person quote. Closing unfinished deliverables needs item.reason; without deliverables use plan.evidence. Use op verify from a different session than the deliverer. Only the person confirms, accepts or rejects. Steer instructs the item conversation.",
+    "description": "Update one item by id and revision. Add, decide and text/timing edits need a verbatim person quote. Closing unfinished deliverables needs item.reason; without deliverables use plan.evidence. Use op verify from a different session than the deliverer. Only the person accepts or rejects. Steer instructs the item conversation.",
     "summary": "Captures the person’s items and records their progress, status, ownership and reminders.",
     "limits": [
       "One item per call; text at most 200 characters, when at most 60, summary at most 1500. Status reason at most 300, decision at most 500, steer instruction at most 4000. Intent key supports retries; supersedes names an earlier decision. Task id comes from list_tasks; empty home moves to the inbox. Use needs_you to ask the person.",
       "A reminder needs a time still to come and goes out once, unless the assistant is stopped.",
       "The person ticks, edits and deletes items on the assistant's home page.",
       "The person's assistant keeps its whole list, and moves a home only to a project its permissions include; a session the person started in a workspace keeps only the items homed there and needs no assistant permissions, and taskId is the assistant's alone. A standalone verifier started with itemId may use only verify on that item.",
-      "Deliverable edits preserve ids. Omit to keep, or use [] to clear drafts. Delivering needs refs or a conclusion. Revising confirmed text or doneWhen needs changeReason and returns it to draft; dropping a confirmed deliverable also needs changeReason."
+      "A deliverable is in effect once written; there is no confirmation step. Edits preserve ids. Revising the text or doneWhen of an existing deliverable, or dropping it, needs changeReason (kept in the timeline with the before and after); an existing deliverable is dropped, not removed. doneWhen: short checkable criteria, one per line (\"- \" optional), at most 500 characters. Delivering needs refs or a conclusion."
     ],
     "inputSchema": {
       "type": "object",
@@ -2718,7 +2718,7 @@
                 "deliverables": {
                   "type": "array",
                   "maxItems": 12,
-                  "description": "Omit to keep; [] clears drafts. Preserve ids. Delivery needs refs or a conclusion. Revising or dropping confirmed work needs changeReason.",
+                  "description": "Omit to keep; preserve ids. Revising text or doneWhen, or dropping, needs changeReason. Delivery needs refs or a conclusion.",
                   "items": {
                     "type": "object",
                     "required": ["text", "doneWhen", "state"],
@@ -2730,7 +2730,8 @@
                         "type": "string"
                       },
                       "doneWhen": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Checkable criteria, one per line."
                       },
                       "state": {
                         "type": "string",
@@ -2818,7 +2819,7 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: read the person's items, status, summary, deliverables, helpers"
     },
-    "description": "Read the person's items paged (newest updated first; limit 1-50, default 20; offset=nextOffset). Each item includes revision, text, when, owner, status, summary, quote, homeWorkspaceId, touches, holderSessionId, helpers, outcome and deliverables when set. Deliverables include creation provenance, confirmation, results, verification freshness, person acceptance or rejection, update time and helper endings since that update. Filter by status, owner, from/to (RFC 3339), closedSince, includeArchived, workspaceId. Also returns now, total and pending operations.",
+    "description": "Read the person's items paged (newest updated first; limit 1-50, default 20; offset=nextOffset). Each item includes revision, text, when, owner, status, summary, quote, homeWorkspaceId, touches, holderSessionId, helpers, outcome and deliverables when set. Deliverables include creation provenance, results, verification freshness, person acceptance or rejection, update time and helper endings since that update. Filter by status, owner, from/to (RFC 3339), closedSince, includeArchived, workspaceId. Also returns now, total and pending operations.",
     "summary": "Reads the person's items a page at a time: their words, times, status, summary, home, holder, helpers and expected outputs.",
     "limits": [
       "Only the list of the assistant's own person.",
