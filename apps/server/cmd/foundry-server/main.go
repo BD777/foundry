@@ -20,7 +20,7 @@ Commands:
   users     list, create and reset accounts
   devices   issue a one-time worker pairing token
   keys      manage the secret-store key file
-  db        compact session events, vacuum the database file
+  db        compact session events, vacuum the database file, unsplit chats before a rollback
 
 Run foundry-server <command> --help for its options. The database path follows
 FOUNDRY_DB_PATH (default <state root>/server/foundry.db, where the state root is

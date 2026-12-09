@@ -480,7 +480,7 @@ func (s *Store) ListChatsByID(ctx context.Context, workspaceID string, ids []str
 }
 
 func (s *Store) GetChat(ctx context.Context, id string) (store.ChatThread, error) {
-	value, err := getJSON[store.ChatThread](ctx, s.reader(), `SELECT payload_json FROM chats WHERE id = ? AND `+visibleChatSQL+` AND NOT `+nativeClaimedSQL, id)
+	value, err := getChatThread(ctx, s.reader(), `id = ? AND `+visibleChatSQL+` AND NOT `+nativeClaimedSQL, id)
 	if err == nil {
 		err = s.attachArchiveChat(ctx, &value)
 	}
@@ -634,24 +634,28 @@ func (s *Store) saveDevice(ctx context.Context, value store.DeviceProjection, up
 }
 
 func (s *Store) saveChat(ctx context.Context, value store.ChatThread, updatedAt time.Time) error {
-	payload, err := encode(value)
+	w, err := splitChat(value)
 	if err != nil {
 		return err
 	}
-	return s.writeChat(ctx, value, payload, updatedAt, false)
+	return s.withTx(ctx, func(tx *Store) error {
+		return tx.writeChat(ctx, w, updatedAt, false)
+	})
 }
 
-// writeChat stores a chat with the columns its list filters and orders by.
-// checked marks it as one the startup repairs need not read (see
-// uncheckedChatSQL).
-func (s *Store) writeChat(ctx context.Context, value store.ChatThread, payload string, updatedAt time.Time, checked bool) error {
+// writeChat stores a chat split (chat_transcripts.go), with the columns its
+// list filters and orders by, in the caller's transaction. checked marks it
+// as one the startup repairs need not read (see uncheckedChatSQL).
+func (s *Store) writeChat(ctx context.Context, w chatWrite, updatedAt time.Time, checked bool) error {
+	value := w.value
+	stamp := formatTime(updatedAt)
 	checkedAt := ""
 	if checked {
-		checkedAt = formatTime(updatedAt)
+		checkedAt = stamp
 	}
 	_, err := s.conn().ExecContext(ctx, `INSERT INTO chats
-		(id, title, payload_json, updated_at, workspace_id, provider, native_session_id, activity_at, checked_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(id, title, payload_json, updated_at, workspace_id, provider, native_session_id, activity_at, checked_at, status, transcript_messages, split_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			title = excluded.title,
 			payload_json = excluded.payload_json,
@@ -660,25 +664,31 @@ func (s *Store) writeChat(ctx context.Context, value store.ChatThread, payload s
 			provider = excluded.provider,
 			native_session_id = excluded.native_session_id,
 			activity_at = excluded.activity_at,
-			checked_at = excluded.checked_at`,
+			checked_at = excluded.checked_at,
+			status = excluded.status,
+			transcript_messages = excluded.transcript_messages,
+			split_at = excluded.split_at`,
 		value.ID,
 		value.Title,
-		payload,
-		formatTime(updatedAt),
+		w.payload,
+		stamp,
 		value.WorkspaceID,
 		value.Provider,
 		value.NativeSessionID,
 		chatActivity(value),
 		checkedAt,
+		string(value.Status),
+		w.messages,
+		stamp,
 	)
 	if err != nil {
 		return fmt.Errorf("save chat: %w", err)
 	}
-	return nil
+	return s.writeTranscript(ctx, value.ID, w)
 }
 
 // chatComparison is compareChat's answer for one chat: whether the stored
-// row held the payload a sync would write, and the row's updated_at then.
+// row held what a sync would write, and the row's updated_at then.
 type chatComparison struct {
 	unchanged bool
 	updatedAt string
@@ -687,18 +697,19 @@ type chatComparison struct {
 // compareChat does saveComparedChat's content comparison on the reader,
 // before the write transaction: a device reports every chat on each
 // (re)connect, and encoding and comparing multi-megabyte transcripts inside
-// the transaction held the writer for seconds. Reading the row fails only
-// the shortcut; the write path compares again.
+// the transaction held the writer for seconds. A summary of a split chat
+// whose history is unchanged reads no transcript at all. Reading the row
+// fails only the shortcut; the write path compares again.
 func (s *Store) compareChat(ctx context.Context, value store.ChatThread) chatComparison {
-	var current, updatedAt string
-	if err := s.reader().QueryRowContext(ctx, `SELECT payload_json, updated_at FROM chats WHERE id = ?`, value.ID).Scan(&current, &updatedAt); err != nil {
+	stored, found, err := readStoredChat(ctx, s.reader(), value.ID)
+	if err != nil || !found {
 		return chatComparison{}
 	}
-	_, payload, err := chatPayload(value, current, true)
+	_, unchanged, err := nextChatWrite(ctx, s.reader(), value, stored, true)
 	if err != nil {
 		return chatComparison{}
 	}
-	return chatComparison{unchanged: current == payload, updatedAt: updatedAt}
+	return chatComparison{unchanged: unchanged, updatedAt: stored.updatedAt}
 }
 
 // saveComparedChat stores a device's native chat unless a Foundry session
@@ -753,37 +764,20 @@ func (s *Store) saveComparedChat(ctx context.Context, value store.ChatThread, up
 			return false, false, fmt.Errorf("read chat: %w", err)
 		}
 	}
-	var current string
-	err = s.conn().QueryRowContext(ctx, `SELECT payload_json FROM chats WHERE id = ?`, value.ID).Scan(&current)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	stored, found, err := readStoredChat(ctx, s.conn(), value.ID)
+	if err != nil {
 		return false, false, fmt.Errorf("read chat: %w", err)
 	}
-	found := err == nil
-	value, payload, err := chatPayload(value, current, found)
+	w, unchanged, err := nextChatWrite(ctx, s.conn(), value, stored, found)
 	if err != nil {
 		return false, false, err
 	}
-	if found && current == payload {
+	if unchanged {
 		return false, false, nil
 	}
-	return true, false, s.writeChat(ctx, value, payload, updatedAt, chatCheckedOnWrite(value))
-}
-
-// chatPayload is the chat and payload a sync stores over the stored row
-// (current, when found). A summary (no transcript, as a worker first sends
-// each chat) keeps the transcript the row holds while the chat's history is
-// unchanged; changed history has none until its full upload.
-func chatPayload(value store.ChatThread, current string, found bool) (store.ChatThread, string, error) {
-	if found && value.Transcript == nil {
-		var previous store.ChatThread
-		if json.Unmarshal([]byte(current), &previous) == nil &&
-			previous.HandoffContext == value.HandoffContext && previous.AnswerRevision == value.AnswerRevision {
-			// The kept transcript keeps where in the log it starts.
-			value.Transcript, value.TranscriptBefore = previous.Transcript, previous.TranscriptBefore
-		}
-	}
-	payload, err := encode(value)
-	return value, payload, err
+	// A kept transcript is not read: whether it has turns is left to the
+	// startup check (chatCheckedOnWrite sees only the recap then).
+	return true, false, s.writeChat(ctx, w, updatedAt, chatCheckedOnWrite(w.value))
 }
 
 // deleteNativeChat removes a native session's chat and reports whether

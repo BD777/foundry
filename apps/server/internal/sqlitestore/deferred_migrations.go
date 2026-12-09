@@ -29,6 +29,8 @@ type deferredMigration struct {
 	// table and columns name a deferred index (deferredIndex); it is
 	// pending while no index has its name.
 	table, columns string
+	// pending tells whether another step has work left (nil: always run).
+	pending func(ctx context.Context, s *Store) (bool, error)
 	// rows is the table's size when the step was found pending.
 	rows int64
 }
@@ -84,6 +86,13 @@ var deferredMigrations = []deferredMigration{
 	deferredIndex("idx_workspace_chat_reads_workspace_id", "workspace_chat_reads", "workspace_id"),
 	deferredIndex("idx_workspace_chat_reviewed_session", "workspace_chat_reviewed", "session_id"),
 	deferredIndex("idx_evidence_records_workspace", "evidence_records", "workspace_id"),
+	// Chats stored whole move their transcripts to chat_transcripts, in
+	// short writes (chat_transcripts.go): 132 MB on dev.
+	{name: "chat_transcripts_split", run: func(ctx context.Context, s *Store) error {
+		return s.splitChatTranscripts(ctx)
+	}, pending: func(ctx context.Context, s *Store) (bool, error) {
+		return s.hasWholeChats(ctx)
+	}},
 }
 
 // deferredTiming is when the server runs the deferred steps
@@ -97,6 +106,11 @@ type deferredTiming struct {
 	quietFor, sample, maxWait time.Duration
 	largeRows                 int64
 	largeQuietFor             time.Duration
+	// splitBudget bounds one write of a batched step
+	// (splitChatTranscripts): it goes on while under the budget, and does
+	// at least one item. The largest chat on dev (1 MB) took 135 ms to
+	// split alone, so a write holds the writer for under 200 ms.
+	splitBudget time.Duration
 }
 
 var defaultDeferredTiming = deferredTiming{
@@ -105,6 +119,7 @@ var defaultDeferredTiming = deferredTiming{
 	maxWait:       30 * time.Minute,
 	largeRows:     50_000,
 	largeQuietFor: 5 * time.Minute,
+	splitBudget:   50 * time.Millisecond,
 }
 
 func (s *Store) deferredSteps() []deferredMigration {
@@ -116,6 +131,15 @@ func (s *Store) deferredSteps() []deferredMigration {
 func (s *Store) pendingDeferred(ctx context.Context) ([]deferredMigration, error) {
 	var pending []deferredMigration
 	for _, step := range s.deferredSteps() {
+		if step.pending != nil {
+			left, err := step.pending(ctx, s)
+			if err != nil {
+				return nil, fmt.Errorf("deferred migration %s: %w", step.name, err)
+			}
+			if !left {
+				continue
+			}
+		}
 		if step.table != "" {
 			var exists int
 			if err := s.reader().QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, step.name).Scan(&exists); err != nil {

@@ -330,6 +330,7 @@ const (
 	migrationScopeWorkspaceRow = `id = ?`
 	migrationScopeWorkspace    = `workspace_id = ?`
 	migrationScopeSessions     = `session_id IN (SELECT id FROM agent_sessions WHERE workspace_id = ?)`
+	migrationScopeChats        = `chat_id IN (SELECT id FROM chats WHERE workspace_id = ?)`
 	// migrationScopeAssistantHome: the assistant living in the workspace.
 	migrationScopeAssistantHome = `home_workspace_id = ?`
 )
@@ -380,6 +381,7 @@ var workspaceMigrationRewrites = []workspaceMigrationColumn{
 	{"pending_items", "payload_json", migrationScopeWorkspace, migrateJSON},
 	{"assistants", "home_device_id", migrationScopeAssistantHome, migrateDevice},
 	{"chats", "payload_json", migrationScopeWorkspace, migrateJSON},
+	{"chat_transcripts", "transcript_json", migrationScopeChats, migrateJSON},
 }
 
 // workspaceMigrationRegenerated are the workspace's rows activation deletes:

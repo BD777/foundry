@@ -10,16 +10,16 @@ import (
 )
 
 // ChatDigests lists the native chats a workspace's device synced, each as
-// the fields a worker compares with its own copy. Transcripts are counted
-// in SQLite, never decoded here.
+// the fields a worker compares with its own copy. A split chat's status and
+// transcript size are its columns: its transcript is not read.
 func (s *Store) ChatDigests(ctx context.Context, workspaceID string) ([]store.ChatDigest, error) {
 	rows, err := s.reader().QueryContext(ctx, `SELECT id,
 		COALESCE(json_extract(payload_json, '$.updatedAt'), ''),
-		COALESCE(json_extract(payload_json, '$.status'), ''),
+		`+chatStatusSQL+`,
 		COALESCE(json_extract(payload_json, '$.answerRevision'), ''),
 		COALESCE(json_extract(payload_json, '$.title'), ''),
 		COALESCE(json_extract(payload_json, '$.preview'), ''),
-		COALESCE(json_array_length(payload_json, '$.transcript'), 0)
+		`+chatTranscriptMessagesSQL+`
 		FROM chats WHERE workspace_id = ? AND native_session_id != '' ORDER BY id`,
 		strings.TrimSpace(workspaceID))
 	if err != nil {

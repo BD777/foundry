@@ -198,7 +198,7 @@ func (s *Store) bindNativeSession(ctx context.Context, session *store.AgentSessi
 		return "", s.forkNativeSession(ctx, session, forkID, "")
 	}
 	if chatID := strings.TrimSpace(input.ChatID); chatID != "" {
-		chat, err := getJSON[store.ChatThread](ctx, s.conn(), `SELECT payload_json FROM chats WHERE id = ? AND workspace_id IN (?, '') AND `+visibleChatSQL, chatID, session.WorkspaceID)
+		chat, err := getChatThread(ctx, s.conn(), `id = ? AND workspace_id IN (?, '') AND `+visibleChatSQL, chatID, session.WorkspaceID)
 		if err != nil {
 			return "", err
 		}
@@ -225,7 +225,7 @@ func (s *Store) bindNativeSession(ctx context.Context, session *store.AgentSessi
 		}
 		return "", s.forkNativeSession(ctx, session, owner, nativeID)
 	}
-	chat, err := getJSON[store.ChatThread](ctx, s.conn(), `SELECT payload_json FROM chats WHERE provider = ? AND native_session_id = ? AND workspace_id IN (?, '')`, session.Provider, nativeID, session.WorkspaceID)
+	chat, err := getChatThread(ctx, s.conn(), `provider = ? AND native_session_id = ? AND workspace_id IN (?, '')`, session.Provider, nativeID, session.WorkspaceID)
 	if err == nil {
 		return chat.ID, s.adoptNativeChat(ctx, session, chat, now)
 	}
@@ -714,8 +714,7 @@ func sessionActivity(session store.AgentSession, fallback time.Time) string {
 // columns are brought in line with their payload, the native chats a
 // Foundry session owns are claimed, and native chats without turns go. On
 // consistent data it writes nothing; it reads only the unchecked chats, as
-// a chat payload holds its transcript and reading them all took seconds on
-// every start.
+// reading every chat with its transcript took seconds on every start.
 func (s *Store) migrateNativeSessions(ctx context.Context) error {
 	return s.withTx(ctx, func(tx *Store) error {
 		for _, statement := range nativeSessionSchema() {
@@ -780,26 +779,15 @@ func chatHasTurns(chat store.ChatThread) bool {
 // can tell (nativeChatWithoutTurns). A stored payload omits an empty
 // transcript, so here no recap and no turn is enough.
 func (s *Store) removeNativeChatsWithoutTurns(ctx context.Context) error {
-	var empty []store.ChatThread
-	err := scanRows(ctx, s.conn(), `SELECT payload_json FROM chats INDEXED BY idx_chats_unchecked WHERE `+uncheckedChatSQL+`
-		AND native_session_id <> '' AND COALESCE(json_array_length(payload_json, '$.recentMessages'), 0) = 0`, func(rows *sql.Rows) error {
-		var payload string
-		if err := rows.Scan(&payload); err != nil {
-			return err
-		}
-		var chat store.ChatThread
-		if err := json.Unmarshal([]byte(payload), &chat); err != nil {
-			return err
-		}
-		if !chatHasTurns(chat) {
-			empty = append(empty, chat)
-		}
-		return nil
-	})
+	candidates, err := listChatThreads(ctx, s.conn(), `rowid IN (SELECT rowid FROM chats INDEXED BY idx_chats_unchecked WHERE `+uncheckedChatSQL+`
+		AND native_session_id <> '' AND COALESCE(json_array_length(payload_json, '$.recentMessages'), 0) = 0)`)
 	if err != nil {
 		return fmt.Errorf("find native chats without turns: %w", err)
 	}
-	for _, chat := range empty {
+	for _, chat := range candidates {
+		if chatHasTurns(chat) {
+			continue
+		}
 		if _, err := s.deleteNativeChat(ctx, chat.Provider, chat.NativeSessionID); err != nil {
 			return err
 		}
@@ -846,13 +834,13 @@ func chatActivity(chat store.ChatThread) string {
 // the native sessions it linked by transcript.
 func (s *Store) linkNativeTranscripts(ctx context.Context) ([]store.NativeSessionRef, error) {
 	ids, err := listStrings(ctx, s.conn(), `SELECT id FROM chats INDEXED BY idx_chats_unchecked WHERE `+uncheckedChatSQL+`
-		AND provider = 'claude' AND NOT `+nativeClaimedSQL+` AND json_type(payload_json, '$.transcript') = 'array'`)
+		AND provider = 'claude' AND NOT `+nativeClaimedSQL+` AND `+chatHasTranscriptSQL)
 	if err != nil {
 		return nil, err
 	}
 	linked := []store.NativeSessionRef{}
 	for _, id := range ids {
-		chat, err := getJSON[store.ChatThread](ctx, s.conn(), `SELECT payload_json FROM chats WHERE id = ?`, id)
+		chat, err := getChatThread(ctx, s.conn(), `id = ?`, id)
 		if err != nil {
 			return nil, err
 		}
