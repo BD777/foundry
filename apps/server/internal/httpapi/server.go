@@ -68,6 +68,7 @@ type Backend interface {
 	store.ChatQueueStore
 	store.ChatTitleStore
 	store.ChatDigestStore
+	store.RunningChatStore
 	store.ProfilePromotionStore
 	store.CodexTransportStore
 	store.ProfileCheckStore

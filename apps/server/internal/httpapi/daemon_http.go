@@ -41,16 +41,10 @@ func (s *Server) handleDaemonRunningChats(w http.ResponseWriter, r *http.Request
 	if !s.requireDeviceWorkspace(w, r, workspaceID) {
 		return
 	}
-	chats, err := s.store.ListChats(r.Context(), workspaceID)
+	ids, err := s.store.RunningChatIDs(r.Context(), workspaceID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
-	}
-	ids := []string{}
-	for _, chat := range chats {
-		if chat.NativeSessionID != "" && chat.Status == "running" {
-			ids = append(ids, chat.ID)
-		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"chatIds": ids})
 }
