@@ -292,7 +292,7 @@ s20 的 httpapi `-race` 分片 2 有 5 个测试失败、没有断言信息。�
 | 07:57:12         |   22 |        1 |       24 |                           18 |
 | 07:59:50         |    — |        — |        6 |                            0 |
 
-原因（`httpapi/events_devices.go`）：一次设备状态变化按设备上的每个工作区各发一份 `device_status_changed`（byte-dev、Mac mini 各 11 个），每一份都抬高快照版本；1 s 的快照有效期内没有一个快照活得下来，每个标签页的读取都重建整份投影。补丁 `device-status-once`：该事件改为不动快照（`KeepsSnapshot`），发布方每次真实变化只 `Invalidate` 一次，各工作区的事件照发；测试 `TestDeviceStatusChangeOutdatesSnapshotsOnce`（3 个工作区的设备一次变化，基线 3 次、修复后 1 次）。编排会话已批准，随 s25 发布。之后剩下的 `invalidate` / `foundry_data_changed` 是否按字段失效，看下一次重启的统计再定。
+原因（`httpapi/events_devices.go`）：一次设备状态变化按设备上的每个工作区各发一份 `device_status_changed`（byte-dev、Mac mini 各 11 个），每一份都抬高快照版本；1 s 的快照有效期内没有一个快照活得下来，每个标签页的读取都重建整份投影。补丁 `device-status-once`：该事件改为不动快照（`KeepsSnapshot`），发布方每次真实变化只 `Invalidate` 一次，各工作区的事件照发；测试 `TestDeviceStatusChangeOutdatesSnapshotsOnce`（3 个工作区的设备一次变化，基线 3 次、修复后 1 次）。随 s25 发布后 `device_status_changed` 不再出现在失效原因里：每窗口数据改动从 135 / 66 / 143 / 103 降到 70 / 38 / 13 / 24 / 8 / 8，剩下以无名的 `invalidate`（83、27、15…）与 `foundry_data_changed` 为主，s26 同样（前 14 s 82 次）。`invalidate` 都来自 `dataChanges.changed`（约 80 个调用点）；补丁 `invalidate-causes` 让统计按调用方记（`invalidate (*deviceEvents).reported` 等），已批准随 s28 发布，看清来源再修。
 
 慢请求的组成也说明了这一点：s22 重启后 2 分钟 376 个慢请求中 287 个是 Web 路由，89 个是设备路由（只有 9 台设备、约 1.5 s 内全部重连）。
 
@@ -306,7 +306,7 @@ s20 的 httpapi `-race` 分片 2 有 5 个测试失败、没有断言信息。�
 - 请求内备忘不挂到 `POST /api/mcp`：MCP 有在请求上下文里轮询存储的循环（`preparedResource` 每 50 ms 读一次资源列表，最长 2 s），备忘会把第一次的答案一直重放。
 - `assistant-cache`（编排会话批准，检查中）：助手行跨请求缓存。每个写 assistants 表的函数在写后（事务内则提交后）清空；读开始后若有写入就不留答案；60 s 有效期兜底；新进程接管（旧进程退出）后整体清空；负载下每 10 s 记命中率。源码扫描测试保证新的写入路径不会漏掉清空。sqlitestore 全量 `-race`（缓存对全部测试开启）通过；httpapi 全量 `-race` 待跑。
 
-### 聊天记录拆表（检查中）
+### 聊天记录拆表（s27 发布）
 
 dev 上 `chats` 545 行、132 MB，最大的工作区平均每行 274 KB，其中 `$.transcript` 占 98.8%；列表、`chats/running`、摘要每次都要读完整行。拆表补丁：记录移到 `chat_transcripts`，`chats` 加 `status`、`transcript_messages`、`split_at` 列；`split_at = updated_at` 表示已拆，旧版本整行写回时照旧从整行读（平滑接管与回滚都正确）；删除聊天由触发器带走记录；迁移是延后的分批迁移（每次写不超过 50 ms）。在 dev 聊天表的副本上（只读取数）：
 
@@ -318,9 +318,22 @@ dev 上 `chats` 545 行、132 MB，最大的工作区平均每行 274 KB，其�
 
 行大小 139 MB → 2 MB，前后结果一致。sqlitestore 全量 `-race`、构建、模块审计已过；基线失败与 httpapi 子集检查待完成。
 
+发布与回滚（s27，`7a0ac7706b0a`，2026-12-09 15:43:07Z，以停止 → 换二进制 → 启动的方式发布）：
+
+- 延后迁移 `chat_transcripts_split` 在 16:13:33Z 运行：545 个聊天、65 次写、最慢一次写 167 ms、为他人暂停 2.43 s，整步 7.09 s；`chat_transcripts` 520 行；没有 “stays whole”；该窗口内 7 个慢请求，写连接在所在 10 s 窗口等待 2.53 s。它没有等到 30 s 的安静写连接，而是在 30 分钟上限时强制运行（CHAT-28）。
+- 加了合回命令 `foundry-server db unsplit-chats [--force]`：把每个已拆的聊天按拆表前的编码写回整行、清掉拆表列、删掉对应的 `chat_transcripts` 行；分批（每次写 ≤50 ms 再加一个聊天、为他人让路），中断后可续、重复运行无事可做；服务在配置地址上应答时拒绝运行。在 dev 聊天表副本上 545 个聊天 4.8 s、70 次写、最慢 109 ms。
+- **回滚到拆表之前**：先用当前二进制合回，再换二进制。
+  1. `env -i HOME="$HOME" PATH="$PATH" pm2 stop foundry-server`
+  2. `FOUNDRY_DB_PATH=/home/windeng/.foundry/server/foundry.db FOUNDRY_STATE_ROOT=/home/windeng/.foundry /home/windeng/.foundry/server/releases/dev023-candidate/foundry-server db unsplit-chats`（输出 `merged N chats back into their payloads in …; removed M stale transcripts`；出错就再跑一次，从中断处继续）
+  3. 换回拆表前的二进制
+  4. `env -i HOME="$HOME" PATH="$PATH" pm2 start foundry-server`，检查 healthz
+
+  不要用 SIGHUP 平滑接管：交接时旧进程仍按拆表方式写聊天。dev 数据上合回约 5 s，停机约 10–20 s。
+- Worker 补发（`chat-digest-resend`）：Worker 以前对本地记录里已上传过的聊天一律跳过（`packages/worker/src/daemon/chat-uploads.ts:184`），且每个进程只比对一次，Server 交接时 Worker 只重连不重启，丢失的记录不会补。现在每个连接比对一次：记录里内容未变、但 Server 的消息数不同的聊天，整份重发一次；缺少计数视为未知。基线两条新测试失败，修复后 15/15（含 `native-chat-sync`）。随下一个 Worker 版本逐台发布。
+
 ### 事项列表的 Needs you 卡片（CHAT-19）
 
-s23 起事项列表有分阶段日志：本人账号上 `needsYouByItem` p50 1.1 s、最长 3.3 s，约占 60%。原因：读取时调 `reconcileItemWaits`（会写），再按卡片逐个查链接。补丁 `needsyou`：读路径（事项列表、事项详情、闲置扫描、`GET /api/pending-items`）不再对账；每次事项变化都触发对账（以前跳过没有自己归属的收件箱事项，正是读时对账补的缺口）；另有 5 分钟一次的后台补漏；卡片链接按页固定几次批量读。基线：一次读写 2 次、3 张卡 4 次读 / 10 张卡 10 次读、收件箱事项的卡片从不经事件打开；修复后各测试 ×3 通过。e2e-alice 发布前：事项列表 p50 61 ms、详情 127 ms、`/api/pending-items` 272 ms；随 s25 发布后复测（`/tmp/dev399-needsyou-measure.sh`）。
+s23 起事项列表有分阶段日志：本人账号上 `needsYouByItem` p50 1.1 s、最长 3.3 s，约占 60%。原因：读取时调 `reconcileItemWaits`（会写），再按卡片逐个查链接。补丁 `needsyou`：读路径（事项列表、事项详情、闲置扫描、`GET /api/pending-items`）不再对账；每次事项变化都触发对账（以前跳过没有自己归属的收件箱事项，正是读时对账补的缺口）；另有 5 分钟一次的后台补漏；卡片链接按页固定几次批量读。基线：一次读写 2 次、3 张卡 4 次读 / 10 张卡 10 次读、收件箱事项的卡片从不经事件打开；修复后各测试 ×3 通过。随 s25（`92b52153fbf3`，13:36:52Z）发布。e2e-alice（13:50Z，主机安静，各 10 次）：事项列表 p50 61 → 58 ms、详情 127 → 84 ms、`/api/pending-items` 272 → 177 ms（该账号数据很少）。本人账号：s23/s24 期间 48 条 ≥1 s 的事项列表（`needsYouByItem` p50 1.15 s、最长 6.78 s）；s25 重启潮结束后没有一条。CI 的 hermetic web e2e 原来直接往数据库插事项、靠读取时对账打开卡片；改为插入后由本人通过 API 编辑一次（真实的事项变化），再等卡片出现（7800ebfd）。
 
 ### 技能仓库的过期锁（CHAT-22）
 
@@ -367,6 +380,9 @@ macbook 上技能仓库检查一直失败：`.git/shallow.lock` 是 11-13 留下
 - 2026-12-09 10:48Z：s23（`b46dbc4df236`）：事项帮手批量读、会话列表与事项列表的分阶段日志。
 - 2026-12-09 11:08Z：Worker 同时更新 7 台设备，约 270 个慢请求；之后 Worker `1796817640`（宿主重试 v2、过期锁）逐台发布，每分钟 1–11 个。
 - 2026-12-09 12:53Z：s24（`dbdc79442222`）：projection-stats 找到 `device_status_changed` 按工作区重复失效快照；`device-status-once` 与 `needsyou` 补丁批准，随 s25 发布。
+- 2026-12-09 13:36Z：s25（`92b52153fbf3`）：`device_status_changed` 退出失效原因；本人账号事项列表不再有 ≥1 s。13:58Z s26（`7b3fa44ff496`，另含 DEV-410 v3）：重启后 2 分钟 242 个慢请求，当天最低。
+- 2026-12-09 14:00Z 合入：#387（33 个 DEV-399 提交与文档）。CI 两处修复：git-locks 改用 `platform/host` 的 `listCommandProcesses`（4c3f8302），web e2e 的事项等待改为真实变化后等待（7800ebfd）。
+- 2026-12-09 15:43Z：s27（`7a0ac7706b0a`，main + DEV-410 + 拆表），16:13Z 拆表迁移完成（见上）。
 
 ## 限制
 
