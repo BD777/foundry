@@ -40,8 +40,23 @@ func (c *daemonConnection) claimAndSend() {
 		ids = append(ids, registration.Workspace.ID)
 	}
 	sort.Strings(ids)
+	// One read of the workspaces and one of the Issues per pass, not one of
+	// each per workspace: every registration of a reconnecting device asked
+	// for a pass, and these reads crowded the read pool (DEV-399, CHAT-9).
+	ctx := context.Background()
+	workspaces, err := c.hub.store.ListWorkspaces(ctx)
+	if err != nil {
+		return
+	}
+	byID := make(map[string]store.WorkspaceProjection, len(workspaces))
+	for _, workspace := range workspaces {
+		byID[workspace.ID] = workspace
+	}
 	// An archived workspace starts no work, its Issues' included.
-	ids = slices.DeleteFunc(ids, func(id string) bool { return archivedWorkspace(context.Background(), c.hub.store, id) != nil })
+	ids = slices.DeleteFunc(ids, func(id string) bool {
+		workspace, known := byID[id]
+		return known && (workspace.ArchivedAt != "" || frozenWorkspace(workspace) != nil)
+	})
 	if len(ids) == 0 {
 		return
 	}
@@ -49,28 +64,32 @@ func (c *daemonConnection) claimAndSend() {
 	if registration.Device.RuntimeSettings != nil && registration.Device.RuntimeSettings.MaxConcurrentTasks > 0 {
 		capacity = registration.Device.RuntimeSettings.MaxConcurrentTasks
 	}
-	producing := 0
-	for _, id := range ids {
-		issues, err := c.hub.store.ListIssues(context.Background(), id)
-		if err != nil {
-			return
-		}
-		for _, issue := range issues {
-			if issue.Status == "in_progress" {
-				producing++
-			}
-		}
-	}
-	if producing >= capacity {
+	issues, err := c.hub.store.ListIssues(ctx, "")
+	if err != nil {
 		return
 	}
-	var (
-		session store.AgentSession
-		err     error
-	)
+	served := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		served[id] = true
+	}
+	producing, claimable := 0, false
+	for _, issue := range issues {
+		if served[issue.WorkspaceID] && issue.Status == "in_progress" {
+			producing++
+		}
+		// The store's claim takes a confirmed pending Issue of the
+		// workspace or of none (claimableIssueSQL).
+		if (served[issue.WorkspaceID] || issue.WorkspaceID == "") && issue.Status == "pending" && issue.ContractState == "confirmed" {
+			claimable = true
+		}
+	}
+	if producing >= capacity || !claimable {
+		return
+	}
+	var session store.AgentSession
 	for offset := 0; offset < len(ids); offset++ {
 		index := (c.claimCursor + offset) % len(ids)
-		_, session, err = c.hub.store.ClaimIssueExecution(context.Background(), deviceID, ids[index])
+		_, session, err = c.hub.store.ClaimIssueExecution(ctx, deviceID, ids[index])
 		if !errors.Is(err, store.ErrNotFound) {
 			c.claimCursor = (index + 1) % len(ids)
 			break
