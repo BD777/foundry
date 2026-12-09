@@ -53,11 +53,18 @@ Worker / Server（后端子会话）：
 - 单个很大的文件在读完前 `files` / `bytes` 计数不动。
 - 下载链接交给浏览器之后的失败（网络中断、设备中途离线）只会出现在浏览器的下载列表里；一次性链接用过即作废，需要回到文件树重新点一次。
 - 开始请求发出、返回前点取消，设备上的任务会留到 10 分钟 TTL 才清。
-- 令牌在 URL 里：Server 的请求日志已打码，Server 前面若还有别的反向代理，它的访问日志里仍会有（一次性、5 分钟，风险有限，未检查）。
+- 令牌在 URL 里：Server 的请求日志已打码，但 dev 上 Server 前面的 nginx（1.28）访问日志里会有 `/api/downloads/<令牌>`（2026-12-09 实测响应头 `server: nginx/1.28.3`）。令牌一次性、5 分钟，风险有限，但应在 nginx 里对该路径打码或不记。
 - 下载吞吐：文件 / zip 的字节走 `read_file` 的偏移分块（64 KiB 一块、Server 同时 4 块），其回复属 `interactiveReplyTypes`，**不经 DEV-402 的自适应窗口**（那个只管 `resource_operated` 等非交互回复），所以 DEV-402 的数字不适用。dev 上实测 16 MiB 约 9–10 s（约 1.7 MB/s，两次），2 GiB 约 20 分钟，在链接下载 1 小时的整体超时内；hermetic e2e 里同样的 120 MiB 要约 10 分钟（约 200 KB/s），原因未查清。没有端到端跑过 2 GiB。登记为 CHAT-26。
 - 设备文件、预览、编辑器与聊天详情标题栏的下载按钮仍是页内读取（100 MiB）；把它们也改成原生链接是后续项。
+- 对话的所有文件都在同一文件夹时，该文件夹并入根标题，树里没有这一行，也就没有地方点「Download zip」（2026-12-09 在 e2e-alice 的 dev 对话里发现）；登记为 CHAT-27。
 - 粘性祖先行未做（见上）。
 
 ## 部署
 
 补丁交给部署指挥会话 sess_1796699376756858932（见下方时间线记录）。
+
+## 2026-12-09 · dev 部署与线上核验
+
+- dev Server `7b3fa44ff496`（s26，13:58:31Z 起）、Web `b6290e4268300ac9`、Worker `0.5.7-dev.713.gcf370949.local.1796821489`（逐台更新到全部 8 台设备；CanWendeMac-mini 先行，新运行时含 `yazl`）。
+- e2e-alice 线上核验：单文件链接 200（`attachment`、`no-store`），再用 404；`dev410-sample` 文件夹 zip 有效，含 `a.txt`、`b.txt`，无 `.git`，链接一次性。
+- dev nginx：`/api/downloads/` 的访问日志只记 `/api/downloads/<token>`（配置备份 `foundryapp.conf.bak-20261209-093005-pre-download-token`）；新下载后 nginx 与 Server 日志中令牌出现 0 次，此前的日志行已脱敏。
