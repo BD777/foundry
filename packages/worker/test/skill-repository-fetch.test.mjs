@@ -226,16 +226,34 @@ test("a stale lock a dead git left in the cache is removed; a fresh one is repor
     utimesSync(shallow, at, at);
   };
   commit(work, { "skills/review/SKILL.md": "---\nname: review\n---\nv3\n" });
-  execFileSync("git", ["push", "--quiet", "--force", readFileSync(process.env.GIT_CONFIG_GLOBAL, "utf8").match(/\[url "([^"]+)"\]/)[1], "HEAD:main"], { cwd: work, env: gitEnv });
+  execFileSync(
+    "git",
+    [
+      "push",
+      "--quiet",
+      "--force",
+      readFileSync(process.env.GIT_CONFIG_GLOBAL, "utf8").match(
+        /\[url "([^"]+)"\]/,
+      )[1],
+      "HEAD:main",
+    ],
+    { cwd: work, env: gitEnv },
+  );
 
   plant(26 * 24 * 60);
-  const fetched = await fetchSkillRepository({ remote, ref: "main", uploadPath: "/x" }, async () => {});
+  const fetched = await fetchSkillRepository(
+    { remote, ref: "main", uploadPath: "/x" },
+    async () => {},
+  );
   assert.equal(fetched.commit, git(work, "rev-parse", "HEAD"));
   assert.equal(existsSync(shallow), false, "the stale lock is gone");
 
   plant(1);
   await assert.rejects(
-    fetchSkillRepository({ remote, ref: "main", uploadPath: "/x" }, async () => {}),
+    fetchSkillRepository(
+      { remote, ref: "main", uploadPath: "/x" },
+      async () => {},
+    ),
     /Unable to create '[^']*shallow\.lock': File exists/,
   );
   assert.equal(existsSync(shallow), true, "a fresh lock is left alone");
