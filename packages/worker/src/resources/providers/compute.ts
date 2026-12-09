@@ -20,6 +20,11 @@
 // removed once unused for the session scratch idle time (three days), a
 // named one once unused for two weeks. A lease's temporary folder or upload
 // that outlived it (the worker stopped mid-lease) goes after a day.
+//
+// Deleting is off the request path: what cleanup and the sweeps remove is
+// renamed into compute/.trash at once and deleted there in the background
+// (platform/background-delete.ts), so a multi-GB checkout neither holds its
+// lease's queue nor floods the thread pool other requests' file calls use.
 
 import {
   spawn,
@@ -43,6 +48,7 @@ import {
   utimes,
 } from "node:fs/promises";
 import {
+  basename,
   dirname,
   isAbsolute,
   join,
@@ -68,6 +74,8 @@ import {
   windowsShimInvocation,
 } from "../../platform/windows.js";
 import { foundryStatePath } from "../../platform/state-root.js";
+import { BackgroundDeleter } from "../../platform/background-delete.js";
+import { currentOp } from "../../platform/slow-ops.js";
 import { ArchiveError, unpackArchive, type ArchiveFormat } from "../archive.js";
 import { resourceSettings } from "../compute-settings.js";
 import { sessionScratchIdleMs } from "../resource-pool.js";
@@ -112,6 +120,8 @@ export interface ComputeProviderOptions {
   /** How long a session's own scratch folder outlives its last use. */
   sessionScratchIdleMs?: number;
   now?: () => number;
+  /** Deletes what cleanup and the sweeps remove (default: into root/.trash). */
+  deleter?: BackgroundDeleter;
 }
 
 export interface ComputeProvider extends ResourceProvider {
@@ -132,8 +142,11 @@ export function createComputeProvider(
   const root = options.root ?? foundryStatePath("compute");
   const settings = options.settings ?? (() => resourceSettings.get());
   const sessions = new Set<ComputeSession>();
+  const deleter =
+    options.deleter ?? new BackgroundDeleter({ trash: join(root, ".trash") });
   const context: ComputeContext = {
     root,
+    deleter,
     platform: options.platform ?? process.platform,
     windowsLaunch: options.windowsLaunch,
     workspacePaths: options.workspacePaths ?? (() => []),
@@ -144,6 +157,9 @@ export function createComputeProvider(
   const sweep = async (): Promise<void> => {
     if (now() - lastSweep < sweepIntervalMs) return;
     lastSweep = now();
+    // A trash a stopped worker left goes too.
+    void deleter.resume();
+    const remove = (path: string) => deleter.discard(path);
     const used = new Set(
       [...sessions].flatMap((session) => session.scratches()),
     );
@@ -154,11 +170,14 @@ export function createComputeProvider(
       now(),
       used,
       namedScratchIdleMs,
+      remove,
     );
     await removeLeaseLeftovers(
       root,
       new Set([...sessions].map((session) => session.leaseId)),
       now(),
+      undefined,
+      remove,
     );
   };
   return {
@@ -185,6 +204,7 @@ export function createComputeProvider(
 
 interface ComputeContext {
   root: string;
+  deleter: BackgroundDeleter;
   platform: NodeJS.Platform;
   windowsLaunch?: typeof spawn;
   workspacePaths: () => string[];
@@ -218,6 +238,7 @@ export async function removeIdleSessionScratches(
   now: number,
   used: Set<string>,
   namedIdleMs?: number,
+  remove: (path: string) => Promise<unknown> = removeNow,
 ): Promise<string[]> {
   const removed: string[] = [];
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
@@ -228,7 +249,7 @@ export async function removeIdleSessionScratches(
     const path = join(root, entry.name);
     const info = await stat(path).catch(() => undefined);
     if (!info || now - info.mtimeMs < limit) continue;
-    await rm(path, { recursive: true, force: true });
+    await remove(path);
     removed.push(entry.name);
   }
   return removed;
@@ -244,6 +265,7 @@ export async function removeLeaseLeftovers(
   liveLeases: ReadonlySet<string>,
   now: number,
   minAgeMs = leaseLeftoverMs,
+  remove: (path: string) => Promise<unknown> = removeNow,
 ): Promise<string[]> {
   const removed: string[] = [];
   for (const folder of [".tmp", ".uploads"]) {
@@ -257,11 +279,15 @@ export async function removeLeaseLeftovers(
       const path = join(base, name);
       const info = await stat(path).catch(() => undefined);
       if (!info || now - info.mtimeMs < minAgeMs) continue;
-      await rm(path, { recursive: true, force: true });
+      await remove(path);
       removed.push(`${folder}/${name}`);
     }
   }
   return removed;
+}
+
+function removeNow(path: string): Promise<void> {
+  return rm(path, { recursive: true, force: true });
 }
 
 class ComputeSession implements ProviderSession {
@@ -344,11 +370,11 @@ class ComputeSession implements ProviderSession {
     );
     this.uploads.clear();
     // Its processes are stopped above; the folder may be large (a build's
-    // temporary files), so the reset answers without waiting for it.
+    // temporary files), so it is deleted in the background.
     if (this.tmp)
-      void rm(this.tmp, { recursive: true, force: true }).catch(
-        () => undefined,
-      );
+      void this.context.deleter
+        .discard(this.tmp, `the temporary folder of ${this.lease.id}`)
+        .catch(() => undefined);
     this.tmp = undefined;
     const failed = jobs.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason;
@@ -505,6 +531,7 @@ class ComputeSession implements ProviderSession {
       signalChildGroup(child, "SIGKILL");
     };
     signal.addEventListener("abort", onAbort, { once: true });
+    const endWait = currentOp()?.begin(`child process ${basename(executable)}`);
     const exit = await new Promise<
       { code: number | null; signal: NodeJS.Signals | null } | Error
     >((settle) => {
@@ -524,6 +551,7 @@ class ComputeSession implements ProviderSession {
         });
       });
     });
+    endWait?.();
     clearTimeout(timer);
     signal.removeEventListener("abort", onAbort);
     // The group stays known while background jobs it left may run; only a
@@ -767,13 +795,16 @@ class ComputeSession implements ProviderSession {
     const real = await realpath(base);
     const target =
       args.path === undefined ? real : await inside(real, args.path, "path");
-    await rm(target, { recursive: true, force: true });
+    const removed = display(
+      { base: real, label: `scratch ${scratch}` },
+      target,
+    );
+    // Gone from its place when this answers; its space frees in the background.
+    await this.context.deleter.discard(target, removed);
     return {
       op: "cleanup",
       ok: true,
-      text: JSON.stringify({
-        removed: display({ base: real, label: `scratch ${scratch}` }, target),
-      }),
+      text: JSON.stringify({ removed }),
     };
   }
 

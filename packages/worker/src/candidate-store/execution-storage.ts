@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { canonical, within } from "../platform/paths.js";
+import { currentOp } from "../platform/slow-ops.js";
 import { readJSONFile, writeJSON } from "../platform/storage.js";
 import { foundryStateRoot } from "../platform/state-root.js";
 import { issueEnvironmentChanged } from "./issue-environment-changes.js";
@@ -41,13 +42,18 @@ export async function withFileLock<T>(
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const deadline = Date.now() + 30_000;
   let fd: number;
+  let endWait: (() => void) | undefined;
   while (true) {
     try {
       fd = openSync(path, "wx", 0o600);
       writeFileSync(fd, String(process.pid));
       break;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        endWait?.();
+        throw error;
+      }
+      endWait ??= currentOp()?.begin(`awaiting lock ${path}`);
       try {
         const pid = Number(readFileSync(path, "utf8"));
         if (pid > 0) {
@@ -63,11 +69,14 @@ export async function withFileLock<T>(
       } catch {
         /* The owner may just have released the lock. */
       }
-      if (Date.now() > deadline)
+      if (Date.now() > deadline) {
+        endWait?.();
         throw new Error(`Execution operation is busy: ${path}`);
+      }
       await new Promise((done) => setTimeout(done, 30));
     }
   }
+  endWait?.();
   try {
     return await action();
   } finally {

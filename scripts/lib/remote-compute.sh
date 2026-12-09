@@ -595,7 +595,17 @@ $line")" || die "could not acquire a remote job slot"
 
 rc_cleanup() {
   if [ -n "$rc_slot" ] && [ -n "$rc_lease" ]; then
-    run_shell 30 "kill \$(cat '.slots/$rc_slot/pid' 2>/dev/null) 2>/dev/null || true; rm -rf '.slots/$rc_slot'" >/dev/null 2>&1 || true
+    # The slot's holder (sleep 2100) lives until this lease ends, so a release lost
+    # to a slow device would keep the slot taken for up to 35 minutes: try again.
+    local attempt
+    for attempt in 1 2 3; do
+      run_shell 30 "kill \$(cat '.slots/$rc_slot/pid' 2>/dev/null) 2>/dev/null || true; rm -rf '.slots/$rc_slot'" >/dev/null 2>&1 && break
+      if [ "$attempt" = 3 ]; then
+        log "could not free remote job slot $rc_slot; it frees when $rc_lease ends or within 35 minutes"
+      else
+        sleep 5
+      fi
+    done
   fi
   if [ "${rc_job_created:-0}" = 1 ] && [ "${rc_keep_job:-0}" != 1 ] && [ -n "$rc_lease" ]; then
     local file
