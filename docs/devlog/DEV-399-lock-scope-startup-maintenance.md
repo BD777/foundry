@@ -134,6 +134,13 @@ CanWendeMac-mini：`go vet ./internal/sqlitestore ./internal/resources`；两个
 
 清理不再占写连接，但找过期行仍要读完 23.5 万行（只读 EXPLAIN：`SCAN resource_operations USING COVERING INDEX idx_resource_operations_resource`；负载高时 9 s，低时 2.5 s）。补丁 D（`/tmp/dev399-sweep-index.patch`）加 `idx_resource_operations_started (started_at)` 和查询计划守卫 `TestResourceOperationSweepUsesStartIndex`（去掉索引时失败为上面的 SCAN；`go test -race ./internal/sqlitestore` 全量通过），排入下一班发布；首次启动在迁移中建索引，发布后测建索引耗时与清理耗时。
 
+### 补丁 D 发布：清理索引（Server `d17233ebb4f2`，2026-12-08 23:47:29Z）
+
+- 线上查询计划（只读连接）：`SEARCH resource_operations USING COVERING INDEX idx_resource_operations_started (started_at<?)`。
+- 清理耗时：启动后第一次与 00:47Z 整点清理都没有 `cleanup of resource_operations` 记录（该记录只在 ≥1 s 时写），此前 8.98 s（高负载）/ 2.47 s（低负载）。00:46–00:50Z 只有 1 个 ≥1 s 请求（1.1 s），无心跳批次、无慢事务、无 `context deadline exceeded`。
+- 稳态一小时（23:50–00:50Z）：≥1 s 请求 58 个，p50 1.8 s、最大 7.7 s；其中 `foundry-data` 22、设备 `operate_resource` 17、设备 `session-work` 15。WAL 保持 64 MiB。
+- **一次性代价：建索引在平滑接管期间占写锁。** 迁移 `setupResourceLeases` 用 15.07 s（23.5 万行建索引），新进程在 16.36 s 后才开始服务；这期间旧进程仍在服务，它的写等写锁：1 次 `database is locked (SQLITE_BUSY)`（person notices），23:47:28–39Z 约 50 个慢请求同时结束（含随后的设备重连潮）。只在首次启动发生；迁移中的长步骤与平滑接管的冲突记入 Roadmap CHAT-16。
+
 ## 验收步骤（本人）
 
 1. 在一个子会话运行时于工作面板停止它，同时打开其他会话的工作面板、发消息：其他操作不等这次停止。
@@ -146,10 +153,12 @@ CanWendeMac-mini：`go vet ./internal/sqlitestore ./internal/resources`；两个
 - 2026-12-08：CHAT-8、CHAT-9 补丁完成，CanWendeMac-mini 目标测试通过，基线逐个失败；补丁分别交给部署协调会话。
 - 2026-12-09：编排会话（Agent，不是本人）决定 CHAT-13，本人可以否决（`synchronous=NORMAL` + 64 MiB `journal_size_limit`），补丁 C 完成并交部署协调会话；CHAT-14、CHAT-15 记入 Roadmap。
 - 2026-12-08 22:32Z：dev Server `f58bb29f881d` 发布（PR #380 合入 main `07562474`）；启动窗口与 23:32Z 整点清理测量见上；补丁 D（清理索引）交部署协调会话排入下一班。
+- 2026-12-08 23:47Z：补丁 D（清理索引）发布 dev Server `d17233ebb4f2`（PR #387）；整点清理降到 1 s 以下；首次启动建索引 15 s，记入 CHAT-16。
 
 ## 限制
 
 - 移除设备时 `PurgeRemovedDevice` 单个事务 10–21 s（不在启动时），记入 Roadmap CHAT-14。
 - 写入之前的 stale 会话 reconcile 仍可能在 `workMu` 内扇出，记入 Roadmap CHAT-15。
+- 大表上的迁移步骤（如建索引）在平滑接管期间占写锁，旧进程的写会等待或 SQLITE_BUSY，记入 Roadmap CHAT-16。
 - `dispatchLocks` 仍覆盖派发准备（凭据、连接器、技能解析），这是按会话的锁，只挡同一会话的并发派发。
 - 手动导入 / 转 bundle 与并发检查相撞时返回 409，需要重试。
