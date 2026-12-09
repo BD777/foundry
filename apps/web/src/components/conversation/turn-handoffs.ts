@@ -11,7 +11,13 @@
  * collapsed process group.
  */
 export type TurnHandoffKind =
-  "create_session" | "send_message" | "dispatch_item" | "steer_item";
+  | "create_session"
+  | "send_message"
+  | "dispatch_item"
+  | "steer_item"
+  // Not a tool call: an item that records this message as its source
+  // (DEV-414), under the person's message.
+  | "tracked_item";
 
 const handoffToolNames = new Set([
   "create_session",

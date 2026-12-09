@@ -644,6 +644,8 @@ export const personalAgent: Translation<typeof en> = {
       emptyTitle: "就这件事开始对话",
       emptyBody: "发出第一条消息后，助理会开始这段对话并接手跟进这件事。",
       assistantRequired: "设置助理后即可聊聊这件事。",
+      homeSource:
+        "这件事来自你在助理首页发的消息 · <when>{{time}}</when> — <home>去那里查看</home>",
     },
     detail: {
       awaitingDecision: "等你拍板",

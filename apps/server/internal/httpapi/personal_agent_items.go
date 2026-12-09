@@ -296,7 +296,32 @@ func (s *Server) handleGetPersonalAgentItem(w http.ResponseWriter, r *http.Reque
 		writeResult(w, nil, err)
 		return
 	}
-	writeResult(w, store.PersonalAgentItemDetail{AssistantID: agent.ID, Item: view, Events: events, ModelHistory: history}, nil)
+	homeMessage, err := s.itemHomeMessage(ctx, agent.ID, item)
+	if err != nil {
+		writeResult(w, nil, err)
+		return
+	}
+	writeResult(w, store.PersonalAgentItemDetail{AssistantID: agent.ID, Item: view, Events: events, ModelHistory: history, HomeMessage: homeMessage}, nil)
+}
+
+// itemHomeMessage is the person's Assistant home message an item came from:
+// its source message when that was sent in the home conversation and has
+// reached a session there (DEV-414). Nil for any other item.
+func (s *Server) itemHomeMessage(ctx context.Context, assistantID string, item store.PersonalAgentListItem) (*store.PersonalAgentItemHomeMessage, error) {
+	if item.SourceInboxID == "" {
+		return nil, nil
+	}
+	entry, err := s.store.GetPersonalAgentInbox(ctx, assistantID, item.SourceInboxID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if entry.Channel != assistant.HomeInboxChannel || entry.ItemID != "" || entry.SessionID == "" {
+		return nil, nil
+	}
+	return &store.PersonalAgentItemHomeMessage{SessionID: entry.SessionID, InputID: entry.InputID, SentAt: entry.CreatedAt}, nil
 }
 
 func (s *Server) itemModelHistory(r *http.Request, view store.PersonalAgentItem) ([]store.ItemSessionModelHistory, error) {
@@ -714,6 +739,8 @@ func (facts itemHelperFacts) itemView(ctx context.Context, item store.PersonalAg
 		Summary:         item.Summary,
 		Quote:           item.Quote,
 		Origin:          item.Origin,
+		SourceSessionID: item.SourceSessionID,
+		SourceInputID:   item.SourceInputID,
 		Plan:            item.Plan,
 		HomeWorkspaceID: item.HomeWorkspaceID,
 		Touches:         store.ItemTouches(item.HomeWorkspaceID, visibleTasks),

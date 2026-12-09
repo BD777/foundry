@@ -708,6 +708,8 @@ export const personalAgent = {
       emptyBody:
         "Your first message starts the conversation and the assistant takes over following this item.",
       assistantRequired: "Set up your assistant to chat about this item.",
+      homeSource:
+        "You sent this from the Assistant home · <when>{{time}}</when> — <home>open there</home>",
     },
     detail: {
       awaitingDecision: "Needs decision",

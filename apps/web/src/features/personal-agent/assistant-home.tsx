@@ -58,6 +58,7 @@ import { ContextCard } from "../../components/ui/context-card";
 import { Dialog } from "../../components/ui/dialog";
 import { useAssistant, type AssistantController } from "./use-assistant";
 import { useAssistantConversation } from "./use-assistant-conversation";
+import { useHomeMessageFocus } from "./use-home-message-focus";
 
 export interface AssistantHomeProps {
   /** The assistant this route belongs to; absent only while bootstrapping. */
@@ -152,6 +153,7 @@ function AssistantHomeReady({
     agent.workspaceId,
     agent.formerWorkspaceIds,
   );
+  const focus = useHomeMessageFocus(conversation);
   // The items a handoff can name: the open ones and those updated today.
   const knownItems = useMemo(
     () => [
@@ -427,8 +429,10 @@ function AssistantHomeReady({
           answerCommand={answerCommand}
           conversation={conversation}
           devices={devices}
+          focusMessageId={focus.focusMessageId}
           knownItems={knownItems}
           notify={notify}
+          onMessageFocused={focus.onMessageFocused}
           onOpenStartedChat={onOpenStartedChat}
           proposalActions={{
             proposals: assistant.proposals,

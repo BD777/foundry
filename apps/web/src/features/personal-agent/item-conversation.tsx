@@ -12,6 +12,7 @@ import type {
   DeviceProjection,
   PersonalAgent,
   PersonalAgentItem,
+  PersonalAgentItemDetail,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
 import { getPersonalAgent } from "../../api";
@@ -29,6 +30,8 @@ import { useAssistantConversation } from "./use-assistant-conversation";
 interface ItemConversationProps {
   assistantId?: string;
   devices: DeviceProjection[];
+  /** The Assistant home message the item came from, when it did. */
+  homeMessage?: PersonalAgentItemDetail["homeMessage"];
   item: PersonalAgentItem;
   onBack: () => void;
   onOpenTrackedChat?: (sessionId: string, trigger: HTMLElement) => void;
@@ -73,6 +76,7 @@ async function notify(message: string, tone?: ToastTone) {
 export function ItemConversation({
   assistantId,
   devices,
+  homeMessage,
   item,
   onBack,
   onOpenTrackedChat,
@@ -276,6 +280,7 @@ export function ItemConversation({
             conversation={conversation}
             devices={devices}
             focusMessageId={sourceMessage}
+            homeMessage={homeMessage}
             onMessageFocused={() => setSourceMessage("")}
             onOpenTrackedChat={onOpenTrackedChat}
             itemId={item.id}

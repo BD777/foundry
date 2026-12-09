@@ -436,6 +436,18 @@ export function navigateToModelProviders({
   );
 }
 
+/**
+ * A real link to one message of an assistant's home conversation
+ * (`?message=`): the home scrolls to it and marks it for a moment.
+ */
+export function assistantMessageHref(
+  assistantId: string | undefined,
+  messageId: string,
+): string {
+  const path = pathForAppRoute({ view: "assistant", assistantId });
+  return `${path}?${new URLSearchParams({ message: messageId })}`;
+}
+
 /** Opens the assistant's settings at one section. */
 export function navigateToAssistantSettings(
   section: AssistantSettingsSection,

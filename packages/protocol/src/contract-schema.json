@@ -7495,6 +7495,14 @@
         },
         "quote": { "type": "string" },
         "origin": { "$ref": "#/$defs/PersonalAgentItemOrigin" },
+        "sourceSessionId": {
+          "description": "The assistant session that received the message the item came from; with sourceInputId it names that message in a conversation.",
+          "type": "string"
+        },
+        "sourceInputId": {
+          "description": "The input of that message in sourceSessionId.",
+          "type": "string"
+        },
         "plan": { "$ref": "#/$defs/PersonalAgentItemPlan" },
         "homeWorkspaceId": {
           "description": "The workspace responsible for the item; absent when the assistant looks after it in its own home (the inbox).",
@@ -7600,6 +7608,27 @@
         "events": {
           "type": "array",
           "items": { "$ref": "#/$defs/PersonalAgentItemEvent" }
+        },
+        "homeMessage": { "$ref": "#/$defs/PersonalAgentItemHomeMessage" }
+      }
+    },
+    "PersonalAgentItemHomeMessage": {
+      "description": "The person's message on the Assistant home the item came from: the item's source message (sourceInboxId) when it was sent in the home conversation, not in an item's conversation or a message channel. Foundry reads it from the record; absent for every other item.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sessionId", "inputId", "sentAt"],
+      "properties": {
+        "sessionId": {
+          "description": "The home conversation's session that holds the message.",
+          "type": "string"
+        },
+        "inputId": {
+          "description": "The message's input in that session.",
+          "type": "string"
+        },
+        "sentAt": {
+          "description": "When the person sent it (RFC 3339).",
+          "type": "string"
         }
       }
     },

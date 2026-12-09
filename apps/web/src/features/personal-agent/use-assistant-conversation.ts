@@ -592,6 +592,8 @@ export function useAssistantConversation(
 
   return {
     sessionIds: conversationIds,
+    /** The sessions the page shows now, oldest first. */
+    shownSessionIds: ordered.map((session) => session.id),
     state,
     error,
     lines,
