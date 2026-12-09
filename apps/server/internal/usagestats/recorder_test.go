@@ -15,6 +15,7 @@ type recorderStore struct {
 	records        []store.UsageRecord
 	repriceTurns   []store.UsageTurn
 	repriceUpdates []store.UsageTurn
+	profileReads   int
 }
 
 func (s *recorderStore) GetAgentSessionSummary(_ context.Context, id string) (store.AgentSession, error) {
@@ -26,6 +27,7 @@ func (s *recorderStore) GetAgentSessionSummary(_ context.Context, id string) (st
 }
 
 func (s *recorderStore) GetProfile(_ context.Context, id string) (store.ProfileDefinition, error) {
+	s.profileReads++
 	profile, ok := s.profiles[id]
 	if !ok {
 		return store.ProfileDefinition{}, store.ErrProfileNotFound
@@ -357,7 +359,7 @@ func TestBackfillInfersOldTurnOutcomeAndModel(t *testing.T) {
 			Metadata:  &store.AgentSessionEventMetadata{TurnUsage: &store.AgentTurnUsage{DurationMs: 3_000, InputTokens: 10, OutputTokens: 4}},
 		},
 	}
-	if err := recorder.backfillSession(context.Background(), session, events); err != nil {
+	if err := recorder.backfillSession(context.Background(), session, events, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.records) != 1 || st.records[0].Turn == nil {

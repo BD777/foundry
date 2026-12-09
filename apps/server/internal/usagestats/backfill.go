@@ -37,6 +37,7 @@ func (r *Recorder) Backfill(ctx context.Context, options BackfillOptions) error 
 	}
 	cursor := state.Cursor
 	batches := 0
+	profiles := profileCache{}
 	for {
 		ids, err := r.store.UsageBackfillSessionIDs(ctx, cursor, options.BatchSize)
 		if err != nil {
@@ -58,7 +59,7 @@ func (r *Recorder) Backfill(ctx context.Context, options BackfillOptions) error 
 			if err != nil {
 				return err
 			}
-			if err := r.backfillSession(ctx, session, events); err != nil {
+			if err := r.backfillSession(ctx, session, events, profiles); err != nil {
 				return err
 			}
 			cursor = sessionID
@@ -89,7 +90,7 @@ type backfillInput struct {
 	requests     []store.AgentSessionEvent
 }
 
-func (r *Recorder) backfillSession(ctx context.Context, session store.AgentSession, events []store.AgentSessionEvent) error {
+func (r *Recorder) backfillSession(ctx context.Context, session store.AgentSession, events []store.AgentSessionEvent, profiles profileCache) error {
 	entry, err := ClassifyEntry(ctx, session, r.store, r.roleOf)
 	if err != nil {
 		return err
@@ -191,7 +192,7 @@ func (r *Recorder) backfillSession(ctx context.Context, session store.AgentSessi
 		if turn == nil && len(requests) == 0 {
 			continue
 		}
-		r.applyCost(ctx, turn)
+		r.applyCostWith(ctx, turn, profiles)
 		if err := r.store.RecordUsage(ctx, store.UsageRecord{Turn: turn, Requests: requests}); err != nil {
 			return err
 		}
