@@ -324,7 +324,10 @@ async function checkoutRef(
   try {
     return await checkoutRefOnce(dir, remote, ref, config);
   } catch (error) {
-    if (!lockedRepositoryError(error) || !(await clearStaleGitLocks(dir)).length)
+    if (
+      !lockedRepositoryError(error) ||
+      !(await clearStaleGitLocks(dir)).length
+    )
       throw error;
     return checkoutRefOnce(dir, remote, ref, config);
   }

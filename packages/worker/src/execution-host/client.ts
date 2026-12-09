@@ -673,10 +673,10 @@ export class ExecutionHostClient {
     this.held.clear();
     for (const { workspacePath, payload } of held)
       void this.deliver(workspacePath, payload).catch((error) =>
-          console.error(
-            `Execution dispatch acknowledgement: ${errorMessage(error)}`,
-          ),
-        );
+        console.error(
+          `Execution dispatch acknowledgement: ${errorMessage(error)}`,
+        ),
+      );
     this.reportRunner();
   }
   /** The runner as the device's owner sees it. */

@@ -3,17 +3,18 @@
 // behind, and every later fetch then fails with "Unable to create
 // '….lock': File exists" until someone removes it (DEV-399, 2026-12-09: a
 // shallow.lock 26 days old on the macbook).
-import { spawn } from "node:child_process";
 import {
   existsSync,
   readdirSync,
-  readlinkSync,
-  readFileSync,
   realpathSync,
   rmSync,
   statSync,
 } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import {
+  currentPlatformHost,
+  type PlatformHost,
+} from "../platform/host/index.js";
 
 /**
  * A lock this old cannot belong to a Worker git command: each is killed
@@ -53,7 +54,9 @@ function refLocks(dir: string, depth = 0): string[] {
 export function gitLocks(repository: string): string[] {
   const gitDir = join(repository, ".git");
   return [
-    ...topLocks.map((name) => join(gitDir, name)).filter((path) => existsSync(path)),
+    ...topLocks
+      .map((name) => join(gitDir, name))
+      .filter((path) => existsSync(path)),
     ...refLocks(join(gitDir, "refs")),
   ];
 }
@@ -89,84 +92,49 @@ function inside(path: string, repository: string): boolean {
  * `-C <dir>`, `--git-dir[=]<dir>` or `--work-tree[=]<dir>` (the Worker and
  * other tools run git that way, from another folder).
  */
-export function argvNamesRepository(args: string[], repository: string): boolean {
+export function argvNamesRepository(
+  args: string[],
+  repository: string,
+): boolean {
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!;
     for (const flag of ["--git-dir", "--work-tree"]) {
-      if (arg.startsWith(`${flag}=`) && inside(arg.slice(flag.length + 1), repository)) return true;
-      if (arg === flag && inside(args[index + 1] ?? "", repository)) return true;
+      if (
+        arg.startsWith(`${flag}=`) &&
+        inside(arg.slice(flag.length + 1), repository)
+      )
+        return true;
+      if (arg === flag && inside(args[index + 1] ?? "", repository))
+        return true;
     }
     if (arg === "-C" && inside(args[index + 1] ?? "", repository)) return true;
   }
   return false;
 }
 
-function runQuiet(command: string, args: string[]): Promise<string> {
-  return new Promise((done, fail) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"] });
-    const out: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.on("error", fail);
-    child.on("close", (code) =>
-      code === 0 || code === 1
-        ? done(Buffer.concat(out).toString("utf8"))
-        : fail(new Error(`${command} exited with ${code}`)),
-    );
-  });
-}
-
 /**
  * Whether a git process works in repository now: its current folder is in
- * it, or its command line names it (argvNamesRepository). Where that cannot
- * be told, it answers true: a lock is then never removed.
+ * it, or its command line names it (argvNamesRepository). Where the host
+ * cannot tell (platform/host listCommandProcesses), it answers true: a lock
+ * is then never removed.
  */
-export async function liveGitIn(repository: string): Promise<boolean> {
-  try {
-    if (process.platform === "linux") {
-      for (const pid of readdirSync("/proc")) {
-        if (!/^\d+$/.test(pid)) continue;
-        let name: string;
-        let cwd: string;
-        let args: string[];
-        try {
-          name = readFileSync(join("/proc", pid, "comm"), "utf8").trim();
-          if (name !== "git" && !name.startsWith("git-")) continue;
-          cwd = readlinkSync(join("/proc", pid, "cwd"));
-          args = readFileSync(join("/proc", pid, "cmdline"), "utf8").split("\0");
-        } catch {
-          continue;
-        }
-        if (inside(cwd, repository) || argvNamesRepository(args, repository)) return true;
-      }
-      return false;
-    }
-    if (process.platform === "darwin") {
-      // lsof answers 1 when nothing matches.
-      const listed = await runQuiet("lsof", ["-a", "-c", "git", "-d", "cwd", "-Fn"]);
-      if (
-        listed
-          .split("\n")
-          .some((line) => line.startsWith("n") && inside(line.slice(1), repository))
-      )
-        return true;
-      // Command lines split on spaces: a repository path with a space in it
-      // is only seen through the process's folder.
-      const commands = await runQuiet("ps", ["-axo", "comm=,args="]);
-      return commands.split("\n").some((line) => {
-        const [command, ...args] = line.trim().split(/\s+/);
-        return /(^|\/)git(-[\w-]+)?$/.test(command ?? "") && argvNamesRepository(args, repository);
-      });
-    }
-  } catch {
-    return true;
-  }
-  return true;
+export function liveGitIn(
+  repository: string,
+  host: Pick<PlatformHost, "listCommandProcesses"> = currentPlatformHost,
+): boolean {
+  const processes = host.listCommandProcesses("git");
+  if (processes === undefined) return true;
+  return processes.some(
+    (git) =>
+      (git.cwd !== undefined && inside(git.cwd, repository)) ||
+      argvNamesRepository([...git.args], repository),
+  );
 }
 
 export type StaleLockOptions = {
   now?: number;
   staleMs?: number;
-  live?: (repository: string) => Promise<boolean>;
+  live?: (repository: string) => boolean | Promise<boolean>;
   log?: (line: string) => void;
 };
 
@@ -197,7 +165,9 @@ export async function clearStaleGitLocks(
     const age = Math.round((now - statSync(path).mtimeMs) / 60_000);
     rmSync(path, { force: true });
     removed.push(path);
-    log(`Removed a stale git lock ${path} (${age} min old, no git process in the repository)`);
+    log(
+      `Removed a stale git lock ${path} (${age} min old, no git process in the repository)`,
+    );
   }
   return removed;
 }

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { createPosixPlatformHost } from "./posix.js";
 import type {
+  HostCommandProcess,
   HostOsDescriptor,
   HostProcessEntry,
   PlatformHost,
@@ -65,6 +66,37 @@ function linuxMarkedProcesses(
   return entries;
 }
 
+function linuxCommandProcesses(command: string): HostCommandProcess[] {
+  const found: HostCommandProcess[] = [];
+  let names: string[];
+  try {
+    names = readdirSync("/proc");
+  } catch {
+    return found;
+  }
+  for (const name of names) {
+    const pid = Number(name);
+    if (!Number.isInteger(pid)) continue;
+    try {
+      const comm = readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+      if (comm !== command && !comm.startsWith(`${command}-`)) continue;
+      const args = readFileSync(`/proc/${pid}/cmdline`, "utf8")
+        .split("\0")
+        .filter(Boolean);
+      let cwd: string | undefined;
+      try {
+        cwd = readlinkSync(`/proc/${pid}/cwd`);
+      } catch {
+        cwd = undefined;
+      }
+      found.push({ pid, args, ...(cwd ? { cwd } : {}) });
+    } catch {
+      // Gone, or not ours.
+    }
+  }
+  return found;
+}
+
 function linuxOsDescriptor(): HostOsDescriptor {
   try {
     const fields = Object.fromEntries(
@@ -87,5 +119,6 @@ export const linuxPlatformHost: PlatformHost = createPosixPlatformHost({
   platform: "linux",
   caseInsensitivePaths: false,
   listMarkedProcesses: linuxMarkedProcesses,
+  listCommandProcesses: linuxCommandProcesses,
   osDescriptor: linuxOsDescriptor,
 });

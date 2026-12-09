@@ -480,7 +480,11 @@ test("a run whose acknowledgement is lost is sent again only when the host does 
       input: { id: "input_lost_ack" },
     },
   };
-  async function fakeHost({ takesFirstRun, refusesAfterFirst = false, resendMs = 20 }) {
+  async function fakeHost({
+    takesFirstRun,
+    refusesAfterFirst = false,
+    resendMs = 20,
+  }) {
     const root = mkdtempSync(join(tmpdir(), "host-lost-ack-"));
     const socketPath = join(root, "control.sock");
     const host = { runs: 0, claims: [] };
@@ -527,9 +531,15 @@ test("a run whose acknowledgement is lost is sent again only when the host does 
     });
     server.listen(socketPath);
     await once(server, "listening");
-    const client = new ExecutionHostClient(socketPath, "token", serverURL, undefined, {
-      runResendMs: [resendMs],
-    });
+    const client = new ExecutionHostClient(
+      socketPath,
+      "token",
+      serverURL,
+      undefined,
+      {
+        runResendMs: [resendMs],
+      },
+    );
     t.after(async () => {
       await client.shutdown();
       await new Promise((done) => server.close(done));
@@ -541,7 +551,11 @@ test("a run whose acknowledgement is lost is sent again only when the host does 
 
   const lost = await fakeHost({ takesFirstRun: false });
   await lost.client.run("/tmp", payload);
-  assert.equal(lost.host.runs, 2, "the host that never took it is sent it again");
+  assert.equal(
+    lost.host.runs,
+    2,
+    "the host that never took it is sent it again",
+  );
   assert.deepEqual(lost.host.claims, [
     { sessionId: "sess_lost_ack", inputId: "input_lost_ack" },
   ]);
@@ -549,11 +563,18 @@ test("a run whose acknowledgement is lost is sent again only when the host does 
 
   const taken = await fakeHost({ takesFirstRun: true });
   await taken.client.run("/tmp", payload);
-  assert.equal(taken.host.runs, 1, "the host that took it is not sent it twice");
+  assert.equal(
+    taken.host.runs,
+    1,
+    "the host that took it is not sent it twice",
+  );
   assert.equal(taken.client.owns("sess_lost_ack", "input_lost_ack"), true);
 
   // A definite refusal after a lost answer stands at once.
-  const refused = await fakeHost({ takesFirstRun: false, refusesAfterFirst: true });
+  const refused = await fakeHost({
+    takesFirstRun: false,
+    refusesAfterFirst: true,
+  });
   const startedAt = Date.now();
   await assert.rejects(refused.client.run("/tmp", payload), /input superseded/);
   assert.equal(refused.host.runs, 2, "the refusal came on the resend");
@@ -563,7 +584,9 @@ test("a run whose acknowledgement is lost is sent again only when the host does 
   const canceled = await fakeHost({ takesFirstRun: false, resendMs: 300 });
   const delivery = canceled.client.run("/tmp", payload);
   await new Promise((done) => setTimeout(done, 50));
-  await canceled.client.cancel("sess_lost_ack", "input_lost_ack").catch(() => {});
+  await canceled.client
+    .cancel("sess_lost_ack", "input_lost_ack")
+    .catch(() => {});
   await delivery;
   assert.equal(canceled.host.runs, 1, "a canceled run is not sent again");
 });
