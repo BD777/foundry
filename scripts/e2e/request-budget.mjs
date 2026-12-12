@@ -20,7 +20,11 @@ import { check, sleep } from "../lib/hermetic-stack.mjs";
 // (the hermetic Server has no nginx gzip in front of it).
 export const MAX_IDLE_REQUESTS_PER_MINUTE = 10;
 export const MAX_IDLE_BODY_KB_PER_MINUTE = 150;
+// JS the document loads before its load event: the shell with the Chats
+// page (the default landing), and a deep link to another page, which also
+// loads that page's own code (Markdown, the virtualized list).
 export const MAX_FIRST_SCREEN_JS_GZIP_KB = 500;
+export const MAX_DEEP_LINK_JS_GZIP_KB = 900;
 
 const IDLE_SECONDS = Number(process.env.REQUEST_BUDGET_IDLE_SECONDS ?? 180);
 // The page is idle once nothing but the event stream is in flight for this long.
@@ -578,9 +582,14 @@ export async function checkRequestBudget(stack, browser, assistant) {
       path: `/chats/${seeded.liveId}?workspace=${project.id}`,
       ready: (page) =>
         page.getByText("Live budget chat").first().waitFor({ timeout: 30_000 }),
+      jsBudgetKb: MAX_FIRST_SCREEN_JS_GZIP_KB,
     },
-    { name: "Pending", path: "/pending" },
-    { name: "Assistant home", path: `/assistants/${assistant.id}` },
+    { name: "Pending", path: "/pending", jsBudgetKb: MAX_DEEP_LINK_JS_GZIP_KB },
+    {
+      name: "Assistant home",
+      path: `/assistants/${assistant.id}`,
+      jsBudgetKb: MAX_DEEP_LINK_JS_GZIP_KB,
+    },
   ];
   const results = [];
   for (const spec of pages) {
@@ -592,7 +601,7 @@ export async function checkRequestBudget(stack, browser, assistant) {
   console.log(
     `\nRequest budget: ${pages.length} pages idle for ${IDLE_SECONDS}s each; ` +
       `budgets ${MAX_IDLE_REQUESTS_PER_MINUTE} requests/min, ${MAX_IDLE_BODY_KB_PER_MINUTE} KB/min, ` +
-      `first screen ${MAX_FIRST_SCREEN_JS_GZIP_KB} KB JS gzip`,
+      `first screen ${MAX_FIRST_SCREEN_JS_GZIP_KB} KB JS gzip (deep link ${MAX_DEEP_LINK_JS_GZIP_KB})`,
   );
   for (const result of results) {
     const minutes = result.seconds / 60;
@@ -635,9 +644,9 @@ export async function checkRequestBudget(stack, browser, assistant) {
         `${result.spec.name}: ${kbPerMinute.toFixed(1)} KB/min idle exceeds ${MAX_IDLE_BODY_KB_PER_MINUTE}`,
       );
     }
-    if (result.js.gzipKb > MAX_FIRST_SCREEN_JS_GZIP_KB) {
+    if (result.js.gzipKb > result.spec.jsBudgetKb) {
       failures.push(
-        `${result.spec.name}: first-screen JS ${result.js.gzipKb.toFixed(0)} KB gzip exceeds ${MAX_FIRST_SCREEN_JS_GZIP_KB}`,
+        `${result.spec.name}: first-screen JS ${result.js.gzipKb.toFixed(0)} KB gzip exceeds ${result.spec.jsBudgetKb}`,
       );
     }
   }
