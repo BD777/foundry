@@ -35,8 +35,18 @@ export interface LiveEnvironment {
     onStreamLifecycle(lifecycle: {
       onError?: () => void;
       onOpen?: () => void;
-      onResync?: () => void;
+      onResync?: (resync?: { initial: boolean }) => void;
     }): () => void;
+    /**
+     * The stream's epoch: a read started at the current epoch, after the
+     * stream opened, misses nothing. Absent: every resync re-reads all.
+     */
+    epoch?(): number;
+    /**
+     * Resolves when a read of state the stream keeps current may start
+     * (bounded wait; see foundryStreamOpened). Absent: reads start at once.
+     */
+    opened?(): Promise<unknown>;
   };
   now(): number;
   setTimer(run: () => void, ms: number): unknown;
@@ -113,6 +123,10 @@ interface Entry {
   waiters: Array<{ resolve(): void; reject(error: unknown): void }>;
   /** When the last read started. */
   lastReadAt?: number;
+  /** The stream epoch the last read started at. */
+  readEpoch?: number;
+  /** The first read waits for the stream to open. */
+  waitingOpen?: boolean;
   readTimer?: unknown;
   pollTimer?: unknown;
   releaseTimer?: unknown;
@@ -194,12 +208,27 @@ export function createLiveStore(
       entry.followUp = true;
       return;
     }
+    if (entry.waitingOpen) return;
+    // The first read waits (briefly) for the stream to open, so the
+    // stream's opening resync does not read it a second time.
+    const opened = environment.stream.opened;
+    if (entry.lastReadAt === undefined && opened) {
+      entry.waitingOpen = true;
+      void opened().then(() => {
+        entry.waitingOpen = false;
+        if (entries.get(entry.id) !== entry) return;
+        if (canRead(entry)) read(entry);
+        else entry.announced = true;
+      });
+      return;
+    }
     const flight: Flight = {
       controller: new AbortController(),
       writes: entry.writes,
     };
     entry.flight = flight;
     entry.lastReadAt = environment.now();
+    entry.readEpoch = environment.stream.epoch?.();
     const { timeoutMs } = entry.resource;
     if (timeoutMs !== undefined)
       flight.timeout = environment.setTimer(() => {
@@ -445,7 +474,20 @@ export function createLiveStore(
         downSince = undefined;
         entries.forEach(schedulePoll);
       },
-      onResync: () => entries.forEach((entry) => announce(entry, 0)),
+      onResync: (resync) => {
+        const epoch = environment.stream.epoch?.();
+        entries.forEach((entry) => {
+          // The opening resync: a read started after the stream opened
+          // (at its epoch) misses nothing, and one not started yet waits.
+          if (
+            resync?.initial &&
+            epoch !== undefined &&
+            (entry.waitingOpen || entry.readEpoch === epoch)
+          )
+            return;
+          announce(entry, 0);
+        });
+      },
     });
     const stopVisibility = environment.visibility.onChange(() =>
       entries.forEach(resume),

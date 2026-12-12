@@ -50,6 +50,8 @@ function harness(tuning = {}) {
   });
   return {
     store,
+    environment,
+    lifecycles,
     /** Lets answered reads land. */
     settle: () => new Promise((resolve) => setTimeout(resolve, 0)),
     /** Runs timers due within `ms`, in order. */
@@ -699,4 +701,52 @@ test("refresh with hold reads an entry nobody holds, once, and holds it", async 
   await h.advance(29_000);
   h.store.subscribe(resource, params, () => undefined);
   assert.equal(reads.length, 1);
+});
+
+test("the first read waits for the stream to open, and its opening resync reads nothing again", async () => {
+  const h = harness();
+  let epoch = 0;
+  let open;
+  const opened = new Promise((resolve) => (open = resolve));
+  h.environment.stream.epoch = () => epoch;
+  h.environment.stream.opened = () => opened;
+  const { resource, reads, answer } = counter();
+  const stop = h.store.subscribe(resource, params, () => {});
+  await h.settle();
+  assert.equal(reads.length, 0, "no read before the stream opens");
+  epoch = 1;
+  open(true);
+  await h.settle();
+  assert.equal(reads.length, 1, "one read once it is open");
+  answer({ title: "a" });
+  await h.settle();
+  h.lifecycles.forEach((l) => l.onResync?.({ initial: true }));
+  await h.advance(1000);
+  assert.equal(reads.length, 1, "the opening resync does not read again");
+  h.lifecycles.forEach((l) => l.onResync?.({ initial: false }));
+  await h.advance(1000);
+  assert.equal(reads.length, 2, "a later resync reads again");
+  stop();
+});
+
+test("an opening resync reads again what was read before the stream opened", async () => {
+  const h = harness();
+  let epoch = 0;
+  h.environment.stream.epoch = () => epoch;
+  h.environment.stream.opened = () => Promise.resolve(false);
+  const { resource, reads, answer } = counter();
+  const stop = h.store.subscribe(resource, params, () => {});
+  await h.settle();
+  assert.equal(
+    reads.length,
+    1,
+    "a stream that does not open is waited for no longer",
+  );
+  answer({ title: "a" });
+  await h.settle();
+  epoch = 1;
+  h.lifecycles.forEach((l) => l.onResync?.({ initial: true }));
+  await h.advance(1000);
+  assert.equal(reads.length, 2, "a read from an earlier epoch is made again");
+  stop();
 });
