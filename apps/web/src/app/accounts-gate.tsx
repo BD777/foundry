@@ -13,6 +13,7 @@ import { getAuthState, logout, onAuthRequired, updateMyLocale } from "../api";
 import type { AccountUser, AuthState } from "../api-types";
 import { AuthScreen } from "../features/accounts";
 import { clearConversationStorage } from "../components/conversation/conversation-storage";
+import { liveStore } from "../live";
 import { storedThemeMode } from "./shell-preferences";
 import { useTranslation } from "react-i18next";
 import {
@@ -110,6 +111,11 @@ export function AccountsGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (auth) setAssistantSkillCatalogAccount(accountId);
   }, [auth, accountId]);
+  // Live data is one account's: another account (or none) in this tab
+  // starts with nothing held, not the previous account's answers.
+  useEffect(() => {
+    liveStore.clear();
+  }, [accountId]);
 
   const signedOut = auth !== undefined && !auth.user;
   const locale = auth?.user?.locale;

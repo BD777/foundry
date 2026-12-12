@@ -28,7 +28,14 @@ export const deviceConnectors = defineLiveResource<DeviceConnectorsView>({
   name: "deviceConnectors",
   scope: "device",
   read: () => getDeviceConnectors(false),
-  changedBy: { device_status_changed: () => "read" },
+  changedBy: {
+    device_status_changed: () => "read",
+    // A device on no workspace is announced to its owner this way.
+    foundry_data_changed: (payload) =>
+      !payload.resources?.length || payload.resources.includes("devices")
+        ? "read"
+        : undefined,
+  },
   fallback: {
     pollMs: (data) =>
       data && someChecking(data.devices) ? deviceCheckingPollMs : undefined,

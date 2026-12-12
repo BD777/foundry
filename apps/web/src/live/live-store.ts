@@ -114,6 +114,10 @@ interface Entry {
   /** When the last read started. */
   lastReadAt?: number;
   readTimer?: unknown;
+  /** When the pending readTimer fires. */
+  readDueAt?: number;
+  /** Dropped from the store (clear, release): its subscriptions are over. */
+  dropped?: boolean;
   pollTimer?: unknown;
   releaseTimer?: unknown;
   retryTimer?: unknown;
@@ -167,12 +171,18 @@ export function createLiveStore(
       entry.announced = true;
       return;
     }
-    if (entry.readTimer !== undefined) return;
     const delay = delayMs ?? entry.resource.readDelayMs ?? readDelayMs;
+    if (entry.readTimer !== undefined) {
+      // A pending read stays unless this one is due sooner (a resync).
+      if ((entry.readDueAt ?? 0) <= environment.now() + delay) return;
+      environment.clearTimer(entry.readTimer);
+      entry.readTimer = undefined;
+    }
     if (delay <= 0) {
       read(entry);
       return;
     }
+    entry.readDueAt = environment.now() + delay;
     entry.readTimer = environment.setTimer(() => {
       entry.readTimer = undefined;
       if (canRead(entry)) read(entry);
@@ -467,7 +477,9 @@ export function createLiveStore(
     entry.flight = undefined;
     settle(entry);
     unfollow(entry);
-    entries.delete(entry.id);
+    entry.dropped = true;
+    // A later entry of the same id (after clear) is not this one's to drop.
+    if (entries.get(entry.id) === entry) entries.delete(entry.id);
     if (entries.size === 0) {
       stopWatching?.();
       stopWatching = undefined;
@@ -533,6 +545,7 @@ export function createLiveStore(
     return () => {
       if (left) return;
       left = true;
+      if (current.dropped) return;
       current.listeners.delete(own);
       current.paces.delete(own);
       schedulePoll(current);

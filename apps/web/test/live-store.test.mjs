@@ -700,3 +700,38 @@ test("refresh with hold reads an entry nobody holds, once, and holds it", async 
   h.store.subscribe(resource, params, () => undefined);
   assert.equal(reads.length, 1);
 });
+
+test("clear ends the old entries: a late leave or release does not touch the entry that replaced them", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  const leaveOld = h.store.subscribe(resource, params, () => {});
+  await h.advance(200);
+  answer({ title: "old" });
+  await h.settle();
+  h.store.clear();
+  const leaveNew = h.store.subscribe(resource, params, () => {});
+  await h.advance(200);
+  assert.equal(reads.length, 2, "the new subscriber reads its own data");
+  answer({ title: "new" });
+  await h.settle();
+  leaveOld();
+  await h.advance(60_000);
+  assert.deepEqual(h.store.snapshot(resource, params).data, { title: "new" });
+  leaveNew();
+});
+
+test("an announcement due sooner replaces a pending slower read", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({ readDelayMs: 4_000 });
+  const leave = h.store.subscribe(resource, params, () => {});
+  await h.advance(200);
+  answer({ title: "a" });
+  await h.settle();
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  await h.advance(100);
+  assert.equal(reads.length, 1, "the event's read waits its delay");
+  h.resync();
+  await h.advance(0);
+  assert.equal(reads.length, 2, "a resync reads at once");
+  leave();
+});
