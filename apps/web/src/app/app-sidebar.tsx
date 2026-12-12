@@ -9,10 +9,15 @@ import {
   type SidebarNavSection,
 } from "../components/ui/app-shell";
 import { useAccountSession } from "./accounts-gate";
-import { withAccountNav } from "./account-views";
 import { type NavView, type SidebarView } from "../lib/routes";
-import { navSections, simpleNavSections, type NavLabel } from "./navigation";
+import {
+  navSections,
+  simpleNavSections,
+  withAccountNav,
+  type NavLabel,
+} from "./navigation";
 import type { InterfaceMode } from "../lib/assistant-settings-sections";
+import { preloadPage } from "./lazy-pages";
 import { SidebarLanguage } from "./sidebar-language";
 import type { ShellPreferences } from "./use-shell-preferences";
 
@@ -138,6 +143,7 @@ export function AppSidebar({
       collapsed={preferences.sidebarCollapsed}
       languageControl={<SidebarLanguage onError={onNotice} />}
       navSections={sections}
+      onNavIntent={preloadPage}
       onNavSelect={onNavSelect}
       onThemeToggle={preferences.toggleThemeMode}
       onToggleCollapsed={preferences.toggleSidebarCollapsed}
