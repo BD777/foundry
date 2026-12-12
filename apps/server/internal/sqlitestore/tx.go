@@ -107,12 +107,14 @@ func (s *Store) withTx(ctx context.Context, fn func(tx *Store) error) error {
 	defer logSlowTransaction(time.Now())
 	defer tx.Rollback()
 
-	if err := fn(&Store{db: s.db, read: s.read, exec: tx, kek: s.kek, itemChanges: s.itemChanges}); err != nil {
+	committed := &liveChanges{}
+	if err := fn(&Store{db: s.db, read: s.read, exec: tx, kek: s.kek, itemChanges: s.itemChanges, live: s.live, committed: committed}); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
+	committed.tell(s.live)
 	return nil
 }
 

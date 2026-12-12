@@ -30,6 +30,11 @@ type Store struct {
 	kek  secretstore.KEK
 	// itemChanges is told of every item change (ObservePersonalAgentItemChanges).
 	itemChanges func(store.PersonalAgentItemChange)
+	// live is told of committed writes browsers keep current
+	// (ObserveLiveChanges); committed holds a transaction's until it
+	// commits (live_changes.go).
+	live      store.LiveChangeObserver
+	committed *liveChanges
 	// extraDeferred are deferred migrations a test adds (Options).
 	extraDeferred []deferredMigration
 	// poolUses names who takes the pools' connections while they are

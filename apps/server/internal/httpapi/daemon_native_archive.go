@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log"
 	"sync"
 	"time"
 
@@ -31,11 +32,6 @@ func (h *DaemonHub) reconcileNativeArchives(deviceID string) {
 	defer c.nativeArchiveMu.Unlock()
 	ctx, cancel := context.WithTimeout(c.lifetime, 90*time.Second)
 	defer cancel()
-	defer func() {
-		if h.dataChanges != nil {
-			h.dataChanges.changed("", fieldChats, fieldAgentSessions)
-		}
-	}()
 	targets, err := h.store.NativeArchiveTargets(ctx, deviceID)
 	if err != nil {
 		return
@@ -49,6 +45,7 @@ func (h *DaemonHub) reconcileNativeArchives(deviceID string) {
 	if len(items) == 0 {
 		return
 	}
+	defer h.nativeArchivesChanged(deviceID, items)
 	// One target per call bounds worker execution and makes a partial transport
 	// failure retryable without repeating successful items on reconnect.
 	for _, t := range items {
@@ -68,6 +65,38 @@ func (h *DaemonHub) reconcileNativeArchives(deviceID string) {
 			}
 			_ = h.store.RecordNativeArchiveResult(ctx, v)
 		}
+	}
+}
+
+// nativeArchivesChanged announces the chat and session lists where the
+// device's archived chats show: the device's workspaces and those of the
+// chats' sessions.
+func (h *DaemonHub) nativeArchivesChanged(deviceID string, targets []store.NativeArchiveTarget) {
+	if h.dataChanges == nil {
+		return
+	}
+	ctx := context.Background()
+	workspaces, err := h.store.ListWorkspaces(ctx)
+	if err != nil {
+		log.Printf("daemon %s: native archive results not announced: %v", deviceID, err)
+		return
+	}
+	changed := map[string]bool{}
+	for _, workspace := range workspaces {
+		if workspace.DeviceID == deviceID {
+			changed[workspace.ID] = true
+		}
+	}
+	for _, target := range targets {
+		if target.SessionID == "" {
+			continue
+		}
+		if session, err := h.store.GetAgentSessionSummary(ctx, target.SessionID); err == nil && session.WorkspaceID != "" {
+			changed[session.WorkspaceID] = true
+		}
+	}
+	for workspaceID := range changed {
+		h.dataChanges.changed(workspaceID, fieldChats, fieldAgentSessions)
 	}
 }
 

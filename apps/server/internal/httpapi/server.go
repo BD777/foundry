@@ -221,6 +221,10 @@ type Server struct {
 	devices         deviceNotifier
 	dataChanges     dataChangeNotifier
 	composerCatalog composerCatalogCache
+	// accountChanges and sessionWorkChanges announce what the store tells
+	// of a person's own data and of sessions' work (live_changes.go).
+	accountChanges     *accountChanges
+	sessionWorkChanges *sessionWorkChanges
 	// sessionService is the session lifecycle: start, dispatch, messages,
 	// stop and inboxes, over the ports in session_ports.go.
 	sessionService *sessions.Service
@@ -303,6 +307,7 @@ type (
 	}
 	dataChangeNotifier interface {
 		changed(workspaceID string, resources ...string)
+		changedForAccount(userID string, resources ...string)
 	}
 )
 
@@ -326,6 +331,8 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 		issues:                    issueEvents,
 		chats:                     chats,
 		dataChanges:               data,
+		accountChanges:            newAccountChanges(stream),
+		sessionWorkChanges:        newSessionWorkChanges(stream),
 		options:                   options,
 		usagePriceSource:          usagestats.DefaultPriceSourceURL,
 		startedAt:                 time.Now().UTC(),
@@ -345,6 +352,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.knowledge = knowledge.New(store, knowledgeDevices{server}, paWorkspaces{server}, server.runs, runAccounts{server})
 	server.assistant = newAssistant(server, sessionEvents)
 	server.observeItemChanges()
+	server.observeLiveChanges()
 	server.messageChannels = newMessageChannelRunner(server)
 	server.personNotices = personnotice.New(store)
 	server.personNotices.SetSinkResolver(server.resolveNoticeSink)

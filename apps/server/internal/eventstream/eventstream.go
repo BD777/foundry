@@ -54,6 +54,10 @@ type Route struct {
 	// Everyone: every stream, whatever it may see; for messages that carry
 	// no data.
 	Everyone bool
+	// Account: only the streams that receive the account's own data
+	// (Reach.ReceivesAccount), whatever Workspace and Everyone say; for
+	// messages about data that belongs to one person.
+	Account string
 }
 
 // Publisher takes published messages: the hub, which delivers them.

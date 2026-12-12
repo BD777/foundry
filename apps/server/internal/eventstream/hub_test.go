@@ -31,10 +31,12 @@ var controlForTest = Control{
 	},
 }
 
-// reachForTest receives the workspaces it lists, all of them with "*".
+// reachForTest receives the workspaces it lists, all of them with "*", and
+// its account's own data unless it is an agent's.
 type reachForTest struct {
 	account    string
 	workspaces []string
+	agent      bool
 }
 
 func (r reachForTest) Receives(workspaceID string) bool {
@@ -47,6 +49,10 @@ func (r reachForTest) Receives(workspaceID string) bool {
 }
 
 func (r reachForTest) Account() string { return r.account }
+
+func (r reachForTest) ReceivesAccount(account string) bool {
+	return !r.agent && r.account != "" && r.account == account
+}
 
 var everythingForTest = reachForTest{workspaces: []string{"*"}}
 
@@ -140,6 +146,36 @@ func TestRoutesReachWhatEachStreamReceives(t *testing.T) {
 	itemAdded.Publish(hub, Route{Everyone: true}, itemForTest{ID: "all"})
 	if len(member.C) != 2 || len(admin.C) != 4 || len(nobody.C) != 1 {
 		t.Fatalf("delivered member %d, admin %d, nobody %d; want 2, 4, 1", len(member.C), len(admin.C), len(nobody.C))
+	}
+}
+
+// A message of an account's own data reaches only that account's streams,
+// not its agents' nor an admin's that sees every workspace; a stream that
+// resumes is replayed it like any other message.
+func TestAccountRouteReachesOnlyTheAccountItself(t *testing.T) {
+	hub := New(controlForTest)
+	bobReach := reachForTest{account: "usr_bob", workspaces: []string{"ws_a"}}
+	bob := subscribeForTest(hub, bobReach, 8)
+	carol := subscribeForTest(hub, reachForTest{account: "usr_carol", workspaces: []string{"ws_a"}}, 8)
+	agent := subscribeForTest(hub, reachForTest{account: "usr_bob", workspaces: []string{"ws_a"}, agent: true}, 8)
+	admin := subscribeForTest(hub, reachForTest{account: "usr_admin", workspaces: []string{"*"}}, 8)
+	nobody := subscribeForTest(hub, nil, 8)
+	seen, _ := frameForTest(t, bob.Backlog()[0])
+	itemAdded.Publish(hub, Route{Account: "usr_bob", Workspace: "ws_a"}, itemForTest{ID: "bob's"})
+	if len(bob.C) != 1 || len(carol.C) != 0 || len(agent.C) != 0 || len(admin.C) != 0 || len(nobody.C) != 0 {
+		t.Fatalf("delivered bob %d, carol %d, agent %d, admin %d, nobody %d; want only bob's one",
+			len(bob.C), len(carol.C), len(agent.C), len(admin.C), len(nobody.C))
+	}
+	itemAdded.Publish(hub, inWorkspaceForTest("ws_a"), itemForTest{ID: "workspace"})
+	backlog := resumeForTest(hub, bobReach, seen, 8).Backlog()
+	if len(backlog) != 2 {
+		t.Fatalf("bob resumed with %d frames, want his own and the workspace's", len(backlog))
+	}
+	if _, envelope := frameForTest(t, backlog[0]); envelope["payload"].(map[string]any)["id"] != "bob's" {
+		t.Fatalf("bob's replay starts with %v", envelope)
+	}
+	if replay := resumeForTest(hub, reachForTest{account: "usr_carol", workspaces: []string{"ws_a"}}, seen, 8).Backlog(); len(replay) != 1 {
+		t.Fatalf("carol resumed with %d frames, want only the workspace's", len(replay))
 	}
 }
 

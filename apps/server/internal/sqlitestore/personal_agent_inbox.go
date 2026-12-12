@@ -129,8 +129,12 @@ func (s *Store) CapturePersonalAgentInbox(ctx context.Context, entry store.Perso
 			entry.ID, entry.UserID, entry.AssistantID, entry.Channel, entry.MessageID, entry.Text, entry.Status, entry.Revision,
 			entry.InputID, entry.SessionID, entry.WaitingReason, entry.LeaseUntil, entry.CreatedAt, entry.UpdatedAt, string(origin),
 			entry.RootID, "", "", "", false, false, entry.Timezone, entry.DismissedBy, entry.DismissedAt, string(attachments), string(annotations), entry.ItemID, entry.WorkspaceRef)
+		if err != nil {
+			return err
+		}
 		saved = entry
-		return err
+		tx.accountDataChanged(entry.UserID, "", store.AccountDataAssistantInbox)
+		return nil
 	})
 	return saved, err
 }
@@ -281,8 +285,17 @@ func (s *Store) PersonalAgentInboxAwaitsTurn(ctx context.Context, assistantID, i
 // the busy assistant due at once. The lease only schedules the next try, so
 // the revision a dispatcher may hold stays as it is.
 func (s *Store) ReleasePersonalAgentInboxBusy(ctx context.Context, assistantID, itemID string) error {
-	_, err := s.conn().ExecContext(ctx, `UPDATE pa_inbox SET lease_until='' WHERE assistant_id=? AND item_id=? AND status='waiting' AND waiting_reason='assistant_busy' AND lease_until<>''`, assistantID, itemID)
-	return err
+	return s.withTx(ctx, func(tx *Store) error {
+		return scanRows(ctx, tx.conn(), `UPDATE pa_inbox SET lease_until='' WHERE assistant_id=? AND item_id=? AND status='waiting' AND waiting_reason='assistant_busy' AND lease_until<>''
+			RETURNING user_id`, func(rows *sql.Rows) error {
+			var userID string
+			if err := rows.Scan(&userID); err != nil {
+				return err
+			}
+			tx.accountDataChanged(userID, "", store.AccountDataAssistantInbox)
+			return nil
+		}, assistantID, itemID)
+	})
 }
 
 func (s *Store) SavePersonalAgentInbox(ctx context.Context, entry store.PersonalAgentInboxEntry) (store.PersonalAgentInboxEntry, error) {
@@ -321,6 +334,7 @@ func (s *Store) SavePersonalAgentInbox(ctx context.Context, entry store.Personal
 		if err != nil {
 			return err
 		}
+		tx.accountDataChanged(current.UserID, "", store.AccountDataAssistantInbox)
 		saved, err = tx.GetPersonalAgentInbox(ctx, entry.AssistantID, entry.ID)
 		return err
 	})
@@ -384,6 +398,7 @@ func (s *Store) RetryPersonalAgentInbox(ctx context.Context, assistantID, id str
 		if _, err := tx.conn().ExecContext(ctx, `UPDATE pa_inbox SET status='cancelled',revision=revision+1,lease_until='',notify_pending=0,updated_at=? WHERE assistant_id=? AND id=? AND revision=?`, paNow(), assistantID, current.ID, current.Revision); err != nil {
 			return err
 		}
+		tx.accountDataChanged(current.UserID, "", store.AccountDataAssistantInbox)
 		result, err = tx.CapturePersonalAgentInbox(ctx, next)
 		return err
 	})
@@ -420,6 +435,7 @@ func (s *Store) DismissPersonalAgentInbox(ctx context.Context, assistantID, id s
 		if err != nil {
 			return err
 		}
+		tx.accountDataChanged(current.UserID, "", store.AccountDataAssistantInbox)
 		result, err = tx.GetPersonalAgentInbox(ctx, assistantID, id)
 		return err
 	})

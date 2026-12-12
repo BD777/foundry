@@ -353,9 +353,13 @@ func (s *Store) MarkAssistantHomeAnswer(ctx context.Context, assistantID, at str
 				return nil
 			}
 		}
-		_, err = tx.conn().ExecContext(ctx, `UPDATE assistants SET home_answer_at = ? WHERE id = ?`,
-			parsed.Format(time.RFC3339Nano), assistantID)
-		return err
+		var owner string
+		if err := tx.conn().QueryRowContext(ctx, `UPDATE assistants SET home_answer_at = ? WHERE id = ? RETURNING owner_user_id`,
+			parsed.Format(time.RFC3339Nano), assistantID).Scan(&owner); err != nil {
+			return err
+		}
+		tx.accountDataChanged(owner, "", store.AccountDataAssistantUnread)
+		return nil
 	})
 }
 
@@ -363,8 +367,17 @@ func (s *Store) MarkAssistantHomeAnswer(ctx context.Context, assistantID, at str
 // conversation to its newest answer (DEV-278). The update reads the answer
 // time in the same statement, so an answer recorded after it stays unseen.
 func (s *Store) MarkAssistantHomeSeen(ctx context.Context, assistantID string) error {
-	_, err := s.conn().ExecContext(ctx, `UPDATE assistants SET home_seen_at = home_answer_at WHERE id = ?`, assistantID)
-	return err
+	var owner string
+	err := s.conn().QueryRowContext(ctx, `UPDATE assistants SET home_seen_at = home_answer_at WHERE id = ? AND home_seen_at <> home_answer_at
+		RETURNING owner_user_id`, assistantID).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.accountDataChanged(owner, "", store.AccountDataAssistantUnread)
+	return nil
 }
 
 // AssistantHomeUnread is the newest answer and whether the person has seen

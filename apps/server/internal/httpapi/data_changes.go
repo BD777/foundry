@@ -25,7 +25,14 @@ var foundryDataChangeInterval = time.Second
 type dataChanges struct {
 	stream          snapshotStream
 	composerCatalog *composerCatalogCache
-	throttle        *eventstream.Throttle[string, changedFields]
+	throttle        *eventstream.Throttle[dataAudience, changedFields]
+}
+
+// dataAudience is whom a change is announced to: a workspace's viewers
+// ("" for every stream), or one account's own streams.
+type dataAudience struct {
+	workspaceID string
+	account     string
 }
 
 // snapshotStream is a stream that also puts cached snapshots out of date
@@ -40,7 +47,7 @@ type snapshotStream interface {
 
 func newDataChanges(stream snapshotStream) *dataChanges {
 	changes := &dataChanges{stream: stream}
-	changes.throttle = eventstream.NewThrottle(eventstream.ThrottleOptions[string, changedFields]{
+	changes.throttle = eventstream.NewThrottle(eventstream.ThrottleOptions[dataAudience, changedFields]{
 		Window:  func() time.Duration { return foundryDataChangeInterval },
 		Leading: true,
 		Merge:   changedFields.with,
@@ -52,12 +59,23 @@ func newDataChanges(stream snapshotStream) *dataChanges {
 // changed announces a committed change to the named foundry-data fields
 // for workspaceID ("" for every workspace); no field names any.
 func (d *dataChanges) changed(workspaceID string, resources ...string) {
-	d.stream.InvalidateFor(changeCaller())
+	d.announce(dataAudience{workspaceID: workspaceID}, changeCaller(), resources)
+}
+
+// changedForAccount announces a committed change to the named fields of
+// what every workspace's view shows (workspaceId "") to the one account
+// that sees it, such as a device on no workspace, seen only by its owner.
+func (d *dataChanges) changedForAccount(userID string, resources ...string) {
+	d.announce(dataAudience{account: userID}, changeCaller(), resources)
+}
+
+func (d *dataChanges) announce(audience dataAudience, cause string, resources []string) {
+	d.stream.InvalidateFor(cause)
 	fields := fieldsOf(resources)
 	if d.composerCatalog != nil && composerCatalogChanged(fields) {
 		d.composerCatalog.invalidate()
 	}
-	d.throttle.Add(workspaceID, fields)
+	d.throttle.Add(audience, fields)
 }
 
 // changeCaller names the function that announced a change, past
@@ -80,10 +98,11 @@ func changeCaller() string {
 }
 
 // publish sends one announcement. A global one carries no data, so it
-// reaches every stream.
-func (d *dataChanges) publish(workspaceID string, fields changedFields) {
-	foundryDataChangedEvent.Publish(d.stream, eventstream.Route{Workspace: workspaceID, Everyone: workspaceID == ""},
-		browserevent.FoundryDataChangedPayload{WorkspaceID: workspaceID, Resources: fields.list()})
+// reaches every stream unless it names its account.
+func (d *dataChanges) publish(audience dataAudience, fields changedFields) {
+	route := eventstream.Route{Workspace: audience.workspaceID, Everyone: audience.workspaceID == "", Account: audience.account}
+	foundryDataChangedEvent.Publish(d.stream, route,
+		browserevent.FoundryDataChangedPayload{WorkspaceID: audience.workspaceID, Resources: fields.list()})
 }
 
 // changedFields is the foundry-data fields changes touched; nil stands for

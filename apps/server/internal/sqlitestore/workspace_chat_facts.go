@@ -159,6 +159,12 @@ func (s *Store) SetWorkspaceChatReadState(ctx context.Context, userID, sessionID
 			return err
 		}
 		acknowledge := !unread && answer == revision && (open || answer != "")
+		var before store.WorkspaceChatReadState
+		err := tx.conn().QueryRowContext(ctx, `SELECT revision,forced,opened_at FROM workspace_chat_reads WHERE user_id=? AND session_id=?`, userID, sessionID).Scan(&before.Revision, &before.Forced, &before.OpenedAt)
+		stored := err == nil
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
 		if _, err := tx.conn().ExecContext(ctx, `INSERT INTO workspace_chat_reads(user_id,session_id,workspace_id,revision,forced,opened_at)
 			VALUES(?,?,?, ?,?,?) ON CONFLICT(user_id,session_id) DO UPDATE SET
 			revision=CASE WHEN ? THEN excluded.revision ELSE workspace_chat_reads.revision END,
@@ -168,7 +174,13 @@ func (s *Store) SetWorkspaceChatReadState(ctx context.Context, userID, sessionID
 			acknowledge, acknowledge); err != nil {
 			return err
 		}
-		return tx.reader().QueryRowContext(ctx, `SELECT revision,forced,opened_at FROM workspace_chat_reads WHERE user_id=? AND session_id=?`, userID, sessionID).Scan(&state.Revision, &state.Forced, &state.OpenedAt)
+		if err := tx.reader().QueryRowContext(ctx, `SELECT revision,forced,opened_at FROM workspace_chat_reads WHERE user_id=? AND session_id=?`, userID, sessionID).Scan(&state.Revision, &state.Forced, &state.OpenedAt); err != nil {
+			return err
+		}
+		if !stored || state != before {
+			tx.accountDataChanged(userID, workspaceID, store.AccountDataChatReadState)
+		}
+		return nil
 	})
 	return state, err
 }
