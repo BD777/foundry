@@ -26,6 +26,10 @@ import {
   antigravityInvocationWithProxy,
   requireAntigravityLogin,
 } from "../../harness/native/antigravity.js";
+import { nativeCli } from "../../harness/native/native-cli.js";
+import { antigravitySubagentWork } from "../../native-work/antigravity.js";
+import { registerNativeWorkController } from "../../native-work/types.js";
+import { recordNativeWork } from "../../session-work/supervisor.js";
 import {
   profileID,
   type AgentProfileLocalConfig,
@@ -398,7 +402,8 @@ export async function runAntigravityWorkspaceSession(
     matchedTaskId?: string;
   }> = [];
   const turnSubagents = new Map<string, AntigravitySubagentRecord>();
-  const settledSubagents = new Set<string>();
+  const settledSubagents = new Map<string, "completed" | "failed">();
+  let lastSubagentHeartbeatAt = 0;
   const runningToolIds = new Set<string>();
   let toolIntervalStart: number | undefined;
   let toolMs = 0;
@@ -412,6 +417,7 @@ export async function runAntigravityWorkspaceSession(
   let client: AcpClient | undefined;
   let stopCancel = () => {};
   let stopSteer = () => {};
+  let unregisterWork: (() => void) | undefined;
   let disposeSkills: (() => void) | undefined;
   let mcpTokenSource:
     Awaited<ReturnType<typeof serveFoundryMcpToken>> | undefined;
@@ -424,6 +430,24 @@ export async function runAntigravityWorkspaceSession(
   try {
     const resolvedProfileId = profileID(profile);
     requireAntigravityLogin(resolvedProfileId);
+    const antigravityVersion = nativeCli("antigravity").version || "unknown";
+    const sandboxed = Boolean(process.argv[1]?.includes("host-child"));
+    unregisterWork = registerNativeWorkController(session.id, {
+      inspect(taskId) {
+        const settled = settledSubagents.get(taskId);
+        if (settled) return settled;
+        if (turnSubagents.has(taskId)) return "running";
+        return "unknown";
+      },
+      canStop() {
+        return false;
+      },
+      async stop() {
+        throw new Error(
+          "Antigravity native subagents cannot be stopped individually",
+        );
+      },
+    });
     const brainDir = join(
       antigravityHome(resolvedProfileId),
       ".gemini",
@@ -437,14 +461,31 @@ export async function runAntigravityWorkspaceSession(
       usage?: AntigravitySubagentRecord["usage"],
     ) => {
       if (settledSubagents.has(entry.taskId)) return;
-      settledSubagents.add(entry.taskId);
+      settledSubagents.set(entry.taskId, outcome);
       markAntigravitySubagentEnded(entry.taskId);
+      const endedAt = new Date().toISOString();
       upsertAntigravitySubagentRecord(sessionsRoot, session.id, {
         ...entry,
         status: outcome,
         ...(summary ? { summary } : {}),
         ...(usage ? { usage } : {}),
       });
+      recordNativeWork(
+        session.id,
+        antigravitySubagentWork(
+          {
+            taskId: entry.taskId,
+            title: entry.title,
+            startedAt: entry.startedAt,
+            status: outcome,
+            endedAt,
+          },
+          {
+            sessionId: nativeId || session.nativeSessionId || "",
+            version: antigravityVersion,
+          },
+        ),
+      );
       await emit(
         outcome === "completed"
           ? processLabels.subtaskCompleted
@@ -476,6 +517,7 @@ export async function runAntigravityWorkspaceSession(
       ) {
         return;
       }
+      const nowIso = new Date().toISOString();
       const entry: AntigravitySubagentRecord = {
         taskId: params.conversationId,
         toolUseId: params.toolUseId,
@@ -488,11 +530,30 @@ export async function runAntigravityWorkspaceSession(
         ...(params.prompt ? { prompt: params.prompt } : {}),
         brainDir,
         parentNativeId: nativeId || undefined,
-        startedAt: params.startedAt || new Date().toISOString(),
+        startedAt: params.startedAt || nowIso,
+        status: "running",
+        ownerPid: process.pid,
+        ...(sandboxed ? { sandboxed: true } : {}),
+        heartbeatAt: nowIso,
       };
       turnSubagents.set(entry.taskId, entry);
       markAntigravitySubagentRunning(entry.taskId);
       upsertAntigravitySubagentRecord(sessionsRoot, session.id, entry);
+      recordNativeWork(
+        session.id,
+        antigravitySubagentWork(
+          {
+            taskId: entry.taskId,
+            title: entry.title,
+            startedAt: entry.startedAt,
+            status: "running",
+          },
+          {
+            sessionId: nativeId || session.nativeSessionId || "",
+            version: antigravityVersion,
+          },
+        ),
+      );
       ensureSubagentPolling();
       await emit(processLabels.startingSubtask, entry.title, undefined, {
         taskId: entry.taskId,
@@ -598,6 +659,11 @@ export async function runAntigravityWorkspaceSession(
           ? await readAntigravityTranscript(resolvedProfileId, nativeId)
           : "");
       await syncTurnSubagents(transcriptText);
+      const nowMs = Date.now();
+      const refreshHeartbeat = nowMs - lastSubagentHeartbeatAt >= 15_000;
+      const heartbeatIso = refreshHeartbeat
+        ? new Date(nowMs).toISOString()
+        : undefined;
       for (const entry of turnSubagents.values()) {
         if (settledSubagents.has(entry.taskId)) continue;
         const state = await inspectAntigravitySubagentState(
@@ -606,8 +672,17 @@ export async function runAntigravityWorkspaceSession(
         );
         if (state.completed) {
           await settleSubagent(entry, "completed", state.summary, state.usage);
+        } else if (heartbeatIso) {
+          upsertAntigravitySubagentRecord(sessionsRoot, session.id, {
+            ...entry,
+            status: "running",
+            ownerPid: process.pid,
+            ...(sandboxed ? { sandboxed: true } : {}),
+            heartbeatAt: heartbeatIso,
+          });
         }
       }
+      if (refreshHeartbeat) lastSubagentHeartbeatAt = nowMs;
     };
     const ensureSubagentPolling = () => {
       if (subagentPollTimer) return;
@@ -1246,10 +1321,29 @@ export async function runAntigravityWorkspaceSession(
               });
             continue;
           }
-          if (!option)
+          if (!option) {
+            if (category === "thought_level") continue;
             throw new Error(
               `Antigravity did not advertise a ${category} option.`,
             );
+          }
+          if (category === "thought_level" && Array.isArray(option.options)) {
+            const allowed = option.options
+              .flatMap(
+                (entry: {
+                  value?: string;
+                  options?: Array<{ value?: string }>;
+                }) => entry.options ?? [entry],
+              )
+              .flatMap((entry: { value?: string }) =>
+                typeof entry.value === "string" && entry.value
+                  ? [entry.value]
+                  : [],
+              );
+            if (allowed.length > 0 && !allowed.includes(value)) {
+              continue;
+            }
+          }
           if (option.currentValue !== value) {
             const changed = await acp.request("session/set_config_option", {
               sessionId: nativeId,
@@ -1450,15 +1544,35 @@ export async function runAntigravityWorkspaceSession(
     clearTimeout(steerCancelDeadline);
     clearTimeout(subagentRetryTimer);
     clearInterval(subagentPollTimer);
+    const endedAt = new Date().toISOString();
+    const fallbackVersion = nativeCli("antigravity").version || "unknown";
     for (const entry of turnSubagents.values()) {
       if (!settledSubagents.has(entry.taskId)) {
+        settledSubagents.set(entry.taskId, "failed");
         markAntigravitySubagentEnded(entry.taskId);
         upsertAntigravitySubagentRecord(sessionsRoot, session.id, {
           ...entry,
           status: "failed",
         });
+        recordNativeWork(
+          session.id,
+          antigravitySubagentWork(
+            {
+              taskId: entry.taskId,
+              title: entry.title,
+              startedAt: entry.startedAt,
+              status: "failed",
+              endedAt,
+            },
+            {
+              sessionId: nativeId || session.nativeSessionId || "",
+              version: fallbackVersion,
+            },
+          ),
+        );
       }
     }
+    unregisterWork?.();
     stopCancel();
     stopSteer();
     cancel.abort();

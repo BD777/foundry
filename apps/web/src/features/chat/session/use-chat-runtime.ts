@@ -14,6 +14,10 @@ import {
 import type { CreateAgentProfileInput } from "../../../api-types";
 import { mergeModelOptionLists } from "../../../lib/model-options";
 import {
+  catalogModel,
+  supportedAntigravityEffort,
+} from "../../../lib/agent-effort";
+import {
   buildPickerAgentOptions,
   modelControlProfile,
   promotedLegacyAgentIds,
@@ -235,14 +239,45 @@ export function useChatRuntime({
       if (!selectedAgent?.id) {
         return;
       }
-      const override = { ...(overrides[selectedAgent.id] ?? {}), ...patch };
+      let normalized = patch;
+      if (
+        selectedAgent.provider === "antigravity" &&
+        patch.model !== undefined &&
+        patch.antigravityEffort === undefined &&
+        selectedModelOptions.length > 0
+      ) {
+        const currentEffort =
+          (overrides[selectedAgent.id] ?? {}).antigravityEffort ??
+          selectedProfile?.antigravityEffort ??
+          "";
+        if (
+          currentEffort &&
+          !supportedAntigravityEffort(
+            catalogModel(selectedModelOptions, patch.model),
+            currentEffort,
+          )
+        ) {
+          normalized = { ...patch, antigravityEffort: "" };
+        }
+      }
+      const override = {
+        ...(overrides[selectedAgent.id] ?? {}),
+        ...normalized,
+      };
       setOverrides((current) => ({ ...current, [selectedAgent.id]: override }));
       rememberChatRuntimeChoice(threadKey, {
         agentId: selectedAgent.id,
         override,
       });
     },
-    [overrides, selectedAgent?.id, threadKey],
+    [
+      overrides,
+      selectedAgent?.id,
+      selectedAgent?.provider,
+      selectedModelOptions,
+      selectedProfile?.antigravityEffort,
+      threadKey,
+    ],
   );
   const resetOverride = useCallback((): void => {
     if (!selectedAgent?.id) {

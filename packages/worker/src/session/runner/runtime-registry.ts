@@ -4,6 +4,8 @@ import type {
   AgentSubagentSummary,
   AgentSubagentTranscript,
   NativeRuntimeId,
+  SessionWork,
+  WorkObservation,
 } from "@bd777/foundry-protocol";
 import {
   antigravityExecutable,
@@ -18,13 +20,16 @@ import {
   profileID,
   type AgentProfileLocalConfig,
 } from "../../harness/profiles.js";
+import { nativeWorkController } from "../../native-work/types.js";
 import type { ManagedSkillRuntime } from "../../skills/skill-materializer.js";
 import { ensureFreshClaudeLogin } from "../provider-credentials.js";
-import type {
-  AgentSessionRunResult,
-  SessionEventEmitter,
+import {
+  activeClaudeRuntimes,
+  type AgentSessionRunResult,
+  type SessionEventEmitter,
 } from "../session-state.js";
 import {
+  inspectAntigravitySubagentWork,
   listAntigravitySubagentDigests,
   listAntigravitySubagents,
   readAntigravitySubagentTranscript,
@@ -61,10 +66,22 @@ export interface RuntimeSandboxPrep {
   connectSockets: string[];
 }
 
+export interface RuntimeNativeWorkAdapter {
+  inspect(
+    sessionId: string,
+    sourceId: string,
+    kind?: SessionWork["kind"],
+    workspacePath?: string,
+  ): WorkObservation["status"];
+  canStop?(sessionId: string, sourceId: string): boolean;
+  stop?(sessionId: string, sourceId: string): Promise<void>;
+}
+
 /**
  * Foundry-facing execution contract per native runtime.
- * All runtime-specific launch, sandbox, credential-refresh and subagent-inspection
- * hooks live behind this interface so orchestrators stay runtime-agnostic.
+ * All runtime-specific launch, sandbox, credential-refresh, native-work and
+ * subagent-inspection hooks live behind this interface so orchestrators stay
+ * runtime-agnostic.
  */
 export interface SessionRuntimeRunner {
   readonly id: NativeRuntimeId;
@@ -72,6 +89,8 @@ export interface SessionRuntimeRunner {
   readonly sandboxUnsupportedReason?: string;
   readonly supportsSubagents: boolean;
   readonly steer: SteerCapabilities;
+  /** Live native work (subagents, timers, background tasks) observation & control. */
+  readonly nativeWork?: RuntimeNativeWorkAdapter;
   /** Env variable carrying the host-resolved CLI path into a sandboxed child. */
   readonly executableEnvKey: string;
   /** Resolve the native CLI executable on the host (may throw when missing). */
@@ -107,6 +126,11 @@ export interface SessionRuntimeRunner {
   runTurn(input: SessionTurnInput): Promise<AgentSessionRunResult>;
 }
 
+const claudeRuntimeForSession = (sessionId: string) =>
+  [...activeClaudeRuntimes.values()].find(
+    (r) => r.foundrySessionId === sessionId && !r.closed,
+  );
+
 const runners: Record<NativeRuntimeId, SessionRuntimeRunner> = {
   claude: {
     id: "claude",
@@ -114,6 +138,34 @@ const runners: Record<NativeRuntimeId, SessionRuntimeRunner> = {
     supportsSubagents: true,
     executableEnvKey: "FOUNDRY_CLAUDE_BIN",
     resolveExecutable: () => resolveClaudeCommand(),
+    nativeWork: {
+      canStop(sessionId) {
+        return Boolean(claudeRuntimeForSession(sessionId)?.query?.stopTask);
+      },
+      inspect(sessionId, sourceId, kind) {
+        const runtime = claudeRuntimeForSession(sessionId);
+        if (kind === "schedule" && runtime?.timers?.isFiring(sourceId))
+          return "running";
+        if (kind === "schedule")
+          return runtime?.timers
+            ?.snapshot()
+            .some((task) => task.id === sourceId)
+            ? "idle"
+            : "unknown";
+        const task = runtime?.background?.record(sourceId);
+        if (task) return task.status === "ended" ? "unknown" : task.status;
+        return runtime?.background?.runsSubagent(sourceId)
+          ? "running"
+          : "unknown";
+      },
+      async stop(sessionId, sourceId) {
+        const runtime = claudeRuntimeForSession(sessionId);
+        if (!runtime?.query?.stopTask)
+          throw new Error("Native task controller is unavailable");
+        runtime.background?.requestStop(sourceId);
+        await runtime.query.stopTask(sourceId);
+      },
+    },
     async prepareHostLogin(profile) {
       if (profile.command || profile.connectionType !== "local_login") {
         return undefined;
@@ -147,6 +199,22 @@ const runners: Record<NativeRuntimeId, SessionRuntimeRunner> = {
     supportsSubagents: false,
     executableEnvKey: "FOUNDRY_CODEX_BIN",
     resolveExecutable: () => resolveCodexCommand(),
+    nativeWork: {
+      canStop(sessionId, sourceId) {
+        return nativeWorkController(sessionId)?.canStop(sourceId) === true;
+      },
+      inspect(sessionId, sourceId, kind) {
+        return (
+          nativeWorkController(sessionId)?.inspect(sourceId, kind) ?? "unknown"
+        );
+      },
+      async stop(sessionId, sourceId) {
+        const controller = nativeWorkController(sessionId);
+        if (!controller)
+          throw new Error("Native task controller is unavailable");
+        return controller.stop(sourceId);
+      },
+    },
     steer: {
       modes: ["boundary", "interrupt"],
       interruptBehavior: "preempt",
@@ -169,6 +237,26 @@ const runners: Record<NativeRuntimeId, SessionRuntimeRunner> = {
     supportsSubagents: true,
     executableEnvKey: "FOUNDRY_ANTIGRAVITY_BIN",
     resolveExecutable: () => antigravityExecutable(),
+    nativeWork: {
+      canStop(sessionId, sourceId) {
+        return nativeWorkController(sessionId)?.canStop(sourceId) === true;
+      },
+      inspect(sessionId, sourceId, kind, workspacePath) {
+        const live = nativeWorkController(sessionId)?.inspect(sourceId, kind);
+        if (live && live !== "unknown") return live;
+        return inspectAntigravitySubagentWork(
+          workspacePath,
+          sessionId,
+          sourceId,
+        );
+      },
+      async stop(sessionId, sourceId) {
+        const controller = nativeWorkController(sessionId);
+        if (!controller)
+          throw new Error("Native task controller is unavailable");
+        return controller.stop(sourceId);
+      },
+    },
     prepareSandbox: (profile, scratchHome) =>
       prepareAntigravitySandbox(profileID(profile), scratchHome),
     listSubagents: listAntigravitySubagents,

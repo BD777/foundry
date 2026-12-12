@@ -1,5 +1,12 @@
 import { useId, useState, type ReactNode } from "react";
-import { ArrowRight, Bell, Check, Info, ScrollText } from "lucide-react";
+import {
+  ArrowRight,
+  Bell,
+  Check,
+  CircleCheck,
+  Info,
+  ScrollText,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
 import { Alert } from "../../components/ui/alert";
@@ -48,12 +55,21 @@ export function NoticeItemCard({
   const note = (item.note || item.excerpt || item.title).trim();
   const isDigest = item.source === "digest";
   const isReminder = item.source === "reminder";
-  const sourceKey = isReminder
-    ? "source.reminder"
-    : isDigest
-      ? "source.digest"
-      : "source.notice";
-  const Icon = isReminder ? Bell : isDigest ? ScrollText : Info;
+  const isItemDone = item.source === "item_done";
+  const sourceKey = isItemDone
+    ? "source.item_done"
+    : isReminder
+      ? "source.reminder"
+      : isDigest
+        ? "source.digest"
+        : "source.notice";
+  const Icon = isItemDone
+    ? CircleCheck
+    : isReminder
+      ? Bell
+      : isDigest
+        ? ScrollText
+        : Info;
   const dismiss = async () => {
     if (busy) return;
     setBusy(true);
@@ -73,12 +89,28 @@ export function NoticeItemCard({
   const heading = (
     <PendingCardHeader
       titleId={titleId}
-      title={isDigest && item.title.trim() !== note ? item.title : t(sourceKey)}
+      title={
+        isItemDone && item.title.trim()
+          ? item.title
+          : isDigest && item.title.trim() !== note
+            ? item.title
+            : t(sourceKey)
+      }
       rowHeader={rowHeader}
       sourceLine={sourceLine}
       status={
-        <Badge dot={false} size="xs">
-          {t(resolved ? pendingStatusKey(item) : "item.noticeStatus")}
+        <Badge
+          dot={false}
+          size="xs"
+          tone={!resolved && isItemDone ? "online" : "neutral"}
+        >
+          {t(
+            resolved
+              ? pendingStatusKey(item)
+              : isItemDone
+                ? "item.doneNoticeStatus"
+                : "item.noticeStatus",
+          )}
         </Badge>
       }
     />
@@ -95,7 +127,7 @@ export function NoticeItemCard({
           aria-hidden="true"
           className={resolved ? "opacity-60" : undefined}
           size="chat"
-          tone={resolved ? "muted" : "brass"}
+          tone={resolved ? "muted" : isItemDone ? "green" : "brass"}
         >
           <Icon size={15} />
         </IconBox>
@@ -106,9 +138,19 @@ export function NoticeItemCard({
         actions={
           !resolved ? (
             <>
-              {item.sessionId ? (
-                <Button onClick={() => onOpenMessage(item)} size="sm">
-                  {t("item.openMessage")}
+              {item.sessionId || item.itemId ? (
+                <Button
+                  onClick={() => {
+                    if (isItemDone) {
+                      void pending
+                        .changeState(item, "dismissed")
+                        .catch(() => {});
+                    }
+                    onOpenMessage(item);
+                  }}
+                  size="sm"
+                >
+                  {t(item.sessionId ? "item.openMessage" : "item.openItem")}
                   <ArrowRight aria-hidden="true" size={14} />
                 </Button>
               ) : null}
@@ -145,7 +187,11 @@ export function NoticeItemCard({
           )
         }
       >
-        <QuestionProse clamp={3} moreLabel={t("item.showMore")} size="sm">
+        <QuestionProse
+          clamp={isItemDone ? 4 : 3}
+          moreLabel={t("item.showMore")}
+          size="sm"
+        >
           {note}
         </QuestionProse>
         {error ? <Alert size="compact" title={error} tone="error" /> : null}

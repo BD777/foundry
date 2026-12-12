@@ -142,8 +142,35 @@ function SubagentDetail({
   transcript: AgentSubagentTranscript;
 }) {
   const { t } = useTranslation("chat");
+  const statusLabel = t(`contextCard.subagentStatus.${transcript.status}`);
+  const statusTone =
+    transcript.status === "failed"
+      ? "error"
+      : transcript.status === "completed"
+        ? "success"
+        : "info";
+  const statusSummary = transcript.usage
+    ? `${statusLabel} · ${t("detail.subagentUsage", {
+        usage: subagentUsageSummary(transcript.usage),
+      })}`
+    : statusLabel;
   if (!transcript.messages?.length) {
-    return <DetailMessage>{t("detail.subagentEmpty")}</DetailMessage>;
+    return (
+      <div
+        className={cn(
+          "w-full min-w-0 pt-6 pb-[54px]",
+          "px-[clamp(20px,5cqi,34px)] @max-[460px]/fdy-chat-detail:px-4 max-sidebar:px-5",
+        )}
+      >
+        <Alert
+          className="mb-5"
+          size="compact"
+          title={statusSummary}
+          tone={statusTone}
+        />
+        <DetailMessage>{t("detail.subagentEmpty")}</DetailMessage>
+      </div>
+    );
   }
   return (
     <div
@@ -152,15 +179,12 @@ function SubagentDetail({
         "px-[clamp(20px,5cqi,34px)] @max-[460px]/fdy-chat-detail:px-4 max-sidebar:px-5",
       )}
     >
-      {transcript.usage ? (
-        <Alert
-          className="mb-5"
-          size="compact"
-          title={t("detail.subagentUsage", {
-            usage: subagentUsageSummary(transcript.usage),
-          })}
-        />
-      ) : null}
+      <Alert
+        className="mb-5"
+        size="compact"
+        title={statusSummary}
+        tone={statusTone}
+      />
       <ChatMessageList
         className="m-0 w-full max-w-full min-w-0"
         messages={chatMessagesForSubagentTranscript(transcript)}

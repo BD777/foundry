@@ -21,6 +21,10 @@ func (s sweepStore) SweepArchiveFinishedItems(context.Context, time.Time, time.D
 	return s.archived, nil
 }
 
+func (s sweepStore) ResolvePendingItems(context.Context, store.PendingResolution) (int, error) {
+	return 0, nil
+}
+
 // The sweep archives the ended helper sessions of each item it archives,
 // through the port, and a session the port cannot archive is reported with
 // its item while the other items still go.

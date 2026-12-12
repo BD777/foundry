@@ -11,6 +11,13 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
+func nativeSource(session store.AgentSession) string {
+	if store.IsNativeRuntime(session.Provider) {
+		return session.Provider
+	}
+	return "claude"
+}
+
 func ID(sessionID, source, sourceID string) string {
 	sum := sha256.Sum256([]byte(sessionID + "\x00" + source + "\x00" + sourceID))
 	return "work_" + hex.EncodeToString(sum[:16])
@@ -26,7 +33,7 @@ func NativeInfo(session store.AgentSession, id, discovery string) *store.NativeW
 	return &store.NativeWorkInfo{Runtime: session.Provider, Version: "unknown", SessionID: session.NativeSessionID, TaskID: id, Discovery: discovery, Observation: "available", Controls: map[string]string{"stop": "unavailable", "pause": "unsupported", "resume": "unsupported"}}
 }
 func Timer(session store.AgentSession, timer store.SessionKeptTimer) store.SessionWork {
-	w := Base(session, "schedule", "claude", timer.ID, strings.SplitN(timer.Prompt, "\n", 2)[0])
+	w := Base(session, "schedule", nativeSource(session), timer.ID, strings.SplitN(timer.Prompt, "\n", 2)[0])
 	w.CreatedAt = timer.FirstSeenAt
 	w.Spec = store.WorkSpec{Schedule: timer.Schedule, Recurring: timer.Recurring, Prompt: timer.Prompt, NativeSessionID: session.NativeSessionID, Target: "continue_thread"}
 	if first, err := time.Parse(time.RFC3339Nano, timer.FirstSeenAt); err == nil && timer.Recurring {
@@ -50,6 +57,7 @@ func FromEvents(session store.AgentSession) []store.SessionWork {
 	// Tasks whose outcome the inventory names; their lifecycle end only adds
 	// what the inventory lacks.
 	inventoried := map[string]bool{}
+	source := nativeSource(session)
 	now := time.Now().UTC()
 	for _, e := range session.Events {
 		m := e.Metadata
@@ -64,7 +72,7 @@ func FromEvents(session store.AgentSession) []store.SessionWork {
 				}
 				known, exists := items[task.ID]
 				knownEnd := exists && terminalWorkStatus(known.Observation.Status)
-				w := Base(session, kind, "claude", task.ID, task.Description)
+				w := Base(session, kind, source, task.ID, task.Description)
 				w.CreatedAt = task.StartedAt
 				w.Native = NativeInfo(session, task.ID, "transcript task lifecycle")
 				w.Management = "observed"
@@ -104,7 +112,7 @@ func FromEvents(session store.AgentSession) []store.SessionWork {
 		phase := store.SubtaskEventPhase(e)
 		if m.TaskType == store.SubagentTaskType && phase == store.SubtaskStarted {
 			if _, exists := items[m.TaskID]; !exists {
-				w := Base(session, "agent", "claude", m.TaskID, e.Detail)
+				w := Base(session, "agent", source, m.TaskID, e.Detail)
 				w.CreatedAt = e.At
 				w.Native = NativeInfo(session, m.TaskID, "transcript agent lifecycle")
 				w.Management = "observed"
@@ -123,7 +131,7 @@ func FromEvents(session store.AgentSession) []store.SessionWork {
 			if m.TaskType == store.SubagentTaskType {
 				kind = "agent"
 			}
-			w = Base(session, kind, "claude", m.TaskID, e.Detail)
+			w = Base(session, kind, source, m.TaskID, e.Detail)
 			w.Native = NativeInfo(session, m.TaskID, "transcript task lifecycle")
 			w.Management = "observed"
 			w.AllowedActions = []string{}

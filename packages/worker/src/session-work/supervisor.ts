@@ -16,12 +16,14 @@ import {
   isStandaloneWork,
   sessionSources,
   type AgentSession,
+  type NativeRuntimeId,
   type SessionWork,
   type SessionWorkList,
   type WorkObservation,
   type AgentBackgroundTask,
   type WorkRun,
 } from "@bd777/foundry-protocol";
+import { isNativeWorkRuntime } from "../native-work/types.js";
 import { daemonRequestHeaders } from "../transport/server-http.js";
 import { foundryStatePath } from "../platform/state-root.js";
 import {
@@ -55,6 +57,7 @@ interface WorkRuntimeAdapter {
     sourceId: string,
     source?: string,
     kind?: SessionWork["kind"],
+    workspacePath?: string,
   ) => WorkObservation["status"];
   stop: (sessionId: string, sourceId: string, source?: string) => Promise<void>;
   stopScheduledRun: (
@@ -573,12 +576,13 @@ export class WorkSupervisor {
     },
     version = "unknown",
     nativeSessionId?: string,
+    runtime: NativeRuntimeId = "claude",
   ) {
     const taskId = event.metadata?.taskId;
     if (!taskId) return;
     const session = this.sessions.get(sessionId);
     if (!session) return;
-    const id = workIdentity(sessionId, "claude", taskId),
+    const id = workIdentity(sessionId, runtime, taskId),
       existing = this.items.get(id);
     if (!existing && event.metadata?.taskType !== "local_agent") return;
     const before = existing && workFingerprint(existing);
@@ -590,7 +594,7 @@ export class WorkSupervisor {
       workspaceId: session.workspaceId,
       deviceId: session.deviceId,
       kind: "agent",
-      source: "claude",
+      source: runtime,
       sourceId: taskId,
       title: event.detail.slice(0, 250),
       management: "managed",
@@ -610,7 +614,7 @@ export class WorkSupervisor {
     item.management = "observed";
     item.allowedActions = [];
     item.native = nativeWorkInfo(
-      "claude",
+      runtime,
       version,
       nativeSessionId || session.nativeSessionId || "",
       taskId,
@@ -1130,9 +1134,7 @@ export class WorkSupervisor {
         if ((this.rejectedUntil.get(item.id) || 0) > Date.now()) continue;
         if (
           (item.kind !== "schedule" || item.source === "claude") &&
-          (item.source === "claude" ||
-            item.source === "codex" ||
-            item.source === "process") &&
+          (isNativeWorkRuntime(item.source) || item.source === "process") &&
           item.observation.confirmedRevision === item.revision &&
           !item.observation.error &&
           ["completed", "failed", "stopped"].includes(item.observation.status)
@@ -1301,20 +1303,20 @@ export class WorkSupervisor {
           item.sourceId || "",
           item.source,
           item.kind,
+          session.workspacePath,
         ) ?? "unknown";
       item.native.observation =
         status === "unknown" ? "unavailable" : "available";
+      const ended = ["completed", "failed", "stopped"].includes(status);
       return {
         ...item.observation,
         status,
         at,
+        ...(ended && !item.observation.endedAt ? { endedAt: at } : {}),
         confirmedRevision: item.revision,
       };
     }
-    if (
-      item.kind !== "schedule" &&
-      (item.source === "claude" || item.source === "codex")
-    ) {
+    if (item.kind !== "schedule" && isNativeWorkRuntime(item.source)) {
       if (item.native) {
         const available =
           this.runtime?.canStop?.(
@@ -1331,6 +1333,8 @@ export class WorkSupervisor {
           item.sessionId,
           item.sourceId || "",
           item.source,
+          item.kind,
+          session.workspacePath,
         ) ?? "unknown";
       const actual =
         status === "unknown" && item.observation.endedAt
@@ -1350,6 +1354,8 @@ export class WorkSupervisor {
                 item.sessionId,
                 item.sourceId || "",
                 item.source,
+                item.kind,
+                session.workspacePath,
               ) ?? "unknown");
         if (after === "running" || after === "unknown")
           throw new Error("Native task termination not yet confirmed");

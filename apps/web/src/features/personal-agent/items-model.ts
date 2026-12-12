@@ -216,6 +216,29 @@ export function summaryHeadline(summary: string | undefined): string {
   return "";
 }
 
+/**
+ * The one-line conclusion of a finished item: its summary first, then the
+ * latest delivered deliverable's conclusion (or text), then recorded evidence.
+ */
+export function itemConclusionHeadline(item: PersonalAgentItem): string {
+  const fromSummary = summaryHeadline(item.summary);
+  if (fromSummary) return fromSummary;
+  const deliverables = item.plan?.deliverables ?? [];
+  for (let i = deliverables.length - 1; i >= 0; i--) {
+    const d = deliverables[i]!;
+    if (d.state !== "delivered") continue;
+    const fromConclusion =
+      summaryHeadline(d.conclusion) || summaryHeadline(d.text);
+    if (fromConclusion) return fromConclusion;
+  }
+  const evidence = item.plan?.evidence ?? [];
+  for (let i = evidence.length - 1; i >= 0; i--) {
+    const fromEvidence = summaryHeadline(evidence[i]?.summary);
+    if (fromEvidence) return fromEvidence;
+  }
+  return "";
+}
+
 /** The sessions an item's helpers run; the side card hides them from 「其他执行」. */
 export function linkedSessionIds(items: PersonalAgentItem[]): Set<string> {
   return new Set(items.flatMap((item) => item.helpers.map((h) => h.sessionId)));

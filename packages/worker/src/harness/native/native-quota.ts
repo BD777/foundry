@@ -79,10 +79,12 @@ const claudeQuotaDefinitions: readonly {
 ];
 const claudeRateLimitDefinitions = [
   ...claudeQuotaDefinitions,
+  // Claude Code labels this window "Fable limit" (overage-included models).
   {
     id: "seven_day_overage_included",
     windowMinutes: 10080,
-    scope: "unknown" as const,
+    label: "Fable",
+    scope: "model" as const,
   },
   { id: "overage", scope: "unknown" as const },
 ];

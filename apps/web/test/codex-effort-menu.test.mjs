@@ -4,8 +4,13 @@ import test from "node:test";
 
 register("./bundler-resolve.mjs", import.meta.url);
 
-const { catalogModel, codexEffortOptions, effortLabel } =
-  await import("../src/lib/agent-effort.ts");
+const {
+  antigravityEffortOptions,
+  catalogModel,
+  codexEffortOptions,
+  effortLabel,
+  supportedAntigravityEffort,
+} = await import("../src/lib/agent-effort.ts");
 const { mergeModelOptionLists } = await import("../src/lib/model-options.ts");
 const { describeModelAndEffort } =
   await import("../src/components/agent-runtime/agent-runtime-labels.ts");
@@ -134,4 +139,51 @@ test("a configured model keeps the efforts its discovered entry reports", () => 
   );
   assert.deepEqual(merged[0], astra);
   assert.deepEqual(merged[1], { id: "custom" });
+});
+
+test("Antigravity offers per-model ACP efforts (Neon vs Carbon vs Orchestrator) and drops unsupported efforts on switch", () => {
+  const neon = {
+    id: "gemini-4-neon",
+    label: "Gemini 4 Neon",
+    isDefault: true,
+    defaultReasoningEffort: "high",
+    reasoningEfforts: ["low", "medium", "high", "xhigh"],
+  };
+  const carbon = {
+    id: "gemini-4-carbon",
+    label: "Gemini 4 Carbon",
+    defaultReasoningEffort: "high",
+    reasoningEfforts: ["low", "medium", "high"],
+  };
+  const orchestrator = {
+    id: "gemini-pro-orchestrator",
+    label: "Orchestrator (Carbon)",
+  };
+  const agyCatalog = [neon, carbon, orchestrator];
+
+  assert.deepEqual(values(antigravityEffortOptions(carbon)), [
+    "low",
+    "medium",
+    "high",
+  ]);
+  assert.deepEqual(values(antigravityEffortOptions(orchestrator)), []);
+  assert.equal(catalogModel(agyCatalog, ""), neon);
+
+  const carbonView = describeModelAndEffort({
+    runtime: "antigravity",
+    antigravityEffort: "",
+    claudeEffort: "",
+    codexReasoningEffort: "",
+    modelLoadFailed: false,
+    modelLoading: false,
+    modelOptions: agyCatalog,
+    modelValue: "gemini-4-carbon",
+  });
+  assert.deepEqual(values(carbonView.effortOptions), ["low", "medium", "high"]);
+  assert.equal(carbonView.effortValue, "high");
+
+  assert.equal(supportedAntigravityEffort(carbon, "medium"), "medium");
+  assert.equal(supportedAntigravityEffort(carbon, "xhigh"), undefined);
+  assert.equal(supportedAntigravityEffort(orchestrator, "high"), undefined);
+  assert.equal(supportedAntigravityEffort(undefined, "xhigh"), "xhigh");
 });

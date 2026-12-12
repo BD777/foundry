@@ -2,6 +2,8 @@ package sqlitestore
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"testing"
@@ -759,5 +761,49 @@ func TestNativeTimerTheAgentDroppedIsNoLongerRecurring(t *testing.T) {
 	}
 	if raw := stored(); strings.Contains(raw, `"recurring":true`) {
 		t.Fatalf("a timer its agent dropped stays recurring: %s", raw)
+	}
+}
+
+func TestSavingNonClaudeNativeWorkCleansUpMisattributedClaudeRow(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	ctx := context.Background()
+	idFor := func(source string) string {
+		sum := sha256.Sum256([]byte("sess_agy\x00" + source + "\x00sub_1"))
+		return "work_" + hex.EncodeToString(sum[:16])
+	}
+	legacy := store.SessionWork{
+		ID:             idFor("claude"),
+		SessionID:      "sess_agy",
+		ThreadID:       "sess_agy",
+		WorkspaceID:    "ws_1",
+		DeviceID:       "dev_1",
+		Kind:           "agent",
+		Source:         "claude",
+		SourceID:       "sub_1",
+		Title:          "Lottery MQ Researcher",
+		Management:     "observed",
+		DesiredState:   "enabled",
+		AllowedActions: []string{},
+		Native:         &store.NativeWorkInfo{Runtime: "antigravity", Version: "unknown", SessionID: "native_agy", TaskID: "sub_1", Discovery: "transcript agent lifecycle", Observation: "unavailable"},
+		Observation:    store.WorkObservation{Status: "unknown", At: "2026-12-11T03:47:07Z"},
+	}
+	if _, err := s.SaveSessionWork(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
+	fixed := legacy
+	fixed.ID = idFor("antigravity")
+	fixed.Source = "antigravity"
+	fixed.Native = &store.NativeWorkInfo{Runtime: "antigravity", Version: "0.4.0", SessionID: "native_agy", TaskID: "sub_1", Discovery: "Antigravity subagent lifecycle", Observation: "available"}
+	fixed.Observation = store.WorkObservation{Status: "running", At: "2026-12-11T03:47:10Z"}
+	if _, err := s.SaveSessionWork(ctx, fixed); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListSessionWork(ctx, "sess_agy", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].ID != fixed.ID || list.Items[0].Source != "antigravity" || list.Items[0].Observation.Status != "running" {
+		t.Fatalf("expected single corrected antigravity row, got %+v", list.Items)
 	}
 }

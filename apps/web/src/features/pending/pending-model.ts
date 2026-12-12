@@ -5,7 +5,11 @@ import {
 } from "@bd777/foundry-protocol";
 import type { PendingItem } from "../../api";
 import type { PendingState } from "../../api/pending";
-import { pendingNoticeFact, pendingPersonal } from "../../lib/pending-display";
+import {
+  pendingNoticeFact,
+  pendingPersonal,
+  type PendingFailure,
+} from "../../lib/pending-display";
 import { clockTime } from "../../lib/time-format";
 
 export {
@@ -128,7 +132,8 @@ export function groupPendingItems(
       item.source === "assistant_inbox" ||
       item.source === "connector_write" ||
       item.source === "reminder" ||
-      item.source === "digest";
+      item.source === "digest" ||
+      item.source === "item_done";
     // An item waiting on the person belongs to that item, not a chat; so
     // does what the assistant's own conversation asks about an item.
     const waitingItem =
@@ -524,7 +529,8 @@ export function pendingPrimary(item: PendingItem): PendingPrimary {
   if (
     item.source === "notice" ||
     item.source === "reminder" ||
-    item.source === "digest"
+    item.source === "digest" ||
+    item.source === "item_done"
   )
     return "none";
   if (pendingPersonal(item)) return "open";
@@ -537,6 +543,24 @@ export function pendingPrimary(item: PendingItem): PendingPrimary {
   )
     return "open";
   return canReply ? "reply" : "open";
+}
+
+export function pendingFailureHint(
+  failure: PendingFailure,
+  t: TFunction<"pending">,
+): string {
+  if (failure.kind === "usage_limit")
+    return failure.resets
+      ? t("failure.usage_limit.hintResets", { when: failure.resets })
+      : t("failure.usage_limit.hint");
+  if (failure.kind === "provider_mismatch")
+    return t("failure.provider_mismatch.hint", {
+      chat: failure.chatProvider ?? "",
+      current: failure.currentProvider ?? "",
+    });
+  // An unclassified failure has no advice beyond its title.
+  if (failure.kind === "other") return "";
+  return t(`failure.${failure.kind}.hint`);
 }
 
 /**

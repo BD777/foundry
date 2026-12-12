@@ -57,7 +57,9 @@ export type PendingSource =
   /** A scheduled reminder for an item that came due (DEV-357). */
   | "reminder"
   /** The assistant's daily digest of open items and work (DEV-357). */
-  | "digest";
+  | "digest"
+  /** An item the assistant or a session marked done (DEV-415). */
+  | "item_done";
 
 /**
  * Who handles an open item (docs/assistant-orchestration.md §h): the person

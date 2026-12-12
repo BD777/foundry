@@ -7,6 +7,10 @@ import {
   type WorkAction,
 } from "@bd777/foundry-protocol";
 import { WorkspaceServicesDialog } from "../../../components/workspace/workspace-services";
+import {
+  isNativeRuntime,
+  runtimeDescriptor,
+} from "../../../components/agent-runtime/runtime-registry";
 import { RowMenu } from "../../../components/ui/row-menu";
 import { WorkStatusIcon } from "../../../components/work/work-status-icon";
 import { chatHref, navigateToChat } from "../../../lib/in-app-navigation";
@@ -132,15 +136,18 @@ function WorkRow({
             ? "work.service"
             : `work.kind.${item.kind}`,
         );
+  const sourceName = isNativeRuntime(item.source)
+    ? runtimeDescriptor(item.source).label
+    : t(`work.source.${item.source}`);
   const sourceLabel = childSession
     ? t("work.childSessionSource")
     : item.native
-      ? t("work.nativeSource", { source: t(`work.source.${item.source}`) })
+      ? t("work.nativeSource", { source: sourceName })
       : item.source === "claude" && item.kind === "schedule"
         ? t("work.migratedSchedule")
         : item.source === "foundry" && item.kind === "process"
           ? t("work.serviceSource")
-          : t(`work.source.${item.source}`);
+          : sourceName;
   const rowCopy = (
     <span className="grid w-full min-w-0 gap-0.5">
       <strong className="truncate text-sm leading-[1.3] font-semibold text-ink">
@@ -291,7 +298,7 @@ function WorkRow({
         />
       ) : null}
       {expanded && inspect ? (
-        <Button size="sm" variant="link" onClick={inspect}>
+        <Button size="sm" variant="link" className="ml-7" onClick={inspect}>
           {t("work.inspect")}
         </Button>
       ) : null}
@@ -337,7 +344,12 @@ function WorkRow({
             <>
               <dt>{t("work.nativeVersion")}</dt>
               <dd>
-                {item.native.runtime} {item.native.version}
+                {isNativeRuntime(item.native.runtime)
+                  ? runtimeDescriptor(item.native.runtime).label
+                  : item.native.runtime}
+                {item.native.version && item.native.version !== "unknown"
+                  ? ` ${item.native.version}`
+                  : ""}
               </dd>
               <dt>{t("work.nativeDiscovery")}</dt>
               <dd>{item.native.discovery}</dd>

@@ -545,3 +545,75 @@ test("errors for hidden control targets do not offer a retry in the timer panel"
   );
   assert.doesNotMatch(html, /Hidden service control failed|work\.retryControl/);
 });
+
+test("native subagents render their runtime label from runtime-registry including Antigravity", async (t) => {
+  await i18n.changeLanguage("en");
+  t.after(async () => {
+    await i18n.changeLanguage("cimode");
+  });
+  const item = work({
+    id: "work_agy_1",
+    kind: "agent",
+    source: "antigravity",
+    sourceId: "sub-agy-1",
+    title: "Lottery MQ Researcher",
+    management: "observed",
+    allowedActions: [],
+    native: {
+      runtime: "antigravity",
+      version: "0.4.0",
+      sessionId: "native-agy",
+      taskId: "sub-agy-1",
+      discovery: "Antigravity subagent lifecycle",
+      observation: "available",
+      controls: {
+        stop: "unavailable",
+        pause: "unsupported",
+        resume: "unsupported",
+      },
+    },
+    observation: {
+      status: "running",
+      at: "2026-12-11T03:47:07Z",
+      confirmedRevision: 1,
+    },
+  });
+  const html = renderWork([item]);
+  assert.match(html, /Antigravity · native/);
+  assert.doesNotMatch(html, /Claude · native/);
+  assert.match(html, /data-status="running"/);
+});
+
+test("SubagentDetail surfaces live status even before messages arrive", async (t) => {
+  await i18n.changeLanguage("en");
+  t.after(async () => {
+    await i18n.changeLanguage("cimode");
+  });
+  const { ChatDetailPanel } =
+    await import("../src/features/chat/detail/chat-detail-panel.tsx");
+  const html = renderToStaticMarkup(
+    createElement(ChatDetailPanel, {
+      loading: false,
+      onClose: () => {},
+      selection: {
+        id: "sub-agy-1",
+        kind: "subagent",
+        label: "Lottery MQ Researcher",
+        sessionId: "sess_agy",
+        status: "running",
+        taskId: "sub-agy-1",
+      },
+      transcript: {
+        sessionId: "sess_agy",
+        taskId: "sub-agy-1",
+        toolUseId: "call_1",
+        title: "Lottery MQ Researcher",
+        status: "running",
+        messages: [],
+        usage: { totalTokens: 1200, toolUses: 3, durationMs: 4000 },
+      },
+    }),
+  );
+  assert.match(html, /Running/);
+  assert.match(html, /3 tool calls/);
+});

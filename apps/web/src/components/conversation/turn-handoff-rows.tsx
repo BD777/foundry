@@ -40,6 +40,12 @@ function statusLabel(
     case "completed":
     case "delivered":
       return t("handoff.status.completed");
+    case "done":
+      return t("handoff.status.done");
+    case "dropped":
+      return t("handoff.status.dropped");
+    case "asking":
+      return t("handoff.status.asking");
     case "failed":
       return t("handoff.status.failed");
     case "canceled":
@@ -133,10 +139,21 @@ function HandoffRow({ handoff }: { handoff: TurnHandoffView }) {
     );
   }
   if (handoff.kind === "tracked_item" && handoff.itemId) {
+    const status = statusLabel(handoff.status, t);
     return (
-      <span className="flex min-w-0 items-baseline gap-1.5">
-        <span className="flex-none">{t("handoff.trackedItem")}</span>
-        <TrackedItemLink handoff={handoff} />
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+          <span className="flex-none">{t("handoff.trackedItem")}</span>
+          <TrackedItemLink handoff={handoff} />
+          {status ? (
+            <span className="flex-none text-ink-faint">· {status}</span>
+          ) : null}
+        </span>
+        {handoff.itemSummary ? (
+          <span className="line-clamp-2 text-ink-faint">
+            {handoff.itemSummary}
+          </span>
+        ) : null}
       </span>
     );
   }

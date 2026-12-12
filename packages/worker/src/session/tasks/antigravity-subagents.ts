@@ -8,6 +8,7 @@ import {
   type AgentSubagentTranscript,
   type AgentSubagentTranscriptMessage,
   type SubagentUsage,
+  type WorkStatus,
 } from "@bd777/foundry-protocol";
 import {
   antigravityRequestUsage,
@@ -20,6 +21,7 @@ import { writePrivateJSONAtomic } from "../../platform/storage.js";
 const maxToolResultCharacters = 6000;
 const maxTranscriptCharacters = 512 * 1024;
 const manifestFileName = "antigravity-subagents.json";
+const subagentHeartbeatTtlMs = 45_000;
 
 export interface AntigravitySubagentRecord {
   taskId: string;
@@ -30,8 +32,14 @@ export interface AntigravitySubagentRecord {
   brainDir: string;
   parentNativeId?: string;
   startedAt: string;
-  /** Terminal status recorded when the parent turn observed completion/failure. */
-  status?: "completed" | "failed";
+  /** Lifecycle status recorded by the parent turn ("running" while live). */
+  status?: "running" | "completed" | "failed";
+  /** Host PID owning the live parent turn (used cross-process by the daemon). */
+  ownerPid?: number;
+  /** True when the turn ran in a sandboxed child whose PID may be namespaced. */
+  sandboxed?: boolean;
+  /** Periodic liveness timestamp updated while the parent turn is running. */
+  heartbeatAt?: string;
   summary?: string;
   usage?: SubagentUsage;
 }
@@ -52,6 +60,49 @@ export function markAntigravitySubagentEnded(taskId: string): void {
 
 export function isAntigravitySubagentRunning(taskId: string): boolean {
   return activeAntigravitySubagents.has(taskId);
+}
+
+function isProcessAlive(pid: number | undefined): boolean {
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1) {
+    return false;
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    return code === "EPERM";
+  }
+}
+
+/**
+ * Whether an Antigravity subagent is currently live, working both in-process
+ * (execution-host) and cross-process (daemon reading the persisted manifest).
+ */
+export function isAntigravitySubagentLive(
+  entry: Pick<
+    AntigravitySubagentRecord,
+    "taskId" | "status" | "ownerPid" | "sandboxed" | "heartbeatAt"
+  >,
+  nowMs = Date.now(),
+): boolean {
+  if (entry.status === "completed" || entry.status === "failed") return false;
+  if (isAntigravitySubagentRunning(entry.taskId)) return true;
+  if (entry.status !== "running") return false;
+  if (
+    !entry.sandboxed &&
+    typeof entry.ownerPid === "number" &&
+    entry.ownerPid > 1
+  ) {
+    return isProcessAlive(entry.ownerPid);
+  }
+  if (entry.heartbeatAt) {
+    const at = Date.parse(entry.heartbeatAt);
+    if (Number.isFinite(at) && nowMs - at < subagentHeartbeatTtlMs) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function manifestPath(sessionsRoot: string, sessionId: string): string {
@@ -101,6 +152,18 @@ export function upsertAntigravitySubagentRecord(
       brainDir: entry.brainDir || existing[idx]!.brainDir,
       parentNativeId: entry.parentNativeId || existing[idx]!.parentNativeId,
       status: entry.status ?? existing[idx]!.status,
+      ownerPid:
+        entry.status === "completed" || entry.status === "failed"
+          ? undefined
+          : (entry.ownerPid ?? existing[idx]!.ownerPid),
+      sandboxed:
+        entry.status === "completed" || entry.status === "failed"
+          ? undefined
+          : (entry.sandboxed ?? existing[idx]!.sandboxed),
+      heartbeatAt:
+        entry.status === "completed" || entry.status === "failed"
+          ? undefined
+          : (entry.heartbeatAt ?? existing[idx]!.heartbeatAt),
       summary: entry.summary ?? existing[idx]!.summary,
       usage: entry.usage ?? existing[idx]!.usage,
     };
@@ -459,9 +522,7 @@ async function readParsedSubagentTranscript(
   const completed =
     entry.status === "completed" ||
     sentToParent ||
-    (sawPlanner &&
-      !lastPlannerHadTools &&
-      !isAntigravitySubagentRunning(entry.taskId));
+    (sawPlanner && !lastPlannerHadTools && !isAntigravitySubagentLive(entry));
 
   return {
     messages,
@@ -477,8 +538,37 @@ function resolveStatus(
   parsed: ParsedSubagentTranscript,
 ): AgentSubagentSummary["status"] {
   if (entry.status === "completed" || parsed.completed) return "completed";
-  if (isAntigravitySubagentRunning(entry.taskId)) return "running";
+  if (entry.status === "failed") return "failed";
+  if (isAntigravitySubagentLive(entry)) return "running";
   return "failed";
+}
+
+/**
+ * Synchronous liveness check for WorkSupervisor reconciliation when no in-process
+ * NativeWorkController is active (for example, sandboxed host-child runs or after
+ * a worker restart).
+ */
+export function inspectAntigravitySubagentWork(
+  workspacePath: string | undefined,
+  sessionId: string,
+  taskId: string,
+): WorkStatus {
+  if (!workspacePath || !sessionId || !taskId) return "unknown";
+  let entries: AntigravitySubagentRecord[] | undefined;
+  try {
+    entries = readAntigravitySubagentManifest(
+      resolve(workspacePath, ".foundry", "sessions"),
+      sessionId,
+    );
+  } catch {
+    return "unknown";
+  }
+  const entry = entries?.find((item) => item.taskId === taskId);
+  if (!entry) return "unknown";
+  if (entry.status === "completed") return "completed";
+  if (entry.status === "failed") return "failed";
+  if (isAntigravitySubagentLive(entry)) return "running";
+  return "unknown";
 }
 
 /**

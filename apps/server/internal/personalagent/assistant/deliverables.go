@@ -76,7 +76,13 @@ func (s *Service) ActOnDeliverable(ctx context.Context, agent store.PersonalAgen
 	}
 	item.DeliverableAction = action
 	saved, err := s.store.SavePersonalAgentItem(ctx, store.PersonalAgentActorPerson, item)
-	return saved, itemRefusal(err)
+	if err != nil {
+		return saved, itemRefusal(err)
+	}
+	if kind == "reject" {
+		s.resolveItemDoneNotice(ctx, saved.ID, "deliverable_rejected")
+	}
+	return saved, nil
 }
 
 // readVerifierItem supplies the current revision and evidence of the one item

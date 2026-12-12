@@ -66,6 +66,7 @@ export function ItemPendingCards({
       (entry) =>
         entry.itemId === item.id &&
         entry.source !== "digest" &&
+        entry.source !== "item_done" &&
         pendingRequest(entry),
     ) ?? [];
   const cards = pendingCards(entries);

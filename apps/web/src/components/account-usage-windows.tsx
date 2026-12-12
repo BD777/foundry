@@ -54,7 +54,7 @@ export function AccountUsageWindows({
                 : t("quota.windowMinutes", { minutes })
             : t("inspection.usageWindow");
         const label =
-          window.id === "extra_usage"
+          window.id === "extra_usage" || window.id === "overage"
             ? t("quota.extraUsage")
             : window.label
               ? `${window.label} · ${duration}`

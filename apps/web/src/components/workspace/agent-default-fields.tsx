@@ -22,6 +22,7 @@ import {
   antigravityEffortOptions,
   codexEffortOptions,
   effortLabel,
+  supportedAntigravityEffort,
 } from "../../lib/agent-effort";
 import { mergeModelOptionLists } from "../../lib/model-options";
 import { Alert } from "../ui/alert";
@@ -237,7 +238,19 @@ export function AgentDefaultFields({
             ariaLabel={t("defaultAgent.model")}
             disabled={locked || !runtime}
             insideDialog={insideDialog}
-            onChange={(model) => void change({ model: model || undefined })}
+            onChange={(model) =>
+              void change({
+                model: model || undefined,
+                ...(runtime === "antigravity" && models.catalog.length > 0
+                  ? {
+                      effort: supportedAntigravityEffort(
+                        catalogModel(models.catalog, model),
+                        value?.effort,
+                      ),
+                    }
+                  : {}),
+              })
+            }
             options={modelOptions}
             placeholder={models.loading ? t("defaultAgent.loading") : undefined}
             value={value?.model ?? ""}

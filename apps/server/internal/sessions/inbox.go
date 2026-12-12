@@ -385,6 +385,20 @@ func (s *Service) placeInboxItems(ctx context.Context, sessionID string, items [
 			due = append(due, index)
 		}
 		due = s.withoutWaitingInboxItems(ctx, session, items, due, now)
+		if s.staleInboxItem != nil && len(due) > 0 {
+			live := due[:0]
+			for _, index := range due {
+				if reason, stale := s.staleInboxItem(ctx, session, items[index]); stale {
+					items[index] = s.ChangeInboxItem(ctx, items[index], store.SessionInboxChange{
+						From:  []string{store.InboxHeld, store.InboxAccepted, store.InboxUnknown},
+						State: store.InboxConsumed, Reason: reason,
+					})
+					continue
+				}
+				live = append(live, index)
+			}
+			due = live
+		}
 		if len(due) == 0 || childReportsGathering(items, due, now) {
 			return items
 		}
@@ -711,6 +725,13 @@ func (s *Service) WakeInbox() { s.inbox.wake() }
 // for the inbox.
 func (s *Service) OnInboxMessageFailed(failed func(context.Context, store.SessionInboxItem)) {
 	s.inboxFailed = failed
+}
+
+// SetStaleInboxCheck registers a check run right before held inbox messages
+// start a turn; a stale message is settled as consumed with its reason instead
+// of waking the session.
+func (s *Service) SetStaleInboxCheck(check func(context.Context, store.AgentSession, store.SessionInboxItem) (string, bool)) {
+	s.staleInboxItem = check
 }
 
 // Child reports (httpapi's child_reports.go) are messages Foundry puts in a

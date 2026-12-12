@@ -57,6 +57,7 @@ export const pending = {
     item_wait: "An item waits for you",
     reminder: "Reminder",
     digest: "Daily digest",
+    item_done: "Item finished",
   },
   state: {
     open: "Open",
@@ -192,6 +193,7 @@ export const pending = {
     savedStatus: "Saved",
     approvalStatus: "Approval",
     noticeStatus: "Notice",
+    doneNoticeStatus: "Done",
     handedStatus: "Handed over",
     stuckStatus: "Waiting",
     permissionTitle: "Review this permission",

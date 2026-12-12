@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -196,7 +197,8 @@ export function ActiveView({
         !entry.itemId ||
         entry.state !== "open" ||
         entry.handler === "assistant" ||
-        entry.source === "digest"
+        entry.source === "digest" ||
+        entry.source === "item_done"
       )
         continue;
       const rows = entries.get(entry.itemId) ?? [];
@@ -215,6 +217,25 @@ export function ActiveView({
   const requestCards = pendingCards(
     pending.list?.items.filter(pendingRequest) ?? [],
   );
+  const acknowledgedItemDoneRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (activeView !== "items" || !location.selectedItemId || !pending.list) {
+      return;
+    }
+    for (const entry of pending.list.items) {
+      if (
+        entry.state === "open" &&
+        entry.source === "item_done" &&
+        entry.itemId === location.selectedItemId &&
+        !acknowledgedItemDoneRef.current.has(entry.id)
+      ) {
+        acknowledgedItemDoneRef.current.add(entry.id);
+        void pending.changeState(entry, "dismissed").catch(() => {
+          acknowledgedItemDoneRef.current.delete(entry.id);
+        });
+      }
+    }
+  }, [activeView, location.selectedItemId, pending]);
   switch (activeView) {
     case "assistants":
       return (
