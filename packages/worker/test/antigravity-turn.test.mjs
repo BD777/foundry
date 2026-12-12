@@ -127,7 +127,10 @@ test(
       });
     delete session.input.importedContext;
     profile.antigravityPermissionMode = "default";
+    // A saved profile effort must not crash a model (e.g. Orchestrator) that advertises no thought_level.
+    profile.antigravityEffort = "xhigh";
     const first = await run();
+    delete profile.antigravityEffort;
     assert.equal(first.response, "first second");
     assert.equal(reported, "acp-native-1");
     assert.deepEqual(chunks, ["first", "first second"]);

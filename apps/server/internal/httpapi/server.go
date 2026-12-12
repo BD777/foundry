@@ -439,6 +439,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.sessionService.OnInboxMessageFailed(server.childMessageFailed)
 	// The person's message to their assistant goes before what sessions sent it.
 	server.sessionService.SetPersonFirst(server.assistant.PersonFirst)
+	server.sessionService.SetStaleInboxCheck(server.staleInboxItem)
 	sessionEvents.Observe(sessions.Observers{
 		// A change of a session's state: a scheduled run's outcome, its
 		// Feishu card, the chat's queued messages, the chat's title, the

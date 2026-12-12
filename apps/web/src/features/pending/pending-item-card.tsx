@@ -1,12 +1,12 @@
 import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
 import {
   ArrowRight,
   ArrowUpRight,
   Ban,
   Check,
   CircleAlert,
+  CircleCheck,
   CornerDownLeft,
   Hand,
   Hourglass,
@@ -45,6 +45,7 @@ import {
   pendingApprovalDetail,
   pendingCanReply,
   pendingFailure,
+  pendingFailureHint,
   pendingHeadline,
   pendingNoticeText,
   pendingOptionLabel,
@@ -56,7 +57,6 @@ import {
   pendingTitle,
   textContains,
   textCovers,
-  type PendingFailure,
 } from "./pending-model";
 import { usePendingDraft, type PendingDrafts } from "./use-pending-draft";
 import type { PendingItems } from "./use-pending-items";
@@ -107,6 +107,7 @@ export const pendingKindIcon = {
   item_wait: { icon: ListChecks, tone: "brass" },
   reminder: { icon: Info, tone: "brass" },
   digest: { icon: ScrollText, tone: "brass" },
+  item_done: { icon: CircleCheck, tone: "green" },
 } as const;
 
 /** Pending item actions and layout shared by the inbox, chat and item views. */
@@ -222,7 +223,8 @@ export function PendingItemCard({
   if (
     item.source === "notice" ||
     item.source === "reminder" ||
-    item.source === "digest"
+    item.source === "digest" ||
+    item.source === "item_done"
   )
     return (
       <NoticeItemCard
@@ -261,7 +263,7 @@ export function PendingItemCard({
     t("page.personal"),
     t("page.defaultAssistant"),
   );
-  const hint = known ? failureHint(failure, t) : "";
+  const hint = known ? pendingFailureHint(failure, t) : "";
   const noticeText = pendingNoticeText(item, t);
   // What the assistant said when the item came to the person (§h). An item
   // it made from its own words shows their first line as its title, so the
@@ -981,19 +983,4 @@ export function PendingItemCard({
       )}
     </PendingCardFrame>
   );
-}
-
-function failureHint(failure: PendingFailure, t: TFunction<"pending">): string {
-  if (failure.kind === "usage_limit")
-    return failure.resets
-      ? t("failure.usage_limit.hintResets", { when: failure.resets })
-      : t("failure.usage_limit.hint");
-  if (failure.kind === "provider_mismatch")
-    return t("failure.provider_mismatch.hint", {
-      chat: failure.chatProvider ?? "",
-      current: failure.currentProvider ?? "",
-    });
-  // An unclassified failure has no advice beyond its title.
-  if (failure.kind === "other") return "";
-  return t(`failure.${failure.kind}.hint`);
 }

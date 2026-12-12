@@ -47,10 +47,19 @@
 - 检查：`chat-account-usage.test.mjs` 6/6（改为断言正文不含说明、点提示后出现）、web `tsc`、Prettier、15 项 UI 审计通过。
 - 部署：Web `ce729e13a1ab70ea`（上一版 `26359ea2d79c6f6b` 在 `releases/dev358b/previous-20261205T101118Z`）。Chromium（`e2e-alice`，同上的只读注入）：1280 与 390 宽度下，正文不再出现说明文字，悬停感叹号后弹层显示完整说明；没有横向溢出和页面错误。截图 `dev-live-hint-1280.png`、`dev-live-hint-390.png`。
 
+## 5c. Fable 周额度加标签（2026-12-12）
+
+- 本人反馈：卡片里两行都叫「7 天窗口」，分不清（截图 `.foundry/attachments/20261212/att_dninb9a1p7ck_0_image.png`）。
+- 原因：第二行是 `seven_day_overage_included`（网关账本里的 `7d_oi`），Worker 没给它 label。Claude Code 2.1.332 自己的映射是 `seven_day: "weekly limit"`、`seven_day_overage_included: "Fable limit"`、`overage: "usage credit limit"`（从 CLI 二进制读出）；SDK 类型里 `model_scoped` 的说明也以 'Fable' 为例。
+- 修复：`native-quota.ts` 给该窗口加 `label: "Fable"`、`scope: "model"`，卡片显示「Fable · 7 天窗口」；Web `account-usage-windows.tsx` 把 `overage` 与 `extra_usage` 一样显示为「额外用量」。
+- 检查（CanWendeMac-mini，干净 worktree）：worker `claude-account-usage.test.mjs` 2/2；web `account-usage-windows.test.mjs` + `chat-account-usage.test.mjs` 11/11（新增标签用例）；Prettier 通过。
+- 部署：Web `63c4baf8b1464183`（上一版 `806649bbbea9e406` 在 `releases/dev-fable-quota-label/`）；Worker `0.5.7-dev.811.gdff78a08.local.1797068417`（回滚 `release.json.pre-dev-fable-quota-label`），7 台在线设备更新成功。旧会话里已存的观测不带标签，下一次模型响应后刷新。
+- 验收：打开一个 Limen 会话发一句话，对话详情的 Usage 卡片应显示「7 天窗口」和「Fable · 7 天窗口」两行。
+
 ## 6. 已知边界
 
 - 只有会话里发生过模型请求、并且上游带了限额头时才有数据；空闲时不会主动查询（按本人要求不改 Limen，也不加轮询）。
-- 目前 Limen 账号的上游响应只带 7 天窗口：5 小时窗口没有观测到。Fable 周额度（`7d_oi`）在网关账本里有，但 Claude Code 的 `rate_limit_event` 不带它。
+- 目前 Limen 账号的上游响应只带 7 天窗口：5 小时窗口没有观测到。Fable 周额度（`7d_oi`）在 12 月起已随 `rate_limit_event` 出现，见 5c。
 - 卡片跟随输入框当前选择的 Agent（与原有的本机实时用量一致）：选择本机登录的订阅时显示实时读取，否则显示本会话的观测。
 - 观测的是会话当前绑定的那个账号；文案已写明网关号池里其他账号可能不同。
 

@@ -57,6 +57,7 @@ export const pending: Translation<typeof en> = {
     item_wait: "事项在等你",
     reminder: "到点提醒",
     digest: "每日小结",
+    item_done: "事项已完成",
   },
   state: {
     open: "未处理",
@@ -190,6 +191,7 @@ export const pending: Translation<typeof en> = {
     savedStatus: "已保存",
     approvalStatus: "待批准",
     noticeStatus: "通知",
+    doneNoticeStatus: "已完成",
     handedStatus: "已转交",
     stuckStatus: "等待中",
     permissionTitle: "确认权限",

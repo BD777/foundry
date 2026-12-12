@@ -22,6 +22,10 @@ import { MutedText } from "../../components/ui/text";
 import { ModelCombobox } from "../../components/agent-runtime/model-combobox";
 import { RuntimeDefaultFields } from "../../components/agent-runtime/runtime-default-fields";
 import { LoadingState } from "../../components/ui/loading";
+import {
+  catalogModel,
+  supportedAntigravityEffort,
+} from "../../lib/agent-effort";
 
 /**
  * Device-only defaults of a login or a connector's launch environment; the
@@ -153,7 +157,20 @@ export function DeviceAccountDefaults({
           }
           onRefresh={() => void load(true)}
           hint={catalogHint}
-          onChange={({ value }) => setDraft({ ...draft, model: value })}
+          onChange={({ value }) =>
+            setDraft({
+              ...draft,
+              model: value,
+              ...(profile.runtime === "antigravity" && catalog.length > 0
+                ? {
+                    antigravityEffort: supportedAntigravityEffort(
+                      catalogModel(catalog, value),
+                      draft.antigravityEffort,
+                    ),
+                  }
+                : {}),
+            })
+          }
         />
         {loading ? (
           <LoadingState
@@ -201,7 +218,20 @@ export function DeviceAccountDefaults({
             size="sm"
             variant="ghost"
             className="justify-self-start"
-            onClick={() => setDraft({ ...draft, model: "" })}
+            onClick={() =>
+              setDraft({
+                ...draft,
+                model: "",
+                ...(profile.runtime === "antigravity" && catalog.length > 0
+                  ? {
+                      antigravityEffort: supportedAntigravityEffort(
+                        catalogModel(catalog, ""),
+                        draft.antigravityEffort,
+                      ),
+                    }
+                  : {}),
+              })
+            }
           >
             {external
               ? t("accountDefaults.external.useProviderDefault", provider)

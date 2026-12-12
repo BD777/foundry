@@ -986,7 +986,96 @@ func (s *Service) saveItem(ctx context.Context, agent store.PersonalAgent, item 
 			log.Printf("personal agent item %s: restore helper sessions: %v", item.ID, err)
 		}
 	}
+	switch {
+	case saved.ArchivedAt != "":
+		if previous.ArchivedAt == "" || previous.Status == store.PersonalAgentItemDone {
+			s.resolveItemDoneNotice(ctx, saved.ID, "item_archived")
+		}
+	case saved.Status == store.PersonalAgentItemDone:
+		if previous.Status != store.PersonalAgentItemDone && recordAs != store.PersonalAgentActorPerson {
+			s.recordItemDoneNotice(ctx, agent, saved)
+		}
+	case previous.Status == store.PersonalAgentItemDone && saved.Status == store.PersonalAgentItemDropped:
+		s.resolveItemDoneNotice(ctx, saved.ID, "item_dropped")
+	case previous.Status != store.PersonalAgentItemOpen && saved.Status == store.PersonalAgentItemOpen:
+		s.resolveItemDoneNotice(ctx, saved.ID, "item_reopened")
+	}
 	return saved, nil
+}
+
+// recordItemDoneNotice surfaces an autonomous item completion in Needs you
+// (DEV-415) so the person sees the conclusion and can open or dismiss it
+// without the item ever injecting back into the assistant's home chat.
+func (s *Service) recordItemDoneNotice(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem) {
+	note := s.itemDoneNote(ctx, agent, item)
+	excerpt := clipRunes(note, 400)
+	key := store.ItemDonePendingKey(item.ID)
+	eventID := key + "@" + cmp.Or(item.ClosedAt, item.UpdatedAt)
+	if _, _, err := s.store.RecordPendingItem(ctx, store.PendingItem{
+		UserID:       agent.UserID,
+		AssistantID:  agent.ID,
+		WorkspaceID:  agent.WorkspaceID,
+		Source:       store.PendingSourceItemDone,
+		Key:          key,
+		EventID:      eventID,
+		Title:        item.Text,
+		Excerpt:      excerpt,
+		Context:      item.Text,
+		Note:         note,
+		WaitItemID:   item.ID,
+		Handler:      store.PendingHandlerPerson,
+		HandedReason: store.PendingHandedByAssistant,
+		HandedAt:     formatPATime(time.Now()),
+	}); err != nil {
+		log.Printf("personal agent %s: record item done %s in needs you: %v", agent.ID, item.ID, err)
+	}
+}
+
+func (s *Service) resolveItemDoneNotice(ctx context.Context, itemID, detail string) {
+	if _, err := s.store.ResolvePendingItems(ctx, store.PendingResolution{
+		Key:              store.ItemDonePendingKey(itemID),
+		Sources:          []string{store.PendingSourceItemDone},
+		State:            store.PendingSuperseded,
+		Outcome:          store.PendingOutcomeAutoResolved,
+		ResolutionReason: store.PendingResolutionAutoResolved,
+		ResolutionDetail: detail,
+	}); err != nil {
+		log.Printf("personal agent item %s: supersede done notice (%s): %v", itemID, detail, err)
+	}
+}
+
+func (s *Service) itemDoneNote(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem) string {
+	if summary := strings.TrimSpace(item.Summary); summary != "" {
+		return clipRunes(summary, 2000)
+	}
+	if item.Plan != nil {
+		for i := len(item.Plan.Deliverables) - 1; i >= 0; i-- {
+			d := item.Plan.Deliverables[i]
+			if d.State != store.PersonalAgentItemDeliverableStateDelivered {
+				continue
+			}
+			if conclusion := strings.TrimSpace(d.Conclusion); conclusion != "" {
+				return clipRunes(conclusion, 2000)
+			}
+			if text := strings.TrimSpace(d.Text); text != "" {
+				return clipRunes(text, 2000)
+			}
+		}
+		for i := len(item.Plan.Evidence) - 1; i >= 0; i-- {
+			if summary := strings.TrimSpace(item.Plan.Evidence[i].Summary); summary != "" {
+				return clipRunes(summary, 2000)
+			}
+		}
+	}
+	return s.sayList(ctx, agent, "itemDoneFallback")
+}
+
+func clipRunes(text string, limit int) string {
+	if limit <= 0 || utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	runes := []rune(text)
+	return strings.TrimSpace(string(runes[:limit-1])) + "…"
 }
 
 // cascadedSessionEvents are the archived events that name a helper session
@@ -1245,6 +1334,7 @@ var listNoticeTexts = map[string][2]string{
 	"tasksEnded":                 {"你交出去、过去一天结束的事：", "Work you handed off that ended in the last day:"},
 	"noWhen":                     {"没说", "not said"},
 	"when":                       {"（%s）", " (%s)"},
+	"itemDoneFallback":           {"已完成。", "Marked done."},
 }
 
 func (s *Service) sayList(ctx context.Context, agent store.PersonalAgent, key string, args ...any) string {
@@ -1291,6 +1381,7 @@ func (s *Service) archiveFinishedItems(ctx context.Context, now time.Time) error
 	}
 	var failures []error
 	for _, item := range archived {
+		s.resolveItemDoneNotice(ctx, item.ItemID, "item_archived")
 		if len(item.SessionIDs) == 0 {
 			continue
 		}

@@ -37,7 +37,7 @@ export function nativeWorkInfo(
 
 export interface NativeWorkController {
   inventoryError?(): string | undefined;
-  inspect(id: string): WorkObservation["status"];
+  inspect(id: string, kind?: SessionWork["kind"]): WorkObservation["status"];
   canStop(id: string): boolean;
   stop(id: string): Promise<void>;
 }

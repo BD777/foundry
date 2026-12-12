@@ -1,3 +1,5 @@
+import type { NativeRuntimeId } from "./contract.gen.js";
+
 /** Persistent work is independent of a conversation turn or its compacted history. */
 export type WorkAction =
   "pause" | "resume" | "stop" | "remove" | "run" | "adopt" | "link" | "unlink";
@@ -11,6 +13,9 @@ export type WorkStatus =
   | "stopped"
   | "unknown";
 
+export type SessionWorkSource =
+  "foundry" | NativeRuntimeId | "crontab" | "systemd" | "launchd" | "process";
+
 /** Native capability evidence belongs to the adapter, never inferred by the UI. */
 export type NativeWorkCapability =
   "available" | "unsupported" | "unavailable" | "unknown";
@@ -22,7 +27,7 @@ export interface NativeWorkRun {
 }
 export interface NativeWorkInfo {
   lastRun?: NativeWorkRun;
-  runtime: "claude" | "codex";
+  runtime: NativeRuntimeId;
   version: string;
   sessionId: string;
   taskId: string;
@@ -44,14 +49,7 @@ export interface SessionWork {
   workspaceId: string;
   deviceId: string;
   kind: "schedule" | "process" | "agent";
-  source:
-    | "foundry"
-    | "claude"
-    | "codex"
-    | "crontab"
-    | "systemd"
-    | "launchd"
-    | "process";
+  source: SessionWorkSource;
   native?: NativeWorkInfo;
   /** Explicit references to one durable service; its owner and execution identity never change. */
   relatedSessionIds?: string[];

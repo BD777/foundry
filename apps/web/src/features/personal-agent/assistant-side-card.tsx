@@ -94,7 +94,17 @@ export function NeedsYouSection({
                   ? "source.connector"
                   : `source.${item.source}`,
               );
-            const names = context(item);
+            const names =
+              item.source === "item_done"
+                ? [
+                    [
+                      tPending("item.doneNoticeStatus"),
+                      (item.excerpt || item.note || "").trim(),
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                  ]
+                : context(item);
             const summary = pendingQuestionSummary(item, tPending);
             return (
               <ContextRow

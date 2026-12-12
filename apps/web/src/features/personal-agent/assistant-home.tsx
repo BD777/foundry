@@ -260,6 +260,28 @@ function AssistantHomeReady({
   // What the assistant has for the person, at a glance: a rail beside the
   // conversation when there is room, a sheet behind a one-line summary when
   // there is not.
+  const unreadClosedIds = new Set(
+    (needsYou?.items ?? [])
+      .filter(
+        (entry) =>
+          entry.state === "open" &&
+          entry.source === "item_done" &&
+          entry.itemId,
+      )
+      .map((entry) => entry.itemId!),
+  );
+  const finishedItems = assistant.todayItems.value?.items ?? [];
+  const todayClosed = closedToday(finishedItems);
+  const todayClosedIds = new Set(todayClosed.map((item) => item.id));
+  const visibleClosed = [
+    ...finishedItems.filter(
+      (item) =>
+        item.status !== "open" &&
+        unreadClosedIds.has(item.id) &&
+        !todayClosedIds.has(item.id),
+    ),
+    ...todayClosed,
+  ];
   const sideSections = (
     <>
       <NeedsYouSection
@@ -272,7 +294,8 @@ function AssistantHomeReady({
         onOpenItem={(itemId) => onEvent({ type: "pending.item", itemId })}
       />
       <ItemsCard
-        closed={closedToday(assistant.todayItems.value?.items ?? [])}
+        closed={visibleClosed}
+        unreadClosedIds={unreadClosedIds}
         onOpenAll={() => onEvent({ type: "items.open" })}
         onOpenItem={(itemId) => onEvent({ type: "items.open", itemId })}
         onTick={assistant.setItemDone}

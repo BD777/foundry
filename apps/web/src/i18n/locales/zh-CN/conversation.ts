@@ -372,6 +372,9 @@ export const conversation: Translation<typeof en> = {
     status: {
       running: "运行中",
       completed: "已完成",
+      done: "已完成",
+      dropped: "不做了",
+      asking: "等你处理",
       failed: "失败",
       canceled: "已取消",
     },

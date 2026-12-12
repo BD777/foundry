@@ -91,3 +91,29 @@ test("a quota window switches from absolute time and countdown to reset at the d
     assert.doesNotMatch(after, /34% used|<progress|<time/);
   }
 });
+
+test("labelled and credit windows name what they meter", async () => {
+  const previous = i18n.language;
+  try {
+    await i18n.changeLanguage("en");
+    const html = renderToStaticMarkup(
+      createElement(AccountUsageWindows, {
+        windows: [
+          { id: "seven_day", usedPercent: 5, windowMinutes: 10080 },
+          {
+            id: "seven_day_overage_included",
+            label: "Fable",
+            usedPercent: 3,
+            windowMinutes: 10080,
+          },
+          { id: "overage", usedPercent: 12 },
+        ],
+      }),
+    );
+    assert.match(html, />7-day window</);
+    assert.match(html, />Fable · 7-day window</);
+    assert.match(html, />Extra usage</);
+  } finally {
+    await i18n.changeLanguage(previous);
+  }
+});

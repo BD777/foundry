@@ -43,6 +43,7 @@ import {
   withoutRetiredUpkeepTurns,
 } from "./assistant-model";
 import { contextStartOf } from "./conversation-breaks";
+import { itemConclusionHeadline, itemMark } from "./items-model";
 import { ProposalCard } from "./proposal-card";
 import type { useAssistantConversation } from "./use-assistant-conversation";
 import {
@@ -106,6 +107,19 @@ export function trackedItemsByMessage(
       continue;
     const key = `${item.sourceSessionId}:${item.sourceInputId}`;
     if (byMessage.get(key)?.some((row) => row.itemId === item.id)) continue;
+    const mark = item.status
+      ? itemMark({ ...item, helpers: item.helpers ?? [] })
+      : undefined;
+    const status =
+      mark?.kind === "closed"
+        ? mark.state
+        : mark?.kind === "assistant" && mark.state !== "idle"
+          ? mark.state
+          : undefined;
+    const itemSummary =
+      item.status === "done"
+        ? itemConclusionHeadline(item) || undefined
+        : undefined;
     byMessage.set(key, [
       ...(byMessage.get(key) ?? []),
       {
@@ -113,6 +127,8 @@ export function trackedItemsByMessage(
         kind: "tracked_item",
         itemId: item.id,
         itemTitle: item.text,
+        ...(status ? { status } : {}),
+        ...(itemSummary ? { itemSummary } : {}),
       },
     ]);
   }

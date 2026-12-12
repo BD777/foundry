@@ -340,9 +340,31 @@ func (s *Store) SaveSessionWork(ctx context.Context, item store.SessionWork) (st
 		if item.AllowedActions == nil {
 			item.AllowedActions = []string{}
 		}
+		if err := tx.deleteMisattributedNativeWork(ctx, item); err != nil {
+			return err
+		}
 		return tx.writeWork(ctx, item)
 	})
 	return item, err
+}
+
+// deleteMisattributedNativeWork removes an earlier row for the same native task
+// that older projections stored under source="claude" even though native.runtime
+// already named this non-Claude runtime.
+func (s *Store) deleteMisattributedNativeWork(ctx context.Context, item store.SessionWork) error {
+	if item.Native == nil || item.Source == "claude" || !runtimes.IsKnown(item.Source) || item.SessionID == "" || item.SourceID == "" {
+		return nil
+	}
+	sum := sha256.Sum256([]byte(item.SessionID + "\x00claude\x00" + item.SourceID))
+	legacyID := "work_" + hex.EncodeToString(sum[:16])
+	if legacyID == item.ID {
+		return nil
+	}
+	_, err := s.conn().ExecContext(ctx,
+		`DELETE FROM session_work WHERE id = ? AND json_extract(payload_json,'$.source') = 'claude' AND json_extract(payload_json,'$.native.runtime') = ?`,
+		legacyID, item.Source,
+	)
+	return err
 }
 
 // mergeSavedWork applies a re-reported definition (evidence) to the stored
@@ -468,7 +490,7 @@ func confirmNativeWorkHistory(item *store.SessionWork, evidence store.SessionWor
 // So a task of an earlier native session that its device can no longer see
 // (unknown) has ended, and no later observation will say so (CHAT-6).
 func supersededNativeWorkCandidate(item store.SessionWork) bool {
-	return item.Source == "claude" && (item.Kind == "process" || item.Kind == "agent") &&
+	return runtimes.IsKnown(item.Source) && (item.Kind == "process" || item.Kind == "agent") &&
 		item.Management == "observed" && item.DesiredState != "removed" &&
 		item.Observation.Status == "unknown" && item.Observation.Error == "" &&
 		nativeWorkSessionID(item) != ""
@@ -746,7 +768,7 @@ func (s *Store) ControlSessionWork(ctx context.Context, threadID, sessionID stri
 				return errors.New("external process is not a verified standalone background task")
 			}
 			exitedIdentity := confirmedWorkEnded(item) && (item.Source == "process" ||
-				(item.Source == "claude" && item.Kind != "schedule" && item.Generation == 1 && item.Observation.EndedAt != ""))
+				(runtimes.IsKnown(item.Source) && item.Kind != "schedule" && item.Generation == 1 && item.Observation.EndedAt != ""))
 			action := input.Action
 			if action == "stop_all" {
 				action = "stop"

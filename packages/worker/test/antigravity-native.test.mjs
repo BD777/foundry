@@ -262,8 +262,23 @@ else if (args.at(-1) === "--login") {
     const m = JSON.parse(line);
     const result = m.method === "initialize" ? {protocolVersion:1,agentCapabilities:{auth:{logout:{}}}}
       : m.method === "session/new" ? {sessionId:"s",configOptions:[
-        {category:"model",id:"model",currentValue:"m1",options:[{value:"m1",name:"Main"}]},
-        {category:"thought_level",id:"effort",options:[{value:"high"}]}
+        {category:"model",id:"model",currentValue:"gemini-4-neon",options:[
+          {value:"gemini-4-neon",name:"Gemini 4 Neon"},
+          {value:"gemini-4-carbon",name:"Gemini 4 Carbon"},
+          {value:"gemini-pro-orchestrator",name:"Orchestrator (Carbon)"}
+        ]},
+        {category:"thought_level",id:"thought_level",currentValue:"high",options:[
+          {value:"low"},{value:"medium"},{value:"high"},{value:"xhigh"}
+        ]}
+      ]}
+      : m.method === "session/set_config_option" && m.params?.value === "gemini-4-carbon" ? {configOptions:[
+        {category:"model",id:"model",currentValue:"gemini-4-carbon"},
+        {category:"thought_level",id:"thought_level",currentValue:"high",options:[
+          {value:"low"},{value:"medium"},{value:"high"}
+        ]}
+      ]}
+      : m.method === "session/set_config_option" && m.params?.value === "gemini-pro-orchestrator" ? {configOptions:[
+        {category:"model",id:"model",currentValue:"gemini-pro-orchestrator"}
       ]} : {};
     console.log(JSON.stringify({jsonrpc:"2.0",id:m.id,result}));
     if (m.method === "session/new") {
@@ -337,7 +352,23 @@ else if (args.at(-1) === "--login") {
     requireAntigravityLogin(id);
     assert.throws(() => requireAntigravityLogin("agy_profile2"), /Sign in/);
     assert.deepEqual(await readAntigravityCatalog(id), [
-      { id: "m1", label: "Main", reasoningEfforts: ["high"] },
+      {
+        id: "gemini-4-neon",
+        label: "Gemini 4 Neon",
+        isDefault: true,
+        reasoningEfforts: ["low", "medium", "high", "xhigh"],
+        defaultReasoningEffort: "high",
+      },
+      {
+        id: "gemini-4-carbon",
+        label: "Gemini 4 Carbon",
+        reasoningEfforts: ["low", "medium", "high"],
+        defaultReasoningEffort: "high",
+      },
+      {
+        id: "gemini-pro-orchestrator",
+        label: "Orchestrator (Carbon)",
+      },
     ]);
     assert.deepEqual(await readAntigravityOfficialSkills(id), [
       { name: "plan", description: "Plan before executing" },

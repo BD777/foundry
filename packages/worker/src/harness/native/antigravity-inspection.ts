@@ -38,6 +38,26 @@ type Session = {
   }>;
   models?: { currentModelId?: string; availableModels?: Model[] };
 };
+function extractAntigravityEfforts(configOptions: Session["configOptions"]): {
+  efforts: string[];
+  defaultEffort?: string;
+} {
+  const effortChoice = configOptions?.find(
+    (o) => o.category === "thought_level" || o.id === "thought_level",
+  );
+  const efforts =
+    effortChoice?.options
+      ?.flatMap((o) => o.options ?? [o])
+      .flatMap((o) => (o.value ? [o.value] : [])) ?? [];
+  const defaultEffort =
+    typeof effortChoice?.currentValue === "string" &&
+    effortChoice.currentValue &&
+    efforts.includes(effortChoice.currentValue)
+      ? effortChoice.currentValue
+      : undefined;
+  return { efforts, defaultEffort };
+}
+
 export async function readAntigravityCatalog(
   profileId: string,
 ): Promise<AgentModelOption[]> {
@@ -67,12 +87,7 @@ export async function readAntigravityCatalog(
         .flatMap((o) =>
           typeof o.value === "string" ? [{ id: o.value, label: o.name }] : [],
         );
-      const effortChoice = session.configOptions?.find(
-        (o) => o.category === "thought_level" || o.id === "thought_level",
-      );
-      const efforts = effortChoice?.options
-        ?.flatMap((o) => o.options ?? [o])
-        .flatMap((o) => (o.value ? [o.value] : []));
+      const initialEfforts = extractAntigravityEfforts(session.configOptions);
       const current =
         modelChoice?.currentValue ?? session.models?.currentModelId;
       const catalog = models.length
@@ -81,11 +96,36 @@ export async function readAntigravityCatalog(
             id: m.modelId,
             label: m.name,
           }));
-      return catalog.map((row) =>
-        row.id === current && efforts?.length
-          ? { ...row, reasoningEfforts: efforts }
-          : row,
-      );
+      const enriched: AgentModelOption[] = [];
+      for (const row of catalog) {
+        let { efforts, defaultEffort } =
+          row.id === current
+            ? initialEfforts
+            : { efforts: [] as string[], defaultEffort: undefined };
+        if (row.id !== current && modelChoice) {
+          try {
+            const changed = (await client.request("session/set_config_option", {
+              sessionId: session.sessionId,
+              configId: modelChoice.id,
+              value: row.id,
+            })) as { configOptions?: Session["configOptions"] } | undefined;
+            if (Array.isArray(changed?.configOptions)) {
+              ({ efforts, defaultEffort } = extractAntigravityEfforts(
+                changed.configOptions,
+              ));
+            }
+          } catch {
+            // Leave efforts empty when switching models in the idle catalog session is unsupported.
+          }
+        }
+        enriched.push({
+          ...row,
+          ...(row.id === current ? { isDefault: true } : {}),
+          ...(efforts.length ? { reasoningEfforts: efforts } : {}),
+          ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {}),
+        });
+      }
+      return enriched;
     } finally {
       clearTimeout(timer);
     }

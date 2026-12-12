@@ -158,6 +158,10 @@ type Service struct {
 	// personFirst says whether the person's own message for an idle
 	// session waits to be delivered (SetPersonFirst).
 	personFirst func(context.Context, store.AgentSession) bool
+	// staleInboxItem reports whether a held inbox message is no longer valid
+	// right before delivery (for example an item_idle notice for an item that
+	// already closed), returning the settlement reason (SetStaleInboxCheck).
+	staleInboxItem func(context.Context, store.AgentSession, store.SessionInboxItem) (string, bool)
 }
 
 // New is the service over st, telling events what happens to sessions.

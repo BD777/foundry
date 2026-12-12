@@ -50,7 +50,7 @@ test("maps Claude's known unified windows with top-level fallback", () => {
       ["seven_day", 10080, undefined, 4, resetsAt + 60],
       ["seven_day_opus", 10080, "Opus", 80, undefined],
       ["seven_day_sonnet", 10080, "Sonnet", 25, undefined],
-      ["seven_day_overage_included", 10080, undefined, 100, undefined],
+      ["seven_day_overage_included", 10080, "Fable", 100, undefined],
       ["overage", undefined, undefined, 12, undefined],
     ],
   );

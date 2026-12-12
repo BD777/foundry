@@ -67,6 +67,19 @@ export function antigravityEffortOptions(model: AgentModelOption | undefined) {
   }));
 }
 
+/**
+ * Keeps an Antigravity effort only when the selected catalog model advertises
+ * it (or before the catalog loads, when `model` is still unknown).
+ */
+export function supportedAntigravityEffort(
+  model: AgentModelOption | undefined,
+  effort: string | undefined,
+): string | undefined {
+  if (!effort) return undefined;
+  if (!model) return effort;
+  return model.reasoningEfforts?.includes(effort) ? effort : undefined;
+}
+
 const effortOptionsByRuntime: Record<
   NativeRuntimeId,
   (model: AgentModelOption | undefined) => EffortOption<string>[]

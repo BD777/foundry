@@ -93,3 +93,33 @@ func TestLifecycleEndOfACommandTheInventoryDropped(t *testing.T) {
 		t.Fatalf("completed command: %+v", w)
 	}
 }
+
+func TestSubagentsInheritSessionRuntimeSource(t *testing.T) {
+	t.Parallel()
+	items := FromEvents(store.AgentSession{
+		ID:              "sess_agy",
+		Provider:        "antigravity",
+		NativeSessionID: "native_agy_1",
+		Events: []store.AgentSessionEvent{
+			{
+				Label:  store.ProcessLabelStartingSubtask,
+				Detail: "Lottery MQ Researcher",
+				At:     "2026-12-11T03:47:07Z",
+				Metadata: &store.AgentSessionEventMetadata{
+					TaskID:   "sub-agy-1",
+					TaskType: store.SubagentTaskType,
+				},
+			},
+		},
+	})
+	if len(items) != 1 {
+		t.Fatalf("expected 1 work item, got %+v", items)
+	}
+	w := items[0]
+	if w.Source != "antigravity" || w.ID != ID("sess_agy", "antigravity", "sub-agy-1") {
+		t.Fatalf("expected antigravity source/id, got source=%q id=%q", w.Source, w.ID)
+	}
+	if w.Native == nil || w.Native.Runtime != "antigravity" || w.Observation.Status != "running" {
+		t.Fatalf("unexpected native info or status: %+v", w)
+	}
+}

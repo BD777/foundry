@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -497,9 +498,20 @@ func (s *Server) handleDeletePersonalAgentItem(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	if err := s.store.DeletePersonalAgentItem(r.Context(), agent.ID, r.PathValue("id")); err != nil {
+	itemID := r.PathValue("id")
+	if err := s.store.DeletePersonalAgentItem(r.Context(), agent.ID, itemID); err != nil {
 		writeResult(w, nil, err)
 		return
+	}
+	if _, err := s.store.ResolvePendingItems(r.Context(), store.PendingResolution{
+		Key:              store.ItemDonePendingKey(itemID),
+		Sources:          []string{store.PendingSourceItemDone},
+		State:            store.PendingSuperseded,
+		Outcome:          store.PendingOutcomeAutoResolved,
+		ResolutionReason: store.PendingResolutionAutoResolved,
+		ResolutionDetail: "item_deleted",
+	}); err != nil {
+		log.Printf("personal agent item %s: supersede done notice after delete: %v", itemID, err)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -132,6 +133,14 @@ func (s *Server) sendWaitingItemSignals(ctx context.Context, target assistant.Si
 				continue
 			}
 		}
+		if signal.Source != nil && signal.Source.NoticeKind == itemIdleNoticeKind {
+			if _, stale := s.itemIdleSignalStale(ctx, signal.AssistantID, signal.ItemID, signal.CreatedAt); stale {
+				if _, err := s.store.MarkPersonalAgentItemSignalSent(ctx, signal.ID, store.PersonalAgentItemSignalSystemSender, time.Now().UTC(), nil); err != nil {
+					log.Printf("item %s: discard stale idle signal: %v", signal.ItemID, err)
+				}
+				continue
+			}
+		}
 		eligible = append(eligible, signal)
 	}
 	signals = eligible
@@ -225,4 +234,69 @@ func (s *Server) pumpItemSignals(ctx context.Context) {
 		}
 		s.sendWaitingItemSignals(ctx, s.assistant.ItemSignalTarget(ctx, ref))
 	}
+}
+
+// staleInboxItem drops a held item_idle notice right before it would start a
+// new turn when the item has already closed, archived, started waiting on the
+// person, or launched an active helper (DEV-415).
+func (s *Server) staleInboxItem(ctx context.Context, session store.AgentSession, item store.SessionInboxItem) (string, bool) {
+	if item.InputSource == nil || item.InputSource.Kind != "foundry_notice" || item.InputSource.NoticeKind != itemIdleNoticeKind {
+		return "", false
+	}
+	if len(item.InputSource.Notices) == 0 || item.InputSource.Notices[0].ItemID == "" {
+		return "", false
+	}
+	listItem, err := s.store.GetPersonalAgentItemOfUser(ctx, session.CreatedByUserID, item.InputSource.Notices[0].ItemID)
+	if errors.Is(err, store.ErrNotFound) {
+		return "item_deleted", true
+	}
+	if err != nil {
+		return "", false
+	}
+	return s.itemIdleStateStale(ctx, listItem, item.CreatedAt)
+}
+
+func (s *Server) itemIdleSignalStale(ctx context.Context, assistantID, itemID string, since time.Time) (string, bool) {
+	listItem, err := s.store.GetPersonalAgentItem(ctx, assistantID, itemID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && listItem.Text == "") {
+		return "item_deleted", true
+	}
+	if err != nil {
+		return "", false
+	}
+	return s.itemIdleStateStale(ctx, listItem, since)
+}
+
+func (s *Server) itemIdleStateStale(ctx context.Context, listItem store.PersonalAgentListItem, since time.Time) (string, bool) {
+	if listItem.Status != store.PersonalAgentItemOpen || listItem.ArchivedAt != "" {
+		return "item_closed", true
+	}
+	if store.ItemWaitsOnPerson(listItem) {
+		return "waiting_on_person", true
+	}
+	if !since.IsZero() && listItem.UserID != "" {
+		if requests, err := s.needsYouByItem(ctx, listItem.UserID); err == nil {
+			for _, req := range requests[listItem.ID] {
+				if created, err := time.Parse(time.RFC3339Nano, req.CreatedAt); err == nil && created.After(since) {
+					return "waiting_on_person", true
+				}
+			}
+		}
+	}
+	helpers, err := s.store.ListPersonalAgentItemHelpers(ctx, listItem.AssistantID, listItem.ID)
+	if err != nil {
+		return "", false
+	}
+	for _, helper := range helpers {
+		switch helper.Status {
+		case "queued", "running", "asking":
+			return "helper_active", true
+		}
+		if helper.SessionID != "" {
+			if sess, err := s.store.GetAgentSessionSummary(ctx, helper.SessionID); err == nil && store.IsActiveSessionStatus(sess.Status) {
+				return "helper_active", true
+			}
+		}
+	}
+	return "", false
 }

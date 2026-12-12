@@ -383,6 +383,9 @@ export const conversation = {
     status: {
       running: "running",
       completed: "completed",
+      done: "done",
+      dropped: "dropped",
+      asking: "waiting on you",
       failed: "failed",
       canceled: "canceled",
     },

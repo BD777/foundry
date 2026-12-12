@@ -94,6 +94,8 @@ export interface TurnHandoffView {
   /** The item id when the handoff targets a list item (opens /items/:id). */
   itemId?: string;
   itemTitle?: string;
+  /** Concise conclusion line for a finished tracked item (DEV-415). */
+  itemSummary?: string;
   delivery?: "interrupt" | "turn_end";
   status?: string;
   failed?: boolean;

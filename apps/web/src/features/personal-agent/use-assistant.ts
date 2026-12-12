@@ -24,7 +24,6 @@ import { serverErrorText } from "../../lib/errors";
 import { onStreamEvent } from "../../stream";
 import { assistantSessionEventTypes } from "./assistant-session-events";
 import { browserTimezone, conversationProposals } from "./assistant-model";
-import { startOfLocalDay } from "./items-model";
 import { personalItemActions, usePersonalItems } from "./use-personal-items";
 
 export type AssistantLoad =
@@ -36,6 +35,8 @@ const refreshDelayMs = 400;
 
 /** The open 「事项」 (all of them: the card's count and the helpers they own). */
 const openItemsQuery = { view: "open", limit: 200 } as const;
+/** Unarchived finished items (auto-archived after 7 days): today's fold plus unread completions. */
+const finishedItemsQuery = { view: "finished", limit: 200 } as const;
 
 /**
  * The person's assistant: its state, the proposals waiting for them, the
@@ -50,11 +51,7 @@ export function useAssistant(assistantId?: string) {
   const [operations, setOperations] = useState<PersonalAgentOperation[]>([]);
   const [listsError, setListsError] = useState("");
   const openItems = usePersonalItems(assistantId, openItemsQuery);
-  const todayItems = usePersonalItems(assistantId, {
-    view: "finished",
-    from: startOfLocalDay().toISOString(),
-    limit: 200,
-  });
+  const todayItems = usePersonalItems(assistantId, finishedItemsQuery);
   const agent = load.state === "ready" ? load.overview.agent : undefined;
   const workspaceId = agent?.workspaceId ?? "";
   const watched = useRef({ workspaceId, sessions: new Set<string>() });

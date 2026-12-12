@@ -166,7 +166,7 @@ func (links pendingLinks) resolve(item store.PendingItem) (pendingItemLink, stri
 
 func showsOnItem(item store.PendingItem) bool {
 	return item.State == store.PendingOpen && store.PendingHandledBy(item) == store.PendingHandlerPerson &&
-		item.Source != store.PendingSourceDigest
+		item.Source != store.PendingSourceDigest && item.Source != store.PendingSourceItemDone
 }
 
 // waitsOnPerson is a request the person has to act on now: open and theirs to

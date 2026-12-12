@@ -380,3 +380,115 @@ test(
     );
   },
 );
+
+test("Antigravity subagent liveness works across processes via persisted manifest and SessionRuntimeRunner.nativeWork", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "agy-subagent-live-"));
+  t.after(async () => {
+    await removeTreeWhenReleased(cwd);
+  });
+
+  const { inspectAntigravitySubagentWork, upsertAntigravitySubagentRecord } =
+    await import("../dist/session/tasks/antigravity-subagents.js");
+  const { getSessionRuntimeRunner } =
+    await import("../dist/session/runner/runtime-registry.js");
+  const { registerNativeWorkController } =
+    await import("../dist/native-work/types.js");
+
+  const sessionsRoot = join(cwd, ".foundry", "sessions");
+  const sessionId = "sess_agy_cross_proc";
+  const brainDir = join(cwd, "brain");
+  const liveTaskId = "sub-live-pid";
+  const deadTaskId = "sub-dead-pid";
+  const sandboxFreshId = "sub-sandbox-fresh";
+  const sandboxStaleId = "sub-sandbox-stale";
+
+  // Simulate an execution-host process writing the manifest while the daemon
+  // reads it (activeAntigravitySubagents in-memory Set is intentionally empty).
+  upsertAntigravitySubagentRecord(sessionsRoot, sessionId, {
+    taskId: liveTaskId,
+    toolUseId: "call_live",
+    title: "Live Cross-Process Researcher",
+    subagentType: "self",
+    brainDir,
+    startedAt: new Date().toISOString(),
+    status: "running",
+    ownerPid: process.pid,
+    heartbeatAt: new Date().toISOString(),
+  });
+  upsertAntigravitySubagentRecord(sessionsRoot, sessionId, {
+    taskId: deadTaskId,
+    toolUseId: "call_dead",
+    title: "Crashed Host Researcher",
+    subagentType: "self",
+    brainDir,
+    startedAt: new Date().toISOString(),
+    status: "running",
+    ownerPid: 2_000_000_000,
+    heartbeatAt: new Date().toISOString(),
+  });
+  upsertAntigravitySubagentRecord(sessionsRoot, sessionId, {
+    taskId: sandboxFreshId,
+    toolUseId: "call_sbx_fresh",
+    title: "Sandboxed Live Researcher",
+    subagentType: "self",
+    brainDir,
+    startedAt: new Date().toISOString(),
+    status: "running",
+    ownerPid: 2,
+    sandboxed: true,
+    heartbeatAt: new Date().toISOString(),
+  });
+  upsertAntigravitySubagentRecord(sessionsRoot, sessionId, {
+    taskId: sandboxStaleId,
+    toolUseId: "call_sbx_stale",
+    title: "Sandboxed Stale Researcher",
+    subagentType: "self",
+    brainDir,
+    startedAt: new Date(Date.now() - 120_000).toISOString(),
+    status: "running",
+    ownerPid: 2,
+    sandboxed: true,
+    heartbeatAt: new Date(Date.now() - 120_000).toISOString(),
+  });
+
+  const summaries = await listAgentSubagents(cwd, sessionId);
+  const byId = new Map(summaries.map((item) => [item.taskId, item.status]));
+  assert.equal(byId.get(liveTaskId), "running");
+  assert.equal(byId.get(deadTaskId), "failed");
+  assert.equal(byId.get(sandboxFreshId), "running");
+  assert.equal(byId.get(sandboxStaleId), "failed");
+
+  const liveTranscript = await readAgentSubagentTranscript(
+    cwd,
+    sessionId,
+    liveTaskId,
+  );
+  assert.equal(liveTranscript.status, "running");
+
+  const runner = getSessionRuntimeRunner("antigravity");
+  assert.ok(runner.nativeWork, "antigravity runner exposes nativeWork adapter");
+  assert.equal(
+    runner.nativeWork.inspect(sessionId, liveTaskId, "agent", cwd),
+    "running",
+  );
+  assert.equal(
+    runner.nativeWork.inspect(sessionId, deadTaskId, "agent", cwd),
+    "unknown",
+  );
+  assert.equal(
+    inspectAntigravitySubagentWork(cwd, sessionId, sandboxFreshId),
+    "running",
+  );
+
+  // Live in-process NativeWorkController takes precedence over manifest.
+  const unregister = registerNativeWorkController(sessionId, {
+    inspect: (id) => (id === deadTaskId ? "completed" : "unknown"),
+    canStop: () => false,
+    stop: async () => {},
+  });
+  t.after(unregister);
+  assert.equal(
+    runner.nativeWork.inspect(sessionId, deadTaskId, "agent", cwd),
+    "completed",
+  );
+});

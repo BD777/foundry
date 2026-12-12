@@ -1,5 +1,5 @@
-import { nativeWorkController } from "../native-work/types.js";
-import { activeClaudeRuntimes } from "../session/session-state.js";
+import { isNativeRuntimeId } from "../harness/runtimes/index.js";
+import { getSessionRuntimeRunner } from "../session/runner/runtime-registry.js";
 import { cancelActiveSession } from "../session/session-control.js";
 import { sessionWork } from "../session-work/supervisor.js";
 
@@ -16,44 +16,29 @@ export async function startSessionWork(
   version?: string,
 ): Promise<void> {
   const supervisor = sessionWork();
-  const runtimeFor = (id: string) =>
-    [...activeClaudeRuntimes.values()].find(
-      (r) => r.foundrySessionId === id && !r.closed,
-    );
+  const nativeWorkFor = (source?: string) =>
+    isNativeRuntimeId(source)
+      ? getSessionRuntimeRunner(source).nativeWork
+      : undefined;
   supervisor.configureRuntime({
     canStop(sessionId, sourceId, source) {
-      if (source === "codex")
-        return nativeWorkController(sessionId)?.canStop(sourceId) === true;
-      return Boolean(runtimeFor(sessionId)?.query?.stopTask);
+      return nativeWorkFor(source)?.canStop?.(sessionId, sourceId) === true;
     },
-    inspect(sessionId, sourceId, source, kind) {
-      if (source === "codex")
-        return nativeWorkController(sessionId)?.inspect(sourceId) ?? "unknown";
-      const runtime = runtimeFor(sessionId);
-      if (kind === "schedule" && runtime?.timers?.isFiring(sourceId))
-        return "running";
-      if (kind === "schedule")
-        return runtime?.timers?.snapshot().some((task) => task.id === sourceId)
-          ? "idle"
-          : "unknown";
-      const task = runtime?.background?.record(sourceId);
-      if (task) return task.status === "ended" ? "unknown" : task.status;
-      return runtime?.background?.runsSubagent(sourceId)
-        ? "running"
-        : "unknown";
+    inspect(sessionId, sourceId, source, kind, workspacePath) {
+      return (
+        nativeWorkFor(source)?.inspect(
+          sessionId,
+          sourceId,
+          kind,
+          workspacePath,
+        ) ?? "unknown"
+      );
     },
     async stop(sessionId, sourceId, source) {
-      if (source === "codex") {
-        const controller = nativeWorkController(sessionId);
-        if (!controller)
-          throw new Error("Native task controller is unavailable");
-        return controller.stop(sourceId);
-      }
-      const runtime = runtimeFor(sessionId);
-      if (!runtime?.query?.stopTask)
+      const adapter = nativeWorkFor(source);
+      if (!adapter?.stop)
         throw new Error("Native task controller is unavailable");
-      runtime.background?.requestStop(sourceId);
-      await runtime.query.stopTask(sourceId);
+      await adapter.stop(sessionId, sourceId);
     },
     async stopScheduledRun(sessionId, workId, executionSessionId) {
       const execution = executionSessionId || sessionId;

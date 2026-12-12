@@ -76,6 +76,9 @@ func (s *Server) settleCardsOf(ctx context.Context, closed []store.PersonalAgent
 			continue
 		}
 		for _, card := range open {
+			if card.Source == store.PendingSourceItemDone {
+				continue
+			}
 			if card.Source == store.PendingSourceItemWait {
 				if byItem[card.AssistantID+"/"+card.WaitItemID] {
 					s.settleCardOfClosedItem(ctx, card)

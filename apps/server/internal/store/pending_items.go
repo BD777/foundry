@@ -72,7 +72,14 @@ const (
 	// (DEV-357). Surfaces in Needs you rather than injecting into the assistant's
 	// home chat stream.
 	PendingSourceDigest = "digest"
+	// PendingSourceItemDone: an item the assistant or a session marked done
+	// (DEV-415). Surfaces in Needs you with its conclusion and item link so
+	// autonomous completion never vanishes silently into a collapsed fold.
+	PendingSourceItemDone = "item_done"
 )
+
+// ItemDonePendingKey is the Needs you key of an item's completion notice.
+func ItemDonePendingKey(itemID string) string { return "item_done:" + itemID }
 
 // ItemWaitingOnPerson is plan.waitingOn for an item that waits on the person.
 const ItemWaitingOnPerson = "person"

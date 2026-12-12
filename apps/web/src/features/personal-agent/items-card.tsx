@@ -29,7 +29,12 @@ import {
   ItemLead,
   stateLabel,
 } from "./items-marks";
-import { deliverableCount, itemMark, linkedSessionIds } from "./items-model";
+import {
+  deliverableCount,
+  itemConclusionHeadline,
+  itemMark,
+  linkedSessionIds,
+} from "./items-model";
 
 /** The rows the card shows; the rest sit behind 「全部」. */
 const shownRows = 6;
@@ -40,6 +45,8 @@ export interface ItemsCardProps {
   openError: string;
   /** Items closed since the start of today. */
   closed: PersonalAgentItem[];
+  /** Closed items with an unacknowledged completion notice: stay visible above the fold. */
+  unreadClosedIds?: ReadonlySet<string>;
   /** The assistant's helpers; those of an item are shown on the item's row. */
   tasks: PersonalAgentTask[];
   projectName: (workspaceId: string) => string | undefined;
@@ -62,6 +69,7 @@ export function ItemsCard({
   open,
   openError,
   closed,
+  unreadClosedIds,
   tasks,
   projectName,
   onTick,
@@ -72,6 +80,8 @@ export function ItemsCard({
   const [tickError, setTickError] = useState("");
   const openItems = open?.items ?? [];
   const openCount = open?.total ?? 0;
+  const unreadClosed = closed.filter((item) => unreadClosedIds?.has(item.id));
+  const foldedClosed = closed.filter((item) => !unreadClosedIds?.has(item.id));
   const linked = linkedSessionIds([...openItems, ...closed]);
   const others = visibleTasks(
     tasks.filter((task) => !linked.has(task.sessionId ?? "")),
@@ -117,7 +127,7 @@ export function ItemsCard({
           {tickError}
         </Alert>
       ) : null}
-      {openCount === 0 && !openError ? (
+      {openCount === 0 && unreadClosed.length === 0 && !openError ? (
         <ContextEmpty>{t("items.card.empty")}</ContextEmpty>
       ) : null}
       {openItems.length ? (
@@ -130,6 +140,13 @@ export function ItemsCard({
               onOpen={onOpenItem}
               onTick={completion.request}
             />
+          ))}
+        </ContextList>
+      ) : null}
+      {unreadClosed.length ? (
+        <ContextList className="gap-1">
+          {unreadClosed.map((item) => (
+            <ClosedRow item={item} key={item.id} onOpen={onOpenItem} />
           ))}
         </ContextList>
       ) : null}
@@ -160,13 +177,13 @@ export function ItemsCard({
           </ContextList>
         </FinishedFold>
       ) : null}
-      {closed.length ? (
+      {foldedClosed.length ? (
         <FinishedFold
-          label={t("items.card.ended", { count: closed.length })}
+          label={t("items.card.ended", { count: foldedClosed.length })}
           memoryKey="assistant-items-ended"
         >
           <ContextList className="gap-1">
-            {closed.map((item) => (
+            {foldedClosed.map((item) => (
               <ClosedRow item={item} key={item.id} onOpen={onOpenItem} />
             ))}
           </ContextList>
@@ -268,6 +285,7 @@ function ClosedRow({
 }) {
   const { t } = useTranslation("personalAgent");
   const count = deliverableCount(item);
+  const conclusion = itemConclusionHeadline(item);
   return (
     <div className="flex min-w-0 items-center gap-1">
       <ItemLead item={item} />
@@ -287,9 +305,19 @@ function ClosedRow({
                   <CompactTime at={item.closedAt} />
                 </>
               ) : null}
+              {conclusion ? (
+                <span className="block truncate text-ink-faint">
+                  {conclusion}
+                </span>
+              ) : null}
             </>
           }
           title={item.text}
+        />
+        <ChevronRight
+          aria-hidden="true"
+          className="flex-none text-ink-faint"
+          size={14}
         />
       </ContextRow>
     </div>
