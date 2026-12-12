@@ -23,7 +23,7 @@ import {
   type AgentBackgroundTask,
   type WorkRun,
 } from "@bd777/foundry-protocol";
-import { isNativeRuntimeId } from "../harness/runtimes/index.js";
+import { isNativeWorkRuntime } from "../native-work/types.js";
 import { daemonRequestHeaders } from "../transport/server-http.js";
 import { foundryStatePath } from "../platform/state-root.js";
 import {
@@ -1134,7 +1134,7 @@ export class WorkSupervisor {
         if ((this.rejectedUntil.get(item.id) || 0) > Date.now()) continue;
         if (
           (item.kind !== "schedule" || item.source === "claude") &&
-          (isNativeRuntimeId(item.source) || item.source === "process") &&
+          (isNativeWorkRuntime(item.source) || item.source === "process") &&
           item.observation.confirmedRevision === item.revision &&
           !item.observation.error &&
           ["completed", "failed", "stopped"].includes(item.observation.status)
@@ -1316,7 +1316,7 @@ export class WorkSupervisor {
         confirmedRevision: item.revision,
       };
     }
-    if (item.kind !== "schedule" && isNativeRuntimeId(item.source)) {
+    if (item.kind !== "schedule" && isNativeWorkRuntime(item.source)) {
       if (item.native) {
         const available =
           this.runtime?.canStop?.(

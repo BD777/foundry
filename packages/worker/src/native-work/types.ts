@@ -16,6 +16,18 @@ export interface NativeWorkTask {
 }
 /** One inventory change set; the supervisor persists the batch once. */
 export type NativeWorkSink = (tasks: readonly NativeWorkTask[]) => void;
+const nativeWorkRuntimes: Record<NativeWorkInfo["runtime"], true> = {
+  claude: true,
+  codex: true,
+  antigravity: true,
+};
+
+export function isNativeWorkRuntime(
+  value: unknown,
+): value is NativeWorkInfo["runtime"] {
+  return typeof value === "string" && Object.hasOwn(nativeWorkRuntimes, value);
+}
+
 export function nativeWorkInfo(
   runtime: NativeWorkInfo["runtime"],
   version: string,

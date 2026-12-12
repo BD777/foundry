@@ -840,7 +840,7 @@ test("home: plain words, proposal cards, what it's doing, stop before the model"
   assert.match(text, /In “Family budget”/);
   assert.doesNotMatch(text, /\b(workspace|device|session)s?\b/i);
   // The person's 「事项」 is read beside it: the open ones, and those that
-  // finished since the start of today.
+  // finished and not yet archived (today's fold and unread completions).
   assert.match(text, /Items/);
   const openRead = calls.find(
     (call) =>
@@ -853,11 +853,8 @@ test("home: plain words, proposal cards, what it's doing, stop before the model"
       call.path === "/api/personal-agent/items" &&
       new URLSearchParams(call.search).get("view") === "finished",
   );
-  assert.ok(
-    Number.isFinite(
-      Date.parse(new URLSearchParams(todayRead.search).get("from")),
-    ),
-  );
+  assert.ok(todayRead, JSON.stringify(calls));
+  assert.equal(new URLSearchParams(todayRead.search).has("from"), false);
   // Reading the assistant never asks for, or changes, the shown project.
   assert.ok(
     calls.every(

@@ -8,12 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/foundry-dev/foundry/apps/server/internal/runtimes"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
 func nativeSource(session store.AgentSession) string {
-	if runtimes.IsKnown(session.Provider) {
+	if store.IsNativeRuntime(session.Provider) {
 		return session.Provider
 	}
 	return "claude"
