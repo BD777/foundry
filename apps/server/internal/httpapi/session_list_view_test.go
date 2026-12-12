@@ -44,10 +44,10 @@ func TestSessionListViewPreviewsAndDeduplicatesPrompts(t *testing.T) {
 		{ID: "differs", Prompt: "Opening goal", Input: store.SessionInput{Prompt: long + "!"}},
 		{ID: "short", Prompt: "Fix it", Input: store.SessionInput{Prompt: "Fix it"}},
 	}
-	if got := sessionListView(sessions, ""); got[0].Prompt != long {
+	if got := sessionListView(sessions, "", false); got[0].Prompt != long {
 		t.Fatal("the full view must leave the rows as they are")
 	}
-	got := sessionListView(sessions, sessionViewList)
+	got := sessionListView(sessions, sessionViewList, false)
 	if got[0].Prompt != "" || got[0].PromptTruncated {
 		t.Fatalf("a prompt its input repeats is dropped: %+v", got[0])
 	}

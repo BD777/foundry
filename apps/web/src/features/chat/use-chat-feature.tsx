@@ -178,7 +178,10 @@ export function useChatFeature({
     [],
   );
 
-  const archive = useChatArchive(workspaceId, active);
+  const archive = useChatArchive(workspaceId, {
+    active: active && !embedded,
+    rows: archivedView,
+  });
   const nativeChats = useMemo(
     () => [
       ...listedNativeChats,
@@ -223,11 +226,26 @@ export function useChatFeature({
     workspaceId,
   });
   const { selectedThread, sessions, threads, unlistedSelection } = selection;
+  // A chat no list holds and no session answers to may be an archived native
+  // chat: archived chats are listed only in the archive view, so it is read
+  // on its own. The chat is not reported missing before that read answers.
+  const missingSelection =
+    selection.linked.state === "missing" ? selectedChatId : "";
+  const openArchivedChat = archive.openChat;
+  useEffect(() => {
+    if (missingSelection) void openArchivedChat(missingSelection);
+  }, [missingSelection, openArchivedChat]);
   const followingLinkedChat = useFollowLinkedChat(
     selection.linked,
     selectedChatId,
     active && ready && !archivedView && !embedded,
   );
+  const archivedChatRead =
+    archive.opened?.id === missingSelection && archive.opened.done;
+  const linkedForNotice =
+    missingSelection && !archivedChatRead
+      ? ({ state: "loading" } as const)
+      : selection.linked;
   const threadSessions = selectedThread?.sessions ?? noSessions;
   const chatForTracking = threadSessions.at(-1);
   const transcript = useChatTranscript({
@@ -707,6 +725,7 @@ export function useChatFeature({
 
   const notices = selectedChatNotices({
     ...selection,
+    linked: linkedForNotice,
     following: followingLinkedChat,
     selectedChat,
     selectedChatId,
@@ -715,8 +734,8 @@ export function useChatFeature({
   });
 
   const archivedRows = archivedChatRows(
-    archive.chats,
-    archive.sessions,
+    archive.rows.chats,
+    archive.rows.sessions,
     archive.restored,
     list.titles,
   );
@@ -801,7 +820,7 @@ export function useChatFeature({
               }
             : undefined
         }
-        archiveCount={archivedRows.length}
+        archiveCount={archive.count ?? 0}
         onArchive={archiveChat}
         archiveToast={
           archive.undo

@@ -189,7 +189,7 @@ func (s *Server) handleFoundryData(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, false, err
 		}
-		data.AgentSessions = sessionListView(data.AgentSessions, sessionView)
+		data.AgentSessions = sessionListView(data.AgentSessions, sessionView, false)
 		encoded, err := encodeFoundryData(data, want)
 		if err == nil && len(encoded) > largeProjectionBytes {
 			logProjectionSize(workspaceID, encoded)

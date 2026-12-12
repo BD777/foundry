@@ -19,6 +19,10 @@ test("an archive not read for this workspace keeps the same empty lists across r
     window,
     document: window.document,
     IS_REACT_ACT_ENVIRONMENT: true,
+    EventSource: class {
+      addEventListener() {}
+      close() {}
+    },
   })) {
     previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, {
@@ -30,7 +34,7 @@ test("an archive not read for this workspace keeps the same empty lists across r
   const root = createRoot(window.document.createElement("div"));
   const seen = [];
   function Harness({ workspaceId, tick }) {
-    const archive = useChatArchive(workspaceId, false);
+    const archive = useChatArchive(workspaceId, { active: false, rows: false });
     seen.push({ tick, archive });
     return null;
   }

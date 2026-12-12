@@ -26,13 +26,18 @@ func requestedSessionView(r *http.Request) (string, error) {
 	return view, nil
 }
 
-// sessionListView shapes list rows for view. In the list view a prompt that
-// repeats its input's is dropped (withoutRepeatedPrompts) and each prompt
-// keeps its first sessionListPromptRunes characters; promptTruncated says a
-// cut was made, and the full text is read from the session itself.
-func sessionListView(sessions []store.AgentSession, view string) []store.AgentSession {
+// sessionListView shapes list rows for view: the one place that decides what
+// a list view leaves out. In the list view a prompt that repeats its input's
+// is dropped (withoutRepeatedPrompts) and each prompt keeps its first
+// sessionListPromptRunes characters; promptTruncated says a cut was made, and
+// the full text is read from the session itself. Archived rows (the archive
+// view, archivedOnly) draw no prompt at all, so they carry none.
+func sessionListView(sessions []store.AgentSession, view string, archivedOnly bool) []store.AgentSession {
 	if view != sessionViewList {
 		return sessions
+	}
+	if archivedOnly {
+		return limitSessionPrompts(sessions, 0)
 	}
 	return limitSessionPrompts(withoutRepeatedPrompts(sessions), sessionListPromptRunes)
 }

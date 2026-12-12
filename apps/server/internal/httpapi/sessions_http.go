@@ -54,12 +54,23 @@ func (s *Server) handleListAgentSessions(w http.ResponseWriter, r *http.Request)
 		writeResult(w, items, err)
 		return
 	}
-	body, err := json.Marshal(sessionListView(items, view))
+	if items == nil {
+		items = []store.AgentSession{}
+	}
+	body, err := json.Marshal(sessionListView(items, view, r.URL.Query().Get("archived") == "only"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeCacheableJSON(w, r, body)
+}
+
+// handleArchivedCount answers how many chats the archive view lists, so a
+// badge shows it without reading the rows.
+func (s *Server) handleArchivedCount(w http.ResponseWriter, r *http.Request) {
+	workspaceID := requestedWorkspace(actorFromContext(r.Context()), r.URL.Query().Get("workspaceId"))
+	count, err := s.store.CountArchived(r.Context(), workspaceID)
+	writeCacheableResult(w, r, map[string]int{"count": count}, err)
 }
 
 func summarizeAgentSessionsForList(sessions []store.AgentSession) []store.AgentSession {

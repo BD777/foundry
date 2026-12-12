@@ -792,6 +792,7 @@ func (s *Server) routeTable() []route {
 		fn("POST /api/issues/{id}/environment/{action}", s.handleIssueEnvironment, workspaceRole(member, issueWorkspace("id"))),
 
 		agent(fn("GET /api/agent-sessions", s.handleListAgentSessions, workspaceRole(viewer, queryWorkspace()))),
+		agent(fn("GET /api/agent-sessions/archive-count", s.handleArchivedCount, workspaceRole(viewer, queryWorkspace()))),
 		agent(fn("GET /api/agent-session-threads/{id}", s.handleGetAgentSessionThread, workspaceRole(viewer, sessionWorkspace("id")))),
 		agent(fn("GET /api/agent-sessions/{id}", s.handleGetAgentSession, workspaceRole(viewer, sessionWorkspace("id")))),
 		agent(fn("GET /api/agent-sessions/{id}/subagents", s.handleListAgentSubagents, workspaceRole(viewer, sessionWorkspace("id")))),
