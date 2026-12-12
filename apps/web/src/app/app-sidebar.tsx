@@ -13,6 +13,7 @@ import { withAccountNav } from "./account-views";
 import { type NavView, type SidebarView } from "../lib/routes";
 import { navSections, simpleNavSections, type NavLabel } from "./navigation";
 import type { InterfaceMode } from "../lib/assistant-settings-sections";
+import { prefetchPendingInbox } from "../features/pending";
 import { SidebarLanguage } from "./sidebar-language";
 import type { ShellPreferences } from "./use-shell-preferences";
 
@@ -109,6 +110,7 @@ export function AppSidebar({
           }),
           liveCount:
             item.id === "issues" && running ? { children: running } : undefined,
+          onIntent: item.id === "pending" ? prefetchPendingInbox : undefined,
         })),
       })),
     [

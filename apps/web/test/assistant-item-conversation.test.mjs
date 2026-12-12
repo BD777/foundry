@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
@@ -70,6 +70,11 @@ async function eventually(assertion) {
     await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
   }
 }
+
+// Entries an earlier test left held in the live store are read anew.
+beforeEach(async () =>
+  (await import("../src/live/index.ts")).liveStore.clear(),
+);
 
 test("home and item scope stay isolated on initial fetch, live events, rollover, resync and inbox actions", async () => {
   const stored = new Map(
@@ -282,7 +287,8 @@ test("home and item scope stay isolated on initial fetch, live events, rollover,
       assert.equal(item.latestSession?.status, "canceled"),
     );
 
-    // Polling finds the dispatch even if its lifecycle event missed this tab.
+    // The inbox's announcement finds the dispatch even if its lifecycle
+    // event missed this tab.
     const fromQueue = session("item_a_3", 9, "running");
     Object.assign(fromQueue.input, {
       id: "client-a",
@@ -292,6 +298,9 @@ test("home and item scope stay isolated on initial fetch, live events, rollover,
     scoped[itemId].push(fromQueue.id);
     const pending = inbox[itemId].find((entry) => entry.id === "client-a");
     Object.assign(pending, { sessionId: fromQueue.id, status: "delivered" });
+    await act(() =>
+      emit("account_data_changed", { resources: ["assistantInbox"] }),
+    );
     await eventually(() => {
       assert.equal(item.latestSession?.id, fromQueue.id);
       assert.equal(home.latestSession?.id, "home");

@@ -5,15 +5,17 @@ import { i18n } from "../../../i18n";
 import { archiveBlockerReason } from "./chat-archive-reasons";
 import {
   archiveChats,
-  getArchivedChatCount,
   getChat,
-  listArchivedChats,
   unarchiveChats,
   type ChatArchiveInput,
   type ChatArchiveResult,
 } from "../../../api";
-import { useSingleFlight } from "../../../lib/single-flight";
-import { useStreamEvent } from "../../../stream";
+import {
+  archivedChatCount,
+  archivedChats,
+  liveStore,
+  useLive,
+} from "../../../live";
 import { archivedChatRows } from "./chat-archive-model";
 
 // What another workspace's archive shows here. One object for every render:
@@ -43,29 +45,18 @@ interface OpenedChat {
   done: boolean;
 }
 
-const rowsRefreshMs = 15_000;
-
 /**
  * Archive data is separate from the active list, including while it is empty.
  *
  * The rows (every archived chat of the workspace, large) are read only while
- * the archive view is shown; elsewhere the count is read, and a chat opened by
- * link is read on its own (`openChat`). Reads are one at a time: one asked for
- * while another runs waits for a single follow-up. They follow the events that
- * change archives (an archive or restore moves the chat layout, a native
- * archive removes the chat from the chat list), a resync and the tab becoming
- * visible; only the rows also read on a timer, for changes no event announces.
+ * the archive view is shown, and held after it closes; elsewhere the count is
+ * read, and a chat opened by link is read on its own (`openChat`). live/
+ * keeps both current (archivedChats, archivedChatCount).
  */
 export function useChatArchive(
   workspaceId: string,
   { active, rows }: ChatArchiveScope,
 ) {
-  const [data, setData] = useState<{
-    workspaceId: string;
-    chats: ChatThread[];
-    sessions: AgentSession[];
-  }>({ workspaceId, chats: [], sessions: [] });
-  const [count, setCount] = useState<{ workspaceId: string; value: number }>();
   const [opened, setOpened] = useState<OpenedChat>();
   const [overrides, setOverrides] = useState<{
     workspaceId: string;
@@ -73,108 +64,76 @@ export function useChatArchive(
     restored: Set<string>;
   }>({ workspaceId, hidden: new Set(), restored: new Set() });
   const [undo, setUndo] = useState<ChatArchiveResult>();
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const mutation = useRef(0);
   const current = useRef(workspaceId);
   current.current = workspaceId;
+  const scope = { workspaceId };
+  // A change made here (an embedded chat, while the page shows no archive
+  // entry) keeps what it read shown.
+  const [changedIn, setChangedIn] = useState<string>();
+  const on = Boolean(workspaceId) && (active || changedIn === workspaceId);
   // Rows once read stay held after the view closes, so a chat opened from
-  // it is found at once; events keep them current (no timer), and they are
-  // read again when the view opens.
-  const held = useRef(data);
-  held.current = data;
-  const wantsRows = useRef(false);
-  wantsRows.current =
-    rows ||
-    (held.current.workspaceId === workspaceId &&
-      held.current.chats.length + held.current.sessions.length > 0);
-  const refresh = useSingleFlight(async (signal) => {
-    const revision = mutation.current;
-    const readsRows = wantsRows.current;
-    const stale = () =>
-      signal.aborted ||
-      current.current !== workspaceId ||
-      revision !== mutation.current;
-    try {
-      if (!readsRows) {
-        const value = await getArchivedChatCount(workspaceId, { signal });
-        if (stale()) return;
-        setCount({ workspaceId, value });
-        setError("");
-        return;
-      }
-      const next = await listArchivedChats(workspaceId, { signal });
-      if (stale()) return;
-      setData({ ...next, workspaceId });
-      setCount({
-        workspaceId,
-        value: archivedChatRows(next.chats, next.sessions, noneRestored, {})
-          .length,
-      });
-      const archivedIds = new Set(
-        [...next.chats, ...next.sessions].map((chat) => chat.id),
-      );
-      setOverrides((previous) =>
-        previous.workspaceId === workspaceId
-          ? {
-              ...previous,
-              hidden: new Set(
-                [...previous.hidden].filter((id) => archivedIds.has(id)),
-              ),
-              restored: new Set(
-                [...previous.restored].filter((id) => !archivedIds.has(id)),
-              ),
-            }
-          : previous,
-      );
-      setError("");
-    } catch (error) {
-      if (!stale())
-        setError(String(error instanceof Error ? error.message : error));
-    }
+  // it is found at once; events keep them current, and they are read again
+  // when the view opens.
+  const heldRows = liveStore.snapshot(archivedChats, scope).data;
+  const holdsRows =
+    heldRows !== undefined &&
+    heldRows.chats.length + heldRows.sessions.length > 0;
+  const readsRows = on && (rows || holdsRows);
+  const rowsRead = useLive(archivedChats, scope, { enabled: readsRows });
+  const countRead = useLive(archivedChatCount, scope, {
+    enabled: on && !readsRows,
   });
+  const data = rowsRead.data;
+  const shownError = readsRows ? rowsRead.error : countRead.error;
+  const error =
+    shownError === undefined
+      ? ""
+      : String(shownError instanceof Error ? shownError.message : shownError);
+  // Reads what the archive shows now; a failure shows as `error`. After a
+  // change made here it is read even while the page shows no archive.
+  const refresh = useCallback(
+    () =>
+      (rows || holdsRows
+        ? liveStore.refresh(archivedChats, { workspaceId }, { hold: true })
+        : liveStore.refresh(archivedChatCount, { workspaceId }, { hold: true })
+      ).catch(() => undefined),
+    [rows, holdsRows, workspaceId],
+  );
+  // Opening the view reads the rows it held again; closing it reads nothing.
+  const wasShowingRows = useRef(rows);
+  useEffect(() => {
+    const opening = rows && !wasShowingRows.current;
+    wasShowingRows.current = rows;
+    if (opening && on && holdsRows)
+      void liveStore
+        .refresh(archivedChats, { workspaceId })
+        .catch(() => undefined);
+  }, [rows, on, holdsRows, workspaceId]);
+  // What the person archived or restored here shows until the rows hold it.
+  useEffect(() => {
+    if (!data) return;
+    const archivedIds = new Set(
+      [...data.chats, ...data.sessions].map((chat) => chat.id),
+    );
+    setOverrides((previous) =>
+      previous.workspaceId === workspaceId
+        ? {
+            ...previous,
+            hidden: new Set(
+              [...previous.hidden].filter((id) => archivedIds.has(id)),
+            ),
+            restored: new Set(
+              [...previous.restored].filter((id) => !archivedIds.has(id)),
+            ),
+          }
+        : previous,
+    );
+  }, [data, workspaceId]);
   useEffect(() => {
     setUndo(undefined);
   }, [rows, workspaceId]);
-  // A hidden tab reads nothing (every open tab reading the archive competed
-  // with archive requests for the server, DEV-060); it reads as it is shown.
-  const readNow = () => {
-    if (active && workspaceId && document.visibilityState === "visible")
-      void refresh();
-  };
-  const wasShowingRows = useRef(rows);
-  const readNowRef = useRef(readNow);
-  readNowRef.current = readNow;
-  useEffect(() => {
-    if (!active || !workspaceId) return;
-    const read = () => readNowRef.current();
-    // Closing the view reads nothing: what it showed is already held.
-    if (!(wasShowingRows.current && !rows)) read();
-    wasShowingRows.current = rows;
-    document.addEventListener("visibilitychange", read);
-    const timer = rows ? window.setInterval(read, rowsRefreshMs) : undefined;
-    return () => {
-      document.removeEventListener("visibilitychange", read);
-      window.clearInterval(timer);
-    };
-  }, [active, rows, workspaceId, refresh]);
-  const streamOptions = {
-    workspaceId: workspaceId || undefined,
-    onResync: () => readNowRef.current(),
-  };
-  useStreamEvent(
-    "chat_layout_changed",
-    () => readNowRef.current(),
-    streamOptions,
-  );
-  useStreamEvent(
-    "chats_changed",
-    (payload) => {
-      if (payload.removed.length) readNowRef.current();
-    },
-    streamOptions,
-  );
   const opening = useRef("");
   const openChat = useCallback(
     async (id: string) => {
@@ -214,9 +173,8 @@ export function useChatArchive(
     if (inFlight.current) throw new Error(i18n.t("chat:archive.operationBusy"));
     inFlight.current = true;
     toast.dismiss("chat-archive-error");
-    mutation.current += 1;
+    setChangedIn(workspaceId);
     setBusy(true);
-    setError("");
     try {
       const result = await (restore ? unarchiveChats : archiveChats)({
         ...input,
@@ -270,7 +228,7 @@ export function useChatArchive(
       setBusy(false);
     }
   };
-  const rowsShown = data.workspaceId === workspaceId ? data : noArchive;
+  const rowsShown = data ?? noArchive;
   const openedChat =
     opened?.workspaceId === workspaceId &&
     opened.chat &&
@@ -299,7 +257,9 @@ export function useChatArchive(
     /** The archive's rows alone; what the archive view draws. */
     rows: rowsShown,
     /** How many chats the archive holds; absent until it is read. */
-    count: count?.workspaceId === workspaceId ? count.value : undefined,
+    count: data
+      ? archivedChatRows(data.chats, data.sessions, noneRestored, {}).length
+      : countRead.data,
     hidden,
     restored,
     undo,

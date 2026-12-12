@@ -12,7 +12,8 @@
 //   fallback.pollMs while subscribed, visible and fallback.while(data);
 // - a read that started before a local write (mutate, an applied event)
 //   is discarded and read again, so it never shows older data;
-// - refresh reads at once, for a person's own action that must show now;
+// - a failed read is read again after a pause where the resource says so
+//   (retry), and a read that does not answer in time fails (timeoutMs);
 // - an entry is dropped releaseMs after its last subscriber leaves; until
 //   then a returning subscriber sees its data at once.
 
@@ -65,6 +66,8 @@ export interface LiveSnapshot<T> {
   error: unknown;
   /** No data yet and none failed: the first read is pending. */
   loading: boolean;
+  /** The last read failed and is read again after a pause (retry). */
+  retrying: boolean;
   /** Rises with every change of data or error. */
   revision: number;
 }
@@ -74,6 +77,7 @@ export const loadingSnapshot: LiveSnapshot<never> = Object.freeze({
   data: undefined,
   error: undefined,
   loading: true,
+  retrying: false,
   revision: 0,
 });
 
@@ -84,6 +88,7 @@ interface Flight {
   controller: AbortController;
   /** entry.writes when the read started. */
   writes: number;
+  timeout?: unknown;
 }
 
 interface Entry {
@@ -107,6 +112,9 @@ interface Entry {
   readTimer?: unknown;
   pollTimer?: unknown;
   releaseTimer?: unknown;
+  retryTimer?: unknown;
+  /** Failed reads retried in a row. */
+  retries: number;
 }
 
 export function createLiveStore(
@@ -173,6 +181,10 @@ export function createLiveStore(
       environment.clearTimer(entry.readTimer);
       entry.readTimer = undefined;
     }
+    if (entry.retryTimer !== undefined) {
+      environment.clearTimer(entry.retryTimer);
+      entry.retryTimer = undefined;
+    }
     entry.announced = false;
     if (entry.flight) {
       entry.followUp = true;
@@ -184,6 +196,17 @@ export function createLiveStore(
     };
     entry.flight = flight;
     entry.lastReadAt = environment.now();
+    const { timeoutMs } = entry.resource;
+    if (timeoutMs !== undefined)
+      flight.timeout = environment.setTimer(() => {
+        flight.controller.abort();
+        finish(entry, flight, {
+          error: new DOMException(
+            `No answer within ${timeoutMs} ms`,
+            "TimeoutError",
+          ),
+        });
+      }, timeoutMs);
     schedulePoll(entry);
     let answer: Promise<unknown>;
     try {
@@ -206,25 +229,30 @@ export function createLiveStore(
     flight: Flight,
     outcome: { data: unknown } | { error: unknown },
   ): void {
-    // Dropped meanwhile: the read was aborted and nobody wants its answer.
+    // Dropped or timed out meanwhile: nobody wants its answer.
     if (entry.flight !== flight) return;
     entry.flight = undefined;
+    environment.clearTimer(flight.timeout);
     if (flight.writes !== entry.writes) {
       // Older than a local write: its answer may not show it.
       entry.followUp = true;
     } else if ("data" in outcome) {
       entry.hasData = true;
+      entry.retries = 0;
       setSnapshot(entry, {
         data: outcome.data,
         error: undefined,
         loading: false,
+        retrying: false,
         revision: entry.snapshot.revision + 1,
       });
     } else {
+      const retrying = scheduleRetry(entry, outcome.error);
       setSnapshot(entry, {
         data: entry.snapshot.data,
         error: outcome.error,
         loading: false,
+        retrying,
         revision: entry.snapshot.revision + 1,
       });
     }
@@ -237,11 +265,40 @@ export function createLiveStore(
       }
       entry.announced = true;
     }
-    const waiters = entry.waiters.splice(0);
-    for (const waiter of waiters)
-      if ("error" in outcome) waiter.reject(outcome.error);
-      else waiter.resolve();
     schedulePoll(entry);
+    // A retry still to come answers whoever waits.
+    if (entry.retryTimer === undefined)
+      settle(entry, "error" in outcome ? outcome.error : undefined);
+  }
+
+  /** Whether the failure is read again after a pause; schedules that read. */
+  function scheduleRetry(entry: Entry, error: unknown): boolean {
+    const retry = entry.resource.retry;
+    if (
+      !retry ||
+      entry.retries >= (retry.limit ?? Infinity) ||
+      !(retry.when?.(error, entry.snapshot.data) ?? true)
+    ) {
+      entry.retries = 0;
+      return false;
+    }
+    entry.retries += 1;
+    entry.retryTimer = environment.setTimer(() => {
+      entry.retryTimer = undefined;
+      if (canRead(entry)) read(entry);
+      else {
+        entry.announced = true;
+        settle(entry, entry.snapshot.error);
+      }
+    }, retry.afterMs);
+    return true;
+  }
+
+  /** The entry holds its answer: whoever waits for a refresh goes on. */
+  function settle(entry: Entry, error?: unknown): void {
+    for (const waiter of entry.waiters.splice(0))
+      if (error === undefined) waiter.resolve();
+      else waiter.reject(error);
   }
 
   /** Writes data locally (mutate, an applied event); no read. */
@@ -252,6 +309,7 @@ export function createLiveStore(
       data,
       error: undefined,
       loading: false,
+      retrying: entry.snapshot.retrying,
       revision: entry.snapshot.revision + 1,
     });
     schedulePoll(entry);
@@ -313,7 +371,7 @@ export function createLiveStore(
           | ((
               payload: unknown,
               params: unknown,
-              current: unknown,
+              data: unknown,
             ) => LiveChange<unknown, unknown>)
           | undefined;
         const change = changedBy?.(payload, entry.params, entry.snapshot.data);
@@ -378,11 +436,14 @@ export function createLiveStore(
   }
 
   function drop(entry: Entry): void {
-    for (const waiter of entry.waiters.splice(0)) waiter.resolve();
     environment.clearTimer(entry.readTimer);
     environment.clearTimer(entry.pollTimer);
+    environment.clearTimer(entry.retryTimer);
+    environment.clearTimer(entry.releaseTimer);
+    environment.clearTimer(entry.flight?.timeout);
     entry.flight?.controller.abort();
     entry.flight = undefined;
+    settle(entry);
     unfollow(entry);
     entries.delete(entry.id);
     if (entries.size === 0) {
@@ -391,69 +452,82 @@ export function createLiveStore(
     }
   }
 
-  return {
-    /**
-     * Keeps the entry of (resource, params) current while subscribed;
-     * `listener` hears each change of its snapshot. Returns the leave.
-     */
-    subscribe<T, P>(
-      resource: LiveResource<T, P>,
-      params: P,
-      listener: () => void,
-    ): () => void {
-      const id = entryId(resource, params);
-      let entry = entries.get(id);
-      if (!entry) {
-        entry = {
-          resource,
-          params,
-          id,
-          listeners: new Set(),
-          snapshot: loadingSnapshot,
-          hasData: false,
-          followUp: false,
-          announced: false,
-          writes: 0,
-          waiters: [],
-        };
-        entries.set(id, entry);
-        watch();
-        follow(entry);
-      }
-      const current = entry;
-      if (current.releaseTimer !== undefined) {
-        environment.clearTimer(current.releaseTimer);
-        current.releaseTimer = undefined;
-      }
-      // A distinct function per subscription, so one listener may subscribe twice.
-      const own = () => listener();
-      current.listeners.add(own);
-      if (current.listeners.size === 1) resume(current);
-      let left = false;
-      return () => {
-        if (left) return;
-        left = true;
-        current.listeners.delete(own);
-        if (current.listeners.size > 0) return;
-        schedulePoll(current);
-        current.releaseTimer = environment.setTimer(() => {
-          current.releaseTimer = undefined;
-          if (current.listeners.size === 0) drop(current);
-        }, releaseMs);
+  /**
+   * Keeps the entry of (resource, params) current while subscribed;
+   * `listener` hears each change of its snapshot. Returns the leave.
+   */
+  function subscribe<T, P>(
+    resource: LiveResource<T, P>,
+    params: P,
+    listener: () => void,
+  ): () => void {
+    const id = entryId(resource, params);
+    let entry = entries.get(id);
+    if (!entry) {
+      entry = {
+        resource,
+        params,
+        id,
+        listeners: new Set(),
+        snapshot: loadingSnapshot,
+        hasData: false,
+        followUp: false,
+        announced: false,
+        writes: 0,
+        retries: 0,
+        waiters: [],
       };
-    },
+      entries.set(id, entry);
+      watch();
+      follow(entry);
+    }
+    const current = entry;
+    if (current.releaseTimer !== undefined) {
+      environment.clearTimer(current.releaseTimer);
+      current.releaseTimer = undefined;
+    }
+    // A distinct function per subscription, so one listener may subscribe twice.
+    const own = () => listener();
+    current.listeners.add(own);
+    if (current.listeners.size === 1) resume(current);
+    let left = false;
+    return () => {
+      if (left) return;
+      left = true;
+      current.listeners.delete(own);
+      if (current.listeners.size > 0) return;
+      schedulePoll(current);
+      current.releaseTimer = environment.setTimer(() => {
+        current.releaseTimer = undefined;
+        if (current.listeners.size === 0) drop(current);
+      }, current.resource.releaseMs ?? releaseMs);
+    };
+  }
+
+  return {
+    subscribe,
 
     /**
      * Reads the entry now, for a person's own action whose result must show
-     * at once. Settles when the read ends; rejects with its failure. Nothing
-     * happens when nobody holds the entry.
+     * at once; one in flight is followed by one more. Settles when the read
+     * ends (after its retry, if the resource retries); rejects with its
+     * failure. Nothing happens when nobody holds the entry, unless `hold`:
+     * then the entry is read and held like a prefetch.
      */
-    refresh<T, P>(resource: LiveResource<T, P>, params: P): Promise<void> {
-      const entry = entries.get(entryId(resource, params));
-      if (!entry || !subscribed(entry)) return Promise.resolve();
+    refresh<T, P>(
+      resource: LiveResource<T, P>,
+      params: P,
+      { hold = false }: { hold?: boolean } = {},
+    ): Promise<void> {
+      const id = entryId(resource, params);
+      const held = entries.get(id);
+      if (!held && hold) subscribe(resource, params, () => undefined)();
+      const entry = entries.get(id);
+      if (!entry || (!subscribed(entry) && !hold)) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
         entry.waiters.push({ resolve, reject });
-        read(entry);
+        // A read the call itself started (a new entry) answers it.
+        if (!(held === undefined && entry.flight)) read(entry);
       });
     },
 
@@ -482,6 +556,14 @@ export function createLiveStore(
     ): void {
       const entry = entries.get(entryId(resource, params));
       if (entry) write(entry, update(entry.snapshot.data as T | undefined));
+    },
+
+    /**
+     * Reads the entry ahead of its view (the person is about to open it);
+     * it is held for the resource's release time like a left entry.
+     */
+    prefetch<T, P>(resource: LiveResource<T, P>, params: P): void {
+      subscribe(resource, params, () => undefined)();
     },
   };
 }

@@ -20,17 +20,13 @@ export const allowed = new Set([
   "components/workspace/workspace-move-dialog.tsx",
   "components/workspace/workspace-service-tunnels.tsx",
   "components/workspace/workspace-services.tsx",
-  "features/chat/archive/use-chat-archive.ts",
   // A reader of many sessions' subagent lists with its own read policy
   // (activity, panel, stream epoch, ETag, back-off); one hook cannot subscribe
   // to a variable number of live entries yet.
   "features/chat/context/use-chat-subagents.ts",
-  "features/chat/context/use-session-work.ts",
   // A bounded retry of the first read after an error (firstReadRetryMs), not
   // a poll: the layout is then kept current by chat_layout_changed.
   "features/chat/list/use-chat-layout.ts",
-  "features/chat/list/use-workspace-chat-reads.ts",
-  "features/chat/session/use-session-links.ts",
   "features/external-accounts/cloudflare-connector.tsx",
   "features/external-accounts/connectors-feature.tsx",
   "features/external-accounts/device-held-connector.tsx",
@@ -38,9 +34,6 @@ export const allowed = new Set([
   "features/external-accounts/use-connector-package.ts",
   "features/external-accounts/workspace-device-connectors.tsx",
   "features/issue-detail/use-issue-environment.ts",
-  "features/pending/unread-workspace-chats.tsx",
-  "features/pending/use-pending-items.ts",
-  "features/personal-agent/use-assistant-conversation.ts",
   "features/skill-library/skill-library-feature.tsx",
   "features/workspaces/workspace-upkeep.tsx",
 ]);

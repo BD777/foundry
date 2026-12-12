@@ -19,15 +19,14 @@ export type LiveChange<T, E> =
   "read" | { apply(current: T, payload: E): T } | undefined;
 
 /**
- * Per event type, what it does to the entry of `params`; `current` is the
- * data the entry holds (undefined before its first read), for an event that
- * concerns only part of what is held.
+ * Per event type, what it does to the entry of `params`, given the data the
+ * entry holds (undefined before its first answer).
  */
 export type LiveChangedBy<T, P> = {
   [K in BrowserEventType]?: (
     payload: BrowserEventPayloads[K],
     params: P,
-    current: T | undefined,
+    data: T | undefined,
   ) => LiveChange<T, BrowserEventPayloads[K]>;
 };
 
@@ -51,6 +50,18 @@ export interface LiveFallback<T> {
   while?(data: T | undefined): boolean;
 }
 
+/**
+ * A failed read read again by itself after a pause. While the pause runs
+ * the entry is `retrying`; any other read meanwhile replaces the retry.
+ */
+export interface LiveRetry<T> {
+  afterMs: number;
+  /** Which failures are retried, given the data held; default every one. */
+  when?(error: unknown, data: T | undefined): boolean;
+  /** At most this many retries in a row; default no limit. */
+  limit?: number;
+}
+
 export interface LiveResourceDefinition<T, P> {
   /** Unique; names the resource in errors and tests. */
   name: string;
@@ -71,6 +82,14 @@ export interface LiveResourceDefinition<T, P> {
    * tab still shows (its title). Polls pause regardless.
    */
   readWhenHidden?: boolean;
+  /** How long the entry outlives its last subscriber; the store's default otherwise. */
+  releaseMs?: number;
+  retry?: LiveRetry<T>;
+  /**
+   * A read not answered within this long fails (its signal aborts), so a
+   * stalled request does not hold back the reads queued behind it.
+   */
+  timeoutMs?: number;
 }
 
 export interface LiveResource<T, P> extends LiveResourceDefinition<T, P> {

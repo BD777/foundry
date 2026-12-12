@@ -7,13 +7,16 @@ export {
   type LiveChangedBy,
   type LiveFallback,
   type LiveResource,
+  type LiveRetry,
   type LiveScope,
 } from "./define";
 export type { LiveSnapshot } from "./live-store";
 export {
   liveStore,
   useDocumentVisible,
+  prefetchLive,
   useLive,
+  useLiveEach,
   useLiveMutation,
   useLiveRefresh,
   type LiveValue,

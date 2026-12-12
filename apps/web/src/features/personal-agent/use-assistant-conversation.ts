@@ -11,13 +11,18 @@ import {
   cancelAgentSession,
   capturePersonalAgentInbox,
   getAgentSession,
-  listItemConversationSessions,
-  listPersonalAgentSessions,
-  listPersonalAgentInbox,
-  listMessageChannels,
   listConversationBreaks,
   startNewConversation,
 } from "../../api";
+import {
+  assistantConversationIndex,
+  assistantInbox,
+  ConversationMembershipError,
+  useLive,
+  useLiveMutation,
+  useLiveRefresh,
+  type AssistantConversationIndex,
+} from "../../live";
 import {
   mergeAgentSessionEvent,
   mergeLoadedAgentSession,
@@ -49,11 +54,10 @@ export type AssistantRuntime = NonNullable<ReturnType<typeof assistantRuntime>>;
  * shows at first, and how many more each "earlier" adds.
  */
 const shownSessions = 3;
-// A read running longer than this is taken as stuck and replaced.
-const staleReadMs = 30_000;
 
-/** How long a failed read waits before it is made again (DEV-287). */
-export const failedReadRetryMs = 5000;
+export { failedReadRetryMs } from "../../live";
+
+const noInbox: PersonalAgentInboxEntry[] = [];
 
 interface PendingLine {
   clientId: string;
@@ -98,9 +102,33 @@ function sentInputs(sessions: Iterable<AgentSession>): Set<string> {
 }
 
 /**
+ * The sessions of `index` that make up this conversation (home, or the
+ * item's), without a message channel's: those its indexes and the inbox
+ * give to a channel.
+ */
+function conversationSessions(
+  index: AssistantConversationIndex,
+  inbox: readonly PersonalAgentInboxEntry[],
+  itemId: string | undefined,
+): AgentSession[] {
+  const itemSessions = new Set(index.itemSessions);
+  const channelSessions = channelSessionIds(index.channels, inbox);
+  return index.listed.filter(
+    (session) =>
+      isAssistantSession(session) &&
+      (itemId ? itemSessions.has(session.id) : !itemSessions.has(session.id)) &&
+      !session.channelOrigin &&
+      !session.input?.channelOrigin &&
+      !channelSessions.has(session.id),
+  );
+}
+
+/**
  * The conversation with the assistant: its latest sessions in the
  * assistant's own project and in the ones it lived in before it moved
- * (formerWorkspaceIds), read once and then followed on the stream. A
+ * (formerWorkspaceIds). Which sessions those are, and the person's inbox,
+ * live/ keeps current (assistantConversationIndex, assistantInbox); the
+ * parts shown are read in full and then followed on the stream. A
  * message continues the latest session of the current project; after a
  * quiet spell, or one that ended badly, it starts a new one there (§7). The
  * server makes the person's sessions there the assistant's (role
@@ -114,6 +142,31 @@ export function useAssistantConversation(
   includeArchived = false,
 ) {
   const former = formerWorkspaceIds.join("\n");
+  const workspaceIds = useMemo(
+    () => [workspaceId, ...former.split("\n").filter(Boolean)],
+    [workspaceId, former],
+  );
+  const indexParams = { assistantId, workspaceIds, itemId, includeArchived };
+  const indexKey = assistantConversationIndex.key(indexParams);
+  const indexRead = useLive(assistantConversationIndex, indexParams, {
+    enabled: Boolean(workspaceId),
+  });
+  const markIndex = useLiveMutation(assistantConversationIndex, indexParams);
+  const refreshEntry = useLiveRefresh(assistantConversationIndex, indexParams);
+  const refreshIndex = useCallback(
+    // A failure shows as the conversation's error.
+    () =>
+      workspaceId ? refreshEntry().catch(() => undefined) : Promise.resolve(),
+    [workspaceId, refreshEntry],
+  );
+  const inboxParams = { assistantId, itemId };
+  const inboxRead = useLive(assistantInbox, inboxParams, {
+    enabled: Boolean(workspaceId),
+  });
+  const setInbox = useLiveMutation(assistantInbox, inboxParams);
+  const inbox = inboxRead.data ?? noInbox;
+  const inboxSettled =
+    inboxRead.data !== undefined || inboxRead.error !== undefined;
   const [sessions, setSessions] = useState<Map<string, AgentSession>>(
     () => new Map(),
   );
@@ -123,11 +176,7 @@ export function useAssistantConversation(
   const [knownSessions, setKnownSessions] = useState<AgentSession[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [error, setError] = useState("");
-  // Counts failed reads, so a failure that leaves the page failed is
-  // scheduled again (see the effect below).
-  const [failedReads, setFailedReads] = useState(0);
   const [pending, setPending] = useState<PendingLine[]>([]);
-  const [inbox, setInbox] = useState<PersonalAgentInboxEntry[]>([]);
   // Where the conversation went on in a fresh context, and why (DEV-336).
   const [breaks, setBreaks] = useState<ConversationBreak[]>([]);
   const readBreaks = useCallback(
@@ -144,33 +193,22 @@ export function useAssistantConversation(
   const [conversationIds, setConversationIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  // Bumped when the conversation is reset: a read of an earlier one applies
-  // nothing.
-  const readSequence = useRef(0);
-  // The read under way; a read asked for meanwhile runs once after it.
-  const reading = useRef<
-    | {
-        sequence: number;
-        startedAt: number;
-        again: boolean;
-        done: Promise<void>;
-      }
-    | undefined
-  >(undefined);
-  // The membership read classifies the whole candidate snapshot, even
+  // Bumped by each index taken and when the conversation is reset: full
+  // reads for an earlier one apply nothing.
+  const applied = useRef(0);
+  // The conversation was shown since it was last started over.
+  const shownOnce = useRef(false);
+  // The index's classification of the whole candidate snapshot, even
   // sessions beyond the displayed scope and window.
-  const membership = useRef({
-    classified: new Set<string>(),
-    scoped: new Set<string>(),
-  });
+  const membership = useRef<{
+    classified: ReadonlySet<string>;
+    scoped: ReadonlySet<string>;
+  }>({ classified: new Set(), scoped: new Set() });
   const loadingEvents = useRef(new Map<string, AgentSessionEvent[]>());
-  const mounted = useRef(false);
-  const readInbox = useCallback(
-    () => listPersonalAgentInbox(assistantId, itemId),
-    [assistantId, itemId],
-  );
   const held = useRef(sessions);
   held.current = sessions;
+  const inboxHeld = useRef(inbox);
+  inboxHeld.current = inbox;
   // The sessions read in full. One learned otherwise (a create's or send's
   // reply, a stream announcement) comes without events, and its first
   // input's event is never streamed: only a read has it.
@@ -197,66 +235,45 @@ export function useAssistantConversation(
     });
   }, []);
 
-  const readOnce = useCallback(
-    async (current: () => boolean) => {
-      const startedAt = Date.now();
-      try {
-        const [listed, received] = await Promise.all([
-          Promise.all([
-            listPersonalAgentSessions(workspaceId, includeArchived),
-            // A project it left may be gone; its conversations go with it.
-            ...former
-              .split("\n")
-              .filter(Boolean)
-              .map((id) =>
-                listPersonalAgentSessions(id, includeArchived).catch(() => []),
-              ),
-          ]).then((workspaces) => workspaces.flat()),
-          readInbox(),
-        ]);
-        // Read membership after the session list. A session first seen on the
-        // stream stays out until these server indexes have classified it.
-        const [itemSessions, channels] = await Promise.all([
-          listItemConversationSessions(assistantId, itemId),
-          itemId ? undefined : listMessageChannels(assistantId),
-        ]).catch((reason: unknown) => {
-          if (current()) {
-            membership.current = { classified: new Set(), scoped: new Set() };
-            setConversationIds(new Set());
-            setState("failed");
-          }
-          throw reason;
-        });
-        if (!current()) return;
-        const itemSessionsSet = new Set(itemSessions);
-        const channelSessions = channelSessionIds(channels, received);
-        const scoped = listed.filter(
-          (session) =>
-            isAssistantSession(session) &&
-            (itemId
-              ? itemSessionsSet.has(session.id)
-              : !itemSessionsSet.has(session.id)) &&
-            !session.channelOrigin &&
-            !session.input?.channelOrigin &&
-            !channelSessions.has(session.id),
-        );
-        const scopedIds = new Set(scoped.map((session) => session.id));
-        membership.current = {
-          classified: new Set(listed.map((session) => session.id)),
-          scoped: scopedIds,
-        };
-        setInbox(received);
-        setConversationIds(scopedIds);
-        setKnownSessions(listed);
-        void readBreaks();
-        const recent = recentAssistantSessions(scoped, shownRef.current);
-        const events = new Map(
-          recent.map(({ id }) => [id, loadingEvents.current.get(id) ?? []]),
-        );
-        loadingEvents.current = events;
-        const loaded = await Promise.all(
-          recent.map((session) => getAgentSession(session.id)),
-        );
+  // Another conversation (assistant, project, item): start over.
+  useEffect(() => {
+    applied.current += 1;
+    shownOnce.current = false;
+    setState("loading");
+    setError("");
+    setSessions(new Map());
+    setKnownSessions([]);
+    setConversationIds(new Set());
+    membership.current = { classified: new Set(), scoped: new Set() };
+    setPending([]);
+    setBreaks([]);
+    loadingEvents.current = new Map();
+    readInFull.current = new Set();
+    streamedAt.current.clear();
+  }, [indexKey]);
+
+  // Each answer of the index sorts the sessions and reads the latest parts
+  // in full; the stream keeps them current from there.
+  const index = indexRead.data;
+  useEffect(() => {
+    // A mark of failed full reads is no new answer: the index is read again.
+    if (!index || index.detailFailed || !inboxSettled) return;
+    const run = ++applied.current;
+    const current = () => run === applied.current;
+    const startedAt = Date.now();
+    const scoped = conversationSessions(index, inboxHeld.current, itemId);
+    const scopedIds = new Set(scoped.map((session) => session.id));
+    membership.current = { classified: index.classified, scoped: scopedIds };
+    setConversationIds(scopedIds);
+    setKnownSessions(index.listed);
+    void readBreaks();
+    const recent = recentAssistantSessions(scoped, shownRef.current);
+    const events = new Map(
+      recent.map(({ id }) => [id, loadingEvents.current.get(id) ?? []]),
+    );
+    loadingEvents.current = events;
+    Promise.all(recent.map((session) => getAgentSession(session.id))).then(
+      (loaded) => {
         if (!current()) return;
         loadingEvents.current = new Map();
         for (const session of loaded) readInFull.current.add(session.id);
@@ -274,92 +291,98 @@ export function useAssistantConversation(
           }
           return next;
         });
+        shownOnce.current = true;
         setState("ready");
         setError("");
-      } catch (reason) {
+      },
+      (reason: unknown) => {
         if (!current()) return;
         loadingEvents.current = new Map();
         setError(serverErrorText(reason));
-        setFailedReads((count) => count + 1);
-        setState((current) => (current === "ready" ? current : "failed"));
-      }
-    },
-    [
-      assistantId,
-      workspaceId,
-      former,
-      itemId,
-      includeArchived,
-      readInbox,
-      readBreaks,
-    ],
-  );
+        setState((state) => (state === "ready" ? state : "failed"));
+        // Not shown yet: the index is read again shortly, and these parts
+        // with it.
+        if (!shownOnce.current)
+          markIndex((held) => ({ ...held!, detailFailed: true }));
+      },
+    );
+  }, [indexKey, index, inboxSettled, itemId, readBreaks, markIndex]);
 
-  // Reads do not cancel each other: on a slow server the inbox poll, the
-  // stream and resyncs ask for reads faster than one ends, and each newer
-  // read cancelling the older one left a new session unshown for minutes.
-  // One read runs at a time; the requests made meanwhile share one more
-  // read after it. Only a read stuck longer than staleReadMs is replaced.
-  const read = useCallback((): Promise<void> => {
-    if (!workspaceId || !mounted.current) return Promise.resolve();
-    const running = reading.current;
-    if (
-      running?.sequence === readSequence.current &&
-      Date.now() - running.startedAt < staleReadMs
-    ) {
-      running.again = true;
-      return running.done;
+  // A failed read of the index shows until it is read again by itself.
+  // Without the indexes no session may be shown as this conversation's.
+  const indexError = indexRead.error ?? inboxRead.error;
+  useEffect(() => {
+    if (indexError === undefined) return;
+    if (indexError instanceof ConversationMembershipError) {
+      applied.current += 1;
+      membership.current = { classified: new Set(), scoped: new Set() };
+      setConversationIds(new Set());
+      setError(serverErrorText(indexError.reason));
+      setState("failed");
+      return;
     }
-    const run = {
-      sequence: readSequence.current,
-      startedAt: Date.now(),
-      again: true,
-      done: Promise.resolve(),
-    };
-    const current = () =>
-      reading.current === run && run.sequence === readSequence.current;
-    reading.current = run;
-    run.done = (async () => {
-      try {
-        while (run.again && current()) {
-          run.again = false;
-          run.startedAt = Date.now();
-          await readOnce(current);
-        }
-      } finally {
-        if (reading.current === run) reading.current = undefined;
-      }
-    })();
-    return run.done;
-  }, [workspaceId, readOnce]);
+    setError(serverErrorText(indexError));
+    setState((current) => (current === "ready" ? current : "failed"));
+  }, [indexError]);
+
+  // The inbox gave a message to a session the index has not sorted yet
+  // (dispatch may have finished without a lifecycle event reaching this
+  // tab): read the index again to place it.
+  useEffect(() => {
+    if (!inboxRead.data || membership.current.classified.size === 0) return;
+    if (
+      inboxRead.data.some(
+        (entry) =>
+          !isChannelInboxEntry(entry) &&
+          entry.sessionId &&
+          !membership.current.scoped.has(entry.sessionId),
+      )
+    )
+      void refreshIndex();
+  }, [inboxRead.data, refreshIndex]);
 
   useEffect(() => {
-    mounted.current = true;
-    setState("loading");
-    setSessions(new Map());
-    setKnownSessions([]);
-    setConversationIds(new Set());
-    membership.current = { classified: new Set(), scoped: new Set() };
-    setPending([]);
-    setInbox([]);
-    setBreaks([]);
-    readInFull.current = new Set();
-    streamedAt.current.clear();
-    void read();
-    return () => {
-      mounted.current = false;
-      ++readSequence.current;
-    };
-  }, [read]);
-
-  // A page that could not read its conversation (the network was down)
-  // reads it again by itself: the stream resumes without a resync when the
-  // outage was short, so nothing else would.
-  useEffect(() => {
-    if (state !== "failed") return;
-    const timer = window.setTimeout(() => void read(), failedReadRetryMs);
-    return () => window.clearTimeout(timer);
-  }, [state, failedReads, read]);
+    if (!workspaceId) return;
+    const workspaces = new Set(workspaceIds);
+    // A session the index has not sorted yet is read with it (live/).
+    const stops = assistantSessionEventTypes.map((type) =>
+      onStreamEvent(type, (session) => {
+        if (
+          !workspaces.has(session.workspaceId) ||
+          !isAssistantSession(session) ||
+          session.channelOrigin ||
+          session.input?.channelOrigin ||
+          !membership.current.scoped.has(session.id)
+        )
+          return;
+        // Earlier parts are fetched only when the person opens them.
+        if (
+          !held.current.has(session.id) &&
+          !loadingEvents.current.has(session.id)
+        )
+          return;
+        if (type === "agent_session_completed") void readBreaks();
+        upsert(session);
+      }),
+    );
+    stops.push(
+      onStreamEvent("agent_session_event", (event) => {
+        if (!membership.current.scoped.has(event.sessionId)) return;
+        loadingEvents.current.get(event.sessionId)?.push(event);
+        setSessions((current) => {
+          const session = current.get(event.sessionId);
+          if (!session) return current;
+          const next = new Map(current);
+          next.set(session.id, {
+            ...session,
+            events: mergeAgentSessionEvent(session.events, event),
+          });
+          return next;
+        });
+      }),
+    );
+    return () => stops.forEach((stop) => stop());
+  }, [workspaceId, workspaceIds, readBreaks, upsert]);
 
   const ownInbox = useMemo(
     () => inbox.filter((entry) => !isChannelInboxEntry(entry)),
@@ -388,100 +411,6 @@ export function useAssistantConversation(
         .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)),
     [ownInbox],
   );
-  const needsInboxRefresh = unansweredInbox.length > 0;
-  useEffect(() => {
-    if (!needsInboxRefresh) return;
-    let cancelled = false;
-    const timer = window.setInterval(() => {
-      void readInbox().then(
-        (received) => {
-          if (cancelled) return;
-          setInbox(received);
-          // Dispatch may have finished without a lifecycle event reaching this
-          // tab. Resolve the newly assigned session through the same scope check.
-          if (
-            received.some(
-              (entry) =>
-                !isChannelInboxEntry(entry) &&
-                entry.sessionId &&
-                !membership.current.scoped.has(entry.sessionId),
-            )
-          )
-            void read();
-        },
-        () => {},
-      );
-    }, 3000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [readInbox, needsInboxRefresh, read]);
-
-  useEffect(() => {
-    if (!workspaceId) return;
-    const workspaces = new Set([
-      workspaceId,
-      ...former.split("\n").filter(Boolean),
-    ]);
-    // A burst of lifecycle events should trigger one reconciliation.
-    let reconcileTimer: number | undefined;
-    const reconcile = () => {
-      if (reconcileTimer !== undefined) return;
-      reconcileTimer = window.setTimeout(() => {
-        reconcileTimer = undefined;
-        void read();
-      }, 0);
-    };
-    const stops = assistantSessionEventTypes.map((type) =>
-      onStreamEvent(
-        type,
-        (session) => {
-          if (
-            !workspaces.has(session.workspaceId) ||
-            !isAssistantSession(session) ||
-            session.channelOrigin ||
-            session.input?.channelOrigin
-          )
-            return;
-          if (!membership.current.classified.has(session.id)) {
-            reconcile();
-            return;
-          }
-          if (!membership.current.scoped.has(session.id)) return;
-          // Earlier parts are fetched only when the person opens them.
-          if (
-            !held.current.has(session.id) &&
-            !loadingEvents.current.has(session.id)
-          )
-            return;
-          if (type === "agent_session_completed") void readBreaks();
-          upsert(session);
-        },
-        { onResync: reconcile },
-      ),
-    );
-    stops.push(
-      onStreamEvent("agent_session_event", (event) => {
-        if (!membership.current.scoped.has(event.sessionId)) return;
-        loadingEvents.current.get(event.sessionId)?.push(event);
-        setSessions((current) => {
-          const session = current.get(event.sessionId);
-          if (!session) return current;
-          const next = new Map(current);
-          next.set(session.id, {
-            ...session,
-            events: mergeAgentSessionEvent(session.events, event),
-          });
-          return next;
-        });
-      }),
-    );
-    return () => {
-      window.clearTimeout(reconcileTimer);
-      stops.forEach((stop) => stop());
-    };
-  }, [workspaceId, former, read, readBreaks, upsert]);
 
   useEffect(() => {
     for (const id of sessions.keys()) {
@@ -624,7 +553,8 @@ export function useAssistantConversation(
         ...current.filter((entry) => entry.sessionId !== requested.sessionId),
       ]);
     },
-    retry: read,
+    /** Reads the conversation again; resolves once its index is read. */
+    retry: refreshIndex,
     async send(
       text: string,
       clientId: string,
@@ -653,14 +583,14 @@ export function useAssistantConversation(
             ? annotations.map(sentAnnotation)
             : undefined,
         });
-        setInbox((current) => [
+        setInbox((current = []) => [
           ...current.filter((entry) => entry.id !== receipt.id),
           receipt,
         ]);
         setPending((current) =>
           current.filter((line) => line.clientId !== clientId),
         );
-        void read();
+        void refreshIndex();
       } catch (reason) {
         setPending((current) =>
           current.filter((line) => line.clientId !== clientId),
@@ -678,11 +608,11 @@ export function useAssistantConversation(
         revision: entry.revision,
         requestId: crypto.randomUUID(),
       });
-      setInbox((current) => [
+      setInbox((current = []) => [
         ...current.filter((item) => item.id !== updated.id),
         updated,
       ]);
-      void read();
+      void refreshIndex();
     },
     /** Stops the reply being written, not the work it handed off. */
     async stopReply(): Promise<void> {

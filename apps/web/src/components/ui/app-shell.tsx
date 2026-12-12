@@ -141,6 +141,11 @@ export interface SidebarNavItem<T extends string> {
   liveCount?: SidebarNavLiveCount;
   /** The item's own scope in tooltips, when it is not its section's. */
   scopeLabel?: string;
+  /**
+   * The person is heading for the item (points at, focuses or presses it):
+   * its page may read ahead.
+   */
+  onIntent?: () => void;
 }
 
 export interface SidebarNavSection<T extends string> {
@@ -555,6 +560,9 @@ function SidebarNavButton<T extends string>({
         data-foundry-sidebar-nav-link="true"
         data-state={active ? "active" : "idle"}
         onClick={() => onSelect(item.id)}
+        onFocus={item.onIntent}
+        onPointerDown={item.onIntent}
+        onPointerEnter={item.onIntent}
         ref={refCallback}
         variant="nav"
       >

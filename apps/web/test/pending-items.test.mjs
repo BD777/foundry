@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 import { flushRadixTimers } from "./radix-cleanup.mjs";
@@ -38,6 +38,10 @@ const { PendingFeature } =
 const { usePendingItems } =
   await import("../src/features/pending/use-pending-items.ts");
 const { parseAppRoute, pathForAppRoute } = await import("../src/lib/routes.ts");
+const { liveStore } = await import("../src/live/index.ts");
+// Each test reads its own server: lists an earlier test left held in the
+// live store are not shown again.
+beforeEach(() => liveStore.clear());
 const { issuesEnabled } = await import("../src/lib/feature-flags.ts");
 
 const item = (fields) => ({
@@ -2802,10 +2806,12 @@ test("refresh bursts let a slow pending list render and queue one follow-up", as
     assert.equal(pending.list.items[0].id, "refreshed");
     assert.equal(reads.length, 2);
 
+    // Left, the list is held for the person's return: its read lands, and
+    // the follow-up waits for the return.
     pending.refresh();
     pending.refresh();
     await act(async () => root.unmount());
-    assert.equal(reads[2].signal.aborted, true);
+    assert.equal(reads[2].signal.aborted, false);
     await act(async () => reads[2].resolve(answer({ items: [] })));
     assert.equal(reads.length, 3);
   } finally {
@@ -2835,12 +2841,15 @@ test("a completed write supersedes an in-flight pending list read", async () => 
 
     await act(async () => pending.changeState(open, "done"));
     assert.equal(pending.list.items[0].state, "done");
-    assert.equal(reads[1].signal.aborted, true);
-    assert.equal(reads.length, 3);
+    assert.equal(reads.length, 2, "one read at a time");
 
+    // The read that began before the write may not show it: its answer is
+    // dropped and the list is read again.
     await act(async () => reads[1].resolve(answer({ items: [open] })));
     assert.equal(pending.list.items[0].state, "done");
+    assert.equal(reads.length, 3);
     await act(async () => reads[2].resolve(answer({ items: [done] })));
+    assert.equal(pending.list.items[0].state, "done");
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;

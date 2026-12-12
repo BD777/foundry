@@ -12,7 +12,6 @@ import type {
 import {
   deletePersonalAgentItem,
   getPersonalAgentItemReport,
-  listPersonalAgentOperations,
   updatePersonalAgentItem,
   type PersonalAgentItemsQuery,
 } from "../../api";
@@ -22,6 +21,7 @@ import {
   assistantItemsPageSize,
   assistantItemPages,
   assistantItems,
+  assistantOperations,
   readAssistantItemsPage,
   useLive,
   useLiveMutation,
@@ -236,14 +236,21 @@ export function usePersonalItemReport(
   );
 }
 
-/** The assistant's runs; a plan shows the latest one of its item. */
+/**
+ * The assistant's runs (live/ assistantOperations); a plan shows the latest
+ * one of its item.
+ */
 export function usePersonalOperations(
   assistantId: string | undefined,
 ): LiveRead<PersonalAgentOperationSummary[]> {
-  return useLiveRead(
-    () => listPersonalAgentOperations(assistantId),
-    JSON.stringify(["operations", assistantId ?? ""]),
-  );
+  const read = useLive(assistantOperations, { assistantId });
+  const refresh = useLiveRefresh(assistantOperations, { assistantId });
+  const reload = useCallback(() => refresh().catch(() => undefined), [refresh]);
+  return {
+    value: read.data,
+    error: read.error === undefined ? "" : serverErrorText(read.error),
+    reload,
+  };
 }
 
 /**

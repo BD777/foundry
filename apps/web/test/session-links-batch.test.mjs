@@ -1,48 +1,105 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { act, createElement } from "react";
 import { mockJsonFetch, setupDom } from "./harness/dom.mjs";
 
-await setupDom();
-const { lookUpSessionLinks, sessionLinkNamed } =
+const { mount } = await setupDom({ language: null });
+Object.defineProperty(globalThis, "BroadcastChannel", {
+  configurable: true,
+  value: undefined,
+});
+let stream;
+let streamed = 0;
+globalThis.EventSource = class {
+  readyState = 1;
+  constructor() {
+    stream = this;
+    queueMicrotask(() => this.onopen?.({}));
+  }
+  addEventListener() {}
+  close() {}
+};
+function emit(type, payload) {
+  stream.onmessage?.({
+    lastEventId: `ep-${++streamed}`,
+    data: JSON.stringify({ type, payload }),
+  });
+}
+const { useSessionLinks } =
   await import("../src/features/chat/session/use-session-links.ts");
 
-// DEV-395: a page refreshes every linked session's name each 15 s. It asks
-// once for all of them, not once per session, and a session the person may
-// not view is named nothing.
-test("linked sessions are named by one batch read", async () => {
+const settle = () =>
+  act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+function Names({ ids, seen }) {
+  seen.current = useSessionLinks(ids);
+  return null;
+}
+
+// DEV-395: many chats name the same sessions. One batch read names every
+// linked session the page shows, a session the person may not view is named
+// nothing, and a change to one is read for that one alone (live/ sessionLink).
+test("linked sessions are named by one batch read and follow their changes", async () => {
+  let title = "Alpha";
   const fetch = mockJsonFetch((method, url) => {
     if (method === "GET" && url.pathname === "/api/agent-sessions/links") {
+      const ids = url.searchParams.get("ids").split(",");
+      const all = {
+        sess_a: { id: "sess_a", workspaceId: "ws_1", title },
+        sess_b: { id: "sess_b", workspaceId: "ws_1", title: "Beta" },
+      };
       return {
-        links: {
-          sess_a: { id: "sess_a", workspaceId: "ws_1", title: "Alpha" },
-          sess_b: { id: "sess_b", workspaceId: "ws_1", title: "Beta" },
-        },
-        missing: ["sess_hidden"],
+        links: Object.fromEntries(
+          ids.filter((id) => all[id]).map((id) => [id, all[id]]),
+        ),
+        missing: ids.filter((id) => !all[id]),
       };
     }
     return undefined;
   });
+  const first = {};
+  const second = {};
+  const ids = ["sess_a", "sess_b", "sess_hidden"];
+  const shared = ["sess_a", "sess_b"];
+  const view = await mount(
+    createElement(
+      "div",
+      null,
+      createElement(Names, { ids, seen: first }),
+      createElement(Names, { ids: shared, seen: second }),
+    ),
+  );
   try {
-    await Promise.all([
-      lookUpSessionLinks(["sess_a", "sess_b", "sess_hidden"]),
-      // A second reader of the same ids shares the read in flight.
-      lookUpSessionLinks(["sess_a", "sess_b"]),
-    ]);
+    await settle();
+    assert.equal(fetch.calls.length, 1, "one batch for both readers");
+    assert.deepEqual(fetch.calls[0].query.get("ids")?.split(","), ids);
+    assert.equal(first.current.get("sess_a")?.title, "Alpha");
+    assert.equal(second.current.get("sess_b")?.title, "Beta");
+    assert.equal(first.current.get("sess_hidden"), null);
+
+    // Nothing announced: no reads, however long the page stays.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
     assert.equal(fetch.calls.length, 1);
-    assert.deepEqual(fetch.calls[0].query.get("ids")?.split(","), [
-      "sess_a",
-      "sess_b",
-      "sess_hidden",
-    ]);
-    assert.equal(sessionLinkNamed("sess_a")?.title, "Alpha");
-    assert.equal(sessionLinkNamed("sess_b")?.title, "Beta");
-    assert.equal(sessionLinkNamed("sess_hidden"), null);
+
+    title = "Renamed";
+    await act(async () =>
+      emit("chat_titles_changed", {
+        workspaceId: "ws_1",
+        titles: [{ chatId: "sess_a", title, version: "2" }],
+      }),
+    );
+    await settle();
+    assert.equal(fetch.calls.length, 2);
+    assert.deepEqual(fetch.calls[1].query.get("ids")?.split(","), ["sess_a"]);
+    assert.equal(first.current.get("sess_a")?.title, "Renamed");
+    assert.equal(second.current.get("sess_a")?.title, "Renamed");
   } finally {
+    await view.unmount();
     fetch.restore();
   }
 });
 
-test("a failed batch names nothing and is asked again", async () => {
+test("a failed batch names nothing and is read again when the session changes", async () => {
   let failing = true;
   const fetch = mockJsonFetch((method, url) => {
     if (url.pathname !== "/api/agent-sessions/links") return undefined;
@@ -58,14 +115,23 @@ test("a failed batch names nothing and is asked again", async () => {
       missing: [],
     };
   });
+  const seen = {};
+  const view = await mount(createElement(Names, { ids: ["sess_retry"], seen }));
   try {
-    await lookUpSessionLinks(["sess_retry"]);
-    assert.equal(sessionLinkNamed("sess_retry"), undefined);
+    await settle();
+    assert.equal(seen.current.get("sess_retry"), undefined);
     failing = false;
-    await lookUpSessionLinks(["sess_retry"]);
-    assert.equal(sessionLinkNamed("sess_retry")?.title, "Retried");
+    await act(async () =>
+      emit("agent_session_completed", {
+        id: "sess_retry",
+        workspaceId: "ws_1",
+      }),
+    );
+    await settle();
+    assert.equal(seen.current.get("sess_retry")?.title, "Retried");
     assert.equal(fetch.calls.length, 2);
   } finally {
+    await view.unmount();
     fetch.restore();
   }
 });

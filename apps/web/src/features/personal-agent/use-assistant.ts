@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import type {
   PersonalAgent,
   PersonalAgentItem,
@@ -10,13 +10,13 @@ import type {
 import {
   acceptPersonalAgentProposal,
   declinePersonalAgentProposal,
-  listPersonalAgentOperations,
   resumePersonalAgent,
   stopPersonalAgent,
   stopPersonalAgentTask,
 } from "../../api";
 import { serverErrorText } from "../../lib/errors";
 import {
+  assistantOperations,
   assistantOverview,
   assistantWork,
   useLive,
@@ -33,6 +33,7 @@ export type AssistantLoad =
 
 const noTasks: PersonalAgentTask[] = [];
 const noProposals: PersonalAgentProposal[] = [];
+const noOperations: PersonalAgentOperationSummary[] = [];
 
 /** The open 「事项」 (all of them: the card's count and the helpers they own). */
 const openItemsQuery = { view: "open", limit: 200 } as const;
@@ -69,25 +70,18 @@ export function useAssistant(assistantId?: string) {
   const openItems = usePersonalItems(assistantId, openItemsQuery);
   const todayItems = usePersonalItems(assistantId, finishedItemsQuery);
 
-  const [operations, setOperations] = useState<PersonalAgentOperationSummary[]>(
-    [],
-  );
-  const [operationsError, setOperationsError] = useState("");
+  // The runs, once the assistant is known; the server announces their
+  // changes (live/ assistantOperations).
   const hasAgent = agent !== undefined;
-  const readOperations = useCallback(async () => {
-    try {
-      setOperations(await listPersonalAgentOperations(assistantId));
-      setOperationsError("");
-    } catch (error) {
-      setOperationsError(serverErrorText(error));
-    }
-  }, [assistantId]);
-  // The operations follow the work: they are read when its tasks are (the
-  // person's answer to a proposal changes only the proposals).
-  const readTasks = workRead.data?.tasks;
-  useEffect(() => {
-    if (hasAgent && readTasks) void readOperations();
-  }, [hasAgent, readTasks, readOperations]);
+  const operationsParams = { assistantId };
+  const operationsRead = useLive(assistantOperations, operationsParams, {
+    enabled: hasAgent,
+  });
+  const refreshOperations = useLiveRefresh(
+    assistantOperations,
+    operationsParams,
+  );
+  const operations = operationsRead.data ?? noOperations;
 
   const load: AssistantLoad = overview
     ? { state: "ready", overview }
@@ -96,14 +90,16 @@ export function useAssistant(assistantId?: string) {
       : { state: "loading" };
   const listsError = workRead.error
     ? serverErrorText(workRead.error)
-    : operationsError;
+    : operationsRead.error !== undefined
+      ? serverErrorText(operationsRead.error)
+      : "";
 
   const readLists = useCallback(async () => {
     await Promise.all([
       refreshWork().catch(() => undefined),
-      hasAgent ? readOperations() : undefined,
+      refreshOperations().catch(() => undefined),
     ]);
-  }, [refreshWork, hasAgent, readOperations]);
+  }, [refreshWork, refreshOperations]);
 
   const reload = useCallback(async () => {
     await Promise.all([refreshOverview().catch(() => undefined), readLists()]);
