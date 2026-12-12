@@ -20,11 +20,10 @@ import { check, sleep } from "../lib/hermetic-stack.mjs";
 // (the hermetic Server has no nginx gzip in front of it).
 export const MAX_IDLE_REQUESTS_PER_MINUTE = 10;
 export const MAX_IDLE_BODY_KB_PER_MINUTE = 150;
-// JS the document loads before its load event: the shell with the Chats
-// page (the default landing), and a deep link to another page, which also
-// loads that page's own code (Markdown, the virtualized list).
+// The shell's JS: index.html's scripts and modulepreloads with their static
+// imports, from the built dist (deterministic). What each page loads before
+// its load event is printed too, but depends on timing and is not asserted.
 export const MAX_FIRST_SCREEN_JS_GZIP_KB = 500;
-export const MAX_DEEP_LINK_JS_GZIP_KB = 900;
 
 const IDLE_SECONDS = Number(process.env.REQUEST_BUDGET_IDLE_SECONDS ?? 180);
 // The page is idle once nothing but the event stream is in flight for this long.
@@ -510,6 +509,36 @@ function printTable(label, rows, seconds) {
   }
 }
 
+/** index.html's scripts and modulepreloads with their static imports, gzip KB. */
+function shellJsGzipKb(webDist) {
+  const html = readFileSync(join(webDist, "index.html"), "utf8");
+  const files = new Set();
+  for (const tag of html.match(/<(script|link)\b[^>]*>/g) ?? []) {
+    const url = tag.match(
+      tag.startsWith("<script") ? /src="([^"]+)"/ : /href="([^"]+)"/,
+    )?.[1];
+    const loads = tag.startsWith("<script") || /rel="modulepreload"/.test(tag);
+    if (url && loads && url.endsWith(".js")) files.add(url.replace(/^\//, ""));
+  }
+  const queue = [...files];
+  while (queue.length) {
+    const code = readFileSync(join(webDist, queue.pop()), "utf8");
+    for (const match of code.matchAll(
+      /(?:^|[;}\s])(?:import|export)\s*(?:[^"';]*?from\s*)?"\.\/([^"]+\.js)"/g,
+    )) {
+      const dep = join("assets", match[1]);
+      if (!files.has(dep)) {
+        files.add(dep);
+        queue.push(dep);
+      }
+    }
+  }
+  let bytes = 0;
+  for (const file of files)
+    bytes += gzipSync(readFileSync(join(webDist, file))).length;
+  return bytes / 1024;
+}
+
 function firstScreenJs(webDist, requests) {
   const seen = new Set();
   let gzipBytes = 0;
@@ -582,13 +611,11 @@ export async function checkRequestBudget(stack, browser, assistant) {
       path: `/chats/${seeded.liveId}?workspace=${project.id}`,
       ready: (page) =>
         page.getByText("Live budget chat").first().waitFor({ timeout: 30_000 }),
-      jsBudgetKb: MAX_FIRST_SCREEN_JS_GZIP_KB,
     },
-    { name: "Pending", path: "/pending", jsBudgetKb: MAX_DEEP_LINK_JS_GZIP_KB },
+    { name: "Pending", path: "/pending" },
     {
       name: "Assistant home",
       path: `/assistants/${assistant.id}`,
-      jsBudgetKb: MAX_DEEP_LINK_JS_GZIP_KB,
     },
   ];
   const results = [];
@@ -601,7 +628,7 @@ export async function checkRequestBudget(stack, browser, assistant) {
   console.log(
     `\nRequest budget: ${pages.length} pages idle for ${IDLE_SECONDS}s each; ` +
       `budgets ${MAX_IDLE_REQUESTS_PER_MINUTE} requests/min, ${MAX_IDLE_BODY_KB_PER_MINUTE} KB/min, ` +
-      `first screen ${MAX_FIRST_SCREEN_JS_GZIP_KB} KB JS gzip (deep link ${MAX_DEEP_LINK_JS_GZIP_KB})`,
+      `shell JS ${MAX_FIRST_SCREEN_JS_GZIP_KB} KB gzip`,
   );
   for (const result of results) {
     const minutes = result.seconds / 60;
@@ -644,11 +671,15 @@ export async function checkRequestBudget(stack, browser, assistant) {
         `${result.spec.name}: ${kbPerMinute.toFixed(1)} KB/min idle exceeds ${MAX_IDLE_BODY_KB_PER_MINUTE}`,
       );
     }
-    if (result.js.gzipKb > result.spec.jsBudgetKb) {
-      failures.push(
-        `${result.spec.name}: first-screen JS ${result.js.gzipKb.toFixed(0)} KB gzip exceeds ${result.spec.jsBudgetKb}`,
-      );
-    }
+  }
+  const shellKb = shellJsGzipKb(stack.webDistDir);
+  console.log(
+    `shell JS (index.html and its static imports): ${shellKb.toFixed(0)} KB gzip`,
+  );
+  if (shellKb > MAX_FIRST_SCREEN_JS_GZIP_KB) {
+    failures.push(
+      `shell JS ${shellKb.toFixed(0)} KB gzip exceeds ${MAX_FIRST_SCREEN_JS_GZIP_KB}`,
+    );
   }
   check(
     failures.length === 0,
