@@ -190,9 +190,36 @@ func projectWorkSchedulerReadiness(list *store.SessionWorkList, now time.Time) {
 	}
 }
 
+// workPanelItem is what the chat's work panel draws: the schedule and agent
+// rows it presents (the web's isSidebarWork), and the Foundry child-agent
+// rows its waiting-children mark counts even once removed.
+func workPanelItem(item store.SessionWork) bool {
+	if item.Kind == "agent" && item.Source == "foundry" && item.SourceID != "" {
+		return true
+	}
+	return item.DesiredState != "removed" && store.StandaloneSessionWork(item) &&
+		(item.Kind == "schedule" || item.Kind == "agent")
+}
+
+// handleListSessionWork answers the thread's whole work list, or with
+// view=panel only the items the chat's work panel draws (a thread's finished
+// background commands run to the thousand and the panel shows none of them).
+// The panel view is conditional: an unchanged list answers 304.
 func (s *Server) handleListSessionWork(w http.ResponseWriter, r *http.Request) {
+	view := r.URL.Query().Get("view")
+	if view != "" && view != "panel" {
+		writeError(w, http.StatusBadRequest, "view must be panel or omitted")
+		return
+	}
 	list, err := s.sessionWorkList(r.Context(), guardedSession(r))
-	writeResult(w, list, err)
+	if view == "" {
+		writeResult(w, list, err)
+		return
+	}
+	if err == nil {
+		list.Items = slices.DeleteFunc(list.Items, func(item store.SessionWork) bool { return !workPanelItem(item) })
+	}
+	writeCacheableResult(w, r, list, err)
 }
 func (s *Server) handleControlSessionWork(w http.ResponseWriter, r *http.Request) {
 	session := guardedSession(r)

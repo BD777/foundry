@@ -157,3 +157,45 @@ test("a database_busy read shows retrying, retries once after a pause, then show
     container.remove();
   }
 });
+
+test("the panel reads its own view, and a hidden tab reads nothing until it is shown", async () => {
+  const items = mixedSidebarInventory();
+  const paths = [];
+  globalThis.fetch = async (url) => {
+    paths.push(String(url));
+    return new Response(
+      JSON.stringify({ items, operations: [], coverage: {}, barrier: false }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+  let visibility = "hidden";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => visibility,
+  });
+  function Probe() {
+    useSessionWork("hidden-session");
+    return null;
+  }
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    assert.equal(paths.length, 1);
+    assert.match(
+      paths[0],
+      /\/api\/agent-sessions\/hidden-session\/work\?view=panel$/,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 3300)));
+    assert.equal(paths.length, 1, "the poll skips while the tab is hidden");
+    visibility = "visible";
+    await act(async () => {
+      document.dispatchEvent(new window.Event("visibilitychange"));
+    });
+    assert.equal(paths.length, 2, "one read when the tab is shown");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
