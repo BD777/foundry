@@ -499,23 +499,214 @@ type pendingItemList struct {
 	Items []pendingItemView `json:"items"`
 	// Assistants are all of the person's assistants, for the page's filter.
 	Assistants []pendingAssistantView `json:"assistants"`
-	// Open counts the open requests the person handles (waitsOnPerson);
-	// BySession counts them per session. AssistantOpen counts those their
-	// assistant handles, NoticeOpen the open notes the assistant told the
-	// person, which ask for nothing and are not counted as requests.
+	// The open counts are the person's whole inbox, whatever part of it the
+	// items below are (pendingCounts).
+	pendingCounts
+}
+
+// pendingCounts is what is open for the person: the requests they handle
+// (Open, and BySession per chat), those their assistant handles
+// (AssistantOpen), and the open notes the assistant told them, which ask for
+// nothing and are not counted as requests (NoticeOpen). IssueOpen is the part
+// of Open that belongs to an Issue: a client that hides Issues subtracts it.
+// The list answers with them and so does /api/pending-items/counts, both
+// tallied by add, so the two cannot differ.
+type pendingCounts struct {
 	Open          int            `json:"open"`
 	AssistantOpen int            `json:"assistantOpen"`
 	NoticeOpen    int            `json:"noticeOpen"`
+	IssueOpen     int            `json:"issueOpen"`
 	BySession     map[string]int `json:"bySession"`
 }
 
+func (c *pendingCounts) add(item store.PendingItem) {
+	switch {
+	case item.State != store.PendingOpen:
+	case store.PendingHandledBy(item) == store.PendingHandlerAssistant:
+		c.AssistantOpen++
+	case item.Source == store.PendingSourceNotice:
+		c.NoticeOpen++
+	default:
+		c.Open++
+		if item.IssueID != "" {
+			c.IssueOpen++
+		}
+		if item.SessionID != "" && item.Source != store.PendingSourceIssueQuestion {
+			c.BySession[item.SessionID]++
+		}
+	}
+}
+
+// pendingEntry is an item the person may see, with its session when it has
+// one.
+type pendingEntry struct {
+	item    store.PendingItem
+	session *store.AgentSession
+}
+
+// pendingScan is the person's items as one answer reads them: the open ones
+// and those resolved in the last week, after the reconcile steps that bring
+// them up to what Foundry knows now. It reads the database only.
+type pendingScan struct {
+	open, recent []store.PendingItem
+}
+
+func (p pendingScan) listed() []store.PendingItem {
+	return append(append(make([]store.PendingItem, 0, len(p.open)+len(p.recent)), p.open...), p.recent...)
+}
+
+// scanPending lists the person's items and reconciles them: a connected
+// account, a device sign-in, a connector write proposal or an unprocessed
+// message can change what is open with the clock or with another service
+// alone, so every answer, counts included, settles them first.
+func (s *Server) scanPending(ctx context.Context, user string) (pendingScan, error) {
+	since := formatPendingTime(time.Now().Add(-pendingResolvedWindow))
+	resolvedStates := []string{store.PendingReplied, store.PendingSuperseded, store.PendingDone, store.PendingDismissed, store.PendingAbandoned}
+	read := func() (pendingScan, error) {
+		open, err := s.store.ListVisibleOpenPendingItems(ctx, user)
+		if err != nil {
+			return pendingScan{}, errors.New("list open pending items")
+		}
+		recent, err := s.store.ListVisiblePendingItems(ctx, user, resolvedStates, since, 300)
+		if err != nil {
+			return pendingScan{}, errors.New("list recent pending items")
+		}
+		return pendingScan{open: open, recent: recent}, nil
+	}
+	scan, err := read()
+	if err != nil {
+		return scan, err
+	}
+	changed := s.reconcilePersonalPending(ctx, user, scan.listed())
+	if s.reconcileInboxPending(ctx, user, inboxOpenKeys(scan.open)) {
+		changed = true
+	}
+	if s.reconcileConnectorWritePending(ctx, user, connectorWriteOpenKeys(scan.open)) {
+		changed = true
+	}
+	if !changed {
+		return scan, nil
+	}
+	if scan, err = read(); err != nil {
+		return scan, errors.New("refresh pending items")
+	}
+	return scan, nil
+}
+
+// pendingEntries are the scan's items once each whose session is still
+// there and not archived. Both the list and the counts are made of them.
+func (s *Server) pendingEntries(ctx context.Context, scan pendingScan) ([]pendingEntry, error) {
+	sessions := map[string]*store.AgentSession{}
+	seen := map[string]bool{}
+	var entries []pendingEntry
+	for _, item := range scan.listed() {
+		if seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
+		if item.SessionID == "" {
+			entries = append(entries, pendingEntry{item: item})
+			continue
+		}
+		session, known := sessions[item.SessionID]
+		if !known {
+			found, err := s.store.GetAgentSessionSummary(ctx, item.SessionID)
+			switch {
+			case err == nil:
+				session = &found
+			case !errors.Is(err, store.ErrNotFound):
+				return nil, errors.New("read pending item session")
+			}
+			sessions[item.SessionID] = session
+		}
+		if session == nil || session.ArchivedAt != "" {
+			continue
+		}
+		entries = append(entries, pendingEntry{item: item, session: session})
+	}
+	return entries, nil
+}
+
+func tallyPending(entries []pendingEntry) pendingCounts {
+	counts := pendingCounts{BySession: map[string]int{}}
+	for _, entry := range entries {
+		counts.add(entry.item)
+	}
+	return counts
+}
+
+// handlePendingCounts answers only what is open, in numbers: what the shell
+// shows on every page, without the items or what is resolved.
+func (s *Server) handlePendingCounts(w http.ResponseWriter, r *http.Request) {
+	user := accountID(r)
+	if user == "" {
+		writeError(w, http.StatusForbidden, "pending items belong to a signed-in account")
+		return
+	}
+	scan, err := s.scanPending(r.Context(), user)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	entries, err := s.pendingEntries(r.Context(), scan)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	body, err := json.Marshal(tallyPending(entries))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "encode pending counts")
+		return
+	}
+	writeCacheableJSON(w, r, body)
+}
+
+// pendingReadScope narrows a list to what a view shows. state=open: the
+// open items, and the answered connector writes still held with their
+// group's card (heldConnectorWrites), which a client shows as open;
+// sessionId: of that, one chat's. Without either, the list holds the items
+// resolved in the last week too.
+type pendingReadScope struct {
+	open      bool
+	sessionID string
+}
+
+func pendingScopeOf(r *http.Request) (pendingReadScope, error) {
+	scope := pendingReadScope{sessionID: r.URL.Query().Get("sessionId")}
+	switch state := r.URL.Query().Get("state"); state {
+	case "":
+	case store.PendingOpen:
+		scope.open = true
+	default:
+		return scope, errors.New("state can only be open")
+	}
+	scope.open = scope.open || scope.sessionID != ""
+	return scope, nil
+}
+
+func (scope pendingReadScope) keeps(item store.PendingItem, held bool) bool {
+	if !scope.open {
+		return true
+	}
+	if item.State != store.PendingOpen && !held {
+		return false
+	}
+	return scope.sessionID == "" || item.SessionID == scope.sessionID
+}
+
 // handleListPendingItems lists the person's open items and those resolved
-// in the last week, each with the open item it is stuck on. An item of a
-// session since archived or deleted is left out.
+// in the last week, each with the open item it is stuck on, or only the
+// open ones (pendingReadScope). An item of a session since archived or
+// deleted is left out.
 func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) {
 	user := accountID(r)
 	if user == "" {
 		writeError(w, http.StatusForbidden, "pending items belong to a signed-in account")
+		return
+	}
+	scope, err := pendingScopeOf(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	ctx := r.Context()
@@ -528,7 +719,6 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 	result := pendingItemList{
 		Items:      []pendingItemView{},
 		Assistants: make([]pendingAssistantView, 0, len(assistants)),
-		BySession:  map[string]int{},
 	}
 	for _, assistant := range assistants {
 		assistantNames[assistant.ID] = assistant.Name
@@ -536,53 +726,37 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 			ID: assistant.ID, Name: assistant.Name, IsDefault: assistant.IsDefault,
 		})
 	}
-	since := formatPendingTime(time.Now().Add(-pendingResolvedWindow))
-	resolvedStates := []string{store.PendingReplied, store.PendingSuperseded, store.PendingDone, store.PendingDismissed, store.PendingAbandoned}
-	open, err := s.store.ListVisibleOpenPendingItems(ctx, user)
+	scan, err := s.scanPending(ctx, user)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "list open pending items")
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	recent, err := s.store.ListVisiblePendingItems(ctx, user, resolvedStates, since, 300)
+	entries, err := s.pendingEntries(ctx, scan)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "list recent pending items")
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	changed := s.reconcilePersonalPending(ctx, user, append(open, recent...))
-	if s.reconcileInboxPending(ctx, user, inboxOpenKeys(open)) {
-		changed = true
-	}
-	if s.reconcileConnectorWritePending(ctx, user, connectorWriteOpenKeys(open)) {
-		changed = true
-	}
-	if changed {
-		open, err = s.store.ListVisibleOpenPendingItems(ctx, user)
-		if err == nil {
-			recent, err = s.store.ListVisiblePendingItems(ctx, user, resolvedStates, since, 300)
-		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "refresh pending items")
-			return
+	result.pendingCounts = tallyPending(entries)
+	held := heldConnectorWrites(scan.listed(), time.Now())
+	var shown []pendingEntry
+	shownItems := make([]store.PendingItem, 0, len(entries))
+	for _, entry := range entries {
+		if scope.keeps(entry.item, held[entry.item.ID]) {
+			shown = append(shown, entry)
+			shownItems = append(shownItems, entry.item)
 		}
 	}
-	links, err := s.readPendingLinks(ctx, user, append(open, recent...))
+	links, err := s.readPendingLinks(ctx, user, shownItems)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "read the items pending items are stuck on")
 		return
 	}
-	sessions := map[string]*store.AgentSession{}
 	chatTitles := map[string]map[string]string{}
 	conversations := map[string]*pendingAssistantView{}
 	workspaces := map[string]string{}
 	bot := s.cachedNoticeBot()
-	seen := make(map[string]bool)
-	listed := append(open, recent...)
-	held := heldConnectorWrites(listed, time.Now())
-	for _, item := range listed {
-		if seen[item.ID] {
-			continue
-		}
-		seen[item.ID] = true
+	for _, entry := range shown {
+		item := entry.item
 		view := pendingItemView{PendingItem: item, AssistantName: assistantNames[item.AssistantID]}
 		if held[item.ID] {
 			detail := *item.ConnectorWrite
@@ -596,27 +770,17 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 		link, waitText := links.resolve(item)
 		view.ItemID, view.ItemAssistantID, view.ItemText = link.ItemID, link.AssistantID, link.Text
 		view.ItemWaitText = waitText
-		if entry, found := links.inbox[item.ID]; found {
-			view.MessageAt = entry.CreatedAt
+		if found, ok := links.inbox[item.ID]; ok {
+			view.MessageAt = found.CreatedAt
 		}
-		if item.SessionID != "" {
-			session, seen := sessions[item.SessionID]
-			if !seen {
-				if found, err := s.store.GetAgentSessionSummary(ctx, item.SessionID); err == nil {
-					session = &found
-				} else if !errors.Is(err, store.ErrNotFound) {
-					writeError(w, http.StatusInternalServerError, "read pending item session")
-					return
-				}
-				sessions[item.SessionID] = session
-				if session != nil && s.assistant != nil {
+		if session := entry.session; session != nil {
+			if _, seen := conversations[item.SessionID]; !seen {
+				conversations[item.SessionID] = nil
+				if s.assistant != nil {
 					if agent, ok := s.assistant.Conversation(ctx, *session); ok {
 						conversations[item.SessionID] = &pendingAssistantView{ID: agent.ID, Name: agent.Name, IsDefault: agent.IsDefault}
 					}
 				}
-			}
-			if session == nil || session.ArchivedAt != "" {
-				continue
 			}
 			titles, seen := chatTitles[session.WorkspaceID]
 			if !seen {
@@ -651,25 +815,18 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 			workspaces[item.WorkspaceID] = name
 		}
 		view.WorkspaceName = name
-		switch {
-		case item.State != store.PendingOpen:
-		case store.PendingHandledBy(item) == store.PendingHandlerAssistant:
-			result.AssistantOpen++
-		case item.Source == store.PendingSourceNotice:
-			result.NoticeOpen++
-		default:
-			result.Open++
-			if item.SessionID != "" && item.Source != store.PendingSourceIssueQuestion {
-				result.BySession[item.SessionID]++
-			}
-		}
 		if view.Notice, err = s.noticeViewOf(ctx, item, bot); err != nil {
 			writeError(w, http.StatusInternalServerError, "read pending item notice")
 			return
 		}
 		result.Items = append(result.Items, view)
 	}
-	writeJSON(w, http.StatusOK, result)
+	body, err := json.Marshal(result)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "encode pending items")
+		return
+	}
+	writeCacheableJSON(w, r, body)
 }
 
 // handleSetPendingItemState marks one of the person's items done or

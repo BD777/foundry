@@ -13,7 +13,6 @@ import {
   decidePendingItem,
   type PendingWriteOutcome,
   enqueueChatMessage,
-  isAbortError,
   listPendingItems,
   retryPendingItem,
   setPendingItemState,
@@ -23,14 +22,25 @@ import {
 } from "../../api";
 import { issuesEnabled } from "../../lib/feature-flags";
 import {
+  changePendingCounts,
+  countPending,
+  publishPendingCounts,
+  useCountingList,
+  usePendingCountOf,
+} from "./pending-counts";
+import {
   pendingReplyRoute,
   pendingReplyText,
-  pendingRequest,
   pendingSetReplyText,
 } from "./pending-model";
+import { refreshPending, usePendingReader } from "./pending-reader";
 
-/** How often the list is read again while the page is visible. */
-const pendingPollMs = 20_000;
+/**
+ * Which part of the person's items a list holds: everything the Pending
+ * page shows (open and resolved in the last week), only what is open, or
+ * the open items of one chat.
+ */
+export type PendingItemsScope = "all" | "open" | { sessionId: string };
 
 export interface PendingItems {
   list?: PendingItemList;
@@ -68,84 +78,77 @@ export interface PendingItems {
 }
 
 /**
- * The person's pending items for the whole app: the sidebar count, the
- * Pending page and each chat's count read the same list. It is read when
- * the app opens, every 20 s while the tab is visible, when the tab comes
- * back, and whenever something asks (a chat's turn ended).
+ * A part of the person's pending items with the actions on them: the Pending
+ * page reads all of it, the pages with request cards the open items, and a
+ * chat's bar its own chat's. The sidebar and each chat's count are not read
+ * from a list but from usePendingCounts. The list is read when it is mounted,
+ * every 20 s while the tab is visible, when the tab comes back, and whenever
+ * something asks (refreshPending: a chat's turn ended, the person answered).
  */
-export function usePendingItems(enabled = true): PendingItems {
-  const [list, setList] = useState<PendingItemList>();
-  const [failed, setFailed] = useState(false);
-  const active = useRef(false);
-  const request = useRef<{
-    controller: AbortController;
-    refreshQueued: boolean;
-  } | null>(null);
+export function usePendingItems(
+  scope: PendingItemsScope = "all",
+  enabled = true,
+): PendingItems {
+  const sessionId = typeof scope === "object" ? scope.sessionId : undefined;
+  const key = typeof scope === "string" ? scope : `session:${scope.sessionId}`;
+  const countsAll = typeof scope === "string";
+  const [shown, setShown] = useState<{ key: string; list: PendingItemList }>();
+  const list = shown?.key === key ? shown.list : undefined;
   const answerRequests = useRef(
     new Map<string, { payload: string; requestId: string }>(),
   );
+  useCountingList(enabled && countsAll);
+  // A chat's list is read again when the shell's count of its requests
+  // grows, and polled only while the chat has requests.
+  const expected = usePendingCountOf(sessionId ?? "");
+  const holds = useRef(false);
+  holds.current = Boolean(list?.items.length);
 
-  const refresh = useCallback(function refreshPending(afterWrite = false) {
-    if (!active.current) return;
-    if (request.current) {
-      // A slow response still has to reach the page. Coalesce updates
-      // that arrive during this read into one subsequent request.
-      if (afterWrite !== true) {
-        request.current.refreshQueued = true;
-        return;
-      }
-      // A read issued before a successful write may return the old item.
-      request.current.controller.abort();
-    }
-    const current = {
-      controller: new AbortController(),
-      refreshQueued: false,
-    };
-    const { signal } = current.controller;
-    request.current = current;
-    listPendingItems({ signal })
-      .then((value) => {
-        if (signal.aborted) return;
-        setList(shownList(value));
-        setFailed(false);
-      })
-      .catch((reason: unknown) => {
-        if (!signal.aborted && !isAbortError(reason)) setFailed(true);
-      })
-      .finally(() => {
-        if (request.current !== current) return;
-        request.current = null;
-        if (current.refreshQueued) refreshPending();
-      });
-  }, []);
-
+  const { failed, refresh } = usePendingReader({
+    key,
+    enabled,
+    poll: () => !sessionId || expected > 0 || holds.current,
+    read: async (signal) => ({
+      key,
+      list: shownList(
+        await listPendingItems({
+          signal,
+          open: scope !== "all",
+          sessionId,
+        }),
+      ),
+    }),
+    onValue: (value) => {
+      setShown(value);
+      if (countsAll) publishPendingCounts(countPending(value.list.items));
+    },
+  });
+  const countRead = useRef(expected);
   useEffect(() => {
-    if (!enabled) return;
-    active.current = true;
-    refresh();
-    const poll = window.setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, pendingPollMs);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      active.current = false;
-      window.clearInterval(poll);
-      document.removeEventListener("visibilitychange", onVisible);
-      request.current?.controller.abort();
-      request.current = null;
-    };
-  }, [enabled, refresh]);
+    const grew = expected > countRead.current;
+    countRead.current = expected;
+    if (grew) refresh();
+  }, [expected, refresh]);
+
+  const settled = useCallback(
+    (before: PendingItem, after: PendingItem) => {
+      setShown((current) =>
+        current?.key === key
+          ? { key, list: withItem(current.list, after) }
+          : current,
+      );
+      changePendingCounts(before, after);
+    },
+    [key],
+  );
 
   const changeState = useCallback<PendingItems["changeState"]>(
     async (item, state) => {
       const changed = await setPendingItemState(item.id, state);
-      setList((shown) => shown && withItem(shown, { ...item, ...changed }));
-      refresh(true);
+      settled(item, { ...item, ...changed });
+      refreshPending(true);
     },
-    [refresh],
+    [settled],
   );
 
   const reply = useCallback<PendingItems["reply"]>(
@@ -182,16 +185,13 @@ export function usePendingItems(enabled = true): PendingItems {
             answers,
             questionSelections,
           );
-          if (changed?.state)
-            setList(
-              (shown) => shown && withItem(shown, { ...item, ...changed }),
-            );
+          if (changed?.state) settled(item, { ...item, ...changed });
           answerRequests.current.delete(item.id);
         } catch (error) {
-          refresh();
+          refreshPending();
           throw error;
         }
-        refresh(true);
+        refreshPending(true);
         return;
       } else if (route === "chat" && item.sessionId) {
         // As the composer answers an Agent's question: into a running turn
@@ -215,19 +215,18 @@ export function usePendingItems(enabled = true): PendingItems {
         );
         if (!result.ok) throw new Error(result.error);
       }
-      refresh(true);
+      refreshPending(true);
     },
-    [refresh],
+    [settled],
   );
 
   const retry = useCallback<PendingItems["retry"]>(
     async (item) => {
       const changed = await retryPendingItem(item.id, crypto.randomUUID());
-      if (changed?.state)
-        setList((shown) => shown && withItem(shown, { ...item, ...changed }));
-      refresh(true);
+      if (changed?.state) settled(item, { ...item, ...changed });
+      refreshPending(true);
     },
-    [refresh],
+    [settled],
   );
 
   const replySet = useCallback<PendingItems["replySet"]>(
@@ -242,32 +241,28 @@ export function usePendingItems(enabled = true): PendingItems {
         crypto.randomUUID(),
       );
       if (!result.ok) throw new Error(result.error);
-      refresh(true);
+      refreshPending(true);
     },
-    [refresh],
+    [],
   );
 
   const decide = useCallback<PendingItems["decide"]>(
     async (item, allow) => {
       const outcome = await decidePendingItem(item.id, allow);
-      setList(
-        (shown) =>
-          shown &&
-          withItem(shown, {
-            ...item,
-            state: "open",
-            answer: outcome.status,
-            answerReason: outcome.error,
-            connectorWrite: item.connectorWrite && {
-              ...item.connectorWrite,
-              groupHeld: true,
-            },
-          }),
-      );
-      refresh(true);
+      settled(item, {
+        ...item,
+        state: "open",
+        answer: outcome.status,
+        answerReason: outcome.error,
+        connectorWrite: item.connectorWrite && {
+          ...item.connectorWrite,
+          groupHeld: true,
+        },
+      });
+      refreshPending(true);
       return outcome;
     },
-    [refresh],
+    [settled],
   );
 
   return {
@@ -320,23 +315,5 @@ function recounted(
   items: PendingItem[],
   assistants: PendingItemList["assistants"],
 ): PendingItemList {
-  const bySession: Record<string, number> = {};
-  let open = 0;
-  let assistantOpen = 0;
-  let noticeOpen = 0;
-  for (const shown of items) {
-    if (shown.state !== "open" || shown.connectorWrite?.groupHeld) continue;
-    if (shown.handler === "assistant") {
-      assistantOpen += 1;
-      continue;
-    }
-    if (!pendingRequest(shown)) {
-      noticeOpen += 1;
-      continue;
-    }
-    open += 1;
-    if (shown.sessionId && !shown.issueId)
-      bySession[shown.sessionId] = (bySession[shown.sessionId] ?? 0) + 1;
-  }
-  return { items, assistants, open, assistantOpen, bySession, noticeOpen };
+  return { items, assistants, ...countPending(items) };
 }

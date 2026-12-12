@@ -260,6 +260,7 @@ function withInputEvent(session: AgentSession): AgentSessionEvent[] {
   const events = agentSessionDisplayEvents(session);
   const input = session.input;
   if (
+    input?.promptTruncated ||
     (!input?.prompt?.trim() &&
       !input?.attachments?.length &&
       !input?.annotations?.length) ||

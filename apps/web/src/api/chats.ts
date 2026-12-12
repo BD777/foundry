@@ -341,9 +341,28 @@ export async function listArchivedChats(
   sessions: AgentSession[];
 }> {
   const query = new URLSearchParams({ workspaceId, archived: "only" });
+  // The rows an archive list draws; their prompts are read with the chat.
+  const sessionQuery = new URLSearchParams(query);
+  sessionQuery.set("view", "list");
   const [chats, sessions] = await Promise.all([
-    request<ChatThread[]>("GET", `/api/chats?${query}`, options),
-    request<AgentSession[]>("GET", `/api/agent-sessions?${query}`, options),
+    sharedGetJSON<ChatThread[] | null>("/api/chats?" + query, options),
+    sharedGetJSON<AgentSession[] | null>(
+      "/api/agent-sessions?" + sessionQuery,
+      options,
+    ),
   ]);
   return { chats: chats ?? [], sessions: sessions ?? [] };
+}
+
+/** How many chats the archive lists, without reading them. */
+export async function getArchivedChatCount(
+  workspaceId: string,
+  options: RequestOptions = {},
+): Promise<number> {
+  const query = new URLSearchParams({ workspaceId });
+  const answer = await sharedGetJSON<{ count: number }>(
+    "/api/agent-sessions/archive-count?" + query,
+    options,
+  );
+  return answer.count;
 }

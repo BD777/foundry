@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   PersonalAgent,
   PersonalAgentItem,
-  PersonalAgentOperation,
+  PersonalAgentOperationSummary,
   PersonalAgentOverview,
   PersonalAgentProposal,
   PersonalAgentTask,
@@ -69,7 +69,9 @@ export function useAssistant(assistantId?: string) {
   const openItems = usePersonalItems(assistantId, openItemsQuery);
   const todayItems = usePersonalItems(assistantId, finishedItemsQuery);
 
-  const [operations, setOperations] = useState<PersonalAgentOperation[]>([]);
+  const [operations, setOperations] = useState<PersonalAgentOperationSummary[]>(
+    [],
+  );
   const [operationsError, setOperationsError] = useState("");
   const hasAgent = agent !== undefined;
   const readOperations = useCallback(async () => {

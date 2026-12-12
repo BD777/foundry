@@ -216,6 +216,35 @@ export function mergeLoadedAgentSession(
   existing: AgentSession | undefined,
   incoming: AgentSession,
 ): AgentSession {
+  return keepWholePrompt(existing, mergeSessionPayload(existing, incoming));
+}
+
+/**
+ * A list read carries the input's prompt cut to a preview
+ * (`input.promptTruncated`). The input already held whole (a send's reply,
+ * a session read) stays whole through it.
+ */
+function keepWholePrompt(
+  existing: AgentSession | undefined,
+  merged: AgentSession,
+): AgentSession {
+  const held = existing?.input;
+  if (
+    !merged.input?.promptTruncated ||
+    !held ||
+    held.promptTruncated ||
+    held.id !== merged.input.id
+  )
+    return merged;
+  const input = { ...merged.input, prompt: held.prompt };
+  delete input.promptTruncated;
+  return { ...merged, input };
+}
+
+function mergeSessionPayload(
+  existing: AgentSession | undefined,
+  incoming: AgentSession,
+): AgentSession {
   if (!existing) {
     return incoming.events === undefined
       ? incoming

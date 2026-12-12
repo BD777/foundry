@@ -9,7 +9,7 @@ import type {
   PersonalAgentItemEvent,
   PersonalAgentItemPlan,
   PersonalAgentItemPlanChoice,
-  PersonalAgentOperation,
+  PersonalAgentOperationSummary,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
 import { MarkdownContent } from "../../components/conversation/markdown-content";
@@ -71,7 +71,7 @@ export function ItemDetailPane({
   insideDialog: boolean;
   onOpenTrackedChat?: OpenTrackedChat;
   items: PersonalAgentItem[];
-  operations: PersonalAgentOperation[];
+  operations: PersonalAgentOperationSummary[];
   workspaces: WorkspaceProjection[];
   workspacesLoaded: boolean;
   onChanged: () => Promise<void>;

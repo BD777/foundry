@@ -43,28 +43,6 @@ func (s *Server) importSessionWork(ctx context.Context, session store.AgentSessi
 	return nil
 }
 
-// taskEndReactions record a task's end on its work as the device reports
-// it: the inventory keeps only the most recent finished tasks and the device
-// stops seeing a task that ended, so a later read of the work list could no
-// longer learn from either how it ended. The import is the one a read runs.
-type taskEndReactions struct{ s *Server }
-
-func (r taskEndReactions) SessionEventRecorded(ctx context.Context, event store.AgentSessionEvent) {
-	if phase := store.SubtaskEventPhase(event); phase != store.SubtaskCompleted && phase != store.SubtaskFailed {
-		return
-	}
-	session, err := r.s.store.GetAgentSessionSummary(ctx, event.SessionID)
-	if err == nil {
-		session.Events, err = r.s.store.AgentSessionStateEvents(ctx, session.ID, "")
-	}
-	if err == nil {
-		err = r.s.importSessionWork(ctx, session)
-	}
-	if err != nil {
-		log.Printf("session work: end of task %s in %s left to the next read: %v", event.Metadata.TaskID, event.SessionID, err)
-	}
-}
-
 // importThreadWork imports the work the thread's readable sessions record in
 // their events, schedules and child sessions.
 func (s *Server) importThreadWork(ctx context.Context, session store.AgentSession) error {
@@ -165,15 +143,13 @@ func projectWorkSchedulerReadiness(list *store.SessionWorkList, now time.Time) {
 	if list.Coverage == nil {
 		list.Coverage = map[string]string{}
 	}
-	status := "not_observed"
-	reason := "The device has not confirmed a work scheduler. Update this device's Worker and let its execution service switch when idle; registering work does not activate scheduling."
-	if at, err := time.Parse(time.RFC3339Nano, list.Coverage["observedAt"]); err == nil {
-		if age := now.Sub(at); age >= -5*time.Second && age < 90*time.Second {
-			status, reason = "observed", ""
-		} else {
-			status = "stale"
-			reason = "The work scheduler heartbeat is stale. Future wake-ups are unconfirmed until the device's execution service reconnects."
-		}
+	status := store.WorkSchedulerState(list.Coverage["observedAt"], now)
+	reason := ""
+	switch status {
+	case "not_observed":
+		reason = "The device has not confirmed a work scheduler. Update this device's Worker and let its execution service switch when idle; registering work does not activate scheduling."
+	case "stale":
+		reason = "The work scheduler heartbeat is stale. Future wake-ups are unconfirmed until the device's execution service reconnects."
 	}
 	list.Coverage["scheduler"] = status
 	if reason != "" {
@@ -464,6 +440,7 @@ func (s *Server) handleDeviceWork(w http.ResponseWriter, r *http.Request) {
 				writeResult(w, nil, err)
 				return
 			}
+			s.workSchedulers.observed(deviceID, body.Coverage["observedAt"])
 		}
 	}
 	if deviceID == "" {
