@@ -79,8 +79,16 @@ export function useChatArchive(
   const mutation = useRef(0);
   const current = useRef(workspaceId);
   current.current = workspaceId;
-  const wantsRows = useRef(rows);
-  wantsRows.current = rows;
+  // Rows once read stay held after the view closes, so a chat opened from
+  // it is found at once; events keep them current (no timer), and they are
+  // read again when the view opens.
+  const held = useRef(data);
+  held.current = data;
+  const wantsRows = useRef(false);
+  wantsRows.current =
+    rows ||
+    (held.current.workspaceId === workspaceId &&
+      held.current.chats.length + held.current.sessions.length > 0);
   const refresh = useSingleFlight(async (signal) => {
     const revision = mutation.current;
     const readsRows = wantsRows.current;
@@ -129,27 +137,21 @@ export function useChatArchive(
   useEffect(() => {
     setUndo(undefined);
   }, [rows, workspaceId]);
-  // The rows are dropped with the view: nothing would keep them current.
-  useEffect(() => {
-    if (!rows)
-      setData((previous) =>
-        previous.chats.length || previous.sessions.length
-          ? { workspaceId: previous.workspaceId, chats: [], sessions: [] }
-          : previous,
-      );
-  }, [rows]);
   // A hidden tab reads nothing (every open tab reading the archive competed
   // with archive requests for the server, DEV-060); it reads as it is shown.
   const readNow = () => {
     if (active && workspaceId && document.visibilityState === "visible")
       void refresh();
   };
+  const wasShowingRows = useRef(rows);
   const readNowRef = useRef(readNow);
   readNowRef.current = readNow;
   useEffect(() => {
     if (!active || !workspaceId) return;
     const read = () => readNowRef.current();
-    read();
+    // Closing the view reads nothing: what it showed is already held.
+    if (!(wasShowingRows.current && !rows)) read();
+    wasShowingRows.current = rows;
     document.addEventListener("visibilitychange", read);
     const timer = rows ? window.setInterval(read, rowsRefreshMs) : undefined;
     return () => {
@@ -268,9 +270,13 @@ export function useChatArchive(
       setBusy(false);
     }
   };
-  const rowsShown = rows && data.workspaceId === workspaceId ? data : noArchive;
+  const rowsShown = data.workspaceId === workspaceId ? data : noArchive;
   const openedChat =
-    !rows && opened?.workspaceId === workspaceId ? opened.chat : undefined;
+    opened?.workspaceId === workspaceId &&
+    opened.chat &&
+    !rowsShown.chats.some((chat) => chat.id === opened.chat?.id)
+      ? opened.chat
+      : undefined;
   const shown = useMemo(
     () =>
       openedChat

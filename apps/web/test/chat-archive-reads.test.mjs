@@ -7,6 +7,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 const session = (id) => ({
   id,
   workspaceId: "ws_reads",
+  source: "chat",
+  threadId: id,
+  status: "completed",
   title: id,
   archivedAt: "2026-12-01T00:00:00Z",
 });
@@ -24,6 +27,7 @@ async function mountArchive(t, scope, handler) {
   }
   const mounted = await dom.mount(createElement(Harness, { scope }));
   return {
+    dom,
     fetch,
     get archive() {
       return archive;
@@ -83,10 +87,64 @@ test("archive rows are read only while the archive view is shown", async (t) => 
 
   const before = page.fetch.calls.length;
   await page.show({ active: true, rows: false });
-  assert.equal(page.archive.rows.sessions.length, 0, "rows go with the view");
+  assert.equal(
+    page.fetch.calls.length,
+    before,
+    "closing the view reads nothing",
+  );
+  assert.equal(
+    page.archive.rows.sessions.length,
+    2,
+    "the rows read stay held after the view closes",
+  );
+
+  // An event after that keeps the held rows current, rows being all it reads.
+  await page.act(async () => {
+    void page.archive.refresh();
+    await settle();
+  });
   assert.deepEqual(
-    page.fetch.calls.slice(before).map((call) => call.path),
-    ["/api/agent-sessions/archive-count"],
+    page.fetch.calls
+      .slice(before)
+      .map((call) => call.path)
+      .sort(),
+    ["/api/agent-sessions", "/api/chats"],
+  );
+});
+
+// A chat opened from the archive view is found in the rows already read:
+// no lookup by id, so no "Opening…" in between.
+test("a chat opened from the archive view resolves from the held rows", async (t) => {
+  const page = await mountArchive(
+    t,
+    { active: true, rows: true },
+    archiveHandler,
+  );
+  await page.idle();
+  const { useChatSelection } =
+    await import("../src/features/chat/session/use-chat-selection.ts");
+  const dom = page.dom;
+  let selection;
+  function Opened({ sessions }) {
+    selection = useChatSelection({
+      nativeChats: [],
+      ready: true,
+      selectedChatId: "sess_a",
+      sessions,
+      workspaceId: "ws_reads",
+    });
+    return null;
+  }
+  await page.show({ active: true, rows: false });
+  const before = page.fetch.calls.length;
+  await dom.mount(createElement(Opened, { sessions: page.archive.sessions }));
+  await page.idle();
+  assert.equal(selection.linked.state, "none");
+  assert.equal(selection.selectedThread?.id, "sess_a");
+  assert.equal(
+    page.fetch.calls.length,
+    before,
+    "the chat is not looked up by id",
   );
 });
 
