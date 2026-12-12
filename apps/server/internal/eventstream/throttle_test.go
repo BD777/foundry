@@ -81,3 +81,26 @@ func TestThrottleTrailsOnly(t *testing.T) {
 		t.Fatalf("a later burst emitted %v at once", got)
 	}
 }
+
+// The keys it remembers are those of the last windows only: a key quiet for
+// a window is forgotten, and still goes out at once when it speaks again.
+func TestThrottleForgetsQuietKeys(t *testing.T) {
+	emitted := &emittedForTest{}
+	throttle := throttleForTest(50*time.Millisecond, true, emitted)
+	for _, key := range []string{"a", "b", "c", "d"} {
+		throttle.Add(key, []string{"1"})
+	}
+	time.Sleep(120 * time.Millisecond)
+	emitted.take()
+	throttle.Add("e", []string{"1"})
+	throttle.mu.Lock()
+	remembered := len(throttle.sent)
+	throttle.mu.Unlock()
+	if remembered != 1 {
+		t.Fatalf("remembers %d keys after the others were quiet a window, want 1", remembered)
+	}
+	throttle.Add("a", []string{"2"})
+	if got := emitted.take(); !reflect.DeepEqual(got, []string{"e:1", "a:2"}) {
+		t.Fatalf("after forgetting = %v, want each at once", got)
+	}
+}
