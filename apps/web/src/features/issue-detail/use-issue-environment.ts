@@ -1,21 +1,13 @@
-import { useEffect, useState } from "react";
-import { browserEventTypes, type Issue } from "@bd777/foundry-protocol";
-import {
-  isAbortError,
-  readIssueEnvironment,
-  type IssueEnvironmentData,
-} from "../../api";
-import { onStreamEvent } from "../../stream";
+import { useEffect, useRef } from "react";
+import type { Issue } from "@bd777/foundry-protocol";
+import type { IssueEnvironmentData } from "../../api";
+import { issueEnvironment, useLive } from "../../live";
 
-/** While its run works, an environment is read at most this often. */
-export const environmentRunReadMs = 4_000;
-/** Until its device answered, an environment is read this often. */
-export const environmentPollMs = 4_000;
-/**
- * Changes no event names (a preview configuration added, sizes changing
- * outside a run) show within this.
- */
-export const environmentSlowReadMs = 60_000;
+export {
+  environmentPollMs,
+  environmentRunReadMs,
+  environmentSlowReadMs,
+} from "../../live";
 
 export interface IssueEnvironmentState {
   data?: IssueEnvironmentData;
@@ -23,92 +15,35 @@ export interface IssueEnvironmentState {
 }
 
 /**
- * An Issue's environment while it is shown: read when the device says it
- * changed, at most every few seconds while its run works, and on what may
- * have been missed. Until its device answered, it is read every few
- * seconds. `reload` reads it again at once (after an action).
+ * An Issue's environment while it is shown (the live resource
+ * `issueEnvironment` keeps it current). A change of the Issue's status, and
+ * `reload` (bumped after an action), read it again at once.
  */
 export function useIssueEnvironment(
   issue: Issue,
   reload: number,
 ): IssueEnvironmentState {
-  const [state, setState] = useState<IssueEnvironmentState>({ error: "" });
-  const runId = issue.run?.id;
-
+  const live = useLive(issueEnvironment, {
+    issueId: issue.id,
+    workspaceId: issue.workspaceId,
+    runId: issue.run?.id,
+  });
+  const { refresh } = live;
+  const seen = useRef({ status: issue.status, reload });
   useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let reading = false;
-    let readAgain = false;
-    let answered = false;
-    let readAt = Number.NEGATIVE_INFINITY;
-    const controller = new AbortController();
+    if (seen.current.status === issue.status && seen.current.reload === reload)
+      return;
+    seen.current = { status: issue.status, reload };
+    void refresh();
+  }, [issue.status, reload, refresh]);
 
-    const schedule = (delay: number) => {
-      if (timer !== undefined) clearTimeout(timer);
-      timer = setTimeout(() => void read(), delay);
-    };
-    const read = async () => {
-      if (reading) {
-        readAgain = true;
-        return;
-      }
-      reading = true;
-      readAt = Date.now();
-      try {
-        const value = await readIssueEnvironment(issue.id, {
-          signal: controller.signal,
-        });
-        if (!active) return;
-        answered = true;
-        setState({ data: value.environment, error: "" });
-      } catch (reason) {
-        if (!active || isAbortError(reason)) return;
-        setState((current) => ({ ...current, error: String(reason) }));
-      } finally {
-        reading = false;
-      }
-      if (!active) return;
-      if (readAgain) {
-        readAgain = false;
-        void read();
-        return;
-      }
-      schedule(answered ? environmentSlowReadMs : environmentPollMs);
-    };
-    /** A read for run activity: at most every environmentRunReadMs. */
-    const readSoon = () => {
-      const wait = readAt + environmentRunReadMs - Date.now();
-      if (wait <= 0) void read();
-      else if (!reading) schedule(Math.min(wait, environmentRunReadMs));
-    };
-
-    const stopChanges = onStreamEvent(
-      browserEventTypes.issueEnvironmentChanged,
-      (change) => {
-        if (
-          change.issueId === issue.id ||
-          (!change.issueId && change.workspaceId === issue.workspaceId)
-        )
-          void read();
-      },
-      { onResync: () => void read() },
-    );
-    // The run is the execution session: its events are the run's activity.
-    const stopRunEvents = runId
-      ? onStreamEvent(browserEventTypes.agentSessionEvent, (event) => {
-          if (event.sessionId === runId) readSoon();
-        })
-      : undefined;
-    void read();
-    return () => {
-      active = false;
-      controller.abort();
-      if (timer !== undefined) clearTimeout(timer);
-      stopChanges();
-      stopRunEvents?.();
-    };
-  }, [issue.id, issue.workspaceId, issue.status, runId, reload]);
-
-  return state;
+  // A new run of the Issue is a new entry; the last answer shows until it reads.
+  const held = useRef<
+    { issueId: string; data: IssueEnvironmentData } | undefined
+  >(undefined);
+  if (live.data) held.current = { issueId: issue.id, data: live.data };
+  const data =
+    live.data ??
+    (held.current?.issueId === issue.id ? held.current.data : undefined);
+  return { data, error: live.error ? String(live.error) : "" };
 }

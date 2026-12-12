@@ -8,7 +8,8 @@ import type {
   ExternalProviderApp,
   ExternalScopeCatalog,
 } from "@bd777/foundry-protocol";
-import { getExternalAccountLogin, getExternalAppScopes } from "../../api";
+import { getExternalAppScopes } from "../../api";
+import { externalAccountLogin, useLive } from "../../live";
 import { PermissionPicker } from "./authorization-scope-picker";
 import { catalogScopes } from "./permission-selection";
 import { Alert } from "../../components/ui/alert";
@@ -188,62 +189,38 @@ export function ScanStep({
   onRetry: (appId?: string) => void;
 }) {
   const { t } = useTranslation(["externalAccounts", "common"]);
-  const [login, setLogin] = useState(started);
   const [now, setNow] = useState(Date.now());
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState("");
+  const { data } = useLive(externalAccountLogin, {
+    id: started.id,
+    seed: started,
+  });
+  const login = data?.login ?? started;
   const expired =
     login.status === "pending" &&
     Boolean(login.expiresAt) &&
     now > Date.parse(login.expiresAt ?? "");
 
+  const announcedApp = useRef("");
+  const finished = useRef(false);
+  const callbacks = useRef({ onAppCreated, onDone });
+  callbacks.current = { onAppCreated, onDone };
   useEffect(() => {
-    let cancelled = false;
-    let announcedApp = "";
-    const tick = async () => {
-      let current = started;
-      while (!cancelled) {
-        const interval = Math.max(2, current.intervalSeconds ?? 0) * 1000;
-        await new Promise((settle) => setTimeout(settle, interval));
-        if (
-          cancelled ||
-          (current.expiresAt && Date.now() >= Date.parse(current.expiresAt))
-        )
-          return;
-        try {
-          const next = await getExternalAccountLogin(started.id);
-          if (cancelled) return;
-          current = { ...current, ...next };
-          setLogin(current);
-          if (next.app && next.app.id !== announcedApp) {
-            announcedApp = next.app.id;
-            onAppCreated(next.app);
-          }
-          if (next.status === "complete" && next.account) return onDone(next);
-          if (next.status !== "pending") return;
-        } catch (cause) {
-          if (cancelled) return;
-          setLogin((previous) => ({
-            ...previous,
-            status: "failed",
-            error: errorText(cause),
-          }));
-          return;
-        }
-        if (
-          current.expiresAt &&
-          Date.now() > Date.parse(current.expiresAt) + 30_000
-        )
-          return;
-      }
-    };
-    void tick();
+    if (login.app && login.app.id !== announcedApp.current) {
+      announcedApp.current = login.app.id;
+      callbacks.current.onAppCreated(login.app);
+    }
+    if (login.status === "complete" && login.account && !finished.current) {
+      finished.current = true;
+      callbacks.current.onDone(login);
+    }
+  }, [login]);
+
+  useEffect(() => {
     const clock = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(clock);
-    };
-  }, [started.id]);
+    return () => window.clearInterval(clock);
+  }, []);
 
   async function switchBrand(next: SignInBrand) {
     setSwitching(true);

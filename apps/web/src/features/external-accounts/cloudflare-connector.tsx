@@ -14,7 +14,6 @@ import {
   beginCloudflareSignIn,
   getCloudflareScopes,
   cancelCloudflareSignIn,
-  getExternalAccountLogin,
   getExternalAccounts,
   getCloudflareZones,
   getCloudflareBindingWorkspaces,
@@ -23,6 +22,7 @@ import {
   revokeExternalAccount,
   type CloudflareZone,
 } from "../../api";
+import { cloudflareSignInLogin, useLive, useLiveMutation } from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/field";
@@ -328,11 +328,30 @@ function CloudflareAuthorization({
   const mounted = useRef(false);
   const finished = useRef(false);
   const [attempt, setAttempt] = useState(0);
-  const [login, setLogin] = useState<ExternalAccountLogin>();
-  const [unknown, setUnknown] = useState(false);
-  const [error, setError] = useState("");
+  // What the sign-in's start answered; the poll that follows is live.
+  const [started, setStarted] = useState<ExternalAccountLogin>();
+  // Why the sign-in could not start.
+  const [startError, setStartError] = useState<unknown>();
   const completed = useRef(onConnected);
   completed.current = onConnected;
+  const poll = useLive(
+    cloudflareSignInLogin,
+    { id: started?.id ?? "", seed: started! },
+    { enabled: Boolean(started) },
+  );
+  const setPolled = useLiveMutation(cloudflareSignInLogin, {
+    id: started?.id ?? "",
+    seed: started!,
+  });
+  const login = poll.data?.login ?? started;
+  const failure = startError ?? poll.data?.error;
+  const unknown = failure !== undefined && isNotFoundForCaller(failure);
+  const error =
+    failure === undefined
+      ? ""
+      : unknown
+        ? t("cloudflare.unknownOperation")
+        : errorText(failure);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -346,17 +365,24 @@ function CloudflareAuthorization({
     };
   }, []);
   useEffect(() => {
+    if (login?.status === "complete" && login.account && !finished.current) {
+      finished.current = true;
+      completed.current();
+    }
+  }, [login]);
+  useEffect(() => {
     if (!scopes) return;
     let cancelled = false;
     const startedRequestId = request.current;
-    let timer: ReturnType<typeof setTimeout>;
-    setError("");
-    setUnknown(false);
-    async function step() {
-      try {
-        const next = operation.current
-          ? await getExternalAccountLogin(operation.current)
-          : await beginCloudflareSignIn(request.current, accountId, scopes);
+    setStartError(undefined);
+    if (operation.current) {
+      // A failed read of the poll: read again now.
+      if (poll.data) setPolled(() => ({ login: poll.data!.login }));
+      void poll.refresh();
+      return;
+    }
+    beginCloudflareSignIn(request.current, accountId, scopes).then(
+      (next) => {
         if (cancelled) {
           if (!mounted.current)
             void cancelCloudflareSignIn(next.id, startedRequestId).catch(
@@ -365,29 +391,14 @@ function CloudflareAuthorization({
           return;
         }
         operation.current = next.id;
-        setLogin(next);
-        if (next.status === "complete" && next.account) {
-          finished.current = true;
-          completed.current();
-          return;
-        }
-        if (next.status === "pending")
-          timer = setTimeout(
-            step,
-            Math.max(2, next.intervalSeconds ?? 2) * 1000,
-          );
-      } catch (e) {
-        if (!cancelled) {
-          const missing = isNotFoundForCaller(e);
-          setUnknown(missing);
-          setError(missing ? t("cloudflare.unknownOperation") : errorText(e));
-        }
-      }
-    }
-    void step();
+        setStarted(next);
+      },
+      (cause: unknown) => {
+        if (!cancelled) setStartError(cause);
+      },
+    );
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
   }, [accountId, attempt, scopes]);
   const failed = login?.status === "failed";
@@ -447,7 +458,7 @@ function CloudflareAuthorization({
                   if (failed) {
                     operation.current = "";
                     request.current = crypto.randomUUID();
-                    setLogin(undefined);
+                    setStarted(undefined);
                   }
                   setAttempt((v) => v + 1);
                 }}

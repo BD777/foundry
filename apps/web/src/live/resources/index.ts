@@ -8,3 +8,9 @@
 // Design: docs/live-data-design.md.
 
 export { assistantHomeUnread } from "./personal-agent";
+export * from "./devices";
+export * from "./connectors";
+export * from "./account-logins";
+export * from "./skills";
+export * from "./workspaces";
+export * from "./issues";

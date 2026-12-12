@@ -4,8 +4,6 @@ import {
 } from "@bd777/foundry-protocol";
 import type {
   DeviceProjection,
-  WorkspaceMigration,
-  WorkspaceMigrationState,
   WorkspaceMigrationSummary,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
@@ -19,18 +17,11 @@ import { formatBytes } from "../../lib/format";
  * and where the folder goes by default.
  */
 
+export {
+  migrationActive,
+  newerMigration,
+} from "../../lib/workspace-migration-state";
 type MigrationLike = Pick<WorkspaceMigrationSummary, "state">;
-
-const endedStates: readonly WorkspaceMigrationState[] = [
-  "complete",
-  "canceled",
-  "failed",
-];
-
-/** The move is still under way (not complete, canceled or failed). */
-export function migrationActive(migration?: MigrationLike): boolean {
-  return !!migration && !endedStates.includes(migration.state);
-}
 
 /** No sessions or messages run in the workspace while it is copied and switched. */
 export function migrationFrozen(migration?: MigrationLike): boolean {
@@ -206,13 +197,4 @@ export function moveTargetDenial(
   if (!device.owned) return "notOwned";
   if (deviceConnection(device) !== "online") return "offline";
   return undefined;
-}
-
-/** Whether `next` is a newer reading of the same move than `held`. */
-export function newerMigration(
-  held: WorkspaceMigration | undefined,
-  next: WorkspaceMigration,
-): boolean {
-  if (!held || held.id !== next.id) return true;
-  return next.updatedAt >= held.updatedAt;
 }

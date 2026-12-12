@@ -15,11 +15,6 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 export const allowed = new Set([
-  "components/external-connection-setup/connector-setup-section.tsx",
-  "components/external-connection-setup/external-connection-setup-dialog.tsx",
-  "components/workspace/workspace-move-dialog.tsx",
-  "components/workspace/workspace-service-tunnels.tsx",
-  "components/workspace/workspace-services.tsx",
   "features/chat/archive/use-chat-archive.ts",
   "features/chat/context/use-chat-subagents.ts",
   "features/chat/context/use-session-work.ts",
@@ -27,13 +22,6 @@ export const allowed = new Set([
   "features/chat/list/use-chat-layout.ts",
   "features/chat/list/use-workspace-chat-reads.ts",
   "features/chat/session/use-session-links.ts",
-  "features/external-accounts/cloudflare-connector.tsx",
-  "features/external-accounts/connectors-feature.tsx",
-  "features/external-accounts/device-held-connector.tsx",
-  "features/external-accounts/sign-in.tsx",
-  "features/external-accounts/use-connector-package.ts",
-  "features/external-accounts/workspace-device-connectors.tsx",
-  "features/issue-detail/use-issue-environment.ts",
   "features/pending/unread-workspace-chats.tsx",
   "features/pending/use-pending-items.ts",
   "features/personal-agent/item-conversation.tsx",
@@ -42,8 +30,6 @@ export const allowed = new Set([
   "features/personal-agent/settings-maintenance.tsx",
   "features/personal-agent/settings-runs.tsx",
   "features/personal-agent/use-assistant-conversation.ts",
-  "features/skill-library/skill-library-feature.tsx",
-  "features/workspaces/workspace-upkeep.tsx",
 ]);
 
 /**

@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   AgentProjection,
@@ -8,9 +8,14 @@ import type {
 import {
   cancelExternalConnectionSetup,
   checkExternalConnection,
-  getExternalConnectionSetup,
   startExternalConnectionSetup,
 } from "../../api";
+import {
+  externalConnectionSetup,
+  useLive,
+  useLiveMutation,
+  type SetupRunOutput,
+} from "../../live";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { ButtonRow } from "../ui/button-row";
@@ -44,13 +49,6 @@ export interface ExternalConnectionSetupDialogProps {
   onSelectAgent: (agentId: string) => void;
 }
 
-interface RunOutput {
-  runId: string;
-  text: string;
-  after: number;
-  truncated: boolean;
-}
-
 /**
  * Sets an external connection up on the workspace's device (DEV-086): the
  * gateway's command to copy and run there, or "Set it up for me" where the
@@ -65,10 +63,7 @@ export function ExternalConnectionSetupDialog({
   onSelectAgent,
 }: ExternalConnectionSetupDialogProps) {
   const { t } = useTranslation("connectionSetup");
-  const [detail, setDetail] = useState<ExternalConnectionSetupDetail>();
-  const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [output, setOutput] = useState<RunOutput>();
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -77,77 +72,27 @@ export function ExternalConnectionSetupDialog({
   const [lastChange, setLastChange] = useState(() => Date.now());
   const [dismissedFailure, setDismissedFailure] = useState("");
   const progressKey = useRef("");
-  const outputRef = useRef<RunOutput | undefined>(undefined);
-  outputRef.current = output;
-  // Starting a run makes answers to reads sent before it stale.
-  const generation = useRef(0);
   const now = useSharedNow(true);
 
-  const load = useCallback(async () => {
-    const tracked = outputRef.current;
-    const asked = generation.current;
-    try {
-      const next = await getExternalConnectionSetup(
-        deviceId,
-        profileId,
-        tracked ? { runId: tracked.runId, after: tracked.after } : undefined,
-      );
-      if (asked !== generation.current) return undefined;
-      setDetail(next);
-      setLoadError("");
-      const key = setupProgressKey(next);
-      if (key !== progressKey.current) {
-        progressKey.current = key;
-        setLastChange(Date.now());
-      }
-      const run = next.run;
-      if (run) {
-        setOutput((current) =>
-          current?.runId === run.runId && run.offset === current.after
-            ? {
-                ...current,
-                text: current.text + run.output,
-                after: run.nextOffset,
-                truncated: current.truncated || Boolean(run.truncated),
-              }
-            : current?.runId === run.runId
-              ? current
-              : {
-                  runId: run.runId,
-                  text: run.output,
-                  after: run.nextOffset,
-                  truncated: Boolean(run.truncated),
-                },
-        );
-      }
-      return next;
-    } catch (error) {
-      setLoadError(serverErrorText(error));
-      return undefined;
-    }
-  }, [deviceId, profileId]);
-
   // Follow the device while the panel is open: quickly while something
-  // runs or waits, slowly once it is ready.
+  // runs or waits, slowly once it is ready. The reading carries the output
+  // of the run it follows, which each read continues.
+  const params = { deviceId, profileId };
+  const setup = useLive(externalConnectionSetup, params);
+  const setReading = useLiveMutation(externalConnectionSetup, params);
+  const detail = setup.data?.detail;
+  const output = setup.data?.output;
+  const loadError = setup.error ? serverErrorText(setup.error) : "";
+  const load = setup.refresh;
   const stage = detail?.offer.stage;
-  const runRunning = detail?.run?.state === "running";
   useEffect(() => {
-    let current = true;
-    let timer: number | undefined;
-    const tick = async () => {
-      await load();
-      if (!current) return;
-      timer = window.setTimeout(
-        tick,
-        stage === "ready" && !runRunning ? 10_000 : 2000,
-      );
-    };
-    void tick();
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, [load, stage, runRunning]);
+    if (!detail) return;
+    const key = setupProgressKey(detail);
+    if (key !== progressKey.current) {
+      progressKey.current = key;
+      setLastChange(Date.now());
+    }
+  }, [detail]);
 
   // Registered: check it once, as the panel says (the person started this).
   useEffect(() => {
@@ -191,19 +136,13 @@ export function ExternalConnectionSetupDialog({
         profileId,
         detail.offer.setupDigest,
       );
-      generation.current += 1;
-      outputRef.current = {
+      const started: SetupRunOutput = {
         runId: run.runId,
         text: run.output,
         after: run.nextOffset,
         truncated: false,
       };
-      setOutput({
-        runId: run.runId,
-        text: run.output,
-        after: run.nextOffset,
-        truncated: false,
-      });
+      setReading((current) => current && { ...current, output: started });
       setLastChange(Date.now());
       await load();
     } catch (error) {
@@ -311,7 +250,7 @@ function SetupBody({
   onStop,
 }: {
   detail: ExternalConnectionSetupDetail;
-  output?: RunOutput;
+  output?: SetupRunOutput;
   now: number;
   lastChange: number;
   checking: boolean;

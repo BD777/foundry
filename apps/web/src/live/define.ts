@@ -13,10 +13,16 @@ export type LiveScope = "account" | "workspace" | "session" | "device";
 
 /**
  * What one event does to a resource's entry: read it again (debounced),
- * apply what the event carries without a read, or nothing (undefined).
+ * read it again at most every `readAtMostEveryMs` (now when that long passed
+ * since the last read, else once when it has: for events that come in
+ * bursts), apply what the event carries without a read, or nothing
+ * (undefined).
  */
 export type LiveChange<T, E> =
-  "read" | { apply(current: T, payload: E): T } | undefined;
+  | "read"
+  | { readAtMostEveryMs: number }
+  | { apply(current: T, payload: E): T }
+  | undefined;
 
 /** Per event type, what it does to the entry of `params`. */
 export type LiveChangedBy<T, P> = {
@@ -36,11 +42,18 @@ export interface LiveFallback<T> {
   streamDownPollMs?: number;
   /**
    * For state the stream does not announce (a device's truth it does not
-   * report): read this often while subscribed and the tab is visible.
+   * report): read this often while subscribed and the tab is visible. A
+   * function picks the interval from the data held; undefined means no poll
+   * for now.
    */
-  pollMs?: number;
+  pollMs?: number | ((data: T | undefined) => number | undefined);
   /** Poll (pollMs) only while this holds for the data held. */
   while?(data: T | undefined): boolean;
+  /**
+   * Keep polling (pollMs) while the tab is hidden: for a one-shot operation
+   * the person finishes in another tab (a device sign-in, pairing).
+   */
+  pollWhenHidden?: boolean;
 }
 
 export interface LiveResourceDefinition<T, P> {
@@ -49,8 +62,12 @@ export interface LiveResourceDefinition<T, P> {
   scope: LiveScope;
   /** Identifies one entry; params with equal keys share it. */
   key?(params: P): string;
-  /** One read: an api/ function. */
-  read(params: P, signal: AbortSignal): Promise<T>;
+  /**
+   * One read: an api/ function. `current` is the data held (undefined before
+   * the first answer), for a read that continues from it (a cursor) or keeps
+   * the newer of two answers.
+   */
+  read(params: P, signal: AbortSignal, current: T | undefined): Promise<T>;
   changedBy?: LiveChangedBy<T, P>;
   fallback?: LiveFallback<T>;
   /** How long announcements are gathered before one read. */

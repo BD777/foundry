@@ -1,12 +1,13 @@
 import { ToastFeedback } from "../ui/toast";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   SessionWork,
   WorkAction,
   WorkControlInput,
 } from "@bd777/foundry-protocol";
-import { listWorkspaceServices, controlWorkspaceService } from "../../api";
+import { controlWorkspaceService } from "../../api";
+import { useLive, workspaceServices } from "../../live";
 import { workActions, needsConfirmation } from "../../lib/session-work-state";
 import { navigateToChat } from "../../lib/in-app-navigation";
 import { Button } from "../ui/button";
@@ -32,66 +33,38 @@ export function WorkspaceServices({
   embedded?: boolean;
 }) {
   const { t } = useTranslation(["chat", "workspaces"]);
-  const [items, setItems] = useState<SessionWork[]>();
   const [webServiceCount, setWebServiceCount] = useState(0);
   const [error, setError] = useState("");
-  const [loadError, setLoadError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState("");
   const epoch = useRef(0);
-  const inFlight = useRef<
-    { epoch: number; promise: Promise<void> } | undefined
-  >(undefined);
   const retry = useRef<
     { item: SessionWork; input: WorkControlInput } | undefined
   >(undefined);
-  const refresh = useCallback(
-    async (foreground = false) => {
-      const current = epoch.current;
-      if (foreground) setRefreshing(true);
-      try {
-        if (inFlight.current?.epoch !== current) {
-          const promise = (async () => {
-            try {
-              const result = await listWorkspaceServices(workspaceId);
-              if (!Array.isArray(result))
-                throw new Error("Invalid workspace service inventory");
-              if (current === epoch.current) {
-                setItems(result);
-                setLoadError("");
-              }
-            } catch (e) {
-              if (current === epoch.current) setLoadError(String(e));
-            } finally {
-              if (inFlight.current?.epoch === current)
-                inFlight.current = undefined;
-            }
-          })();
-          inFlight.current = { epoch: current, promise };
-        }
-        await inFlight.current.promise;
-      } finally {
-        if (foreground && current === epoch.current) setRefreshing(false);
-      }
-    },
-    [workspaceId],
-  );
+  const inventory = useLive(workspaceServices, { workspaceId });
+  const items = inventory.data;
+  const loadError = inventory.error ? String(inventory.error) : "";
+  const { refresh: readAgain } = inventory;
+  async function refresh(foreground = false) {
+    const current = epoch.current;
+    if (foreground) setRefreshing(true);
+    try {
+      await readAgain();
+    } finally {
+      if (foreground && current === epoch.current) setRefreshing(false);
+    }
+  }
   useEffect(() => {
     epoch.current++;
-    setItems(undefined);
     setWebServiceCount(0);
     setError("");
-    setLoadError("");
     setRefreshing(false);
     setBusy("");
     retry.current = undefined;
-    void refresh(true);
-    const timer = setInterval(() => void refresh(), 3000);
     return () => {
       epoch.current++;
-      clearInterval(timer);
     };
-  }, [refresh]);
+  }, [workspaceId]);
   async function control(item: SessionWork, action: WorkAction) {
     const current = epoch.current;
     const input =

@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type { SkillRepository } from "@bd777/foundry-protocol";
-import { listSkillRepositories } from "../../api";
+import { skillRepositories, useLive } from "../../live";
 import {
   bundleDeviceStatus,
   bundleDeviceStatusLabel,
@@ -34,21 +33,12 @@ export function ConnectorBundleVersions({
   deviceName: (deviceId: string) => string | undefined;
 }) {
   const { t } = useTranslation("externalAccounts");
-  const [repo, setRepo] = useState<SkillRepository>();
-
-  useEffect(() => {
-    let cancelled = false;
-    // A detail: the tab stands without it.
-    listSkillRepositories().then(
-      (repositories) => {
-        if (!cancelled) setRepo(bundleForCommand(repositories, command));
-      },
-      () => undefined,
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [command]);
+  // A detail: the tab stands without it (a failed read shows nothing).
+  const { data: repositories } = useLive(skillRepositories, undefined);
+  const repo = useMemo(
+    () => (repositories ? bundleForCommand(repositories, command) : undefined),
+    [repositories, command],
+  );
 
   const versions = (repo?.deviceVersions ?? []).filter(
     (entry) => entry.tools[command] !== undefined,

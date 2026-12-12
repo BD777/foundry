@@ -1,5 +1,5 @@
 import { toast } from "../../components/ui/toast";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   ContextPatchReply,
@@ -11,9 +11,9 @@ import type {
 import {
   actOnWorkspaceUpkeep,
   applyWorkspaceUpkeepPatch,
-  listWorkspaceUpkeep,
   previewWorkspaceUpkeepPatch,
 } from "../../api";
+import { useLive, workspaceUpkeep } from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -110,6 +110,9 @@ interface PatchTarget {
   baseHash: string;
 }
 
+const noJobs: PersonalAgentMaintenance[] = [];
+const noPatches: PersonalAgentContextPatch[] = [];
+
 /**
  * 「项目维护」: Foundry's reviews of this project's instruction files and the
  * file changes they suggest, on the project's own page (DEV-256, DEV-263). It
@@ -127,9 +130,6 @@ export function WorkspaceUpkeep({
   const { t } = useTranslation("workspaces");
   const { t: tm } = useTranslation("personalAgent");
   const denial = workspaceDenial(workspace, "owner");
-  const [jobs, setJobs] = useState<PersonalAgentMaintenance[]>([]);
-  const [patches, setPatches] = useState<PersonalAgentContextPatch[]>([]);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [showAll, setShowAll] = useState(false);
   /** Undefined until the person opens or closes a row; the newest open review shows until then. */
@@ -139,44 +139,20 @@ export function WorkspaceUpkeep({
   const [previewError, setPreviewError] = useState("");
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState("");
-  const read = useCallback(async () => {
-    const upkeep = await listWorkspaceUpkeep(workspace.id);
-    setJobs(upkeep.jobs);
-    setPatches(upkeep.patches);
-  }, [workspace.id]);
-  useEffect(() => {
-    if (!workspace.id || denial) return;
-    let cancelled = false;
-    read()
-      .then(() => {
-        if (!cancelled) setError("");
-      })
-      .catch((e) => {
-        if (!cancelled) setError(serverErrorText(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [read, workspace.id, denial]);
-  const active =
-    jobs.some((job) =>
-      ["pending", "waiting", "starting", "running"].includes(job.status),
-    ) || patches.some((patch) => patch.status === "applying");
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(
-      () =>
-        void read().catch((e) => {
-          setError(serverErrorText(e));
-        }),
-      10000,
-    );
-    return () => clearInterval(timer);
-  }, [active, read]);
+  // Read while the project may be shown to its owner; again every 10 s while
+  // a review is at work or a suggested change is being applied.
+  const upkeep = useLive(
+    workspaceUpkeep,
+    { workspaceId: workspace.id },
+    { enabled: Boolean(workspace.id) && !denial },
+  );
+  const jobs = upkeep.data?.jobs ?? noJobs;
+  const patches = upkeep.data?.patches ?? noPatches;
+  const error = upkeep.error ? serverErrorText(upkeep.error) : "";
+  const read = upkeep.refresh;
   if (denial) return null;
   async function perform(key: string, action: () => Promise<unknown>) {
     setBusy(key);
-    setError("");
     try {
       await action();
       await read();

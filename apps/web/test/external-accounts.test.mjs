@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 
 import { setupDom } from "./harness/dom.mjs";
 const { window, createRoot } = await setupDom({
+  stubEventSource: true,
   url: "https://foundry.example/",
   language: null,
   extraKeys: [
@@ -32,6 +33,7 @@ const { window, createRoot } = await setupDom({
   ],
 });
 await import("../src/i18n/index.ts");
+const { liveStore } = await import("../src/live/use-live.ts");
 const { ConnectorsFeature, WorkspaceConnectorsFeature } =
   await import("../src/features/external-accounts/index.ts");
 
@@ -133,7 +135,11 @@ test.afterEach(async () => {
   window.document.body.innerHTML = "";
 });
 
+// The live store is one per page and keeps entries after their view leaves.
+test.afterEach(() => liveStore.clear());
+
 async function render(component, props) {
+  liveStore.clear();
   const container = window.document.createElement("div");
   window.document.body.append(container);
   const root = createRoot(container);

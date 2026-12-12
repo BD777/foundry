@@ -360,3 +360,147 @@ test("a failed read keeps the data and reports the error", async () => {
   assert.deepEqual(snapshot.data, { n: 1 });
   assert.equal(snapshot.error.message, "offline");
 });
+
+test("pollMs may follow the data, and pollWhenHidden keeps polling in a hidden tab", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({
+    fallback: {
+      pollMs: (data) => (data?.ready ? undefined : data?.slow ? 10_000 : 2_000),
+      pollWhenHidden: true,
+    },
+  });
+  h.store.subscribe(resource, params, () => undefined);
+  answer({});
+  await h.settle();
+  await h.advance(2_000);
+  assert.equal(reads.length, 2, "the fast interval while not ready");
+  answer({ slow: true });
+  await h.settle();
+  h.setVisible(false);
+  await h.advance(9_999);
+  assert.equal(reads.length, 2);
+  await h.advance(1);
+  assert.equal(
+    reads.length,
+    3,
+    "a hidden tab polls, at the interval for the data",
+  );
+  answer({ ready: true });
+  await h.settle();
+  await h.advance(60_000);
+  assert.equal(reads.length, 3, "undefined stops the poll");
+});
+
+test("refresh reads now, resolves with the answer, and a read passes the data held", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  const seen = [];
+  const inner = resource.read;
+  resource.read = (p, signal, current) => {
+    seen.push(current);
+    return inner(p, signal, current);
+  };
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  let refreshed = false;
+  const done = h.store.refresh(resource, params).then(() => (refreshed = true));
+  assert.equal(reads.length, 2, "no debounce");
+  await h.settle();
+  assert.equal(refreshed, false, "waits for the answer");
+  answer({ n: 2 });
+  await done;
+  assert.deepEqual(seen, [undefined, { n: 1 }]);
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 2 });
+  // A refresh while a read is in flight is answered by the read after it.
+  const first = h.store.refresh(resource, params);
+  let second = false;
+  h.store.refresh(resource, params).then(() => (second = true));
+  answer({ n: 3 });
+  await first;
+  await h.settle();
+  assert.equal(second, false);
+  assert.equal(reads.length, 4);
+  answer({ n: 4 });
+  await h.settle();
+  assert.equal(second, true);
+  // Nobody holds it: nothing to read.
+  await h.store.refresh(resource, { workspaceId: "other" });
+  assert.equal(reads.length, 4);
+});
+
+test("a subscriber's pollMs speeds up the shared entry for as long as it stays", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({
+    fallback: { whileStreamDown: false },
+  });
+  h.store.subscribe(resource, params, () => undefined);
+  answer({});
+  await h.settle();
+  await h.advance(60_000);
+  assert.equal(reads.length, 1, "the resource itself does not poll");
+  const leave = h.store.subscribe(resource, params, () => undefined, {
+    pollMs: 1_500,
+  });
+  assert.equal(reads.length, 2, "data older than the pace is read at once");
+  answer({});
+  await h.settle();
+  await h.advance(1_500);
+  assert.equal(reads.length, 3);
+  answer({});
+  await h.settle();
+  leave();
+  await h.advance(60_000);
+  assert.equal(reads.length, 3, "back to the declared poll once it leaves");
+});
+
+test("readAtMostEveryMs reads now when the window passed, else once when it has", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({
+    readDelayMs: 0,
+    changedBy: {
+      agent_session_completed: () => ({ readAtMostEveryMs: 4_000 }),
+    },
+  });
+  h.store.subscribe(resource, params, () => undefined);
+  answer({});
+  await h.settle();
+  await h.advance(4_000);
+  h.emit("agent_session_completed", {});
+  assert.equal(reads.length, 2, "the window passed: read now");
+  answer({});
+  await h.settle();
+  h.emit("agent_session_completed", {});
+  h.emit("agent_session_completed", {});
+  assert.equal(reads.length, 2, "inside the window: wait");
+  await h.advance(3_999);
+  assert.equal(reads.length, 2);
+  await h.advance(1);
+  assert.equal(reads.length, 3, "one read when the window ends");
+});
+
+test("mutate answering undefined changes nothing; refresh answers with the snapshot", async () => {
+  const h = harness();
+  const { resource, answer } = counter();
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  h.store.mutate(resource, params, () => undefined);
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 1 });
+  const refreshed = h.store.refresh(resource, params);
+  answer({ n: 2 });
+  assert.deepEqual((await refreshed).data, { n: 2 });
+});
+
+test("a returning subscriber reads again a resource no event announces", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({ changedBy: undefined });
+  const leave = h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  leave();
+  await h.advance(10_000);
+  h.store.subscribe(resource, params, () => undefined);
+  assert.equal(reads.length, 2);
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 1 });
+});

@@ -5,6 +5,7 @@ import { closeRadixDialogs, flushRadixTimers } from "./radix-cleanup.mjs";
 import { setupDom } from "./harness/dom.mjs";
 
 const { window, createRoot } = await setupDom({
+  stubEventSource: true,
   url: "https://foundry.example/connectors/acme-api",
 });
 const { i18n } = await import("../src/i18n/index.ts");
