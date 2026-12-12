@@ -58,7 +58,11 @@ shows its own loading state once mounted. A new page adds its loader there
 (`viewChunks` is typed over every view). Widgets that are heavy and rarely seen
 (Mermaid, the file diff) import on first render where they draw. A chunk that
 fails to load after a deploy reloads the tab like a stale build
-(`app/stale-chunk.ts`). Nothing outside `lazy-pages.ts` imports a page's
+(`app/stale-chunk.ts`). A few seconds after the first screen, when the browser
+is idle, every other page loads in the background, one at a time
+(`app/idle-preload.ts`; skipped under save-data). The zh-CN locale is its own
+chunk, started by an inline script in index.html when the interface will start
+in Chinese (`i18n/locale-preload.ts`). Nothing outside `lazy-pages.ts` imports a page's
 component statically; shared code a page and the shell both need lives in a
 module neither loads lazily.
 

@@ -1,5 +1,13 @@
 import i18next, { type BackendModule } from "i18next";
 import { initReactI18next } from "react-i18next";
+import {
+  locales,
+  preferenceKey,
+  resolveLocale,
+  storedLocalePreference,
+  type Locale,
+  type LocalePreference,
+} from "./locale-preference";
 import { resources } from "./resources";
 
 /**
@@ -8,43 +16,14 @@ import { resources } from "./resources";
  * (`useTranslation` in components, `i18n.t` in plain helpers).
  */
 
-export const locales = ["en", "zh-CN"] as const;
-export type Locale = (typeof locales)[number];
-/** A person's choice: one of the locales, or "" to follow the browser. */
-export type LocalePreference = Locale | "";
-
-const preferenceKey = "foundry.locale";
-
-function isLocale(value: string | undefined | null): value is Locale {
-  return locales.includes(value as Locale);
-}
-
-/** The browser's language, narrowed to one the interface is translated into. */
-export function browserLocale(
-  languages: readonly string[] = typeof navigator === "undefined"
-    ? []
-    : navigator.languages,
-): Locale {
-  for (const language of languages) {
-    if (/^zh\b/i.test(language)) return "zh-CN";
-    if (/^en\b/i.test(language)) return "en";
-  }
-  return "en";
-}
-
-export function resolveLocale(preference?: string | null): Locale {
-  return isLocale(preference) ? preference : browserLocale();
-}
-
-/** The preference remembered in this browser, used before sign-in. */
-export function storedLocalePreference(): LocalePreference {
-  try {
-    const stored = window.localStorage.getItem(preferenceKey);
-    return isLocale(stored) ? stored : "";
-  } catch {
-    return "";
-  }
-}
+export {
+  browserLocale,
+  locales,
+  resolveLocale,
+  storedLocalePreference,
+  type Locale,
+  type LocalePreference,
+} from "./locale-preference";
 
 export const i18n = i18next.createInstance();
 

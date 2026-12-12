@@ -82,11 +82,15 @@ const viewChunks: Record<NavView, ReadonlyArray<() => Promise<unknown>>> = {
   resources: [loadResources],
 };
 
+/** Every view, for what must reach them all (idle-preload.ts). */
+export const pageViews = Object.keys(viewChunks) as NavView[];
+
 /**
- * Starts fetching a view's code, for an intent to open it (hover, focus) or a
- * route the page was opened on. A failed fetch is not reported here: showing
- * the view asks again and handles the failure (stale-chunk.ts).
+ * Starts fetching a view's code, for an intent to open it (hover, focus), a
+ * route the page was opened on, or idle time. A failed fetch is not reported
+ * here: showing the view asks again and handles the failure (stale-chunk.ts).
+ * Settles when the code arrived or failed.
  */
-export function preloadPage(view: NavView): void {
-  for (const load of viewChunks[view]) void load().catch(() => undefined);
+export async function preloadPage(view: NavView): Promise<void> {
+  await Promise.allSettled(viewChunks[view].map((load) => load()));
 }

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { localePreloadScript } from "./src/i18n/locale-preload";
 import { buildMetaName, buildVersionFile } from "./src/lib/web-build";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -102,6 +103,46 @@ function vendorChunk(id: string): string | undefined {
   return vendorChunks.find(([, pattern]) => name && pattern.test(name))?.[0];
 }
 
+/**
+ * Puts the hashed zh-CN chunk into index.html's locale script, so a page that
+ * starts in Chinese downloads it beside the entry (see locale-preload.ts).
+ */
+function foundryLocalePreload(): Plugin {
+  let base = "/";
+  return {
+    name: "foundry-locale-preload",
+    apply: "build",
+    configResolved(config) {
+      base = config.base;
+    },
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, { bundle }) {
+        const chunk = Object.values(bundle ?? {}).find(
+          (file) =>
+            file.type === "chunk" &&
+            Object.keys(file.modules).some((id) =>
+              id.endsWith("/src/i18n/zh-CN.ts"),
+            ),
+        );
+        if (chunk?.type !== "chunk") {
+          throw new Error("The zh-CN locale chunk was not built");
+        }
+        const hrefs = [chunk.fileName, ...chunk.imports].map(
+          (file) => `${base}${file}`,
+        );
+        return [
+          {
+            tag: "script",
+            children: localePreloadScript(hrefs),
+            injectTo: "head",
+          },
+        ];
+      },
+    },
+  };
+}
+
 export default defineConfig({
   build: {
     emptyOutDir: true,
@@ -111,7 +152,12 @@ export default defineConfig({
       },
     },
   },
-  plugins: [tailwindcss(), react(), foundryBuildVersion()],
+  plugins: [
+    tailwindcss(),
+    react(),
+    foundryBuildVersion(),
+    foundryLocalePreload(),
+  ],
   optimizeDeps: { include: ["react-diff-view", "diff", "modern-screenshot"] },
   server: {
     port: 31983,

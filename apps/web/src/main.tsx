@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { App } from "./App";
 import { AccountsGate } from "./app/accounts-gate";
+import { startIdlePreload } from "./app/idle-preload";
 import { preloadPage } from "./app/lazy-pages";
 import { watchStaleChunks } from "./app/stale-chunk";
 import { ErrorBoundary } from "./components/ui/error-boundary";
@@ -12,10 +13,10 @@ import "./styles.css";
 
 // The page the address names starts loading with the shell, not after it.
 watchStaleChunks();
-preloadPage(parseAppRoute(window.location.pathname).view);
+void preloadPage(parseAppRoute(window.location.pathname).view);
 
 // The interface renders once its language is loaded, so no English shows first.
-void i18nReady.then(() =>
+void i18nReady.then(() => {
   createRoot(document.getElementById("root") as HTMLElement).render(
     <StrictMode>
       <I18nextProvider i18n={i18n}>
@@ -30,5 +31,7 @@ void i18nReady.then(() =>
         </ErrorBoundary>
       </I18nextProvider>
     </StrictMode>,
-  ),
-);
+  );
+  // The other pages load in the background once the first screen is up.
+  void startIdlePreload();
+});
