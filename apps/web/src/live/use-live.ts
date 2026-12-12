@@ -12,6 +12,12 @@ export const liveStore = createLiveStore(browserLiveEnvironment);
 export interface UseLiveOptions {
   /** False while the view that shows the data is not shown: no read. */
   enabled?: boolean;
+  /**
+   * While the entry of new params has no data yet, show the data of the
+   * params before it (a view that switches between entries without going
+   * blank). Its `loading` stays true until the new data arrives.
+   */
+  keepPrevious?: boolean;
 }
 
 export interface LiveValue<T> {
@@ -35,7 +41,7 @@ const disabledSnapshot: LiveSnapshot<never> = Object.freeze({
 export function useLive<T, P>(
   resource: LiveResource<T, P>,
   params: P,
-  { enabled = true }: UseLiveOptions = {},
+  { enabled = true, keepPrevious = false }: UseLiveOptions = {},
 ): LiveValue<T> {
   const key = resource.key(params);
   const latestParams = useRef(params);
@@ -53,11 +59,31 @@ export function useLive<T, P>(
       ? liveStore.snapshot(resource, latestParams.current)
       : (disabledSnapshot as LiveSnapshot<T>),
   );
+  const held = useRef<T | undefined>(undefined);
+  if (snapshot.data !== undefined) held.current = snapshot.data;
   return {
-    data: snapshot.data,
+    data: keepPrevious ? (snapshot.data ?? held.current) : snapshot.data,
     error: snapshot.error,
     loading: snapshot.loading,
   };
+}
+
+/**
+ * Reads the resource's entry for `params` now, for a person's own action
+ * whose result must show at once. Settles when the read ends and rejects
+ * with its failure; does nothing while nobody holds the entry.
+ */
+export function useLiveRefresh<T, P>(
+  resource: LiveResource<T, P>,
+  params: P,
+): () => Promise<void> {
+  const key = resource.key(params);
+  const latestParams = useRef(params);
+  latestParams.current = params;
+  return useCallback(
+    () => liveStore.refresh(resource, latestParams.current),
+    [resource, key],
+  );
 }
 
 /**

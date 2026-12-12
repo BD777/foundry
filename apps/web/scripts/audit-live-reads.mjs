@@ -21,9 +21,13 @@ export const allowed = new Set([
   "components/workspace/workspace-service-tunnels.tsx",
   "components/workspace/workspace-services.tsx",
   "features/chat/archive/use-chat-archive.ts",
+  // A reader of many sessions' subagent lists with its own read policy
+  // (activity, panel, stream epoch, ETag, back-off); one hook cannot subscribe
+  // to a variable number of live entries yet.
   "features/chat/context/use-chat-subagents.ts",
   "features/chat/context/use-session-work.ts",
-  "features/chat/detail/use-background-task-output.ts",
+  // A bounded retry of the first read after an error (firstReadRetryMs), not
+  // a poll: the layout is then kept current by chat_layout_changed.
   "features/chat/list/use-chat-layout.ts",
   "features/chat/list/use-workspace-chat-reads.ts",
   "features/chat/session/use-session-links.ts",
@@ -36,11 +40,6 @@ export const allowed = new Set([
   "features/issue-detail/use-issue-environment.ts",
   "features/pending/unread-workspace-chats.tsx",
   "features/pending/use-pending-items.ts",
-  "features/personal-agent/item-conversation.tsx",
-  "features/personal-agent/settings-channels.tsx",
-  "features/personal-agent/settings-knowledge.tsx",
-  "features/personal-agent/settings-maintenance.tsx",
-  "features/personal-agent/settings-runs.tsx",
   "features/personal-agent/use-assistant-conversation.ts",
   "features/skill-library/skill-library-feature.tsx",
   "features/workspaces/workspace-upkeep.tsx",

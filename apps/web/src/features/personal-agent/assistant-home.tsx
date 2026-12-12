@@ -38,7 +38,7 @@ import {
 import { serverErrorText } from "../../lib/errors";
 import type { ToastTone } from "../../components/ui/toast";
 import { channelChatsHref } from "../../lib/in-app-navigation";
-import { listMessageChannels } from "../../api";
+import { readAssistantChannels } from "../../live";
 import {
   answerableProposal,
   channelCommand,
@@ -167,7 +167,7 @@ function AssistantHomeReady({
   const [channels, setChannels] = useState<MessageChannelView[]>();
   useEffect(() => {
     let cancelled = false;
-    listMessageChannels(agent.id)
+    readAssistantChannels(agent.id)
       .then((list) => {
         if (!cancelled) setChannels(list.channels);
       })

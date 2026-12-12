@@ -428,10 +428,12 @@ function itemsQuery(query: PersonalAgentItemsQuery): string {
 export function listPersonalAgentItems(
   assistantId: string | undefined,
   query: PersonalAgentItemsQuery = {},
+  options: RequestOptions = {},
 ): Promise<PersonalAgentItemList> {
   return request(
     "GET",
     `${personalAgentApiBase(assistantId)}/items${itemsQuery(query)}`,
+    options,
   );
 }
 

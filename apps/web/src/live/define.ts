@@ -18,11 +18,16 @@ export type LiveScope = "account" | "workspace" | "session" | "device";
 export type LiveChange<T, E> =
   "read" | { apply(current: T, payload: E): T } | undefined;
 
-/** Per event type, what it does to the entry of `params`. */
+/**
+ * Per event type, what it does to the entry of `params`; `current` is the
+ * data the entry holds (undefined before its first read), for an event that
+ * concerns only part of what is held.
+ */
 export type LiveChangedBy<T, P> = {
   [K in BrowserEventType]?: (
     payload: BrowserEventPayloads[K],
     params: P,
+    current: T | undefined,
   ) => LiveChange<T, BrowserEventPayloads[K]>;
 };
 
@@ -36,9 +41,12 @@ export interface LiveFallback<T> {
   streamDownPollMs?: number;
   /**
    * For state the stream does not announce (a device's truth it does not
-   * report): read this often while subscribed and the tab is visible.
+   * report): read this often while subscribed and the tab is visible. A
+   * function picks the interval from what the entry holds (the data, the
+   * last read's failure); undefined: no poll now.
    */
-  pollMs?: number;
+  pollMs?:
+    number | ((data: T | undefined, error: unknown) => number | undefined);
   /** Poll (pollMs) only while this holds for the data held. */
   while?(data: T | undefined): boolean;
 }
@@ -49,8 +57,11 @@ export interface LiveResourceDefinition<T, P> {
   scope: LiveScope;
   /** Identifies one entry; params with equal keys share it. */
   key?(params: P): string;
-  /** One read: an api/ function. */
-  read(params: P, signal: AbortSignal): Promise<T>;
+  /**
+   * One read: an api/ function. `current` is the data the entry holds, for a
+   * read that continues it (the next page, the end of a log).
+   */
+  read(params: P, signal: AbortSignal, current: T | undefined): Promise<T>;
   changedBy?: LiveChangedBy<T, P>;
   fallback?: LiveFallback<T>;
   /** How long announcements are gathered before one read. */
