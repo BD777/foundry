@@ -331,12 +331,15 @@ export function resumePersonalAgent(
   return request("POST", `${personalAgentApiBase(assistantId)}/resume`);
 }
 
-/** The sessions of the assistant's own project, without their transcripts. */
+/**
+ * The sessions of the assistant's own project, without their transcripts
+ * and with their prompts as previews (a session's own read has them whole).
+ */
 export function listPersonalAgentSessions(
   workspaceId: string,
   includeArchived = false,
 ): Promise<AgentSession[]> {
-  const params = new URLSearchParams({ workspaceId });
+  const params = new URLSearchParams({ workspaceId, view: "list" });
   if (includeArchived) params.set("archived", "include");
   return request("GET", `/api/agent-sessions?${params.toString()}`);
 }
@@ -577,10 +580,14 @@ export function stopPersonalAgentRun(
   );
 }
 
+/** The assistant's operations as lists read them: without prompt and binding. */
 export function listPersonalAgentOperations(
   assistantId?: string,
-): Promise<import("@bd777/foundry-protocol").PersonalAgentOperation[]> {
-  return request("GET", `${personalAgentApiBase(assistantId)}/operations`);
+): Promise<import("@bd777/foundry-protocol").PersonalAgentOperationSummary[]> {
+  return request(
+    "GET",
+    `${personalAgentApiBase(assistantId)}/operations?view=list`,
+  );
 }
 
 export function cancelPendingPersonalAgentOperation(

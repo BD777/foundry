@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
@@ -486,7 +487,33 @@ func (s *Server) handlePersonalAgentOperations(w http.ResponseWriter, r *http.Re
 		return
 	}
 	ops, err := s.store.ListPersonalAgentOperations(r.Context(), agent.ID)
-	writeResult(w, ops, err)
+	if err != nil || r.URL.Query().Get("view") != sessionViewList {
+		writeResult(w, ops, err)
+		return
+	}
+	body, err := json.Marshal(operationListView(ops))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeCacheableJSON(w, r, body)
+}
+
+// operationListItem is an operation as the list view carries it: without its
+// prompt and binding, which only the dispatch reads. The shallower fields
+// hide the embedded ones of the same JSON name, and omit when nil.
+type operationListItem struct {
+	store.PersonalAgentOperation
+	Prompt  *struct{} `json:"prompt,omitempty"`
+	Binding *struct{} `json:"binding,omitempty"`
+}
+
+func operationListView(ops []store.PersonalAgentOperation) []operationListItem {
+	items := make([]operationListItem, len(ops))
+	for index, op := range ops {
+		items[index] = operationListItem{PersonalAgentOperation: op}
+	}
+	return items
 }
 
 func (s *Server) handleCancelPendingDispatch(w http.ResponseWriter, r *http.Request) {

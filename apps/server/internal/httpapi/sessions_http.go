@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -16,11 +17,15 @@ import (
 
 func (s *Server) handleListAgentSessions(w http.ResponseWriter, r *http.Request) {
 	workspaceID := requestedWorkspace(actorFromContext(r.Context()), r.URL.Query().Get("workspaceId"))
+	view, err := requestedSessionView(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	timer := newPhaseTimer("session list")
 	defer timer.logIfSlow(time.Second)
 	timer.mark("list")
 	var items []store.AgentSession
-	var err error
 	if mode := r.URL.Query().Get("archived"); mode != "" {
 		if mode != "exclude" && mode != "only" && mode != "include" {
 			writeError(w, 400, "archived must be exclude, only or include")
@@ -45,7 +50,16 @@ func (s *Server) handleListAgentSessions(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	timer.mark("write")
-	writeResult(w, items, err)
+	if err != nil || view != sessionViewList {
+		writeResult(w, items, err)
+		return
+	}
+	body, err := json.Marshal(sessionListView(items, view))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeCacheableJSON(w, r, body)
 }
 
 func summarizeAgentSessionsForList(sessions []store.AgentSession) []store.AgentSession {
