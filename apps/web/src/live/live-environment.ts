@@ -1,12 +1,7 @@
 // The live store's browser: this tab's stream, its timers and whether the
 // page is shown.
 
-import {
-  foundryStreamEpoch,
-  foundryStreamOpened,
-  onStreamEvent,
-  onStreamLifecycle,
-} from "../stream";
+import { onStreamEvent, onStreamLifecycle } from "../stream";
 import type { LiveEnvironment } from "./live-store";
 
 function documentVisible(): boolean {
@@ -19,8 +14,6 @@ export const browserLiveEnvironment: LiveEnvironment = {
   stream: {
     onStreamEvent: (type, handler) => onStreamEvent(type, handler),
     onStreamLifecycle: (lifecycle) => onStreamLifecycle(lifecycle),
-    epoch: () => foundryStreamEpoch(),
-    opened: () => foundryStreamOpened(),
   },
   now: () => Date.now(),
   setTimer: (run, ms) => setTimeout(run, ms),
