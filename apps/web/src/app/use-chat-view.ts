@@ -1,7 +1,7 @@
 import type { ToastTone } from "../components/ui/toast";
 import { createElement, useMemo, type ReactElement } from "react";
 import { useChatFeature, type ChatFeatureEvent } from "../features/chat";
-import { PendingChatBar, type PendingItems } from "../features/pending";
+import { PendingChatBar, refreshPending } from "../features/pending";
 import { workspaceComposerSkills } from "../components/conversation/composer-slash";
 import {
   useRemovedChatSelection,
@@ -17,8 +17,8 @@ export interface UseChatViewInput {
   location: AppLocation;
   setNotice: (message: string, tone?: ToastTone) => void;
   workspaceData: WorkspaceData;
-  /** The person's pending items: each chat's count and its header button. */
-  pending: PendingItems;
+  /** The person's open requests per chat, from the shell's counts. */
+  pendingCounts?: Readonly<Record<string, number>>;
   viewerId?: string;
 }
 
@@ -38,7 +38,7 @@ export function useChatView({
     selectChat,
   },
   setNotice,
-  pending,
+  pendingCounts,
   viewerId,
   workspaceData: { apiState, applyAnswered, data, setData },
 }: UseChatViewInput): ReactElement {
@@ -59,7 +59,7 @@ export function useChatView({
     }
     if (event.type === "session.answered") {
       // A turn that ended may have asked, failed or answered something.
-      pending.refresh();
+      refreshPending();
       applyAnswered({
         type: "agent_session_created",
         payload: event.session,
@@ -75,7 +75,7 @@ export function useChatView({
 
   useRemovedChatSelection(data, selectedChatId, setSelectedChatId);
   const threadAttention = selectedChatId
-    ? createElement(PendingChatBar, { pending, sessionId: selectedChatId })
+    ? createElement(PendingChatBar, { sessionId: selectedChatId })
     : undefined;
 
   return useChatFeature({
@@ -96,7 +96,7 @@ export function useChatView({
     workspace: data.workspace,
     workspaceId: data.workspace.id,
     workspaces: data.workspaces,
-    pendingCounts: pending.list?.bySession,
+    pendingCounts,
     threadAttention,
     viewerId,
   });
