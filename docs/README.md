@@ -62,6 +62,7 @@ the matching section of the [Roadmap](roadmap.md).
 - [Module architecture](architecture-modules.md): layer rules, code-module boundaries, the map from product modules to code modules, and the history of the milestone phase.
 - [Technical architecture](technical-selection.md): components, responsibilities and technology choices.
 - [Storage strategy](storage-strategy.md): what lives on the server, the worker and in the workspace.
+- [Live data](live-data-design.md): how the web keeps server data current: one request catalog, push first, polling as a fallback, summary lists.
 - [Session isolation and Workspace Skill drafts](session-isolation-design.md): proposed configuration boundaries, draft trials, shared launch preparation, migration and acceptance; not an implementation-status claim.
 - [Security](security.md): accounts, authorization, credentials, model catalogs and remote exposure.
 - [Development](development.md) and [live regression](live-regression.md): running, verifying and end-to-end cases.
