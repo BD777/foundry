@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { localePreloadScript } from "./src/i18n/locale-preload";
 import { buildMetaName, buildVersionFile } from "./src/lib/web-build";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -57,28 +58,106 @@ function foundryBuildVersion(): Plugin {
   };
 }
 
+/**
+ * Which vendor chunk a dependency belongs to; undefined leaves it to Rollup
+ * (a dependency only one lazy page uses travels with that page).
+ *
+ * Chunks are split by what loads together, and by what changes together: a
+ * vendor chunk holds only dependencies (never app code, and imports only
+ * other vendor chunks), so an app change leaves its hash, and the browser's
+ * cached copy, alone. The shell's dependencies (react, ui, icons, i18n) are
+ * apart from the markdown and list stack, which only the pages that show
+ * conversations load.
+ */
+const vendorChunks: ReadonlyArray<readonly [string, RegExp]> = [
+  ["react-vendor", /^(react|react-dom|scheduler)$/],
+  [
+    "ui-vendor",
+    /^(@radix-ui\/.+|@floating-ui\/.+|aria-hidden|react-remove-scroll(-bar)?|react-style-singleton|use-callback-ref|use-sidecar|get-nonce|tslib|tailwind-merge|class-variance-authority|clsx)$/,
+  ],
+  ["icons-vendor", /^lucide-react$/],
+  [
+    "i18n-vendor",
+    /^(i18next|react-i18next|html-parse-stringify|void-elements)$/,
+  ],
+  ["virtuoso-vendor", /^react-virtuoso$/],
+  [
+    "markdown-vendor",
+    /^(streamdown|remend|remark.*|rehype.*|unified|micromark.*|mdast.*|hast.*|unist.*|vfile.*|parse5|entities|marked|property-information|(comma|space)-separated-tokens|decode-named-character-reference|character-entities.*|ccount|bail|trough|is-plain-obj|zwitch|devlop|longest-streak|markdown-table|html-url-attributes|trim-lines|stringify-entities|style-to-.+|inline-style-parser|get-east-asian-width)$/,
+  ],
+];
+
+function vendorChunk(id: string): string | undefined {
+  // Vite's own helpers (the dynamic-import preloader, CommonJS interop) are
+  // shared by every chunk; left to Rollup they land in whichever vendor chunk
+  // imports them and tie its hash to the app. React's chunk is loaded first
+  // by everything and imports nothing.
+  if (id.startsWith("\0vite/") || id.startsWith("\0commonjs")) {
+    return "react-vendor";
+  }
+  const marker = "node_modules/";
+  const start = id.lastIndexOf(marker);
+  if (start < 0) return undefined;
+  const [first, second] = id.slice(start + marker.length).split("/");
+  const name = first?.startsWith("@") ? `${first}/${second}` : first;
+  return vendorChunks.find(([, pattern]) => name && pattern.test(name))?.[0];
+}
+
+/**
+ * Puts the hashed zh-CN chunk into index.html's locale script, so a page that
+ * starts in Chinese downloads it beside the entry (see locale-preload.ts).
+ */
+function foundryLocalePreload(): Plugin {
+  let base = "/";
+  return {
+    name: "foundry-locale-preload",
+    apply: "build",
+    configResolved(config) {
+      base = config.base;
+    },
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, { bundle }) {
+        const chunk = Object.values(bundle ?? {}).find(
+          (file) =>
+            file.type === "chunk" &&
+            Object.keys(file.modules).some((id) =>
+              id.endsWith("/src/i18n/zh-CN.ts"),
+            ),
+        );
+        if (chunk?.type !== "chunk") {
+          throw new Error("The zh-CN locale chunk was not built");
+        }
+        const hrefs = [chunk.fileName, ...chunk.imports].map(
+          (file) => `${base}${file}`,
+        );
+        return [
+          {
+            tag: "script",
+            children: localePreloadScript(hrefs),
+            injectTo: "head",
+          },
+        ];
+      },
+    },
+  };
+}
+
 export default defineConfig({
   build: {
     emptyOutDir: true,
     rollupOptions: {
       output: {
-        manualChunks: {
-          "icons-vendor": ["lucide-react"],
-          "chat-vendor": ["react-virtuoso", "streamdown"],
-          "react-vendor": ["react", "react-dom/client", "react/jsx-runtime"],
-          "ui-vendor": [
-            "@radix-ui/react-context-menu",
-            "@radix-ui/react-dialog",
-            "@radix-ui/react-dropdown-menu",
-            "@radix-ui/react-slot",
-            "@radix-ui/react-toggle-group",
-            "@radix-ui/react-tooltip",
-          ],
-        },
+        manualChunks: vendorChunk,
       },
     },
   },
-  plugins: [tailwindcss(), react(), foundryBuildVersion()],
+  plugins: [
+    tailwindcss(),
+    react(),
+    foundryBuildVersion(),
+    foundryLocalePreload(),
+  ],
   optimizeDeps: { include: ["react-diff-view", "diff", "modern-screenshot"] },
   server: {
     port: 31983,

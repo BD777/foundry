@@ -1,8 +1,5 @@
 import type { ToastTone } from "../components/ui/toast";
-import { UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
-import type { AccountRole } from "../api-types";
-import type { SidebarNavSection } from "../components/ui/app-shell";
 import {
   AccountFeature,
   MembersFeature,
@@ -10,26 +7,6 @@ import {
 } from "../features/accounts";
 import { useAccountSession } from "./accounts-gate";
 import { i18n } from "../i18n";
-import type { SidebarView } from "../lib/routes";
-
-/** Members is admin-only; Account is for every signed-in user. */
-export function withAccountNav(
-  sections: Array<SidebarNavSection<SidebarView>>,
-  role: AccountRole | undefined,
-): Array<SidebarNavSection<SidebarView>> {
-  if (!role) return sections;
-  const accountItems: SidebarNavSection<SidebarView>["items"] = [
-    ...(role === "admin"
-      ? [{ id: "members" as const, label: "members", icon: Users }]
-      : []),
-    { id: "account", label: "account", icon: UserRound },
-  ];
-  return sections.map((section) =>
-    section.id === "manage"
-      ? { ...section, items: [...section.items, ...accountItems] }
-      : section,
-  );
-}
 
 export interface AccountViewProps {
   view: "account" | "members";

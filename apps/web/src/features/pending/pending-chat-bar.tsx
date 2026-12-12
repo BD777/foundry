@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { PendingItemCard } from "./pending-item-card";
-import { openPendingItem } from "./pending-feature";
+import { openPendingItem } from "./pending-open";
 import {
   pendingForSession,
   pendingCards,

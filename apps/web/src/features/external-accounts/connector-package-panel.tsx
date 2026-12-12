@@ -1,10 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { listSkillRepositories } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/loading";
 import type { ToastTone } from "../../components/ui/toast";
-import { errorText } from "./account-format";
 import { ConnectorPackage } from "./connector-package";
 import type { useConnectorPackage } from "./use-connector-package";
 
@@ -39,18 +37,7 @@ export function ConnectorPackagePanel({
     <ConnectorPackage
       onAddInstance={onAddInstance}
       onNotice={onNotice}
-      onSaved={(updated) => {
-        pkg.setView(updated);
-        void listSkillRepositories()
-          .then((repositories) =>
-            pkg.setRepository(
-              repositories.find(
-                (repository) => repository.id === updated.repositoryId,
-              ),
-            ),
-          )
-          .catch((cause: unknown) => onNotice(errorText(cause), "error"));
-      }}
+      onSaved={pkg.saved}
       repository={pkg.repository}
       view={pkg.view}
     />

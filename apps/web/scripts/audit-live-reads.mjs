@@ -15,11 +15,6 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 export const allowed = new Set([
-  "components/external-connection-setup/connector-setup-section.tsx",
-  "components/external-connection-setup/external-connection-setup-dialog.tsx",
-  "components/workspace/workspace-move-dialog.tsx",
-  "components/workspace/workspace-service-tunnels.tsx",
-  "components/workspace/workspace-services.tsx",
   // A reader of many sessions' subagent lists with its own read policy
   // (activity, panel, stream epoch, ETag, back-off); one hook cannot subscribe
   // to a variable number of live entries yet.
@@ -27,15 +22,6 @@ export const allowed = new Set([
   // A bounded retry of the first read after an error (firstReadRetryMs), not
   // a poll: the layout is then kept current by chat_layout_changed.
   "features/chat/list/use-chat-layout.ts",
-  "features/external-accounts/cloudflare-connector.tsx",
-  "features/external-accounts/connectors-feature.tsx",
-  "features/external-accounts/device-held-connector.tsx",
-  "features/external-accounts/sign-in.tsx",
-  "features/external-accounts/use-connector-package.ts",
-  "features/external-accounts/workspace-device-connectors.tsx",
-  "features/issue-detail/use-issue-environment.ts",
-  "features/skill-library/skill-library-feature.tsx",
-  "features/workspaces/workspace-upkeep.tsx",
 ]);
 
 /**

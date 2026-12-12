@@ -33,8 +33,7 @@ const { window, createRoot } = await setupDom({
 
 const { AppSidebar } = await import("../src/app/app-sidebar.tsx");
 const { AccountsGate } = await import("../src/app/accounts-gate.tsx");
-const { withAccountNav } = await import("../src/app/account-views.tsx");
-const { navSections, workspaceScopedViews } =
+const { navSections, withAccountNav, workspaceScopedViews } =
   await import("../src/app/navigation.ts");
 const { CompactLocationSwitcher } =
   await import("../src/features/workspaces/compact-location-switcher.tsx");

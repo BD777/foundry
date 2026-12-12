@@ -1,19 +1,21 @@
 import type { ToastTone } from "../../components/ui/toast";
 import type {
-  ConnectorDescriptor,
   ConnectorRestricted,
   ConnectorSkillBundle,
   DeviceConnectorDevice,
-  DeviceConnectorsView,
 } from "@bd777/foundry-protocol";
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { recheckConnectorAccess } from "../../api";
 import {
-  getConnectorCatalog,
-  getDeviceConnectors,
-  recheckConnectorAccess,
-} from "../../api";
+  connectorCatalog,
+  deviceConnectors,
+  liveStore,
+  useLive,
+  useLiveMutation,
+  useLiveRefresh,
+} from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/loading";
@@ -42,6 +44,11 @@ import { PageHeader } from "../../components/ui/page-header";
 import { ServerHeldConnector } from "./server-held-connector";
 import { EdgeAccessSection } from "./edge-access";
 
+/** How often the catalog is read while a just-installed extension's tab is awaited. */
+const awaitedCatalogReadMs = 1_500;
+const noRestricted: ConnectorRestricted[] = [];
+const noBundles: ConnectorSkillBundle[] = [];
+
 export interface ConnectorsFeatureProps {
   currentUserId: string;
   isAdmin: boolean;
@@ -64,45 +71,37 @@ export function ConnectorsFeature({
   ...props
 }: ConnectorsFeatureProps) {
   const { t } = useTranslation(["externalAccounts", "common"]);
-  const [catalog, setCatalog] = useState<ConnectorDescriptor[]>();
-  const [restricted, setRestricted] = useState<ConnectorRestricted[]>([]);
-  const [skillBundles, setSkillBundles] = useState<ConnectorSkillBundle[]>([]);
   const [restrictedSelection, setRestrictedSelection] =
     useState<ConnectorRestricted>();
-  const [loadError, setLoadError] = useState("");
   const [adding, setAdding] = useState(false);
   // Installing an extension from a repository: the person's devices.
   const [installDevices, setInstallDevices] =
     useState<DeviceConnectorDevice[]>();
   // The connector a just-installed extension provides, shown once listed.
   const [awaited, setAwaited] = useState<{ kind: string; until: number }>();
-  // The last reading of the person's devices, for every device-held
-  // connector: the picker's statuses, and what a device-held tab draws
-  // first. It lives while the page is open, never across sign-ins.
-  const [devices, setDevices] = useState<DeviceConnectorsView>();
   const edgeAccess = tab === edgeAccessConnectorTab;
-
-  async function load() {
-    try {
-      const next = await getConnectorCatalog();
-      setCatalog(next.connectors);
-      setRestricted(next.restrictedConnectors ?? []);
-      setSkillBundles(next.skillBundles ?? []);
-      setLoadError("");
-    } catch (cause) {
-      setLoadError(errorText(cause));
-    }
-  }
-  useEffect(() => {
-    void load();
-    // The stored readings answer at once; a failure leaves no statuses.
-    getDeviceConnectors(false)
-      .then((view) => setDevices((current) => current ?? view))
-      .catch(() => undefined);
-  }, []);
 
   // The device reports a new extension's connectors at once; read the
   // catalog until its tab is there, then open it.
+  const { data: catalogView, error: catalogError } = useLive(
+    connectorCatalog,
+    undefined,
+    { pollMs: awaited ? awaitedCatalogReadMs : undefined },
+  );
+  const refreshCatalog = useLiveRefresh(connectorCatalog, undefined);
+  // A failed read shows as the entry's error.
+  const load = () => refreshCatalog().catch(() => undefined);
+  const setCatalogView = useLiveMutation(connectorCatalog, undefined);
+  const catalog = catalogView?.connectors;
+  const restricted = catalogView?.restrictedConnectors ?? noRestricted;
+  const skillBundles = catalogView?.skillBundles ?? noBundles;
+  const loadError = catalogError ? errorText(catalogError) : "";
+  // The last reading of the person's devices, for every device-held
+  // connector: the picker's statuses, and what a device-held tab draws
+  // first. The tabs read the same live entry.
+  const { data: devices } = useLive(deviceConnectors, undefined);
+  const refreshDevices = useLiveRefresh(deviceConnectors, undefined);
+
   useEffect(() => {
     if (!awaited) return;
     if (catalog?.some((entry) => entry.kind === awaited.kind)) {
@@ -110,11 +109,10 @@ export function ConnectorsFeature({
       setAwaited(undefined);
       return;
     }
-    if (Date.now() > awaited.until) {
-      setAwaited(undefined);
-      return;
-    }
-    const timer = setTimeout(() => void load(), 1_500);
+    const timer = setTimeout(
+      () => setAwaited(undefined),
+      Math.max(0, awaited.until - Date.now()),
+    );
     return () => clearTimeout(timer);
   }, [awaited, catalog]);
 
@@ -132,17 +130,18 @@ export function ConnectorsFeature({
   async function installFromRepository() {
     setAdding(false);
     try {
-      setInstallDevices((await getDeviceConnectors(false)).devices);
+      await refreshDevices();
     } catch (cause) {
       props.onNotice(t("notices.failed", { error: errorText(cause) }), "error");
+      return;
     }
+    const read = liveStore.snapshot(deviceConnectors, undefined).data;
+    if (read) setInstallDevices(read.devices);
   }
 
   async function recheckRestricted() {
     const next = await recheckConnectorAccess();
-    setCatalog(next.connectors);
-    setRestricted(next.restrictedConnectors ?? []);
-    setSkillBundles(next.skillBundles ?? []);
+    setCatalogView(() => next);
     const kind = restrictedSelection?.connector.kind;
     const stillRestricted = next.restrictedConnectors?.find(
       (item) => item.connector.kind === kind,
@@ -260,9 +259,7 @@ export function ConnectorsFeature({
                 <DeviceHeldConnector
                   kind={connector!.kind}
                   key={connector!.kind}
-                  lastView={devices}
                   onCatalogChanged={() => void load()}
-                  onView={setDevices}
                   onNotice={props.onNotice}
                 />
               ) : connector!.kind === "feishu" ? (

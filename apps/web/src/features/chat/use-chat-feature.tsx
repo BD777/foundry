@@ -52,7 +52,7 @@ import {
   type TurnHandoff,
   type TurnHandoffLookups,
 } from "../../components/conversation/turn-handoffs";
-import { ChatSurface, type ChatSurfaceProps } from "./chat-surface";
+import { ChatSurface, type ChatSurfaceProps } from "./lazy-chat-surface";
 import {
   chatContextCardForSessions,
   runningBackgroundWork,

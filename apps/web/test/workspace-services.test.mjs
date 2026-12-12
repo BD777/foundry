@@ -6,6 +6,7 @@ import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 const { window, createRoot } = await setupDom({
   url: "https://foundry.example/",
+  stubEventSource: true,
   extraKeys: [
     "window",
     "document",
@@ -28,6 +29,7 @@ const { window, createRoot } = await setupDom({
   ],
 });
 
+const { liveStore } = await import("../src/live/use-live.ts");
 const { WorkspaceServices } =
   await import("../src/components/workspace/workspace-services.tsx");
 const answer = (data, status = 200) =>
@@ -71,6 +73,7 @@ async function mounted(workspaceId = "ws_a") {
     close: async () => {
       await act(async () => root.unmount());
       container.remove();
+      liveStore.clear();
     },
   };
 }
@@ -112,56 +115,64 @@ test("late inventory replies from an old workspace never replace the new workspa
   assert.equal(view.container.querySelector('[role="alert"]'), null);
   await view.close();
 });
-test("successful background refresh clears a load failure", async () => {
-  const original = globalThis.setInterval;
-  let poll;
-  globalThis.setInterval = (callback) => {
-    poll = callback;
-    return 1;
+/** Holds the 3 s poll timers of the live store so a test fires them by hand. */
+function capturePolls() {
+  const original = globalThis.setTimeout;
+  const polls = [];
+  globalThis.setTimeout = (callback, ms, ...rest) => {
+    if (ms > 2000 && ms <= 3000) {
+      polls.push(callback);
+      return polls.length;
+    }
+    return original(callback, ms, ...rest);
   };
+  return {
+    polls,
+    restore: () => {
+      globalThis.setTimeout = original;
+    },
+  };
+}
+test("successful background refresh clears a load failure", async () => {
+  const held = capturePolls();
   try {
     mockProcessInventory(async () =>
       answer({ error: "offline inventory" }, 503),
     );
     const view = await mounted();
     assert.match(view.container.textContent, /offline inventory/);
+    assert.equal(held.polls.length, 1, "the inventory is polled every 3 s");
     mockProcessInventory(async () => answer([]));
-    await act(async () => poll());
+    await act(async () => held.polls.at(-1)());
     assert.equal(view.container.querySelector('[role="alert"]'), null);
     assert.match(view.container.textContent, /No persistent services/);
     await view.close();
   } finally {
-    globalThis.setInterval = original;
+    held.restore();
   }
 });
 
-test("slow inventories are shared by polling and manual refresh instead of overlapping", async () => {
-  const original = globalThis.setInterval;
-  let poll;
-  globalThis.setInterval = (callback) => {
-    poll = callback;
-    return 1;
-  };
-  try {
-    const pending = deferred();
-    let reads = 0;
-    mockProcessInventory(() => {
-      reads++;
-      return pending.promise;
-    });
-    const view = await mounted();
-    await act(async () => {
-      poll();
-      poll();
-    });
-    assert.equal(reads, 1);
-    await act(async () => pending.resolve(answer([])));
-    assert.match(view.container.textContent, /No persistent services/);
-    assert.equal(view.container.querySelector("button").disabled, false);
-    await view.close();
-  } finally {
-    globalThis.setInterval = original;
-  }
+test("a slow inventory is never read twice at once: refresh queues one follow-up", async () => {
+  const pending = deferred();
+  const reads = [];
+  mockProcessInventory(() => {
+    reads.push(1);
+    return reads.length === 1 ? pending.promise : Promise.resolve(answer([]));
+  });
+  const view = await mounted();
+  const refresh = [...view.container.querySelectorAll("button")].find(
+    (b) => b.textContent === "Refresh",
+  );
+  await act(async () => {
+    refresh.click();
+    refresh.click();
+  });
+  assert.equal(reads.length, 1, "one read in flight");
+  await act(async () => pending.resolve(answer([])));
+  assert.equal(reads.length, 2, "one follow-up for the refresh");
+  assert.match(view.container.textContent, /No persistent services/);
+  assert.equal(refresh.disabled, false);
+  await view.close();
 });
 test("a removal the device confirmed leaves the list; a pending one stays", async () => {
   const work = (id, revision, confirmedRevision) => ({

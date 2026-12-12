@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import {
   FoundryMain,
@@ -203,22 +204,24 @@ export function App() {
             })}
             retryLabel={t("notices.reloadView")}
           >
-            <ActiveView
-              {...viewContext}
-              assistantSection={assistantSection}
-              assistants={assistants}
-              onAssistantsReload={reloadAssistants}
-              onAssistantSectionChange={setAssistantSection}
-              onInterfaceModeChange={assistantShell.setInterfaceMode}
-              chatView={chatView}
-              connectorTab={connectorTab}
-              issueDraft={issueDraft}
-              onConnectorTabChange={setConnectorTab}
-              onProviderTabChange={setProviderTab}
-              providerTab={providerTab}
-              onWorkspaceEvent={handleWorkspaceEvent}
-              sidebarCollapsed={preferences.sidebarCollapsed}
-            />
+            <Suspense fallback={null}>
+              <ActiveView
+                {...viewContext}
+                assistantSection={assistantSection}
+                assistants={assistants}
+                onAssistantsReload={reloadAssistants}
+                onAssistantSectionChange={setAssistantSection}
+                onInterfaceModeChange={assistantShell.setInterfaceMode}
+                chatView={chatView}
+                connectorTab={connectorTab}
+                issueDraft={issueDraft}
+                onConnectorTabChange={setConnectorTab}
+                onProviderTabChange={setProviderTab}
+                providerTab={providerTab}
+                onWorkspaceEvent={handleWorkspaceEvent}
+                sidebarCollapsed={preferences.sidebarCollapsed}
+              />
+            </Suspense>
           </ErrorBoundary>
         </FoundryView>
       </FoundryMain>

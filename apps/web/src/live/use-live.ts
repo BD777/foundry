@@ -13,6 +13,12 @@ export interface UseLiveOptions {
   /** False while the view that shows the data is not shown: no read. */
   enabled?: boolean;
   /**
+   * While mounted and enabled, also read the entry this often (while the
+   * tab is visible), on top of what the resource declares: for a view that
+   * speeds up what it shows, such as an install under way.
+   */
+  pollMs?: number;
+  /**
    * While the entry of new params has no data yet, show the data of the
    * params before it (a view that switches between entries without going
    * blank). Its `loading` stays true until the new data arrives.
@@ -44,7 +50,7 @@ const disabledSnapshot: LiveSnapshot<never> = Object.freeze({
 export function useLive<T, P>(
   resource: LiveResource<T, P>,
   params: P,
-  { enabled = true, keepPrevious = false }: UseLiveOptions = {},
+  { enabled = true, pollMs, keepPrevious = false }: UseLiveOptions = {},
 ): LiveValue<T> {
   const key = resource.key(params);
   const latestParams = useRef(params);
@@ -52,10 +58,12 @@ export function useLive<T, P>(
   const subscribe = useCallback(
     (onChange: () => void) =>
       enabled
-        ? liveStore.subscribe(resource, latestParams.current, onChange)
+        ? liveStore.subscribe(resource, latestParams.current, onChange, {
+            pollMs,
+          })
         : () => undefined,
     // The key stands for the params.
-    [resource, key, enabled],
+    [resource, key, enabled, pollMs],
   );
   const snapshot = useSyncExternalStore(subscribe, () =>
     enabled
@@ -148,7 +156,7 @@ export function prefetchLive<T, P>(
 export function useLiveMutation<T, P>(
   resource: LiveResource<T, P>,
   params: P,
-): (update: (current: T | undefined) => T) => void {
+): (update: (current: T | undefined) => T | undefined) => void {
   const key = resource.key(params);
   const latestParams = useRef(params);
   latestParams.current = params;

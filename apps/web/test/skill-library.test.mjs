@@ -3,7 +3,10 @@ import test from "node:test";
 import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 
-const { window, createRoot } = await setupDom({ language: null });
+const { window, createRoot } = await setupDom({
+  language: null,
+  stubEventSource: true,
+});
 const { SkillLibraryFeature } =
   await import("../src/features/skill-library/skill-library-feature.tsx");
 

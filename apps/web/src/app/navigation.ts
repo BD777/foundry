@@ -11,7 +11,10 @@ import {
   Plug,
   Server,
   Sparkles,
+  UserRound,
+  Users,
 } from "lucide-react";
+import type { AccountRole } from "../api-types";
 import type { SidebarNavSection } from "../components/ui/app-shell";
 import { issuesEnabled } from "../lib/feature-flags";
 import type { NavView, SidebarView } from "../lib/routes";
@@ -134,3 +137,22 @@ export const simpleNavSections: Array<SidebarNavSection<SidebarView>> = [
   yoursNavSection,
   { id: "manage", label: "manage", items: [] },
 ];
+
+/** Members is admin-only; Account is for every signed-in user. */
+export function withAccountNav(
+  sections: Array<SidebarNavSection<SidebarView>>,
+  role: AccountRole | undefined,
+): Array<SidebarNavSection<SidebarView>> {
+  if (!role) return sections;
+  const accountItems: SidebarNavSection<SidebarView>["items"] = [
+    ...(role === "admin"
+      ? [{ id: "members" as const, label: "members", icon: Users }]
+      : []),
+    { id: "account", label: "account", icon: UserRound },
+  ];
+  return sections.map((section) =>
+    section.id === "manage"
+      ? { ...section, items: [...section.items, ...accountItems] }
+      : section,
+  );
+}

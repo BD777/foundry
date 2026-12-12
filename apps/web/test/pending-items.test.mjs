@@ -2942,6 +2942,7 @@ test("a request says whether its Feishu card went out, or why not", async () => 
   const { pendingNoticeText } =
     await import("../src/features/pending/pending-model.ts");
   const en = i18n.getFixedT("en", "pending");
+  await i18n.loadLanguages("zh-CN");
   const zh = i18n.getFixedT("zh-CN", "pending");
   const said = (notice, t = en, fields = {}) =>
     pendingNoticeText(item({ notice, ...fields }), t);

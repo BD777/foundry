@@ -4,7 +4,6 @@ import {
 } from "./unread-workspace-chats";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PendingItem } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { EmptyState } from "../../components/ui/empty-state";
@@ -12,16 +11,8 @@ import { Skeleton } from "../../components/ui/loading";
 import { PageSurface } from "../../components/ui/page-surface";
 import { SelectMenu } from "../../components/ui/select-menu";
 import { SegmentedControl } from "../../components/ui/segmented-control";
-import {
-  navigateToAssistantSettings,
-  navigateToChat,
-  navigateToChatMessage,
-  navigateToConnectors,
-  navigateToSkillLibrary,
-  navigateToIssue,
-  navigateToItems,
-} from "../../lib/in-app-navigation";
 import { PendingGroupHeading } from "./pending-group-heading";
+import { openPendingItem } from "./pending-open";
 import { PendingItemCard } from "./pending-item-card";
 import {
   groupPendingItems,
@@ -30,7 +21,6 @@ import {
   pendingFocusItemId,
   pendingItemDomId,
   pendingMatchesAssistant,
-  pendingPersonal,
   type PendingAssistantFilter,
   type PendingFilter,
 } from "./pending-model";
@@ -38,32 +28,6 @@ import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import { FieldHint } from "../../components/ui/field";
 import type { PendingItems } from "./use-pending-items";
 import { PageHeader } from "../../components/ui/page-header";
-
-/** Opens where an item was found: its message in the chat, or its Issue. */
-export function openPendingItem(item: PendingItem): void {
-  if (item.source === "bundle_update") navigateToSkillLibrary();
-  else if (item.source === "message_channel")
-    navigateToAssistantSettings("channels", item.assistantId);
-  else if (pendingPersonal(item)) navigateToConnectors(item.rule ?? "");
-  else if (item.issueId) navigateToIssue(item.issueId);
-  else if (
-    (item.source === "item_wait" ||
-      item.source === "item_done" ||
-      item.source === "reminder") &&
-    item.itemId
-  )
-    // An item waiting on the person, completed, or reminded opens at that item.
-    navigateToItems("", item.itemId);
-  else if (item.source === "assistant_inbox" && item.sessionId)
-    // A saved message's attempt is the assistant's conversation itself.
-    navigateToChat(item.sessionId, item.sessionWorkspaceId ?? item.workspaceId);
-  else if (item.sessionId)
-    navigateToChatMessage(
-      item.sessionId,
-      item.sessionWorkspaceId ?? item.workspaceId,
-      item.messageId,
-    );
-}
 
 /**
  * The Pending page: what the person's chats and Issues wait for them on,

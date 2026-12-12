@@ -23,17 +23,23 @@ class FakeEventSource {
   close() {}
 }
 
-const issue = {
-  id: "issue_1",
-  workspaceId: "ws_1",
-  status: "in_progress",
-  run: { id: "run_1" },
-};
+// The live store is one per page and keeps an entry briefly after its view
+// leaves: each test shows an Issue of its own.
+let issues = 0;
 
 async function page(t, { answers = true } = {}) {
+  const issue = {
+    id: `issue_${++issues}`,
+    workspaceId: "ws_1",
+    status: "in_progress",
+    run: { id: "run_1" },
+  };
   let reads = 0;
   const fetch = async (input) => {
-    assert.match(String(input), /\/api\/issues\/issue_1\/environment$/);
+    assert.equal(
+      String(input).endsWith(`/api/issues/${issue.id}/environment`),
+      true,
+    );
     reads += 1;
     if (!answers) return new Response("device offline", { status: 503 });
     return new Response(
@@ -87,6 +93,7 @@ async function page(t, { answers = true } = {}) {
   });
   let id = 0;
   return {
+    issue,
     shown,
     reads: () => reads,
     elapse: async (ms) => {
@@ -119,7 +126,7 @@ test("an environment is read when the device says it changed, not every few seco
   assert.equal(p.reads(), 1, "another Issue's change");
   await p.send("issue_environment_changed", {
     workspaceId: "ws_1",
-    issueId: "issue_1",
+    issueId: p.issue.id,
   });
   assert.equal(p.reads(), 2);
   await p.send("issue_environment_changed", { workspaceId: "ws_1" });
