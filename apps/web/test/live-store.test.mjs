@@ -596,3 +596,107 @@ test("clear drops every entry, held or not", async () => {
   h.store.subscribe(resource, params, () => undefined);
   assert.equal(reads.length, 2, "a new entry reads again");
 });
+
+test("retry reads a failure again after its pause, up to its limit, and refresh waits for it", async () => {
+  const h = harness();
+  const busy = new Error("busy");
+  const { resource, reads, answer } = counter({
+    retry: { afterMs: 2_000, when: (error) => error === busy, limit: 1 },
+  });
+  h.store.subscribe(resource, params, () => undefined);
+  reads[0].reject(busy);
+  await h.settle();
+  let snapshot = h.store.snapshot(resource, params);
+  assert.equal(snapshot.retrying, true);
+  await h.advance(1_999);
+  assert.equal(reads.length, 1);
+  await h.advance(1);
+  assert.equal(reads.length, 2, "one retry after the pause");
+  answer({ n: 1 });
+  await h.settle();
+  snapshot = h.store.snapshot(resource, params);
+  assert.equal(snapshot.retrying, false);
+  assert.deepEqual(snapshot.data, { n: 1 });
+
+  // Busy again on the retry: the failure stands, the data stays.
+  const outcome = [];
+  const refreshed = h.store.refresh(resource, params).then(
+    () => outcome.push("ok"),
+    (error) => outcome.push(error.message),
+  );
+  reads[2].reject(busy);
+  await h.settle();
+  assert.deepEqual(outcome, [], "the refresh waits for the retry");
+  await h.advance(2_000);
+  reads[3].reject(busy);
+  await refreshed;
+  assert.deepEqual(outcome, ["busy"]);
+  snapshot = h.store.snapshot(resource, params);
+  assert.equal(snapshot.retrying, false);
+  assert.equal(snapshot.error, busy);
+  assert.deepEqual(snapshot.data, { n: 1 });
+  await h.advance(60_000);
+  assert.equal(reads.length, 4, "no more retries");
+
+  // Another failure is not retried.
+  h.resync();
+  reads[4].reject(new Error("other"));
+  await h.settle();
+  assert.equal(h.store.snapshot(resource, params).retrying, false);
+});
+
+test("a read not answered within timeoutMs fails and the next one starts", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({ timeoutMs: 30_000 });
+  h.store.subscribe(resource, params, () => undefined);
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  await h.advance(100);
+  assert.equal(reads.length, 1, "queued behind the first");
+  await h.advance(29_900);
+  assert.equal(reads[0].signal.aborted, true);
+  assert.equal(h.store.snapshot(resource, params).error.name, "TimeoutError");
+  assert.equal(reads.length, 2, "the queued read starts");
+  answer({ n: 1 }, 0); // too late: dropped
+  answer({ n: 2 }, 1);
+  await h.settle();
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 2 });
+});
+
+test("releaseMs of a resource holds its entry longer than the store's", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({ releaseMs: 600_000 });
+  const leave = h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  leave();
+  await h.advance(599_000);
+  h.store.subscribe(resource, params, () => undefined);
+  assert.equal(reads.length, 1, "held: no read on return");
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 1 });
+});
+
+test("prefetch reads an entry ahead of its view and holds it", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  h.store.prefetch(resource, params);
+  assert.equal(reads.length, 1);
+  answer({ n: 1 });
+  await h.settle();
+  await h.advance(10_000);
+  h.store.subscribe(resource, params, () => undefined);
+  assert.equal(reads.length, 1);
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 1 });
+});
+
+test("refresh with hold reads an entry nobody holds, once, and holds it", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  const done = h.store.refresh(resource, params, { hold: true });
+  assert.equal(reads.length, 1, "one read, not a read and a follow-up");
+  answer({ n: 1 });
+  await done;
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 1 });
+  await h.advance(29_000);
+  h.store.subscribe(resource, params, () => undefined);
+  assert.equal(reads.length, 1);
+});

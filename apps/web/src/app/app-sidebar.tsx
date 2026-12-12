@@ -17,6 +17,7 @@ import {
   type NavLabel,
 } from "./navigation";
 import type { InterfaceMode } from "../lib/assistant-settings-sections";
+import { prefetchPendingInbox } from "../features/pending";
 import { preloadPage } from "./lazy-pages";
 import { SidebarLanguage } from "./sidebar-language";
 import type { ShellPreferences } from "./use-shell-preferences";
@@ -58,6 +59,15 @@ export function navBadge(
   if (item.id === "pending" && counts.pending)
     return { children: counts.pending, tone: "brass" };
   return undefined;
+}
+
+/**
+ * The person heads for an entry: its page loads ahead, and the Pending
+ * page's list is read ahead so the page opens with it.
+ */
+function navIntent(view: SidebarView): void {
+  void preloadPage(view);
+  if (view === "pending") prefetchPendingInbox();
 }
 
 /** The app's navigation: sections with live counts, theme and language. */
@@ -143,7 +153,7 @@ export function AppSidebar({
       collapsed={preferences.sidebarCollapsed}
       languageControl={<SidebarLanguage onError={onNotice} />}
       navSections={sections}
-      onNavIntent={preloadPage}
+      onNavIntent={navIntent}
       onNavSelect={onNavSelect}
       onThemeToggle={preferences.toggleThemeMode}
       onToggleCollapsed={preferences.toggleSidebarCollapsed}

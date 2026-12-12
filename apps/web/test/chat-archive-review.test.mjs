@@ -159,6 +159,7 @@ test("busy archive calls reject; a successful restore disappears optimistically 
     await import("../src/features/chat/archive/use-chat-archive.ts");
   const { archivedChatRows } =
     await import("../src/features/chat/archive/chat-archive-model.ts");
+  (await import("../src/live/index.ts")).liveStore.clear();
   let archive;
   function Harness() {
     archive = useChatArchive("archive-fixture", { active: false, rows: true });
@@ -319,6 +320,7 @@ test("real ChatSurface floats Undo and errors without inserting a layout banner,
   const { i18n } = await import("../src/i18n/index.ts");
   await i18n.changeLanguage("en");
   const { ChatSurface } = await import("../src/features/chat/chat-surface.tsx");
+  (await import("../src/live/index.ts")).liveStore.clear();
   const { ChatArchiveBanner } =
     await import("../src/features/chat/archive/chat-archive-banner.tsx");
   const { archiveSurfaceProps } =

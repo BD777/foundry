@@ -20,6 +20,9 @@ async function mountArchive(t, scope, handler) {
   t.after(() => fetch.restore());
   const { useChatArchive } =
     await import("../src/features/chat/archive/use-chat-archive.ts");
+  // Nothing this test leaves held keeps the process alive.
+  const { liveStore } = await import("../src/live/index.ts");
+  t.after(() => liveStore.clear());
   let archive;
   function Harness({ scope }) {
     archive = useChatArchive("ws_reads", scope);

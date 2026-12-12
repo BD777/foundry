@@ -14,7 +14,6 @@ import { Skeleton } from "../components/ui/loading";
 import { Dialog } from "../components/ui/dialog";
 import type { ToastTone } from "../components/ui/toast";
 import { useChatFeature } from "../features/chat";
-import { refreshPending } from "../features/pending";
 import { mergeLoadedAgentSession } from "../lib/agent-session-events";
 import { serverErrorText } from "../lib/errors";
 import { deviceConnection } from "../lib/device-connection";
@@ -201,7 +200,6 @@ function ItemSourceConversation({
       if (event.type === "thread.details.loaded") mergeSessions(event.sessions);
       if (event.type === "session.answered") {
         mergeSessions([event.session]);
-        refreshPending();
       }
     },
     profiles: data.agentProfiles,

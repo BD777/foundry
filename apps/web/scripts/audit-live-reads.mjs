@@ -15,20 +15,13 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 export const allowed = new Set([
-  "features/chat/archive/use-chat-archive.ts",
   // A reader of many sessions' subagent lists with its own read policy
   // (activity, panel, stream epoch, ETag, back-off); one hook cannot subscribe
   // to a variable number of live entries yet.
   "features/chat/context/use-chat-subagents.ts",
-  "features/chat/context/use-session-work.ts",
   // A bounded retry of the first read after an error (firstReadRetryMs), not
   // a poll: the layout is then kept current by chat_layout_changed.
   "features/chat/list/use-chat-layout.ts",
-  "features/chat/list/use-workspace-chat-reads.ts",
-  "features/chat/session/use-session-links.ts",
-  "features/pending/unread-workspace-chats.tsx",
-  "features/pending/use-pending-items.ts",
-  "features/personal-agent/use-assistant-conversation.ts",
 ]);
 
 /**

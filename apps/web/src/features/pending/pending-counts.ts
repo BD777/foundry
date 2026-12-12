@@ -1,12 +1,8 @@
-import { useEffect, useSyncExternalStore } from "react";
-import {
-  getPendingCounts,
-  type PendingCountsBody,
-  type PendingItem,
-} from "../../api";
+import { useCallback, useMemo } from "react";
+import type { PendingCountsBody, PendingItem } from "../../api";
+import { liveStore, pendingCounts, useLive, useLiveMutation } from "../../live";
 import { issuesEnabled } from "../../lib/feature-flags";
 import { pendingRequest } from "./pending-model";
-import { usePendingReader } from "./pending-reader";
 
 /**
  * What is open for the person, as the app shows it: the sidebar count, the
@@ -58,43 +54,14 @@ function countsOf(body: PendingCountsBody): PendingCounts {
   };
 }
 
-let current: PendingCounts | undefined;
-const listeners = new Set<() => void>();
-
-function same(a: PendingCounts | undefined, b: PendingCounts | undefined) {
-  if (!a || !b) return a === b;
-  const keys = Object.keys(a.bySession);
-  return (
-    a.open === b.open &&
-    a.assistantOpen === b.assistantOpen &&
-    a.noticeOpen === b.noticeOpen &&
-    keys.length === Object.keys(b.bySession).length &&
-    keys.every((key) => a.bySession[key] === b.bySession[key])
-  );
-}
-
-function setCounts(next: PendingCounts | undefined) {
-  if (same(current, next)) return;
-  current = next;
-  for (const listener of [...listeners]) listener();
-}
-
-/** Counts read from the whole inbox: a list that holds all of it publishes them. */
-export function publishPendingCounts(counts: PendingCounts): void {
-  setCounts(counts);
-}
-
-/**
- * An answer the person just gave changed one item: the counts follow it at
- * once, before the read that confirms it.
- */
-export function changePendingCounts(
+/** One item's change to the Server's counts: before → after. */
+function changedCounts(
+  body: PendingCountsBody,
   before: PendingItem,
   after: PendingItem,
-): void {
-  if (!current) return;
+): PendingCountsBody {
   const [was, now] = [countPending([before]), countPending([after])];
-  const bySession = { ...current.bySession };
+  const bySession = { ...body.bySession };
   for (const id of new Set([
     ...Object.keys(was.bySession),
     ...Object.keys(now.bySession),
@@ -106,66 +73,49 @@ export function changePendingCounts(
     if (next > 0) bySession[id] = next;
     else delete bySession[id];
   }
-  setCounts({
-    open: Math.max(0, current.open - was.open + now.open),
+  const issue = (counts: PendingCounts, item: PendingItem) =>
+    item.issueId ? counts.open : 0;
+  return {
+    open: Math.max(0, body.open - was.open + now.open),
+    issueOpen: Math.max(
+      0,
+      body.issueOpen - issue(was, before) + issue(now, after),
+    ),
     assistantOpen: Math.max(
       0,
-      current.assistantOpen - was.assistantOpen + now.assistantOpen,
+      body.assistantOpen - was.assistantOpen + now.assistantOpen,
     ),
-    noticeOpen: Math.max(
-      0,
-      current.noticeOpen - was.noticeOpen + now.noticeOpen,
-    ),
+    noticeOpen: Math.max(0, body.noticeOpen - was.noticeOpen + now.noticeOpen),
     bySession,
-  });
-}
-
-/** How many mounted lists hold the whole inbox and publish its counts. */
-let countingLists = 0;
-
-/**
- * Marks the calling list as one that holds the whole inbox: while it is
- * mounted, each of its reads publishes the counts, so the shell does not read
- * them again.
- */
-export function useCountingList(counting: boolean): void {
-  useEffect(() => {
-    if (!counting) return;
-    countingLists += 1;
-    return () => {
-      countingLists -= 1;
-    };
-  }, [counting]);
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
   };
 }
 
 /**
- * The app's pending counts, read when the app opens, every 20 s while the tab
- * is visible, when it comes back, and whenever something asks (refreshPending).
- * Mount it once, in the shell.
+ * An answer the person just gave changed one item: the counts follow it at
+ * once, before the announcement of the change is read.
  */
-export function usePendingCounts(enabled = true): PendingCounts | undefined {
-  usePendingReader({
-    key: "counts",
-    enabled,
-    idle: () => countingLists > 0,
-    onValue: setCounts,
-    read: (signal) => getPendingCounts({ signal }).then(countsOf),
-  });
-  useEffect(() => () => setCounts(undefined), []);
-  return useSyncExternalStore(subscribe, () => current);
+export function useChangePendingCounts(): (
+  before: PendingItem,
+  after: PendingItem,
+) => void {
+  const change = useLiveMutation(pendingCounts, undefined);
+  return useCallback(
+    (before, after) => {
+      // Before the first read there is nothing to adjust.
+      if (liveStore.snapshot(pendingCounts, undefined).data === undefined)
+        return;
+      change((body) => changedCounts(body!, before, after));
+    },
+    [change],
+  );
 }
 
-/** The open requests of one chat, as the shell counts them. */
-export function usePendingCountOf(sessionId: string): number {
-  return useSyncExternalStore(
-    subscribe,
-    () => current?.bySession[sessionId] ?? 0,
-  );
+/**
+ * The app's pending counts (live/ pendingCounts: read when the app opens and
+ * whenever the server announces a change of the person's items). Mount it
+ * in the shell.
+ */
+export function usePendingCounts(enabled = true): PendingCounts | undefined {
+  const { data } = useLive(pendingCounts, undefined, { enabled });
+  return useMemo(() => data && countsOf(data), [data]);
 }

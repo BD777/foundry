@@ -1,7 +1,7 @@
 import type { ToastTone } from "../components/ui/toast";
 import { createElement, useMemo, type ReactElement } from "react";
 import { useChatFeature, type ChatFeatureEvent } from "../features/chat";
-import { PendingChatBar, refreshPending } from "../features/pending";
+import { PendingChatBar } from "../features/pending";
 import { workspaceComposerSkills } from "../components/conversation/composer-slash";
 import {
   useRemovedChatSelection,
@@ -58,8 +58,6 @@ export function useChatView({
       return;
     }
     if (event.type === "session.answered") {
-      // A turn that ended may have asked, failed or answered something.
-      refreshPending();
       applyAnswered({
         type: "agent_session_created",
         payload: event.session,

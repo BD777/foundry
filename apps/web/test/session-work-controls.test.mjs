@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after, afterEach } from "node:test";
 import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 const { window } = await setupDom({
@@ -10,11 +10,11 @@ Object.defineProperty(globalThis, "BroadcastChannel", {
   configurable: true,
   value: undefined,
 });
+// Never opened: a first open counts as a resync and reads every entry
+// again, which these tests do not exercise. Messages arrive regardless.
 globalThis.EventSource = class {
   readyState = 1;
-  constructor() {
-    queueMicrotask(() => this.onopen?.({}));
-  }
+  constructor() {}
   addEventListener() {}
   close() {}
 };
@@ -23,6 +23,13 @@ const { useSessionWork } =
   await import("../src/features/chat/context/use-session-work.ts");
 const { mixedSidebarInventory } =
   await import("./fixtures/timer-sidebar-data.ts");
+
+// A closed window's page reads as hidden: it closes after every test.
+after(() => window.happyDOM.close());
+
+// What a test leaves held in the live store is dropped: the next test reads
+// anew, and no held entry keeps the process alive.
+afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
 
 test("sidebar controller cannot post bulk/hidden controls and retries a visible timer with the same key", async () => {
   let items = mixedSidebarInventory();
@@ -99,7 +106,6 @@ test("sidebar controller cannot post bulk/hidden controls and retries a visible 
     throw error;
   } finally {
     await act(async () => root.unmount());
-    await window.happyDOM.close();
   }
 });
 
@@ -135,6 +141,8 @@ test("a database_busy read shows retrying, retries once after a pause, then show
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(Probe)));
+    // The first read answers busy.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     assert.equal(controller.retrying, true);
     assert.equal(controller.error, undefined);
     assert.equal(controller.list, undefined);
@@ -158,7 +166,7 @@ test("a database_busy read shows retrying, retries once after a pause, then show
   }
 });
 
-test("the panel reads its own view, and a hidden tab reads nothing until it is shown", async () => {
+test("the panel reads its own view only when shown, and does not poll", async () => {
   const items = mixedSidebarInventory();
   const paths = [];
   globalThis.fetch = async (url) => {
@@ -182,18 +190,20 @@ test("the panel reads its own view, and a hidden tab reads nothing until it is s
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(Probe)));
-    assert.equal(paths.length, 1);
-    assert.match(
-      paths[0],
-      /\/api\/agent-sessions\/hidden-session\/work\?view=panel$/,
-    );
     await act(() => new Promise((resolve) => setTimeout(resolve, 3300)));
-    assert.equal(paths.length, 1, "the poll skips while the tab is hidden");
+    assert.equal(paths.length, 0, "nothing is read while the tab is hidden");
     visibility = "visible";
     await act(async () => {
       document.dispatchEvent(new window.Event("visibilitychange"));
     });
-    assert.equal(paths.length, 2, "one read when the tab is shown");
+    assert.equal(paths.length, 1, "one read when the tab is shown");
+    assert.match(
+      paths[0],
+      /\/api\/agent-sessions\/hidden-session\/work\?view=panel$/,
+    );
+    // The panel follows the server's announcements: no poll.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 3300)));
+    assert.equal(paths.length, 1);
   } finally {
     await act(async () => root.unmount());
     container.remove();

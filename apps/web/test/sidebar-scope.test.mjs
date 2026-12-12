@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
@@ -8,6 +8,8 @@ import { flushRadixTimers } from "./radix-cleanup.mjs";
 const { window, createRoot } = await setupDom({
   url: "https://foundry.example/",
   language: null,
+  // Pointing at the Pending entry reads its list ahead (live/).
+  stubEventSource: true,
   extraKeys: [
     "window",
     "document",
@@ -31,6 +33,11 @@ const { window, createRoot } = await setupDom({
   ],
 });
 
+globalThis.fetch = async () =>
+  new Response("{}", {
+    status: 503,
+    headers: { "Content-Type": "application/json" },
+  });
 const { AppSidebar } = await import("../src/app/app-sidebar.tsx");
 const { AccountsGate } = await import("../src/app/accounts-gate.tsx");
 const { navSections, withAccountNav, workspaceScopedViews } =
@@ -92,6 +99,9 @@ async function mounted(props = {}, role = "member") {
     },
   };
 }
+// Nothing a test leaves held in the live store keeps the process alive.
+afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
+
 test("selector belongs only to Workspace; global navigation works without a workspace", async () => {
   const v = await mounted({ workspaceName: "" });
   assert.deepEqual(

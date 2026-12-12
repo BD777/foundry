@@ -3,7 +3,7 @@
 // sees their own message where they sent it, also while the new part runs.
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
@@ -159,6 +159,10 @@ const personLines = (view) =>
   view.conversation.lines
     .filter((line) => line.role === "person")
     .map((line) => line.text);
+
+// What a test leaves held in the live store is dropped: the next test reads
+// anew, and no held entry keeps the process alive.
+afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
 
 test("a message answered in a new part of the conversation stays shown", async () => {
   sessions = [homeSession("sess_a", earlierAt, "earlier question")];

@@ -23,8 +23,10 @@ export const browserLiveEnvironment: LiveEnvironment = {
     visible: documentVisible,
     onChange(listener) {
       if (typeof document === "undefined") return () => undefined;
-      document.addEventListener("visibilitychange", listener);
-      return () => document.removeEventListener("visibilitychange", listener);
+      // The page this listener was added to, even once it is gone.
+      const page = document;
+      page.addEventListener("visibilitychange", listener);
+      return () => page.removeEventListener("visibilitychange", listener);
     },
   },
 };

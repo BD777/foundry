@@ -1,7 +1,7 @@
 // React's view of the live store: components read live resources here and
 // nowhere else.
 
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import type { LiveResource } from "./define";
 import { browserLiveEnvironment } from "./live-environment";
 import { createLiveStore, type LiveSnapshot } from "./live-store";
@@ -30,12 +30,15 @@ export interface LiveValue<T> {
   data: T | undefined;
   error: unknown;
   loading: boolean;
+  /** The last read failed and is read again after a pause (retry). */
+  retrying: boolean;
 }
 
 const disabledSnapshot: LiveSnapshot<never> = Object.freeze({
   data: undefined,
   error: undefined,
   loading: false,
+  retrying: false,
   revision: 0,
 });
 
@@ -69,11 +72,55 @@ export function useLive<T, P>(
   );
   const held = useRef<T | undefined>(undefined);
   if (snapshot.data !== undefined) held.current = snapshot.data;
+  const value = valueOf(snapshot);
+  return keepPrevious ? { ...value, data: value.data ?? held.current } : value;
+}
+
+function valueOf<T>(snapshot: LiveSnapshot<T>): LiveValue<T> {
   return {
-    data: keepPrevious ? (snapshot.data ?? held.current) : snapshot.data,
+    data: snapshot.data,
     error: snapshot.error,
     loading: snapshot.loading,
+    retrying: snapshot.retrying,
   };
+}
+
+/**
+ * useLive for several params of one resource (one entry each, shared with
+ * every other reader of them): their values, in the order of `paramsList`.
+ */
+export function useLiveEach<T, P>(
+  resource: LiveResource<T, P>,
+  paramsList: readonly P[],
+): Array<LiveValue<T>> {
+  const keys = paramsList.map((params) => resource.key(params)).join("\u0000");
+  const latestParams = useRef(paramsList);
+  latestParams.current = paramsList;
+  const held = useRef<Array<LiveSnapshot<T>>>([]);
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const leaves = latestParams.current.map((params) =>
+        liveStore.subscribe(resource, params, onChange),
+      );
+      return () => leaves.forEach((leave) => leave());
+    },
+    // The keys stand for the params.
+    [resource, keys],
+  );
+  const snapshots = useSyncExternalStore(subscribe, () => {
+    const next = latestParams.current.map((params) =>
+      liveStore.snapshot(resource, params),
+    );
+    const previous = held.current;
+    if (
+      next.length === previous.length &&
+      next.every((snapshot, index) => snapshot === previous[index])
+    )
+      return previous;
+    held.current = next;
+    return next;
+  });
+  return useMemo(() => snapshots.map(valueOf), [snapshots]);
 }
 
 /**
@@ -92,6 +139,14 @@ export function useLiveRefresh<T, P>(
     () => liveStore.refresh(resource, latestParams.current),
     [resource, key],
   );
+}
+
+/** Reads a resource ahead of the view that shows it (the person's intent). */
+export function prefetchLive<T, P>(
+  resource: LiveResource<T, P>,
+  params: P,
+): void {
+  liveStore.prefetch(resource, params);
 }
 
 /**
