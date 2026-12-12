@@ -78,11 +78,11 @@ func TestBackgroundCommandEndOutlivesTheInventory(t *testing.T) {
 				return store.AgentSessionEvent{ID: id, Label: store.ProcessLabelBackgroundTasksSync, Metadata: &store.AgentSessionEventMetadata{BackgroundTaskSnapshot: &tasks}}
 			}
 			save(store.AgentSessionEvent{ID: "evt_cmd_start", Label: store.ProcessLabelStartingSubtask, Detail: "Build the app", Metadata: &store.AgentSessionEventMetadata{TaskID: "bcmd", TaskType: "local_bash"}}, at(0))
-			save(snapshot("evt_bg_running", []store.AgentBackgroundTask{{ID: "bcmd", Provider: "claude", Kind: "command", Description: "Build the app", Status: "running", StartedAt: formatTime(at(0))}}), at(1))
+			save(snapshot("evt_bg_running", []store.AgentBackgroundTask{{ID: "bcmd", Provider: "codex", Kind: "command", Description: "Build the app", Status: "running", StartedAt: formatTime(at(0))}}), at(1))
 
 			// Someone reads the work list while it runs.
 			importStateWork(t, db, session.ID)
-			id := sessionwork.ID(session.ID, "claude", "bcmd")
+			id := sessionwork.ID(session.ID, "codex", "bcmd")
 			if test.confirmed {
 				if err := db.ObserveSessionWork(ctx, id, store.WorkObservation{Status: "running", At: formatTime(at(5)), StartedAt: formatTime(at(0)), ConfirmedRevision: 1}); err != nil {
 					t.Fatal(err)
@@ -107,7 +107,7 @@ func TestBackgroundCommandEndOutlivesTheInventory(t *testing.T) {
 				task := fmt.Sprintf("bother%d", n)
 				end := at(20 + n)
 				save(store.AgentSessionEvent{ID: "evt_end_" + task, Label: store.ProcessLabelSubtaskCompleted, Detail: "done", Metadata: &store.AgentSessionEventMetadata{TaskID: task, TaskStatus: "completed"}}, end)
-				finished = append([]store.AgentBackgroundTask{{ID: task, Provider: "claude", Kind: "command", Description: task, Status: "completed", StartedAt: formatTime(at(15)), EndedAt: formatTime(end)}}, finished...)
+				finished = append([]store.AgentBackgroundTask{{ID: task, Provider: "codex", Kind: "command", Description: task, Status: "completed", StartedAt: formatTime(at(15)), EndedAt: formatTime(end)}}, finished...)
 			}
 			save(snapshot("evt_bg_latest", finished[:20]), at(45))
 
