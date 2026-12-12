@@ -1,0 +1,459 @@
+// The live store: one entry per (resource, key(params)), kept current for
+// whoever subscribes to it. All the request discipline of live data lives
+// here, the same for every resource:
+// - it follows the stream only for event types subscribed resources declare;
+// - announcements are gathered per entry (readDelayMs) into one read;
+// - one read of an entry at a time; what is announced meanwhile queues
+//   exactly one follow-up read;
+// - a hidden tab reads nothing (unless the resource says readWhenHidden) and
+//   reads once when shown if anything was announced meanwhile;
+// - a resync reads every subscribed entry again;
+// - polls: while the stream is down (fallback.whileStreamDown, slow), and
+//   fallback.pollMs while subscribed, visible and fallback.while(data);
+// - a read that started before a local write (mutate, an applied event)
+//   is discarded and read again, so it never shows older data;
+// - an entry is dropped releaseMs after its last subscriber leaves; until
+//   then a returning subscriber sees its data at once.
+
+import type {
+  BrowserEventPayloads,
+  BrowserEventType,
+} from "@bd777/foundry-protocol";
+import type { LiveChange, LiveResource } from "./define";
+
+/** What the store needs of the browser; tests pass fakes. */
+export interface LiveEnvironment {
+  stream: {
+    onStreamEvent<K extends BrowserEventType>(
+      type: K,
+      handler: (payload: BrowserEventPayloads[K]) => void,
+    ): () => void;
+    onStreamLifecycle(lifecycle: {
+      onError?: () => void;
+      onOpen?: () => void;
+      onResync?: () => void;
+    }): () => void;
+  };
+  now(): number;
+  setTimer(run: () => void, ms: number): unknown;
+  clearTimer(timer: unknown): void;
+  visibility: {
+    visible(): boolean;
+    onChange(listener: () => void): () => void;
+  };
+}
+
+export interface LiveStoreTuning {
+  /** Default gathering time of announcements before a read. */
+  readDelayMs: number;
+  /** Default poll while the stream is down. */
+  streamDownPollMs: number;
+  /** How long an entry outlives its last subscriber. */
+  releaseMs: number;
+}
+
+export const liveStoreDefaults: LiveStoreTuning = {
+  readDelayMs: 200,
+  streamDownPollMs: 20_000,
+  releaseMs: 30_000,
+};
+
+export interface LiveSnapshot<T> {
+  data: T | undefined;
+  /** The last read's failure; cleared by the next success or write. */
+  error: unknown;
+  /** No data yet and none failed: the first read is pending. */
+  loading: boolean;
+  /** Rises with every change of data or error. */
+  revision: number;
+}
+
+/** An entry's state before its first read answers. */
+export const loadingSnapshot: LiveSnapshot<never> = Object.freeze({
+  data: undefined,
+  error: undefined,
+  loading: true,
+  revision: 0,
+});
+
+// Entries hold resources of any data and params.
+type AnyResource = LiveResource<any, any>;
+
+interface Flight {
+  controller: AbortController;
+  /** entry.writes when the read started. */
+  writes: number;
+}
+
+interface Entry {
+  resource: AnyResource;
+  params: unknown;
+  id: string;
+  listeners: Set<() => void>;
+  snapshot: LiveSnapshot<unknown>;
+  hasData: boolean;
+  flight?: Flight;
+  /** Something was announced while a read was in flight. */
+  followUp: boolean;
+  /** Something was announced while the entry could not read. */
+  announced: boolean;
+  /** Local writes (mutate, applied events) so far. */
+  writes: number;
+  /** When the last read started. */
+  lastReadAt?: number;
+  readTimer?: unknown;
+  pollTimer?: unknown;
+  releaseTimer?: unknown;
+}
+
+export function createLiveStore(
+  environment: LiveEnvironment,
+  tuning: Partial<LiveStoreTuning> = {},
+) {
+  const { readDelayMs, streamDownPollMs, releaseMs } = {
+    ...liveStoreDefaults,
+    ...tuning,
+  };
+  const entries = new Map<string, Entry>();
+  /** Per event type, the entries following it and the stream subscription. */
+  const following = new Map<
+    BrowserEventType,
+    { entries: Set<Entry>; stop: () => void }
+  >();
+  /** Since when the stream is down; undefined while it is not. */
+  let downSince: number | undefined;
+  /** Lifecycle and visibility subscriptions while any entry exists. */
+  let stopWatching: (() => void) | undefined;
+
+  const entryId = (resource: AnyResource, params: unknown) =>
+    `${resource.name}\u0000${resource.key(params)}`;
+
+  function subscribed(entry: Entry): boolean {
+    return entry.listeners.size > 0;
+  }
+
+  /** It may read now: subscribed, and the tab shows it (or must anyway). */
+  function canRead(entry: Entry): boolean {
+    return (
+      subscribed(entry) &&
+      (entry.resource.readWhenHidden === true ||
+        environment.visibility.visible())
+    );
+  }
+
+  function setSnapshot(entry: Entry, next: LiveSnapshot<unknown>): void {
+    entry.snapshot = next;
+    for (const listener of [...entry.listeners]) isolated(listener);
+  }
+
+  /** A change was announced: read once the burst is over. */
+  function announce(entry: Entry, delayMs?: number): void {
+    if (!canRead(entry)) {
+      entry.announced = true;
+      return;
+    }
+    if (entry.readTimer !== undefined) return;
+    const delay = delayMs ?? entry.resource.readDelayMs ?? readDelayMs;
+    if (delay <= 0) {
+      read(entry);
+      return;
+    }
+    entry.readTimer = environment.setTimer(() => {
+      entry.readTimer = undefined;
+      if (canRead(entry)) read(entry);
+      else entry.announced = true;
+    }, delay);
+  }
+
+  function read(entry: Entry): void {
+    if (entry.readTimer !== undefined) {
+      environment.clearTimer(entry.readTimer);
+      entry.readTimer = undefined;
+    }
+    entry.announced = false;
+    if (entry.flight) {
+      entry.followUp = true;
+      return;
+    }
+    const flight: Flight = {
+      controller: new AbortController(),
+      writes: entry.writes,
+    };
+    entry.flight = flight;
+    entry.lastReadAt = environment.now();
+    schedulePoll(entry);
+    let answer: Promise<unknown>;
+    try {
+      answer = entry.resource.read(entry.params, flight.controller.signal);
+    } catch (error) {
+      answer = Promise.reject(error);
+    }
+    answer.then(
+      (data) => finish(entry, flight, { data }),
+      (error: unknown) => finish(entry, flight, { error }),
+    );
+  }
+
+  function finish(
+    entry: Entry,
+    flight: Flight,
+    outcome: { data: unknown } | { error: unknown },
+  ): void {
+    // Dropped meanwhile: the read was aborted and nobody wants its answer.
+    if (entry.flight !== flight) return;
+    entry.flight = undefined;
+    if (flight.writes !== entry.writes) {
+      // Older than a local write: its answer may not show it.
+      entry.followUp = true;
+    } else if ("data" in outcome) {
+      entry.hasData = true;
+      setSnapshot(entry, {
+        data: outcome.data,
+        error: undefined,
+        loading: false,
+        revision: entry.snapshot.revision + 1,
+      });
+    } else {
+      setSnapshot(entry, {
+        data: entry.snapshot.data,
+        error: outcome.error,
+        loading: false,
+        revision: entry.snapshot.revision + 1,
+      });
+    }
+    if (entry.followUp || entry.announced) {
+      entry.followUp = false;
+      if (canRead(entry)) {
+        read(entry);
+        return;
+      }
+      entry.announced = true;
+    }
+    schedulePoll(entry);
+  }
+
+  /** Writes data locally (mutate, an applied event); no read. */
+  function write(entry: Entry, data: unknown): void {
+    entry.writes += 1;
+    entry.hasData = true;
+    setSnapshot(entry, {
+      data,
+      error: undefined,
+      loading: false,
+      revision: entry.snapshot.revision + 1,
+    });
+    schedulePoll(entry);
+  }
+
+  /** When the entry's next poll is due; undefined: it does not poll now. */
+  function pollDue(entry: Entry): number | undefined {
+    if (!subscribed(entry) || !environment.visibility.visible())
+      return undefined;
+    const fallback = entry.resource.fallback ?? {};
+    const lastReadAt = entry.lastReadAt ?? environment.now();
+    const dues: number[] = [];
+    if (
+      fallback.pollMs !== undefined &&
+      (fallback.while?.(entry.snapshot.data) ?? true)
+    )
+      dues.push(lastReadAt + fallback.pollMs);
+    if (downSince !== undefined && (fallback.whileStreamDown ?? true))
+      dues.push(
+        Math.max(lastReadAt, downSince) +
+          (fallback.streamDownPollMs ?? streamDownPollMs),
+      );
+    return dues.length > 0 ? Math.min(...dues) : undefined;
+  }
+
+  function schedulePoll(entry: Entry): void {
+    if (entry.pollTimer !== undefined) {
+      environment.clearTimer(entry.pollTimer);
+      entry.pollTimer = undefined;
+    }
+    // A read in flight schedules the next poll when it ends.
+    if (entry.flight) return;
+    const due = pollDue(entry);
+    if (due === undefined) return;
+    const wait = due - environment.now();
+    if (wait <= 0) {
+      read(entry);
+      return;
+    }
+    entry.pollTimer = environment.setTimer(() => {
+      entry.pollTimer = undefined;
+      read(entry);
+    }, wait);
+  }
+
+  /** Subscribed again, shown again: catch up on what was announced. */
+  function resume(entry: Entry): void {
+    // A read in flight catches up when it ends (finish).
+    if (entry.flight) return;
+    if (canRead(entry) && (entry.announced || !entry.hasData)) read(entry);
+    else schedulePoll(entry);
+  }
+
+  function receive(type: BrowserEventType, payload: unknown): void {
+    for (const entry of [...(following.get(type)?.entries ?? [])]) {
+      isolated(() => {
+        const changedBy = entry.resource.changedBy?.[type] as
+          | ((
+              payload: unknown,
+              params: unknown,
+            ) => LiveChange<unknown, unknown>)
+          | undefined;
+        const change = changedBy?.(payload, entry.params);
+        if (change === undefined) return;
+        if (change === "read" || !entry.hasData) announce(entry);
+        else write(entry, change.apply(entry.snapshot.data, payload));
+      });
+    }
+  }
+
+  function follow(entry: Entry): void {
+    for (const type of entry.resource.eventTypes) {
+      let followers = following.get(type);
+      if (!followers) {
+        followers = {
+          entries: new Set(),
+          stop: environment.stream.onStreamEvent(type, (payload) =>
+            receive(type, payload),
+          ),
+        };
+        following.set(type, followers);
+      }
+      followers.entries.add(entry);
+    }
+  }
+
+  function unfollow(entry: Entry): void {
+    for (const type of entry.resource.eventTypes) {
+      const followers = following.get(type);
+      if (!followers) continue;
+      followers.entries.delete(entry);
+      if (followers.entries.size === 0) {
+        following.delete(type);
+        followers.stop();
+      }
+    }
+  }
+
+  function watch(): void {
+    if (stopWatching) return;
+    const stopLifecycle = environment.stream.onStreamLifecycle({
+      onError: () => {
+        if (downSince !== undefined) return;
+        downSince = environment.now();
+        entries.forEach(schedulePoll);
+      },
+      onOpen: () => {
+        if (downSince === undefined) return;
+        downSince = undefined;
+        entries.forEach(schedulePoll);
+      },
+      onResync: () => entries.forEach((entry) => announce(entry, 0)),
+    });
+    const stopVisibility = environment.visibility.onChange(() =>
+      entries.forEach(resume),
+    );
+    stopWatching = () => {
+      stopLifecycle();
+      stopVisibility();
+      downSince = undefined;
+    };
+  }
+
+  function drop(entry: Entry): void {
+    environment.clearTimer(entry.readTimer);
+    environment.clearTimer(entry.pollTimer);
+    entry.flight?.controller.abort();
+    entry.flight = undefined;
+    unfollow(entry);
+    entries.delete(entry.id);
+    if (entries.size === 0) {
+      stopWatching?.();
+      stopWatching = undefined;
+    }
+  }
+
+  return {
+    /**
+     * Keeps the entry of (resource, params) current while subscribed;
+     * `listener` hears each change of its snapshot. Returns the leave.
+     */
+    subscribe<T, P>(
+      resource: LiveResource<T, P>,
+      params: P,
+      listener: () => void,
+    ): () => void {
+      const id = entryId(resource, params);
+      let entry = entries.get(id);
+      if (!entry) {
+        entry = {
+          resource,
+          params,
+          id,
+          listeners: new Set(),
+          snapshot: loadingSnapshot,
+          hasData: false,
+          followUp: false,
+          announced: false,
+          writes: 0,
+        };
+        entries.set(id, entry);
+        watch();
+        follow(entry);
+      }
+      const current = entry;
+      if (current.releaseTimer !== undefined) {
+        environment.clearTimer(current.releaseTimer);
+        current.releaseTimer = undefined;
+      }
+      // A distinct function per subscription, so one listener may subscribe twice.
+      const own = () => listener();
+      current.listeners.add(own);
+      if (current.listeners.size === 1) resume(current);
+      let left = false;
+      return () => {
+        if (left) return;
+        left = true;
+        current.listeners.delete(own);
+        if (current.listeners.size > 0) return;
+        schedulePoll(current);
+        current.releaseTimer = environment.setTimer(() => {
+          current.releaseTimer = undefined;
+          if (current.listeners.size === 0) drop(current);
+        }, releaseMs);
+      };
+    },
+
+    /** The entry's current snapshot (loadingSnapshot before it exists). */
+    snapshot<T, P>(resource: LiveResource<T, P>, params: P): LiveSnapshot<T> {
+      return (entries.get(entryId(resource, params))?.snapshot ??
+        loadingSnapshot) as LiveSnapshot<T>;
+    },
+
+    /**
+     * Writes an action's answer into the entry, as an event carrying it
+     * would; no read. Nothing happens when nobody holds the entry.
+     */
+    mutate<T, P>(
+      resource: LiveResource<T, P>,
+      params: P,
+      update: (current: T | undefined) => T,
+    ): void {
+      const entry = entries.get(entryId(resource, params));
+      if (entry) write(entry, update(entry.snapshot.data as T | undefined));
+    },
+  };
+}
+
+export type LiveStore = ReturnType<typeof createLiveStore>;
+
+function isolated(run: () => void): void {
+  try {
+    run();
+  } catch (error) {
+    console.error("A live resource failed", error);
+  }
+}

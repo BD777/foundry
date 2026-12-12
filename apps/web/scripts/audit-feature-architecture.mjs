@@ -4,7 +4,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 const sourceRoot = resolve("src");
 const featuresRoot = resolve(sourceRoot, "features");
 const failures = [];
-const sharedLayers = [`components${sep}`, `lib${sep}`];
+const sharedLayers = [`components${sep}`, `lib${sep}`, `live${sep}`];
 
 function sourceFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -70,7 +70,7 @@ for (const path of sourceFiles(sourceRoot)) {
       (targetFeature || targetLayer === "app" || targetLayer === "App")
     ) {
       failures.push(
-        `${relativePath} imports an app/feature module; shared code (components/, lib/) must not depend on them`,
+        `${relativePath} imports an app/feature module; shared code (components/, lib/, live/) must not depend on them`,
       );
     }
   }

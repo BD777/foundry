@@ -15,8 +15,8 @@ import {
   type PersonalAgentSettings,
   type PersonalAgentTask,
   sessionEventLabels,
-  sessionSources,
 } from "@bd777/foundry-protocol";
+import { isAssistantSession } from "../../lib/assistant-session";
 import {
   agentSessionDisplayEvents,
   shouldDisplayAgentSessionEvent,
@@ -183,15 +183,7 @@ export function settingsProblems(
   return problems;
 }
 
-/** The person's own conversation with the assistant, not its helpers. */
-export function isAssistantSession(session: AgentSession): boolean {
-  if (session.role) return session.role === "personal_agent";
-  return (
-    !session.parentSessionId &&
-    !session.issueId &&
-    (session.source === undefined || session.source === sessionSources.chat)
-  );
-}
+export { isAssistantSession };
 
 /**
  * The conversation's latest sessions, oldest first; `excluded` holds
