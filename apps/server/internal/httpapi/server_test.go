@@ -1166,10 +1166,12 @@ func TestDaemonWebSocketFileReadAndAgentSession(t *testing.T) {
 				continue
 			}
 			var event browserEventEnvelope
-			// The device's inventory news (resources_changed) arrives on its
-			// own time after hello; this test follows the session.
+			// The device's inventory news (resources_changed) and the
+			// change notices of work and account data arrive on their own
+			// time; this test follows the session.
 			if json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event) == nil && event.Type != browserevent.StreamReady &&
-				event.Type != browserevent.ResourcesChanged {
+				event.Type != browserevent.ResourcesChanged && event.Type != browserevent.SessionWorkChanged &&
+				event.Type != browserevent.AccountDataChanged {
 				streamedEvents <- event
 			}
 		}
