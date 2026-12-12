@@ -84,7 +84,8 @@ test("needs-you with nothing waiting is not in the card", async () => {
   await page.unmount();
 });
 
-test("the narrow summary names only the sections that hold something", () => {
+test("the narrow summary names only the sections that hold something", async () => {
+  await i18n.loadLanguages("zh-CN");
   const t = i18n.getFixedT("zh-CN", "personalAgent");
   const parts = sideSummary({ needsYou: 4, list: 4, tasks: 0 });
   assert.equal(

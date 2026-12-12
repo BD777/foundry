@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 register("./bundler-resolve.mjs", import.meta.url);
-const { resources } = await import("../src/i18n/resources.ts");
+const { resources: bundled } = await import("../src/i18n/resources.ts");
+const { zhCN } = await import("../src/i18n/zh-CN.ts");
+const resources = { ...bundled, "zh-CN": zhCN };
 const { browserLocale, resolveLocale, i18n } =
   await import("../src/i18n/index.ts");
 

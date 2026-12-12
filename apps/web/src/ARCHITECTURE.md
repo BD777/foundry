@@ -47,6 +47,21 @@ implementing their state machines inline.
 It must not own a page's filters, form drafts, expanded rows, directory lookup,
 or other view-only state.
 
+### Code loading
+
+Code loads per page. `app/lazy-pages.ts` is the one place that names page
+chunks: each page's component is a `lazy` import of its feature facade (or app
+view), and `preloadPage(view)` starts the fetch for a view on intent (sidebar
+hover/focus) and for the route the tab opened on (`main.tsx`). `App.tsx` holds
+one `Suspense` around the active view with no fallback of its own: the page
+shows its own loading state once mounted. A new page adds its loader there
+(`viewChunks` is typed over every view). Widgets that are heavy and rarely seen
+(Mermaid, the file diff) import on first render where they draw. A chunk that
+fails to load after a deploy reloads the tab like a stale build
+(`app/stale-chunk.ts`). Nothing outside `lazy-pages.ts` imports a page's
+component statically; shared code a page and the shell both need lives in a
+module neither loads lazily.
+
 ### Feature layer
 
 Each folder under `features/` is a vertical slice. It may contain a facade,

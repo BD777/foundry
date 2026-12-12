@@ -166,6 +166,8 @@ export interface FoundrySidebarProps<T extends string> {
   languageControl?: ReactNode;
   navSections: Array<SidebarNavSection<T>>;
   onNavSelect: (id: T) => void;
+  /** The pointer reached or focus entered an entry: a chance to get ready for its page. */
+  onNavIntent?: (id: T) => void;
   onThemeToggle?: () => void;
   onToggleCollapsed?: () => void;
   /**
@@ -184,6 +186,7 @@ export function FoundrySidebar<T extends string>({
   languageControl,
   navSections,
   onNavSelect,
+  onNavIntent,
   onThemeToggle,
   onToggleCollapsed,
   status,
@@ -199,6 +202,7 @@ export function FoundrySidebar<T extends string>({
   const navigation = (select: (id: T) => void) => (
     <SidebarNav
       activeItemId={activeItemId}
+      onIntent={onNavIntent}
       onSelect={select}
       sections={navSections}
     />
@@ -387,12 +391,14 @@ function SidebarInterfaceControls({
 
 export interface SidebarNavProps<T extends string> {
   activeItemId?: T;
+  onIntent?: (id: T) => void;
   onSelect: (id: T) => void;
   sections: Array<SidebarNavSection<T>>;
 }
 
 export function SidebarNav<T extends string>({
   activeItemId,
+  onIntent,
   onSelect,
   sections,
 }: SidebarNavProps<T>) {
@@ -504,6 +510,7 @@ export function SidebarNav<T extends string>({
                         itemRefs.current.delete(item.id);
                       }
                     }}
+                    onIntent={onIntent}
                     onSelect={onSelect}
                   />
                 ))}
@@ -526,6 +533,7 @@ interface SidebarNavButtonProps<T extends string> {
   active: boolean;
   item: SidebarNavItem<T>;
   scopeLabel: string;
+  onIntent?: (id: T) => void;
   onSelect: (id: T) => void;
   refCallback?: (node: HTMLButtonElement | null) => void;
 }
@@ -534,6 +542,7 @@ function SidebarNavButton<T extends string>({
   active,
   item,
   scopeLabel,
+  onIntent,
   onSelect,
   refCallback,
 }: SidebarNavButtonProps<T>) {
@@ -555,6 +564,8 @@ function SidebarNavButton<T extends string>({
         data-foundry-sidebar-nav-link="true"
         data-state={active ? "active" : "idle"}
         onClick={() => onSelect(item.id)}
+        onFocus={() => onIntent?.(item.id)}
+        onPointerEnter={() => onIntent?.(item.id)}
         ref={refCallback}
         variant="nav"
       >
