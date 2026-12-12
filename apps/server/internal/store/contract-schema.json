@@ -9661,6 +9661,10 @@
         "executionBudget": { "$ref": "#/$defs/SessionExecutionBudget" },
         "id": { "type": "string" },
         "prompt": { "type": "string" },
+        "promptTruncated": {
+          "description": "`promptTruncated` is set on a list read (`view=list`) that cut `prompt` to its first characters; the session's own read has it whole.",
+          "type": "boolean"
+        },
         "attachments": {
           "type": "array",
           "items": { "$ref": "#/$defs/ChatAttachment" }
@@ -9820,6 +9824,10 @@
             "prompt": {
               "description": "`prompt` is the session's opening goal.",
               "type": "string"
+            },
+            "promptTruncated": {
+              "description": "`promptTruncated` is set on a list read (`view=list`) that cut `prompt` to its first characters; the session's own read has it whole.",
+              "type": "boolean"
             },
             "input": {
               "description": "`input` is the latest message sent to the session; Status describes it.",

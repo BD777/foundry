@@ -3,7 +3,7 @@ import type {
   AgentSession,
   PersonalAgent,
   PersonalAgentItem,
-  PersonalAgentOperation,
+  PersonalAgentOperationSummary,
   PersonalAgentOverview,
   PersonalAgentProposal,
   PersonalAgentTask,
@@ -48,7 +48,9 @@ export function useAssistant(assistantId?: string) {
   const [load, setLoad] = useState<AssistantLoad>({ state: "loading" });
   const [proposals, setProposals] = useState<PersonalAgentProposal[]>([]);
   const [tasks, setTasks] = useState<PersonalAgentTask[]>([]);
-  const [operations, setOperations] = useState<PersonalAgentOperation[]>([]);
+  const [operations, setOperations] = useState<PersonalAgentOperationSummary[]>(
+    [],
+  );
   const [listsError, setListsError] = useState("");
   const openItems = usePersonalItems(assistantId, openItemsQuery);
   const todayItems = usePersonalItems(assistantId, finishedItemsQuery);

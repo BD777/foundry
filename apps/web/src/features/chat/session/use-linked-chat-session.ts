@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentSession } from "@bd777/foundry-protocol";
 import {
-  getAgentSession,
+  getAgentSessionSummary,
   isAbortError,
   isNotFoundForCaller,
 } from "../../../api";
@@ -33,7 +33,8 @@ export function linkedChatOutcome(
   if (session.workspaceId !== workspaceId) {
     return { state: "elsewhere", workspaceId: session.workspaceId };
   }
-  // The transcript loads as for any chat: a recent window, older on request.
+  // The read is the summary; the transcript loads as for any chat: a recent
+  // window, older on request.
   return { state: "found", session: { ...session, events: undefined } };
 }
 
@@ -71,7 +72,7 @@ export function useLinkedChatSession({
     const held = resultRef.current;
     if (!wanted || (held?.key === key && held.attempt === attempt)) return;
     const controller = new AbortController();
-    getAgentSession(id, { signal: controller.signal }).then(
+    getAgentSessionSummary(id, { signal: controller.signal }).then(
       (session) => {
         if (controller.signal.aborted) return;
         setResult({

@@ -240,6 +240,9 @@ type AgentSession struct {
 	// Prompt `prompt` is the session's opening goal.
 	Prompt string `json:"prompt"`
 
+	// PromptTruncated `promptTruncated` is set on a list read (`view=list`) that cut `prompt` to its first characters; the session's own read has it whole.
+	PromptTruncated bool `json:"promptTruncated,omitempty"`
+
 	// Input `input` is the latest message sent to the session; Status describes it.
 	Input SessionInput `json:"input"`
 
@@ -713,7 +716,10 @@ type SessionInput struct {
 	ExecutionBudget *SessionExecutionBudget `json:"executionBudget,omitempty"`
 	ID              string                  `json:"id"`
 	Prompt          string                  `json:"prompt"`
-	Attachments     []ChatAttachment        `json:"attachments,omitempty"`
+
+	// PromptTruncated `promptTruncated` is set on a list read (`view=list`) that cut `prompt` to its first characters; the session's own read has it whole.
+	PromptTruncated bool             `json:"promptTruncated,omitempty"`
+	Attachments     []ChatAttachment `json:"attachments,omitempty"`
 
 	// Annotations `annotations` are the answer passages the person annotated in this message.
 	Annotations           []SessionInputAnnotation `json:"annotations,omitempty"`

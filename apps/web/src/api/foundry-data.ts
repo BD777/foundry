@@ -27,11 +27,12 @@ export async function loadFoundryData(
   activeWorkspaceId?: string,
   options: RequestOptions & { fields?: readonly FoundryDataField[] } = {},
 ): Promise<FoundryDataLoadResult> {
-  const params = new URLSearchParams();
+  // Session rows carry a prompt preview; a session's own read has it whole.
+  const params = new URLSearchParams({ view: "list" });
   if (activeWorkspaceId) params.set("workspaceId", activeWorkspaceId);
   const fields = options.fields ? [...new Set(options.fields)].sort() : [];
   if (fields.length) params.set("fields", fields.join(","));
-  const query = params.toString() ? `?${params.toString()}` : "";
+  const query = `?${params.toString()}`;
   const selection = fields.length ? fields : undefined;
   try {
     return await getFoundryData(
@@ -49,7 +50,7 @@ export async function loadFoundryData(
       error.status === 404
     ) {
       return getFoundryData(
-        `/api/foundry-data?workspaceId=${noWorkspaceSelected}`,
+        `/api/foundry-data?view=list&workspaceId=${noWorkspaceSelected}`,
         options,
       );
     }

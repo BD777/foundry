@@ -6,7 +6,7 @@ import type {
   PersonalAgentItemPlanChoice,
   PersonalAgentItemReport,
   PersonalAgentItemStatus,
-  PersonalAgentOperation,
+  PersonalAgentOperationSummary,
 } from "@bd777/foundry-protocol";
 import {
   deletePersonalAgentItem,
@@ -288,7 +288,7 @@ export function usePersonalItemReport(
 /** The assistant's runs; a plan shows the latest one of its item. */
 export function usePersonalOperations(
   assistantId: string | undefined,
-): LiveRead<PersonalAgentOperation[]> {
+): LiveRead<PersonalAgentOperationSummary[]> {
   return useLiveRead(
     () => listPersonalAgentOperations(assistantId),
     JSON.stringify(["operations", assistantId ?? ""]),

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type {
   PersonalAgentItemPlan,
   PersonalAgentListItem,
-  PersonalAgentOperation,
+  PersonalAgentOperationSummary,
 } from "@bd777/foundry-protocol";
 import { cancelPendingPersonalAgentOperation } from "../../api";
 import { Button } from "../../components/ui/button";
@@ -46,7 +46,7 @@ export function ItemPlan({
   assistantId?: string;
   item: PersonalAgentListItem;
   items: PersonalAgentListItem[];
-  operations: PersonalAgentOperation[];
+  operations: PersonalAgentOperationSummary[];
   onSave?: (
     item: PersonalAgentListItem,
     plan: PersonalAgentItemPlan,
@@ -454,7 +454,7 @@ export function ItemPlan({
 
 /** Whether the plan records evidence from the run's session, observed after the run was dispatched. */
 function runHasEvidence(
-  run: PersonalAgentOperation,
+  run: PersonalAgentOperationSummary,
   evidence: PersonalAgentItemPlan["evidence"],
 ): boolean {
   if (!run.sessionId) return false;

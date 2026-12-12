@@ -34,3 +34,9 @@ export interface PersonalAgentOperation {
   createdAt: string;
   updatedAt: string;
 }
+
+/** An operation as a list read (`view=list`) carries it: no prompt, no binding. */
+export type PersonalAgentOperationSummary = Omit<
+  PersonalAgentOperation,
+  "prompt" | "binding"
+>;

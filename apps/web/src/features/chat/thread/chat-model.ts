@@ -270,7 +270,10 @@ function chatMessagesForSession(
   // their prompt alone, and a list projection has no events yet. It takes
   // the id of the input's own event, so the sender's outbox copy and the
   // event that lands later are this same row.
+  // A list row's prompt is a preview (`promptTruncated`): the whole one
+  // comes with the session's own read.
   if (
+    !session.input?.promptTruncated &&
     !session.events?.some(
       (event) => event.label === sessionEventLabels.userMessage,
     )
