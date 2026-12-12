@@ -7,8 +7,8 @@ import type {
 } from "@bd777/foundry-protocol";
 import {
   controlSessionWork,
+  getSessionWorkPanel,
   isDatabaseBusy,
-  listSessionWork,
 } from "../../../api";
 import { onStreamEvent } from "../../../stream";
 import { isSidebarWork, workActions } from "./chat-work-state";
@@ -18,6 +18,10 @@ import { isSidebarWork, workActions } from "./chat-work-state";
  * retry; the server's Retry-After for that answer is 2 seconds.
  */
 export const workBusyRetryMs = 2000;
+
+function tabVisible(): boolean {
+  return document.visibilityState !== "hidden";
+}
 
 export function useSessionWork(sessionId?: string) {
   const [list, setList] = useState<SessionWorkList>();
@@ -36,7 +40,7 @@ export function useSessionWork(sessionId?: string) {
     try {
       let answer: SessionWorkList;
       try {
-        answer = await listSessionWork(sessionId);
+        answer = await getSessionWorkPanel(sessionId);
       } catch (e) {
         // A locked database is momentary: show that the panel is retrying
         // and read once more after a pause; polls wait for that retry.
@@ -44,7 +48,7 @@ export function useSessionWork(sessionId?: string) {
         setRetrying(true);
         await new Promise((resolve) => setTimeout(resolve, workBusyRetryMs));
         if (version !== epoch.current) return;
-        answer = await listSessionWork(sessionId);
+        answer = await getSessionWorkPanel(sessionId);
       }
       if (version === epoch.current) {
         setList(answer);
@@ -71,7 +75,14 @@ export function useSessionWork(sessionId?: string) {
     setControlError(undefined);
     retry.current = undefined;
     void refresh();
-    const poll = setInterval(() => void refresh(), 3000);
+    // A hidden tab reads nothing and catches up once when shown.
+    const poll = setInterval(() => {
+      if (tabVisible()) void refresh();
+    }, 3000);
+    const onVisibility = () => {
+      if (tabVisible()) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     const stop = onStreamEvent(
       "agent_session_event",
       (event) => {
@@ -82,6 +93,7 @@ export function useSessionWork(sessionId?: string) {
     );
     return () => {
       clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisibility);
       stop();
       epoch.current++;
     };
