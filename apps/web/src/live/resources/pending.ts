@@ -8,27 +8,40 @@ import {
 import { defineLiveResource } from "../define";
 
 /**
- * How often what is open is read while shown even without an announcement:
- * an open item can expire, and the recently resolved window moves, with the
- * clock alone.
+ * How often pending items are read while shown even without an announcement,
+ * as before CHAT-31: some requests are written only when the list is read
+ * (inbox failures, re-authorization, connector-write proposals), an open
+ * item can expire and the recently resolved window moves with the clock.
+ * Reads are conditional: an unchanged answer is a 304 without a body.
  */
-const pendingClockMs = 60_000;
+const pendingClockMs = 20_000;
 
-const pendingItemsChanged = (payload: AccountDataChangedPayload) =>
-  payload.resources.includes("pendingItems") ? "read" : undefined;
+/**
+ * What changes pending items without a `pendingItems` announcement: the
+ * assistant's inbox (its failures become requests), and chats archived,
+ * restored or removed (the counts leave out items of archived chats).
+ */
+const pendingItemsChanged = {
+  account_data_changed: (
+    payload: AccountDataChangedPayload,
+  ): "read" | undefined =>
+    payload.resources.some(
+      (resource) =>
+        resource === "pendingItems" || resource === "assistantInbox",
+    )
+      ? "read"
+      : undefined,
+  chat_layout_changed: (): "read" => "read",
+  chats_changed: (): "read" => "read",
+};
 
 /** The person's open items in numbers: the sidebar, the title, each chat. */
 export const pendingCounts = defineLiveResource<PendingCountsBody>({
   name: "pendingCounts",
   scope: "account",
   read: (_, signal) => getPendingCounts({ signal }),
-  changedBy: { account_data_changed: pendingItemsChanged },
-  fallback: {
-    pollMs: pendingClockMs,
-    while: (counts) =>
-      counts !== undefined &&
-      counts.open + counts.assistantOpen + counts.noticeOpen > 0,
-  },
+  changedBy: pendingItemsChanged,
+  fallback: { pollMs: pendingClockMs },
 });
 
 /**
@@ -40,7 +53,7 @@ export const pendingInbox = defineLiveResource<PendingItemList>({
   name: "pendingInbox",
   scope: "account",
   read: (_, signal) => listPendingItems({ signal }),
-  changedBy: { account_data_changed: pendingItemsChanged },
+  changedBy: pendingItemsChanged,
   fallback: { pollMs: pendingClockMs },
   releaseMs: 10 * 60_000,
 });
@@ -55,9 +68,6 @@ export const openPendingItems = defineLiveResource<
   key: ({ sessionId }) => sessionId ?? "",
   read: ({ sessionId }, signal) =>
     listPendingItems({ signal, open: true, sessionId }),
-  changedBy: { account_data_changed: pendingItemsChanged },
-  fallback: {
-    pollMs: pendingClockMs,
-    while: (list) => Boolean(list?.items.length),
-  },
+  changedBy: pendingItemsChanged,
+  fallback: { pollMs: pendingClockMs },
 });

@@ -60,7 +60,7 @@ func TestPendingCountsAndScopedReadsAgreeWithTheList(t *testing.T) {
 	}
 
 	list, _ := f.read("/api/pending-items")
-	if len(list.Items) != 6 || list.Open != 3 || list.IssueOpen != 1 || list.NoticeOpen != 1 || list.AssistantOpen != 1 || list.BySession[f.session.ID] != 2 {
+	if len(list.Items) != 6 || list.Open != 3 || list.WithoutIssues.Open != 2 || list.NoticeOpen != 1 || list.AssistantOpen != 1 || list.BySession[f.session.ID] != 2 {
 		t.Fatalf("list: %d items, counts %+v", len(list.Items), list.pendingCounts)
 	}
 	if counts := f.counts(); !reflect.DeepEqual(counts, list.pendingCounts) {
@@ -92,6 +92,40 @@ func TestPendingCountsAndScopedReadsAgreeWithTheList(t *testing.T) {
 	}
 	if _, status := f.read("/api/pending-items?state=done"); status != http.StatusBadRequest {
 		t.Fatalf("state=done status = %d, want 400", status)
+	}
+}
+
+// Without Issues, every item that belongs to an Issue is left out of every
+// count: the person's requests, the assistant's, the notices and each chat's.
+func TestPendingCountsWithoutIssuesLeaveOutIssueItems(t *testing.T) {
+	t.Parallel()
+	f := newPendingFixture(t)
+	ctx := context.Background()
+	userID := f.session.CreatedByUserID
+	item := func(key string, source string, handler string, issueID string) store.PendingItem {
+		return store.PendingItem{UserID: userID, WorkspaceID: "ws_pending", SessionID: f.session.ID, IssueID: issueID, Source: source, Key: key, MessageID: "in/" + key, Title: key, Excerpt: key, Note: key, Handler: handler}
+	}
+	for _, recorded := range []store.PendingItem{
+		item("question", store.PendingSourceQuestion, store.PendingHandlerPerson, ""),
+		item("issue-question", store.PendingSourceQuestion, store.PendingHandlerPerson, "iss_counts"),
+		item("assistant", store.PendingSourceQuestion, store.PendingHandlerAssistant, ""),
+		item("issue-assistant", store.PendingSourceQuestion, store.PendingHandlerAssistant, "iss_counts"),
+		item("notice", store.PendingSourceNotice, store.PendingHandlerPerson, ""),
+		item("issue-notice", store.PendingSourceNotice, store.PendingHandlerPerson, "iss_counts"),
+	} {
+		if _, _, err := f.server.store.RecordPendingItem(ctx, recorded); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	counts := f.counts()
+	with := pendingTally{Open: 2, AssistantOpen: 2, NoticeOpen: 2, BySession: map[string]int{f.session.ID: 2}}
+	without := pendingTally{Open: 1, AssistantOpen: 1, NoticeOpen: 1, BySession: map[string]int{f.session.ID: 1}}
+	if !reflect.DeepEqual(counts.pendingTally, with) || !reflect.DeepEqual(counts.WithoutIssues, without) {
+		t.Fatalf("counts %+v without Issues %+v, want %+v and %+v", counts.pendingTally, counts.WithoutIssues, with, without)
+	}
+	if list, _ := f.read("/api/pending-items"); !reflect.DeepEqual(list.pendingCounts, counts) {
+		t.Fatalf("list counts %+v, counts %+v", list.pendingCounts, counts)
 	}
 }
 

@@ -28,7 +28,7 @@ function emit(type, payload) {
 }
 const { usePendingItems, prefetchPendingInbox } =
   await import("../src/features/pending/use-pending-items.ts");
-const { usePendingCounts } =
+const { usePendingCounts, countsOf, changedCounts } =
   await import("../src/features/pending/pending-counts.ts");
 const { liveStore } = await import("../src/live/index.ts");
 // Each test reads its own server; nothing held keeps the process alive.
@@ -47,6 +47,18 @@ const item = (fields) => ({
   updatedAt: "2026-10-29T08:00:00Z",
   ...fields,
 });
+
+/** Counts without any Issue item: both tallies are the same. */
+const tallied = (fields) => {
+  const tally = {
+    open: 0,
+    assistantOpen: 0,
+    noticeOpen: 0,
+    bySession: {},
+    ...fields,
+  };
+  return { ...tally, withoutIssues: tally };
+};
 
 const answer = (data) =>
   new Response(JSON.stringify(data), {
@@ -86,10 +98,15 @@ test("the shell reads only the counts, without the Issues' share while Issues ar
   const paths = serverWith({
     counts: {
       open: 3,
-      issueOpen: 1,
-      assistantOpen: 1,
+      assistantOpen: 2,
       noticeOpen: 2,
-      bySession: { sess_1: 2 },
+      bySession: { sess_1: 3 },
+      withoutIssues: {
+        open: 2,
+        assistantOpen: 1,
+        noticeOpen: 1,
+        bySession: { sess_1: 2 },
+      },
     },
     list: { items: [] },
   });
@@ -103,7 +120,7 @@ test("the shell reads only the counts, without the Issues' share while Issues ar
     assert.deepEqual(seen, {
       open: 2,
       assistantOpen: 1,
-      noticeOpen: 2,
+      noticeOpen: 1,
       bySession: { sess_1: 2 },
     });
   } finally {
@@ -130,13 +147,7 @@ test("a page reads the part of the list it shows", async () => {
 
 test("a change of the person's items reads the counts and the lists shown, nothing else", async () => {
   const paths = serverWith({
-    counts: {
-      open: 1,
-      issueOpen: 0,
-      assistantOpen: 0,
-      noticeOpen: 0,
-      bySession: { sess_1: 1 },
-    },
+    counts: tallied({ open: 1, bySession: { sess_1: 1 } }),
     list: { items: [item({})] },
   });
   const unmount = await mount(function Probe() {
@@ -207,13 +218,7 @@ test("the Pending page's list read ahead opens with the page", async () => {
 
 test("an answer lowers the counts at once, before the read that confirms it", async () => {
   serverWith({
-    counts: {
-      open: 2,
-      issueOpen: 0,
-      assistantOpen: 0,
-      noticeOpen: 0,
-      bySession: { sess_1: 2 },
-    },
+    counts: tallied({ open: 2, bySession: { sess_1: 2 } }),
     list: { items: [item({ id: "a" }), item({ id: "b" })] },
   });
   let seen;
@@ -242,4 +247,57 @@ test("an answer lowers the counts at once, before the read that confirms it", as
   } finally {
     await unmount();
   }
+});
+
+test("while Issues are off every count leaves out the Issues' items; on, it holds them", () => {
+  const body = {
+    open: 2,
+    assistantOpen: 2,
+    noticeOpen: 2,
+    bySession: { sess_1: 2 },
+    withoutIssues: {
+      open: 1,
+      assistantOpen: 1,
+      noticeOpen: 1,
+      bySession: { sess_1: 1 },
+    },
+  };
+  assert.deepEqual(countsOf(body, false), body.withoutIssues);
+  assert.deepEqual(countsOf(body, true), {
+    open: 2,
+    assistantOpen: 2,
+    noticeOpen: 2,
+    bySession: { sess_1: 2 },
+  });
+  assert.deepEqual(countsOf(body), body.withoutIssues, "Issues are off");
+});
+
+test("answering an Issue's item changes only the counts with Issues", () => {
+  const body = {
+    open: 2,
+    assistantOpen: 0,
+    noticeOpen: 0,
+    bySession: { sess_1: 2 },
+    withoutIssues: {
+      open: 1,
+      assistantOpen: 0,
+      noticeOpen: 0,
+      bySession: { sess_1: 1 },
+    },
+  };
+  const issueItem = item({ id: "i", issueId: "iss_1" });
+  const changed = changedCounts(body, issueItem, {
+    ...issueItem,
+    state: "done",
+  });
+  assert.equal(changed.open, 1);
+  assert.deepEqual(changed.withoutIssues, body.withoutIssues);
+  const plain = item({ id: "p" });
+  const answered = changedCounts(body, plain, { ...plain, state: "done" });
+  assert.deepEqual(answered.withoutIssues, {
+    open: 0,
+    assistantOpen: 0,
+    noticeOpen: 0,
+    bySession: {},
+  });
 });

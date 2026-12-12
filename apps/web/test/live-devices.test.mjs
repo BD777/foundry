@@ -27,9 +27,22 @@ test("a device list polls only while the server is still reading a device", () =
   }
 });
 
-test("the device list follows device status events; the catalog is not polled", () => {
+test("the device list follows device status events and owner-only device data changes; the catalog is not polled", () => {
   assert.equal(deviceConnectors.changedBy.device_status_changed(), "read");
-  assert.deepEqual(deviceConnectors.eventTypes, ["device_status_changed"]);
+  assert.deepEqual(deviceConnectors.eventTypes, [
+    "device_status_changed",
+    "foundry_data_changed",
+  ]);
+  const dataChanged = deviceConnectors.changedBy.foundry_data_changed;
+  assert.equal(
+    dataChanged({ workspaceId: "", resources: ["devices"] }),
+    "read",
+  );
+  assert.equal(dataChanged({ workspaceId: "" }), "read");
+  assert.equal(
+    dataChanged({ workspaceId: "w", resources: ["chats"] }),
+    undefined,
+  );
   assert.equal(connectorCatalog.fallback.whileStreamDown, false);
   assert.equal(connectorCatalog.fallback.pollMs, undefined);
 });

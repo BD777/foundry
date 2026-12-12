@@ -328,13 +328,16 @@ export function listPendingItems(
  * What is open, in numbers: the shell's sidebar count and each chat's count,
  * without the items (GET /api/pending-items/counts).
  */
-export interface PendingCountsBody {
+export interface PendingCountsBody extends PendingTally {
+  /** The same counts without the items that belong to an Issue. */
+  withoutIssues: PendingTally;
+}
+
+export interface PendingTally {
   /** Open requests the person handles (notices are not counted). */
   open: number;
   assistantOpen: number;
   noticeOpen: number;
-  /** The part of `open` that belongs to an Issue. */
-  issueOpen: number;
   bySession: Record<string, number>;
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import type { PendingCountsBody, PendingItem } from "../../api";
+import type { PendingCountsBody, PendingItem, PendingTally } from "../../api";
 import { liveStore, pendingCounts, useLive, useLiveMutation } from "../../live";
 import { issuesEnabled } from "../../lib/feature-flags";
 import { pendingRequest } from "./pending-model";
@@ -45,23 +45,23 @@ export function countPending(items: readonly PendingItem[]): PendingCounts {
 }
 
 /** The Server's counts as the app shows them: without Issues while they are off. */
-function countsOf(body: PendingCountsBody): PendingCounts {
-  return {
-    open: body.open - (issuesEnabled ? 0 : body.issueOpen),
-    assistantOpen: body.assistantOpen,
-    noticeOpen: body.noticeOpen,
-    bySession: body.bySession,
-  };
+export function countsOf(
+  body: PendingCountsBody,
+  withIssues = issuesEnabled,
+): PendingCounts {
+  const { open, assistantOpen, noticeOpen, bySession } = withIssues
+    ? body
+    : body.withoutIssues;
+  return { open, assistantOpen, noticeOpen, bySession };
 }
 
-/** One item's change to the Server's counts: before → after. */
-function changedCounts(
-  body: PendingCountsBody,
-  before: PendingItem,
-  after: PendingItem,
-): PendingCountsBody {
-  const [was, now] = [countPending([before]), countPending([after])];
-  const bySession = { ...body.bySession };
+/** `tally` with `was` replaced by `now`. */
+function shifted(
+  tally: PendingTally,
+  was: PendingCounts,
+  now: PendingCounts,
+): PendingTally {
+  const bySession = { ...tally.bySession };
   for (const id of new Set([
     ...Object.keys(was.bySession),
     ...Object.keys(now.bySession),
@@ -73,20 +73,33 @@ function changedCounts(
     if (next > 0) bySession[id] = next;
     else delete bySession[id];
   }
-  const issue = (counts: PendingCounts, item: PendingItem) =>
-    item.issueId ? counts.open : 0;
   return {
-    open: Math.max(0, body.open - was.open + now.open),
-    issueOpen: Math.max(
-      0,
-      body.issueOpen - issue(was, before) + issue(now, after),
-    ),
+    open: Math.max(0, tally.open - was.open + now.open),
     assistantOpen: Math.max(
       0,
-      body.assistantOpen - was.assistantOpen + now.assistantOpen,
+      tally.assistantOpen - was.assistantOpen + now.assistantOpen,
     ),
-    noticeOpen: Math.max(0, body.noticeOpen - was.noticeOpen + now.noticeOpen),
+    noticeOpen: Math.max(0, tally.noticeOpen - was.noticeOpen + now.noticeOpen),
     bySession,
+  };
+}
+
+/** One item's change to the Server's counts: before → after. */
+export function changedCounts(
+  body: PendingCountsBody,
+  before: PendingItem,
+  after: PendingItem,
+): PendingCountsBody {
+  const [was, now] = [countPending([before]), countPending([after])];
+  const outsideIssues = (counts: PendingCounts, item: PendingItem) =>
+    item.issueId ? noCounts : counts;
+  return {
+    ...shifted(body, was, now),
+    withoutIssues: shifted(
+      body.withoutIssues,
+      outsideIssues(was, before),
+      outsideIssues(now, after),
+    ),
   };
 }
 
