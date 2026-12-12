@@ -1077,7 +1077,7 @@ test("with nothing pending the page says so", async () => {
 });
 
 test("the open chat pins what it waits for above its composer, and opens into the items", async () => {
-  const { PendingChatBar } =
+  const { PendingChatBarView: PendingChatBar } =
     await import("../src/features/pending/pending-chat-bar.tsx");
   const pending = {
     list: {
@@ -2882,7 +2882,7 @@ test("the list's own counts leave notices out: open, per chat and apart", async 
 });
 
 test("a chat's bar counts its requests, not a notice posted in it", async () => {
-  const { PendingChatBar } =
+  const { PendingChatBarView: PendingChatBar } =
     await import("../src/features/pending/pending-chat-bar.tsx");
   const pending = {
     list: {

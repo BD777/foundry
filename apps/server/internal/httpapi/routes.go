@@ -385,6 +385,7 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/workspace-chat-read-state", s.handleWorkspaceChatReadStates, personOnly()),
 		fn("PUT /api/agent-sessions/{id}/chat-read-state", s.handleSetWorkspaceChatReadState, personOnly()),
 		fn("GET /api/pending-items", s.handleListPendingItems, personOnly()),
+		fn("GET /api/pending-items/counts", s.handlePendingCounts, personOnly()),
 		fn("POST /api/pending-items/{id}/state", s.handleSetPendingItemState, personOnly()),
 		fn("POST /api/pending-items/{id}/retry", s.handleRetryPendingItem, personOnly()),
 		fn("POST /api/pending-items/{id}/decide", s.handleDecidePendingItem, personOnly()),

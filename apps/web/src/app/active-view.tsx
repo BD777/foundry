@@ -39,7 +39,8 @@ import {
   PendingFeature,
   PendingItemCard,
   pendingCards,
-  type PendingItems,
+  usePendingItems,
+  type PendingItemsScope,
   type PendingDrafts,
 } from "../features/pending";
 import { ProfilesFeature } from "../features/profiles";
@@ -93,8 +94,6 @@ export interface ActiveViewProps extends AppViewContext {
   onProviderTabChange: (tab: ProviderTab) => void;
   providerTab: ProviderTab;
   onWorkspaceEvent: (event: WorkspacesFeatureEvent) => Promise<boolean | void>;
-  /** The person's pending items, read once for the whole shell. */
-  pending: PendingItems;
   sidebarCollapsed: boolean;
 }
 
@@ -112,7 +111,6 @@ export function ActiveView({
   onProviderTabChange,
   providerTab,
   onWorkspaceEvent,
-  pending,
   sidebarCollapsed,
   ...context
 }: ActiveViewProps) {
@@ -124,6 +122,8 @@ export function ActiveView({
   const selectedItemId = location.selectedItemId;
   const [source, setSource] = useState<ItemSource>();
   useEffect(() => setSource(undefined), [activeView, selectedItemId]);
+  const listScope = pendingScopeOf(activeView);
+  const pending = usePendingItems(listScope ?? "open", listScope !== undefined);
   const pendingDrafts = useMemo<PendingDrafts>(
     () => new Map(),
     [selectedItemId],
@@ -318,7 +318,6 @@ export function ActiveView({
               key={source.sessionId}
               notify={setNotice}
               onClose={() => setSource(undefined)}
-              pending={pending}
               source={source}
               viewerId={account.user?.id}
             />
@@ -369,7 +368,6 @@ export function ActiveView({
               key={source.entry?.id ?? source.sessionId}
               notify={setNotice}
               onClose={() => setSource(undefined)}
-              pending={pending}
               source={source}
               viewerId={account.user?.id}
             />
@@ -658,4 +656,23 @@ function IssuesView({
       profiles={data.agentProfiles}
     />
   );
+}
+
+/**
+ * The part of the person's pending items a page shows: all of it on the
+ * Pending page, the open items where request cards stand (the assistant, an
+ * item, the assistant's settings), and nothing elsewhere: the sidebar's
+ * numbers come from the counts.
+ */
+function pendingScopeOf(view: string): PendingItemsScope | undefined {
+  switch (view) {
+    case "pending":
+      return "all";
+    case "assistant":
+    case "items":
+    case "assistantSettings":
+      return "open";
+    default:
+      return undefined;
+  }
 }
