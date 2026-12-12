@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { after, beforeEach } from "node:test";
+import test, { after, afterEach } from "node:test";
 import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 const { window } = await setupDom({
@@ -27,10 +27,9 @@ const { mixedSidebarInventory } =
 // A closed window's page reads as hidden: it closes after every test.
 after(() => window.happyDOM.close());
 
-// Entries an earlier test left held in the live store are read anew.
-beforeEach(async () =>
-  (await import("../src/live/index.ts")).liveStore.clear(),
-);
+// What a test leaves held in the live store is dropped: the next test reads
+// anew, and no held entry keeps the process alive.
+afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
 
 test("sidebar controller cannot post bulk/hidden controls and retries a visible timer with the same key", async () => {
   let items = mixedSidebarInventory();

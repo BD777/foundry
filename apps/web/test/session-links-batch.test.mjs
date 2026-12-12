@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import { act, createElement } from "react";
 import { mockJsonFetch, setupDom } from "./harness/dom.mjs";
 
@@ -40,6 +40,9 @@ function Names({ ids, seen }) {
 // DEV-395: many chats name the same sessions. One batch read names every
 // linked session the page shows, a session the person may not view is named
 // nothing, and a change to one is read for that one alone (live/ sessionLink).
+// Nothing a test leaves held in the live store keeps the process alive.
+afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
+
 test("linked sessions are named by one batch read and follow their changes", async () => {
   let title = "Alpha";
   const fetch = mockJsonFetch((method, url) => {

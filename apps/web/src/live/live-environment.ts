@@ -16,13 +16,7 @@ export const browserLiveEnvironment: LiveEnvironment = {
     onStreamLifecycle: (lifecycle) => onStreamLifecycle(lifecycle),
   },
   now: () => Date.now(),
-  setTimer(run, ms) {
-    const timer = setTimeout(run, ms);
-    // A browser's timer is a number. Under Node (tests) a held entry's
-    // timer must not keep the process alive.
-    (timer as { unref?: () => void }).unref?.();
-    return timer;
-  },
+  setTimer: (run, ms) => setTimeout(run, ms),
   clearTimer: (timer) =>
     clearTimeout(timer as ReturnType<typeof setTimeout> | undefined),
   visibility: {

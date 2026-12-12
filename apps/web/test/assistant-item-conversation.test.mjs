@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import test, { beforeEach } from "node:test";
+import test, { afterEach } from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
@@ -71,10 +71,9 @@ async function eventually(assertion) {
   }
 }
 
-// Entries an earlier test left held in the live store are read anew.
-beforeEach(async () =>
-  (await import("../src/live/index.ts")).liveStore.clear(),
-);
+// What a test leaves held in the live store is dropped: the next test reads
+// anew, and no held entry keeps the process alive.
+afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
 
 test("home and item scope stay isolated on initial fetch, live events, rollover, resync and inbox actions", async () => {
   const stored = new Map(

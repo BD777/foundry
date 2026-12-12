@@ -7,7 +7,7 @@
 //   the page used to keep its error until someone pressed retry.
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import test, { beforeEach } from "node:test";
+import test, { afterEach } from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
@@ -140,10 +140,9 @@ function deferred() {
   return { promise, resolve };
 }
 
-// Entries an earlier test left held in the live store are read anew.
-beforeEach(async () =>
-  (await import("../src/live/index.ts")).liveStore.clear(),
-);
+// What a test leaves held in the live store is dropped: the next test reads
+// anew, and no held entry keeps the process alive.
+afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
 
 test("a read started before a completion keeps the completion it overtook", async () => {
   stored = session();

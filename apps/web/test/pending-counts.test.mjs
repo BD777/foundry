@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import test, { afterEach } from "node:test";
 import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 
@@ -31,8 +31,8 @@ const { usePendingItems, prefetchPendingInbox } =
 const { usePendingCounts } =
   await import("../src/features/pending/pending-counts.ts");
 const { liveStore } = await import("../src/live/index.ts");
-// Each test reads its own server.
-beforeEach(() => liveStore.clear());
+// Each test reads its own server; nothing held keeps the process alive.
+afterEach(() => liveStore.clear());
 
 const item = (fields) => ({
   id: "pnd_1",
