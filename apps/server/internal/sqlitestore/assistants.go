@@ -508,14 +508,31 @@ func (s *Store) createPersonalAgent(ctx context.Context, agent store.PersonalAge
 		}
 		return store.PersonalAgent{}, fmt.Errorf("create assistant: %w", err)
 	}
+	// The person's requests list their assistants.
+	s.accountDataChanged(agent.UserID, "", store.AccountDataPendingItems)
 	return agent, nil
 }
 
+// RenameAssistant renames it; the person's requests name it.
 func (s *Store) RenameAssistant(ctx context.Context, assistantID, name string) (store.PersonalAgent, error) {
-	if err := s.updatePersonalAgent(ctx, assistantID, `name = ?, updated_at = ?`, strings.TrimSpace(name), paNow()); err != nil {
-		return store.PersonalAgent{}, err
-	}
-	return s.GetAssistant(ctx, assistantID)
+	var renamed store.PersonalAgent
+	err := s.withTx(ctx, func(tx *Store) error {
+		before, err := tx.GetAssistant(ctx, assistantID)
+		if err != nil {
+			return err
+		}
+		if err := tx.updatePersonalAgent(ctx, assistantID, `name = ?, updated_at = ?`, strings.TrimSpace(name), paNow()); err != nil {
+			return err
+		}
+		if renamed, err = tx.GetAssistant(ctx, assistantID); err != nil {
+			return err
+		}
+		if renamed.Name != before.Name {
+			tx.accountDataChanged(renamed.UserID, "", store.AccountDataPendingItems)
+		}
+		return nil
+	})
+	return renamed, err
 }
 
 func (s *Store) DeleteAssistant(ctx context.Context, assistantID string) error {
@@ -567,6 +584,11 @@ func (s *Store) DeleteAssistant(ctx context.Context, assistantID string) error {
 		}
 		if _, err := tx.conn().ExecContext(ctx, `DELETE FROM assistants WHERE id = ?`, assistantID); err != nil {
 			return fmt.Errorf("delete assistant: %w", err)
+		}
+		// Its records left the person's lists, and its name their requests.
+		for _, data := range []store.AccountData{store.AccountDataPendingItems, store.AccountDataAssistantItems,
+			store.AccountDataAssistantInbox, store.AccountDataAssistantOperations, store.AccountDataAssistantUnread} {
+			tx.accountDataChanged(agent.UserID, "", data)
 		}
 		return nil
 	})

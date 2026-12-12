@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -171,7 +173,7 @@ func (s *Store) CreatePersonNotice(ctx context.Context, notice store.PersonNotic
 		}
 		if affected, _ := result.RowsAffected(); affected == 1 {
 			created = true
-			return nil
+			return tx.pendingNoticesChanged(ctx, notice.ItemID)
 		}
 		existing, err = queryPersonNotices(ctx, tx.conn(),
 			`SELECT `+personNoticeColumns+` FROM person_notices WHERE item_id = ? AND state IN (`+activeMarks+`) LIMIT 1`,
@@ -200,13 +202,10 @@ func (s *Store) DuePersonNotices(ctx context.Context, now time.Time, limit int) 
 func (s *Store) ClaimPersonNotice(ctx context.Context, id string, at time.Time) (store.PersonNotice, bool, error) {
 	var claimed []store.PersonNotice
 	err := s.withTx(ctx, func(tx *Store) error {
-		result, err := tx.conn().ExecContext(ctx, `UPDATE person_notices SET state = ?, attempts = attempts + 1, updated_at = ?
+		affected, err := tx.updatePersonNotices(ctx, "claim person notice", `UPDATE person_notices SET state = ?, attempts = attempts + 1, updated_at = ?
 			WHERE id = ? AND state = ?`, store.NoticeSending, personNoticeTimeText(at), id, store.NoticeQueued)
-		if err != nil {
-			return fmt.Errorf("claim person notice: %w", err)
-		}
-		if affected, _ := result.RowsAffected(); affected == 0 {
-			return nil
+		if err != nil || affected == 0 {
+			return err
 		}
 		claimed, err = queryPersonNotices(ctx, tx.conn(), `SELECT `+personNoticeColumns+` FROM person_notices WHERE id = ?`, id)
 		return err
@@ -221,65 +220,41 @@ func (s *Store) ClaimPersonNotice(ctx context.Context, id string, at time.Time) 
 }
 
 func (s *Store) SettlePersonNotice(ctx context.Context, id string, settlement store.PersonNoticeSettlement) (bool, error) {
-	result, err := s.conn().ExecContext(ctx, `UPDATE person_notices SET state = ?, provider_message_id = ?, next_attempt_at = ?,
+	affected, err := s.updatePersonNotices(ctx, "settle person notice", `UPDATE person_notices SET state = ?, provider_message_id = ?, next_attempt_at = ?,
 		ambiguous_at = ?, error_reason = ?, updated_at = ? WHERE id = ? AND state = ?`,
 		settlement.State, settlement.ProviderMessageID, personNoticeTimeText(settlement.NextAttemptAt),
 		personNoticeTimeText(settlement.AmbiguousAt), settlement.ErrorReason, personNoticeTimeText(settlement.At),
 		id, store.NoticeSending)
-	if err != nil {
-		return false, fmt.Errorf("settle person notice: %w", err)
-	}
-	affected, _ := result.RowsAffected()
-	return affected == 1, nil
+	return affected == 1, err
 }
 
 func (s *Store) FailPersonNotice(ctx context.Context, id, reason string, at time.Time) (bool, error) {
-	result, err := s.conn().ExecContext(ctx, `UPDATE person_notices SET state = ?, error_reason = ?, updated_at = ?
+	affected, err := s.updatePersonNotices(ctx, "fail person notice", `UPDATE person_notices SET state = ?, error_reason = ?, updated_at = ?
 		WHERE id = ? AND state IN (?, ?)`, store.NoticeFailed, reason, personNoticeTimeText(at), id, store.NoticeQueued, store.NoticeSending)
-	if err != nil {
-		return false, fmt.Errorf("fail person notice: %w", err)
-	}
-	affected, _ := result.RowsAffected()
-	return affected == 1, nil
+	return affected == 1, err
 }
 
 func (s *Store) SupersedePersonNotices(ctx context.Context, itemID string, at time.Time) (int, error) {
 	activeMarks, activeArgs := personNoticeActive()
-	result, err := s.conn().ExecContext(ctx, `UPDATE person_notices SET state = ?, updated_at = ?, card_stale = 1
+	return s.updatePersonNotices(ctx, "supersede person notices", `UPDATE person_notices SET state = ?, updated_at = ?, card_stale = 1
 		WHERE item_id = ? AND state IN (`+activeMarks+`)`,
 		append([]any{store.NoticeSuperseded, personNoticeTimeText(at), itemID}, activeArgs...)...)
-	if err != nil {
-		return 0, fmt.Errorf("supersede person notices: %w", err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("count superseded person notices: %w", err)
-	}
-	return int(affected), nil
 }
 
 func (s *Store) RecoverStalePersonNotices(ctx context.Context, before, at time.Time) (int, error) {
 	stamp := personNoticeTimeText(at)
-	result, err := s.conn().ExecContext(ctx, `UPDATE person_notices SET state = ?, next_attempt_at = ?,
+	return s.updatePersonNotices(ctx, "recover stale person notices", `UPDATE person_notices SET state = ?, next_attempt_at = ?,
 		ambiguous_at = CASE WHEN ambiguous_at = '' THEN ? ELSE ambiguous_at END, updated_at = ?
 		WHERE state = ? AND updated_at < ?`,
 		store.NoticeQueued, stamp, stamp, stamp, store.NoticeSending, personNoticeTimeText(before))
-	if err != nil {
-		return 0, fmt.Errorf("recover stale person notices: %w", err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("count recovered person notices: %w", err)
-	}
-	return int(affected), nil
 }
 
 // AnswerPersonNotice takes a sent notice's answer. The state check is the
 // compare-and-set that lets only the first reply settle the notice.
 func (s *Store) AnswerPersonNotice(ctx context.Context, id, by, text string, at time.Time) (bool, error) {
-	result, err := s.conn().ExecContext(ctx, `UPDATE person_notices SET state = ?, answered_by = ?, answer_text = ?, updated_at = ?, card_stale = 1
+	affected, err := s.updatePersonNotices(ctx, "answer person notice", `UPDATE person_notices SET state = ?, answered_by = ?, answer_text = ?, updated_at = ?, card_stale = 1
 		WHERE id = ? AND state = ?`, store.NoticeAnswered, by, text, personNoticeTimeText(at), id, store.NoticeSent)
-	return singleRowChanged(result, err, "answer person notice")
+	return affected == 1, err
 }
 
 func (s *Store) PersonNoticesNeedingRefresh(ctx context.Context, limit int) ([]store.PersonNotice, error) {
@@ -293,9 +268,9 @@ func (s *Store) ClearPersonNoticeRefresh(ctx context.Context, id, state string) 
 }
 
 func (s *Store) ReopenPersonNotice(ctx context.Context, id string, at time.Time) (bool, error) {
-	result, err := s.conn().ExecContext(ctx, `UPDATE person_notices SET state = ?, answered_by = '', answer_text = '', updated_at = ?
+	affected, err := s.updatePersonNotices(ctx, "reopen person notice", `UPDATE person_notices SET state = ?, answered_by = '', answer_text = '', updated_at = ?
 		WHERE id = ? AND state = ?`, store.NoticeSent, personNoticeTimeText(at), id, store.NoticeAnswered)
-	return singleRowChanged(result, err, "reopen person notice")
+	return affected == 1, err
 }
 
 func (s *Store) PersonNoticeByMessage(ctx context.Context, sinkID, providerMessageID string) (store.PersonNotice, bool, error) {
@@ -306,6 +281,47 @@ func (s *Store) PersonNoticeByMessage(ctx context.Context, sinkID, providerMessa
 		return store.PersonNotice{}, false, err
 	}
 	return notices[0], true, nil
+}
+
+// updatePersonNotices runs update, an UPDATE of notices' state, and tells
+// the people whose requests show those notices (pendingNoticesChanged). It
+// counts the notices it changed.
+func (s *Store) updatePersonNotices(ctx context.Context, action, update string, args ...any) (int, error) {
+	var items []string
+	err := scanRows(ctx, s.conn(), update+` RETURNING item_id`, func(rows *sql.Rows) error {
+		var item string
+		if err := rows.Scan(&item); err != nil {
+			return err
+		}
+		items = append(items, item)
+		return nil
+	}, args...)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", action, err)
+	}
+	return len(items), s.pendingNoticesChanged(ctx, items...)
+}
+
+// pendingNoticesChanged tells, once the write commits, the person of each
+// pending item whose notice changed: their requests show its state
+// (pendingNoticeView).
+func (s *Store) pendingNoticesChanged(ctx context.Context, itemIDs ...string) error {
+	if s.live == nil {
+		return nil
+	}
+	slices.Sort(itemIDs)
+	for _, id := range slices.Compact(itemIDs) {
+		var userID, workspaceID string
+		err := s.conn().QueryRowContext(ctx, `SELECT user_id, workspace_id FROM pending_items WHERE id = ?`, id).Scan(&userID, &workspaceID)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read the request of a notice: %w", err)
+		}
+		s.accountDataChanged(userID, workspaceID, store.AccountDataPendingItems)
+	}
+	return nil
 }
 
 func singleRowChanged(result sql.Result, err error, action string) (bool, error) {

@@ -176,8 +176,9 @@ func (s *Server) handleSetDeviceOutsideFiles(w http.ResponseWriter, r *http.Requ
 		writeResult(w, nil, err)
 		return
 	}
-	// Open chats drop or draw the links at once (device projections carry it).
-	s.dataChanges.changed("", fieldDevices)
+	// Open chats drop or draw the links at once (device projections carry
+	// it, to the device's owner only: withOutsideFilesSwitch).
+	s.dataChanges.changedForAccount(actor.AccountID(), fieldDevices)
 	writeJSON(w, http.StatusOK, map[string]bool{"enabled": *input.Enabled})
 }
 

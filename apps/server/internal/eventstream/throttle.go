@@ -15,6 +15,8 @@ type Throttle[K comparable, V any] struct {
 	mu      sync.Mutex
 	sent    map[K]time.Time
 	waiting map[K]V
+	// swept is when sent last dropped the keys quiet for a window.
+	swept time.Time
 }
 
 // ThrottleOptions say how a Throttle coalesces.
@@ -45,6 +47,7 @@ func (t *Throttle[K, V]) Add(key K, value V) {
 	}
 	wait := t.options.Window()
 	if t.options.Leading {
+		t.forgetQuiet(wait)
 		wait -= time.Since(t.sent[key])
 		if wait <= 0 {
 			t.sent[key] = time.Now()
@@ -56,6 +59,23 @@ func (t *Throttle[K, V]) Add(key K, value V) {
 	t.waiting[key] = value
 	t.mu.Unlock()
 	time.AfterFunc(wait, func() { t.flush(key) })
+}
+
+// forgetQuiet drops, at most once a window, the keys whose window passed:
+// a quiet key goes out at once whether it is remembered or not, so sent
+// holds only the keys of about the last two windows, however many keys
+// (sessions, people) ever passed.
+func (t *Throttle[K, V]) forgetQuiet(window time.Duration) {
+	now := time.Now()
+	if now.Sub(t.swept) < window {
+		return
+	}
+	t.swept = now
+	for key, at := range t.sent {
+		if now.Sub(at) >= window {
+			delete(t.sent, key)
+		}
+	}
 }
 
 // flush emits what waited for key once its window ended.
