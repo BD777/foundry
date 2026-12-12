@@ -165,6 +165,11 @@ func (s *Server) handleFoundryData(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	sessionView, err := requestedSessionView(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	view, err := s.visibilityFor(r.Context(), actor)
 	if err != nil {
 		writeResult(w, nil, err)
@@ -173,7 +178,7 @@ func (s *Server) handleFoundryData(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	// The projection is per caller: the key carries the caller's reach, so a
 	// membership change never serves a stale view.
-	cacheKey := workspaceID + "|" + view.scope.fingerprint() + "|" + selection
+	cacheKey := workspaceID + "|" + view.scope.fingerprint() + "|" + selection + "|" + sessionView
 	// A snapshot is served until an event bumps the revision or its short
 	// TTL passes, also while sessions run: every session status change
 	// publishes an event (or invalidates), and what a running session
@@ -184,6 +189,7 @@ func (s *Server) handleFoundryData(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, false, err
 		}
+		data.AgentSessions = sessionListView(data.AgentSessions, sessionView, false)
 		encoded, err := encodeFoundryData(data, want)
 		if err == nil && len(encoded) > largeProjectionBytes {
 			logProjectionSize(workspaceID, encoded)
@@ -532,17 +538,6 @@ func workspaceSkillSummaries(catalog []store.PromotedSkill, refs []store.Session
 		}
 	}
 	return summaries
-}
-
-// withoutRepeatedPrompts drops a summary's opening prompt where its input
-// repeats it: clients read the input's.
-func withoutRepeatedPrompts(sessions []store.AgentSession) []store.AgentSession {
-	for index := range sessions {
-		if sessions[index].Prompt == sessions[index].Input.Prompt {
-			sessions[index].Prompt = ""
-		}
-	}
-	return sessions
 }
 
 // workspaceConnectorView is what the Skills page and the composer read of

@@ -2,6 +2,8 @@ package sqlitestore
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -346,4 +348,240 @@ func TestRolledBackWritesTellNothing(t *testing.T) {
 		t.Fatal("the transaction committed")
 	}
 	expectToldForTest(t, observer, "rolled back")
+}
+
+// A device's coverage report tells the sessions listing a schedule or an
+// agent on it when what their lists show of it changed: its first report, a
+// changed field, a heartbeat after a stale one. A heartbeat alone, or a
+// session listing only processes, is not told.
+func TestWorkCoverageTellsTheSessionsShowingIt(t *testing.T) {
+	t.Parallel()
+	db, observer := observeLiveForTest(t)
+	ctx := context.Background()
+	registerAgentSessionTestDaemon(t, db, "ws_cov", "agent_ws_cov")
+	session := func() store.AgentSession {
+		t.Helper()
+		created, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: "ws_cov", AgentID: "agent_ws_cov", Provider: "codex", Prompt: "coverage fixture"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created
+	}
+	shown, processOnly := session(), session()
+	device := shown.DeviceID
+	if device == "" {
+		t.Fatal("the session has no device")
+	}
+	save := func(owner store.AgentSession, kind, sourceID string) {
+		t.Helper()
+		if _, err := db.SaveSessionWork(ctx, store.SessionWork{ID: "work_" + sourceID, SessionID: owner.ID, ThreadID: owner.ID, WorkspaceID: "ws_cov", DeviceID: device,
+			Kind: kind, Source: "foundry", SourceID: sourceID, Management: "observed", DesiredState: "enabled", AllowedActions: []string{},
+			Observation: store.WorkObservation{Status: "running", At: time.Now().UTC().Format(time.RFC3339Nano)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(shown, "agent", "child")
+	save(processOnly, "process", "cmd")
+	observer.take()
+	if listed, err := db.SessionsShowingDeviceWork(ctx, device); err != nil || len(listed) != 1 || listed[0].ID != shown.ID || listed[0].WorkspaceID != "ws_cov" {
+		t.Fatalf("sessions showing the device's work = %+v, %v", listed, err)
+	}
+
+	report := func(at time.Time, hostSchedules string) {
+		t.Helper()
+		if err := db.SaveWorkCoverage(ctx, device, map[string]string{"observedAt": at.UTC().Format(time.RFC3339Nano), "hostSchedules": hostSchedules, "processes": "managed_native_and_attributed"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	report(now.Add(-2*time.Second), "observed")
+	expectToldForTest(t, observer, "first report", "work ws_cov/"+shown.ID)
+	report(now.Add(-time.Second), "observed")
+	expectToldForTest(t, observer, "a heartbeat")
+	report(now, "unverified")
+	expectToldForTest(t, observer, "a changed field", "work ws_cov/"+shown.ID)
+	if _, err := db.conn().ExecContext(ctx, `UPDATE session_work_coverage SET payload_json = json_set(payload_json, '$.observedAt', ?) WHERE device_id = ?`,
+		now.Add(-2*store.WorkSchedulerHeartbeat).UTC().Format(time.RFC3339Nano), device); err != nil {
+		t.Fatal(err)
+	}
+	report(now, "unverified")
+	expectToldForTest(t, observer, "a heartbeat after a stale one", "work ws_cov/"+shown.ID)
+}
+
+// Replacing a native task's row stored under the wrong source tells the
+// sessions that listed the replaced row.
+func TestMisattributedNativeWorkRemovalTellsItsSessions(t *testing.T) {
+	t.Parallel()
+	db, observer := observeLiveForTest(t)
+	ctx := context.Background()
+	registerAgentSessionTestDaemon(t, db, "ws_native", "agent_ws_native")
+	registerAgentSessionTestDaemon(t, db, "ws_linked", "agent_ws_linked")
+	owner, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: "ws_native", AgentID: "agent_ws_native", Provider: "codex", Prompt: "native fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: "ws_linked", AgentID: "agent_ws_linked", Provider: "codex", Prompt: "linked fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(owner.ID + "\x00claude\x00task_1"))
+	native := &store.NativeWorkInfo{Runtime: "codex", Version: "unknown", SessionID: "native_1", TaskID: "task_1", Controls: map[string]string{}}
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	legacy := store.SessionWork{ID: "work_" + hex.EncodeToString(sum[:16]), SessionID: owner.ID, ThreadID: owner.ID, WorkspaceID: "ws_native", DeviceID: owner.DeviceID,
+		Kind: "process", Source: "claude", SourceID: "task_1", Native: native, Management: "observed", DesiredState: "enabled", AllowedActions: []string{},
+		RelatedSessionIDs: []string{linked.ID}, Observation: store.WorkObservation{Status: "running", At: at}}
+	if err := db.writeWork(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
+	observer.take()
+	replacement := legacy
+	replacement.ID, replacement.Source, replacement.RelatedSessionIDs = "work_native_codex", "codex", nil
+	if _, err := db.SaveSessionWork(ctx, replacement); err != nil {
+		t.Fatal(err)
+	}
+	expectToldForTest(t, observer, "the replaced row's sessions", "work ws_native/"+owner.ID, "work ws_linked/"+linked.ID)
+}
+
+// A reminder going out tells the item's person once.
+func TestReminderClaimTellsThePerson(t *testing.T) {
+	t.Parallel()
+	db, observer := observeLiveForTest(t)
+	ctx := context.Background()
+	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Call back", At: past, Remind: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observer.take()
+	if claimed, err := db.ClaimPersonalAgentReminder(ctx, "asst_a", item.ID, past); err != nil || !claimed {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	expectToldForTest(t, observer, "reminded", "user_a/:assistantItems")
+	if claimed, err := db.ClaimPersonalAgentReminder(ctx, "asst_a", item.ID, past); err != nil || claimed {
+		t.Fatalf("second claim = %v, %v", claimed, err)
+	}
+	expectToldForTest(t, observer, "reminded again")
+}
+
+// Each change of a request's notice tells the request's person in its
+// workspace; a change refused by the notice's state tells nothing.
+func TestPersonNoticeStateTellsTheRequestsPerson(t *testing.T) {
+	t.Parallel()
+	db, observer := observeLiveForTest(t)
+	ctx := context.Background()
+	pending, _, err := db.RecordPendingItem(ctx, store.PendingItem{UserID: "user_1", WorkspaceID: "ws_n", SessionID: "sess_n",
+		Source: store.PendingSourceQuestion, Key: "question:notice", Title: "Which way?", Excerpt: "Which way?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observer.take()
+	told := "user_1/ws_n:pendingItems"
+	if _, created, err := db.CreatePersonNotice(ctx, queuedNotice("notice_live", pending.ID)); err != nil || !created {
+		t.Fatalf("create = %v, %v", created, err)
+	}
+	expectToldForTest(t, observer, "created", told)
+	if _, created, err := db.CreatePersonNotice(ctx, queuedNotice("notice_other", pending.ID)); err != nil || created {
+		t.Fatalf("second create = %v, %v", created, err)
+	}
+	expectToldForTest(t, observer, "one active already")
+	if _, claimed, err := db.ClaimPersonNotice(ctx, "notice_live", noticeTestTime); err != nil || !claimed {
+		t.Fatalf("claim = %v, %v", claimed, err)
+	}
+	expectToldForTest(t, observer, "claimed", told)
+	if _, claimed, err := db.ClaimPersonNotice(ctx, "notice_live", noticeTestTime); err != nil || claimed {
+		t.Fatalf("second claim = %v, %v", claimed, err)
+	}
+	expectToldForTest(t, observer, "claimed again")
+	if settled, err := db.SettlePersonNotice(ctx, "notice_live", store.PersonNoticeSettlement{State: store.NoticeSent, ProviderMessageID: "msg", At: noticeTestTime}); err != nil || !settled {
+		t.Fatalf("settle = %v, %v", settled, err)
+	}
+	expectToldForTest(t, observer, "sent", told)
+	if failed, err := db.FailPersonNotice(ctx, "notice_live", "late", noticeTestTime); err != nil || failed {
+		t.Fatalf("fail a sent notice = %v, %v", failed, err)
+	}
+	expectToldForTest(t, observer, "a refused failure")
+	if answered, err := db.AnswerPersonNotice(ctx, "notice_live", "user_1", "Left", noticeTestTime); err != nil || !answered {
+		t.Fatalf("answer = %v, %v", answered, err)
+	}
+	expectToldForTest(t, observer, "answered", told)
+	if reopened, err := db.ReopenPersonNotice(ctx, "notice_live", noticeTestTime); err != nil || !reopened {
+		t.Fatalf("reopen = %v, %v", reopened, err)
+	}
+	expectToldForTest(t, observer, "reopened", told)
+	if n, err := db.SupersedePersonNotices(ctx, pending.ID, noticeTestTime); err != nil || n != 1 {
+		t.Fatalf("supersede = %d, %v", n, err)
+	}
+	expectToldForTest(t, observer, "superseded", told)
+	if n, err := db.SupersedePersonNotices(ctx, pending.ID, noticeTestTime); err != nil || n != 0 {
+		t.Fatalf("supersede again = %d, %v", n, err)
+	}
+	expectToldForTest(t, observer, "nothing left to supersede")
+}
+
+// An assistant's removal, rename and move tell its owner what they change;
+// a rename to the same name and a move to the same home tell nothing.
+func TestAssistantChangesTellTheOwner(t *testing.T) {
+	t.Parallel()
+	db, observer := observeLiveForTest(t)
+	ctx := context.Background()
+	registerAgentSessionTestDaemon(t, db, "ws_home_a", "agent_ws_home_a")
+	registerAgentSessionTestDaemon(t, db, "ws_home_b", "agent_ws_home_b")
+	if _, err := db.conn().ExecContext(ctx, `INSERT INTO assistants (id, owner_user_id, name, is_default, home_workspace_id, home_device_id, state, settings_json, created_at, updated_at)
+		VALUES ('asst_extra', 'user_a', 'Helper', 0, 'ws_home_a', 'dev_ws_home_a', 'active', '{}', '', '')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RenameAssistant(ctx, "asst_extra", "Helper"); err != nil {
+		t.Fatal(err)
+	}
+	expectToldForTest(t, observer, "the same name")
+	if _, err := db.RenameAssistant(ctx, "asst_extra", "Scout"); err != nil {
+		t.Fatal(err)
+	}
+	expectToldForTest(t, observer, "renamed", "user_a/:pendingItems")
+	if _, err := db.MovePersonalAgentHome(ctx, "asst_extra", "ws_home_a", "dev_ws_home_a"); err != nil {
+		t.Fatal(err)
+	}
+	expectToldForTest(t, observer, "the same home")
+	if _, err := db.MovePersonalAgentHome(ctx, "asst_extra", "ws_home_b", "dev_ws_home_b"); err != nil {
+		t.Fatal(err)
+	}
+	expectToldForTest(t, observer, "moved", "user_a/:assistantItems,chatReadState")
+	if err := db.DeleteAssistant(ctx, "asst_extra"); err != nil {
+		t.Fatal(err)
+	}
+	expectToldForTest(t, observer, "removed", "user_a/:assistantInbox,assistantItems,assistantOperations,assistantUnread,pendingItems")
+}
+
+// A helper's change tells its item's person, also when it leaves the item;
+// a task that helps no item, or an update that changes nothing, tells
+// nothing.
+func TestHelperTaskChangesTellTheItemsPerson(t *testing.T) {
+	t.Parallel()
+	db, observer := observeLiveForTest(t)
+	ctx := context.Background()
+	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "user_a", AssistantID: "asst_a", Text: "Ship it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := paNow()
+	if _, err := db.conn().ExecContext(ctx, `INSERT INTO pa_tasks (id, user_id, assistant_id, conversation_session_id, session_id, workspace_id, title, status, read_only, created_at, updated_at, last_event_at, ended_at, stuck_since, item_id)
+		VALUES ('task_live', 'user_a', 'asst_a', 'sess_conv', 'sess_helper', 'ws_a', 'Build', 'running', 0, ?, ?, '', '', '', ?)`, now, now, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	observer.take()
+	task := store.PersonalAgentTask{ID: "task_live", AssistantID: "asst_a", ConversationSessionID: "sess_conv", SessionID: "sess_helper", Title: "Build", Status: "running", ItemID: item.ID}
+	update := func(why string, want ...string) {
+		t.Helper()
+		if err := db.UpdatePersonalAgentTask(ctx, store.PersonalAgentActorFoundry, task); err != nil {
+			t.Fatal(err)
+		}
+		expectToldForTest(t, observer, why, want...)
+	}
+	update("unchanged")
+	task.Title = "Build and test"
+	update("retitled", "user_a/:assistantItems")
+	task.ItemID = ""
+	update("left the item", "user_a/:assistantItems")
+	task.Title = "Build alone"
+	update("helps no item")
 }

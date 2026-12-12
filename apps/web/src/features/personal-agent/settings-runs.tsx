@@ -1,6 +1,6 @@
 import { toast } from "../../components/ui/toast";
 import { FieldHint } from "../../components/ui/field";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   PersonalAgentRunControl,
@@ -8,11 +8,8 @@ import type {
   WorkspaceProjection,
   DeviceProjection,
 } from "@bd777/foundry-protocol";
-import {
-  listPersonalAgentRunControls,
-  listPersonalAgentRunSnapshots,
-  stopPersonalAgentRun,
-} from "../../api";
+import { stopPersonalAgentRun } from "../../api";
+import { assistantRuns, useLive, useLiveRefresh } from "../../live";
 import { Button } from "../../components/ui/button";
 import { Alert } from "../../components/ui/alert";
 import { serverErrorText } from "../../lib/errors";
@@ -21,6 +18,9 @@ import { SettingsGroup } from "./settings-field";
 import { PaMuted } from "./pa-muted";
 import { DividedList } from "../../components/ui/divided-list";
 import { ButtonRow } from "../../components/ui/button-row";
+const noRuns: PersonalAgentRunControl[] = [];
+const noSnapshots: PersonalAgentRunSnapshot[] = [];
+
 export function RoleRuns({
   assistantId,
   workspaces,
@@ -31,35 +31,18 @@ export function RoleRuns({
   devices: DeviceProjection[];
 }) {
   const { t } = useTranslation("personalAgent");
-  const [runs, setRuns] = useState<PersonalAgentRunControl[]>([]);
-  const [snapshots, setSnapshots] = useState<PersonalAgentRunSnapshot[]>([]);
-  const [error, setError] = useState("");
+  // Read every few seconds by the live resource while a run is monitored.
+  const params = { assistantId };
+  const { data, error: readError } = useLive(assistantRuns, params);
+  const read = useLiveRefresh(assistantRuns, params);
+  const runs = data?.runs ?? noRuns;
+  const snapshots = data?.snapshots ?? noSnapshots;
+  const [actionError, setActionError] = useState("");
+  const error = readError ? serverErrorText(readError) : actionError;
   const [busy, setBusy] = useState("");
-  const read = useCallback(async () => {
-    const [controls, configs] = await Promise.all([
-      listPersonalAgentRunControls(assistantId),
-      listPersonalAgentRunSnapshots(assistantId),
-    ]);
-    setRuns(controls);
-    setSnapshots(configs);
-  }, [assistantId]);
-  useEffect(() => {
-    void read().catch((e) => setError(serverErrorText(e)));
-  }, [read]);
-  const active = runs.some(
-    (r) => r.state === "monitoring" || r.state === "stop_requested",
-  );
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(
-      () => void read().catch((e) => setError(serverErrorText(e))),
-      5000,
-    );
-    return () => clearInterval(timer);
-  }, [active, read]);
   async function stop(run: PersonalAgentRunControl) {
     setBusy(run.id);
-    setError("");
+    setActionError("");
     try {
       await stopPersonalAgentRun(assistantId, run.id);
       await read();
@@ -83,7 +66,9 @@ export function RoleRuns({
       ) : null}
       <Button
         size="sm"
-        onClick={() => void read().catch((e) => setError(serverErrorText(e)))}
+        onClick={() =>
+          void read().catch((e) => setActionError(serverErrorText(e)))
+        }
       >
         {t("runs.refresh")}
       </Button>

@@ -11,8 +11,10 @@ import { recheckConnectorAccess } from "../../api";
 import {
   connectorCatalog,
   deviceConnectors,
+  liveStore,
   useLive,
   useLiveMutation,
+  useLiveRefresh,
 } from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -81,13 +83,14 @@ export function ConnectorsFeature({
 
   // The device reports a new extension's connectors at once; read the
   // catalog until its tab is there, then open it.
-  const {
-    data: catalogView,
-    error: catalogError,
-    refresh: load,
-  } = useLive(connectorCatalog, undefined, {
-    pollMs: awaited ? awaitedCatalogReadMs : undefined,
-  });
+  const { data: catalogView, error: catalogError } = useLive(
+    connectorCatalog,
+    undefined,
+    { pollMs: awaited ? awaitedCatalogReadMs : undefined },
+  );
+  const refreshCatalog = useLiveRefresh(connectorCatalog, undefined);
+  // A failed read shows as the entry's error.
+  const load = () => refreshCatalog().catch(() => undefined);
   const setCatalogView = useLiveMutation(connectorCatalog, undefined);
   const catalog = catalogView?.connectors;
   const restricted = catalogView?.restrictedConnectors ?? noRestricted;
@@ -96,10 +99,8 @@ export function ConnectorsFeature({
   // The last reading of the person's devices, for every device-held
   // connector: the picker's statuses, and what a device-held tab draws
   // first. The tabs read the same live entry.
-  const { data: devices, refresh: refreshDevices } = useLive(
-    deviceConnectors,
-    undefined,
-  );
+  const { data: devices } = useLive(deviceConnectors, undefined);
+  const refreshDevices = useLiveRefresh(deviceConnectors, undefined);
 
   useEffect(() => {
     if (!awaited) return;
@@ -128,10 +129,14 @@ export function ConnectorsFeature({
 
   async function installFromRepository() {
     setAdding(false);
-    const { data, error } = await refreshDevices();
-    if (error || !data)
-      props.onNotice(t("notices.failed", { error: errorText(error) }), "error");
-    else setInstallDevices(data.devices);
+    try {
+      await refreshDevices();
+    } catch (cause) {
+      props.onNotice(t("notices.failed", { error: errorText(cause) }), "error");
+      return;
+    }
+    const read = liveStore.snapshot(deviceConnectors, undefined).data;
+    if (read) setInstallDevices(read.devices);
   }
 
   async function recheckRestricted() {

@@ -155,7 +155,7 @@ api/http.ts sharedReads            connection, tabs, dispatch, resync)
 | Assistant home unread | account | 10 s poll, every page | `account_data_changed[assistantUnread]` | unchanged | stream down |
 | Assistant inbox | account | 3 s poll while unanswered | `account_data_changed[assistantInbox]` | unchanged | stream down |
 | Assistant item detail | account | 3 s poll while a turn runs + push | existing session events of holder/helpers | unchanged | stream down |
-| Assistant items list (paged) | account | every lifecycle event re-reads every loaded page | events of sessions that belong to a listed item; re-read those rows (`items?ids=`) | unchanged | stream down |
+| Assistant items list (paged) | account | every lifecycle event re-reads every loaded page | `account_data_changed[assistantItems]` plus lifecycle events of helper sessions and sessions a listed row names; the paged list re-reads the pages it holds (no `ids=` read: a row that changed may move) | unchanged | stream down |
 | Assistant operations | account | 146 KB | `account_data_changed[assistantOperations]` | `view=list`: no `prompt`/`binding` | stream down |
 | Archived chats | workspace | 15 s poll on Chats page, two lists, up to 983 KB | `chats_changed` / archive events | the count as a small read (`/agent-sessions/archive-count`) kept by the same events; rows read only while the archive view is shown, `view=list` (no prompt/input); an archived chat opened by link reads that one session | stream down |
 | Linked sessions (`/links`) | ids | 15 s poll, every page | session lifecycle events (they reach every viewable workspace) | unchanged | stream down |

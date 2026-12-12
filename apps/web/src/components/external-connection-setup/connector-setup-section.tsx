@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { installDeviceExtension } from "../../api";
-import { deviceConnectors, useLive } from "../../live";
+import { deviceConnectors, useLive, useLiveRefresh } from "../../live";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { ButtonRow } from "../ui/button-row";
@@ -37,11 +37,12 @@ export function ConnectorSetupSection({
   const [installing, setInstalling] = useState(false);
 
   // Follow the device while an install lands and the connector reports.
-  const {
-    data: view,
-    error: readError,
-    refresh,
-  } = useLive(deviceConnectors, undefined, { pollMs: followDeviceMs });
+  const { data: view, error: readError } = useLive(
+    deviceConnectors,
+    undefined,
+    { pollMs: followDeviceMs },
+  );
+  const refresh = useLiveRefresh(deviceConnectors, undefined);
   const error = actionError || (readError ? serverErrorText(readError) : "");
 
   if (!view)
@@ -61,7 +62,8 @@ export function ConnectorSetupSection({
       await installDeviceExtension(deviceId, {
         bundledExtensionId: extensionId,
       });
-      await refresh();
+      // A failed read shows as the entry's error.
+      await refresh().catch(() => undefined);
     } catch (cause) {
       setActionError(serverErrorText(cause));
     } finally {

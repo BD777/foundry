@@ -14,6 +14,7 @@ import {
   skillRepositories,
   useLive,
   useLiveMutation,
+  useLiveRefresh,
 } from "../../live";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -87,10 +88,12 @@ export function SkillLibraryFeature({
   const requestedRepositoryId = readPageQuery("repository");
   const requestedSkillId = readPageQuery("skill");
 
+  const readRepositories = useLiveRefresh(skillRepositories, undefined);
+  const readPackages = useLiveRefresh(connectorPackages, undefined);
   const refresh = async () => {
     await Promise.all([
-      repositoryList.refresh(),
-      packageList.refresh(),
+      readRepositories().catch(() => undefined),
+      readPackages().catch(() => undefined),
       onChanged(),
     ]);
   };

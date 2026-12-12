@@ -12,7 +12,7 @@ import type {
   SessionWork,
 } from "@bd777/foundry-protocol";
 import { removeServiceTunnel, saveServiceTunnel } from "../../api";
-import { serviceTunnels, useLive } from "../../live";
+import { serviceTunnels, useLive, useLiveRefresh } from "../../live";
 import { fullWhen, compactWhen } from "../../lib/time-format";
 import { Button } from "../ui/button";
 import { TextInput } from "../ui/field";
@@ -121,7 +121,9 @@ export function WorkspaceServiceTunnels({
   const [source, setSource] = useState("");
   const [workId, setWorkId] = useState("");
   const epoch = useRef(0);
-  const { refresh } = live;
+  const readAgain = useLiveRefresh(serviceTunnels, { workspaceId });
+  // A failed read shows as the entry's error.
+  const refresh = () => readAgain().catch(() => undefined);
   const count = useRef(onCount);
   count.current = onCount;
   useEffect(() => {

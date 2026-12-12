@@ -7,10 +7,43 @@
 // these reads or starts a timer to repeat them (audit:live-reads).
 // Design: docs/live-data-design.md.
 
-export { assistantHomeUnread } from "./personal-agent";
 export * from "./devices";
 export * from "./connectors";
 export * from "./account-logins";
 export * from "./skills";
 export * from "./workspaces";
 export * from "./issues";
+export {
+  assistantHomeUnread,
+  assistantItemDetail,
+  assistantItemPages,
+  assistantItems,
+  assistantItemsPageSize,
+  assistantOverview,
+  assistantWork,
+  readAssistantItem,
+  readAssistantItems,
+  readAssistantItemsPage,
+  type AssistantItemsParams,
+  type AssistantWork,
+} from "./personal-agent";
+export {
+  assistantChannels,
+  assistantKnowledge,
+  assistantMaintenance,
+  assistantRuns,
+  readAssistantChannels,
+  readKnowledgeEntries,
+  type AssistantKnowledge,
+  type AssistantRuns,
+} from "./assistant-settings";
+export {
+  backgroundOutputFollowRenewMs,
+  backgroundOutputPollMs,
+  backgroundOutputShownChars,
+  backgroundTaskOutput,
+  mergeBackgroundOutput,
+  readBackgroundOutput,
+  type BackgroundOutput,
+  type ShownBackgroundOutput,
+} from "./chats";

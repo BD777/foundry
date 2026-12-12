@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Issue } from "@bd777/foundry-protocol";
 import type { IssueEnvironmentData } from "../../api";
-import { issueEnvironment, useLive } from "../../live";
+import { issueEnvironment, useLive, useLiveRefresh } from "../../live";
 
 export {
   environmentPollMs,
@@ -23,19 +23,21 @@ export function useIssueEnvironment(
   issue: Issue,
   reload: number,
 ): IssueEnvironmentState {
-  const live = useLive(issueEnvironment, {
+  const params = {
     issueId: issue.id,
     workspaceId: issue.workspaceId,
     runId: issue.run?.id,
-  });
-  const { refresh } = live;
+  };
+  const live = useLive(issueEnvironment, params);
+  const readAgain = useLiveRefresh(issueEnvironment, params);
   const seen = useRef({ status: issue.status, reload });
   useEffect(() => {
     if (seen.current.status === issue.status && seen.current.reload === reload)
       return;
     seen.current = { status: issue.status, reload };
-    void refresh();
-  }, [issue.status, reload, refresh]);
+    // A failed read shows as the entry's error.
+    void readAgain().catch(() => undefined);
+  }, [issue.status, reload, readAgain]);
 
   // A new run of the Issue is a new entry; the last answer shows until it reads.
   const held = useRef<

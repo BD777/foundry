@@ -22,7 +22,12 @@ import {
   revokeExternalAccount,
   type CloudflareZone,
 } from "../../api";
-import { cloudflareSignInLogin, useLive, useLiveMutation } from "../../live";
+import {
+  cloudflareSignInLogin,
+  useLive,
+  useLiveMutation,
+  useLiveRefresh,
+} from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/field";
@@ -343,6 +348,10 @@ function CloudflareAuthorization({
     id: started?.id ?? "",
     seed: started!,
   });
+  const refreshPoll = useLiveRefresh(cloudflareSignInLogin, {
+    id: started?.id ?? "",
+    seed: started!,
+  });
   const login = poll.data?.login ?? started;
   const failure = startError ?? poll.data?.error;
   const unknown = failure !== undefined && isNotFoundForCaller(failure);
@@ -378,7 +387,7 @@ function CloudflareAuthorization({
     if (operation.current) {
       // A failed read of the poll: read again now.
       if (poll.data) setPolled(() => ({ login: poll.data!.login }));
-      void poll.refresh();
+      void refreshPoll().catch(() => undefined);
       return;
     }
     beginCloudflareSignIn(request.current, accountId, scopes).then(

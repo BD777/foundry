@@ -75,6 +75,8 @@ type ChatArchiveStore interface {
 	ArchiveChatIDs(context.Context, ArchiveChatsInput, bool) ([]string, error)
 	ListArchivedChats(context.Context, string, string) ([]ChatThread, error)
 	ListArchivedSessions(context.Context, string, string) ([]AgentSession, error)
+	// CountArchived counts the rows the two lists above return for "only".
+	CountArchived(context.Context, string) (int, error)
 	NativeArchivePreview(context.Context, string, []string) ([]NativeArchiveTarget, error)
 	NativeArchiveTargets(context.Context, string) ([]NativeArchiveTarget, error)
 	RecordNativeArchiveResult(context.Context, NativeArchiveTarget) error

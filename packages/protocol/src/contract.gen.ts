@@ -5211,6 +5211,8 @@ interface components {
       executionBudget?: components["schemas"]["SessionExecutionBudget"];
       id: string;
       prompt: string;
+      /** @description `promptTruncated` is set on a list read (`view=list`) that cut `prompt` to its first characters; the session's own read has it whole. */
+      promptTruncated?: boolean;
       attachments?: components["schemas"]["ChatAttachment"][];
       /** @description `annotations` are the answer passages the person annotated in this message. */
       annotations?: components["schemas"]["SessionInputAnnotation"][];
@@ -5301,6 +5303,8 @@ interface components {
       title: string;
       /** @description `prompt` is the session's opening goal. */
       prompt: string;
+      /** @description `promptTruncated` is set on a list read (`view=list`) that cut `prompt` to its first characters; the session's own read has it whole. */
+      promptTruncated?: boolean;
       /** @description `input` is the latest message sent to the session; Status describes it. */
       input: components["schemas"]["SessionInput"];
       /** @description Server-resolved workspace skill selection for this session. The runtime is forced to expose only these; an empty present list means none. */

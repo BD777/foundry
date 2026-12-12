@@ -10,6 +10,7 @@ const { window, createRoot } = await setupDom({
   url: "https://foundry.example/items",
 });
 const { i18n } = await import("../src/i18n/index.ts");
+const { liveStore } = await import("../src/live/index.ts");
 await i18n.changeLanguage("en");
 const { ItemsCard } =
   await import("../src/features/personal-agent/items-card.tsx");
@@ -105,6 +106,8 @@ function item(id, fields = {}) {
 const noop = async () => {};
 
 async function mount(component, props) {
+  // Each view starts without what the one before it read.
+  liveStore.clear();
   const container = window.document.createElement("div");
   window.document.body.append(container);
   const root = createRoot(container);
@@ -1348,7 +1351,13 @@ test("a selected item opens its conversation with the full title available", asy
     if (url.pathname.endsWith("/items/conversation"))
       return { assistantId, item: selected, events: [] };
     if (url.pathname === `/api/assistants/${assistantId}`)
-      return { agent: { id: assistantId, workspaceId: "ws_items" } };
+      return {
+        agent: {
+          id: assistantId,
+          workspaceId: "ws_items",
+          settings: { timezone: "UTC" },
+        },
+      };
     if (url.pathname === `/api/assistants/${assistantId}/composer-skills`)
       return { workspaceId: "ws_items", native: [], projects: [] };
     if (
@@ -1424,7 +1433,13 @@ test("item sheets start closed and never change the saved column preference", as
     );
     if (selected) return { assistantId, item: selected, events: [] };
     if (url.pathname === `/api/assistants/${assistantId}`)
-      return { agent: { id: assistantId, workspaceId: "ws_items" } };
+      return {
+        agent: {
+          id: assistantId,
+          workspaceId: "ws_items",
+          settings: { timezone: "UTC" },
+        },
+      };
     if (url.pathname === `/api/assistants/${assistantId}/composer-skills`)
       return { workspaceId: "ws_items", native: [], projects: [] };
     return [];

@@ -7,7 +7,7 @@ import type {
   WorkControlInput,
 } from "@bd777/foundry-protocol";
 import { controlWorkspaceService } from "../../api";
-import { useLive, workspaceServices } from "../../live";
+import { useLive, useLiveRefresh, workspaceServices } from "../../live";
 import { workActions, needsConfirmation } from "../../lib/session-work-state";
 import { navigateToChat } from "../../lib/in-app-navigation";
 import { Button } from "../ui/button";
@@ -44,12 +44,13 @@ export function WorkspaceServices({
   const inventory = useLive(workspaceServices, { workspaceId });
   const items = inventory.data;
   const loadError = inventory.error ? String(inventory.error) : "";
-  const { refresh: readAgain } = inventory;
+  const readAgain = useLiveRefresh(workspaceServices, { workspaceId });
   async function refresh(foreground = false) {
     const current = epoch.current;
     if (foreground) setRefreshing(true);
     try {
-      await readAgain();
+      // A failed read shows as the entry's error.
+      await readAgain().catch(() => undefined);
     } finally {
       if (foreground && current === epoch.current) setRefreshing(false);
     }

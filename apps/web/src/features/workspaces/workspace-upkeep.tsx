@@ -13,7 +13,7 @@ import {
   applyWorkspaceUpkeepPatch,
   previewWorkspaceUpkeepPatch,
 } from "../../api";
-import { useLive, workspaceUpkeep } from "../../live";
+import { useLive, useLiveRefresh, workspaceUpkeep } from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -149,7 +149,8 @@ export function WorkspaceUpkeep({
   const jobs = upkeep.data?.jobs ?? noJobs;
   const patches = upkeep.data?.patches ?? noPatches;
   const error = upkeep.error ? serverErrorText(upkeep.error) : "";
-  const read = upkeep.refresh;
+  // A failed read after an action shows as that action's toast.
+  const read = useLiveRefresh(workspaceUpkeep, { workspaceId: workspace.id });
   if (denial) return null;
   async function perform(key: string, action: () => Promise<unknown>) {
     setBusy(key);

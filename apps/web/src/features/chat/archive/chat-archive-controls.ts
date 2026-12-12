@@ -6,7 +6,7 @@ import type {
 import {
   cancelAgentSession,
   controlSessionWork,
-  getAgentSession,
+  getAgentSessionSummary,
   getChatLayout,
   listSessionWork,
   saveChatLayout,
@@ -100,7 +100,7 @@ export async function checkArchiveBlockerResolution(
   if (receipt.state === "verified" || receipt.state === "failed")
     return receipt;
   if (blocker.action === "stop_session") {
-    const session = await getAgentSession(blocker.id);
+    const session = await getAgentSessionSummary(blocker.id);
     return {
       state: isSessionLive(session) ? "pending" : "verified",
     };

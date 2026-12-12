@@ -70,7 +70,7 @@ func (s *Store) archiveInfo(ctx context.Context, ws, id, provider, native string
 type archiveInfoBatch struct {
 	s        *Store
 	archives map[string]map[string]store.ChatArchive
-	targets  map[string][]archiveTargetRow
+	targets  map[string]archiveTargetIndex
 	users    map[string]string
 	sessions map[string]string
 	devices  map[string]string
@@ -81,8 +81,44 @@ type archiveTargetRow struct {
 	target                        store.NativeArchiveTarget
 }
 
+// archiveTargetIndex finds a workspace's native archive targets by the
+// session they name or by their native thread, so a list of n rows costs n
+// lookups instead of n scans of every target.
+type archiveTargetIndex struct {
+	rows     []archiveTargetRow
+	bySource map[string][]int
+	byNative map[string][]int
+}
+
+func newArchiveTargetIndex(rows []archiveTargetRow) archiveTargetIndex {
+	index := archiveTargetIndex{rows: rows, bySource: map[string][]int{}, byNative: map[string][]int{}}
+	for i, row := range rows {
+		index.bySource[row.sessionID] = append(index.bySource[row.sessionID], i)
+		key := row.provider + "\x00" + row.nativeID
+		index.byNative[key] = append(index.byNative[key], i)
+	}
+	return index
+}
+
+// matching returns the targets naming the session or its native thread, in
+// the order they were read.
+func (x archiveTargetIndex) matching(id, provider, native string) []store.NativeArchiveTarget {
+	found := slices.Clone(x.bySource[id])
+	for _, i := range x.byNative[provider+"\x00"+native] {
+		if !slices.Contains(found, i) {
+			found = append(found, i)
+		}
+	}
+	slices.Sort(found)
+	targets := make([]store.NativeArchiveTarget, len(found))
+	for i, at := range found {
+		targets[i] = x.rows[at].target
+	}
+	return targets
+}
+
 func (s *Store) newArchiveInfoBatch() *archiveInfoBatch {
-	return &archiveInfoBatch{s: s, archives: map[string]map[string]store.ChatArchive{}, targets: map[string][]archiveTargetRow{}, users: map[string]string{}, sessions: map[string]string{}, devices: map[string]string{}}
+	return &archiveInfoBatch{s: s, archives: map[string]map[string]store.ChatArchive{}, targets: map[string]archiveTargetIndex{}, users: map[string]string{}, sessions: map[string]string{}, devices: map[string]string{}}
 }
 
 func (b *archiveInfoBatch) load(ctx context.Context, ws string) error {
@@ -118,7 +154,7 @@ func (b *archiveInfoBatch) load(ctx context.Context, ws string) error {
 	if err != nil {
 		return err
 	}
-	b.archives[ws], b.targets[ws] = archives, targets
+	b.archives[ws], b.targets[ws] = archives, newArchiveTargetIndex(targets)
 	return nil
 }
 
@@ -134,12 +170,7 @@ func (b *archiveInfoBatch) info(ctx context.Context, ws, id, provider, native st
 			a = found
 		}
 	}
-	a.NativeArchive = []store.NativeArchiveTarget{}
-	for _, row := range b.targets[ws] {
-		if row.sessionID == id || (row.provider == provider && row.nativeID == native) {
-			a.NativeArchive = append(a.NativeArchive, row.target)
-		}
-	}
+	a.NativeArchive = b.targets[ws].matching(id, provider, native)
 	if a.ArchivedByUser != "" {
 		label, ok := b.users[a.ArchivedByUser]
 		if !ok {
@@ -198,13 +229,44 @@ func (s *Store) requireActiveChat(ctx context.Context, ws, id string) error {
 	}
 	return nil
 }
-func (s *Store) ListArchivedChats(ctx context.Context, ws, mode string) ([]store.ChatThread, error) {
-	q := `SELECT json_remove(payload_json,'$.handoffContext','$.recentMessages','$.transcript') FROM chats WHERE ` + visibleChatSQL + ` AND NOT ` + nativeClaimedSQL + ` AND ` + archiveFilter(archivedChatSQL, mode)
-	args := []any{}
-	if ws != "" {
-		q += ` AND workspace_id IN (?, '')`
-		args = append(args, ws)
+
+// archivedChatWhere is what the archive lists as chats: the workspace's own
+// and unassigned native chats no session has taken over.
+func archivedChatWhere(ws, mode string) (string, []any) {
+	where := visibleChatSQL + ` AND NOT ` + nativeClaimedSQL + ` AND ` + archiveFilter(archivedChatSQL, mode)
+	if ws == "" {
+		return where, nil
 	}
+	return where + ` AND workspace_id IN (?, '')`, []any{ws}
+}
+
+// archivedSessionWhere is what the archive lists as sessions: the ones the
+// chat list shows, plus any still working.
+func archivedSessionWhere(ws, mode string) (string, []any) {
+	where := visibleAgentSessionSQL + ` AND (COALESCE(json_extract(payload_json,'$.source'),'') NOT IN ` + store.PromptOnlySessionSourcesSQL + ` OR status IN ` + store.ActiveSessionStatusesSQL + `) AND ` + archiveFilter(archivedSessionSQL, mode)
+	if ws == "" {
+		return where, nil
+	}
+	return where + ` AND workspace_id=?`, []any{ws}
+}
+
+// CountArchived counts the rows ListArchivedChats and ListArchivedSessions
+// return for mode "only": a session that is also listed as a chat counts
+// once, as the archive view shows it once.
+func (s *Store) CountArchived(ctx context.Context, ws string) (int, error) {
+	chatWhere, chatArgs := archivedChatWhere(ws, "only")
+	sessionWhere, sessionArgs := archivedSessionWhere(ws, "only")
+	var count int
+	err := s.reader().QueryRowContext(ctx,
+		`SELECT (SELECT COUNT(*) FROM chats WHERE `+chatWhere+`) + (SELECT COUNT(*) FROM agent_sessions WHERE `+sessionWhere+
+			` AND NOT EXISTS (SELECT 1 FROM chats WHERE chats.id=agent_sessions.id AND `+chatWhere+`))`,
+		slices.Concat(chatArgs, sessionArgs, chatArgs)...).Scan(&count)
+	return count, err
+}
+
+func (s *Store) ListArchivedChats(ctx context.Context, ws, mode string) ([]store.ChatThread, error) {
+	where, args := archivedChatWhere(ws, mode)
+	q := `SELECT json_remove(payload_json,'$.handoffContext','$.recentMessages','$.transcript') FROM chats WHERE ` + where
 	values, err := listJSON[store.ChatThread](ctx, s.reader(), q+` ORDER BY activity_at DESC,id`, args...)
 	if err != nil {
 		return nil, err
@@ -222,12 +284,8 @@ func (s *Store) ListArchivedChats(ctx context.Context, ws, mode string) ([]store
 	return values, nil
 }
 func (s *Store) ListArchivedSessions(ctx context.Context, ws, mode string) ([]store.AgentSession, error) {
-	q := `SELECT ` + agentSessionSlimSQL + ` FROM agent_sessions WHERE ` + visibleAgentSessionSQL + ` AND (COALESCE(json_extract(payload_json,'$.source'),'') NOT IN ` + store.PromptOnlySessionSourcesSQL + ` OR status IN ` + store.ActiveSessionStatusesSQL + `) AND ` + archiveFilter(archivedSessionSQL, mode)
-	args := []any{}
-	if ws != "" {
-		q += ` AND workspace_id=?`
-		args = append(args, ws)
-	}
+	where, args := archivedSessionWhere(ws, mode)
+	q := `SELECT ` + agentSessionSlimSQL + ` FROM agent_sessions WHERE ` + where
 	q += ` ORDER BY activity_at DESC,id DESC`
 	if mode == "exclude" || mode == "" {
 		q += ` LIMIT 80`

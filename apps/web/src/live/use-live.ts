@@ -18,18 +18,18 @@ export interface UseLiveOptions {
    * speeds up what it shows, such as an install under way.
    */
   pollMs?: number;
+  /**
+   * While the entry of new params has no data yet, show the data of the
+   * params before it (a view that switches between entries without going
+   * blank). Its `loading` stays true until the new data arrives.
+   */
+  keepPrevious?: boolean;
 }
 
 export interface LiveValue<T> {
   data: T | undefined;
   error: unknown;
   loading: boolean;
-  /**
-   * Reads the entry again now and resolves with what it holds once it
-   * answered (it never rejects; a failure is the answer's `error`): for an
-   * action's follow-up read or a Refresh button.
-   */
-  refresh(): Promise<{ data: T | undefined; error: unknown }>;
 }
 
 const disabledSnapshot: LiveSnapshot<never> = Object.freeze({
@@ -47,7 +47,7 @@ const disabledSnapshot: LiveSnapshot<never> = Object.freeze({
 export function useLive<T, P>(
   resource: LiveResource<T, P>,
   params: P,
-  { enabled = true, pollMs }: UseLiveOptions = {},
+  { enabled = true, pollMs, keepPrevious = false }: UseLiveOptions = {},
 ): LiveValue<T> {
   const key = resource.key(params);
   const latestParams = useRef(params);
@@ -67,17 +67,31 @@ export function useLive<T, P>(
       ? liveStore.snapshot(resource, latestParams.current)
       : (disabledSnapshot as LiveSnapshot<T>),
   );
-  const refresh = useCallback(
-    () => liveStore.refresh(resource, latestParams.current),
-    // The key stands for the params.
-    [resource, key],
-  );
+  const held = useRef<T | undefined>(undefined);
+  if (snapshot.data !== undefined) held.current = snapshot.data;
   return {
-    data: snapshot.data,
+    data: keepPrevious ? (snapshot.data ?? held.current) : snapshot.data,
     error: snapshot.error,
     loading: snapshot.loading,
-    refresh,
   };
+}
+
+/**
+ * Reads the resource's entry for `params` now, for a person's own action
+ * whose result must show at once. Settles when the read ends and rejects
+ * with its failure; does nothing while nobody holds the entry.
+ */
+export function useLiveRefresh<T, P>(
+  resource: LiveResource<T, P>,
+  params: P,
+): () => Promise<void> {
+  const key = resource.key(params);
+  const latestParams = useRef(params);
+  latestParams.current = params;
+  return useCallback(
+    () => liveStore.refresh(resource, latestParams.current),
+    [resource, key],
+  );
 }
 
 /**

@@ -128,6 +128,25 @@ func (s *Store) sessionWorkChanged(ctx context.Context, sessionIDs ...string) er
 	return nil
 }
 
+// deviceWorkChanged tells the observer, once the write commits, that the
+// lists of the sessions showing the device's work changed
+// (SessionsShowingDeviceWork).
+func (s *Store) deviceWorkChanged(ctx context.Context, deviceID string) error {
+	if s.live == nil {
+		return nil
+	}
+	sessions, err := sessionsShowingDeviceWork(ctx, s.conn(), deviceID)
+	if err != nil {
+		return fmt.Errorf("read the sessions showing the device's work: %w", err)
+	}
+	s.onCommit(func(changes *liveChanges) {
+		for _, session := range sessions {
+			changes.session(sessionWorkChange{workspaceID: session.WorkspaceID, sessionID: session.ID})
+		}
+	})
+	return nil
+}
+
 // workListedBy names the sessions whose work list shows the stored row id
 // (sessionWorkThreadSQL): its thread, its session and the sessions it is
 // linked to. None when it is not stored, or no one observes.

@@ -21,6 +21,7 @@ import {
   deviceConnectorsChecked,
   useLive,
   useLiveMutation,
+  useLiveRefresh,
 } from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -132,13 +133,12 @@ export function DeviceHeldConnector({
   const someInstalling = [...installs].some(
     ([key, install]) => install.state === "running" && key.endsWith(`:${kind}`),
   );
-  const {
-    data: view,
-    error: readError,
-    refresh,
-  } = useLive(deviceConnectors, undefined, {
-    pollMs: someInstalling || following ? installRecheckMs : undefined,
-  });
+  const { data: view, error: readError } = useLive(
+    deviceConnectors,
+    undefined,
+    { pollMs: someInstalling || following ? installRecheckMs : undefined },
+  );
+  const refresh = useLiveRefresh(deviceConnectors, undefined);
   const showView = useLiveMutation(deviceConnectors, undefined);
 
   // The last reading first (the page's, or the server's stored one, which
@@ -151,6 +151,10 @@ export function DeviceHeldConnector({
     { kind, mount },
     { enabled: view !== undefined },
   );
+  const refreshStale = useLiveRefresh(deviceConnectorsChecked, {
+    kind,
+    mount,
+  });
   const refreshing = stale.loading;
   const checked = stale.data;
   useLayoutEffect(() => {
@@ -306,7 +310,9 @@ export function DeviceHeldConnector({
         tone="error"
       >
         <Button
-          onClick={() => void (view ? stale.refresh() : refresh())}
+          onClick={() =>
+            void (view ? refreshStale() : refresh()).catch(() => undefined)
+          }
           size="sm"
         >
           {t("common:actions.retry")}

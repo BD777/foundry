@@ -272,7 +272,10 @@ window.fetch = async (input, init) => {
   return json([]);
 };
 function Fixture() {
-  const archive = useChatArchive("archive-fixture", true);
+  const archive = useChatArchive("archive-fixture", {
+    active: true,
+    rows: true,
+  });
   const [view, setView] = useState("active");
   const [selected, setSelected] = useState(
     params.get("pane") === "thread" ? "fixture-0" : "",

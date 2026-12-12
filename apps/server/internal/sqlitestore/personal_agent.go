@@ -284,6 +284,12 @@ func (s *Store) MovePersonalAgentHome(ctx context.Context, assistantID, workspac
 			workspaceID, deviceID, string(encoded), paNow()); err != nil {
 			return err
 		}
+		if agent.WorkspaceID != workspaceID {
+			// Which items are at home, and which chats are the person's own
+			// (not the assistant's), follow its home.
+			tx.accountDataChanged(agent.UserID, "", store.AccountDataAssistantItems)
+			tx.accountDataChanged(agent.UserID, "", store.AccountDataChatReadState)
+		}
 		moved, err = tx.GetAssistant(ctx, assistantID)
 		return err
 	})
@@ -671,6 +677,11 @@ func (s *Store) UpdatePersonalAgentTask(ctx context.Context, actor string, task 
 			last_event_at = ?, ended_at = ?, stuck_since = ?, item_id = ? WHERE assistant_id = ? AND id = ?`,
 			next.ConversationSessionID, next.SessionID, next.Title, next.Status, now, next.LastEventAt, next.EndedAt, next.StuckSince, next.ItemID, next.AssistantID, next.ID); err != nil {
 			return fmt.Errorf("update personal agent task: %w", err)
+		}
+		// Items list their helpers as they are, and stop listing one that
+		// left them; recordHelperEvents records only starts and ends.
+		if next != previous && (previous.ItemID != "" || next.ItemID != "") {
+			tx.accountDataChanged(previous.UserID, "", store.AccountDataAssistantItems)
 		}
 		return tx.recordHelperEvents(ctx, actor, now, previous, next)
 	})

@@ -12,9 +12,10 @@ import {
 } from "../../api";
 import {
   externalConnectionSetup,
+  type SetupRunOutput,
   useLive,
   useLiveMutation,
-  type SetupRunOutput,
+  useLiveRefresh,
 } from "../../live";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -83,7 +84,9 @@ export function ExternalConnectionSetupDialog({
   const detail = setup.data?.detail;
   const output = setup.data?.output;
   const loadError = setup.error ? serverErrorText(setup.error) : "";
-  const load = setup.refresh;
+  const refreshSetup = useLiveRefresh(externalConnectionSetup, params);
+  // A failed read shows as the entry's error.
+  const load = () => refreshSetup().catch(() => undefined);
   const stage = detail?.offer.stage;
   useEffect(() => {
     if (!detail) return;

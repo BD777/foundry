@@ -4,7 +4,12 @@ import type {
 } from "@bd777/foundry-protocol";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { connectorPackagePanel, useLive, useLiveMutation } from "../../live";
+import {
+  connectorPackagePanel,
+  useLive,
+  useLiveMutation,
+  useLiveRefresh,
+} from "../../live";
 import { errorText } from "./account-format";
 
 /**
@@ -28,7 +33,12 @@ export function useConnectorPackage(
     (view: ConnectorPackageView) => write((current) => ({ ...current, view })),
     [write],
   );
-  const { refresh } = panel;
+  const refreshPanel = useLiveRefresh(connectorPackagePanel, params);
+  // A failed read shows as the entry's error.
+  const refresh = useCallback(
+    () => refreshPanel().catch(() => undefined),
+    [refreshPanel],
+  );
   /** Re-reads the package without the loading state, after its instances changed. */
   const reread = useCallback(() => void refresh(), [refresh]);
   /** The panel saved a new selection: show it, then read its repository. */

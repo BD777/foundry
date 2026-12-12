@@ -15,7 +15,6 @@ import type {
   PersonalAgentItemDetail,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
-import { getPersonalAgent } from "../../api";
 import { ChatDetailSplitPane } from "../../components/conversation/chat-detail-split-pane";
 import { itemDetailLabel, type ItemDetailTab } from "./items-detail-pane";
 import { Alert } from "../../components/ui/alert";
@@ -24,6 +23,7 @@ import { Dialog } from "../../components/ui/dialog";
 import { Skeleton } from "../../components/ui/loading";
 import { toast, type ToastTone } from "../../components/ui/toast";
 import { serverErrorText } from "../../lib/errors";
+import { assistantOverview, useLive, useLiveRefresh } from "../../live";
 import { AssistantConversation } from "./assistant-conversation";
 import { useAssistantConversation } from "./use-assistant-conversation";
 
@@ -87,9 +87,19 @@ export function ItemConversation({
   renderPanel,
 }: ItemConversationProps) {
   const { t } = useTranslation("personalAgent");
-  const [attempt, setAttempt] = useState(0);
-  const [load, setLoad] = useState<{ agent?: PersonalAgent; error?: string }>();
-  const agent = load?.agent;
+  const overview = useLive(
+    assistantOverview,
+    { assistantId },
+    { enabled: Boolean(assistantId) },
+  );
+  const refreshOverview = useLiveRefresh(assistantOverview, { assistantId });
+  const agent = overview.data?.agent;
+  const load: { agent?: PersonalAgent; error?: string } | undefined =
+    overview.data
+      ? { agent }
+      : overview.error
+        ? { error: serverErrorText(overview.error) }
+        : undefined;
   const conversation = useAssistantConversation(
     agent?.id,
     agent?.workspaceId ?? "",
@@ -97,22 +107,6 @@ export function ItemConversation({
     item.id,
     Boolean(item.archivedAt),
   );
-
-  useEffect(() => {
-    if (!assistantId) return;
-    let cancelled = false;
-    getPersonalAgent(assistantId).then(
-      ({ agent }) => {
-        if (!cancelled) setLoad({ agent });
-      },
-      (error: unknown) => {
-        if (!cancelled) setLoad({ error: serverErrorText(error) });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [assistantId, attempt]);
 
   const updating = conversation.working || conversation.waitingInbox.length > 0;
   const turnId = conversation.latestTurnId;
@@ -123,9 +117,11 @@ export function ItemConversation({
   }>({});
   useEffect(() => {
     // A turn can write its summary and plan before it emits a final answer:
-    // read the item again while one runs, when a new one shows up and when
-    // one ends. The turn the conversation shows on opening the item is not
-    // new: the item was just read (DEV-395, every switch read it twice).
+    // read the item again when one starts running, when a new one shows up
+    // and when one ends; the item's own writes (the server announces them)
+    // and its sessions' events keep it current in between. The turn the
+    // conversation shows on opening the item is not new: the item was just
+    // read (DEV-395, every switch read it twice).
     const previous = seenTurn.current;
     seenTurn.current = { itemId: item.id, turnId, updating };
     const sameItem = previous.itemId === item.id;
@@ -139,9 +135,6 @@ export function ItemConversation({
     const ended = sameItem && Boolean(previous.updating) && !updating;
     if (!updating && !newTurn && !ended) return;
     void refreshItem();
-    if (!updating) return;
-    const timer = window.setInterval(() => void refreshItem(), 3000);
-    return () => window.clearInterval(timer);
   }, [item.id, refreshItem, turnId, updating]);
 
   const inline = useInlineDetails(sidebarCollapsed);
@@ -260,8 +253,7 @@ export function ItemConversation({
                       if (agent) {
                         void conversation.retry();
                       } else {
-                        setLoad(undefined);
-                        setAttempt((current) => current + 1);
+                        void refreshOverview().catch(() => undefined);
                       }
                     }}
                     size="sm"

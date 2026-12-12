@@ -14,6 +14,7 @@
 // - refresh: an action reads an entry again now and waits for the answer;
 // - a read that started before a local write (mutate, an applied event)
 //   is discarded and read again, so it never shows older data;
+// - refresh reads at once, for a person's own action that must show now;
 // - an entry is dropped releaseMs after its last subscriber leaves; until
 //   then a returning subscriber sees its data at once.
 
@@ -85,8 +86,6 @@ interface Flight {
   controller: AbortController;
   /** entry.writes when the read started. */
   writes: number;
-  /** Refreshes waiting for this read's answer. */
-  waiters: Array<() => void>;
 }
 
 interface Entry {
@@ -105,8 +104,8 @@ interface Entry {
   announced: boolean;
   /** Local writes (mutate, applied events) so far. */
   writes: number;
-  /** Refreshes waiting for the next read to start. */
-  waiters: Array<() => void>;
+  /** Who waits for the read of a refresh. */
+  waiters: Array<{ resolve(): void; reject(error: unknown): void }>;
   /** When the last read started. */
   lastReadAt?: number;
   readTimer?: unknown;
@@ -186,9 +185,7 @@ export function createLiveStore(
     const flight: Flight = {
       controller: new AbortController(),
       writes: entry.writes,
-      waiters: entry.waiters,
     };
-    entry.waiters = [];
     entry.flight = flight;
     entry.lastReadAt = environment.now();
     schedulePoll(entry);
@@ -197,7 +194,7 @@ export function createLiveStore(
       answer = entry.resource.read(
         entry.params,
         flight.controller.signal,
-        entry.hasData ? entry.snapshot.data : undefined,
+        entry.snapshot.data,
       );
     } catch (error) {
       answer = Promise.reject(error);
@@ -220,7 +217,6 @@ export function createLiveStore(
       // Older than a local write: its answer may not show it; the read that
       // follows answers the refreshes waiting on this one.
       entry.followUp = true;
-      entry.waiters.push(...flight.waiters.splice(0));
     } else if ("data" in outcome) {
       entry.hasData = true;
       setSnapshot(entry, {
@@ -237,15 +233,19 @@ export function createLiveStore(
         revision: entry.snapshot.revision + 1,
       });
     }
-    for (const settle of flight.waiters.splice(0)) settle();
     if (entry.followUp || entry.announced) {
       entry.followUp = false;
+      // Whoever waits for a refresh gets the answer of this read.
       if (canRead(entry)) {
         read(entry);
         return;
       }
       entry.announced = true;
     }
+    const waiters = entry.waiters.splice(0);
+    for (const waiter of waiters)
+      if ("error" in outcome) waiter.reject(outcome.error);
+      else waiter.resolve();
     schedulePoll(entry);
   }
 
@@ -274,7 +274,7 @@ export function createLiveStore(
     const dues: number[] = [];
     const pollMs =
       typeof fallback.pollMs === "function"
-        ? fallback.pollMs(entry.snapshot.data)
+        ? fallback.pollMs(entry.snapshot.data, entry.snapshot.error)
         : fallback.pollMs;
     if (pollMs !== undefined && (fallback.while?.(entry.snapshot.data) ?? true))
       dues.push(lastReadAt + pollMs);
@@ -329,9 +329,10 @@ export function createLiveStore(
           | ((
               payload: unknown,
               params: unknown,
+              current: unknown,
             ) => LiveChange<unknown, unknown>)
           | undefined;
-        const change = changedBy?.(payload, entry.params);
+        const change = changedBy?.(payload, entry.params, entry.snapshot.data);
         if (change === undefined) return;
         if (typeof change === "object" && "readAtMostEveryMs" in change) {
           const wait =
@@ -399,13 +400,11 @@ export function createLiveStore(
   }
 
   function drop(entry: Entry): void {
+    for (const waiter of entry.waiters.splice(0)) waiter.resolve();
     environment.clearTimer(entry.readTimer);
     environment.clearTimer(entry.pollTimer);
     entry.flight?.controller.abort();
-    for (const settle of [...(entry.flight?.waiters ?? []), ...entry.waiters])
-      settle();
     entry.flight = undefined;
-    entry.waiters = [];
     unfollow(entry);
     entries.delete(entry.id);
     if (entries.size === 0) {
@@ -485,34 +484,25 @@ export function createLiveStore(
     },
 
     /**
-     * Reads the entry again now, for an action that needs the answer (a
-     * Refresh button, a read after a change the stream does not announce),
-     * and resolves with the entry's snapshot once it answered; a failure
-     * shows as the snapshot's error.
-     * Reads even in a hidden tab (the person acted). Resolves at once (still
-     * loading) when nobody holds the entry.
+     * Reads the entry now, for a person's own action whose result must show
+     * at once. Settles when the read ends; rejects with its failure. Nothing
+     * happens when nobody holds the entry.
      */
-    refresh<T, P>(
-      resource: LiveResource<T, P>,
-      params: P,
-    ): Promise<LiveSnapshot<T>> {
+    refresh<T, P>(resource: LiveResource<T, P>, params: P): Promise<void> {
       const entry = entries.get(entryId(resource, params));
-      if (!entry || !subscribed(entry))
-        return Promise.resolve(loadingSnapshot as LiveSnapshot<T>);
-      return new Promise<LiveSnapshot<T>>((settle) => {
-        if (entry.flight) entry.followUp = true;
-        entry.waiters.push(() => settle(entry.snapshot as LiveSnapshot<T>));
+      if (!entry || !subscribed(entry)) return Promise.resolve();
+      return new Promise<void>((resolve, reject) => {
+        entry.waiters.push({ resolve, reject });
         read(entry);
       });
     },
 
-    /** Drops every entry, its timers and reads (tests between cases). */
+    /**
+     * Drops every entry, held or not: what a new account (or a test that
+     * mounts views one after another) must not see of the one before.
+     */
     clear(): void {
-      for (const entry of [...entries.values()]) {
-        environment.clearTimer(entry.releaseTimer);
-        entry.listeners.clear();
-        drop(entry);
-      }
+      for (const entry of [...entries.values()]) drop(entry);
     },
 
     /** The entry's current snapshot (loadingSnapshot before it exists). */

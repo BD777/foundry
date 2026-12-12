@@ -6,7 +6,7 @@ import type {
   SessionModelBindingFacts,
   SessionModelSwitch,
 } from "@bd777/foundry-protocol";
-import { getPersonalAgentItem } from "../../api/personal-agent";
+import { readAssistantItem } from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { AppLink } from "../../components/ui/app-link";
@@ -117,7 +117,7 @@ export function ItemModelHistory({
             ({ sessionId }) => sessionId === history.sessionId,
           )}
           load={(offset) =>
-            getPersonalAgentItem(assistantId, itemId, {
+            readAssistantItem(assistantId, itemId, {
               sessionId: history.sessionId,
               offset,
             })
@@ -135,7 +135,7 @@ function HistoryRow({
 }: {
   history: ItemSessionModelHistory;
   helper?: PersonalAgentItem["helpers"][number];
-  load: (offset: number) => ReturnType<typeof getPersonalAgentItem>;
+  load: (offset: number) => ReturnType<typeof readAssistantItem>;
 }) {
   const { t } = useTranslation("personalAgent");
   const [extra, setExtra] = useState<{
