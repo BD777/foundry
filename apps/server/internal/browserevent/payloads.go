@@ -76,6 +76,24 @@ type ResourcesChangedPayload struct {
 	SourceID string `json:"sourceId"`
 }
 
+// AccountDataChangedPayload tells one person's browsers that data of theirs
+// changed (store.AccountData names it): readers of it read it again. It
+// carries no data and reaches only that person's own streams. WorkspaceID is
+// the workspace the changes concern, "" for none or several. Coalesced by
+// the server.
+type AccountDataChangedPayload struct {
+	Resources   []store.AccountData `json:"resources"`
+	WorkspaceID string              `json:"workspaceId,omitempty"`
+}
+
+// SessionWorkChangedPayload tells a workspace's viewers that the work a
+// session lists (GET /api/agent-sessions/{id}/work) changed: readers of it
+// read it again. Coalesced per session by the server.
+type SessionWorkChangedPayload struct {
+	WorkspaceID string `json:"workspaceId"`
+	SessionID   string `json:"sessionId"`
+}
+
 // WorkspaceMembersUpdatedPayload says who may use the workspace changed.
 type WorkspaceMembersUpdatedPayload struct {
 	WorkspaceID string `json:"workspaceId"`

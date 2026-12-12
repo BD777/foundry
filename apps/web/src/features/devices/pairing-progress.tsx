@@ -1,57 +1,32 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { DevicePairingStatus } from "@bd777/foundry-protocol";
-import {
-  devicePairingStatus,
-  isNotFoundForCaller,
-  setDevicePairingConsent,
-} from "../../api";
+import { setDevicePairingConsent } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import {
+  devicePairingProgress,
+  pairingPollMs,
+  pairingSettled,
+  useLive,
+  useLiveMutation,
+} from "../../live";
 import { joinNames } from "../../lib/device-sharing";
 import { serverErrorText } from "../../lib/errors";
 
-/** How often an open Add device dialog asks where its token stands. */
-export const pairingPollMs = 2_000;
-
-/** A token in one of these states changes no more. */
-export function pairingSettled(state: DevicePairingStatus["state"]): boolean {
-  return state === "paired" || state === "cancelled" || state === "expired";
-}
+export { pairingPollMs, pairingSettled };
 
 /**
  * Where the token stands, read every couple of seconds while the dialog is
- * open until it settles; a new token starts over.
+ * open until it settles (the live resource owns the polling).
  */
 function usePairingStatus(token: string) {
-  const [read, setRead] = useState<{
-    token: string;
-    status: DevicePairingStatus;
-  }>();
-  useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      try {
-        const status = await devicePairingStatus(token);
-        if (cancelled) return;
-        setRead({ token, status });
-        if (pairingSettled(status.state)) return;
-      } catch (reason) {
-        if (cancelled || isNotFoundForCaller(reason)) return;
-      }
-      timer = setTimeout(() => void poll(), pairingPollMs);
-    };
-    void poll();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [token]);
-  const status = read?.token === token ? read.status : undefined;
+  const params = { token };
+  const { data } = useLive(devicePairingProgress, params);
+  const write = useLiveMutation(devicePairingProgress, params);
   return {
-    status,
-    update: (next: DevicePairingStatus) => setRead({ token, status: next }),
+    status: data?.status,
+    update: (next: DevicePairingStatus) => write(() => ({ status: next })),
   };
 }
 

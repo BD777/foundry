@@ -61,7 +61,7 @@ func (h *DaemonHub) startDeviceReconnect(deviceID string, registrations []store.
 	if len(registrations) == 0 || deviceOnly {
 		// Its disconnect news is also visible as device data, and no device
 		// event reaches a workspace-less device's viewers.
-		h.dataChanges.changed("", fieldDevices)
+		h.workspacelessDeviceChanged(deviceID)
 	}
 	for _, registration := range registrations {
 		h.devices.registrationChanged(registration)
@@ -302,14 +302,14 @@ func (h *DaemonHub) deviceOffline(deviceID string, registrations []store.DaemonR
 			log.Printf("daemon %s: offline status not stored: %v", deviceID, err)
 		}
 		if !h.devices.changed(context.Background(), deviceID) {
-			h.dataChanges.changed("", fieldDevices)
+			h.workspacelessDeviceChanged(deviceID)
 		}
 		return
 	}
 	if deviceOnly {
 		// Its disconnect record (lastDisconnect) is news too, and no device
 		// event reaches a workspace-less device's viewers.
-		h.dataChanges.changed("", fieldDevices)
+		h.workspacelessDeviceChanged(deviceID)
 	}
 	for _, registration := range registrations {
 		registration.Device.Status = deviceStatusDisconnected
@@ -320,4 +320,16 @@ func (h *DaemonHub) deviceOffline(deviceID string, registrations []store.DaemonR
 			log.Printf("daemon websocket offline update failed for %s: %v", deviceID, err)
 		}
 	}
+}
+
+// workspacelessDeviceChanged announces the devices data to the one who sees
+// a device on no workspace: its owner. A device whose owner is unknown is
+// announced to every stream, as before owners were recorded.
+func (h *DaemonHub) workspacelessDeviceChanged(deviceID string) {
+	owner, err := h.store.DeviceOwner(context.Background(), deviceID)
+	if err != nil || owner == "" {
+		h.dataChanges.changed("", fieldDevices)
+		return
+	}
+	h.dataChanges.changedForAccount(owner, fieldDevices)
 }

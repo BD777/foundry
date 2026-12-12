@@ -244,7 +244,9 @@ func (s *Server) withBundleDeviceNames(ctx context.Context, repos []store.SkillR
 		repo := &repos[i]
 		if repo.Rollout != nil {
 			rollout := *repo.Rollout
-			rollout.Devices = append([]store.SkillBundleRolloutDevice(nil), repo.Rollout.Devices...)
+			// A copy, and an empty list stays a list (not null): readers count it.
+			rollout.Devices = make([]store.SkillBundleRolloutDevice, len(repo.Rollout.Devices))
+			copy(rollout.Devices, repo.Rollout.Devices)
 			for j := range rollout.Devices {
 				rollout.Devices[j].DeviceName, rollout.Devices[j].Owner = name(rollout.Devices[j].DeviceID, rollout.Devices[j].DeviceName)
 			}

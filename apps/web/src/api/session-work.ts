@@ -3,11 +3,23 @@ import type {
   WorkControlInput,
   WorkOperation,
 } from "@bd777/foundry-protocol";
-import { request } from "./http";
+import { request, sharedGetJSON } from "./http";
 export function listSessionWork(sessionId: string): Promise<SessionWorkList> {
   return request(
     "GET",
     `/api/agent-sessions/${encodeURIComponent(sessionId)}/work`,
+  );
+}
+/**
+ * The conversation's work as its panel draws it: the schedule and agent
+ * rows, not the finished background commands a long thread piles up.
+ * Conditional and shared across tabs (sharedGet).
+ */
+export function getSessionWorkPanel(
+  sessionId: string,
+): Promise<SessionWorkList> {
+  return sharedGetJSON(
+    `/api/agent-sessions/${encodeURIComponent(sessionId)}/work?view=panel`,
   );
 }
 export function controlSessionWork(

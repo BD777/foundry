@@ -51,6 +51,8 @@ type streamReach struct {
 	// workspace pins an agent's stream to one workspace.
 	workspace string
 	scope     *accessScope
+	// agent: the stream is a session-scoped actor's.
+	agent bool
 }
 
 func (r streamReach) Receives(workspaceID string) bool {
@@ -70,6 +72,12 @@ func (r streamReach) Account() string {
 	return r.scope.userID
 }
 
+// ReceivesAccount: a person's stream receives what belongs to the person;
+// an agent's stream, pinned to one workspace, never does.
+func (r streamReach) ReceivesAccount(account string) bool {
+	return !r.agent && r.workspace == "" && account != "" && r.Account() == account
+}
+
 // handleEvents streams GET /api/events to the caller, within its reach.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	reach := streamReach{}
@@ -77,6 +85,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		reach.scope = &scope
 	}
 	if actor := actorFromContext(r.Context()); actor.Agent() {
+		reach.agent = true
 		reach.workspace = requestedWorkspace(actor, r.URL.Query().Get("workspaceId"))
 		if reach.workspace != actor.Identity.WorkspaceID &&
 			(reach.scope == nil || !reach.scope.can(reach.workspace, store.WorkspaceRoleViewer)) {

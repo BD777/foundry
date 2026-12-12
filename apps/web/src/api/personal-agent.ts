@@ -54,7 +54,13 @@ import type {
   PersonalAgentTask,
   UpdateAssistantInput,
 } from "@bd777/foundry-protocol";
-import { apiErrorOf, apiFetch, request, type RequestOptions } from "./http";
+import {
+  apiErrorOf,
+  apiFetch,
+  request,
+  sharedGetJSON,
+  type RequestOptions,
+} from "./http";
 import { apiBaseUrl } from "../lib/api-base-url";
 
 // The Personal Agent ("assistant", docs/personal-agent.md §10–§11). Every
@@ -130,8 +136,12 @@ export function getPersonalAgent(
 /** Whether the home conversation holds an answer the person has not seen. */
 export function getAssistantHomeUnread(
   assistantId?: string,
+  options: RequestOptions = {},
 ): Promise<AssistantHomeUnread> {
-  return request("GET", `${personalAgentApiBase(assistantId)}/home-unread`);
+  return sharedGetJSON(
+    `${personalAgentApiBase(assistantId)}/home-unread`,
+    options,
+  );
 }
 
 /**
@@ -331,12 +341,15 @@ export function resumePersonalAgent(
   return request("POST", `${personalAgentApiBase(assistantId)}/resume`);
 }
 
-/** The sessions of the assistant's own project, without their transcripts. */
+/**
+ * The sessions of the assistant's own project, without their transcripts
+ * and with their prompts as previews (a session's own read has them whole).
+ */
 export function listPersonalAgentSessions(
   workspaceId: string,
   includeArchived = false,
 ): Promise<AgentSession[]> {
-  const params = new URLSearchParams({ workspaceId });
+  const params = new URLSearchParams({ workspaceId, view: "list" });
   if (includeArchived) params.set("archived", "include");
   return request("GET", `/api/agent-sessions?${params.toString()}`);
 }
@@ -415,10 +428,12 @@ function itemsQuery(query: PersonalAgentItemsQuery): string {
 export function listPersonalAgentItems(
   assistantId: string | undefined,
   query: PersonalAgentItemsQuery = {},
+  options: RequestOptions = {},
 ): Promise<PersonalAgentItemList> {
   return request(
     "GET",
     `${personalAgentApiBase(assistantId)}/items${itemsQuery(query)}`,
+    options,
   );
 }
 
@@ -577,10 +592,14 @@ export function stopPersonalAgentRun(
   );
 }
 
+/** The assistant's operations as lists read them: without prompt and binding. */
 export function listPersonalAgentOperations(
   assistantId?: string,
-): Promise<import("@bd777/foundry-protocol").PersonalAgentOperation[]> {
-  return request("GET", `${personalAgentApiBase(assistantId)}/operations`);
+): Promise<import("@bd777/foundry-protocol").PersonalAgentOperationSummary[]> {
+  return request(
+    "GET",
+    `${personalAgentApiBase(assistantId)}/operations?view=list`,
+  );
 }
 
 export function cancelPendingPersonalAgentOperation(

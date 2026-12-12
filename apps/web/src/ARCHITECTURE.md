@@ -47,6 +47,25 @@ implementing their state machines inline.
 It must not own a page's filters, form drafts, expanded rows, directory lookup,
 or other view-only state.
 
+### Code loading
+
+Code loads per page. `app/lazy-pages.ts` is the one place that names page
+chunks: each page's component is a `lazy` import of its feature facade (or app
+view), and `preloadPage(view)` starts the fetch for a view on intent (sidebar
+hover/focus) and for the route the tab opened on (`main.tsx`). `App.tsx` holds
+one `Suspense` around the active view with no fallback of its own: the page
+shows its own loading state once mounted. A new page adds its loader there
+(`viewChunks` is typed over every view). Widgets that are heavy and rarely seen
+(Mermaid, the file diff) import on first render where they draw. A chunk that
+fails to load after a deploy reloads the tab like a stale build
+(`app/stale-chunk.ts`). A few seconds after the first screen, when the browser
+is idle, every other page loads in the background, one at a time
+(`app/idle-preload.ts`; skipped under save-data). The zh-CN locale is its own
+chunk, started by an inline script in index.html when the interface will start
+in Chinese (`i18n/locale-preload.ts`). Nothing outside `lazy-pages.ts` imports a page's
+component statically; shared code a page and the shell both need lives in a
+module neither loads lazily.
+
 ### Feature layer
 
 Each folder under `features/` is a vertical slice. It may contain a facade,
@@ -132,6 +151,21 @@ Features never see tabs.
   the server publishes for it show the result (a chat's session answer is
   applied as its stream event would be). A view that waits for its change to
   show reads only the fields it shows (`app/view-fields.ts`).
+
+#### Live data
+
+`live/` keeps server data outside the workspace projection current
+(design: `docs/live-data-design.md`). Each such read is declared once in
+`live/resources/<area>.ts` with `defineLiveResource`: its `api/` read, the
+stream events that change it (`changedBy`: read again or apply what the
+event carries) and its fallback (a slow poll while the stream is down;
+`pollMs` only for state the stream does not announce). `live-store.ts` does
+the request discipline for all of them: one entry per resource and params,
+debounced reads, one read in flight, no reads in a hidden tab, a re-read on
+resync, release after the last subscriber. Views read with `useLive` and
+write an action's answer with `useLiveMutation`; they never start a timer
+that repeats an `api/` read (`audit:live-reads`). `live/` is shared code: it
+imports `api/`, `stream/` and `lib/`, never a feature or the app.
 
 ## State placement test
 

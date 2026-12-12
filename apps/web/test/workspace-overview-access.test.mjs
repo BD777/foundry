@@ -7,6 +7,7 @@ import { setupDom } from "./harness/dom.mjs";
 const { window, createRoot } = await setupDom({
   url: "https://foundry.example/",
   language: null,
+  stubEventSource: true,
   extraKeys: [
     "window",
     "document",

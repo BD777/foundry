@@ -1,0 +1,121 @@
+import { useCallback, useMemo } from "react";
+import type { PendingCountsBody, PendingItem } from "../../api";
+import { liveStore, pendingCounts, useLive, useLiveMutation } from "../../live";
+import { issuesEnabled } from "../../lib/feature-flags";
+import { pendingRequest } from "./pending-model";
+
+/**
+ * What is open for the person, as the app shows it: the sidebar count, the
+ * document title and each chat's count. A notice counts only as a notice.
+ */
+export interface PendingCounts {
+  open: number;
+  assistantOpen: number;
+  noticeOpen: number;
+  /** The person's open requests per chat (Issue questions are counted on the Issue). */
+  bySession: Record<string, number>;
+}
+
+const noCounts: PendingCounts = {
+  open: 0,
+  assistantOpen: 0,
+  noticeOpen: 0,
+  bySession: {},
+};
+
+/** The counts of `items`: the one tally the list and the shell agree on. */
+export function countPending(items: readonly PendingItem[]): PendingCounts {
+  const bySession: Record<string, number> = {};
+  const counts = { ...noCounts, bySession };
+  for (const shown of items) {
+    if (shown.state !== "open" || shown.connectorWrite?.groupHeld) continue;
+    if (shown.handler === "assistant") {
+      counts.assistantOpen += 1;
+      continue;
+    }
+    if (!pendingRequest(shown)) {
+      counts.noticeOpen += 1;
+      continue;
+    }
+    counts.open += 1;
+    if (shown.sessionId && !shown.issueId)
+      bySession[shown.sessionId] = (bySession[shown.sessionId] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/** The Server's counts as the app shows them: without Issues while they are off. */
+function countsOf(body: PendingCountsBody): PendingCounts {
+  return {
+    open: body.open - (issuesEnabled ? 0 : body.issueOpen),
+    assistantOpen: body.assistantOpen,
+    noticeOpen: body.noticeOpen,
+    bySession: body.bySession,
+  };
+}
+
+/** One item's change to the Server's counts: before → after. */
+function changedCounts(
+  body: PendingCountsBody,
+  before: PendingItem,
+  after: PendingItem,
+): PendingCountsBody {
+  const [was, now] = [countPending([before]), countPending([after])];
+  const bySession = { ...body.bySession };
+  for (const id of new Set([
+    ...Object.keys(was.bySession),
+    ...Object.keys(now.bySession),
+  ])) {
+    const next =
+      (bySession[id] ?? 0) -
+      (was.bySession[id] ?? 0) +
+      (now.bySession[id] ?? 0);
+    if (next > 0) bySession[id] = next;
+    else delete bySession[id];
+  }
+  const issue = (counts: PendingCounts, item: PendingItem) =>
+    item.issueId ? counts.open : 0;
+  return {
+    open: Math.max(0, body.open - was.open + now.open),
+    issueOpen: Math.max(
+      0,
+      body.issueOpen - issue(was, before) + issue(now, after),
+    ),
+    assistantOpen: Math.max(
+      0,
+      body.assistantOpen - was.assistantOpen + now.assistantOpen,
+    ),
+    noticeOpen: Math.max(0, body.noticeOpen - was.noticeOpen + now.noticeOpen),
+    bySession,
+  };
+}
+
+/**
+ * An answer the person just gave changed one item: the counts follow it at
+ * once, before the announcement of the change is read.
+ */
+export function useChangePendingCounts(): (
+  before: PendingItem,
+  after: PendingItem,
+) => void {
+  const change = useLiveMutation(pendingCounts, undefined);
+  return useCallback(
+    (before, after) => {
+      // Before the first read there is nothing to adjust.
+      if (liveStore.snapshot(pendingCounts, undefined).data === undefined)
+        return;
+      change((body) => changedCounts(body!, before, after));
+    },
+    [change],
+  );
+}
+
+/**
+ * The app's pending counts (live/ pendingCounts: read when the app opens and
+ * whenever the server announces a change of the person's items). Mount it
+ * in the shell.
+ */
+export function usePendingCounts(enabled = true): PendingCounts | undefined {
+  const { data } = useLive(pendingCounts, undefined, { enabled });
+  return useMemo(() => data && countsOf(data), [data]);
+}

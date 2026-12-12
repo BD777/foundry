@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { DeviceConnectorState } from "@bd777/foundry-protocol";
 import { checkDeviceConnector, installDeviceConnector } from "../../api";
+import { readUntil } from "../../live";
 import { serverErrorText } from "../../lib/errors";
 
 /** A connector install this page started on one device. */
@@ -48,23 +49,17 @@ function reasonOf(cause: unknown): string {
  * the device's next reading is the answer. Its connector stays busy until
  * the install ends, so read again until it is not.
  */
-async function settle(
+function settle(
   deviceId: string,
   kind: string,
   startedAt: number,
 ): Promise<DeviceConnectorState> {
-  for (;;) {
-    try {
-      return await checkDeviceConnector(deviceId, kind);
-    } catch (cause) {
-      if (
-        !/connector_busy/.test(serverErrorText(cause)) ||
-        Date.now() - startedAt > pollLimitMs
-      )
-        throw cause;
-      await new Promise((resolve) => setTimeout(resolve, pollMs));
-    }
-  }
+  return readUntil(() => checkDeviceConnector(deviceId, kind), {
+    intervalMs: pollMs,
+    retry: (cause) =>
+      /connector_busy/.test(serverErrorText(cause)) &&
+      Date.now() - startedAt <= pollLimitMs,
+  });
 }
 
 /**

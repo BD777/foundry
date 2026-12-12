@@ -6,7 +6,7 @@
 // learns that message only by reading the session.
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 
@@ -126,6 +126,8 @@ function dispatchInbox(entry) {
     : createSession("sess_1792025645924060412", entry.inputId, entry.text, 0);
   entry.sessionId = session.id;
   entry.status = "delivered";
+  // The server announces the inbox's change to the person's browsers.
+  emit("account_data_changed", { resources: ["assistantInbox"] });
 }
 
 /** Creating a session (the page, Feishu, a new conversation after a quiet spell). */
@@ -264,6 +266,10 @@ async function openConversation() {
   view.close = () => act(async () => root.unmount());
   return view;
 }
+
+// What a test leaves held in the live store is dropped: the next test reads
+// anew, and no held entry keeps the process alive.
+afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
 
 test("the first message stays first after the second is answered (real sequence)", async () => {
   const page = await openConversation();

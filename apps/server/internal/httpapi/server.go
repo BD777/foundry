@@ -221,6 +221,13 @@ type Server struct {
 	devices         deviceNotifier
 	dataChanges     dataChangeNotifier
 	composerCatalog composerCatalogCache
+	// accountChanges and sessionWorkChanges announce what the store tells
+	// of a person's own data and of sessions' work (live_changes.go).
+	accountChanges     *accountChanges
+	sessionWorkChanges *sessionWorkChanges
+	// workSchedulers tells when a device's work scheduler turns stale
+	// (session_work_live.go).
+	workSchedulers *workSchedulers
 	// sessionService is the session lifecycle: start, dispatch, messages,
 	// stop and inboxes, over the ports in session_ports.go.
 	sessionService *sessions.Service
@@ -303,6 +310,7 @@ type (
 	}
 	dataChangeNotifier interface {
 		changed(workspaceID string, resources ...string)
+		changedForAccount(userID string, resources ...string)
 	}
 )
 
@@ -326,6 +334,8 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 		issues:                    issueEvents,
 		chats:                     chats,
 		dataChanges:               data,
+		accountChanges:            newAccountChanges(stream),
+		sessionWorkChanges:        newSessionWorkChanges(stream),
 		options:                   options,
 		usagePriceSource:          usagestats.DefaultPriceSourceURL,
 		startedAt:                 time.Now().UTC(),
@@ -345,6 +355,8 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.knowledge = knowledge.New(store, knowledgeDevices{server}, paWorkspaces{server}, server.runs, runAccounts{server})
 	server.assistant = newAssistant(server, sessionEvents)
 	server.observeItemChanges()
+	server.observeLiveChanges()
+	server.workSchedulers = newWorkSchedulers(server.workSchedulerExpired)
 	server.messageChannels = newMessageChannelRunner(server)
 	server.personNotices = personnotice.New(store)
 	server.personNotices.SetSinkResolver(server.resolveNoticeSink)
@@ -441,14 +453,14 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.sessionService.SetPersonFirst(server.assistant.PersonFirst)
 	server.sessionService.SetStaleInboxCheck(server.staleInboxItem)
 	sessionEvents.Observe(sessions.Observers{
-		// A change of a session's state: a scheduled run's outcome, its
-		// Feishu card, the chat's queued messages, the chat's title, the
+		// A change of a session's state: a scheduled run's outcome, what
+		// its or its parent's work list shows, its Feishu card, the chat's queued messages, the chat's title, the
 		// resources it leases, the assistant's tasks, inbox results and run
 		// controls, its inbox, its report to its parent, pending items,
 		// workspace digests, waiting child projections, and last an Issue's
 		// run starting.
 		Changes: slices.Concat([]sessions.ChangeObserver{
-			workRunReactions{server}, feishuReactions{server.feishu}, chatQueueReactions{server}, server.titles,
+			workRunReactions{server}, workSourceReactions{server}, feishuReactions{server.feishu}, chatQueueReactions{server}, server.titles,
 			resourceLeaseReactions{server},
 		}, server.assistant.Observers(), []sessions.ChangeObserver{
 			sessionAlertReactions{server}, inbox, childReportReactions{server},
@@ -457,8 +469,8 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 		}),
 		// An event added to its transcript: its Feishu card, the chat's
 		// queued messages, its inbox, pending items, a child's question to
-		// its parent, a task's end on its work.
-		Events: []sessions.EventObserver{feishuReactions{server.feishu}, chatQueueReactions{server}, sessionAlertReactions{server}, inbox, pendingReactions{server}, childQuestionReactions{server}, taskEndReactions{server}},
+		// its parent, what its work list imports.
+		Events: []sessions.EventObserver{feishuReactions{server.feishu}, chatQueueReactions{server}, sessionAlertReactions{server}, inbox, pendingReactions{server}, childQuestionReactions{server}, workSourceReactions{server}},
 		// A device's report that it ended, once the device was answered:
 		// naming what it answered.
 		Ends: []sessions.EndObserver{server.titles},

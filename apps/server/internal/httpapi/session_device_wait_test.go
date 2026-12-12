@@ -197,6 +197,17 @@ func TestAssistantHelperForAnOfflineComputerWaits(t *testing.T) {
 	if recorder.Code != http.StatusOK || json.Unmarshal(recorder.Body.Bytes(), &visible) != nil || len(visible) != 1 || visible[0].Reason != "device_offline" {
 		t.Fatalf("visible waiting work: %d %s", recorder.Code, recorder.Body.String())
 	}
+	listed := doAuthCall(t, f.handler, f.as(f.alice, http.MethodGet, "/api/personal-agent/operations?view=list", ""))
+	var summaries []map[string]any
+	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &summaries) != nil || len(summaries) != 1 ||
+		summaries[0]["reason"] != "device_offline" || summaries[0]["sessionId"] != nil || listed.Header().Get("ETag") == "" {
+		t.Fatalf("operations list view: %d %s", listed.Code, listed.Body.String())
+	}
+	for _, name := range []string{"prompt", "binding"} {
+		if _, present := summaries[0][name]; present {
+			t.Fatalf("the list view carries %s: %s", name, listed.Body.String())
+		}
+	}
 	// The same helper can start directly through the generic create_session
 	// path; its session waits for the offline computer like any other.
 	text, failed = f.tool(t, f.token, "create_session", map[string]any{"workspaceId": "ws_alice", "prompt": "tidy directly"})

@@ -21,6 +21,8 @@ func (r workspaceReachForTest) Receives(workspaceID string) bool { return worksp
 
 func (workspaceReachForTest) Account() string { return "" }
 
+func (workspaceReachForTest) ReceivesAccount(string) bool { return false }
+
 func TestCleanLeadingMentions(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

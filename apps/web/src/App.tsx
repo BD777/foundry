@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import {
   FoundryMain,
@@ -6,7 +7,7 @@ import {
 } from "./components/ui/app-shell";
 import { ErrorBoundary } from "./components/ui/error-boundary";
 import { WorkspacesFeature } from "./features/workspaces";
-import { usePendingItems } from "./features/pending";
+import { usePendingCounts } from "./features/pending";
 import { useAssistantHomeUnread } from "./features/personal-agent";
 import { ActiveView, type AppViewContext } from "./app/active-view";
 import { useAppStatus, useTransientNotice } from "./app/app-notices";
@@ -107,14 +108,14 @@ export function App() {
     currentAssistant?.workspaceId,
     activeView === "assistant",
   );
-  const pending = usePendingItems(apiState !== "loading");
+  const pendingCounts = usePendingCounts(apiState !== "loading");
   useDocumentTitle({
     view: activeView,
     workspaceName: data.workspace.name,
     issue: current.selectedIssue,
     device: data.devices.find((row) => row.id === selectedDeviceId),
     assistantUnread,
-    needsYouCount: pending.list?.open,
+    needsYouCount: pendingCounts?.open,
   });
   const issueDraft = useIssueDraftRequest(location.setActiveView, setNotice);
   const viewContext: AppViewContext = {
@@ -127,7 +128,7 @@ export function App() {
     ...viewContext,
     draftFromSource: issueDraft.draftFromSource,
     viewerId: account.user?.id,
-    pending,
+    pendingCounts: pendingCounts?.bySession,
   });
 
   const viewScrollMode = scrollModeForView(activeView);
@@ -168,7 +169,7 @@ export function App() {
           review: current.reviewCount,
           running: current.runningCount,
           activeSkills: current.activeSkillCount,
-          pending: pending.list?.open ?? 0,
+          pending: pendingCounts?.open ?? 0,
           assistantUnread,
         }}
         onNavSelect={selectSidebarView}
@@ -203,23 +204,24 @@ export function App() {
             })}
             retryLabel={t("notices.reloadView")}
           >
-            <ActiveView
-              {...viewContext}
-              assistantSection={assistantSection}
-              assistants={assistants}
-              onAssistantsReload={reloadAssistants}
-              onAssistantSectionChange={setAssistantSection}
-              onInterfaceModeChange={assistantShell.setInterfaceMode}
-              chatView={chatView}
-              connectorTab={connectorTab}
-              issueDraft={issueDraft}
-              onConnectorTabChange={setConnectorTab}
-              onProviderTabChange={setProviderTab}
-              providerTab={providerTab}
-              onWorkspaceEvent={handleWorkspaceEvent}
-              pending={pending}
-              sidebarCollapsed={preferences.sidebarCollapsed}
-            />
+            <Suspense fallback={null}>
+              <ActiveView
+                {...viewContext}
+                assistantSection={assistantSection}
+                assistants={assistants}
+                onAssistantsReload={reloadAssistants}
+                onAssistantSectionChange={setAssistantSection}
+                onInterfaceModeChange={assistantShell.setInterfaceMode}
+                chatView={chatView}
+                connectorTab={connectorTab}
+                issueDraft={issueDraft}
+                onConnectorTabChange={setConnectorTab}
+                onProviderTabChange={setProviderTab}
+                providerTab={providerTab}
+                onWorkspaceEvent={handleWorkspaceEvent}
+                sidebarCollapsed={preferences.sidebarCollapsed}
+              />
+            </Suspense>
           </ErrorBoundary>
         </FoundryView>
       </FoundryMain>

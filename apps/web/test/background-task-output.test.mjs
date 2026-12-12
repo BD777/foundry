@@ -103,7 +103,7 @@ function fakeServer({ follows = true } = {}) {
     },
     fetch: async (input) => {
       const url = new URL(String(input), "http://localhost");
-      assert.match(url.pathname, /\/background-tasks\/b1\/output$/);
+      assert.match(url.pathname, /\/background-tasks\/b\d\/output$/);
       const after = url.searchParams.get("after");
       reads.push({ after, follow: url.searchParams.get("follow") });
       const from = after === null ? 0 : Number(after);
@@ -123,7 +123,8 @@ function fakeServer({ follows = true } = {}) {
   };
 }
 
-async function page(t, server) {
+// Each test reads its own task: the live store keeps an entry a while.
+async function page(t, server, taskId) {
   const window = new Window();
   const previous = new Map();
   for (const [key, value] of Object.entries({
@@ -144,7 +145,7 @@ async function page(t, server) {
   const shown = {};
   let running = true;
   function Harness() {
-    Object.assign(shown, useBackgroundTaskOutput("sess", "b1", running));
+    Object.assign(shown, useBackgroundTaskOutput("sess", taskId, running));
     return null;
   }
   const root = createRoot(window.document.createElement("div"));
@@ -195,7 +196,7 @@ async function page(t, server) {
 
 test("a followed log is read onward when it grows, not on a timer", async (t) => {
   const server = fakeServer();
-  const p = await page(t, server);
+  const p = await page(t, server, "b1");
   assert.deepEqual(server.reads, [{ after: null, follow: "1" }]);
   assert.equal(p.shown.output.content, "one\n");
 
@@ -213,10 +214,11 @@ test("a followed log is read onward when it grows, not on a timer", async (t) =>
   await p.elapse(backgroundOutputFollowRenewMs);
   assert.deepEqual(server.reads.at(-1), { after: "8", follow: "1" });
 
-  // An ended task is read once more, without following.
+  // An ended task is read once more, without following; what was shown
+  // stays until that read answers.
   server.grow("done\n");
   await p.stop();
-  assert.deepEqual(server.reads.at(-1), { after: "8", follow: null });
+  assert.deepEqual(server.reads.at(-1), { after: null, follow: null });
   assert.equal(p.shown.output.content, "one\ntwo\ndone\n");
   const reads = server.reads.length;
   await p.elapse(backgroundOutputFollowRenewMs * 2);
@@ -225,7 +227,7 @@ test("a followed log is read onward when it grows, not on a timer", async (t) =>
 
 test("a device that cannot follow a log has it read every few seconds", async (t) => {
   const server = fakeServer({ follows: false });
-  const p = await page(t, server);
+  const p = await page(t, server, "b2");
   assert.equal(server.reads.length, 1);
   await p.elapse(backgroundOutputPollMs);
   assert.equal(server.reads.length, 2);

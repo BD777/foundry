@@ -13,6 +13,9 @@
 //   3. chat-roundtrip: real composer submission -> SSE streamed reply -> second
 //      turn resumes native session and displays recalled codeword in DOM.
 //
+//   4. request-budget (opt-in, --only-request-budget): idle Chats / Pending / Assistant pages stay inside
+//      request and byte budgets on a heavy seeded workspace (scripts/e2e/request-budget.mjs)
+//
 // Usage:
 //   node scripts/e2e/web-e2e.mjs --server-binary <path> [--web-dist apps/web/dist] [--playwright <module>] [--keep]
 import { DatabaseSync } from "node:sqlite";
@@ -21,6 +24,7 @@ import { parseArgs } from "node:util";
 import { HermeticStack, check, until } from "../lib/hermetic-stack.mjs";
 import { checkConnectorWriteSet } from "./connector-write-set.mjs";
 import { checkItemSidebar } from "./item-sidebar.mjs";
+import { checkRequestBudget } from "./request-budget.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -32,6 +36,7 @@ const { values } = parseArgs({
     "only-workspace-chat-tracking": { type: "boolean" },
     "only-model-cutover": { type: "boolean" },
     "only-connector-write-set": { type: "boolean" },
+    "only-request-budget": { type: "boolean" },
   },
 });
 
@@ -1097,6 +1102,13 @@ async function runSuite(stack, playwright) {
         pageErrors.length === 0,
         `uncaught browser page errors: ${pageErrors.join("; ")}`,
       );
+      return;
+    }
+    if (values["only-request-budget"]) {
+      // Opt-in: idles three pages for minutes, and is a guard for the
+      // live-data work (docs/live-data-design.md), not part of the default run.
+      await checkRequestBudget(stack, browser, assistant);
+      await context.close();
       return;
     }
     if (values["only-connector-write-set"]) {

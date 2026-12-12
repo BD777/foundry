@@ -60,6 +60,12 @@ const (
 	ResourcesChanged Type = "resources_changed"
 )
 
+// A person's own data, and a session's work.
+const (
+	AccountDataChanged Type = "account_data_changed"
+	SessionWorkChanged Type = "session_work_changed"
+)
+
 // A workspace's chat list.
 const (
 	ChatsChanged      Type = "chats_changed"
@@ -101,6 +107,8 @@ var payloadTypes = map[Type]reflect.Type{
 	WorkspaceMembersUpdated:     reflect.TypeFor[WorkspaceMembersUpdatedPayload](),
 	FoundryDataChanged:          reflect.TypeFor[FoundryDataChangedPayload](),
 	ResourcesChanged:            reflect.TypeFor[ResourcesChangedPayload](),
+	AccountDataChanged:          reflect.TypeFor[AccountDataChangedPayload](),
+	SessionWorkChanged:          reflect.TypeFor[SessionWorkChangedPayload](),
 	ChatsChanged:                reflect.TypeFor[ChatsChangedPayload](),
 	ChatQueueChanged:            reflect.TypeFor[store.ChatQueue](),
 	ChatTitlesChanged:           reflect.TypeFor[ChatTitlesChangedPayload](),
@@ -116,6 +124,8 @@ var notices = map[Type]bool{
 	IssueEnvironmentChanged:     true,
 	BackgroundTaskOutputChanged: true,
 	ResourcesChanged:            true,
+	AccountDataChanged:          true,
+	SessionWorkChanged:          true,
 }
 
 // Notice reports whether t is a notice (see notices).

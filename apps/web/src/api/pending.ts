@@ -5,7 +5,7 @@ import type {
   PendingQuestionDetails,
   PendingSessionReference,
 } from "@bd777/foundry-protocol";
-import { request, type RequestOptions } from "./http";
+import { request, sharedGetJSON, type RequestOptions } from "./http";
 
 /**
  * Where a pending item was found (DEV-079): in a session or an Issue; or,
@@ -299,10 +299,49 @@ export interface PendingAssistant {
   isDefault: boolean;
 }
 
+/** What the open list is narrowed to (GET /api/pending-items). */
+export interface PendingListScope {
+  /**
+   * Only the open items, and the answered connector writes held with their
+   * group's card: not what was resolved in the last week.
+   */
+  open?: boolean;
+  /** Of those, one chat's. */
+  sessionId?: string;
+}
+
 export function listPendingItems(
-  options: RequestOptions = {},
+  options: RequestOptions & PendingListScope = {},
 ): Promise<PendingItemList> {
-  return request("GET", "/api/pending-items", options);
+  const { open, sessionId, signal } = options;
+  const query = new URLSearchParams();
+  if (open) query.set("state", "open");
+  if (sessionId) query.set("sessionId", sessionId);
+  const search = query.toString();
+  // Shared and conditional: an unchanged list costs a 304 (sharedReads).
+  return sharedGetJSON(`/api/pending-items${search ? `?${search}` : ""}`, {
+    signal,
+  });
+}
+
+/**
+ * What is open, in numbers: the shell's sidebar count and each chat's count,
+ * without the items (GET /api/pending-items/counts).
+ */
+export interface PendingCountsBody {
+  /** Open requests the person handles (notices are not counted). */
+  open: number;
+  assistantOpen: number;
+  noticeOpen: number;
+  /** The part of `open` that belongs to an Issue. */
+  issueOpen: number;
+  bySession: Record<string, number>;
+}
+
+export function getPendingCounts(
+  options: RequestOptions = {},
+): Promise<PendingCountsBody> {
+  return sharedGetJSON("/api/pending-items/counts", options);
 }
 
 /** Marks an item done, abandoned or dismissed by hand, or opens it again. */

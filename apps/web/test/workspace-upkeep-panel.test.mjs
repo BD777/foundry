@@ -189,6 +189,7 @@ const previewReply = {
 
 const { createRoot: createReactRoot } = await import("react-dom/client");
 const { ToastProvider } = await import("../src/components/ui/toast.tsx");
+const { liveStore } = await import("../src/live/use-live.ts");
 const { WorkspaceUpkeep } =
   await import("../src/features/workspaces/workspace-upkeep.tsx");
 const workspace = {
@@ -206,6 +207,7 @@ let root;
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
   root = undefined;
+  liveStore.clear();
   document.body.replaceChildren();
 });
 

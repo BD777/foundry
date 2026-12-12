@@ -14,8 +14,9 @@ import (
 
 type everyWorkspace struct{}
 
-func (everyWorkspace) Receives(string) bool { return true }
-func (everyWorkspace) Account() string      { return "" }
+func (everyWorkspace) Receives(string) bool        { return true }
+func (everyWorkspace) Account() string             { return "" }
+func (everyWorkspace) ReceivesAccount(string) bool { return false }
 
 // orderObserver notes, under its name, what it is told and how many
 // frames the viewer held by then.

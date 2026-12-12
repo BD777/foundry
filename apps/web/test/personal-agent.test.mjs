@@ -371,6 +371,7 @@ let knowledgeVaults = [];
 const { createRoot } = await import("react-dom/client");
 const { VirtuosoMockContext } = await import("react-virtuoso");
 const { i18n } = await import("../src/i18n/index.ts");
+const { liveStore } = await import("../src/live/index.ts");
 await i18n.changeLanguage("en");
 const { AssistantHome, AssistantSettings } =
   await import("../src/features/personal-agent/index.ts");
@@ -388,6 +389,8 @@ async function settle() {
 }
 
 async function render(component, props) {
+  // Each view starts without what the one before it read.
+  liveStore.clear();
   const container = window.document.createElement("div");
   window.document.body.append(container);
   const root = createRoot(container);
@@ -857,7 +860,7 @@ test("home: plain words, proposal cards, what it's doing, stop before the model"
     calls.every(
       (call) =>
         call.path.startsWith("/api/personal-agent") ||
-        call.search === "?workspaceId=ws_pa" ||
+        call.search === "?workspaceId=ws_pa&view=list" ||
         call.path === "/api/agent-sessions/sess_pa",
     ),
     JSON.stringify(calls),
@@ -941,7 +944,7 @@ test("after a move the conversation keeps its history; new messages go to the ne
     onEvent: () => {},
   });
   assert.ok(
-    calls.some((call) => call.search === "?workspaceId=ws_old"),
+    calls.some((call) => call.search === "?workspaceId=ws_old&view=list"),
     "the former project's sessions are read",
   );
   // The transcript is virtualized (not laid out here): both conversations

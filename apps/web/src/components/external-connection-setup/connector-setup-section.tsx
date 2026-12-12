@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { DeviceConnectorsView } from "@bd777/foundry-protocol";
-import { getDeviceConnectors, installDeviceExtension } from "../../api";
+import { installDeviceExtension } from "../../api";
+import { deviceConnectors, useLive, useLiveRefresh } from "../../live";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { ButtonRow } from "../ui/button-row";
@@ -11,6 +11,9 @@ import { MutedText } from "../ui/text";
 import { serverErrorText } from "../../lib/errors";
 import { navigateToConnectorSetup } from "../../lib/in-app-navigation";
 import { connectorSetupNeed } from "./external-connection-setup-model";
+
+/** How often the device is read while this section follows an install. */
+const followDeviceMs = 4_000;
 
 /**
  * A connection a connector extension gives (docs/connector-extensions.md,
@@ -30,33 +33,17 @@ export function ConnectorSetupSection({
   deviceName: string;
 }) {
   const { t } = useTranslation("connectionSetup");
-  const [view, setView] = useState<DeviceConnectorsView>();
-  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [installing, setInstalling] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setView(await getDeviceConnectors());
-      setError("");
-    } catch (cause) {
-      setError(serverErrorText(cause));
-    }
-  }, []);
-
   // Follow the device while an install lands and the connector reports.
-  useEffect(() => {
-    let cancelled = false;
-    let timer: number | undefined;
-    const tick = async () => {
-      await load();
-      if (!cancelled) timer = window.setTimeout(tick, 4000);
-    };
-    void tick();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [load]);
+  const { data: view, error: readError } = useLive(
+    deviceConnectors,
+    undefined,
+    { pollMs: followDeviceMs },
+  );
+  const refresh = useLiveRefresh(deviceConnectors, undefined);
+  const error = actionError || (readError ? serverErrorText(readError) : "");
 
   if (!view)
     return error ? (
@@ -70,14 +57,15 @@ export function ConnectorSetupSection({
 
   async function install(extensionId: string) {
     setInstalling(true);
-    setError("");
+    setActionError("");
     try {
       await installDeviceExtension(deviceId, {
         bundledExtensionId: extensionId,
       });
-      await load();
+      // A failed read shows as the entry's error.
+      await refresh().catch(() => undefined);
     } catch (cause) {
-      setError(serverErrorText(cause));
+      setActionError(serverErrorText(cause));
     } finally {
       setInstalling(false);
     }

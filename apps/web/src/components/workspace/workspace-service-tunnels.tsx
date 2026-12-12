@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -9,15 +8,11 @@ import {
 import { useTranslation } from "react-i18next";
 import type {
   DetectedService,
-  ServiceTunnelList,
   ServiceTunnelView,
   SessionWork,
 } from "@bd777/foundry-protocol";
-import {
-  listServiceTunnels,
-  removeServiceTunnel,
-  saveServiceTunnel,
-} from "../../api";
+import { removeServiceTunnel, saveServiceTunnel } from "../../api";
+import { serviceTunnels, useLive, useLiveRefresh } from "../../live";
 import { fullWhen, compactWhen } from "../../lib/time-format";
 import { Button } from "../ui/button";
 import { TextInput } from "../ui/field";
@@ -110,8 +105,12 @@ export function WorkspaceServiceTunnels({
   onCount?: (count: number) => void;
 }) {
   const { t } = useTranslation("workspaces");
-  const [inventory, setInventory] = useState<ServiceTunnelList>();
-  const [error, setError] = useState("");
+  const live = useLive(serviceTunnels, { workspaceId });
+  const inventory = live.data;
+  // A failed action; the next read that answers clears it, as it clears a failed read.
+  const [actionError, setActionError] = useState("");
+  const error = actionError || (live.error ? String(live.error) : "");
+  const setError = setActionError;
   const [busy, setBusy] = useState("");
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
@@ -122,39 +121,19 @@ export function WorkspaceServiceTunnels({
   const [source, setSource] = useState("");
   const [workId, setWorkId] = useState("");
   const epoch = useRef(0);
-  const inFlight = useRef<
-    { epoch: number; promise: Promise<void> } | undefined
-  >(undefined);
-  const refresh = useCallback(async () => {
-    const current = epoch.current;
-    if (inFlight.current?.epoch === current) return inFlight.current.promise;
-    const promise = (async () => {
-      try {
-        const result = await listServiceTunnels(workspaceId);
-        if (
-          !result ||
-          !Array.isArray(result.items) ||
-          !Array.isArray(result.targets)
-        )
-          throw new Error("Invalid service mapping inventory");
-        if (current === epoch.current) {
-          setInventory(result);
-          onCount?.(result.items.length + (result.detected?.length ?? 0));
-          setError("");
-        }
-      } catch (e) {
-        if (current === epoch.current) setError(String(e));
-      } finally {
-        if (inFlight.current?.epoch === current) inFlight.current = undefined;
-      }
-    })();
-    inFlight.current = { epoch: current, promise };
-    return promise;
-  }, [workspaceId, onCount]);
+  const readAgain = useLiveRefresh(serviceTunnels, { workspaceId });
+  // A failed read shows as the entry's error.
+  const refresh = () => readAgain().catch(() => undefined);
+  const count = useRef(onCount);
+  count.current = onCount;
+  useEffect(() => {
+    if (!inventory) return;
+    count.current?.(inventory.items.length + (inventory.detected?.length ?? 0));
+    setActionError("");
+  }, [inventory]);
   useEffect(() => {
     epoch.current++;
-    setInventory(undefined);
-    setError("");
+    setActionError("");
     setAdding(false);
     setBusy("");
     setName("");
@@ -162,13 +141,10 @@ export function WorkspaceServiceTunnels({
     setWorkId("");
     setSource("");
     setProtocol("auto");
-    void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
     return () => {
       epoch.current++;
-      clearInterval(timer);
     };
-  }, [refresh, workspaceId]);
+  }, [workspaceId]);
   async function remove(item: ServiceTunnelView) {
     const current = epoch.current;
     setBusy(item.id);
@@ -241,7 +217,6 @@ export function WorkspaceServiceTunnels({
       );
       if (current === epoch.current) {
         setAdding(false);
-        if (inFlight.current?.epoch === current) await inFlight.current.promise;
         await refresh();
       }
     } catch (e) {

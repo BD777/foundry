@@ -19,43 +19,24 @@ import type { ConnectorType } from "../lib/connector-types";
 import type { ProviderTab } from "../lib/provider-tabs";
 import { navigateToItems } from "../lib/in-app-navigation";
 import { pendingRequest } from "../lib/pending-display";
-import {
-  AssistantHome,
-  AssistantItemsPage,
-  AssistantList,
-  AssistantSettings,
-  type AssistantFeatureEvent,
-} from "../features/personal-agent";
-import { DevicesFeature } from "../features/devices";
-import { IssueDetailView } from "../features/issue-detail";
-import {
-  IssuesFeature,
-  type IssueDraftRequest,
-  type IssuesFeatureEvent,
-} from "../features/issues";
+import type { AssistantFeatureEvent } from "../features/personal-agent";
+import type { IssueDraftRequest, IssuesFeatureEvent } from "../features/issues";
 import {
   ItemPendingCards,
   openPendingItem,
-  PendingFeature,
   PendingItemCard,
   pendingCards,
-  type PendingItems,
+  usePendingItems,
+  type PendingItemsScope,
   type PendingDrafts,
 } from "../features/pending";
-import { ProfilesFeature } from "../features/profiles";
-import { ResourcesFeature } from "../features/resources";
-import { SkillLibraryFeature } from "../features/skill-library";
-import { FoundrySkillPage } from "../features/skills";
-import { UsageFeature } from "../features/usage";
 import {
   WorkspacesFeature,
   type WorkspacesFeatureEvent,
 } from "../features/workspaces";
 import { issueDisplayId } from "../lib/issue-meta";
-import { AccountView } from "./account-views";
 import { useAccountSession } from "./accounts-gate";
 import { ConnectDeviceSetup } from "./connect-device-setup";
-import { ConnectorsView } from "./connectors-view";
 import { ItemSourceDialog, type ItemSource } from "./item-source-dialog";
 import type { AppLocation } from "./use-app-location";
 import { useLinkedIssue } from "./use-linked-issue";
@@ -67,8 +48,25 @@ import {
   libraryViewFields,
   profilesViewFields,
 } from "./view-fields";
-import { WorkspaceHubView } from "./workspace-hub-view";
 import type { AssistantDirectory } from "./use-assistants";
+import {
+  AccountView,
+  AssistantHome,
+  AssistantItemsPage,
+  AssistantList,
+  AssistantSettings,
+  ConnectorsView,
+  DevicesFeature,
+  FoundrySkillPage,
+  IssueDetailView,
+  IssuesFeature,
+  PendingFeature,
+  ProfilesFeature,
+  ResourcesFeature,
+  SkillLibraryFeature,
+  UsageFeature,
+  WorkspaceHubView,
+} from "./lazy-pages";
 
 /** What the shell hands every page it renders. */
 export interface AppViewContext {
@@ -93,8 +91,6 @@ export interface ActiveViewProps extends AppViewContext {
   onProviderTabChange: (tab: ProviderTab) => void;
   providerTab: ProviderTab;
   onWorkspaceEvent: (event: WorkspacesFeatureEvent) => Promise<boolean | void>;
-  /** The person's pending items, read once for the whole shell. */
-  pending: PendingItems;
   sidebarCollapsed: boolean;
 }
 
@@ -112,7 +108,6 @@ export function ActiveView({
   onProviderTabChange,
   providerTab,
   onWorkspaceEvent,
-  pending,
   sidebarCollapsed,
   ...context
 }: ActiveViewProps) {
@@ -124,6 +119,8 @@ export function ActiveView({
   const selectedItemId = location.selectedItemId;
   const [source, setSource] = useState<ItemSource>();
   useEffect(() => setSource(undefined), [activeView, selectedItemId]);
+  const listScope = pendingScopeOf(activeView);
+  const pending = usePendingItems(listScope ?? "open", listScope !== undefined);
   const pendingDrafts = useMemo<PendingDrafts>(
     () => new Map(),
     [selectedItemId],
@@ -318,7 +315,6 @@ export function ActiveView({
               key={source.sessionId}
               notify={setNotice}
               onClose={() => setSource(undefined)}
-              pending={pending}
               source={source}
               viewerId={account.user?.id}
             />
@@ -369,7 +365,6 @@ export function ActiveView({
               key={source.entry?.id ?? source.sessionId}
               notify={setNotice}
               onClose={() => setSource(undefined)}
-              pending={pending}
               source={source}
               viewerId={account.user?.id}
             />
@@ -658,4 +653,23 @@ function IssuesView({
       profiles={data.agentProfiles}
     />
   );
+}
+
+/**
+ * The part of the person's pending items a page shows: all of it on the
+ * Pending page, the open items where request cards stand (the assistant, an
+ * item, the assistant's settings), and nothing elsewhere: the sidebar's
+ * numbers come from the counts.
+ */
+function pendingScopeOf(view: string): PendingItemsScope | undefined {
+  switch (view) {
+    case "pending":
+      return "all";
+    case "assistant":
+    case "items":
+    case "assistantSettings":
+      return "open";
+    default:
+      return undefined;
+  }
 }

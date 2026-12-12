@@ -542,14 +542,20 @@ func (s *Store) DuePersonalAgentReminders(ctx context.Context, now string) ([]st
 		store.PersonalAgentItemOpen, now)
 }
 
+// ClaimPersonalAgentReminder marks the item's reminder at at sent, once;
+// the item shows when it was (remindedAt).
 func (s *Store) ClaimPersonalAgentReminder(ctx context.Context, assistantID, id, at string) (bool, error) {
-	result, err := s.conn().ExecContext(ctx, `UPDATE pa_items SET reminded_at = ? WHERE assistant_id = ? AND id = ? AND at = ? AND reminded_at = ''`,
-		paNow(), assistantID, id, at)
+	var userID string
+	err := s.conn().QueryRowContext(ctx, `UPDATE pa_items SET reminded_at = ? WHERE assistant_id = ? AND id = ? AND at = ? AND reminded_at = '' RETURNING user_id`,
+		paNow(), assistantID, id, at).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("claim personal agent reminder: %w", err)
 	}
-	count, _ := result.RowsAffected()
-	return count == 1, nil
+	s.accountDataChanged(userID, "", store.AccountDataAssistantItems)
+	return true, nil
 }
 
 func (s *Store) ListPersonalAgents(ctx context.Context) ([]store.PersonalAgent, error) {

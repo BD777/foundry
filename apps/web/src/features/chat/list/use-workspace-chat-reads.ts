@@ -1,44 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import {
-  listWorkspaceChatReads,
-  workspaceChatReadChanged,
   updateWorkspaceChatRead,
-  type WorkspaceChatRead,
+  workspaceChatReadChanged,
 } from "../../../api";
+import { liveStore, useLive, workspaceChatReads } from "../../../live";
 
+/**
+ * What the person read of the workspace's chats (live/ workspaceChatReads),
+ * while `active`. This tab's own writes read it at once; others' arrive as
+ * the server announces them.
+ */
 export function useWorkspaceChatReads(workspaceId: string, active: boolean) {
-  const [state, setState] = useState<{
-    workspaceId: string;
-    reads: Record<string, WorkspaceChatRead>;
-  }>();
+  const enabled = active && Boolean(workspaceId);
+  const { data } = useLive(workspaceChatReads, { workspaceId }, { enabled });
   useEffect(() => {
-    if (!active || !workspaceId) return;
-    let reading: AbortController | undefined;
-    const refresh = () => {
-      reading?.abort();
-      const current = new AbortController();
-      reading = current;
-      listWorkspaceChatReads(workspaceId, { signal: current.signal })
-        .then((reads) => {
-          if (!current.signal.aborted) setState({ workspaceId, reads });
-        })
-        .catch(() => {});
-    };
-    const refreshVisible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    refreshVisible();
-    const poll = window.setInterval(refreshVisible, 20_000);
-    window.addEventListener(workspaceChatReadChanged, refreshVisible);
-    document.addEventListener("visibilitychange", refreshVisible);
-    return () => {
-      reading?.abort();
-      window.clearInterval(poll);
-      window.removeEventListener(workspaceChatReadChanged, refreshVisible);
-      document.removeEventListener("visibilitychange", refreshVisible);
-    };
-  }, [active, workspaceId]);
-  return state?.workspaceId === workspaceId ? state.reads : undefined;
+    if (!enabled) return;
+    const reread = () =>
+      void liveStore
+        .refresh(workspaceChatReads, { workspaceId })
+        .catch(() => undefined);
+    window.addEventListener(workspaceChatReadChanged, reread);
+    return () => window.removeEventListener(workspaceChatReadChanged, reread);
+  }, [enabled, workspaceId]);
+  return data;
 }
 
 // Record the visible conversation and the exact answer its transcript has

@@ -353,9 +353,13 @@ func (s *Store) MarkAssistantHomeAnswer(ctx context.Context, assistantID, at str
 				return nil
 			}
 		}
-		_, err = tx.conn().ExecContext(ctx, `UPDATE assistants SET home_answer_at = ? WHERE id = ?`,
-			parsed.Format(time.RFC3339Nano), assistantID)
-		return err
+		var owner string
+		if err := tx.conn().QueryRowContext(ctx, `UPDATE assistants SET home_answer_at = ? WHERE id = ? RETURNING owner_user_id`,
+			parsed.Format(time.RFC3339Nano), assistantID).Scan(&owner); err != nil {
+			return err
+		}
+		tx.accountDataChanged(owner, "", store.AccountDataAssistantUnread)
+		return nil
 	})
 }
 
@@ -363,8 +367,17 @@ func (s *Store) MarkAssistantHomeAnswer(ctx context.Context, assistantID, at str
 // conversation to its newest answer (DEV-278). The update reads the answer
 // time in the same statement, so an answer recorded after it stays unseen.
 func (s *Store) MarkAssistantHomeSeen(ctx context.Context, assistantID string) error {
-	_, err := s.conn().ExecContext(ctx, `UPDATE assistants SET home_seen_at = home_answer_at WHERE id = ?`, assistantID)
-	return err
+	var owner string
+	err := s.conn().QueryRowContext(ctx, `UPDATE assistants SET home_seen_at = home_answer_at WHERE id = ? AND home_seen_at <> home_answer_at
+		RETURNING owner_user_id`, assistantID).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.accountDataChanged(owner, "", store.AccountDataAssistantUnread)
+	return nil
 }
 
 // AssistantHomeUnread is the newest answer and whether the person has seen
@@ -495,14 +508,31 @@ func (s *Store) createPersonalAgent(ctx context.Context, agent store.PersonalAge
 		}
 		return store.PersonalAgent{}, fmt.Errorf("create assistant: %w", err)
 	}
+	// The person's requests list their assistants.
+	s.accountDataChanged(agent.UserID, "", store.AccountDataPendingItems)
 	return agent, nil
 }
 
+// RenameAssistant renames it; the person's requests name it.
 func (s *Store) RenameAssistant(ctx context.Context, assistantID, name string) (store.PersonalAgent, error) {
-	if err := s.updatePersonalAgent(ctx, assistantID, `name = ?, updated_at = ?`, strings.TrimSpace(name), paNow()); err != nil {
-		return store.PersonalAgent{}, err
-	}
-	return s.GetAssistant(ctx, assistantID)
+	var renamed store.PersonalAgent
+	err := s.withTx(ctx, func(tx *Store) error {
+		before, err := tx.GetAssistant(ctx, assistantID)
+		if err != nil {
+			return err
+		}
+		if err := tx.updatePersonalAgent(ctx, assistantID, `name = ?, updated_at = ?`, strings.TrimSpace(name), paNow()); err != nil {
+			return err
+		}
+		if renamed, err = tx.GetAssistant(ctx, assistantID); err != nil {
+			return err
+		}
+		if renamed.Name != before.Name {
+			tx.accountDataChanged(renamed.UserID, "", store.AccountDataPendingItems)
+		}
+		return nil
+	})
+	return renamed, err
 }
 
 func (s *Store) DeleteAssistant(ctx context.Context, assistantID string) error {
@@ -554,6 +584,11 @@ func (s *Store) DeleteAssistant(ctx context.Context, assistantID string) error {
 		}
 		if _, err := tx.conn().ExecContext(ctx, `DELETE FROM assistants WHERE id = ?`, assistantID); err != nil {
 			return fmt.Errorf("delete assistant: %w", err)
+		}
+		// Its records left the person's lists, and its name their requests.
+		for _, data := range []store.AccountData{store.AccountDataPendingItems, store.AccountDataAssistantItems,
+			store.AccountDataAssistantInbox, store.AccountDataAssistantOperations, store.AccountDataAssistantUnread} {
+			tx.accountDataChanged(agent.UserID, "", data)
 		}
 		return nil
 	})

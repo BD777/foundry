@@ -44,6 +44,9 @@ export const browserEventTypes = {
   workspaceMembersUpdated: "workspace_members_updated",
   foundryDataChanged: "foundry_data_changed",
   resourcesChanged: "resources_changed",
+  // A person's own data, and a session's work.
+  accountDataChanged: "account_data_changed",
+  sessionWorkChanged: "session_work_changed",
   // A workspace's chat list.
   chatsChanged: "chats_changed",
   chatQueueChanged: "chat_queue_changed",
@@ -75,6 +78,8 @@ export type BrowserEventPayloads = {
   workspace_members_updated: WorkspaceMembersUpdatedPayload;
   foundry_data_changed: FoundryDataChangedPayload;
   resources_changed: ResourcesChangedPayload;
+  account_data_changed: AccountDataChangedPayload;
+  session_work_changed: SessionWorkChangedPayload;
   chats_changed: ChatsChangedPayload;
   chat_queue_changed: ChatQueue;
   chat_titles_changed: ChatTitlesChangedPayload;
@@ -106,6 +111,8 @@ export const browserNoticeTypes = [
   browserEventTypes.issueEnvironmentChanged,
   browserEventTypes.backgroundTaskOutputChanged,
   browserEventTypes.resourcesChanged,
+  browserEventTypes.accountDataChanged,
+  browserEventTypes.sessionWorkChanged,
 ] as const satisfies readonly BrowserEventType[];
 
 export type BrowserNoticeType = (typeof browserNoticeTypes)[number];
@@ -213,6 +220,38 @@ export interface DeviceStatusChangedPayload {
  */
 export interface ResourcesChangedPayload {
   sourceId: string;
+}
+
+/**
+ * Data that belongs to one person and that browsers keep current. The
+ * server's store.AccountData declares the same names.
+ */
+export type AccountDataResource =
+  | "pendingItems"
+  | "chatReadState"
+  | "assistantUnread"
+  | "assistantInbox"
+  | "assistantOperations"
+  | "assistantItems";
+
+/**
+ * Data of the person changed (`resources` names it): readers of it read it
+ * again. It reaches only the person's own streams. `workspaceId` is the
+ * workspace the changes concern; absent for none or several. Coalesced by
+ * the server.
+ */
+export interface AccountDataChangedPayload {
+  resources: AccountDataResource[];
+  workspaceId?: string;
+}
+
+/**
+ * The work a session lists (GET /api/agent-sessions/{id}/work) changed:
+ * readers of it read it again. Coalesced per session by the server.
+ */
+export interface SessionWorkChangedPayload {
+  workspaceId: string;
+  sessionId: string;
 }
 
 /** Who may use the workspace changed. */

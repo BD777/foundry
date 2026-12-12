@@ -1,98 +1,52 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   SessionWork,
-  SessionWorkList,
   WorkControlInput,
   WorkAction,
 } from "@bd777/foundry-protocol";
-import {
-  controlSessionWork,
-  isDatabaseBusy,
-  listSessionWork,
-} from "../../../api";
-import { onStreamEvent } from "../../../stream";
+import { controlSessionWork } from "../../../api";
+import { sessionWork, useLive, useLiveRefresh } from "../../../live";
 import { isSidebarWork, workActions } from "./chat-work-state";
 
-/**
- * How long a read the server refused as database_busy waits before its one
- * retry; the server's Retry-After for that answer is 2 seconds.
- */
-export const workBusyRetryMs = 2000;
+export { workBusyRetryMs } from "../../../live";
 
+/**
+ * The work a chat's panel shows, kept current by live/ (sessionWork), and
+ * the person's controls on it.
+ */
 export function useSessionWork(sessionId?: string) {
-  const [list, setList] = useState<SessionWorkList>();
-  const [listSessionId, setListSessionId] = useState<string>();
-  const [error, setError] = useState<string>();
+  const params = { sessionId: sessionId ?? "" };
+  const read = useLive(sessionWork, params, { enabled: Boolean(sessionId) });
+  const refreshWork = useLiveRefresh(sessionWork, params);
   const [controlError, setControlError] = useState<string>();
   const [busy, setBusy] = useState<string>();
-  const [retrying, setRetrying] = useState(false);
   const epoch = useRef(0);
-  const inFlight = useRef<number | undefined>(undefined);
   const retry = useRef<WorkControlInput | undefined>(undefined);
+  const list = read.data;
+  // A busy database is read once more after a pause: the panel shows that
+  // it is retrying, not the failure.
+  const error =
+    read.error === undefined || read.retrying
+      ? undefined
+      : read.error instanceof Error
+        ? read.error.message
+        : String(read.error);
   const refresh = useCallback(async () => {
-    const version = epoch.current;
-    if (!sessionId || inFlight.current === version) return;
-    inFlight.current = version;
-    try {
-      let answer: SessionWorkList;
-      try {
-        answer = await listSessionWork(sessionId);
-      } catch (e) {
-        // A locked database is momentary: show that the panel is retrying
-        // and read once more after a pause; polls wait for that retry.
-        if (!isDatabaseBusy(e) || version !== epoch.current) throw e;
-        setRetrying(true);
-        await new Promise((resolve) => setTimeout(resolve, workBusyRetryMs));
-        if (version !== epoch.current) return;
-        answer = await listSessionWork(sessionId);
-      }
-      if (version === epoch.current) {
-        setList(answer);
-        setListSessionId(sessionId);
-        setError(undefined);
-        setRetrying(false);
-      }
-    } catch (e) {
-      if (version === epoch.current) {
-        setRetrying(false);
-        setError(e instanceof Error ? e.message : String(e));
-      }
-    } finally {
-      if (inFlight.current === version) inFlight.current = undefined;
-    }
-  }, [sessionId]);
+    // A failure shows as the panel's error.
+    if (sessionId) await refreshWork().catch(() => undefined);
+  }, [sessionId, refreshWork]);
   useEffect(() => {
     epoch.current++;
-    setList(undefined);
-    setListSessionId(undefined);
-    setError(undefined);
     setBusy(undefined);
-    setRetrying(false);
     setControlError(undefined);
     retry.current = undefined;
-    void refresh();
-    const poll = setInterval(() => void refresh(), 3000);
-    const stop = onStreamEvent(
-      "agent_session_event",
-      (event) => {
-        if (event.sessionId === sessionId && event.label.startsWith("Work "))
-          void refresh();
-      },
-      { onResync: () => void refresh() },
-    );
-    return () => {
-      clearInterval(poll);
-      stop();
-      epoch.current++;
-    };
-  }, [refresh, sessionId]);
+  }, [sessionId]);
   const applyControl = useCallback(
     async (input: WorkControlInput) => {
       if (!sessionId || busy) return;
       const version = epoch.current;
       retry.current = input;
       setBusy(input.id || input.action);
-      setError(undefined);
       setControlError(undefined);
       try {
         await controlSessionWork(sessionId, input);
@@ -143,12 +97,12 @@ export function useSessionWork(sessionId?: string) {
   }, [applyControl, list]);
   return {
     sessionId,
-    list: listSessionId === sessionId ? list : undefined,
+    list: sessionId ? list : undefined,
     error: controlError || error,
     controlError,
     controlTargetId: controlError ? retry.current?.id : undefined,
     /** The last read met a busy database; its retry is pending. */
-    retrying,
+    retrying: read.retrying,
     busy,
     refresh,
     control,

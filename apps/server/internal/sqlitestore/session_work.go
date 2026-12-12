@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -360,11 +361,21 @@ func (s *Store) deleteMisattributedNativeWork(ctx context.Context, item store.Se
 	if legacyID == item.ID {
 		return nil
 	}
-	_, err := s.conn().ExecContext(ctx,
+	listedBy, err := s.workListedBy(ctx, legacyID)
+	if err != nil {
+		return err
+	}
+	result, err := s.conn().ExecContext(ctx,
 		`DELETE FROM session_work WHERE id = ? AND json_extract(payload_json,'$.source') = 'claude' AND json_extract(payload_json,'$.native.runtime') = ?`,
 		legacyID, item.Source,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if deleted, _ := result.RowsAffected(); deleted == 0 {
+		return nil
+	}
+	return s.sessionWorkChanged(ctx, listedBy...)
 }
 
 // mergeSavedWork applies a re-reported definition (evidence) to the stored
@@ -555,13 +566,22 @@ func confirmedWorkEnded(item store.SessionWork) bool {
 		(item.Kind != "schedule" || item.DesiredState != "paused")
 }
 
+// writeWork stores item: every write of session work passes here, so the
+// sessions whose list showed it before or shows it now are told here.
 func (s *Store) writeWork(ctx context.Context, item store.SessionWork) error {
 	raw, err := json.Marshal(item)
 	if err != nil {
 		return err
 	}
+	listedBy, err := s.workListedBy(ctx, item.ID)
+	if err != nil {
+		return err
+	}
 	_, err = s.conn().ExecContext(ctx, `INSERT INTO session_work(id,thread_id,session_id,device_id,payload_json) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json`, item.ID, item.ThreadID, item.SessionID, item.DeviceID, string(raw))
-	return err
+	if err != nil {
+		return err
+	}
+	return s.sessionWorkChanged(ctx, append(append(listedBy, item.ThreadID, item.SessionID), item.RelatedSessionIDs...)...)
 }
 
 func (s *Store) ObserveSessionWork(ctx context.Context, id string, observation store.WorkObservation) error {
@@ -876,8 +896,11 @@ func (s *Store) ControlSessionWork(ctx context.Context, threadID, sessionID stri
 			return err
 		}
 		rawBytes, _ = json.Marshal(op)
-		_, err = tx.conn().ExecContext(ctx, `UPDATE session_work_operations SET payload_json=? WHERE id=?`, string(rawBytes), op.ID)
-		return err
+		if _, err = tx.conn().ExecContext(ctx, `UPDATE session_work_operations SET payload_json=? WHERE id=?`, string(rawBytes), op.ID); err != nil {
+			return err
+		}
+		// The thread's list shows its operations and whether it stopped.
+		return tx.sessionWorkChanged(ctx, threadID)
 	})
 	return op, err
 }
@@ -952,13 +975,71 @@ func (s *Store) ClaimWorkRun(ctx context.Context, id string, generation int64, s
 	return run, claimed, err
 }
 
+// SaveWorkCoverage stores the device's coverage report. The sessions
+// showing its work are told when what their lists show of it changed:
+// anything but when it was observed, or whether that confirms the scheduler
+// (a heartbeat after a stale one). The heartbeat ageing past
+// store.WorkSchedulerHeartbeat writes nothing; the server tells of that.
 func (s *Store) SaveWorkCoverage(ctx context.Context, deviceID string, coverage map[string]string) error {
 	raw, err := json.Marshal(coverage)
 	if err != nil {
 		return err
 	}
-	_, err = s.conn().ExecContext(ctx, `INSERT INTO session_work_coverage(device_id,payload_json) VALUES(?,?) ON CONFLICT(device_id) DO UPDATE SET payload_json=excluded.payload_json`, deviceID, string(raw))
-	return err
+	return s.withTx(ctx, func(tx *Store) error {
+		var before string
+		err := tx.conn().QueryRowContext(ctx, `SELECT payload_json FROM session_work_coverage WHERE device_id=?`, deviceID).Scan(&before)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if _, err = tx.conn().ExecContext(ctx, `INSERT INTO session_work_coverage(device_id,payload_json) VALUES(?,?) ON CONFLICT(device_id) DO UPDATE SET payload_json=excluded.payload_json`, deviceID, string(raw)); err != nil {
+			return err
+		}
+		previous := map[string]string{}
+		// A stored report that does not decode showed as none.
+		_ = json.Unmarshal([]byte(before), &previous)
+		if workCoverageShownAlike(previous, coverage, time.Now().UTC()) {
+			return nil
+		}
+		return tx.deviceWorkChanged(ctx, deviceID)
+	})
+}
+
+// workCoverageShownAlike: a work list shows the two coverage reports
+// alike at now. When one was observed shows only as the scheduler's state.
+func workCoverageShownAlike(before, after map[string]string, now time.Time) bool {
+	if store.WorkSchedulerState(before["observedAt"], now) != store.WorkSchedulerState(after["observedAt"], now) {
+		return false
+	}
+	shown := func(coverage map[string]string) map[string]string {
+		shown := maps.Clone(coverage)
+		delete(shown, "observedAt")
+		return shown
+	}
+	return maps.Equal(shown(before), shown(after))
+}
+
+// sessionsShowingDeviceWorkSQL: the device's sessions that list a schedule
+// or an agent of it (their list reads the coverage of their own device).
+const sessionsShowingDeviceWorkSQL = `SELECT workspace_id, id FROM agent_sessions WHERE device_id = ?1 AND id IN (
+ SELECT thread_id FROM session_work WHERE device_id = ?1 AND json_extract(payload_json,'$.kind') IN ('schedule','agent')
+ UNION SELECT session_id FROM session_work WHERE device_id = ?1 AND json_extract(payload_json,'$.kind') IN ('schedule','agent'))
+ ORDER BY id`
+
+func (s *Store) SessionsShowingDeviceWork(ctx context.Context, deviceID string) ([]store.WorkSessionReference, error) {
+	return sessionsShowingDeviceWork(ctx, s.reader(), deviceID)
+}
+
+func sessionsShowingDeviceWork(ctx context.Context, db dbExecutor, deviceID string) ([]store.WorkSessionReference, error) {
+	sessions := []store.WorkSessionReference{}
+	err := scanRows(ctx, db, sessionsShowingDeviceWorkSQL, func(rows *sql.Rows) error {
+		var session store.WorkSessionReference
+		if err := rows.Scan(&session.WorkspaceID, &session.ID); err != nil {
+			return err
+		}
+		sessions = append(sessions, session)
+		return nil
+	}, deviceID)
+	return sessions, err
 }
 func (s *Store) FinishWorkRun(ctx context.Context, run store.WorkRun) error {
 	return s.withTx(ctx, func(tx *Store) error {

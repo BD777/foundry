@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderOpen, MessagesSquare, Pencil, Plus, Trash2 } from "lucide-react";
 import type {
@@ -8,11 +8,7 @@ import type {
   MessageChannelView,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
-import {
-  deleteMessageChannel,
-  listMessageChannels,
-  updateMessageChannel,
-} from "../../api";
+import { deleteMessageChannel, updateMessageChannel } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { AppLink } from "../../components/ui/app-link";
 import { Badge, type BadgeProps } from "../../components/ui/badge";
@@ -27,6 +23,12 @@ import { Switch } from "../../components/ui/switch";
 import { ToastFeedback } from "../../components/ui/toast";
 import { serverErrorText } from "../../lib/errors";
 import { channelChatsHref } from "../../lib/in-app-navigation";
+import {
+  assistantChannels,
+  useLive,
+  useLiveMutation,
+  useLiveRefresh,
+} from "../../live";
 import { fullWhen, compactWhen } from "../../lib/time-format";
 import {
   capabilitiesOf,
@@ -53,8 +55,6 @@ const stateTone: Record<MessageChannelState, BadgeProps["tone"]> = {
 /** A row lists this many of its rules as sentences, then a count. */
 const shownRules = 3;
 
-const channelRefreshMs = 15_000;
-
 /** The assistant's message channels (DEV-203): list, status, edit. */
 export function ChannelsSection({
   assistantId,
@@ -76,59 +76,37 @@ export function ChannelsSection({
   onOpenFiles: (workspaceId: string) => void;
 }) {
   const { t } = useTranslation("personalAgent");
-  const [list, setList] = useState<MessageChannelList>();
-  const [loadError, setLoadError] = useState("");
+  // Status and counts change on the server (a new channel leaves "starting"
+  // within seconds): the live resource keeps the list current while shown.
+  const params = { assistantId };
+  const { data: list, error } = useLive(assistantChannels, params);
+  const writeList = useLiveMutation(assistantChannels, params);
+  const refresh = useLiveRefresh(assistantChannels, params);
+  const load = () => void refresh().catch(() => undefined);
+  const loadError = error ? serverErrorText(error) : "";
   const [editing, setEditing] = useState<MessageChannelView | "new">();
 
-  const load = useCallback(async () => {
-    try {
-      setList(await listMessageChannels(assistantId));
-      setLoadError("");
-    } catch (reason) {
-      setLoadError(serverErrorText(reason));
-    }
-  }, [assistantId]);
-
-  useEffect(() => {
-    setList(undefined);
-    void load();
-  }, [load]);
-
-  // Status and counts change on the server (a new channel leaves "starting"
-  // within seconds), so keep the list current while the page is visible.
-  useEffect(() => {
-    const refreshIfVisible = () => {
-      if (document.visibilityState === "visible") void load();
-    };
-    const poll = window.setInterval(refreshIfVisible, channelRefreshMs);
-    document.addEventListener("visibilitychange", refreshIfVisible);
-    return () => {
-      window.clearInterval(poll);
-      document.removeEventListener("visibilitychange", refreshIfVisible);
-    };
-  }, [load]);
-
+  /** The person's own change, shown at once (the next read confirms it). */
+  const change = (update: (held: MessageChannelList) => MessageChannelList) => {
+    if (list) writeList((current) => update(current ?? list));
+  };
   const replace = (view: MessageChannelView) =>
-    setList((current) =>
-      current
-        ? {
-            ...current,
-            channels: current.channels.some(
-              (entry) => entry.channel.id === view.channel.id,
-            )
-              ? current.channels.map((entry) =>
-                  entry.channel.id === view.channel.id ? view : entry,
-                )
-              : [...current.channels, view],
-          }
-        : current,
-    );
+    change((held) => ({
+      ...held,
+      channels: held.channels.some(
+        (entry) => entry.channel.id === view.channel.id,
+      )
+        ? held.channels.map((entry) =>
+            entry.channel.id === view.channel.id ? view : entry,
+          )
+        : [...held.channels, view],
+    }));
 
   if (!list) {
     return loadError ? (
       <Alert
         actions={
-          <Button onClick={() => void load()} size="sm">
+          <Button onClick={load} size="sm">
             {t("settings.channels.retry")}
           </Button>
         }
@@ -186,21 +164,17 @@ export function ChannelsSection({
                 onOpenFiles={onOpenFiles}
                 onChanged={replace}
                 onDeleted={() => {
-                  setList((current) =>
-                    current
-                      ? {
-                          ...current,
-                          channels: current.channels.filter(
-                            (entry) => entry.channel.id !== view.channel.id,
-                          ),
-                        }
-                      : current,
-                  );
+                  change((held) => ({
+                    ...held,
+                    channels: held.channels.filter(
+                      (entry) => entry.channel.id !== view.channel.id,
+                    ),
+                  }));
                   onNotice(t("settings.channels.deleted"));
                 }}
                 onEdit={() => setEditing(view)}
                 onNotice={onNotice}
-                onReload={() => void load()}
+                onReload={load}
                 sources={list.sources}
                 view={view}
               />
@@ -216,7 +190,7 @@ export function ChannelsSection({
           workspaces={workspaces}
           onClose={() => {
             setEditing(undefined);
-            void load();
+            load();
           }}
           onSaved={(view) => {
             replace(view);

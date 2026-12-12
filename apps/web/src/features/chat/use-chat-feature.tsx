@@ -26,7 +26,7 @@ import {
 import { archivedChatRows } from "./archive/chat-archive-model";
 import { ChatArchiveBanner } from "./archive/chat-archive-banner";
 import { ArchivedChatsView } from "./archive/archived-chats-view";
-import { useChatArchive } from "./archive/use-chat-archive";
+import { useArchiveLists } from "./archive/use-archive-lists";
 import { getChat, stopBackgroundTask } from "../../api";
 import { i18n } from "../../i18n";
 import {
@@ -52,7 +52,7 @@ import {
   type TurnHandoff,
   type TurnHandoffLookups,
 } from "../../components/conversation/turn-handoffs";
-import { ChatSurface, type ChatSurfaceProps } from "./chat-surface";
+import { ChatSurface, type ChatSurfaceProps } from "./lazy-chat-surface";
 import {
   chatContextCardForSessions,
   runningBackgroundWork,
@@ -65,7 +65,6 @@ import { chatDetailHydrationId } from "./thread/chat-hydration-policy";
 import { useChatTranscript } from "./thread/use-chat-transcript";
 import { useNativeChatHistory } from "./thread/use-native-chat-history";
 import { useChatSelection } from "./session/use-chat-selection";
-import { useChatGroupMembers } from "./session/use-chat-group-members";
 import { useFollowLinkedChat } from "./session/use-linked-chat-session";
 import { selectedChatNotices } from "./thread/chat-thread-notice";
 import { ChatTranscriptHistory } from "./thread/chat-transcript-history";
@@ -178,39 +177,20 @@ export function useChatFeature({
     [],
   );
 
-  const archive = useChatArchive(workspaceId, active);
-  const nativeChats = useMemo(
-    () => [
-      ...listedNativeChats,
-      ...archive.chats.filter(
-        (chat) => !listedNativeChats.some((item) => item.id === chat.id),
-      ),
-    ],
-    [listedNativeChats, archive.chats],
-  );
-  const archiveSessions = useMemo(
-    () => [
-      ...listedSessions,
-      ...archive.sessions.filter(
-        (session) => !listedSessions.some((item) => item.id === session.id),
-      ),
-    ],
-    [listedSessions, archive.sessions],
-  );
-  // A folder's chats older than the list's own window; the folder reads them
-  // on demand instead of hiding them.
-  const groupMembers = useChatGroupMembers(
+  const {
+    archive,
+    groupMembers,
+    nativeChats,
+    sessions: listedAndMembers,
+  } = useArchiveLists({
     workspaceId,
-    active && ready && !archivedView,
-  );
-  const listedAndMembers = useMemo(() => {
-    if (!groupMembers.sessions.length) return archiveSessions;
-    const known = new Set(archiveSessions.map((session) => session.id));
-    return [
-      ...archiveSessions,
-      ...groupMembers.sessions.filter((session) => !known.has(session.id)),
-    ];
-  }, [archiveSessions, groupMembers.sessions]);
+    active,
+    embedded: Boolean(embedded),
+    ready,
+    archivedView,
+    nativeChats: listedNativeChats,
+    sessions: listedSessions,
+  });
   const [chatDetail, setChatDetail] = useState<ChatThread>();
   const [contextPanelVisible, setContextPanelVisible] = useState(false);
   const previousWorkspaceIdRef = useRef(workspaceId);
@@ -223,11 +203,26 @@ export function useChatFeature({
     workspaceId,
   });
   const { selectedThread, sessions, threads, unlistedSelection } = selection;
+  // A chat no list holds and no session answers to may be an archived native
+  // chat: archived chats are listed only in the archive view, so it is read
+  // on its own. The chat is not reported missing before that read answers.
+  const missingSelection =
+    selection.linked.state === "missing" ? selectedChatId : "";
+  const openArchivedChat = archive.openChat;
+  useEffect(() => {
+    if (missingSelection) void openArchivedChat(missingSelection);
+  }, [missingSelection, openArchivedChat]);
   const followingLinkedChat = useFollowLinkedChat(
     selection.linked,
     selectedChatId,
     active && ready && !archivedView && !embedded,
   );
+  const archivedChatRead =
+    archive.opened?.id === missingSelection && archive.opened.done;
+  const linkedForNotice =
+    missingSelection && !archivedChatRead
+      ? ({ state: "loading" } as const)
+      : selection.linked;
   const threadSessions = selectedThread?.sessions ?? noSessions;
   const chatForTracking = threadSessions.at(-1);
   const transcript = useChatTranscript({
@@ -707,6 +702,7 @@ export function useChatFeature({
 
   const notices = selectedChatNotices({
     ...selection,
+    linked: linkedForNotice,
     following: followingLinkedChat,
     selectedChat,
     selectedChatId,
@@ -715,8 +711,8 @@ export function useChatFeature({
   });
 
   const archivedRows = archivedChatRows(
-    archive.chats,
-    archive.sessions,
+    archive.rows.chats,
+    archive.rows.sessions,
     archive.restored,
     list.titles,
   );
@@ -801,7 +797,7 @@ export function useChatFeature({
               }
             : undefined
         }
-        archiveCount={archivedRows.length}
+        archiveCount={archive.count ?? 0}
         onArchive={archiveChat}
         archiveToast={
           archive.undo

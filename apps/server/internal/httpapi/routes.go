@@ -385,6 +385,7 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/workspace-chat-read-state", s.handleWorkspaceChatReadStates, personOnly()),
 		fn("PUT /api/agent-sessions/{id}/chat-read-state", s.handleSetWorkspaceChatReadState, personOnly()),
 		fn("GET /api/pending-items", s.handleListPendingItems, personOnly()),
+		fn("GET /api/pending-items/counts", s.handlePendingCounts, personOnly()),
 		fn("POST /api/pending-items/{id}/state", s.handleSetPendingItemState, personOnly()),
 		fn("POST /api/pending-items/{id}/retry", s.handleRetryPendingItem, personOnly()),
 		fn("POST /api/pending-items/{id}/decide", s.handleDecidePendingItem, personOnly()),
@@ -791,6 +792,7 @@ func (s *Server) routeTable() []route {
 		fn("POST /api/issues/{id}/environment/{action}", s.handleIssueEnvironment, workspaceRole(member, issueWorkspace("id"))),
 
 		agent(fn("GET /api/agent-sessions", s.handleListAgentSessions, workspaceRole(viewer, queryWorkspace()))),
+		fn("GET /api/agent-sessions/archive-count", s.handleArchivedCount, workspaceRole(viewer, queryWorkspace())),
 		agent(fn("GET /api/agent-session-threads/{id}", s.handleGetAgentSessionThread, workspaceRole(viewer, sessionWorkspace("id")))),
 		agent(fn("GET /api/agent-sessions/{id}", s.handleGetAgentSession, workspaceRole(viewer, sessionWorkspace("id")))),
 		agent(fn("GET /api/agent-sessions/{id}/subagents", s.handleListAgentSubagents, workspaceRole(viewer, sessionWorkspace("id")))),

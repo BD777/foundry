@@ -9,14 +9,14 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { PendingItemCard } from "./pending-item-card";
-import { openPendingItem } from "./pending-feature";
+import { openPendingItem } from "./pending-open";
 import {
   pendingForSession,
   pendingCards,
   pendingHeadline,
   pendingRequest,
 } from "./pending-model";
-import type { PendingItems } from "./use-pending-items";
+import { usePendingItems, type PendingItems } from "./use-pending-items";
 
 /**
  * What the open chat waits for the person on, pinned above its composer:
@@ -26,7 +26,12 @@ import type { PendingItems } from "./use-pending-items";
  * so the composer keeps its room. Nothing shows while the chat has no open
  * request; a notice waits on the Needs you page.
  */
-export function PendingChatBar({
+export function PendingChatBar({ sessionId }: { sessionId: string }) {
+  const pending = usePendingItems({ sessionId });
+  return <PendingChatBarView pending={pending} sessionId={sessionId} />;
+}
+
+export function PendingChatBarView({
   pending,
   sessionId,
 }: {

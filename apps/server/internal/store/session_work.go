@@ -4,7 +4,27 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"time"
 )
+
+// WorkSchedulerHeartbeat is how long a device's coverage report (its
+// observedAt) confirms its work scheduler; the device reports again well
+// within it while the scheduler runs.
+const WorkSchedulerHeartbeat = 90 * time.Second
+
+// WorkSchedulerState is what a device's work scheduler is at now, by when
+// its coverage was last observed: "observed" within the heartbeat, "stale"
+// after it, "not_observed" when it never was.
+func WorkSchedulerState(observedAt string, now time.Time) string {
+	at, err := time.Parse(time.RFC3339Nano, observedAt)
+	if err != nil {
+		return "not_observed"
+	}
+	if age := now.Sub(at); age >= -5*time.Second && age < WorkSchedulerHeartbeat {
+		return "observed"
+	}
+	return "stale"
+}
 
 type NativeWorkRun struct {
 	ID        string `json:"id"`
@@ -171,6 +191,10 @@ type WorkStore interface {
 	ListWorkspaceServices(context.Context, string) ([]SessionWork, error)
 	SessionWorkSources(context.Context, string) ([]AgentSession, error)
 	SaveWorkCoverage(context.Context, string, map[string]string) error
+	// SessionsShowingDeviceWork are the sessions whose work list shows
+	// work with the device's coverage: those of the device that list a
+	// schedule or agent. Title is not read.
+	SessionsShowingDeviceWork(ctx context.Context, deviceID string) ([]WorkSessionReference, error)
 	ListSessionWork(context.Context, string, string) (SessionWorkList, error)
 	SaveSessionWork(context.Context, SessionWork) (SessionWork, error)
 	ObserveSessionWork(context.Context, string, WorkObservation) error

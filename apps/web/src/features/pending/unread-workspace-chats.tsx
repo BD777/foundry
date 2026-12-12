@@ -4,73 +4,92 @@ import { ClampedText } from "../../components/ui/clamped-text";
 import { CompactTime } from "../../components/ui/compact-time";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { updateWorkspaceChatRead, workspaceChatReadChanged } from "../../api";
 import {
-  listUnreadWorkspaceChats,
-  updateWorkspaceChatRead,
-  workspaceChatReadChanged,
-  type UnreadWorkspaceChats,
-} from "../../api";
+  unreadWorkspaceChats,
+  unreadWorkspaceChatsPage,
+  useLive,
+  useLiveMutation,
+  useLiveRefresh,
+} from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { EmptyState } from "../../components/ui/empty-state";
 import { Skeleton } from "../../components/ui/loading";
 import { navigateToChat } from "../../lib/in-app-navigation";
 
+/**
+ * The person's unread chats across workspaces: the first page kept current
+ * by live/ (unreadWorkspaceChats), later pages added on request until the
+ * next change reads the first page again.
+ */
 export function useUnreadWorkspaceChats() {
-  const [page, setPage] = useState<UnreadWorkspaceChats>();
-  const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const request = useRef<AbortController>(undefined);
-  const load = useCallback((cursor = "") => {
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setBusy(true);
-    setFailed(false);
-    void listUnreadWorkspaceChats(cursor, { signal: controller.signal })
-      .then((next) => {
-        if (controller.signal.aborted) return;
-        setPage((previous) =>
-          cursor && previous
-            ? {
-                ...next,
-                total: previous.total,
-                sessions: Array.from(
-                  new Map(
-                    [...previous.sessions, ...next.sessions].map((chat) => [
-                      chat.id,
-                      chat,
-                    ]),
-                  ).values(),
-                ),
-              }
-            : next,
+  const first = useLive(unreadWorkspaceChats, undefined);
+  const setPage = useLiveMutation(unreadWorkspaceChats, undefined);
+  const refreshPage = useLiveRefresh(unreadWorkspaceChats, undefined);
+  const [more, setMore] = useState<{ busy: boolean; failed: boolean }>({
+    busy: false,
+    failed: false,
+  });
+  const request = useRef(0);
+  const page = first.data;
+  const load = useCallback(
+    (cursor = "") => {
+      const mine = ++request.current;
+      setMore({ busy: true, failed: false });
+      const done = (failed: boolean) => {
+        if (mine === request.current) setMore({ busy: false, failed });
+      };
+      if (!cursor) {
+        void refreshPage().then(
+          () => done(false),
+          () => done(true),
         );
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setBusy(false);
-      });
-  }, []);
+        return;
+      }
+      unreadWorkspaceChatsPage(cursor).then(
+        (next) => {
+          if (mine !== request.current) return;
+          setPage((previous) =>
+            previous
+              ? {
+                  ...next,
+                  total: previous.total,
+                  sessions: Array.from(
+                    new Map(
+                      [...previous.sessions, ...next.sessions].map((chat) => [
+                        chat.id,
+                        chat,
+                      ]),
+                    ).values(),
+                  ),
+                }
+              : next,
+          );
+          done(false);
+        },
+        () => done(true),
+      );
+    },
+    [refreshPage, setPage],
+  );
+  // This tab's own "mark read" shows at once.
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === "visible") load();
-    };
-    refresh();
-    const poll = window.setInterval(refresh, 20_000);
-    window.addEventListener(workspaceChatReadChanged, refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      request.current?.abort();
-      window.clearInterval(poll);
-      window.removeEventListener(workspaceChatReadChanged, refresh);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [load]);
-
-  return { page, busy, failed, setFailed, load };
+    const reread = () => void refreshPage().catch(() => undefined);
+    window.addEventListener(workspaceChatReadChanged, reread);
+    return () => window.removeEventListener(workspaceChatReadChanged, reread);
+  }, [refreshPage]);
+  const setFailed = useCallback(
+    (failed: boolean) => setMore((current) => ({ ...current, failed })),
+    [],
+  );
+  return {
+    page,
+    busy: first.loading || more.busy,
+    failed: more.failed || (first.error !== undefined && !more.busy),
+    setFailed,
+    load,
+  };
 }
 
 export function UnreadWorkspaceChatsView({
