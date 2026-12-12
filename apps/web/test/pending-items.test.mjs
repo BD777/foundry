@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import test, { afterEach, beforeEach } from "node:test";
 import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 import { flushRadixTimers } from "./radix-cleanup.mjs";
@@ -11,6 +11,8 @@ import {
 
 const { window, createRoot } = await setupDom({
   url: "https://foundry.example/",
+  // The lists follow the person's announcements (live/).
+  stubEventSource: true,
 });
 const { i18n } = await import("../src/i18n/index.ts");
 await i18n.changeLanguage("en");
@@ -38,10 +40,12 @@ const { PendingFeature } =
 const { usePendingItems } =
   await import("../src/features/pending/use-pending-items.ts");
 const { parseAppRoute, pathForAppRoute } = await import("../src/lib/routes.ts");
-const { liveStore } = await import("../src/live/index.ts");
+const { liveStore, pendingInbox } = await import("../src/live/index.ts");
 // Each test reads its own server: lists an earlier test left held in the
 // live store are not shown again.
 beforeEach(() => liveStore.clear());
+// Nothing held keeps the stream, and so the process, open.
+afterEach(() => liveStore.clear());
 const { issuesEnabled } = await import("../src/lib/feature-flags.ts");
 
 const item = (fields) => ({
@@ -3524,8 +3528,9 @@ test("a write group is one card whose writes are answered and reported one by on
   assert.match(host.textContent, /Open · 2/);
   // A read in between (the Server lists the answered write as done and held)
   // does not take the row off the card or reset its count.
+  // The Server announces the change; the list is read again.
   await act(async () => {
-    document.dispatchEvent(new window.Event("visibilitychange"));
+    await liveStore.refresh(pendingInbox, undefined).catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 40));
   });
   assert.equal(host.querySelectorAll("li[data-write-id]").length, 3);
@@ -3571,8 +3576,9 @@ test("a write group is one card whose writes are answered and reported one by on
   // read takes the decided card off the open list.
   for (const id of ["pnd_w1", "pnd_w2", "pnd_w3"])
     serverDecides(list, id, { status: "applied" }, false);
+  // The Server announces the change; the list is read again.
   await act(async () => {
-    document.dispatchEvent(new window.Event("visibilitychange"));
+    await liveStore.refresh(pendingInbox, undefined).catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 40));
   });
   assert.equal(host.querySelector('[data-source="connector_write"]'), null);

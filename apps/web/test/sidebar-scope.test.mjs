@@ -8,6 +8,8 @@ import { flushRadixTimers } from "./radix-cleanup.mjs";
 const { window, createRoot } = await setupDom({
   url: "https://foundry.example/",
   language: null,
+  // Pointing at the Pending entry reads its list ahead (live/).
+  stubEventSource: true,
   extraKeys: [
     "window",
     "document",
@@ -31,6 +33,11 @@ const { window, createRoot } = await setupDom({
   ],
 });
 
+globalThis.fetch = async () =>
+  new Response("{}", {
+    status: 503,
+    headers: { "Content-Type": "application/json" },
+  });
 const { AppSidebar } = await import("../src/app/app-sidebar.tsx");
 const { AccountsGate } = await import("../src/app/accounts-gate.tsx");
 const { navSections, withAccountNav, workspaceScopedViews } =

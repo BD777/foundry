@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { beforeEach } from "node:test";
+import test, { after, beforeEach } from "node:test";
 import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 const { window } = await setupDom({
@@ -10,11 +10,11 @@ Object.defineProperty(globalThis, "BroadcastChannel", {
   configurable: true,
   value: undefined,
 });
+// Never opened: a first open counts as a resync and reads every entry
+// again, which these tests do not exercise. Messages arrive regardless.
 globalThis.EventSource = class {
   readyState = 1;
-  constructor() {
-    queueMicrotask(() => this.onopen?.({}));
-  }
+  constructor() {}
   addEventListener() {}
   close() {}
 };
@@ -23,6 +23,9 @@ const { useSessionWork } =
   await import("../src/features/chat/context/use-session-work.ts");
 const { mixedSidebarInventory } =
   await import("./fixtures/timer-sidebar-data.ts");
+
+// A closed window's page reads as hidden: it closes after every test.
+after(() => window.happyDOM.close());
 
 // Entries an earlier test left held in the live store are read anew.
 beforeEach(async () =>
@@ -104,7 +107,6 @@ test("sidebar controller cannot post bulk/hidden controls and retries a visible 
     throw error;
   } finally {
     await act(async () => root.unmount());
-    await window.happyDOM.close();
   }
 });
 
@@ -140,6 +142,8 @@ test("a database_busy read shows retrying, retries once after a pause, then show
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(Probe)));
+    // The first read answers busy.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     assert.equal(controller.retrying, true);
     assert.equal(controller.error, undefined);
     assert.equal(controller.list, undefined);

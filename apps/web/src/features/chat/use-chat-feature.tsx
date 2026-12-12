@@ -26,7 +26,7 @@ import {
 import { archivedChatRows } from "./archive/chat-archive-model";
 import { ChatArchiveBanner } from "./archive/chat-archive-banner";
 import { ArchivedChatsView } from "./archive/archived-chats-view";
-import { useChatArchive } from "./archive/use-chat-archive";
+import { useArchiveLists } from "./archive/use-archive-lists";
 import { getChat, stopBackgroundTask } from "../../api";
 import { i18n } from "../../i18n";
 import {
@@ -65,7 +65,6 @@ import { chatDetailHydrationId } from "./thread/chat-hydration-policy";
 import { useChatTranscript } from "./thread/use-chat-transcript";
 import { useNativeChatHistory } from "./thread/use-native-chat-history";
 import { useChatSelection } from "./session/use-chat-selection";
-import { useChatGroupMembers } from "./session/use-chat-group-members";
 import { useFollowLinkedChat } from "./session/use-linked-chat-session";
 import { selectedChatNotices } from "./thread/chat-thread-notice";
 import { ChatTranscriptHistory } from "./thread/chat-transcript-history";
@@ -178,42 +177,20 @@ export function useChatFeature({
     [],
   );
 
-  const archive = useChatArchive(workspaceId, {
-    active: active && !embedded,
-    rows: archivedView,
-  });
-  const nativeChats = useMemo(
-    () => [
-      ...listedNativeChats,
-      ...archive.chats.filter(
-        (chat) => !listedNativeChats.some((item) => item.id === chat.id),
-      ),
-    ],
-    [listedNativeChats, archive.chats],
-  );
-  const archiveSessions = useMemo(
-    () => [
-      ...listedSessions,
-      ...archive.sessions.filter(
-        (session) => !listedSessions.some((item) => item.id === session.id),
-      ),
-    ],
-    [listedSessions, archive.sessions],
-  );
-  // A folder's chats older than the list's own window; the folder reads them
-  // on demand instead of hiding them.
-  const groupMembers = useChatGroupMembers(
+  const {
+    archive,
+    groupMembers,
+    nativeChats,
+    sessions: listedAndMembers,
+  } = useArchiveLists({
     workspaceId,
-    active && ready && !archivedView,
-  );
-  const listedAndMembers = useMemo(() => {
-    if (!groupMembers.sessions.length) return archiveSessions;
-    const known = new Set(archiveSessions.map((session) => session.id));
-    return [
-      ...archiveSessions,
-      ...groupMembers.sessions.filter((session) => !known.has(session.id)),
-    ];
-  }, [archiveSessions, groupMembers.sessions]);
+    active,
+    embedded: Boolean(embedded),
+    ready,
+    archivedView,
+    nativeChats: listedNativeChats,
+    sessions: listedSessions,
+  });
   const [chatDetail, setChatDetail] = useState<ChatThread>();
   const [contextPanelVisible, setContextPanelVisible] = useState(false);
   const previousWorkspaceIdRef = useRef(workspaceId);

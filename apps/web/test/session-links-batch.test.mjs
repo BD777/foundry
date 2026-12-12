@@ -10,11 +10,12 @@ Object.defineProperty(globalThis, "BroadcastChannel", {
 });
 let stream;
 let streamed = 0;
+// Never opened: a first open counts as a resync and reads every entry
+// again, which these tests do not exercise. Messages arrive regardless.
 globalThis.EventSource = class {
   readyState = 1;
   constructor() {
     stream = this;
-    queueMicrotask(() => this.onopen?.({}));
   }
   addEventListener() {}
   close() {}
