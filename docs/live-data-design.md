@@ -2,8 +2,10 @@
 
 [Documentation index](README.md) · Roadmap: [CHAT-31](roadmap.md) · Web layering: [apps/web/src/ARCHITECTURE.md](../apps/web/src/ARCHITECTURE.md)
 
-Status: design, approved direction 2026-12-12 (the person: refactor only, no
-product or interaction change; fewer requests, smoother operation). Not built.
+Status: built and deployed to dev 2026-12-13 ([DEV-418](devlog/DEV-418-live-data-refactor.md));
+direction approved 2026-12-12 (the person: refactor only, no product or
+interaction change; fewer requests, smoother operation). Open follow-ups:
+CHAT-32, CHAT-33, CHAT-34 in the roadmap.
 
 ## Why
 
