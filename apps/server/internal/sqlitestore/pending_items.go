@@ -204,6 +204,7 @@ func (s *Store) savePendingItem(ctx context.Context, item store.PendingItem) err
 			return fmt.Errorf("supersede the notices of a closed item: %w", err)
 		}
 	}
+	s.accountDataChanged(item.UserID, item.WorkspaceID, store.AccountDataPendingItems)
 	return nil
 }
 

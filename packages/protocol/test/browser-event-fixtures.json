@@ -367,6 +367,20 @@
     }
   },
   {
+    "type": "account_data_changed",
+    "payload": {
+      "resources": ["pendingItems", "chatReadState"],
+      "workspaceId": "ws_atlas"
+    }
+  },
+  {
+    "type": "session_work_changed",
+    "payload": {
+      "workspaceId": "ws_atlas",
+      "sessionId": "sess_8c1d2e4f"
+    }
+  },
+  {
     "type": "evidence_updated",
     "payload": {
       "issueId": "iss_2b7f90c3",

@@ -93,8 +93,12 @@ func (s *Store) CapturePersonalAgentOperation(ctx context.Context, op store.Pers
 			return err
 		}
 		_, err = tx.conn().ExecContext(ctx, `INSERT INTO pa_operations(id,user_id,assistant_id,item_id,intent_revision,step_key,input_id,status,revision,created_at,updated_at,request_hash,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, op.ID, op.UserID, op.AssistantID, op.ItemID, op.IntentRevision, op.StepKey, op.InputID, op.Status, op.Revision, op.CreatedAt, op.UpdatedAt, op.RequestHash, string(raw))
+		if err != nil {
+			return err
+		}
 		result = op
-		return err
+		tx.accountDataChanged(op.UserID, "", store.AccountDataAssistantOperations)
+		return nil
 	})
 	return result, err
 }
@@ -171,8 +175,12 @@ func (s *Store) SavePersonalAgentOperation(ctx context.Context, op store.Persona
 			return err
 		}
 		_, err = tx.conn().ExecContext(ctx, `UPDATE pa_operations SET status=?,revision=?,lease_until=?,updated_at=?,payload_json=? WHERE assistant_id=? AND id=?`, old.Status, old.Revision, old.LeaseUntil, old.UpdatedAt, string(raw), old.AssistantID, old.ID)
+		if err != nil {
+			return err
+		}
 		result = old
-		return err
+		tx.accountDataChanged(old.UserID, "", store.AccountDataAssistantOperations)
+		return nil
 	})
 	return result, err
 }
@@ -219,8 +227,21 @@ func (s *Store) checkPAOperationInput(ctx context.Context, id string, revision i
 // A stopped assistant cannot accept more inputs (checkPARunInput). Keep any
 // accepted native identity reconcilable; cancel only instructions with none.
 func (s *Store) CancelUndispatchedPersonalAgentOperations(ctx context.Context, assistantID string) error {
-	_, err := s.conn().ExecContext(ctx, `UPDATE pa_operations SET status='cancelled',revision=revision+1,lease_until='',payload_json=json_set(payload_json,'$.status','cancelled','$.reason','assistant_stopped_before_dispatch','$.revision',revision+1,'$.updatedAt',?) WHERE assistant_id=? AND status IN ('pending','waiting','dispatching') AND NOT EXISTS(SELECT 1 FROM agent_session_events e WHERE e.id=?||pa_operations.input_id) AND NOT EXISTS(SELECT 1 FROM pa_run_snapshots r WHERE r.assistant_id=pa_operations.assistant_id AND r.session_id<>'' AND json_extract(r.payload_json,'$.inputId')=pa_operations.input_id)`, paNow(), assistantID, store.SessionInputEventID(""))
-	return err
+	return s.withTx(ctx, func(tx *Store) error {
+		return tx.cancelUndispatchedOperations(ctx, assistantID)
+	})
+}
+
+func (s *Store) cancelUndispatchedOperations(ctx context.Context, assistantID string) error {
+	return scanRows(ctx, s.conn(), `UPDATE pa_operations SET status='cancelled',revision=revision+1,lease_until='',payload_json=json_set(payload_json,'$.status','cancelled','$.reason','assistant_stopped_before_dispatch','$.revision',revision+1,'$.updatedAt',?) WHERE assistant_id=? AND status IN ('pending','waiting','dispatching') AND NOT EXISTS(SELECT 1 FROM agent_session_events e WHERE e.id=?||pa_operations.input_id) AND NOT EXISTS(SELECT 1 FROM pa_run_snapshots r WHERE r.assistant_id=pa_operations.assistant_id AND r.session_id<>'' AND json_extract(r.payload_json,'$.inputId')=pa_operations.input_id)
+		RETURNING user_id`, func(rows *sql.Rows) error {
+		var userID string
+		if err := rows.Scan(&userID); err != nil {
+			return err
+		}
+		s.accountDataChanged(userID, "", store.AccountDataAssistantOperations)
+		return nil
+	}, paNow(), assistantID, store.SessionInputEventID(""))
 }
 
 func (s *Store) CancelPendingPersonalAgentOperation(ctx context.Context, assistantID, id string, revision int64) (store.PersonalAgentOperation, error) {

@@ -555,13 +555,22 @@ func confirmedWorkEnded(item store.SessionWork) bool {
 		(item.Kind != "schedule" || item.DesiredState != "paused")
 }
 
+// writeWork stores item: every write of session work passes here, so the
+// sessions whose list showed it before or shows it now are told here.
 func (s *Store) writeWork(ctx context.Context, item store.SessionWork) error {
 	raw, err := json.Marshal(item)
 	if err != nil {
 		return err
 	}
+	listedBy, err := s.workListedBy(ctx, item.ID)
+	if err != nil {
+		return err
+	}
 	_, err = s.conn().ExecContext(ctx, `INSERT INTO session_work(id,thread_id,session_id,device_id,payload_json) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json`, item.ID, item.ThreadID, item.SessionID, item.DeviceID, string(raw))
-	return err
+	if err != nil {
+		return err
+	}
+	return s.sessionWorkChanged(ctx, append(append(listedBy, item.ThreadID, item.SessionID), item.RelatedSessionIDs...)...)
 }
 
 func (s *Store) ObserveSessionWork(ctx context.Context, id string, observation store.WorkObservation) error {
@@ -876,8 +885,11 @@ func (s *Store) ControlSessionWork(ctx context.Context, threadID, sessionID stri
 			return err
 		}
 		rawBytes, _ = json.Marshal(op)
-		_, err = tx.conn().ExecContext(ctx, `UPDATE session_work_operations SET payload_json=? WHERE id=?`, string(rawBytes), op.ID)
-		return err
+		if _, err = tx.conn().ExecContext(ctx, `UPDATE session_work_operations SET payload_json=? WHERE id=?`, string(rawBytes), op.ID); err != nil {
+			return err
+		}
+		// The thread's list shows its operations and whether it stopped.
+		return tx.sessionWorkChanged(ctx, threadID)
 	})
 	return op, err
 }

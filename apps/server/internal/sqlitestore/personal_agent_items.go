@@ -64,6 +64,7 @@ func (s *Store) itemClosed(item store.PersonalAgentListItem, homes ...string) {
 }
 
 func (s *Store) notifyItemChange(item store.PersonalAgentListItem, closed bool, homes ...string) {
+	s.accountDataChanged(item.UserID, "", store.AccountDataAssistantItems)
 	if s.itemChanges == nil {
 		return
 	}

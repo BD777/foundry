@@ -30,6 +30,10 @@ type Reach interface {
 	Receives(workspaceID string) bool
 	// Account is the account the stream acts as; "" for none.
 	Account() string
+	// ReceivesAccount reports whether the stream may receive messages of
+	// the account's own data (Route.Account): it acts as the account
+	// itself, not as one of its agents.
+	ReceivesAccount(account string) bool
 }
 
 // Gap is why a stream missed messages.
@@ -93,11 +97,9 @@ func New(control Control) *Hub {
 }
 
 type bufferedEvent struct {
-	seq       uint64
-	workspace string
-	// everyone: the message reaches every stream (it carries no data).
-	everyone bool
-	frame    []byte
+	seq   uint64
+	route Route
+	frame []byte
 }
 
 type subscriber struct {
@@ -128,6 +130,9 @@ func (s *subscriber) account() string {
 // receives reports whether a message of route reaches the subscriber. A
 // stream without a reach receives only what reaches everyone.
 func (s *subscriber) receives(route Route) bool {
+	if route.Account != "" {
+		return s.reach != nil && s.reach.ReceivesAccount(route.Account)
+	}
 	return route.Everyone || (s.reach != nil && s.reach.Receives(route.Workspace))
 }
 
@@ -212,7 +217,7 @@ func (h *Hub) publish(message publication) {
 	defer h.mu.Unlock()
 	h.seq++
 	frame := eventFrame(h.epoch, h.seq, encoded)
-	h.remember(bufferedEvent{seq: h.seq, workspace: message.route.Workspace, everyone: message.route.Everyone, frame: frame})
+	h.remember(bufferedEvent{seq: h.seq, route: message.route, frame: frame})
 	for subscriber := range h.subscribers {
 		if subscriber.receives(message.route) {
 			subscriber.deliver(frame)
@@ -371,7 +376,7 @@ func (h *Hub) resume(subscriber *subscriber, lastEventID string) ([][]byte, bool
 	}
 	var replay [][]byte
 	for _, event := range h.ring {
-		if event.seq > seq && subscriber.receives(Route{Workspace: event.workspace, Everyone: event.everyone}) {
+		if event.seq > seq && subscriber.receives(event.route) {
 			replay = append(replay, event.frame)
 		}
 	}
