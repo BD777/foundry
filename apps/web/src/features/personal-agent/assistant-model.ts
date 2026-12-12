@@ -35,10 +35,7 @@ import {
   type TurnHandoffToolStep,
 } from "../../components/conversation/turn-handoffs";
 
-/** This browser's IANA time zone, "" when it reports none. */
-export function browserTimezone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
-}
+export { browserTimezone } from "../../lib/browser-timezone";
 
 // The assistant's rules as the panel shows them. The server holds the same
 // values (apps/server/internal/personalagent/defaults.go) and enforces them;

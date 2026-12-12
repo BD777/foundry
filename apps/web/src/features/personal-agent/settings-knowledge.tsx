@@ -4,13 +4,12 @@ import {
   useKnowledgeStateLabels,
 } from "./settings-knowledge-location";
 import { ownedDeviceCandidates } from "../../lib/devices";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   AgentProfileProjection,
   DeviceProjection,
   WorkspaceProjection,
-  KnowledgeVault,
   KnowledgeEntry,
   KnowledgeMutation,
   KnowledgePublication,
@@ -22,20 +21,20 @@ import {
   createKnowledgeVault,
   repairKnowledgeIndex,
   resetPendingKnowledgeLocation,
-  listKnowledgeMigrations,
   beginKnowledgeMigration,
   cancelKnowledgeMigration,
-  listKnowledgeReplicaCleanup,
-  listKnowledgeVaults,
-  listKnowledgeEntries,
-  listKnowledgeMutations,
-  listKnowledgePublications,
   readKnowledgeEntry,
   inspectKnowledgeSource,
   writeKnowledgeEntry,
   publishKnowledge,
   revokeKnowledgePublication,
 } from "../../api";
+import {
+  assistantKnowledge,
+  readKnowledgeEntries,
+  useLive,
+  useLiveRefresh,
+} from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { ConfirmButton } from "../../components/ui/confirm-button";
@@ -51,6 +50,12 @@ import { Skeleton } from "../../components/ui/loading";
 import { PaMuted } from "./pa-muted";
 import { DividedList } from "../../components/ui/divided-list";
 
+const noJobs: KnowledgeMutation[] = [];
+const noPublications: KnowledgePublication[] = [];
+const noMoves: KnowledgeMigration[] = [];
+const noCleanup: KnowledgeReplicaForget[] = [];
+const noEntries: KnowledgeEntry[] = [];
+
 export function KnowledgeSection({
   assistantId,
   devices,
@@ -64,12 +69,6 @@ export function KnowledgeSection({
 }) {
   const { t } = useTranslation("personalAgent");
   const { sourceState, sourceReason } = useKnowledgeStateLabels();
-  const [vaults, setVaults] = useState<KnowledgeVault[]>();
-  const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
-  const [jobs, setJobs] = useState<KnowledgeMutation[]>([]);
-  const [publications, setPublications] = useState<KnowledgePublication[]>([]);
-  const [moves, setMoves] = useState<KnowledgeMigration[]>([]);
-  const [cleanup, setCleanup] = useState<KnowledgeReplicaForget[]>([]);
   const [moveDevice, setMoveDevice] = useState("");
   const [moveWorkspace, setMoveWorkspace] = useState("");
   const [movePath, setMovePath] = useState("knowledge");
@@ -79,7 +78,6 @@ export function KnowledgeSection({
   );
   const [workspace, setWorkspace] = useState("new");
   const [folder, setFolder] = useState("knowledge");
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [entry, setEntry] = useState<KnowledgeEntry>();
   const [entryAction, setEntryAction] = useState<"edit" | "publish">();
@@ -93,7 +91,6 @@ export function KnowledgeSection({
   const [purpose, setPurpose] = useState("");
   const [domain, setDomain] = useState("");
   const [retryFolder, setRetryFolder] = useState("");
-  const readVersion = useRef(0);
   const requests = useRef(new Map<string, string>());
   const requestId = (key: string) => {
     let id = requests.current.get(key);
@@ -103,68 +100,26 @@ export function KnowledgeSection({
     }
     return id;
   };
+  // The live resource reads it while shown, every 3 s while something waits.
+  // Switching vaults keeps what is shown until the other vault's answer.
+  const params = { assistantId, selected };
+  const known = useLive(assistantKnowledge, params, { keepPrevious: true });
+  const read = useLiveRefresh(assistantKnowledge, params);
+  const vaults = known.data?.vaults;
+  const jobs = known.data?.jobs ?? noJobs;
+  const publications = known.data?.publications ?? noPublications;
+  const moves = known.data?.moves ?? noMoves;
+  const cleanup = known.data?.cleanup ?? noCleanup;
+  const entries = known.loading
+    ? noEntries
+    : (known.data?.entries ?? noEntries);
+  const error = known.error ? sourceReason(serverErrorText(known.error)) : "";
   const active =
     vaults?.find((v) => v.id === selected) ??
     vaults?.find((v) => v.kind === "memory");
   const primary = vaults?.find((v) => v.kind === "memory");
-  const read = useCallback(async () => {
-    const version = ++readVersion.current;
-    try {
-      const [roots, operations, grants, migrations, copyCleanup] =
-        await Promise.all([
-          listKnowledgeVaults(assistantId),
-          listKnowledgeMutations(assistantId),
-          listKnowledgePublications(assistantId),
-          listKnowledgeMigrations(assistantId),
-          listKnowledgeReplicaCleanup(assistantId),
-        ]);
-      const root =
-        roots.find((v) => v.id === selected) ??
-        roots.find((v) => v.kind === "memory");
-      if (version !== readVersion.current) return;
-      setMoves(migrations);
-      setCleanup(copyCleanup);
-      setVaults(roots);
-      setJobs(operations);
-      setPublications(grants);
-      setEntries([]);
-      const sourceEntries = root
-        ? await listKnowledgeEntries(assistantId, root.id)
-        : [];
-      if (version === readVersion.current) setError("");
-      if (version === readVersion.current) setEntries(sourceEntries);
-    } catch (reason) {
-      if (version === readVersion.current) throw reason;
-    }
-  }, [assistantId, selected]);
-  useEffect(() => {
-    let current = true;
-    void read().catch((reason) => {
-      if (current) setError(sourceReason(serverErrorText(reason)));
-    });
-    return () => {
-      current = false;
-    };
-  }, [read]);
-  const waiting =
-    vaults?.some((v) => v.state === "waiting" || v.state === "pending") ||
-    jobs.some((j) => ["pending", "waiting", "writing"].includes(j.status)) ||
-    moves.some((m) => !["complete", "cancelled"].includes(m.state)) ||
-    cleanup.some((j) => j.state !== "complete");
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(
-      () =>
-        void read().catch((reason) =>
-          setError(sourceReason(serverErrorText(reason))),
-        ),
-      3000,
-    );
-    return () => clearInterval(timer);
-  }, [waiting, read]);
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
-    setError("");
     try {
       await action();
       await read();
@@ -192,7 +147,7 @@ export function KnowledgeSection({
     );
   }
   async function sourceEntry(item: Pick<KnowledgeEntry, "id" | "vaultId">) {
-    const sourceEntries = await listKnowledgeEntries(assistantId, item.vaultId);
+    const sourceEntries = await readKnowledgeEntries(assistantId, item.vaultId);
     const source = sourceEntries.find((candidate) => candidate.id === item.id);
     if (!source) throw new Error("knowledge entry was not found");
     return source;
@@ -278,7 +233,7 @@ export function KnowledgeSection({
     if (
       await run(async () => {
         const current = (
-          await listKnowledgeEntries(assistantId, job.vaultId)
+          await readKnowledgeEntries(assistantId, job.vaultId)
         ).find((entry) => entry.id === job.entryId);
         if (current && ["forgetting", "forgotten"].includes(current.state))
           return;

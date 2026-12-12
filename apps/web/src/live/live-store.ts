@@ -12,6 +12,7 @@
 //   fallback.pollMs while subscribed, visible and fallback.while(data);
 // - a read that started before a local write (mutate, an applied event)
 //   is discarded and read again, so it never shows older data;
+// - refresh reads at once, for a person's own action that must show now;
 // - an entry is dropped releaseMs after its last subscriber leaves; until
 //   then a returning subscriber sees its data at once.
 
@@ -99,6 +100,8 @@ interface Entry {
   announced: boolean;
   /** Local writes (mutate, applied events) so far. */
   writes: number;
+  /** Who waits for the read of a refresh. */
+  waiters: Array<{ resolve(): void; reject(error: unknown): void }>;
   /** When the last read started. */
   lastReadAt?: number;
   readTimer?: unknown;
@@ -184,7 +187,11 @@ export function createLiveStore(
     schedulePoll(entry);
     let answer: Promise<unknown>;
     try {
-      answer = entry.resource.read(entry.params, flight.controller.signal);
+      answer = entry.resource.read(
+        entry.params,
+        flight.controller.signal,
+        entry.snapshot.data,
+      );
     } catch (error) {
       answer = Promise.reject(error);
     }
@@ -223,12 +230,17 @@ export function createLiveStore(
     }
     if (entry.followUp || entry.announced) {
       entry.followUp = false;
+      // Whoever waits for a refresh gets the answer of this read.
       if (canRead(entry)) {
         read(entry);
         return;
       }
       entry.announced = true;
     }
+    const waiters = entry.waiters.splice(0);
+    for (const waiter of waiters)
+      if ("error" in outcome) waiter.reject(outcome.error);
+      else waiter.resolve();
     schedulePoll(entry);
   }
 
@@ -252,11 +264,12 @@ export function createLiveStore(
     const fallback = entry.resource.fallback ?? {};
     const lastReadAt = entry.lastReadAt ?? environment.now();
     const dues: number[] = [];
-    if (
-      fallback.pollMs !== undefined &&
-      (fallback.while?.(entry.snapshot.data) ?? true)
-    )
-      dues.push(lastReadAt + fallback.pollMs);
+    const pollMs =
+      typeof fallback.pollMs === "function"
+        ? fallback.pollMs(entry.snapshot.data, entry.snapshot.error)
+        : fallback.pollMs;
+    if (pollMs !== undefined && (fallback.while?.(entry.snapshot.data) ?? true))
+      dues.push(lastReadAt + pollMs);
     if (downSince !== undefined && (fallback.whileStreamDown ?? true))
       dues.push(
         Math.max(lastReadAt, downSince) +
@@ -300,9 +313,10 @@ export function createLiveStore(
           | ((
               payload: unknown,
               params: unknown,
+              current: unknown,
             ) => LiveChange<unknown, unknown>)
           | undefined;
-        const change = changedBy?.(payload, entry.params);
+        const change = changedBy?.(payload, entry.params, entry.snapshot.data);
         if (change === undefined) return;
         if (change === "read" || !entry.hasData) announce(entry);
         else write(entry, change.apply(entry.snapshot.data, payload));
@@ -364,6 +378,7 @@ export function createLiveStore(
   }
 
   function drop(entry: Entry): void {
+    for (const waiter of entry.waiters.splice(0)) waiter.resolve();
     environment.clearTimer(entry.readTimer);
     environment.clearTimer(entry.pollTimer);
     entry.flight?.controller.abort();
@@ -399,6 +414,7 @@ export function createLiveStore(
           followUp: false,
           announced: false,
           writes: 0,
+          waiters: [],
         };
         entries.set(id, entry);
         watch();
@@ -425,6 +441,28 @@ export function createLiveStore(
           if (current.listeners.size === 0) drop(current);
         }, releaseMs);
       };
+    },
+
+    /**
+     * Reads the entry now, for a person's own action whose result must show
+     * at once. Settles when the read ends; rejects with its failure. Nothing
+     * happens when nobody holds the entry.
+     */
+    refresh<T, P>(resource: LiveResource<T, P>, params: P): Promise<void> {
+      const entry = entries.get(entryId(resource, params));
+      if (!entry || !subscribed(entry)) return Promise.resolve();
+      return new Promise<void>((resolve, reject) => {
+        entry.waiters.push({ resolve, reject });
+        read(entry);
+      });
+    },
+
+    /**
+     * Drops every entry, held or not: what a new account (or a test that
+     * mounts views one after another) must not see of the one before.
+     */
+    clear(): void {
+      for (const entry of [...entries.values()]) drop(entry);
     },
 
     /** The entry's current snapshot (loadingSnapshot before it exists). */

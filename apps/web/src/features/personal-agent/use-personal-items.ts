@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   PersonalAgentItem,
+  PersonalAgentItemDetail,
   PersonalAgentItemList,
   PersonalAgentItemOwner,
   PersonalAgentItemPlanChoice,
@@ -10,21 +11,29 @@ import type {
 } from "@bd777/foundry-protocol";
 import {
   deletePersonalAgentItem,
-  getPersonalAgentItem,
   getPersonalAgentItemReport,
-  listPersonalAgentItems,
   listPersonalAgentOperations,
   updatePersonalAgentItem,
   type PersonalAgentItemsQuery,
 } from "../../api";
 import { serverErrorText } from "../../lib/errors";
+import {
+  assistantItemDetail,
+  assistantItemsPageSize,
+  assistantItemPages,
+  assistantItems,
+  readAssistantItemsPage,
+  useLive,
+  useLiveMutation,
+  useLiveRefresh,
+} from "../../live";
 import { onStreamEvent } from "../../stream";
 import { assistantSessionEventTypes } from "./assistant-session-events";
 
 const refreshDelayMs = 400;
 
 /** How many items one page of the list asks for; 「加载更多」 asks for the next. */
-export const itemsPageSize = 50;
+export const itemsPageSize = assistantItemsPageSize;
 
 interface LiveRead<T> {
   value?: T;
@@ -101,15 +110,38 @@ function useLiveRead<T>(
   };
 }
 
+/**
+ * A reload that never fails: the failure of a read shows as the live
+ * resource's error. Stable while `refresh` is, as effects depend on it.
+ */
+function useReload(refresh: () => Promise<void>): () => Promise<void> {
+  return useCallback(() => refresh().catch(() => undefined), [refresh]);
+}
+
+/** What the views of a live resource read: its value, failure and a reload. */
+function liveRead<T>(
+  data: T | undefined,
+  error: unknown,
+  reload: () => Promise<void>,
+): LiveRead<T> {
+  return {
+    value: data,
+    error: error ? serverErrorText(error) : "",
+    reload,
+  };
+}
+
 /** One page of the person's items; `query` undefined reads nothing. */
 export function usePersonalItems(
   assistantId: string | undefined,
   query: PersonalAgentItemsQuery | undefined,
 ): LiveRead<PersonalAgentItemList> {
-  return useLiveRead(
-    query ? () => listPersonalAgentItems(assistantId, query) : undefined,
-    JSON.stringify([assistantId ?? "", query ?? null]),
-  );
+  const params = { assistantId, query: query ?? {} };
+  const { data, error } = useLive(assistantItems, params, {
+    enabled: query !== undefined,
+  });
+  const reload = useReload(useLiveRefresh(assistantItems, params));
+  return liveRead(data, error, reload);
 }
 
 export interface PagedPersonalItems {
@@ -134,105 +166,47 @@ export function usePagedPersonalItems(
   assistantId: string | undefined,
   query: PersonalAgentItemsQuery | undefined,
 ): PagedPersonalItems {
-  const loadKey = JSON.stringify([assistantId ?? "", query ?? null]);
-  const [state, setState] = useState<{
-    key: string;
-    pages: PersonalAgentItemList[];
-    error: string;
-  }>({ key: "", pages: [], error: "" });
-  const current = state.key === loadKey ? state : undefined;
-  const pageCount = current?.pages.length ?? 1;
-  const latest = useRef({ assistantId, query, pageCount });
-  useEffect(() => {
-    latest.current = { assistantId, query, pageCount };
+  const params = { assistantId, query: query ?? {} };
+  const { data: pages, error } = useLive(assistantItemPages, params, {
+    enabled: query !== undefined,
   });
-  const sequence = useRef(0);
+  const reload = useReload(useLiveRefresh(assistantItemPages, params));
+  const addPage = useLiveMutation(assistantItemPages, params);
+  const key = assistantItemPages.key(params);
+  const shown = useRef({ key, params });
+  shown.current = { key, params };
+  const [more, setMore] = useState<{ key: string; error: string }>();
 
-  const readPage = (offset: number) => {
-    const { assistantId: who, query: filter } = latest.current;
-    if (!filter) throw new Error("no query");
-    return listPersonalAgentItems(who, {
-      ...filter,
-      limit: itemsPageSize,
-      offset,
-    });
-  };
-
-  const readPages = useCallback(
-    async (keep: number) => {
-      const mine = ++sequence.current;
-      if (!latest.current.query) return;
-      try {
-        const pages: PersonalAgentItemList[] = [];
-        let offset: number | undefined = 0;
-        do {
-          const page = await readPage(offset);
-          pages.push(page);
-          offset = page.nextOffset;
-        } while (offset !== undefined && pages.length < keep);
-        if (mine === sequence.current)
-          setState({ key: loadKey, pages, error: "" });
-      } catch (reason) {
-        if (mine === sequence.current)
-          setState((before) => ({
-            key: loadKey,
-            pages: before.key === loadKey ? before.pages : [],
-            error: serverErrorText(reason),
-          }));
-      }
-    },
-    [loadKey],
-  );
-
-  useEffect(() => {
-    void readPages(1);
-  }, [readPages]);
-
-  useEffect(() => {
-    let timer: number | undefined;
-    const schedule = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(
-        () => void readPages(latest.current.pageCount),
-        refreshDelayMs,
-      );
-    };
-    const stops = assistantSessionEventTypes.map((type) =>
-      onStreamEvent(type, () => schedule(), { onResync: schedule }),
-    );
-    return () => {
-      window.clearTimeout(timer);
-      stops.forEach((stop) => stop());
-    };
-  }, [readPages]);
-
-  const lastPage = current?.pages[current.pages.length - 1];
+  const lastPage = pages?.[pages.length - 1];
   const nextOffset = lastPage?.nextOffset;
+  // An error of the page asked for ends with the next answer of the list.
+  useEffect(() => setMore(undefined), [pages]);
   const loadMore = useCallback(async () => {
     if (nextOffset === undefined) return;
-    const mine = ++sequence.current;
+    const asked = shown.current;
     try {
-      const page = await readPage(nextOffset);
-      if (mine === sequence.current)
-        setState((before) =>
-          before.key === loadKey
-            ? { ...before, pages: [...before.pages, page] }
-            : before,
-        );
+      const page = await readAssistantItemsPage(asked.params, nextOffset);
+      // The list may have changed its query meanwhile.
+      if (shown.current.key !== asked.key) return;
+      addPage((held) =>
+        held && held[held.length - 1]?.nextOffset === nextOffset
+          ? [...held, page]
+          : (held ?? []),
+      );
     } catch (reason) {
-      if (mine === sequence.current)
-        setState((before) => ({ ...before, error: serverErrorText(reason) }));
+      if (shown.current.key === asked.key)
+        setMore({ key: asked.key, error: serverErrorText(reason) });
     }
-  }, [loadKey, nextOffset]);
+  }, [nextOffset, addPage]);
 
   return {
-    items: current ? current.pages.flatMap((page) => page.items) : [],
-    total: current?.pages[0]?.total ?? 0,
+    items: pages ? pages.flatMap((page) => page.items) : [],
+    total: pages?.[0]?.total ?? 0,
     hasMore: nextOffset !== undefined,
-    loading: !current,
-    error: current?.error ?? state.error,
+    loading: !pages,
+    error: error ? serverErrorText(error) : more?.key === key ? more.error : "",
     loadMore,
-    reload: () => readPages(pageCount),
+    reload,
   };
 }
 
@@ -240,36 +214,13 @@ export function usePagedPersonalItems(
 export function usePersonalItemDetail(
   assistantId: string | undefined,
   itemId: string | undefined,
-) {
-  const detail = useLiveRead(
-    itemId ? () => getPersonalAgentItem(assistantId, itemId) : undefined,
-    JSON.stringify([assistantId ?? "", itemId ?? null]),
-    true,
-  );
-  const { reload } = detail;
-  const item = detail.value?.item;
-  const followed = JSON.stringify([
-    item?.holderSessionId,
-    ...(item?.helpers.map((helper) => helper.sessionId) ?? []),
-  ]);
-  useEffect(() => {
-    if (!itemId || followed === "[null]") return;
-    const sessions = new Set<string>(JSON.parse(followed));
-    let timer: number | undefined;
-    const stop = onStreamEvent("agent_session_event", (event) => {
-      if (sessions.has(event.sessionId) && timer === undefined) {
-        timer = window.setTimeout(() => {
-          timer = undefined;
-          void reload();
-        }, refreshDelayMs);
-      }
-    });
-    return () => {
-      window.clearTimeout(timer);
-      stop();
-    };
-  }, [followed, itemId, reload]);
-  return detail;
+): LiveRead<PersonalAgentItemDetail> {
+  const params = { assistantId, itemId: itemId ?? "" };
+  const { data, error } = useLive(assistantItemDetail, params, {
+    enabled: itemId !== undefined,
+  });
+  const reload = useReload(useLiveRefresh(assistantItemDetail, params));
+  return liveRead(data, error, reload);
 }
 
 /** The deterministic review of a range; `range` undefined reads nothing. */

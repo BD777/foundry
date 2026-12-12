@@ -3,11 +3,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getSessionItemTracking,
-  listPersonalAgentItems,
   trackSessionItem,
   untrackSessionItem,
   type SessionItemTracking,
 } from "../../api";
+import { readAssistantItems } from "../../live";
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
@@ -163,7 +163,7 @@ function TrackChatDialog({
     if (!existing) return;
     let current = true;
     const timer = window.setTimeout(() => {
-      void listPersonalAgentItems(undefined, {
+      void readAssistantItems(undefined, {
         view: "open",
         q: query,
         limit: 25,

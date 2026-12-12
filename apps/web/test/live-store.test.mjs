@@ -360,3 +360,106 @@ test("a failed read keeps the data and reports the error", async () => {
   assert.deepEqual(snapshot.data, { n: 1 });
   assert.equal(snapshot.error.message, "offline");
 });
+
+test("a read and an event handler see the data the entry holds", async () => {
+  const h = harness();
+  const currents = [];
+  const reads = [];
+  const resource = defineLiveResource({
+    name: "holds",
+    scope: "account",
+    read: (_params, _signal, current) =>
+      new Promise((resolve) => {
+        currents.push(current);
+        reads.push(resolve);
+      }),
+    changedBy: {
+      agent_session_completed: (session, _params, current) =>
+        current?.sessions.includes(session.id) ? "read" : undefined,
+    },
+  });
+  h.store.subscribe(resource, undefined, () => undefined);
+  reads[0]({ sessions: ["s1"] });
+  await h.settle();
+  assert.deepEqual(currents, [undefined]);
+
+  h.emit("agent_session_completed", { id: "other" });
+  await h.advance(1_000);
+  assert.equal(reads.length, 1, "a session the data does not name");
+  h.emit("agent_session_completed", { id: "s1" });
+  await h.advance(100);
+  assert.equal(reads.length, 2);
+  assert.deepEqual(currents[1], { sessions: ["s1"] });
+});
+
+test("pollMs as a function picks the interval from the data and the failure", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({
+    fallback: {
+      pollMs: (data, error) =>
+        error ? 30_000 : data?.following ? 25_000 : data ? 5_000 : undefined,
+    },
+  });
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ following: false });
+  await h.settle();
+  await h.advance(5_000);
+  assert.equal(reads.length, 2, "5 s while it cannot follow");
+  answer({ following: true });
+  await h.settle();
+  await h.advance(24_999);
+  assert.equal(reads.length, 2);
+  await h.advance(1);
+  assert.equal(reads.length, 3, "25 s while it follows");
+  reads[2].reject(new Error("offline"));
+  await h.settle();
+  await h.advance(29_999);
+  assert.equal(reads.length, 3);
+  await h.advance(1);
+  assert.equal(reads.length, 4, "30 s after a failure");
+});
+
+test("refresh reads at once and settles with the read's outcome", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  const leave = h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+
+  const done = [];
+  const refreshed = h.store.refresh(resource, params).then(
+    () => done.push("ok"),
+    (error) => done.push(error.message),
+  );
+  assert.equal(reads.length, 2, "no debounce");
+  answer({ n: 2 });
+  await refreshed;
+  assert.deepEqual(done, ["ok"]);
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 2 });
+
+  const failed = h.store.refresh(resource, params).then(
+    () => done.push("ok"),
+    (error) => done.push(error.message),
+  );
+  reads[2].reject(new Error("offline"));
+  await failed;
+  assert.deepEqual(done, ["ok", "offline"]);
+
+  leave();
+  await h.advance(60_000);
+  await h.store.refresh(resource, params);
+  assert.equal(reads.length, 3, "nothing held, nothing read");
+});
+
+test("clear drops every entry, held or not", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  h.store.clear();
+  assert.equal(h.store.snapshot(resource, params).loading, true);
+  assert.equal(reads[0].signal.aborted, false, "its read had ended");
+  h.store.subscribe(resource, params, () => undefined);
+  assert.equal(reads.length, 2, "a new entry reads again");
+});

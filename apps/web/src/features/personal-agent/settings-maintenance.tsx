@@ -1,15 +1,13 @@
 import { toast } from "../../components/ui/toast";
 import { FieldHint } from "../../components/ui/field";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   PersonalAgentMaintenance,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
-import {
-  listPersonalAgentMaintenance,
-  actOnPersonalAgentMaintenance,
-} from "../../api";
+import { actOnPersonalAgentMaintenance } from "../../api";
+import { assistantMaintenance, useLive, useLiveRefresh } from "../../live";
 import { Button } from "../../components/ui/button";
 import { ClampedText } from "../../components/ui/clamped-text";
 import { Alert } from "../../components/ui/alert";
@@ -18,6 +16,8 @@ import { navigateToChat } from "../../lib/in-app-navigation";
 import { SettingsGroup } from "./settings-field";
 import { DividedList } from "../../components/ui/divided-list";
 import { ButtonRow } from "../../components/ui/button-row";
+
+const noJobs: PersonalAgentMaintenance[] = [];
 
 /**
  * 「记忆整理」: this assistant's own memory layer upkeep. Project upkeep is
@@ -31,29 +31,17 @@ export function MaintenanceSection({
   workspaces: WorkspaceProjection[];
 }) {
   const { t } = useTranslation("personalAgent");
-  const [jobs, setJobs] = useState<PersonalAgentMaintenance[]>([]);
-  const [error, setError] = useState("");
+  // Read every few seconds by the live resource while a job is active.
+  const params = { assistantId };
+  const { data, error: readError } = useLive(assistantMaintenance, params);
+  const read = useLiveRefresh(assistantMaintenance, params);
+  const jobs = data ?? noJobs;
+  const [actionError, setActionError] = useState("");
+  const error = readError ? serverErrorText(readError) : actionError;
   const [busy, setBusy] = useState("");
-  const read = useCallback(async () => {
-    setJobs(await listPersonalAgentMaintenance(assistantId));
-  }, [assistantId]);
-  useEffect(() => {
-    void read().catch((e) => setError(serverErrorText(e)));
-  }, [read]);
-  const active = jobs.some((j) =>
-    ["pending", "waiting", "starting", "running"].includes(j.status),
-  );
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(
-      () => void read().catch((e) => setError(serverErrorText(e))),
-      10000,
-    );
-    return () => clearInterval(timer);
-  }, [active, read]);
   async function perform(key: string, action: () => Promise<unknown>) {
     setBusy(key);
-    setError("");
+    setActionError("");
     try {
       await action();
       await read();

@@ -14,7 +14,8 @@ import type {
   AgentSessionNotice,
 } from "@bd777/foundry-protocol";
 import { CodeBlockCopyButton } from "streamdown";
-import { isAbortError, readBackgroundTaskOutput } from "../../api";
+import { isAbortError } from "../../api";
+import { readBackgroundOutput } from "../../live";
 import { cn } from "../../lib/cn";
 import { chatHref, itemHref, pendingHref } from "../../lib/in-app-navigation";
 import { clockTime, fullWhen } from "../../lib/time-format";
@@ -444,7 +445,7 @@ function BackgroundTaskDetails({ task }: { task: ConversationBackgroundTask }) {
     let cancelled = false;
     const controller = new AbortController();
     setState({ loading: true });
-    readBackgroundTaskOutput(task.sessionId, task.id, {
+    readBackgroundOutput(task.sessionId, task.id, {
       signal: controller.signal,
     })
       .then((output) => {

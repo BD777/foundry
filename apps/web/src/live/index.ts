@@ -15,6 +15,7 @@ export {
   useDocumentVisible,
   useLive,
   useLiveMutation,
+  useLiveRefresh,
   type LiveValue,
   type UseLiveOptions,
 } from "./use-live";
