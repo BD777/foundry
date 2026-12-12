@@ -161,7 +161,7 @@ test("busy archive calls reject; a successful restore disappears optimistically 
     await import("../src/features/chat/archive/chat-archive-model.ts");
   let archive;
   function Harness() {
-    archive = useChatArchive("archive-fixture", false);
+    archive = useChatArchive("archive-fixture", { active: false, rows: true });
     return null;
   }
   await act(() => root.render(createElement(Harness)));

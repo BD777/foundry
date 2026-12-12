@@ -16,6 +16,11 @@ import (
 
 func (s *Server) handleListAgentSessions(w http.ResponseWriter, r *http.Request) {
 	workspaceID := requestedWorkspace(actorFromContext(r.Context()), r.URL.Query().Get("workspaceId"))
+	view := r.URL.Query().Get("view")
+	if !validSessionListView(view) {
+		writeError(w, 400, "view must be list")
+		return
+	}
 	timer := newPhaseTimer("session list")
 	defer timer.logIfSlow(time.Second)
 	timer.mark("list")
@@ -45,7 +50,24 @@ func (s *Server) handleListAgentSessions(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	timer.mark("write")
+	if view == sessionListViewList {
+		// A list view is read again unchanged most of the time: answer
+		// with an ETag, so that costs no body.
+		if items == nil {
+			items = []store.AgentSession{}
+		}
+		writeCacheableResult(w, r, sessionListView(items, view), err)
+		return
+	}
 	writeResult(w, items, err)
+}
+
+// handleArchivedCount answers how many chats the archive view lists, so a
+// badge shows it without reading the rows.
+func (s *Server) handleArchivedCount(w http.ResponseWriter, r *http.Request) {
+	workspaceID := requestedWorkspace(actorFromContext(r.Context()), r.URL.Query().Get("workspaceId"))
+	count, err := s.store.CountArchived(r.Context(), workspaceID)
+	writeCacheableResult(w, r, map[string]int{"count": count}, err)
 }
 
 func summarizeAgentSessionsForList(sessions []store.AgentSession) []store.AgentSession {
