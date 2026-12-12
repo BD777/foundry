@@ -169,6 +169,11 @@ func (s *Store) querySkillRepositories(ctx context.Context, id string, details b
 		if rolloutJSON != "" {
 			var rollout store.SkillBundleRollout
 			if json.Unmarshal([]byte(rolloutJSON), &rollout) == nil {
+				// A rollout stored with no devices ("devices": null) still
+				// lists them as an empty list: readers count them.
+				if rollout.Devices == nil {
+					rollout.Devices = []store.SkillBundleRolloutDevice{}
+				}
 				repo.Rollout = &rollout
 			}
 		}
