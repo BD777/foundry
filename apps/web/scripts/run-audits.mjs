@@ -26,6 +26,7 @@ const audits = [
   ["component-system", "scripts/audit-component-system.mjs"],
   ["hints", "scripts/audit-hints.mjs"],
   ["relative-time", "scripts/audit-relative-time.mjs"],
+  ["live-reads", "scripts/audit-live-reads.mjs"],
 ];
 
 function runAudit([name, script]) {

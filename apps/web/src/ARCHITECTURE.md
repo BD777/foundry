@@ -133,6 +133,21 @@ Features never see tabs.
   applied as its stream event would be). A view that waits for its change to
   show reads only the fields it shows (`app/view-fields.ts`).
 
+#### Live data
+
+`live/` keeps server data outside the workspace projection current
+(design: `docs/live-data-design.md`). Each such read is declared once in
+`live/resources/<area>.ts` with `defineLiveResource`: its `api/` read, the
+stream events that change it (`changedBy`: read again or apply what the
+event carries) and its fallback (a slow poll while the stream is down;
+`pollMs` only for state the stream does not announce). `live-store.ts` does
+the request discipline for all of them: one entry per resource and params,
+debounced reads, one read in flight, no reads in a hidden tab, a re-read on
+resync, release after the last subscriber. Views read with `useLive` and
+write an action's answer with `useLiveMutation`; they never start a timer
+that repeats an `api/` read (`audit:live-reads`). `live/` is shared code: it
+imports `api/`, `stream/` and `lib/`, never a feature or the app.
+
 ## State placement test
 
 Place state at the lowest owner that can make the decision:

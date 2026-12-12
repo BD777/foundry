@@ -21,6 +21,7 @@
     "audit:component-system": "node scripts/audit-component-system.mjs",
     "audit:hints": "node scripts/audit-hints.mjs",
     "audit:relative-time": "node scripts/audit-relative-time.mjs",
+    "audit:live-reads": "node scripts/audit-live-reads.mjs",
     "audit:ui": "node scripts/run-audits.mjs",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "build:bundle": "vite build",

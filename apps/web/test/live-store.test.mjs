@@ -1,0 +1,362 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { defineLiveResource } from "../src/live/define.ts";
+import { createLiveStore } from "../src/live/live-store.ts";
+
+/** A fake stream, clock and page visibility for one store. */
+function harness(tuning = {}) {
+  const handlers = new Map();
+  const lifecycles = new Set();
+  const visibilityListeners = new Set();
+  const timers = new Map();
+  let nextTimer = 1;
+  let now = 0;
+  let visible = true;
+  const environment = {
+    stream: {
+      onStreamEvent(type, handler) {
+        const set = handlers.get(type) ?? new Set();
+        handlers.set(type, set);
+        set.add(handler);
+        return () => set.delete(handler);
+      },
+      onStreamLifecycle(lifecycle) {
+        lifecycles.add(lifecycle);
+        return () => lifecycles.delete(lifecycle);
+      },
+    },
+    now: () => now,
+    setTimer(run, ms) {
+      const id = nextTimer++;
+      timers.set(id, { at: now + ms, run });
+      return id;
+    },
+    clearTimer(id) {
+      timers.delete(id);
+    },
+    visibility: {
+      visible: () => visible,
+      onChange(listener) {
+        visibilityListeners.add(listener);
+        return () => visibilityListeners.delete(listener);
+      },
+    },
+  };
+  const store = createLiveStore(environment, {
+    readDelayMs: 100,
+    streamDownPollMs: 20_000,
+    releaseMs: 30_000,
+    ...tuning,
+  });
+  return {
+    store,
+    /** Lets answered reads land. */
+    settle: () => new Promise((resolve) => setTimeout(resolve, 0)),
+    /** Runs timers due within `ms`, in order. */
+    async advance(ms) {
+      const until = now + ms;
+      for (;;) {
+        const due = [...timers]
+          .filter(([, timer]) => timer.at <= until)
+          .sort(([, a], [, b]) => a.at - b.at)[0];
+        if (!due) break;
+        timers.delete(due[0]);
+        now = due[1].at;
+        due[1].run();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      now = until;
+    },
+    emit(type, payload) {
+      for (const handler of [...(handlers.get(type) ?? [])]) handler(payload);
+    },
+    following: (type) => handlers.get(type)?.size ?? 0,
+    streamError: () => lifecycles.forEach((l) => l.onError?.()),
+    streamOpen: () => lifecycles.forEach((l) => l.onOpen?.()),
+    resync: () => lifecycles.forEach((l) => l.onResync?.()),
+    setVisible(next) {
+      visible = next;
+      visibilityListeners.forEach((listener) => listener());
+    },
+  };
+}
+
+/** A resource whose reads are recorded and answered by hand. */
+function counter(options = {}) {
+  const reads = [];
+  const resource = defineLiveResource({
+    name: `counter-${Math.random()}`,
+    scope: "account",
+    read: (params, signal) =>
+      new Promise((resolve, reject) => {
+        reads.push({ params, signal, resolve, reject });
+      }),
+    changedBy: {
+      agent_session_completed: (session, params) =>
+        session.workspaceId === params.workspaceId ? "read" : undefined,
+      chats_changed: () => ({
+        apply: (current, payload) => ({ ...current, title: payload.title }),
+      }),
+    },
+    ...options,
+  });
+  return {
+    resource,
+    reads,
+    answer: (value, index = reads.length - 1) => reads[index].resolve(value),
+  };
+}
+
+const params = { workspaceId: "w1" };
+
+test("a subscriber reads once; params with the same key share the entry", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  const seen = [];
+  h.store.subscribe(resource, params, () =>
+    seen.push(h.store.snapshot(resource, params)),
+  );
+  h.store.subscribe(resource, { workspaceId: "w1" }, () => undefined);
+  assert.equal(reads.length, 1);
+  assert.equal(h.store.snapshot(resource, params).loading, true);
+  answer({ n: 1 });
+  await h.settle();
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 1 });
+  assert.equal(h.store.snapshot(resource, params).loading, false);
+  assert.equal(seen.length, 1);
+});
+
+test("announcements gather into one read; one in flight queues one follow-up", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  h.emit("agent_session_completed", { workspaceId: "other" });
+  await h.advance(99);
+  assert.equal(reads.length, 1, "debounced");
+  await h.advance(1);
+  assert.equal(reads.length, 2, "one read for the burst");
+
+  // While that read is in flight, more announcements queue exactly one more.
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  await h.advance(100);
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  await h.advance(100);
+  assert.equal(reads.length, 2, "never two reads in flight");
+  answer({ n: 2 });
+  await h.settle();
+  assert.equal(reads.length, 3, "one follow-up");
+  answer({ n: 3 });
+  await h.settle();
+  await h.advance(1_000);
+  assert.equal(reads.length, 3);
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 3 });
+});
+
+test("a hidden tab reads nothing and reads once when shown", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  h.setVisible(false);
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  await h.advance(5_000);
+  assert.equal(reads.length, 1);
+  h.setVisible(true);
+  assert.equal(reads.length, 2);
+  answer({ n: 2 });
+  await h.settle();
+  // Shown again with nothing announced: no read.
+  h.setVisible(false);
+  h.setVisible(true);
+  assert.equal(reads.length, 2);
+});
+
+test("readWhenHidden reads announcements in a hidden tab", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({ readWhenHidden: true });
+  h.setVisible(false);
+  h.store.subscribe(resource, params, () => undefined);
+  assert.equal(reads.length, 1, "first read while hidden");
+  answer({ n: 1 });
+  await h.settle();
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  await h.advance(100);
+  assert.equal(reads.length, 2);
+});
+
+test("a resync reads every subscribed entry again", async () => {
+  const h = harness();
+  const a = counter();
+  const b = counter();
+  h.store.subscribe(a.resource, params, () => undefined);
+  h.store.subscribe(b.resource, params, () => undefined);
+  a.answer({ n: 1 });
+  b.answer({ n: 1 });
+  await h.settle();
+  h.resync();
+  assert.equal(a.reads.length, 2);
+  assert.equal(b.reads.length, 2);
+});
+
+test("while the stream is down it polls slowly; up again it stops", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  await h.advance(60_000);
+  assert.equal(reads.length, 1, "no poll while the stream is up");
+
+  h.streamError();
+  await h.advance(19_999);
+  assert.equal(reads.length, 1);
+  await h.advance(1);
+  assert.equal(reads.length, 2);
+  answer({ n: 2 });
+  await h.settle();
+  await h.advance(20_000);
+  assert.equal(reads.length, 3);
+  answer({ n: 3 });
+  await h.settle();
+
+  // Hidden: no fallback reads.
+  h.setVisible(false);
+  await h.advance(60_000);
+  assert.equal(reads.length, 3);
+  h.setVisible(true);
+  assert.equal(reads.length, 4, "overdue on show");
+  answer({ n: 4 });
+  await h.settle();
+
+  h.streamOpen();
+  await h.advance(120_000);
+  assert.equal(reads.length, 4);
+});
+
+test("pollMs polls while subscribed, visible and while(data) holds", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({
+    fallback: { pollMs: 3_000, while: (data) => data?.running === true },
+  });
+  const leave = h.store.subscribe(resource, params, () => undefined);
+  answer({ running: true });
+  await h.settle();
+  await h.advance(3_000);
+  assert.equal(reads.length, 2);
+  answer({ running: false });
+  await h.settle();
+  await h.advance(30_000);
+  assert.equal(reads.length, 2, "stops once while fails");
+
+  const other = counter({ fallback: { pollMs: 10_000 } });
+  const leaveOther = h.store.subscribe(other.resource, params, () => undefined);
+  other.answer({});
+  await h.settle();
+  h.setVisible(false);
+  await h.advance(60_000);
+  assert.equal(other.reads.length, 1, "paused while hidden");
+  h.setVisible(true);
+  assert.equal(other.reads.length, 2);
+  other.answer({});
+  await h.settle();
+  leaveOther();
+  await h.advance(60_000);
+  assert.equal(other.reads.length, 2, "no poll without subscribers");
+  leave();
+});
+
+test("an entry outlives its last subscriber for releaseMs, then is dropped", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  const leave = h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  leave();
+  // Back within releaseMs: the data is there, no new read.
+  await h.advance(10_000);
+  const back = h.store.subscribe(resource, params, () => undefined);
+  assert.equal(reads.length, 1);
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 1 });
+  back();
+  // Announced while nobody subscribes: read on return.
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  await h.advance(1_000);
+  assert.equal(reads.length, 1);
+  const again = h.store.subscribe(resource, params, () => undefined);
+  assert.equal(reads.length, 2);
+  answer({ n: 2 });
+  await h.settle();
+  again();
+  await h.advance(30_000);
+  assert.equal(h.following("agent_session_completed"), 0, "stream left");
+  assert.equal(h.store.snapshot(resource, params).loading, true, "dropped");
+  h.store.subscribe(resource, params, () => undefined);
+  assert.equal(reads.length, 3);
+});
+
+test("a dropped entry aborts its read", async () => {
+  const h = harness();
+  const { resource, reads } = counter();
+  const leave = h.store.subscribe(resource, params, () => undefined);
+  leave();
+  await h.advance(30_000);
+  assert.equal(reads[0].signal.aborted, true);
+});
+
+test("mutate writes an answer without a read; an older read in flight is read again", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  h.store.mutate(resource, params, (current) => ({ ...current, n: 5 }));
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 5 });
+  assert.equal(reads.length, 1);
+
+  h.resync();
+  assert.equal(reads.length, 2);
+  h.store.mutate(resource, params, () => ({ n: 6 }));
+  answer({ n: 4 }); // started before the write
+  await h.settle();
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 6 });
+  assert.equal(reads.length, 3, "read again");
+  answer({ n: 6 });
+  await h.settle();
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 6 });
+});
+
+test("an event carrying data is applied without a read", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  h.emit("chats_changed", { title: "new" });
+  await h.advance(1_000);
+  assert.deepEqual(h.store.snapshot(resource, params).data, {
+    n: 1,
+    title: "new",
+  });
+  assert.equal(reads.length, 1);
+});
+
+test("a failed read keeps the data and reports the error", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  h.resync();
+  reads[1].reject(new Error("offline"));
+  await h.settle();
+  const snapshot = h.store.snapshot(resource, params);
+  assert.deepEqual(snapshot.data, { n: 1 });
+  assert.equal(snapshot.error.message, "offline");
+});

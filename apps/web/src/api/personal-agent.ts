@@ -54,7 +54,13 @@ import type {
   PersonalAgentTask,
   UpdateAssistantInput,
 } from "@bd777/foundry-protocol";
-import { apiErrorOf, apiFetch, request, type RequestOptions } from "./http";
+import {
+  apiErrorOf,
+  apiFetch,
+  request,
+  sharedGetJSON,
+  type RequestOptions,
+} from "./http";
 import { apiBaseUrl } from "../lib/api-base-url";
 
 // The Personal Agent ("assistant", docs/personal-agent.md §10–§11). Every
@@ -130,8 +136,12 @@ export function getPersonalAgent(
 /** Whether the home conversation holds an answer the person has not seen. */
 export function getAssistantHomeUnread(
   assistantId?: string,
+  options: RequestOptions = {},
 ): Promise<AssistantHomeUnread> {
-  return request("GET", `${personalAgentApiBase(assistantId)}/home-unread`);
+  return sharedGetJSON(
+    `${personalAgentApiBase(assistantId)}/home-unread`,
+    options,
+  );
 }
 
 /**
