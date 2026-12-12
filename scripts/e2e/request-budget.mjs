@@ -528,6 +528,9 @@ async function measurePage(stack, context, spec) {
   const traffic = await recordTraffic(page);
   const loadFrom = Date.now();
   await page.goto(`${stack.base}${spec.path}`, { waitUntil: "load" });
+  // The first screen is what the document loads before its load event;
+  // page code preloaded afterwards, while the browser idles, is not.
+  const loadedAt = Date.now();
   if (spec.ready) await spec.ready(page);
   // Idle starts when only the event stream is still open.
   let quietSince = Date.now();
@@ -544,7 +547,10 @@ async function measurePage(stack, context, spec) {
   const idle = traffic.window(idleFrom, idleTo);
   idle.from = idleFrom;
   const seconds = (idleTo - idleFrom) / 1000;
-  const js = firstScreenJs(stack.webDistDir, load.requests);
+  const js = firstScreenJs(
+    stack.webDistDir,
+    traffic.window(loadFrom, loadedAt).requests,
+  );
   await page.close();
   return { spec, load, idle, seconds, js };
 }

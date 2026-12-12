@@ -5,7 +5,7 @@ import type {
   PendingQuestionDetails,
   PendingSessionReference,
 } from "@bd777/foundry-protocol";
-import { request, type RequestOptions } from "./http";
+import { request, sharedGetJSON, type RequestOptions } from "./http";
 
 /**
  * Where a pending item was found (DEV-079): in a session or an Issue; or,
@@ -318,7 +318,8 @@ export function listPendingItems(
   if (open) query.set("state", "open");
   if (sessionId) query.set("sessionId", sessionId);
   const search = query.toString();
-  return request("GET", `/api/pending-items${search ? `?${search}` : ""}`, {
+  // Shared and conditional: an unchanged list costs a 304 (sharedReads).
+  return sharedGetJSON(`/api/pending-items${search ? `?${search}` : ""}`, {
     signal,
   });
 }
@@ -340,7 +341,7 @@ export interface PendingCountsBody {
 export function getPendingCounts(
   options: RequestOptions = {},
 ): Promise<PendingCountsBody> {
-  return request("GET", "/api/pending-items/counts", options);
+  return sharedGetJSON("/api/pending-items/counts", options);
 }
 
 /** Marks an item done, abandoned or dismissed by hand, or opens it again. */
