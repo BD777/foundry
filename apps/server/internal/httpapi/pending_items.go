@@ -507,19 +507,37 @@ type pendingItemList struct {
 // pendingCounts is what is open for the person: the requests they handle
 // (Open, and BySession per chat), those their assistant handles
 // (AssistantOpen), and the open notes the assistant told them, which ask for
-// nothing and are not counted as requests (NoticeOpen). IssueOpen is the part
-// of Open that belongs to an Issue: a client that hides Issues subtracts it.
-// The list answers with them and so does /api/pending-items/counts, both
-// tallied by add, so the two cannot differ.
+// nothing and are not counted as requests (NoticeOpen). WithoutIssues is the
+// same tally without the items that belong to an Issue: what a client that
+// hides Issues shows. The list answers with them and so does
+// /api/pending-items/counts, both tallied by add, so the two cannot differ.
 type pendingCounts struct {
+	pendingTally
+	WithoutIssues pendingTally `json:"withoutIssues"`
+}
+
+type pendingTally struct {
 	Open          int            `json:"open"`
 	AssistantOpen int            `json:"assistantOpen"`
 	NoticeOpen    int            `json:"noticeOpen"`
-	IssueOpen     int            `json:"issueOpen"`
 	BySession     map[string]int `json:"bySession"`
 }
 
+func newPendingCounts() pendingCounts {
+	return pendingCounts{
+		pendingTally:  pendingTally{BySession: map[string]int{}},
+		WithoutIssues: pendingTally{BySession: map[string]int{}},
+	}
+}
+
 func (c *pendingCounts) add(item store.PendingItem) {
+	c.pendingTally.add(item)
+	if item.IssueID == "" {
+		c.WithoutIssues.add(item)
+	}
+}
+
+func (c *pendingTally) add(item store.PendingItem) {
 	switch {
 	case item.State != store.PendingOpen:
 	case store.PendingHandledBy(item) == store.PendingHandlerAssistant:
@@ -528,9 +546,6 @@ func (c *pendingCounts) add(item store.PendingItem) {
 		c.NoticeOpen++
 	default:
 		c.Open++
-		if item.IssueID != "" {
-			c.IssueOpen++
-		}
 		if item.SessionID != "" && item.Source != store.PendingSourceIssueQuestion {
 			c.BySession[item.SessionID]++
 		}
@@ -628,7 +643,7 @@ func (s *Server) pendingEntries(ctx context.Context, scan pendingScan) ([]pendin
 }
 
 func tallyPending(entries []pendingEntry) pendingCounts {
-	counts := pendingCounts{BySession: map[string]int{}}
+	counts := newPendingCounts()
 	for _, entry := range entries {
 		counts.add(entry.item)
 	}
