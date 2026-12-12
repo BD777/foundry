@@ -9,7 +9,9 @@
 //   reads once when shown if anything was announced meanwhile;
 // - a resync reads every subscribed entry again;
 // - polls: while the stream is down (fallback.whileStreamDown, slow), and
-//   fallback.pollMs while subscribed, visible and fallback.while(data);
+//   fallback.pollMs while subscribed, visible (or fallback.pollWhenHidden)
+//   and fallback.while(data);
+// - refresh: an action reads an entry again now and waits for the answer;
 // - a read that started before a local write (mutate, an applied event)
 //   is discarded and read again, so it never shows older data;
 // - refresh reads at once, for a person's own action that must show now;
@@ -91,6 +93,8 @@ interface Entry {
   params: unknown;
   id: string;
   listeners: Set<() => void>;
+  /** Poll intervals subscribers asked for (UseLiveOptions.pollMs). */
+  paces: Map<() => void, number>;
   snapshot: LiveSnapshot<unknown>;
   hasData: boolean;
   flight?: Flight;
@@ -210,7 +214,8 @@ export function createLiveStore(
     if (entry.flight !== flight) return;
     entry.flight = undefined;
     if (flight.writes !== entry.writes) {
-      // Older than a local write: its answer may not show it.
+      // Older than a local write: its answer may not show it; the read that
+      // follows answers the refreshes waiting on this one.
       entry.followUp = true;
     } else if ("data" in outcome) {
       entry.hasData = true;
@@ -259,9 +264,12 @@ export function createLiveStore(
 
   /** When the entry's next poll is due; undefined: it does not poll now. */
   function pollDue(entry: Entry): number | undefined {
-    if (!subscribed(entry) || !environment.visibility.visible())
-      return undefined;
+    if (!subscribed(entry)) return undefined;
     const fallback = entry.resource.fallback ?? {};
+    // A hidden tab polls nothing, unless the poll follows an operation the
+    // person finishes in another tab.
+    if (!environment.visibility.visible() && !fallback.pollWhenHidden)
+      return undefined;
     const lastReadAt = entry.lastReadAt ?? environment.now();
     const dues: number[] = [];
     const pollMs =
@@ -270,7 +278,15 @@ export function createLiveStore(
         : fallback.pollMs;
     if (pollMs !== undefined && (fallback.while?.(entry.snapshot.data) ?? true))
       dues.push(lastReadAt + pollMs);
-    if (downSince !== undefined && (fallback.whileStreamDown ?? true))
+    // A view that speeds up what it shows (an install under way) asks for
+    // its own interval, whatever the resource declares.
+    if (entry.paces.size > 0)
+      dues.push(lastReadAt + Math.min(...entry.paces.values()));
+    if (
+      downSince !== undefined &&
+      environment.visibility.visible() &&
+      (fallback.whileStreamDown ?? true)
+    )
       dues.push(
         Math.max(lastReadAt, downSince) +
           (fallback.streamDownPollMs ?? streamDownPollMs),
@@ -318,7 +334,13 @@ export function createLiveStore(
           | undefined;
         const change = changedBy?.(payload, entry.params, entry.snapshot.data);
         if (change === undefined) return;
-        if (change === "read" || !entry.hasData) announce(entry);
+        if (typeof change === "object" && "readAtMostEveryMs" in change) {
+          const wait =
+            (entry.lastReadAt ?? Number.NEGATIVE_INFINITY) +
+            change.readAtMostEveryMs -
+            environment.now();
+          announce(entry, Math.max(0, wait));
+        } else if (change === "read" || !entry.hasData) announce(entry);
         else write(entry, change.apply(entry.snapshot.data, payload));
       });
     }
@@ -394,12 +416,15 @@ export function createLiveStore(
   return {
     /**
      * Keeps the entry of (resource, params) current while subscribed;
-     * `listener` hears each change of its snapshot. Returns the leave.
+     * `listener` hears each change of its snapshot. `options.pollMs` asks
+     * for a read this often (visible tab) while this subscription lasts.
+     * Returns the leave.
      */
     subscribe<T, P>(
       resource: LiveResource<T, P>,
       params: P,
       listener: () => void,
+      options: { pollMs?: number } = {},
     ): () => void {
       const id = entryId(resource, params);
       let entry = entries.get(id);
@@ -409,6 +434,7 @@ export function createLiveStore(
           params,
           id,
           listeners: new Set(),
+          paces: new Map(),
           snapshot: loadingSnapshot,
           hasData: false,
           followUp: false,
@@ -421,21 +447,35 @@ export function createLiveStore(
         follow(entry);
       }
       const current = entry;
+      let returning = false;
       if (current.releaseTimer !== undefined) {
         environment.clearTimer(current.releaseTimer);
         current.releaseTimer = undefined;
+        returning = true;
       }
       // A distinct function per subscription, so one listener may subscribe twice.
       const own = () => listener();
       current.listeners.add(own);
+      // Nothing announced what changed while nobody held a resource that
+      // neither the stream nor a poll follows: read it again, showing the
+      // data held.
+      if (
+        returning &&
+        current.resource.eventTypes.length === 0 &&
+        pollDue(current) === undefined
+      )
+        current.announced = true;
+      if (options.pollMs !== undefined) current.paces.set(own, options.pollMs);
       if (current.listeners.size === 1) resume(current);
+      else if (options.pollMs !== undefined) schedulePoll(current);
       let left = false;
       return () => {
         if (left) return;
         left = true;
         current.listeners.delete(own);
-        if (current.listeners.size > 0) return;
+        current.paces.delete(own);
         schedulePoll(current);
+        if (current.listeners.size > 0) return;
         current.releaseTimer = environment.setTimer(() => {
           current.releaseTimer = undefined;
           if (current.listeners.size === 0) drop(current);
@@ -473,15 +513,20 @@ export function createLiveStore(
 
     /**
      * Writes an action's answer into the entry, as an event carrying it
-     * would; no read. Nothing happens when nobody holds the entry.
+     * would; no read. Nothing happens when nobody holds the entry or `update`
+     * answers undefined (there was nothing to change).
      */
     mutate<T, P>(
       resource: LiveResource<T, P>,
       params: P,
-      update: (current: T | undefined) => T,
+      update: (current: T | undefined) => T | undefined,
     ): void {
       const entry = entries.get(entryId(resource, params));
-      if (entry) write(entry, update(entry.snapshot.data as T | undefined));
+      if (!entry) return;
+      const next = update(
+        entry.hasData ? (entry.snapshot.data as T) : undefined,
+      );
+      if (next !== undefined) write(entry, next);
     },
   };
 }

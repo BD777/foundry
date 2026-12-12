@@ -1,19 +1,21 @@
 import { ToastFeedback } from "../../components/ui/toast";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
-  ConnectorPackageView,
   DeviceProjection,
   DeviceTool,
   PromotedSkill,
   SkillRepository,
 } from "@bd777/foundry-protocol";
+import { setMyDefaultSkills } from "../../api";
 import {
-  getConnectorPackages,
-  listMyDefaultSkills,
-  listSkillRepositories,
-  setMyDefaultSkills,
-} from "../../api";
+  connectorPackages,
+  myDefaultSkills,
+  skillRepositories,
+  useLive,
+  useLiveMutation,
+  useLiveRefresh,
+} from "../../live";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { PageSurface } from "../../components/ui/page-surface";
@@ -22,7 +24,6 @@ import {
   toNormalizedPromotedSkill,
   type NormalizedSkill,
 } from "../../components/skills/skill-models";
-import { rolloutMoving } from "../../lib/bundle-versions";
 import { AddRepositoryDialog } from "./add-repository-dialog";
 import { SkillRepositoriesSection } from "./skill-repositories-section";
 import { PageHeader } from "../../components/ui/page-header";
@@ -41,9 +42,6 @@ export interface SkillLibraryFeatureProps {
   onChanged: () => Promise<void>;
 }
 
-/** How often a page with a running rollout reads its progress. */
-const rolloutPollMs = 3_000;
-
 const sameSet = (a: Set<string>, b: Set<string>) =>
   a.size === b.size && [...a].every((id) => b.has(id));
 
@@ -61,71 +59,44 @@ export function SkillLibraryFeature({
   onChanged,
 }: SkillLibraryFeatureProps) {
   const { t } = useTranslation(["skills", "common"]);
-  const [saved, setSaved] = useState<Set<string>>();
-  const [defaultBundles, setDefaultBundles] = useState<Set<string>>(new Set());
+  const defaults = useLive(myDefaultSkills, undefined);
+  const setDefaults = useLiveMutation(myDefaultSkills, undefined);
+  const saved = useMemo(
+    () => (defaults.data ? new Set(defaults.data.skillIds) : undefined),
+    [defaults.data],
+  );
+  const defaultBundles = useMemo(
+    () => new Set(defaults.data?.bundleIds ?? []),
+    [defaults.data],
+  );
   const [draft, setDraft] = useState<Set<string>>(new Set());
   const [statusFilter, setStatusFilter] = useState("all");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  /** Why the repositories could not be listed: shown in their section. */
-  const [repositoriesError, setRepositoriesError] = useState("");
+  const repositoryList = useLive(skillRepositories, undefined);
+  const packageList = useLive(connectorPackages, undefined);
   // Undefined until the first answer, so the page never claims "none" early.
-  const [repositories, setRepositories] = useState<SkillRepository[]>();
-  const [connectorPackages, setConnectorPackages] = useState<
-    ConnectorPackageView[]
-  >([]);
+  const repositories = repositoryList.data;
+  /** Why the repositories could not be listed: shown in their section. */
+  const repositoriesError = repositoryList.error
+    ? repositoryList.error instanceof Error
+      ? repositoryList.error.message
+      : String(repositoryList.error)
+    : "";
+  const connectorPackageList = packageList.data ?? [];
   const [adding, setAdding] = useState<{ repository?: SkillRepository }>();
   const requestedRepositoryId = readPageQuery("repository");
   const requestedSkillId = readPageQuery("skill");
 
-  const loadRepositories = async () => {
-    try {
-      setRepositories(await listSkillRepositories());
-      setRepositoriesError("");
-    } catch (reason) {
-      setRepositoriesError(
-        reason instanceof Error ? reason.message : String(reason),
-      );
-    }
-  };
-  const loadConnectorPackages = async () => {
-    try {
-      const packages = await getConnectorPackages();
-      setConnectorPackages(Array.isArray(packages) ? packages : []);
-    } catch {
-      // Package association is additive. The ordinary repository rows still
-      // work when this optional projection is unavailable.
-      setConnectorPackages([]);
-    }
-  };
+  const readRepositories = useLiveRefresh(skillRepositories, undefined);
+  const readPackages = useLiveRefresh(connectorPackages, undefined);
   const refresh = async () => {
     await Promise.all([
-      loadRepositories(),
-      loadConnectorPackages(),
+      readRepositories().catch(() => undefined),
+      readPackages().catch(() => undefined),
       onChanged(),
     ]);
   };
-  useEffect(() => {
-    void loadRepositories();
-    void loadConnectorPackages();
-  }, []);
-  // The server publishes no event for a rollout's progress: while one is at
-  // work, read the repositories again until it stops (one that only waits
-  // for offline devices needs no polling).
-  const rolling = (repositories ?? []).some((repo) =>
-    rolloutMoving(repo.rollout),
-  );
-  useEffect(() => {
-    if (!rolling) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      if (!cancelled) void loadRepositories();
-    }, rolloutPollMs);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [rolling, repositories]);
   // Picked skills whose folder left their repository, by skill id.
   const missing = useMemo(
     () =>
@@ -139,23 +110,21 @@ export function SkillLibraryFeature({
     [repositories],
   );
 
+  // The drafts start from the defaults the first answer holds.
+  const seeded = useRef(false);
   useEffect(() => {
-    let cancelled = false;
-    listMyDefaultSkills()
-      .then(({ skillIds, bundleIds }) => {
-        if (cancelled) return;
-        setSaved(new Set(skillIds));
-        setDraft(new Set(skillIds));
-        setDefaultBundles(new Set(bundleIds ?? []));
-      })
-      .catch((reason: unknown) => {
-        if (!cancelled)
-          setError(reason instanceof Error ? reason.message : String(reason));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (!defaults.data || seeded.current) return;
+    seeded.current = true;
+    setDraft(new Set(defaults.data.skillIds));
+  }, [defaults.data]);
+  useEffect(() => {
+    if (defaults.error)
+      setError(
+        defaults.error instanceof Error
+          ? defaults.error.message
+          : String(defaults.error),
+      );
+  }, [defaults.error]);
 
   const skills = useMemo(() => {
     const labels = new Map(devices.map((device) => [device.id, device.label]));
@@ -164,11 +133,11 @@ export function SkillLibraryFeature({
   const packagesByRepository = useMemo(
     () =>
       new Map(
-        connectorPackages.flatMap((entry) =>
+        connectorPackageList.flatMap((entry) =>
           entry.repositoryId ? [[entry.repositoryId, entry] as const] : [],
         ),
       ),
-    [connectorPackages],
+    [connectorPackageList],
   );
 
   const toggle = (skill: NormalizedSkill) =>
@@ -187,7 +156,10 @@ export function SkillLibraryFeature({
     setError("");
     try {
       const result = await setMyDefaultSkills([...(saved ?? [])], [...next]);
-      setDefaultBundles(new Set(result.bundleIds ?? []));
+      setDefaults((current) => ({
+        skillIds: current?.skillIds ?? [],
+        bundleIds: result.bundleIds ?? [],
+      }));
       await onChanged();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -199,7 +171,7 @@ export function SkillLibraryFeature({
     setError("");
     try {
       const { skillIds } = await setMyDefaultSkills([...draft]);
-      setSaved(new Set(skillIds));
+      setDefaults((current) => ({ ...current, skillIds }));
       setDraft(new Set(skillIds));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));

@@ -13,10 +13,16 @@ export type LiveScope = "account" | "workspace" | "session" | "device";
 
 /**
  * What one event does to a resource's entry: read it again (debounced),
- * apply what the event carries without a read, or nothing (undefined).
+ * read it again at most every `readAtMostEveryMs` (now when that long passed
+ * since the last read, else once when it has: for events that come in
+ * bursts), apply what the event carries without a read, or nothing
+ * (undefined).
  */
 export type LiveChange<T, E> =
-  "read" | { apply(current: T, payload: E): T } | undefined;
+  | "read"
+  | { readAtMostEveryMs: number }
+  | { apply(current: T, payload: E): T }
+  | undefined;
 
 /**
  * Per event type, what it does to the entry of `params`; `current` is the
@@ -49,6 +55,11 @@ export interface LiveFallback<T> {
     number | ((data: T | undefined, error: unknown) => number | undefined);
   /** Poll (pollMs) only while this holds for the data held. */
   while?(data: T | undefined): boolean;
+  /**
+   * Keep polling (pollMs) while the tab is hidden: for a one-shot operation
+   * the person finishes in another tab (a device sign-in, pairing).
+   */
+  pollWhenHidden?: boolean;
 }
 
 export interface LiveResourceDefinition<T, P> {

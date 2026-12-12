@@ -19,4 +19,5 @@ export {
   type LiveValue,
   type UseLiveOptions,
 } from "./use-live";
+export { readUntil, type ReadUntilOptions } from "./poll-until";
 export * from "./resources";

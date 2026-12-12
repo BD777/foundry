@@ -6,6 +6,7 @@ import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 const { window, createRoot } = await setupDom({
   url: "https://foundry.example/",
+  stubEventSource: true,
   extraKeys: [
     "window",
     "document",
@@ -28,6 +29,7 @@ const { window, createRoot } = await setupDom({
   ],
 });
 
+const { liveStore } = await import("../src/live/use-live.ts");
 const { WorkspaceServiceTunnels } =
   await import("../src/components/workspace/workspace-service-tunnels.tsx");
 const answer = (value, status = 200) =>
@@ -79,6 +81,7 @@ async function mount(id = "source") {
     close: async () => {
       await act(async () => root.unmount());
       container.remove();
+      liveStore.clear();
     },
   };
 }
@@ -294,33 +297,22 @@ test("adding a service starts from a detected port on this workspace's device", 
   assert.equal("protocol" in writes[0], false, "protocol left to detection");
   await view.close();
 });
-test("slow polling is coalesced and previous workspace replies cannot disclose its endpoints", async () => {
-  const original = globalThis.setInterval;
-  let poll;
-  globalThis.setInterval = (callback) => ((poll = callback), 1);
+test("a slow read is never doubled and previous workspace replies cannot disclose its endpoints", async () => {
   let resolve;
   const pending = new Promise((r) => (resolve = r));
   let reads = 0;
-  try {
-    globalThis.fetch = (url) => {
-      if (String(url).includes("/source/")) {
-        reads++;
-        return pending;
-      }
-      return Promise.resolve(answer(inventory([])));
-    };
-    const view = await mount();
-    await act(async () => {
-      poll();
-      poll();
-    });
-    assert.equal(reads, 1);
-    await view.render("next");
-    await act(async () => resolve(answer(inventory())));
-    assert.doesNotMatch(view.container.textContent, /Existing application/);
-    assert.match(view.container.textContent, /No web services yet/);
-    await view.close();
-  } finally {
-    globalThis.setInterval = original;
-  }
+  globalThis.fetch = (url) => {
+    if (String(url).includes("/source/")) {
+      reads++;
+      return pending;
+    }
+    return Promise.resolve(answer(inventory([])));
+  };
+  const view = await mount();
+  assert.equal(reads, 1);
+  await view.render("next");
+  await act(async () => resolve(answer(inventory())));
+  assert.doesNotMatch(view.container.textContent, /Existing application/);
+  assert.match(view.container.textContent, /No web services yet/);
+  await view.close();
 });

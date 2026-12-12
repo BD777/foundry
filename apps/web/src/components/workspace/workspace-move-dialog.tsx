@@ -1,5 +1,5 @@
 import { platformForDeviceSystem } from "@bd777/foundry-protocol";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Monitor } from "lucide-react";
 import type {
@@ -7,11 +7,8 @@ import type {
   WorkspaceMigration,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
-import {
-  cancelWorkspaceMigration,
-  getWorkspaceMigration,
-  startWorkspaceMigration,
-} from "../../api";
+import { cancelWorkspaceMigration, startWorkspaceMigration } from "../../api";
+import { migrationPollMs, useLive, workspaceMigration } from "../../live";
 import { ApiError } from "../../api/http";
 import { errorText } from "../../lib/errors";
 import { Alert } from "../ui/alert";
@@ -36,8 +33,7 @@ import { WorkspacePathPicker } from "./workspace-path-picker";
 import { deviceConnection } from "../../lib/device-connection";
 import { folderPathForSubmit } from "./workspace-path-lookup";
 
-/** How often an open dialog reads a move under way. */
-export const migrationPollMs = 2000;
+export { migrationPollMs };
 
 /**
  * Moving a workspace to another device: choose the device and the folder
@@ -98,13 +94,13 @@ export function WorkspaceMoveDialog({
     firstOnline ? suggestion(firstOnline.id) : "",
   );
   const pathEdited = useRef(false);
-  const [migration, setMigration] = useState<WorkspaceMigration>();
+  // The answers of start and cancel; the live reading of the move may be newer.
+  const [answered, setMigration] = useState<WorkspaceMigration>();
   const [view, setView] = useState<"choose" | "progress">(
     migrationId ? "progress" : "choose",
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [loadError, setLoadError] = useState("");
   const [canceling, setCanceling] = useState(false);
   const [cancelError, setCancelError] = useState("");
   const pending = useRef(false);
@@ -112,39 +108,22 @@ export function WorkspaceMoveDialog({
   const target = targets.find((device) => device.id === targetId);
   const { pathSyntax } = platformForDeviceSystem(target?.system);
   const targetOnline = deviceConnection(target) === "online";
-  const followedId = migration?.id ?? migrationId;
+  const followedId = answered?.id ?? migrationId;
   const following = view === "progress" && !!followedId;
-  const ended = !!migration && !migrationActive(migration);
-
   // A move under way is read every couple of seconds while the dialog is
   // open; the workspace list shows only its summary.
-  useEffect(() => {
-    if (!following || ended || !followedId) return;
-    let cancelled = false;
-    let timer: number | undefined;
-    const controller = new AbortController();
-    const read = async () => {
-      try {
-        const next = await getWorkspaceMigration(workspace.id, followedId, {
-          signal: controller.signal,
-        });
-        if (cancelled) return;
-        setLoadError("");
-        setMigration((held) => (newerMigration(held, next) ? next : held));
-        if (!migrationActive(next)) return;
-      } catch (cause) {
-        if (cancelled) return;
-        setLoadError(errorText(cause, t("move.loadFailed")));
-      }
-      timer = window.setTimeout(() => void read(), migrationPollMs);
-    };
-    void read();
-    return () => {
-      cancelled = true;
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [following, ended, followedId, workspace.id, t]);
+  const reading = useLive(
+    workspaceMigration,
+    { workspaceId: workspace.id, migrationId: followedId ?? "" },
+    { enabled: following },
+  );
+  const migration =
+    reading.data && newerMigration(answered, reading.data)
+      ? reading.data
+      : answered;
+  const loadError = reading.error
+    ? errorText(reading.error, t("move.loadFailed"))
+    : "";
 
   function chooseTarget(device: DeviceProjection) {
     setTargetId(device.id);

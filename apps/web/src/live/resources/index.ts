@@ -7,6 +7,12 @@
 // these reads or starts a timer to repeat them (audit:live-reads).
 // Design: docs/live-data-design.md.
 
+export * from "./devices";
+export * from "./connectors";
+export * from "./account-logins";
+export * from "./skills";
+export * from "./workspaces";
+export * from "./issues";
 export {
   assistantHomeUnread,
   assistantItemDetail,

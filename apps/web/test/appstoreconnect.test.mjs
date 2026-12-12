@@ -5,6 +5,7 @@ import { act, createElement } from "react";
 
 import { setupDom } from "./harness/dom.mjs";
 const { window, createRoot } = await setupDom({
+  stubEventSource: true,
   url: "https://foundry.example/",
   language: null,
   extraKeys: [

@@ -1,6 +1,6 @@
 import type { ToastTone } from "../../components/ui/toast";
 import { RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   DeviceConnectorDevice,
@@ -11,12 +11,18 @@ import type {
 } from "@bd777/foundry-protocol";
 import {
   checkDeviceConnector,
-  getDeviceConnectors,
   installDeviceExtension,
   removeDeviceExtension,
   setDeviceExtensionAutoUpdate,
   signOutDeviceConnector,
 } from "../../api";
+import {
+  deviceConnectors,
+  deviceConnectorsChecked,
+  useLive,
+  useLiveMutation,
+  useLiveRefresh,
+} from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { EmptyState } from "../../components/ui/empty-state";
@@ -61,8 +67,7 @@ import {
   connectorTabClass,
 } from "./connector-layout";
 
-const offlineRecheckMs = 20_000;
-const checkingRecheckMs = 2_000;
+/** How often the list is read while an install or an extension change shows. */
 const installRecheckMs = 1_500;
 /** How long the list is read again after an extension changed on a device. */
 const extensionFollowMs = 12_000;
@@ -97,13 +102,6 @@ export interface DeviceHeldConnectorProps {
   onNotice: (message: string, tone?: ToastTone) => void;
   /** An extension changed on a device: the page's tabs may change too. */
   onCatalogChanged?: () => void;
-  /**
-   * The page's last reading of the person's devices (it covers every
-   * device-held connector), drawn at once while stale devices are read
-   * again; each new reading goes back through onView.
-   */
-  lastView?: DeviceConnectorsView;
-  onView?: (view: DeviceConnectorsView) => void;
 }
 
 /**
@@ -111,103 +109,75 @@ export interface DeviceHeldConnectorProps {
  * on each device, so the tab lists the person's devices, each with its
  * sign-in, the tool's version and what can be done there. Devices where the
  * connector cannot work (its requirement fails) are named, not offered.
- * It draws the page's last reading at once, then reads stale devices again
- * in the background, those rows saying they are being checked meanwhile;
- * and reads again after each action.
+ * It draws the page's last reading at once (the live `deviceConnectors`
+ * entry the page shares), then reads stale devices again in the background,
+ * those rows saying they are being checked meanwhile; and reads again after
+ * each action.
  */
 export function DeviceHeldConnector({
   kind,
   onNotice,
   onCatalogChanged,
-  lastView,
-  onView,
 }: DeviceHeldConnectorProps) {
   const { t } = useTranslation(["externalAccounts", "common"]);
-  const [view, setView] = useState(lastView);
-  const [loadError, setLoadError] = useState("");
-  // The background read of stale devices is on its way.
-  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState("");
   const [checking, setChecking] = useState(false);
   const [signingIn, setSigningIn] = useState<DeviceSignInTarget>();
   const [installing, setInstalling] = useState<ExtensionInstallTarget>();
   const [following, setFollowing] = useState(0);
 
-  async function load(refresh: boolean): Promise<boolean> {
-    try {
-      setView(await getDeviceConnectors(refresh));
-      setLoadError("");
-      return true;
-    } catch (cause) {
-      setLoadError(errorText(cause));
-      return false;
-    }
-  }
-
-  useEffect(() => {
-    if (view) onView?.(view);
-  }, [view]);
-
-  // The last reading first (the page's, or the server's stored one, which
-  // answers at once), then the stale devices read again, which can take the
-  // server's whole wait when a device's tool is slow to answer.
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      if (!view && !(await load(false))) return;
-      if (cancelled) return;
-      setRefreshing(true);
-      await load(true);
-      if (!cancelled) setRefreshing(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [kind]);
-
-  // An offline device's actions wait for it: read the list again now and
-  // then, so they turn on once it is back.
-  const someOffline = view?.devices.some((device) => !device.online) ?? false;
-  useEffect(() => {
-    if (!someOffline) return;
-    const timer = setInterval(() => void load(false), offlineRecheckMs);
-    return () => clearInterval(timer);
-  }, [someOffline]);
-
-  // A device the server is still reading answers later, and an install
-  // reports its progress: read the list again every few seconds meanwhile.
+  // An install reports its progress: read the list again every few seconds
+  // meanwhile (a device the server is still reading is polled by the
+  // resource itself).
   const installs = useConnectorInstalls();
   const someInstalling = [...installs].some(
     ([key, install]) => install.state === "running" && key.endsWith(`:${kind}`),
   );
-  const someChecking =
-    view?.devices.some((device) => device.checking?.includes(kind)) ?? false;
+  const { data: view, error: readError } = useLive(
+    deviceConnectors,
+    undefined,
+    { pollMs: someInstalling || following ? installRecheckMs : undefined },
+  );
+  const refresh = useLiveRefresh(deviceConnectors, undefined);
+  const showView = useLiveMutation(deviceConnectors, undefined);
+
+  // The last reading first (the page's, or the server's stored one, which
+  // answers at once), then the stale devices read again, which can take the
+  // server's whole wait when a device's tool is slow to answer. Each mount
+  // reads once.
+  const mount = useId();
+  const stale = useLive(
+    deviceConnectorsChecked,
+    { kind, mount },
+    { enabled: view !== undefined },
+  );
+  const refreshStale = useLiveRefresh(deviceConnectorsChecked, {
+    kind,
+    mount,
+  });
+  const refreshing = stale.loading;
+  const checked = stale.data;
+  useLayoutEffect(() => {
+    if (checked) showView(() => checked);
+  }, [checked, showView]);
+  const failure = readError ?? stale.error;
+  const loadError = failure ? errorText(failure) : "";
+
+  // An extension changed on a device: the page's tabs may change too.
   useEffect(() => {
-    if (!someChecking && !someInstalling) return;
-    const timer = setInterval(
-      () => void load(false),
-      someInstalling ? installRecheckMs : checkingRecheckMs,
-    );
-    return () => clearInterval(timer);
-  }, [someChecking, someInstalling]);
+    if (following) onCatalogChanged?.();
+  }, [view]);
 
   useEffect(() => {
     if (!following) return;
-    const timer = setInterval(() => {
-      void load(false);
-      onCatalogChanged?.();
-    }, installRecheckMs);
     const stop = setTimeout(() => setFollowing(0), extensionFollowMs);
-    return () => {
-      clearInterval(timer);
-      clearTimeout(stop);
-    };
+    return () => clearTimeout(stop);
   }, [following]);
 
   const connector = view?.connectors.find((entry) => entry.kind === kind);
 
   function showState(deviceId: string, state: DeviceConnectorState) {
-    setView(
+    showView(
       (current) =>
         current && {
           ...current,
@@ -237,7 +207,7 @@ export function DeviceHeldConnector({
       onNotice(notice);
     } catch (cause) {
       onNotice(t("notices.failed", { error: errorText(cause) }), "error");
-      void load(false);
+      void refresh();
     } finally {
       setBusy("");
     }
@@ -339,7 +309,12 @@ export function DeviceHeldConnector({
         title={t("deviceHeld.loadFailed", { error: loadError })}
         tone="error"
       >
-        <Button onClick={() => void load(true)} size="sm">
+        <Button
+          onClick={() =>
+            void (view ? refreshStale() : refresh()).catch(() => undefined)
+          }
+          size="sm"
+        >
           {t("common:actions.retry")}
         </Button>
       </Alert>
@@ -652,7 +627,7 @@ export function DeviceHeldConnector({
           const target = signingIn;
           setSigningIn(undefined);
           if (target && state) showState(target.deviceId, state);
-          else void load(false);
+          else void refresh();
           if (target)
             onNotice(
               t("deviceHeld.signedInNotice", {

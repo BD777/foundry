@@ -5,11 +5,9 @@ import { useTranslation } from "react-i18next";
 import type {
   DeviceConnectorDevice,
   DeviceConnectorState,
-  WorkspaceDeviceConnectors as WorkspaceView,
 } from "@bd777/foundry-protocol";
 import {
   checkDeviceConnector,
-  getWorkspaceDeviceConnectors,
   setWorkspaceDeviceConnectors,
   signOutDeviceConnector,
 } from "../../api";
@@ -17,6 +15,11 @@ import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { FieldHint, Checkbox } from "../../components/ui/field";
 import { SelectMenu } from "../../components/ui/select-menu";
+import {
+  useLive,
+  useLiveMutation,
+  workspaceDeviceConnectors,
+} from "../../live";
 import { navigateToConnectors } from "../../lib/in-app-navigation";
 import { errorText } from "./account-format";
 import { stateOf } from "./device-held-format";
@@ -47,9 +50,16 @@ export function WorkspaceDeviceConnectors({
   onNotice: (message: string, tone?: ToastTone) => void;
 }) {
   const { t } = useTranslation(["externalAccounts", "common"]);
-  const [view, setView] = useState<WorkspaceView>();
+  const params = { workspaceId };
+  const { data: view, error: readError } = useLive(
+    workspaceDeviceConnectors,
+    params,
+  );
+  const setView = useLiveMutation(workspaceDeviceConnectors, params);
   const [selected, setSelected] = useState("");
-  const [error, setError] = useState("");
+  const [actionError, setError] = useState("");
+  // The first read's failure shows; a later poll's does not.
+  const error = actionError || (readError && !view ? errorText(readError) : "");
   const [busy, setBusy] = useState(false);
   const sharingControl = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
@@ -70,38 +80,15 @@ export function WorkspaceDeviceConnectors({
     members: boolean;
     use: boolean;
   }>();
+  // The workspace's default device is the first one selected.
+  const defaultDeviceId = view?.defaultDeviceId;
+  const selectedFor = useRef<string | undefined>(undefined);
   useEffect(() => {
-    let cancelled = false;
-    getWorkspaceDeviceConnectors(workspaceId)
-      .then((next) => {
-        if (!cancelled) {
-          setView(next);
-          setSelected(next.defaultDeviceId);
-        }
-      })
-      .catch((cause) => !cancelled && setError(errorText(cause)));
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId]);
-
-  // A device the server is still reading answers later: read again every
-  // few seconds until it has.
-  const someChecking =
-    view?.devices.some((d) => (d.checking?.length ?? 0) > 0) ?? false;
-  useEffect(() => {
-    if (!someChecking) return;
-    const timer = setInterval(() => {
-      getWorkspaceDeviceConnectors(workspaceId)
-        .then((next) =>
-          setView((current) =>
-            current ? { ...current, devices: next.devices } : next,
-          ),
-        )
-        .catch(() => undefined);
-    }, 2_000);
-    return () => clearInterval(timer);
-  }, [someChecking, workspaceId]);
+    if (defaultDeviceId === undefined || selectedFor.current === workspaceId)
+      return;
+    selectedFor.current = workspaceId;
+    setSelected(defaultDeviceId);
+  }, [workspaceId, defaultDeviceId]);
 
   const own = (view?.bindings ?? []).filter(
     (binding) => binding.grantedBy === currentUserId,
@@ -139,7 +126,8 @@ export function WorkspaceDeviceConnectors({
       .map(({ kind, deviceId, members }) => ({ kind, deviceId, members }));
     if (use) bindings.push({ kind, deviceId: device.deviceId, members });
     try {
-      setView(await setWorkspaceDeviceConnectors(workspaceId, bindings));
+      const saved = await setWorkspaceDeviceConnectors(workspaceId, bindings);
+      setView(() => saved);
       onNotice(
         t(members ? "workspace.membersOn" : "workspace.membersOff", {
           name: kind,

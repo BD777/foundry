@@ -9,10 +9,10 @@ import type {
   WorkspaceExternalAccounts,
 } from "@bd777/foundry-protocol";
 import {
-  getConnectorCatalog,
   getWorkspaceExternalAccounts,
   setWorkspaceExternalAccounts,
 } from "../../api";
+import { connectorCatalog, useLive } from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { navigateToConnectors } from "../../lib/in-app-navigation";
@@ -22,6 +22,8 @@ import { WorkspaceDeviceConnectors } from "./workspace-device-connectors";
 import { WorkspaceServerHeldSection } from "./workspace-server-held-section";
 import { Skeleton } from "../../components/ui/loading";
 import { MutedText } from "../../components/ui/text";
+
+const noCatalog: ConnectorDescriptor[] = [];
 
 export interface WorkspaceConnectorsFeatureProps {
   workspaceId: string;
@@ -50,7 +52,8 @@ function WorkspaceConnectorsContent({
 }: WorkspaceConnectorsFeatureProps) {
   const { t } = useTranslation("externalAccounts");
   const [view, setView] = useState<WorkspaceExternalAccounts>();
-  const [catalog, setCatalog] = useState<ConnectorDescriptor[]>([]);
+  const catalog =
+    useLive(connectorCatalog, undefined).data?.connectors ?? noCatalog;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [authorizing, setAuthorizing] = useState<{
@@ -70,18 +73,6 @@ function WorkspaceConnectorsContent({
       cancelled = true;
     };
   }, [workspaceId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    getConnectorCatalog()
-      .then((next) => {
-        if (!cancelled) setCatalog(next.connectors);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const bound = new Set(view?.bindings.map((binding) => binding.accountId));
   const mine = (view?.accounts ?? []).filter(
