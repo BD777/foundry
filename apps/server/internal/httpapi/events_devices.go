@@ -175,6 +175,7 @@ func (e *deviceEvents) reported(ctx context.Context, deviceID string, changes st
 			}
 		}
 	}
+	e.data.archivesChanged(changes.Archives)
 }
 
 // daemonChangeFields names the foundry-data fields a device report's

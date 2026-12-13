@@ -3,6 +3,7 @@ import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/loading";
 import type { ToastTone } from "../../components/ui/toast";
+import { errorText } from "./account-format";
 import { ConnectorPackage } from "./connector-package";
 import type { useConnectorPackage } from "./use-connector-package";
 
@@ -37,7 +38,11 @@ export function ConnectorPackagePanel({
     <ConnectorPackage
       onAddInstance={onAddInstance}
       onNotice={onNotice}
-      onSaved={pkg.saved}
+      onSaved={(view) =>
+        void pkg
+          .saved(view)
+          .catch((cause: unknown) => onNotice(errorText(cause), "error"))
+      }
       repository={pkg.repository}
       view={pkg.view}
     />

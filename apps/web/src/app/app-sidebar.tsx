@@ -17,7 +17,10 @@ import {
   type NavLabel,
 } from "./navigation";
 import type { InterfaceMode } from "../lib/assistant-settings-sections";
-import { prefetchPendingInbox } from "../features/pending";
+import {
+  prefetchOpenPendingItems,
+  prefetchPendingInbox,
+} from "../features/pending";
 import { preloadPage } from "./lazy-pages";
 import { SidebarLanguage } from "./sidebar-language";
 import type { ShellPreferences } from "./use-shell-preferences";
@@ -62,12 +65,15 @@ export function navBadge(
 }
 
 /**
- * The person heads for an entry: its page loads ahead, and the Pending
- * page's list is read ahead so the page opens with it.
+ * The person heads for an entry: its page loads ahead, and the requests it
+ * lists are read ahead so the page opens with them (the Pending page's list,
+ * the assistant's open items).
  */
 function navIntent(view: SidebarView): void {
   void preloadPage(view);
   if (view === "pending") prefetchPendingInbox();
+  if (view === "assistant" || view === "items" || view === "assistantSettings")
+    prefetchOpenPendingItems();
 }
 
 /** The app's navigation: sections with live counts, theme and language. */

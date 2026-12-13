@@ -120,11 +120,13 @@ export function WorkspaceServices({
         <Button
           size="sm"
           variant="secondary"
-          disabled={refreshing}
-          aria-busy={refreshing}
+          disabled={refreshing || inventory.loading}
+          aria-busy={refreshing || inventory.loading}
           onClick={() => void refresh(true)}
         >
-          {refreshing ? t("work.refreshingServices") : t("work.refresh")}
+          {refreshing || inventory.loading
+            ? t("work.refreshingServices")
+            : t("work.refresh")}
         </Button>
       </PanelHeader>
       <WorkspaceServiceTunnels

@@ -159,14 +159,30 @@ export function useAssistantConversation(
       workspaceId ? refreshEntry().catch(() => undefined) : Promise.resolve(),
     [workspaceId, refreshEntry],
   );
+  // The index has sorted the sessions (membership holds its answer).
+  const membershipTaken = useRef(false);
   const inboxParams = { assistantId, itemId };
   const inboxRead = useLive(assistantInbox, inboxParams, {
     enabled: Boolean(workspaceId),
   });
   const setInbox = useLiveMutation(assistantInbox, inboxParams);
+  const refreshInbox = useLiveRefresh(assistantInbox, inboxParams);
   const inbox = inboxRead.data ?? noInbox;
-  const inboxSettled =
-    inboxRead.data !== undefined || inboxRead.error !== undefined;
+  // The conversation is read with the inbox, as one read: until the inbox
+  // answers, its failure shows as the conversation's.
+  const inboxLoaded = inboxRead.data !== undefined;
+  // The conversation's reads again (the person's retry): its index, and the
+  // inbox it is read with when that failed.
+  const retryReads = useCallback(
+    () =>
+      Promise.all([
+        refreshIndex(),
+        inboxRead.error !== undefined && workspaceId
+          ? refreshInbox().catch(() => undefined)
+          : undefined,
+      ]).then(() => undefined),
+    [refreshIndex, refreshInbox, inboxRead.error, workspaceId],
+  );
   const [sessions, setSessions] = useState<Map<string, AgentSession>>(
     () => new Map(),
   );
@@ -245,6 +261,7 @@ export function useAssistantConversation(
     setKnownSessions([]);
     setConversationIds(new Set());
     membership.current = { classified: new Set(), scoped: new Set() };
+    membershipTaken.current = false;
     setPending([]);
     setBreaks([]);
     loadingEvents.current = new Map();
@@ -257,13 +274,14 @@ export function useAssistantConversation(
   const index = indexRead.data;
   useEffect(() => {
     // A mark of failed full reads is no new answer: the index is read again.
-    if (!index || index.detailFailed || !inboxSettled) return;
+    if (!index || index.detailFailed || !inboxLoaded) return;
     const run = ++applied.current;
     const current = () => run === applied.current;
     const startedAt = Date.now();
     const scoped = conversationSessions(index, inboxHeld.current, itemId);
     const scopedIds = new Set(scoped.map((session) => session.id));
     membership.current = { classified: index.classified, scoped: scopedIds };
+    membershipTaken.current = true;
     setConversationIds(scopedIds);
     setKnownSessions(index.listed);
     void readBreaks();
@@ -306,16 +324,25 @@ export function useAssistantConversation(
           markIndex((held) => ({ ...held!, detailFailed: true }));
       },
     );
-  }, [indexKey, index, inboxSettled, itemId, readBreaks, markIndex]);
+  }, [indexKey, index, inboxLoaded, itemId, readBreaks, markIndex]);
 
   // A failed read of the index shows until it is read again by itself.
   // Without the indexes no session may be shown as this conversation's.
   const indexError = indexRead.error ?? inboxRead.error;
+  // A failed inbox read of a shown conversation shows until the inbox is
+  // read again (the index's next answer clears its own failures).
+  const inboxFailureShown = useRef(false);
   useEffect(() => {
-    if (indexError === undefined) return;
+    if (indexError === undefined) {
+      if (inboxFailureShown.current) setError("");
+      inboxFailureShown.current = false;
+      return;
+    }
+    inboxFailureShown.current = indexRead.error === undefined;
     if (indexError instanceof ConversationMembershipError) {
       applied.current += 1;
       membership.current = { classified: new Set(), scoped: new Set() };
+      membershipTaken.current = false;
       setConversationIds(new Set());
       setError(serverErrorText(indexError.reason));
       setState("failed");
@@ -329,7 +356,7 @@ export function useAssistantConversation(
   // (dispatch may have finished without a lifecycle event reaching this
   // tab): read the index again to place it.
   useEffect(() => {
-    if (!inboxRead.data || membership.current.classified.size === 0) return;
+    if (!inboxRead.data || !membershipTaken.current) return;
     if (
       inboxRead.data.some(
         (entry) =>
@@ -553,8 +580,8 @@ export function useAssistantConversation(
         ...current.filter((entry) => entry.sessionId !== requested.sessionId),
       ]);
     },
-    /** Reads the conversation again; resolves once its index is read. */
-    retry: refreshIndex,
+    /** Reads the conversation again; resolves once it is read. */
+    retry: retryReads,
     async send(
       text: string,
       clientId: string,

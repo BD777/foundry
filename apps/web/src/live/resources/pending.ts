@@ -1,4 +1,8 @@
-import type { AccountDataChangedPayload } from "@bd777/foundry-protocol";
+import type {
+  AccountDataChangedPayload,
+  ChatsChangedPayload,
+  FoundryDataChangedPayload,
+} from "@bd777/foundry-protocol";
 import {
   getPendingCounts,
   listPendingItems,
@@ -19,7 +23,10 @@ const pendingClockMs = 20_000;
 /**
  * What changes pending items without a `pendingItems` announcement: the
  * assistant's inbox (its failures become requests), and chats archived,
- * restored or removed (the counts leave out items of archived chats).
+ * restored or removed (the counts leave out items of archived chats): in
+ * Foundry (chat_layout_changed), or in a native app, which a device's chat
+ * sync reports as chats leaving the chat list or as a changed archive. The
+ * chats a sync sends while a native chat grows change nothing here.
  */
 const pendingItemsChanged = {
   account_data_changed: (
@@ -32,7 +39,15 @@ const pendingItemsChanged = {
       ? "read"
       : undefined,
   chat_layout_changed: (): "read" => "read",
-  chats_changed: (): "read" => "read",
+  chats_changed: (payload: ChatsChangedPayload): "read" | undefined =>
+    payload.removed.length ? "read" : undefined,
+  foundry_data_changed: (
+    payload: FoundryDataChangedPayload,
+  ): "read" | undefined =>
+    payload.resources?.includes("chats") &&
+    payload.resources.includes("agentSessions")
+      ? "read"
+      : undefined,
 };
 
 /** The person's open items in numbers: the sidebar, the title, each chat. */

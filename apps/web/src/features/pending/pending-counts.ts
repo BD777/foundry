@@ -103,20 +103,30 @@ export function changedCounts(
   };
 }
 
+/** How many reads of the counts have answered so far (see useChangePendingCounts). */
+export function pendingCountsReads(): number {
+  return liveStore.snapshot(pendingCounts, undefined).reads;
+}
+
 /**
  * An answer the person just gave changed one item: the counts follow it at
- * once, before the announcement of the change is read.
+ * once, before the announcement of the change is read. `readsBefore` is
+ * pendingCountsReads() when the action started: a read that answered since
+ * may already count the change (the server announces it before the action's
+ * own answer arrives), and the read of that announcement brings the counts
+ * after it in any case, so the change is not applied twice.
  */
 export function useChangePendingCounts(): (
   before: PendingItem,
   after: PendingItem,
+  readsBefore: number,
 ) => void {
   const change = useLiveMutation(pendingCounts, undefined);
   return useCallback(
-    (before, after) => {
+    (before, after, readsBefore) => {
+      const { data, reads } = liveStore.snapshot(pendingCounts, undefined);
       // Before the first read there is nothing to adjust.
-      if (liveStore.snapshot(pendingCounts, undefined).data === undefined)
-        return;
+      if (data === undefined || reads !== readsBefore) return;
       change((body) => changedCounts(body!, before, after));
     },
     [change],

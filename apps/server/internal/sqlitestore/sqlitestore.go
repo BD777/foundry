@@ -475,18 +475,19 @@ func (s *Store) ListChats(ctx context.Context, workspaceID string) ([]store.Chat
 }
 
 // ListChatsByID is ListChats narrowed to the given chats: those of them the
-// workspace's chat list shows, as it shows them.
+// workspace's chat list shows, as it shows them. A chat it leaves out (an
+// archived one) reads as removed from the list.
 func (s *Store) ListChatsByID(ctx context.Context, workspaceID string, ids []string) ([]store.ChatThread, error) {
 	if len(ids) == 0 {
 		return []store.ChatThread{}, nil
 	}
-	args := []any{strings.TrimSpace(workspaceID)}
+	where, args := archivedChatWhere(strings.TrimSpace(workspaceID), "exclude")
 	for _, id := range ids {
 		args = append(args, id)
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?, ", len(ids)), ", ")
 	return listJSON[store.ChatThread](ctx, s.reader(), `SELECT json_remove(payload_json, '$.handoffContext', '$.recentMessages', '$.transcript') FROM chats
-		WHERE workspace_id IN (?, '') AND id IN (`+placeholders+`) AND `+visibleChatSQL+` AND NOT `+nativeClaimedSQL+`
+		WHERE `+where+` AND id IN (`+placeholders+`)
 		ORDER BY activity_at DESC, id ASC`, args...)
 }
 
@@ -735,10 +736,13 @@ func (s *Store) compareChat(ctx context.Context, value store.ChatThread) chatCom
 //
 // refused reports a chat this server never keeps: it was deleted, or a
 // Foundry session owns it. Neither is undone while the workspace exists.
-func (s *Store) saveComparedChat(ctx context.Context, value store.ChatThread, updatedAt time.Time, known chatComparison) (changed bool, refused bool, err error) {
+//
+// archives are the workspaces whose archive the chat's native archive state
+// changed (archived or restored in its app).
+func (s *Store) saveComparedChat(ctx context.Context, value store.ChatThread, updatedAt time.Time, known chatComparison) (changed bool, refused bool, archives []string, err error) {
 	deleted, err := s.chatDeleted(ctx, value.WorkspaceID, value.ID, value.Provider, value.NativeSessionID)
 	if err != nil {
-		return false, false, err
+		return false, false, archives, err
 	}
 	if deleted {
 		// A deleted, previously unloaded projection may reveal its native ID on
@@ -746,49 +750,49 @@ func (s *Store) saveComparedChat(ctx context.Context, value store.ChatThread, up
 		if value.Provider != "" && value.NativeSessionID != "" {
 			_, err = s.conn().ExecContext(ctx, `INSERT OR IGNORE INTO chat_deletions(workspace_id, deletion_key) VALUES (?, ?)`, value.WorkspaceID, "native:"+value.Provider+":"+value.NativeSessionID)
 		}
-		return false, true, err
+		return false, true, archives, err
 	}
 	if value.NativeSessionID != "" {
-		s.observeOwnedNativeArchive(ctx, value)
+		archives = archiveChanged(archives, s.observeOwnedNativeArchive(ctx, value))
 		claimed, err := s.claimNativeChat(ctx, value)
 		if err != nil {
-			return false, false, err
+			return false, false, archives, err
 		}
 		if claimed {
 			removed, err := s.deleteNativeChat(ctx, value.Provider, value.NativeSessionID)
-			return removed, true, err
+			return removed, true, archives, err
 		}
 	}
-	s.observeNativeChatArchive(ctx, value)
+	archives = archiveChanged(archives, s.observeNativeChatArchive(ctx, value))
 	if nativeChatWithoutTurns(value) {
 		removed, err := s.deleteNativeChat(ctx, value.Provider, value.NativeSessionID)
-		return removed, false, err
+		return removed, false, archives, err
 	}
 
 	if known.unchanged {
 		var stamp string
 		err := s.conn().QueryRowContext(ctx, `SELECT updated_at FROM chats WHERE id = ?`, value.ID).Scan(&stamp)
 		if err == nil && stamp == known.updatedAt {
-			return false, false, nil
+			return false, false, archives, nil
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return false, false, fmt.Errorf("read chat: %w", err)
+			return false, false, archives, fmt.Errorf("read chat: %w", err)
 		}
 	}
 	stored, found, err := readStoredChat(ctx, s.conn(), value.ID)
 	if err != nil {
-		return false, false, fmt.Errorf("read chat: %w", err)
+		return false, false, archives, fmt.Errorf("read chat: %w", err)
 	}
 	w, unchanged, err := nextChatWrite(ctx, s.conn(), value, stored, found)
 	if err != nil {
-		return false, false, err
+		return false, false, archives, err
 	}
 	if unchanged {
-		return false, false, nil
+		return false, false, archives, nil
 	}
 	// A kept transcript is not read: whether it has turns is left to the
 	// startup check (chatCheckedOnWrite sees only the recap then).
-	return true, false, s.writeChat(ctx, w, updatedAt, chatCheckedOnWrite(w.value))
+	return true, false, archives, s.writeChat(ctx, w, updatedAt, chatCheckedOnWrite(w.value))
 }
 
 // deleteNativeChat removes a native session's chat and reports whether

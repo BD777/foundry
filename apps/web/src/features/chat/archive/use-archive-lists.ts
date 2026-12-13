@@ -33,6 +33,7 @@ export function useArchiveLists({
   const archive = useChatArchive(workspaceId, {
     active: active && !embedded,
     rows: archivedView,
+    listed: { chats: listedNativeChats, sessions: listedSessions },
   });
   const nativeChats = useMemo(
     () => [

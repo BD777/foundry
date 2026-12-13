@@ -271,6 +271,38 @@ func TestChatSyncPushesTheChangedChats(t *testing.T) {
 	sync(empty, []string{}, "the removal again")
 }
 
+// A chat archived in its native app leaves the chat list (pushed as
+// removed); restored there, it comes back. Either way the workspace's chat
+// and session lists, which the archive is read with, are announced, as an
+// archive in Foundry announces them.
+func TestNativeArchiveSyncAnnouncesTheArchive(t *testing.T) {
+	db := newTestStore(t)
+	registerEventsWorkspaceForTest(t, db, "ws_native_archive")
+	server := NewServer(db)
+	viewer := subscribeForTest(server.stream)
+	interval := foundryDataChangeInterval
+	foundryDataChangeInterval = 0
+	defer func() { foundryDataChangeInterval = interval }()
+	sync := func(archived string, pushed, announced []string, why string) {
+		t.Helper()
+		requestForTest(t, server, http.MethodPost, "/api/daemon/chats/sync",
+			`{"workspaceId":"ws_native_archive","chats":[{"id":"chat_1","provider":"codex","nativeSessionId":"nat_1","title":"Native","preview":"","readonly":false,"archived":`+archived+
+				`,"recentMessages":[{"role":"user","text":"hi"}]}]}`, http.StatusOK)
+		events := drainForTest(t, viewer)
+		if got := chatsChangesForTest(t, events); !reflect.DeepEqual(got, pushed) {
+			t.Fatalf("%s: pushed %v, want %v", why, got, pushed)
+		}
+		if got := dataChangeResourcesForTest(t, events); !reflect.DeepEqual(got, announced) {
+			t.Fatalf("%s: announced %v, want %v", why, got, announced)
+		}
+	}
+	archive := []string{"ws_native_archive: agentSessions,chats"}
+	sync("false", []string{"ws_native_archive +chat_1 -"}, []string{}, "a new chat")
+	sync("true", []string{"ws_native_archive + -chat_1"}, archive, "archived in its app")
+	sync("true", []string{}, []string{}, "still archived")
+	sync("false", []string{"ws_native_archive +chat_1 -"}, archive, "restored in its app")
+}
+
 // A registration names what it changed: the device's parts for every
 // view, the workspace's parts for that workspace.
 func TestRegistrationNamesTheFieldsItChanged(t *testing.T) {

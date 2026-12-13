@@ -38,6 +38,10 @@ import { ConnectorSkills } from "./connector-skills";
 import { DeviceHeldConnector } from "./device-held-connector";
 import { ConnectorPackagePanel } from "./connector-package-panel";
 import { useConnectorPackage } from "./use-connector-package";
+import {
+  useAwaitedConnectorTab,
+  type AwaitedConnector,
+} from "./use-awaited-connector-tab";
 import { ExtensionInstallDialog } from "./extension-install-dialog";
 import { FeishuConnector } from "./feishu-connector";
 import { PageHeader } from "../../components/ui/page-header";
@@ -78,7 +82,7 @@ export function ConnectorsFeature({
   const [installDevices, setInstallDevices] =
     useState<DeviceConnectorDevice[]>();
   // The connector a just-installed extension provides, shown once listed.
-  const [awaited, setAwaited] = useState<{ kind: string; until: number }>();
+  const [awaited, setAwaited] = useState<AwaitedConnector>();
   const edgeAccess = tab === edgeAccessConnectorTab;
 
   // The device reports a new extension's connectors at once; read the
@@ -102,19 +106,7 @@ export function ConnectorsFeature({
   const { data: devices } = useLive(deviceConnectors, undefined);
   const refreshDevices = useLiveRefresh(deviceConnectors, undefined);
 
-  useEffect(() => {
-    if (!awaited) return;
-    if (catalog?.some((entry) => entry.kind === awaited.kind)) {
-      onTabChange(awaited.kind);
-      setAwaited(undefined);
-      return;
-    }
-    const timer = setTimeout(
-      () => setAwaited(undefined),
-      Math.max(0, awaited.until - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [awaited, catalog]);
+  useAwaitedConnectorTab({ awaited, setAwaited, catalog, load, onTabChange });
 
   // A tab whose connector left (its extension removed) gives way to the first.
   useEffect(() => {

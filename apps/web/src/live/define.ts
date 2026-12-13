@@ -52,6 +52,12 @@ export interface LiveFallback<T> {
    */
   pollMs?:
     number | ((data: T | undefined, error: unknown) => number | undefined);
+  /**
+   * While the last read failed, read again this often (subscribed, visible
+   * tab) until one succeeds: a failure the stream never announces the end
+   * of recovers by itself, as the poll a resource replaced did.
+   */
+  failedPollMs?: number;
   /** Poll (pollMs) only while this holds for the data held. */
   while?(data: T | undefined): boolean;
   /**

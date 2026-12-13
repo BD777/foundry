@@ -1,7 +1,7 @@
 import type { ToastTone } from "../components/ui/toast";
 import { createElement, useMemo, type ReactElement } from "react";
 import { useChatFeature, type ChatFeatureEvent } from "../features/chat";
-import { PendingChatBar } from "../features/pending";
+import { PendingChatBar, useHeldOpenPendingItems } from "../features/pending";
 import { workspaceComposerSkills } from "../components/conversation/composer-slash";
 import {
   useRemovedChatSelection,
@@ -72,9 +72,17 @@ export function useChatView({
   const slashSkills = useMemo(() => workspaceComposerSkills(data), [data]);
 
   useRemovedChatSelection(data, selectedChatId, setSelectedChatId);
-  const threadAttention = selectedChatId
-    ? createElement(PendingChatBar, { sessionId: selectedChatId })
-    : undefined;
+  // The chat bar shows the person's open items. While a chat has a request
+  // (the shell's counts say so) the Chats page holds them, so a chat opens
+  // with its bar; while none has, nothing is read.
+  useHeldOpenPendingItems(
+    activeView === "chats" &&
+      Object.values(pendingCounts ?? {}).some((count) => count > 0),
+  );
+  const threadAttention =
+    selectedChatId && pendingCounts?.[selectedChatId]
+      ? createElement(PendingChatBar, { sessionId: selectedChatId })
+      : undefined;
 
   return useChatFeature({
     active: activeView === "chats",

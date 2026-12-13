@@ -32,6 +32,8 @@ export interface LiveValue<T> {
   loading: boolean;
   /** The last read failed and is read again after a pause (retry). */
   retrying: boolean;
+  /** Reads answered with data so far (a later success raises it). */
+  reads: number;
 }
 
 const disabledSnapshot: LiveSnapshot<never> = Object.freeze({
@@ -40,6 +42,7 @@ const disabledSnapshot: LiveSnapshot<never> = Object.freeze({
   loading: false,
   retrying: false,
   revision: 0,
+  reads: 0,
 });
 
 /**
@@ -82,6 +85,7 @@ function valueOf<T>(snapshot: LiveSnapshot<T>): LiveValue<T> {
     error: snapshot.error,
     loading: snapshot.loading,
     retrying: snapshot.retrying,
+    reads: snapshot.reads,
   };
 }
 
@@ -132,12 +136,10 @@ export function useLiveRefresh<T, P>(
   resource: LiveResource<T, P>,
   params: P,
 ): () => Promise<void> {
-  const key = resource.key(params);
-  const latestParams = useRef(params);
-  latestParams.current = params;
+  const bound = useBoundParams(resource, params);
   return useCallback(
-    () => liveStore.refresh(resource, latestParams.current),
-    [resource, key],
+    () => liveStore.refresh(resource, bound),
+    [resource, bound],
   );
 }
 
@@ -157,13 +159,23 @@ export function useLiveMutation<T, P>(
   resource: LiveResource<T, P>,
   params: P,
 ): (update: (current: T | undefined) => T | undefined) => void {
-  const key = resource.key(params);
-  const latestParams = useRef(params);
-  latestParams.current = params;
+  const bound = useBoundParams(resource, params);
   return useCallback(
-    (update) => liveStore.mutate(resource, latestParams.current, update),
-    [resource, key],
+    (update) => liveStore.mutate(resource, bound, update),
+    [resource, bound],
   );
+}
+
+/**
+ * The params of the entry a function acts on, fixed per key: an action that
+ * answers after the view moved to other params (another assistant, chat)
+ * still writes or reads the entry it was asked for.
+ */
+function useBoundParams<T, P>(resource: LiveResource<T, P>, params: P): P {
+  const key = resource.key(params);
+  const bound = useRef<{ key: string; params: P } | undefined>(undefined);
+  if (bound.current?.key !== key) bound.current = { key, params };
+  return bound.current.params;
 }
 
 const subscribeVisibility = (onChange: () => void) =>

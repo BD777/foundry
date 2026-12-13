@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -415,5 +416,40 @@ func TestArchiveWorkBlockerOffersAnExecutableStop(t *testing.T) {
 	pre, err = db.ArchiveChats(ctx, input, false)
 	if err != nil || len(pre.Blockers) != 0 {
 		t.Fatalf("action did not resolve blocker: %+v %v", pre, err)
+	}
+}
+
+// A chat archived or restored in its native app reaches the chat list as
+// such: the sync reports the archive change, and the list narrowed to the
+// synced chats (chats_changed) leaves an archived one out.
+func TestNativeArchiveSyncReportsArchiveChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, v := archiveFixture(t)
+	chat := store.ChatThread{ID: "native_synced", WorkspaceID: v.WorkspaceID, Provider: "codex", NativeSessionID: "synced", Title: "native"}
+	sync := func(archived bool) (store.DaemonChanges, []store.ChatThread) {
+		t.Helper()
+		chat.Archived = archived
+		changes, err := db.SyncChatsChanges(ctx, store.SyncChatsInput{WorkspaceID: v.WorkspaceID, Chats: []store.ChatThread{chat}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed, err := db.ListChatsByID(ctx, v.WorkspaceID, []string{chat.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changes, listed
+	}
+	if changes, listed := sync(false); len(changes.Archives) != 0 || len(listed) != 1 {
+		t.Fatalf("new chat: archives=%v listed=%d", changes.Archives, len(listed))
+	}
+	if changes, listed := sync(true); !slices.Equal(changes.Archives, []string{v.WorkspaceID}) || len(listed) != 0 {
+		t.Fatalf("archived: archives=%v listed=%d", changes.Archives, len(listed))
+	}
+	if changes, _ := sync(true); len(changes.Archives) != 0 {
+		t.Fatalf("archived again: archives=%v", changes.Archives)
+	}
+	if changes, listed := sync(false); !slices.Equal(changes.Archives, []string{v.WorkspaceID}) || len(listed) != 1 {
+		t.Fatalf("restored: archives=%v listed=%d", changes.Archives, len(listed))
 	}
 }

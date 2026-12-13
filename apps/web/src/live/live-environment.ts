@@ -1,7 +1,11 @@
 // The live store's browser: this tab's stream, its timers and whether the
 // page is shown.
 
-import { onStreamEvent, onStreamLifecycle } from "../stream";
+import {
+  isFoundryStreamOpen,
+  onStreamEvent,
+  onStreamLifecycle,
+} from "../stream";
 import type { LiveEnvironment } from "./live-store";
 
 function documentVisible(): boolean {
@@ -12,6 +16,7 @@ function documentVisible(): boolean {
 
 export const browserLiveEnvironment: LiveEnvironment = {
   stream: {
+    isOpen: () => isFoundryStreamOpen(),
     onStreamEvent: (type, handler) => onStreamEvent(type, handler),
     onStreamLifecycle: (lifecycle) => onStreamLifecycle(lifecycle),
   },

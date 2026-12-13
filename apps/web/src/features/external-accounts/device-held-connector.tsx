@@ -1,6 +1,6 @@
 import type { ToastTone } from "../../components/ui/toast";
 import { RefreshCw } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   DeviceConnectorDevice,
@@ -19,6 +19,7 @@ import {
 import {
   deviceConnectors,
   deviceConnectorsChecked,
+  useDocumentVisible,
   useLive,
   useLiveMutation,
   useLiveRefresh,
@@ -133,11 +134,13 @@ export function DeviceHeldConnector({
   const someInstalling = [...installs].some(
     ([key, install]) => install.state === "running" && key.endsWith(`:${kind}`),
   );
-  const { data: view, error: readError } = useLive(
-    deviceConnectors,
-    undefined,
-    { pollMs: someInstalling || following ? installRecheckMs : undefined },
-  );
+  const {
+    data: view,
+    error: readError,
+    reads: viewReads,
+  } = useLive(deviceConnectors, undefined, {
+    pollMs: someInstalling || following ? installRecheckMs : undefined,
+  });
   const refresh = useLiveRefresh(deviceConnectors, undefined);
   const showView = useLiveMutation(deviceConnectors, undefined);
 
@@ -160,7 +163,18 @@ export function DeviceHeldConnector({
   useLayoutEffect(() => {
     if (checked) showView(() => checked);
   }, [checked, showView]);
-  const failure = readError ?? stale.error;
+  // A failed check of the stale devices shows until a later reading of the
+  // devices succeeds, as the next load cleared it before.
+  const staleFailure = useMemo(
+    () =>
+      stale.error === undefined
+        ? undefined
+        : { error: stale.error, reads: viewReads },
+    [stale.error],
+  );
+  const failure =
+    readError ??
+    (staleFailure?.reads === viewReads ? staleFailure.error : undefined);
   const loadError = failure ? errorText(failure) : "";
 
   // An extension changed on a device: the page's tabs may change too.
@@ -168,11 +182,22 @@ export function DeviceHeldConnector({
     if (following) onCatalogChanged?.();
   }, [view]);
 
+  // A hidden tab reads nothing, so the window does not end there: once the
+  // page is shown again after it would have ended, the devices and the
+  // catalog are read once more (as the reads it missed would have).
+  const visible = useDocumentVisible();
   useEffect(() => {
-    if (!following) return;
-    const stop = setTimeout(() => setFollowing(0), extensionFollowMs);
+    if (!following || !visible) return;
+    const wait = following + extensionFollowMs - Date.now();
+    if (wait <= 0) {
+      void refresh().catch(() => undefined);
+      onCatalogChanged?.();
+      setFollowing(0);
+      return;
+    }
+    const stop = setTimeout(() => setFollowing(0), wait);
     return () => clearTimeout(stop);
-  }, [following]);
+  }, [following, visible]);
 
   const connector = view?.connectors.find((entry) => entry.kind === kind);
 
