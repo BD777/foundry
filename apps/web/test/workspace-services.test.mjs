@@ -152,26 +152,36 @@ test("successful background refresh clears a load failure", async () => {
   }
 });
 
-test("a slow inventory is never read twice at once: refresh queues one follow-up", async () => {
-  const pending = deferred();
+test("the first read shows as a refresh under way; refreshes while one runs queue one follow-up", async () => {
+  const first = deferred();
+  const second = deferred();
   const reads = [];
   mockProcessInventory(() => {
     reads.push(1);
-    return reads.length === 1 ? pending.promise : Promise.resolve(answer([]));
+    if (reads.length === 1) return first.promise;
+    if (reads.length === 2) return second.promise;
+    return Promise.resolve(answer([]));
   });
   const view = await mounted();
-  const refresh = [...view.container.querySelectorAll("button")].find(
-    (b) => b.textContent === "Refresh",
-  );
+  const button = () =>
+    [...view.container.querySelectorAll("button")].find((b) =>
+      /^Refresh(ing…)?$/.test(b.textContent),
+    );
+  assert.equal(button().textContent, "Refreshing…");
+  assert.equal(button().disabled, true, "busy while the first read runs");
+  await act(async () => first.resolve(answer([])));
+  assert.equal(button().textContent, "Refresh");
+  assert.equal(button().disabled, false);
   await act(async () => {
-    refresh.click();
-    refresh.click();
+    button().click();
+    button().click();
   });
-  assert.equal(reads.length, 1, "one read in flight");
-  await act(async () => pending.resolve(answer([])));
-  assert.equal(reads.length, 2, "one follow-up for the refresh");
+  assert.equal(reads.length, 2, "one read in flight");
+  assert.equal(button().disabled, true);
+  await act(async () => second.resolve(answer([])));
+  assert.equal(reads.length, 3, "one follow-up for the refreshes");
   assert.match(view.container.textContent, /No persistent services/);
-  assert.equal(refresh.disabled, false);
+  assert.equal(button().disabled, false);
   await view.close();
 });
 test("a removal the device confirmed leaves the list; a pending one stays", async () => {

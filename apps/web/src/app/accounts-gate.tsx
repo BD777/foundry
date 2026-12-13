@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -64,17 +65,30 @@ type GateState =
  */
 export function AccountsGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<GateState>({ status: "loading" });
+  // Live data is one account's: another account (or none) in this tab
+  // starts with nothing held, not the previous account's answers. The store
+  // is cleared before the new account renders, so nothing its views
+  // subscribe to is dropped; they mount afresh (keyed by the account).
+  const liveAccount = useRef<string | undefined>(undefined);
+  const show = useCallback((next: GateState) => {
+    const account = next.status === "ready" ? next.auth.user?.id : undefined;
+    if (account !== liveAccount.current) {
+      liveAccount.current = account;
+      liveStore.clear();
+    }
+    setState(next);
+  }, []);
   const [inviteToken, setInviteToken] = useState(() =>
     inviteTokenFromPath(window.location.pathname),
   );
 
   const refresh = useCallback(async () => {
     try {
-      setState({ status: "ready", auth: await getAuthState() });
+      show({ status: "ready", auth: await getAuthState() });
     } catch {
-      setState({ status: "unavailable" });
+      show({ status: "unavailable" });
     }
-  }, []);
+  }, [show]);
 
   useEffect(() => {
     void refresh();
@@ -94,28 +108,23 @@ export function AccountsGate({ children }: { children: ReactNode }) {
         ? {
             user: auth.user,
             replaceUser: (user) =>
-              setState({ status: "ready", auth: { ...auth, user } }),
+              show({ status: "ready", auth: { ...auth, user } }),
             signOut: async () => {
               await logout();
               setAssistantSkillCatalogAccount(undefined);
               // Unsent drafts and queued messages may hold sensitive text.
               clearConversationStorage();
-              setState({ status: "ready", auth: { ...auth, user: undefined } });
+              show({ status: "ready", auth: { ...auth, user: undefined } });
             },
           }
         : unavailableSession,
-    [auth],
+    [auth, show],
   );
 
   const accountId = auth?.user?.id;
   useEffect(() => {
     if (auth) setAssistantSkillCatalogAccount(accountId);
   }, [auth, accountId]);
-  // Live data is one account's: another account (or none) in this tab
-  // starts with nothing held, not the previous account's answers.
-  useEffect(() => {
-    liveStore.clear();
-  }, [accountId]);
 
   const signedOut = auth !== undefined && !auth.user;
   const locale = auth?.user?.locale;
@@ -162,7 +171,7 @@ export function AccountsGate({ children }: { children: ReactNode }) {
         kind={kind}
         onAuthenticated={(next) => {
           leaveInvitePath();
-          setState({ status: "ready", auth: { ...next, needsSetup: false } });
+          show({ status: "ready", auth: { ...next, needsSetup: false } });
         }}
         theme={storedThemeMode()}
       />
@@ -171,7 +180,9 @@ export function AccountsGate({ children }: { children: ReactNode }) {
 
   return (
     <AccountSessionContext.Provider value={session}>
-      <Fragment key={translations.language}>{children}</Fragment>
+      <Fragment key={`${accountId ?? ""}\u0000${translations.language}`}>
+        {children}
+      </Fragment>
     </AccountSessionContext.Provider>
   );
 }

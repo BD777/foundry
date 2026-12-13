@@ -94,7 +94,7 @@ func (s *Store) RegisterDaemonChanges(ctx context.Context, input store.DaemonReg
 		if err != nil {
 			return err
 		}
-		chatsChanged, err := tx.registerDaemon(ctx, input, comparisons, now)
+		chatsChanged, archives, err := tx.registerDaemon(ctx, input, comparisons, now)
 		if err != nil {
 			return err
 		}
@@ -115,6 +115,7 @@ func (s *Store) RegisterDaemonChanges(ctx context.Context, input store.DaemonReg
 			Chats:          chatsChanged,
 		}
 		changes.Parts = parts
+		changes.Archives = archives
 		changes.Global = parts.Device || parts.ProviderHealth || parts.AgentProfiles || parts.NewWorkspace
 		if input.Workspace.ID != "" && (parts.Chats || parts.Workspace || parts.Agents || parts.Assets || parts.WorkspaceFiles) {
 			changes.Workspaces = []string{input.Workspace.ID}
@@ -128,57 +129,62 @@ func (s *Store) RegisterDaemonChanges(ctx context.Context, input store.DaemonReg
 }
 
 // registerDaemon writes a registration in the caller's transaction and
-// reports whether its chats changed.
-func (s *Store) registerDaemon(ctx context.Context, input store.DaemonRegistration, comparisons []chatComparison, now time.Time) (bool, error) {
+// reports whether its chats changed, and the workspaces whose archive they
+// changed.
+func (s *Store) registerDaemon(ctx context.Context, input store.DaemonRegistration, comparisons []chatComparison, now time.Time) (bool, []string, error) {
 	// A device that has no workspace yet reports only itself.
 	if input.Workspace.ID == "" {
 		if err := s.saveDevice(ctx, input.Device, now); err != nil {
-			return false, err
+			return false, nil, err
 		}
 		if err := s.replaceDeviceProviderHealth(ctx, input.Device.ID, input.ProviderHealth, now); err != nil {
-			return false, err
+			return false, nil, err
 		}
-		return false, s.replaceDeviceAgentProfiles(ctx, input.Device.ID, input.AgentProfiles, now)
+		return false, nil, s.replaceDeviceAgentProfiles(ctx, input.Device.ID, input.AgentProfiles, now)
 	}
 	if err := s.assertWorkspaceClaimable(ctx, input.Workspace.ID, input.Device.ID); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if err := s.saveWorkspace(ctx, input.Workspace, now); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if err := s.ensureDeviceOwnerMembership(ctx, input.Workspace.ID, input.Device.ID); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if err := s.saveDevice(ctx, input.Device, now); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	// A daemon report is the machine's full picture, so anything it stops
 	// reporting has to disappear here too. Upserting alone left phantom rows
 	// that no UI could delete.
 	if err := s.replaceDeviceProviderHealth(ctx, input.Device.ID, input.ProviderHealth, now); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if err := s.replaceDeviceAgentProfiles(ctx, input.Device.ID, input.AgentProfiles, now); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	chatsChanged := false
+	var archives []string
 	for index, chat := range input.Chats {
 		if chat.WorkspaceID == "" {
 			chat.WorkspaceID = input.Workspace.ID
 		}
-		changed, _, err := s.saveComparedChat(ctx, chat, now, comparisons[index])
+		changed, _, chatArchives, err := s.saveComparedChat(ctx, chat, now, comparisons[index])
 		if err != nil {
-			return false, err
+			return false, nil, err
 		}
 		chatsChanged = chatsChanged || changed
+		for _, workspaceID := range chatArchives {
+			archives = appendUnique(archives, workspaceID)
+		}
 	}
 	if err := s.replaceWorkspaceAssets(ctx, input.Workspace.ID, input.Assets, now); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if err := s.replaceWorkspaceFiles(ctx, input.Workspace.ID, input.WorkspaceFiles, now); err != nil {
-		return false, err
+		return false, nil, err
 	}
-	return chatsChanged, s.replaceWorkspaceAgents(ctx, input.Workspace.ID, input.Device.ID, input.Agents, now)
+	return chatsChanged, archives, s.replaceWorkspaceAgents(ctx, input.Workspace.ID, input.Device.ID, input.Agents, now)
 }
 
 // daemonState is what a registration writes that clients read, as stored:
@@ -420,12 +426,16 @@ func (s *Store) SyncChatsChanges(ctx context.Context, input store.SyncChatsInput
 		}
 		comparison := s.compareChat(ctx, chat)
 		var changed, refused bool
+		var archives []string
 		if err := s.withTx(ctx, func(tx *Store) error {
 			var err error
-			changed, refused, err = tx.saveComparedChat(ctx, chat, now, comparison)
+			changed, refused, archives, err = tx.saveComparedChat(ctx, chat, now, comparison)
 			return err
 		}); err != nil {
 			return changes, err
+		}
+		for _, workspaceID := range archives {
+			changes.Archives = appendUnique(changes.Archives, workspaceID)
 		}
 		if refused {
 			changes.RefusedChats = append(changes.RefusedChats, chat.ID)

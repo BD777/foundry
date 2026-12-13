@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { installDeviceExtension } from "../../api";
 import { deviceConnectors, useLive, useLiveRefresh } from "../../live";
@@ -33,17 +33,25 @@ export function ConnectorSetupSection({
   deviceName: string;
 }) {
   const { t } = useTranslation("connectionSetup");
-  const [actionError, setActionError] = useState("");
+  // A failed install shows until the next reading of the device answers.
+  const [actionError, setActionError] = useState<{
+    message: string;
+    reads: number;
+  }>();
   const [installing, setInstalling] = useState(false);
 
   // Follow the device while an install lands and the connector reports.
-  const { data: view, error: readError } = useLive(
-    deviceConnectors,
-    undefined,
-    { pollMs: followDeviceMs },
-  );
+  const {
+    data: view,
+    error: readError,
+    reads,
+  } = useLive(deviceConnectors, undefined, { pollMs: followDeviceMs });
+  const readsNow = useRef(reads);
+  readsNow.current = reads;
   const refresh = useLiveRefresh(deviceConnectors, undefined);
-  const error = actionError || (readError ? serverErrorText(readError) : "");
+  const error =
+    (actionError?.reads === reads ? actionError.message : "") ||
+    (readError ? serverErrorText(readError) : "");
 
   if (!view)
     return error ? (
@@ -57,7 +65,7 @@ export function ConnectorSetupSection({
 
   async function install(extensionId: string) {
     setInstalling(true);
-    setActionError("");
+    setActionError(undefined);
     try {
       await installDeviceExtension(deviceId, {
         bundledExtensionId: extensionId,
@@ -65,7 +73,10 @@ export function ConnectorSetupSection({
       // A failed read shows as the entry's error.
       await refresh().catch(() => undefined);
     } catch (cause) {
-      setActionError(serverErrorText(cause));
+      setActionError({
+        message: serverErrorText(cause),
+        reads: readsNow.current,
+      });
     } finally {
       setInstalling(false);
     }

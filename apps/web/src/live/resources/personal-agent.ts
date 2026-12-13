@@ -319,7 +319,14 @@ export const assistantWork = defineLiveResource<
   readDelayMs: assistantReadDelayMs,
 });
 
-/** The person's messages to the assistant (home, or one item's). */
+/** How long a failed conversation read waits before it is made again (DEV-287). */
+export const failedReadRetryMs = 5000;
+
+/**
+ * The person's messages to the assistant (home, or one item's). The
+ * conversation reads them with its index; a failed read is read again on the
+ * conversation's rhythm.
+ */
 export const assistantInbox = defineLiveResource<
   PersonalAgentInboxEntry[],
   { assistantId?: string; itemId?: string }
@@ -332,6 +339,7 @@ export const assistantInbox = defineLiveResource<
     account_data_changed: (payload) =>
       payload.resources.includes("assistantInbox") ? "read" : undefined,
   },
+  fallback: { failedPollMs: failedReadRetryMs },
 });
 
 /** The assistant's runs, as lists show them. */
@@ -365,9 +373,6 @@ export interface AssistantConversationIndex {
   /** The full reads after this index failed: it is read again shortly. */
   detailFailed?: boolean;
 }
-
-/** How long a failed conversation read waits before it is made again (DEV-287). */
-export const failedReadRetryMs = 5000;
 
 /**
  * The indexes that sort the sessions could not be read: no session may be

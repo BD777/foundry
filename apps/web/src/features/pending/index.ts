@@ -7,7 +7,9 @@ export {
 } from "./lazy-pending";
 export { pendingCards } from "./pending-model";
 export {
+  prefetchOpenPendingItems,
   prefetchPendingInbox,
+  useHeldOpenPendingItems,
   usePendingItems,
   type PendingItems,
   type PendingItemsScope,

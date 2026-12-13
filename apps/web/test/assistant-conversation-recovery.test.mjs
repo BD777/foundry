@@ -54,6 +54,8 @@ let stored;
 let holdSessionRead;
 /** How many of the next session-list reads fail (the network is down). */
 let failSessionListReads = 0;
+/** How many of the next inbox reads fail. */
+let failInboxReads = 0;
 
 function session(overrides = {}) {
   return {
@@ -104,7 +106,13 @@ globalThis.fetch = async (url, init = {}) => {
     target.pathname.endsWith("/item-conversation-sessions")
   )
     return json([]);
-  if (method === "GET" && target.pathname.endsWith("/inbox")) return json([]);
+  if (method === "GET" && target.pathname.endsWith("/inbox")) {
+    if (failInboxReads > 0) {
+      failInboxReads -= 1;
+      throw new TypeError("Failed to fetch");
+    }
+    return json([]);
+  }
   if (method === "GET" && target.pathname.endsWith("/channels"))
     return json([]);
   throw new Error(`unexpected ${method} ${target.pathname}`);
@@ -199,5 +207,24 @@ test("a read that failed while offline is read again without a retry press", asy
   while (view.conversation.state !== "ready" && Date.now() < deadline)
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
   assert.equal(view.conversation.state, "ready");
+  await view.close();
+});
+
+test("a failed inbox read fails the conversation's read and is read again by itself", async () => {
+  stored = session({
+    status: "completed",
+    completedAt: startedAt,
+    response: "Done.",
+  });
+  failInboxReads = 1;
+  const view = await mountConversation();
+  assert.equal(view.conversation.state, "failed");
+  assert.notEqual(view.conversation.error, "");
+
+  const deadline = Date.now() + 15_000;
+  while (view.conversation.state !== "ready" && Date.now() < deadline)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  assert.equal(view.conversation.state, "ready");
+  assert.equal(view.conversation.error, "");
   await view.close();
 });

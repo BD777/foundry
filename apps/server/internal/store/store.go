@@ -59,6 +59,10 @@ type DaemonChanges struct {
 	// MovedWorkspace is the workspace the report named that moved from this
 	// device to another (DEV-146); nothing of it was stored.
 	MovedWorkspace string
+	// Archives are the workspaces whose chat archive the report changed: a
+	// chat archived or restored in its native app. Their chat and session
+	// lists and their archive show it.
+	Archives []string
 	// RefusedChats are the chats a sync named that this server never keeps
 	// (deleted, or a Foundry session owns them): there is no need to send
 	// them again.

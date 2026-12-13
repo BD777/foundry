@@ -189,3 +189,51 @@ test("a read asked for while one runs waits for one follow-up, however many ask"
   await page.idle();
   assert.equal(page.fetch.calls.length, 2, "one follow-up serves all three");
 });
+
+// Archived here while the archive view was never opened: the chat is hidden
+// until the chat list leaves it out; restored elsewhere, it shows again.
+test("a chat archived here shows again when it comes back to the chat list", async (t) => {
+  const dom = await installScopedDom(t, { stubEventSource: true });
+  const fetch = mockJsonFetch((method, url) => {
+    if (method === "POST" && url.pathname === "/api/chats/archive")
+      return { archived: ["sess_x"], batchId: "batch_1" };
+    if (url.pathname === "/api/agent-sessions/archive-count")
+      return { count: 1 };
+    return undefined;
+  });
+  t.after(() => fetch.restore());
+  const { useChatArchive } =
+    await import("../src/features/chat/archive/use-chat-archive.ts");
+  const { liveStore } = await import("../src/live/index.ts");
+  t.after(() => liveStore.clear());
+  const active = { ...session("sess_x"), archivedAt: undefined };
+  let archive;
+  function Harness({ sessions }) {
+    archive = useChatArchive("ws_reads", {
+      active: true,
+      rows: false,
+      listed: { chats: [], sessions },
+    });
+    return null;
+  }
+  const mounted = await dom.mount(
+    createElement(Harness, { sessions: [active] }),
+  );
+  await dom.act(async () => settle());
+  await dom.act(async () => {
+    await archive.change({ chatIds: ["sess_x"] });
+  });
+  assert.equal(archive.hidden.has("sess_x"), true, "hidden at once");
+  // The list read again leaves it out.
+  await mounted.rerender(createElement(Harness, { sessions: [] }));
+  await dom.act(async () => settle());
+  // Restored in another tab: the list shows it again, and so does this tab.
+  await mounted.rerender(createElement(Harness, { sessions: [active] }));
+  await dom.act(async () => settle());
+  assert.equal(archive.hidden.has("sess_x"), false);
+  assert.equal(
+    fetch.calls.some((call) => call.path === "/api/chats"),
+    false,
+    "the rows were never read",
+  );
+});

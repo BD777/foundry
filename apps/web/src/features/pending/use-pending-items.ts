@@ -28,7 +28,11 @@ import {
   useLiveRefresh,
 } from "../../live";
 import { issuesEnabled } from "../../lib/feature-flags";
-import { countPending, useChangePendingCounts } from "./pending-counts";
+import {
+  countPending,
+  pendingCountsReads,
+  useChangePendingCounts,
+} from "./pending-counts";
 import {
   pendingReplyRoute,
   pendingReplyText,
@@ -118,20 +122,21 @@ export function usePendingItems(
   // The person's answer shows at once; the announcement of it reads the
   // lists again.
   const settled = useCallback(
-    (before: PendingItem, after: PendingItem) => {
+    (before: PendingItem, after: PendingItem, countsReads: number) => {
       if (held.current)
         (everything ? writeInbox : writeOpen)((current) =>
           withItem(current!, after),
         );
-      changePendingCounts(before, after);
+      changePendingCounts(before, after, countsReads);
     },
     [everything, writeInbox, writeOpen, changePendingCounts],
   );
 
   const changeState = useCallback<PendingItems["changeState"]>(
     async (item, state) => {
+      const countsReads = pendingCountsReads();
       const changed = await setPendingItemState(item.id, state);
-      settled(item, { ...item, ...changed });
+      settled(item, { ...item, ...changed }, countsReads);
     },
     [settled],
   );
@@ -161,6 +166,7 @@ export function usePendingItems(
           submission = { payload, requestId: crypto.randomUUID() };
           answerRequests.current.set(item.id, submission);
         }
+        const countsReads = pendingCountsReads();
         try {
           const changed = await answerPendingItem(
             item.id,
@@ -170,7 +176,8 @@ export function usePendingItems(
             answers,
             questionSelections,
           );
-          if (changed?.state) settled(item, { ...item, ...changed });
+          if (changed?.state)
+            settled(item, { ...item, ...changed }, countsReads);
           answerRequests.current.delete(item.id);
         } catch (error) {
           refresh();
@@ -205,8 +212,9 @@ export function usePendingItems(
 
   const retry = useCallback<PendingItems["retry"]>(
     async (item) => {
+      const countsReads = pendingCountsReads();
       const changed = await retryPendingItem(item.id, crypto.randomUUID());
-      if (changed?.state) settled(item, { ...item, ...changed });
+      if (changed?.state) settled(item, { ...item, ...changed }, countsReads);
     },
     [settled],
   );
@@ -229,17 +237,22 @@ export function usePendingItems(
 
   const decide = useCallback<PendingItems["decide"]>(
     async (item, allow) => {
+      const countsReads = pendingCountsReads();
       const outcome = await decidePendingItem(item.id, allow);
-      settled(item, {
-        ...item,
-        state: "open",
-        answer: outcome.status,
-        answerReason: outcome.error,
-        connectorWrite: item.connectorWrite && {
-          ...item.connectorWrite,
-          groupHeld: true,
+      settled(
+        item,
+        {
+          ...item,
+          state: "open",
+          answer: outcome.status,
+          answerReason: outcome.error,
+          connectorWrite: item.connectorWrite && {
+            ...item.connectorWrite,
+            groupHeld: true,
+          },
         },
-      });
+        countsReads,
+      );
       return outcome;
     },
     [settled],
@@ -255,6 +268,22 @@ export function usePendingItems(
     retry,
     decide,
   };
+}
+
+/**
+ * Holds the person's open items (the list chat bars and the assistant's
+ * pages show) while `enabled`, so a view that shows them has them at once.
+ */
+export function useHeldOpenPendingItems(enabled: boolean): void {
+  useLive(openPendingItems, {}, { enabled });
+}
+
+/**
+ * Reads the person's open items ahead: the person is heading for a page
+ * that shows them (the assistant's).
+ */
+export function prefetchOpenPendingItems(): void {
+  prefetchLive(openPendingItems, {});
 }
 
 /**

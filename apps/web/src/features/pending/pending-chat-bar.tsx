@@ -27,7 +27,9 @@ import { usePendingItems, type PendingItems } from "./use-pending-items";
  * request; a notice waits on the Needs you page.
  */
 export function PendingChatBar({ sessionId }: { sessionId: string }) {
-  const pending = usePendingItems({ sessionId });
+  // The person's open items, one list for every chat (and the assistant's
+  // pages): switching between chats with requests shows each at once.
+  const pending = usePendingItems("open");
   return <PendingChatBarView pending={pending} sessionId={sessionId} />;
 }
 

@@ -270,3 +270,50 @@ test("signing out removes unsent drafts and queued messages from this browser", 
   assert.equal(window.localStorage.getItem("foundry.theme"), "dark");
   await act(() => root.unmount());
 });
+
+test("an account's views read live data afresh: what the gate clears is never what they just subscribed", async () => {
+  globalThis.EventSource ??= class {
+    readyState = 0;
+    addEventListener() {}
+    close() {}
+  };
+  const { defineLiveResource, liveStore, useLive } =
+    await import("../src/live/index.ts");
+  let reads = 0;
+  const probe = defineLiveResource({
+    name: "accounts-gate-probe",
+    scope: "account",
+    read: async () => `read ${++reads}`,
+  });
+  function LiveProbe() {
+    const session = useAccountSession();
+    const { data } = useLive(probe, undefined);
+    return createElement(
+      "p",
+      null,
+      `${session.user?.username ?? "-"}: ${data ?? "loading"}`,
+    );
+  }
+  let user = owner;
+  stubFetch({
+    "GET /api/auth/state": () => jsonResponse(200, { needsSetup: false, user }),
+    "GET /api/workspaces": () => jsonResponse(401, { error: "login required" }),
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(createElement(AccountsGate, null, createElement(LiveProbe)));
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.equal(container.textContent, "owner: read 1");
+
+  // Another account in this tab: its views start with nothing held and read.
+  user = { ...owner, id: "user_2", username: "second" };
+  await act(async () => {
+    await apiFetch("http://127.0.0.1:31982/api/workspaces");
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  assert.equal(container.textContent, "second: read 2");
+  await act(() => root.unmount());
+  liveStore.clear();
+});

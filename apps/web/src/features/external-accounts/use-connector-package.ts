@@ -41,13 +41,22 @@ export function useConnectorPackage(
   );
   /** Re-reads the package without the loading state, after its instances changed. */
   const reread = useCallback(() => void refresh(), [refresh]);
-  /** The panel saved a new selection: show it, then read its repository. */
+  // A read after a save that failed is told as a notice (the panel keeps
+  // the saved selection), not as the panel's failure.
+  const [noticed, setNoticed] = useState<unknown>();
+  /**
+   * The panel saved a new selection: show it, then read its repository.
+   * Rejects with that read's failure.
+   */
   const saved = useCallback(
     (view: ConnectorPackageView) => {
       setView(view);
-      void refresh();
+      return refreshPanel().catch((cause: unknown) => {
+        setNoticed(cause);
+        throw cause;
+      });
     },
-    [setView, refresh],
+    [setView, refreshPanel],
   );
   const retry = useCallback(() => {
     setRetrying(true);
@@ -66,7 +75,7 @@ export function useConnectorPackage(
     loading: packaged && (panel.loading || retrying),
     error: !packaged
       ? ""
-      : panel.error
+      : panel.error && panel.error !== noticed
         ? errorText(panel.error)
         : unlisted
           ? t("connectorPackage.notListed")

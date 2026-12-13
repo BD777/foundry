@@ -742,26 +742,28 @@ func (s *Store) ArchiveChats(ctx context.Context, input store.ArchiveChatsInput,
 
 // Scanner state mirrors native-only chats; a pending command wins over a stale
 // scan. Owned sessions are filtered by claimNativeChat before this is called.
-func (s *Store) recordNativeChatArchiveObservation(ctx context.Context, v store.ChatThread) error {
+func (s *Store) recordNativeChatArchiveObservation(ctx context.Context, v store.ChatThread) (bool, error) {
 	if v.NativeSessionID == "" {
-		return nil
+		return false, nil
 	}
 	target, err := listJSON[store.NativeArchiveTarget](ctx, s.conn(), `SELECT payload_json FROM native_archive_targets WHERE workspace_id=? AND provider=? AND native_id=?`, v.WorkspaceID, v.Provider, v.NativeSessionID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, t := range target {
 		if t.State == "pending" || t.State == "failed" || t.State == "unsupported" {
-			return nil
+			return false, nil
 		}
 	}
 	key := "native:" + v.Provider + ":" + v.NativeSessionID
+	var result sql.Result
 	if v.Archived {
-		_, err = s.conn().ExecContext(ctx, `INSERT OR IGNORE INTO chat_archives(workspace_id,archive_key,archived_at,batch_id) VALUES(?,?,?,?)`, v.WorkspaceID, key, formatTime(time.Now().UTC()), "native:"+v.ID)
+		result, err = s.conn().ExecContext(ctx, `INSERT OR IGNORE INTO chat_archives(workspace_id,archive_key,archived_at,batch_id) VALUES(?,?,?,?)`, v.WorkspaceID, key, formatTime(time.Now().UTC()), "native:"+v.ID)
 	} else {
-		_, err = s.conn().ExecContext(ctx, `DELETE FROM chat_archives WHERE workspace_id=? AND archive_key IN (?,?)`, v.WorkspaceID, key, "id:"+v.ID)
+		result, err = s.conn().ExecContext(ctx, `DELETE FROM chat_archives WHERE workspace_id=? AND archive_key IN (?,?)`, v.WorkspaceID, key, "id:"+v.ID)
 	}
-	return err
+	changed, err := rowsChanged(v.WorkspaceID)(result, err)
+	return changed != "", err
 }
 
 var _ store.ChatArchiveStore = (*Store)(nil)

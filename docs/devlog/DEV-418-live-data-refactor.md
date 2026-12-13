@@ -58,6 +58,22 @@
 - `use-chat-subagents` 可用 `useLiveEach` 迁入（不减少请求，优先级低）。
 - 验收中看到但与本项无关：打开归档会话时 `PUT …/chat-read-state` 404；Connectors 页 `openlark/instances` 404。
 
+## 第二轮评审修复（2026-12-13，未提交，worktree `work/chat31-review2`）
+
+两份评审（Claude 三路并行 + Gemini）共 14 项，逐项对照 `4252bceb` 的旧代码确认后在根上修复，每项有测试：
+
+- 原生 App 里归档/取消归档：Server 的 `ListChatsByID` 与 `ListChats` 一样排除已归档会话（`chats_changed` 把归档的会话作为 `removed` 推送）；同步改变 `chat_archives`/原生归档目标时，store 在 `DaemonChanges.Archives` 报告对应 Workspace，Server 发 `foundry_data_changed[chats, agentSessions]`（与 Foundry 内归档一致）；`archivedChatCount`、`sessionLink`、待办计数随之重读。
+- 待办数据不再随增长中的原生会话每几秒重读：`chats_changed` 只在 `removed` 非空时读。
+- 读取失败自愈：引擎新增 `fallback.failedPollMs`（只在上次读取失败时按旧轮询间隔重读）：sessionWork 3 s、归档 15 s、未读会话 20 s、sessionLink 15 s、助理 inbox 5 s。
+- 回答待办后计数少一：`LiveSnapshot.reads` 记录成功读取次数，动作开始后若计数已被重读则不再叠加本地变化。
+- 会话请求条/助理首页“Needs you”：会话页只在有会话存在请求时持有一份 `openPendingItems`（所有会话共用，切换会话即显示），助理页面在侧栏意图时预读。
+- 新输入清除未读：`unreadWorkspaceChats` 对 created/started/resumed 在该会话在列表中（或有下一页）时重读。
+- 隐藏页：视图的加速轮询在隐藏时结束会标记补读；连接器安装的跟随窗口在隐藏页不结束，显示后补读一次（目录与设备列表）。
+- 设备连接器页：过期设备检查失败在之后一次设备列表读取成功后不再显示。
+- 账号切换：`liveStore.clear()` 在切换账号的状态更新前同步执行，子树按账号重新挂载。
+- Gemini A–E：本标签归档后在其他地方恢复会重新显示（按会话列表剪枝）；`useLiveMutation`/`useLiveRefresh` 绑定发起时的参数；流在订阅时未打开即按断线兜底；持有中的 refresh 等待其后的读取；助理会话 inbox 首次读取失败会失败并 5 s 自愈，重试也重读 inbox。
+- 小项：工作区服务首读按钮显示“Refreshing…”；连接器安装失败在下一次读取后消失；保存后重读失败用 toast 提示。
+
 ## 验收步骤（本人）
 
 1. 在弱网/代理下打开 dev Chats 页，DevTools Network 观察 2 分钟：应只有少量 `pending-items/counts`（约每分钟 1 次）和事件触发的读取，没有每 3 s 的 `/work`、每 15 s 的归档列表、每 20 s 的待办列表；单个请求不再等几十秒。

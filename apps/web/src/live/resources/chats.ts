@@ -206,6 +206,8 @@ export const sessionWork = defineLiveResource<
         : undefined,
   },
   retry: { afterMs: workBusyRetryMs, when: isDatabaseBusy, limit: 1 },
+  // A failure is read again on the panel's old rhythm until one succeeds.
+  fallback: { failedPollMs: 3_000 },
 });
 
 /** What the person read of the chats of one workspace. */
@@ -228,10 +230,27 @@ export const workspaceChatReads = defineLiveResource<
 });
 
 /**
+ * New input of a chat (a message, a timer, the assistant) clears its answer,
+ * so the chat leaves the unread list: read when it is one listed, or may be
+ * one on a later page.
+ */
+function newInput(
+  session: AgentSession,
+  _: void,
+  unread: UnreadWorkspaceChats | undefined,
+): "read" | undefined {
+  return !unread ||
+    unread.nextCursor ||
+    unread.sessions.some((chat) => chat.id === session.id)
+    ? "read"
+    : undefined;
+}
+
+/**
  * The first page of the person's chats with an answer they have not read,
  * across workspaces. It changes with what they read, with their pending
- * items (a chat's waiting count), and with the answers, titles and archive
- * of the chats.
+ * items (a chat's waiting count), and with the answers, new input, titles
+ * and archive of the chats.
  */
 export const unreadWorkspaceChats = defineLiveResource<UnreadWorkspaceChats>({
   name: "unreadWorkspaceChats",
@@ -244,9 +263,13 @@ export const unreadWorkspaceChats = defineLiveResource<UnreadWorkspaceChats>({
         ? "read"
         : undefined,
     agent_session_completed: () => "read",
+    agent_session_created: newInput,
+    agent_session_started: newInput,
+    agent_session_resumed: newInput,
     chat_titles_changed: () => "read",
     chat_layout_changed: () => "read",
   },
+  fallback: { failedPollMs: 20_000 },
 });
 
 /** A later page of unreadWorkspaceChats, for the person's "more". */
@@ -274,6 +297,25 @@ function nativeArchived(
     : undefined;
 }
 
+/**
+ * The server announces an archive a device's chat sync changed (a chat
+ * archived or restored in its native app) as workspace data of both the
+ * chat and the session lists, like an archive in Foundry.
+ */
+function archiveSynced(
+  payload: { workspaceId: string; resources?: string[] },
+  workspaceId: string | undefined,
+): "read" | undefined {
+  return payload.workspaceId === workspaceId &&
+    payload.resources?.includes("chats") &&
+    payload.resources.includes("agentSessions")
+    ? "read"
+    : undefined;
+}
+
+/** How often a failed archive read is read again (the archive's old poll). */
+const archiveFailedPollMs = 15_000;
+
 /** How many chats a workspace's archive holds. */
 export const archivedChatCount = defineLiveResource<
   number,
@@ -287,14 +329,16 @@ export const archivedChatCount = defineLiveResource<
   changedBy: {
     chat_layout_changed: archiveMoved,
     chats_changed: nativeArchived,
+    foundry_data_changed: (payload, { workspaceId }) =>
+      archiveSynced(payload, workspaceId),
   },
+  fallback: { failedPollMs: archiveFailedPollMs },
 });
 
 /**
  * Every archived chat of a workspace (large): read while the archive view is
  * shown, and held after it closes. Besides the archive itself, a device's
- * native archive results change its rows; the server announces those as
- * workspace data of both the chat and the session lists.
+ * native archive results and archives change its rows (archiveSynced).
  */
 export const archivedChats = defineLiveResource<
   { chats: ChatThread[]; sessions: AgentSession[] },
@@ -308,12 +352,9 @@ export const archivedChats = defineLiveResource<
     chat_layout_changed: archiveMoved,
     chats_changed: nativeArchived,
     foundry_data_changed: (payload, { workspaceId }) =>
-      payload.workspaceId === workspaceId &&
-      payload.resources?.includes("chats") &&
-      payload.resources.includes("agentSessions")
-        ? "read"
-        : undefined,
+      archiveSynced(payload, workspaceId),
   },
+  fallback: { failedPollMs: archiveFailedPollMs },
 });
 
 // The server's limit for one batch read.
@@ -397,6 +438,10 @@ export const sessionLink = defineLiveResource<
         ? "read"
         : undefined,
     chat_layout_changed: () => "read",
+    // Its archive changed on a device.
+    foundry_data_changed: (payload, _, link) =>
+      archiveSynced(payload, link?.workspaceId),
   },
+  fallback: { failedPollMs: 15_000 },
   releaseMs: 10 * 60_000,
 });

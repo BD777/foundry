@@ -216,12 +216,31 @@ func (s *Store) NativeArchivePreview(ctx context.Context, ws string, ids []strin
 // An owned conversation keeps Foundry visibility when archived in the native
 // app. Record the observed copy for its banner, without requesting an automatic
 // unarchive; the next explicit Foundry turn restores it through the resume guard.
-func (s *Store) observeOwnedNativeArchive(ctx context.Context, v store.ChatThread) {
-	s.logNativeArchiveObservation(v, s.recordOwnedNativeArchiveObservation(ctx, v))
+// It answers the workspace whose archive that changed ("" when none).
+func (s *Store) observeOwnedNativeArchive(ctx context.Context, v store.ChatThread) string {
+	workspaceID, err := s.recordOwnedNativeArchiveObservation(ctx, v)
+	s.logNativeArchiveObservation(v, err)
+	return workspaceID
 }
 
-func (s *Store) observeNativeChatArchive(ctx context.Context, v store.ChatThread) {
-	s.logNativeArchiveObservation(v, s.recordNativeChatArchiveObservation(ctx, v))
+// observeNativeChatArchive records the archive state a device's chat sync
+// reports for a native chat; it answers the workspace whose archive that
+// changed ("" when none).
+func (s *Store) observeNativeChatArchive(ctx context.Context, v store.ChatThread) string {
+	changed, err := s.recordNativeChatArchiveObservation(ctx, v)
+	s.logNativeArchiveObservation(v, err)
+	if !changed {
+		return ""
+	}
+	return v.WorkspaceID
+}
+
+// archiveChanged adds a workspace an observation changed the archive of.
+func archiveChanged(workspaces []string, workspaceID string) []string {
+	if workspaceID == "" {
+		return workspaces
+	}
+	return appendUnique(workspaces, workspaceID)
 }
 
 // Archive observations are best effort: a hidden/deleted owner is normal, and
@@ -232,54 +251,53 @@ func (s *Store) logNativeArchiveObservation(v store.ChatThread, err error) {
 	}
 }
 
-func (s *Store) recordOwnedNativeArchiveObservation(ctx context.Context, v store.ChatThread) error {
+func (s *Store) recordOwnedNativeArchiveObservation(ctx context.Context, v store.ChatThread) (string, error) {
 	owner, err := s.nativeSessionOwner(ctx, v.Provider, v.NativeSessionID)
 	if err != nil || owner == "" {
-		return err
+		return "", err
 	}
 	var device string
 	err = s.conn().QueryRowContext(ctx, `SELECT device_id FROM agent_session_native_ids WHERE provider=? AND native_id=?`, v.Provider, v.NativeSessionID).Scan(&device)
 	if err != nil {
-		return err
+		return "", err
 	}
 	state := "active"
 	if v.Archived {
 		state = "archived"
 	}
-	var raw string
-	err = s.conn().QueryRowContext(ctx, `SELECT payload_json FROM native_archive_targets WHERE provider=? AND native_id=? AND device_id=?`, v.Provider, v.NativeSessionID, device).Scan(&raw)
+	var raw, workspaceID string
+	err = s.conn().QueryRowContext(ctx, `SELECT payload_json, workspace_id FROM native_archive_targets WHERE provider=? AND native_id=? AND device_id=?`, v.Provider, v.NativeSessionID, device).Scan(&raw, &workspaceID)
 	if err == nil {
 		var t store.NativeArchiveTarget
 		if err = json.Unmarshal([]byte(raw), &t); err != nil {
-			return err
+			return "", err
 		}
 		// Device commands and their generation-fenced replies win over scans made
 		// before the command. Once settled, native changes are observable again.
 		if t.State == "pending" || t.State == "unsupported" || t.State == "failed" || t.State == state {
-			return nil
+			return "", nil
 		}
 		t.State = state
 		t.Error = ""
 		data, e := json.Marshal(t)
 		if e != nil {
-			return e
+			return "", e
 		}
-		_, err = s.conn().ExecContext(ctx, `UPDATE native_archive_targets SET payload_json=? WHERE provider=? AND native_id=? AND device_id=? AND generation=?`, string(data), v.Provider, v.NativeSessionID, device, t.Generation)
-		return err
+		return rowsChanged(workspaceID)(s.conn().ExecContext(ctx, `UPDATE native_archive_targets SET payload_json=? WHERE provider=? AND native_id=? AND device_id=? AND generation=?`, string(data), v.Provider, v.NativeSessionID, device, t.Generation))
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return err
+		return "", err
 	}
 	if !v.Archived {
-		return nil
+		return "", nil
 	}
 	session, err := s.GetAgentSessionSummary(ctx, owner)
 	if err != nil {
-		return err
+		return "", err
 	}
 	workspace, err := s.GetWorkspace(ctx, session.WorkspaceID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	desired := "active"
 	if session.ArchivedAt != "" {
@@ -288,8 +306,21 @@ func (s *Store) recordOwnedNativeArchiveObservation(ctx context.Context, v store
 	t := store.NativeArchiveTarget{Provider: v.Provider, NativeSessionID: v.NativeSessionID, DeviceID: device, SessionID: owner, WorkspacePath: workspace.LocalPath, Desired: desired, Generation: 1, State: state, ProfileID: session.ProfileID}
 	data, err := json.Marshal(t)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = s.conn().ExecContext(ctx, `INSERT OR IGNORE INTO native_archive_targets(provider,native_id,device_id,session_id,workspace_id,payload_json,generation) VALUES(?,?,?,?,?,?,?)`, t.Provider, t.NativeSessionID, t.DeviceID, owner, session.WorkspaceID, string(data), 1)
-	return err
+	return rowsChanged(session.WorkspaceID)(s.conn().ExecContext(ctx, `INSERT OR IGNORE INTO native_archive_targets(provider,native_id,device_id,session_id,workspace_id,payload_json,generation) VALUES(?,?,?,?,?,?,?)`, t.Provider, t.NativeSessionID, t.DeviceID, owner, session.WorkspaceID, string(data), 1))
+}
+
+// rowsChanged answers workspaceID when a write changed a row, "" when it
+// changed none.
+func rowsChanged(workspaceID string) func(sql.Result, error) (string, error) {
+	return func(result sql.Result, err error) (string, error) {
+		if err != nil {
+			return "", err
+		}
+		if n, err := result.RowsAffected(); err != nil || n == 0 {
+			return "", err
+		}
+		return workspaceID, nil
+	}
 }

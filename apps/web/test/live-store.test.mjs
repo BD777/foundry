@@ -4,7 +4,7 @@ import { defineLiveResource } from "../src/live/define.ts";
 import { createLiveStore } from "../src/live/live-store.ts";
 
 /** A fake stream, clock and page visibility for one store. */
-function harness(tuning = {}) {
+function harness(tuning = {}, { streamOpen } = {}) {
   const handlers = new Map();
   const lifecycles = new Set();
   const visibilityListeners = new Set();
@@ -42,6 +42,7 @@ function harness(tuning = {}) {
       },
     },
   };
+  if (streamOpen !== undefined) environment.stream.isOpen = streamOpen;
   const store = createLiveStore(environment, {
     readDelayMs: 100,
     streamDownPollMs: 20_000,
@@ -734,4 +735,133 @@ test("an announcement due sooner replaces a pending slower read", async () => {
   await h.advance(0);
   assert.equal(reads.length, 2, "a resync reads at once");
   leave();
+});
+
+test("failedPollMs reads a failure again on its interval until a read succeeds", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter({
+    fallback: { failedPollMs: 15_000 },
+  });
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  await h.advance(60_000);
+  assert.equal(reads.length, 1, "no poll while reads succeed");
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  await h.advance(100);
+  reads[1].reject(new Error("offline"));
+  await h.settle();
+  assert.ok(h.store.snapshot(resource, params).error);
+  await h.advance(14_999);
+  assert.equal(reads.length, 2);
+  await h.advance(1);
+  assert.equal(reads.length, 3, "read again after the interval");
+  h.setVisible(false);
+  reads[2].reject(new Error("offline"));
+  await h.settle();
+  await h.advance(60_000);
+  assert.equal(reads.length, 3, "a hidden tab polls nothing");
+  h.setVisible(true);
+  await h.advance(0);
+  assert.equal(reads.length, 4, "shown again, the overdue read runs");
+  answer({ n: 2 });
+  await h.settle();
+  assert.equal(h.store.snapshot(resource, params).error, undefined);
+  await h.advance(60_000);
+  assert.equal(reads.length, 4, "a success ends the polls");
+});
+
+test("a view's pace that ends while the tab is hidden reads once when shown", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  const leave = h.store.subscribe(resource, params, () => undefined, {
+    pollMs: 1_500,
+  });
+  answer({ n: 1 });
+  await h.settle();
+  h.setVisible(false);
+  await h.advance(10_000);
+  assert.equal(reads.length, 1, "a hidden tab follows nothing");
+  // The view's window ends: it subscribes again without its pace.
+  leave();
+  h.store.subscribe(resource, params, () => undefined);
+  await h.advance(10_000);
+  assert.equal(reads.length, 1);
+  h.setVisible(true);
+  await h.advance(0);
+  assert.equal(reads.length, 2, "the reads the window missed, once");
+  answer({ n: 2 });
+  await h.settle();
+  await h.advance(60_000);
+  assert.equal(reads.length, 2);
+});
+
+test("a store that starts while the stream is not open polls as while it is down, until it opens", async () => {
+  let open = false;
+  const h = harness({}, { streamOpen: () => open });
+  const { resource, reads, answer } = counter();
+  h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  await h.advance(20_000);
+  assert.equal(reads.length, 2, "down from the start: the slow poll runs");
+  answer({ n: 2 });
+  await h.settle();
+  open = true;
+  h.streamOpen();
+  await h.advance(60_000);
+  assert.equal(reads.length, 2, "open: no poll");
+
+  // Opening within the poll's interval costs no read.
+  open = false;
+  const quick = harness({}, { streamOpen: () => open });
+  const second = counter();
+  quick.store.subscribe(second.resource, params, () => undefined);
+  second.answer({ n: 1 });
+  await quick.settle();
+  await quick.advance(5_000);
+  open = true;
+  quick.streamOpen();
+  await quick.advance(60_000);
+  assert.equal(second.reads.length, 1);
+});
+
+test("a held refresh of an entry nobody subscribes waits for a read that started after it", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  const leave = h.store.subscribe(resource, params, () => undefined);
+  answer({ n: 1 });
+  await h.settle();
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  await h.advance(100);
+  assert.equal(reads.length, 2, "a read in flight");
+  leave();
+  let refreshed = false;
+  const done = h.store
+    .refresh(resource, params, { hold: true })
+    .then(() => (refreshed = true));
+  answer({ n: 2 }, 1);
+  await h.settle();
+  assert.equal(refreshed, false, "the older read does not answer it");
+  assert.equal(reads.length, 3, "a read after the refresh asked");
+  answer({ n: 3 }, 2);
+  await done;
+  assert.deepEqual(h.store.snapshot(resource, params).data, { n: 3 });
+});
+
+test("reads counts the reads answered with data; writes and failures do not raise it", async () => {
+  const h = harness();
+  const { resource, reads, answer } = counter();
+  h.store.subscribe(resource, params, () => undefined);
+  assert.equal(h.store.snapshot(resource, params).reads, 0);
+  answer({ n: 1 });
+  await h.settle();
+  assert.equal(h.store.snapshot(resource, params).reads, 1);
+  h.store.mutate(resource, params, () => ({ n: 2 }));
+  assert.equal(h.store.snapshot(resource, params).reads, 1);
+  h.emit("agent_session_completed", { workspaceId: "w1" });
+  await h.advance(100);
+  reads[1].reject(new Error("offline"));
+  await h.settle();
+  assert.equal(h.store.snapshot(resource, params).reads, 1);
 });

@@ -8,9 +8,10 @@
 // - a hidden tab reads nothing (unless the resource says readWhenHidden) and
 //   reads once when shown if anything was announced meanwhile;
 // - a resync reads every subscribed entry again;
-// - polls: while the stream is down (fallback.whileStreamDown, slow), and
+// - polls: while the stream is down (fallback.whileStreamDown, slow),
 //   fallback.pollMs while subscribed, visible (or fallback.pollWhenHidden)
-//   and fallback.while(data);
+//   and fallback.while(data), and fallback.failedPollMs while the last read
+//   failed;
 // - refresh: an action reads an entry again now and waits for the answer;
 // - a read that started before a local write (mutate, an applied event)
 //   is discarded and read again, so it never shows older data;
@@ -28,6 +29,12 @@ import type { LiveChange, LiveResource } from "./define";
 /** What the store needs of the browser; tests pass fakes. */
 export interface LiveEnvironment {
   stream: {
+    /**
+     * Whether the stream delivers events now; absent: assume it does. A
+     * store that starts following while it does not (still connecting, or
+     * down before this store followed it) counts it as down until it opens.
+     */
+    isOpen?(): boolean;
     onStreamEvent<K extends BrowserEventType>(
       type: K,
       handler: (payload: BrowserEventPayloads[K]) => void,
@@ -72,6 +79,8 @@ export interface LiveSnapshot<T> {
   retrying: boolean;
   /** Rises with every change of data or error. */
   revision: number;
+  /** Reads answered with data so far (local writes do not count). */
+  reads: number;
 }
 
 /** An entry's state before its first read answers. */
@@ -81,6 +90,7 @@ export const loadingSnapshot: LiveSnapshot<never> = Object.freeze({
   loading: true,
   retrying: false,
   revision: 0,
+  reads: 0,
 });
 
 // Entries hold resources of any data and params.
@@ -109,8 +119,15 @@ interface Entry {
   announced: boolean;
   /** Local writes (mutate, applied events) so far. */
   writes: number;
-  /** Who waits for the read of a refresh. */
-  waiters: Array<{ resolve(): void; reject(error: unknown): void }>;
+  /**
+   * Who waits for the read of a refresh; `hold`: a refresh that reads the
+   * entry even while nobody subscribes to it.
+   */
+  waiters: Array<{
+    resolve(): void;
+    reject(error: unknown): void;
+    hold: boolean;
+  }>;
   /** When the last read started. */
   lastReadAt?: number;
   readTimer?: unknown;
@@ -260,6 +277,7 @@ export function createLiveStore(
         loading: false,
         retrying: false,
         revision: entry.snapshot.revision + 1,
+        reads: entry.snapshot.reads + 1,
       });
     } else {
       const retrying = scheduleRetry(entry, outcome.error);
@@ -269,12 +287,14 @@ export function createLiveStore(
         loading: false,
         retrying,
         revision: entry.snapshot.revision + 1,
+        reads: entry.snapshot.reads,
       });
     }
     if (entry.followUp || entry.announced) {
       entry.followUp = false;
-      // Whoever waits for a refresh gets the answer of this read.
-      if (canRead(entry)) {
+      // Whoever waits for a refresh gets the answer of this read, even of
+      // an entry only a held refresh reads.
+      if (canRead(entry) || entry.waiters.some((waiter) => waiter.hold)) {
         read(entry);
         return;
       }
@@ -326,6 +346,7 @@ export function createLiveStore(
       loading: false,
       retrying: entry.snapshot.retrying,
       revision: entry.snapshot.revision + 1,
+      reads: entry.snapshot.reads,
     });
     schedulePoll(entry);
   }
@@ -346,6 +367,11 @@ export function createLiveStore(
         : fallback.pollMs;
     if (pollMs !== undefined && (fallback.while?.(entry.snapshot.data) ?? true))
       dues.push(lastReadAt + pollMs);
+    if (
+      fallback.failedPollMs !== undefined &&
+      entry.snapshot.error !== undefined
+    )
+      dues.push(lastReadAt + fallback.failedPollMs);
     // A view that speeds up what it shows (an install under way) asks for
     // its own interval, whatever the resource declares.
     if (entry.paces.size > 0)
@@ -457,6 +483,10 @@ export function createLiveStore(
       },
       onResync: () => entries.forEach((entry) => announce(entry, 0)),
     });
+    // Down already (no error to come): poll as while it is down until it
+    // opens; a connecting stream opens before that poll is due.
+    if (environment.stream.isOpen?.() === false)
+      downSince ??= environment.now();
     const stopVisibility = environment.visibility.onChange(() =>
       entries.forEach(resume),
     );
@@ -547,7 +577,14 @@ export function createLiveStore(
       left = true;
       if (current.dropped) return;
       current.listeners.delete(own);
-      current.paces.delete(own);
+      // A view's pace that ends while the tab is hidden asked for reads that
+      // did not happen: the entry reads once when shown.
+      if (
+        current.paces.delete(own) &&
+        !environment.visibility.visible() &&
+        !current.resource.fallback?.pollWhenHidden
+      )
+        current.announced = true;
       schedulePoll(current);
       if (current.listeners.size > 0) return;
       current.releaseTimer = environment.setTimer(() => {
@@ -578,7 +615,7 @@ export function createLiveStore(
       const entry = entries.get(id);
       if (!entry || (!subscribed(entry) && !hold)) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
-        entry.waiters.push({ resolve, reject });
+        entry.waiters.push({ resolve, reject, hold });
         // A read the call itself started (a new entry) answers it.
         if (!(held === undefined && entry.flight)) read(entry);
       });

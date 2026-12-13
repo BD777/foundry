@@ -62,6 +62,18 @@ func (d *dataChanges) changed(workspaceID string, resources ...string) {
 	d.announce(dataAudience{workspaceID: workspaceID}, changeCaller(), resources)
 }
 
+// archivesChanged announces the workspaces whose chat archive a device's
+// report changed (a chat archived or restored in its native app): their
+// chat and session lists, which the archive is read with (as an archive
+// in Foundry announces it).
+func (d *dataChanges) archivesChanged(workspaceIDs []string) {
+	for _, workspaceID := range workspaceIDs {
+		if workspaceID != "" {
+			d.changed(workspaceID, fieldChats, fieldAgentSessions)
+		}
+	}
+}
+
 // changedForAccount announces a committed change to the named fields of
 // what every workspace's view shows (workspaceId "") to the one account
 // that sees it, such as a device on no workspace, seen only by its owner.

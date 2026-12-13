@@ -157,6 +157,7 @@ func (e *chatListEvents) chatsSynced(ctx context.Context, input store.SyncChatsI
 			e.data.changed(workspaceID, fieldChats)
 		}
 	}
+	e.data.archivesChanged(changes.Archives)
 }
 
 func uniqueStrings(values []string) []string {

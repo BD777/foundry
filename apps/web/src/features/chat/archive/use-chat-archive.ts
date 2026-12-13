@@ -34,6 +34,8 @@ export interface ChatArchiveScope {
   active: boolean;
   /** The archive view is shown: its rows are read and kept current. */
   rows: boolean;
+  /** The chat list's chats and sessions (the active ones it shows). */
+  listed?: { chats: readonly ChatThread[]; sessions: readonly AgentSession[] };
 }
 
 /** An archived native chat opened by id that no list holds. */
@@ -55,7 +57,7 @@ interface OpenedChat {
  */
 export function useChatArchive(
   workspaceId: string,
-  { active, rows }: ChatArchiveScope,
+  { active, rows, listed }: ChatArchiveScope,
 ) {
   const [opened, setOpened] = useState<OpenedChat>();
   const [overrides, setOverrides] = useState<{
@@ -131,6 +133,26 @@ export function useChatArchive(
         : previous,
     );
   }, [data, workspaceId]);
+  // A chat archived here is hidden until the chat list no longer shows it
+  // as active; then the list itself leaves it out, and should it come back
+  // (restored elsewhere) it shows, whether or not the rows were read.
+  useEffect(() => {
+    if (!listed) return;
+    const active = new Set(
+      [...listed.chats, ...listed.sessions]
+        .filter((chat) => !chat.archivedAt)
+        .map((chat) => chat.id),
+    );
+    setOverrides((previous) => {
+      if (previous.workspaceId !== workspaceId) return previous;
+      const hidden = new Set(
+        [...previous.hidden].filter((id) => active.has(id)),
+      );
+      return hidden.size === previous.hidden.size
+        ? previous
+        : { ...previous, hidden };
+    });
+  }, [listed?.chats, listed?.sessions, workspaceId, overrides.hidden]);
   useEffect(() => {
     setUndo(undefined);
   }, [rows, workspaceId]);
