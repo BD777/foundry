@@ -15,7 +15,6 @@ export * from "./workspaces";
 export * from "./issues";
 export {
   assistantConversationBreaks,
-  assistantConversationIndex,
   assistantHomeUnread,
   assistantInbox,
   assistantItemDetail,
@@ -29,11 +28,9 @@ export {
   readAssistantItem,
   readAssistantItems,
   readAssistantItemsPage,
-  ConversationMembershipError,
   failedReadRetryMs,
   itemSeen,
   withListItems,
-  type AssistantConversationIndex,
   type AssistantItemsParams,
   type AssistantWork,
 } from "./personal-agent";

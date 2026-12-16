@@ -568,7 +568,6 @@ export const personalAgent = {
     },
     newTopic: "New topic",
     newTopicFailed: "Couldn't start a new topic",
-    earlier: "Show earlier conversation ({{count}} more)",
     emptyTitle: "What can I do for you?",
     emptyBody:
       "For example: “Make a small web page to track our family spending” or “Remind me tomorrow at 9 to pay the rent”.",

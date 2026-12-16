@@ -15,7 +15,7 @@ import type { AccountUser, AuthState } from "../api-types";
 import { AuthScreen } from "../features/accounts";
 import { clearConversationStorage } from "../components/conversation/conversation-storage";
 import { liveStore } from "../live";
-import { clearItemThreads } from "../features/personal-agent";
+import { clearAssistantThreads } from "../features/personal-agent";
 import { storedThemeMode } from "./shell-preferences";
 import { useTranslation } from "react-i18next";
 import {
@@ -76,7 +76,7 @@ export function AccountsGate({ children }: { children: ReactNode }) {
     if (account !== liveAccount.current) {
       liveAccount.current = account;
       liveStore.clear();
-      clearItemThreads();
+      clearAssistantThreads();
     }
     setState(next);
   }, []);

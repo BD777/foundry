@@ -516,7 +516,6 @@ export const personalAgent: Translation<typeof en> = {
     },
     newTopic: "开新话题",
     newTopicFailed: "没能开新话题",
-    earlier: "显示更早的对话（还有 {{count}} 段）",
     emptyTitle: "有什么可以帮你？",
     emptyBody:
       "比如：“帮我做一个记家庭开销的小网页”，或者“明天 9 点提醒我交房租”。",

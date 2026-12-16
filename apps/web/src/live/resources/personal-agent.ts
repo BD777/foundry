@@ -2,7 +2,6 @@ import type {
   AgentSession,
   AssistantHomeUnread,
   ConversationBreak,
-  MessageChannelList,
   PersonalAgentInboxEntry,
   PersonalAgentOperationSummary,
   PersonalAgentItem,
@@ -19,13 +18,10 @@ import {
   getPersonalAgent,
   getPersonalAgentItem,
   listConversationBreaks,
-  listItemConversationSessions,
-  listMessageChannels,
   listPersonalAgentInbox,
   listPersonalAgentItems,
   listPersonalAgentOperations,
   listPersonalAgentProposals,
-  listPersonalAgentSessions,
   listPersonalAgentTasks,
   type PersonalAgentItemsQuery,
 } from "../../api";
@@ -431,112 +427,5 @@ export const assistantOperations = defineLiveResource<
   changedBy: {
     account_data_changed: (payload) =>
       payload.resources.includes("assistantOperations") ? "read" : undefined,
-  },
-});
-
-/**
- * Which sessions make up the assistant's conversation: every session of its
- * projects (the current one first, then those it lived in before), and the
- * server's indexes that sort them into an item's conversation or a message
- * channel's. The transcripts of the parts shown are read apart, in full.
- */
-export interface AssistantConversationIndex {
-  listed: AgentSession[];
-  /** The ids of `listed`: sessions the indexes have sorted. */
-  classified: ReadonlySet<string>;
-  /** The sessions of item conversations (of `itemId`'s when given). */
-  itemSessions: string[];
-  /** Absent for an item's conversation. */
-  channels?: MessageChannelList;
-  /** The full reads after this index failed: it is read again shortly. */
-  detailFailed?: boolean;
-}
-
-/**
- * The indexes that sort the sessions could not be read: no session may be
- * shown as the conversation's until they are (`cause` says why).
- */
-export class ConversationMembershipError extends Error {
-  readonly reason: unknown;
-  constructor(reason: unknown) {
-    super(reason instanceof Error ? reason.message : String(reason));
-    this.reason = reason;
-    this.name = "ConversationMembershipError";
-  }
-}
-
-const conversationChanged = (
-  session: AgentSession,
-  { workspaceIds }: { workspaceIds: readonly string[] },
-  index: AssistantConversationIndex | undefined,
-) =>
-  workspaceIds.includes(session.workspaceId) &&
-  isAssistantSession(session) &&
-  !session.channelOrigin &&
-  !session.input?.channelOrigin &&
-  // A session the indexes sorted already is followed on the stream.
-  !index?.classified.has(session.id)
-    ? "read"
-    : undefined;
-
-export const assistantConversationIndex = defineLiveResource<
-  AssistantConversationIndex,
-  {
-    assistantId?: string;
-    /** The current project first. */
-    workspaceIds: readonly string[];
-    itemId?: string;
-    includeArchived: boolean;
-  }
->({
-  name: "assistantConversationIndex",
-  scope: "account",
-  async read({ assistantId, workspaceIds, itemId, includeArchived }) {
-    const [home = "", ...former] = workspaceIds;
-    const listed = (
-      await Promise.all([
-        listPersonalAgentSessions(home, includeArchived),
-        // A project it left may be gone; its conversations go with it.
-        ...former.map((id) =>
-          listPersonalAgentSessions(id, includeArchived).catch(() => []),
-        ),
-      ])
-    ).flat();
-    // Read the indexes after the session list, so every session listed is
-    // sorted by them.
-    const [itemSessions, channels] = await Promise.all([
-      listItemConversationSessions(assistantId, itemId),
-      itemId ? undefined : listMessageChannels(assistantId),
-    ]).catch((reason: unknown) => {
-      throw new ConversationMembershipError(reason);
-    });
-    return {
-      listed,
-      classified: new Set(listed.map((session) => session.id)),
-      itemSessions,
-      channels,
-    };
-  },
-  changedBy: {
-    agent_session_created: conversationChanged,
-    agent_session_started: conversationChanged,
-    agent_session_blocked: conversationChanged,
-    agent_session_resumed: conversationChanged,
-    agent_session_completed: conversationChanged,
-  },
-  // A burst of lifecycle events in one moment is one read.
-  readDelayMs: 1,
-  // Reads queue behind one another; one that hangs is given up.
-  timeoutMs: 30_000,
-  // A page that could not read its conversation (the network was down,
-  // the indexes were unavailable) reads it again by itself: after a short
-  // outage the stream resumes without a resync, so nothing else would.
-  fallback: {
-    pollMs: (index, error) =>
-      index === undefined ||
-      index.detailFailed === true ||
-      error instanceof ConversationMembershipError
-        ? failedReadRetryMs
-        : undefined,
   },
 });

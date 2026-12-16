@@ -170,17 +170,35 @@ async function focusOn(conversation) {
   return { seen, view };
 }
 
-function conversationWith({ lines = [], scoped = [], shown = [] } = {}) {
-  const calls = { showEarlier: 0 };
+function conversationWith({
+  lines = [],
+  scoped = [],
+  shown = [],
+  olderPages = {},
+} = {}) {
+  const calls = { loadEarlier: 0, seek: [] };
   return {
     calls,
     state: "ready",
     lines,
     sessionIds: new Set(scoped),
     shownSessionIds: shown,
-    showEarlier: () => {
-      calls.showEarlier += 1;
+    history: {
+      state: {
+        loading: false,
+        slow: false,
+        failed: false,
+        earlier: olderPages,
+        loadingEarlier: false,
+        earlierFailed: false,
+      },
+      moreEarlier: scoped.length > shown.length,
+      loadEarlier: () => {
+        calls.loadEarlier += 1;
+      },
+      retry: () => {},
     },
+    seekMessage: (messageId) => calls.seek.push(messageId),
   };
 }
 
@@ -199,7 +217,7 @@ test("a link to a home message scrolls once its part has settled", async () => {
     assert.equal(seen.focusMessageId, "", "not while the part may still move");
     await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
     assert.equal(seen.focusMessageId, "sess_b:in_b");
-    assert.equal(conversation.calls.showEarlier, 0);
+    assert.equal(conversation.calls.loadEarlier, 0);
   } finally {
     await view.unmount();
   }
@@ -213,8 +231,25 @@ test("a link to an earlier part of the home opens earlier parts", async () => {
   });
   const { seen, view } = await focusOn(conversation);
   try {
-    assert.equal(conversation.calls.showEarlier, 1);
+    assert.equal(conversation.calls.loadEarlier, 1);
     assert.equal(dom.window.location.search, "?message=sess_a%3Ain_a");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a link to an older message of a part shown reads back to it", async () => {
+  setUrl("?message=sess_b%3Ain_old");
+  const conversation = conversationWith({
+    scoped: ["sess_b"],
+    shown: ["sess_b"],
+    olderPages: { sess_b: "cursor_b" },
+  });
+  const { view } = await focusOn(conversation);
+  try {
+    assert.deepEqual(conversation.calls.seek, ["in_old"]);
+    assert.equal(conversation.calls.loadEarlier, 0);
+    assert.equal(dom.window.location.search, "?message=sess_b%3Ain_old");
   } finally {
     await view.unmount();
   }
@@ -229,7 +264,7 @@ test("a link to a message the home does not hold ends its request", async () => 
   const { seen, view } = await focusOn(conversation);
   try {
     assert.equal(seen.focusMessageId, "");
-    assert.equal(conversation.calls.showEarlier, 0);
+    assert.equal(conversation.calls.loadEarlier, 0);
     assert.equal(dom.window.location.search, "");
   } finally {
     await view.unmount();

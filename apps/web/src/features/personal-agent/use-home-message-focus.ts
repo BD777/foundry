@@ -12,14 +12,20 @@ const settleMs = 600;
 
 /**
  * A link to one message of the home conversation (`?message=<session>:<input>`,
- * DEV-414): the home opens earlier parts until the message's part shows, then
- * the transcript scrolls to it once the conversation has settled. A message
- * the conversation does not hold ends the link's request.
+ * DEV-414): the home reads back to it — older pages of its session when that
+ * session is read (seekMessage), or earlier sessions until its session is —
+ * then the transcript scrolls to it once the conversation has settled. A
+ * message the conversation does not hold ends the link's request.
  */
 export function useHomeMessageFocus(
   conversation: Pick<
     ReturnType<typeof useAssistantConversation>,
-    "state" | "lines" | "sessionIds" | "shownSessionIds" | "showEarlier"
+    | "state"
+    | "lines"
+    | "sessionIds"
+    | "shownSessionIds"
+    | "history"
+    | "seekMessage"
   >,
 ) {
   const [focusMessageId, setFocusMessageId] = useState(() =>
@@ -35,32 +41,55 @@ export function useHomeMessageFocus(
     setFocusMessageId("");
   }, []);
 
-  const { state, lines, sessionIds, shownSessionIds, showEarlier } =
+  const { state, lines, sessionIds, shownSessionIds, history, seekMessage } =
     conversation;
   const found = Boolean(
     focusMessageId && lines.some((line) => line.id === focusMessageId),
   );
-  const sessionId = focusMessageId.slice(0, focusMessageId.indexOf(":"));
+  const split = focusMessageId.indexOf(":");
+  const sessionId = split < 0 ? "" : focusMessageId.slice(0, split);
+  const messageId = split < 0 ? "" : focusMessageId.slice(split + 1);
   const shown = Boolean(sessionId) && shownSessionIds.includes(sessionId);
+  const olderPages = Boolean(sessionId && history.state.earlier[sessionId]);
+  const missing = history.state.missingMessage === messageId;
+  const busy = history.state.loadingEarlier;
+  // A read back that failed ends the link's request (the history row offers
+  // the person the retry) rather than asking again in a loop.
+  const failed = history.state.earlierFailed;
+  const { loadEarlier } = history;
   useEffect(() => {
-    if (!focusMessageId || state !== "ready" || found) return;
+    if (!focusMessageId || state !== "ready" || found || busy) return;
+    if (failed) {
+      onMessageFocused();
+      return;
+    }
     if (shown) {
+      if (olderPages && !missing) {
+        seekMessage(messageId);
+        return;
+      }
       // Its part shows; its transcript may still be reading.
       const timer = window.setTimeout(onMessageFocused, focusWaitMs);
       return () => window.clearTimeout(timer);
     }
     if (sessionIds.has(sessionId)) {
-      showEarlier();
+      loadEarlier();
       return;
     }
     onMessageFocused();
   }, [
+    busy,
+    failed,
     focusMessageId,
     found,
+    loadEarlier,
+    messageId,
+    missing,
+    olderPages,
     onMessageFocused,
+    seekMessage,
     sessionId,
     sessionIds,
-    showEarlier,
     shown,
     state,
   ]);

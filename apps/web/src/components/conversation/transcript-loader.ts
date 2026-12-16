@@ -110,7 +110,13 @@ export interface TranscriptLoaderOptions {
   clearTimer?: (timer: unknown) => void;
 }
 
-export type TranscriptLoadReason = "missing" | "stale" | "resync" | "retry";
+/**
+ * Why a load is asked for. "reload": what the conversation holds changed
+ * (a session joined it): its recent window is read again, after a running
+ * load rather than in place of it.
+ */
+export type TranscriptLoadReason =
+  "missing" | "stale" | "resync" | "retry" | "reload";
 
 const idle = (threadId?: string): TranscriptLoadState => ({
   threadId,
@@ -145,6 +151,8 @@ export function createTranscriptLoader(options: TranscriptLoaderOptions) {
   let slowTimer: unknown;
   let retryTimer: unknown;
   let again = false;
+  /** The load after the running one reads the window again (a reload). */
+  let reloadAgain = false;
   let attempt = 0;
   let lastLoadedAt = Number.NEGATIVE_INFINITY;
   /** A load started for the chat shown. */
@@ -208,6 +216,7 @@ export function createTranscriptLoader(options: TranscriptLoaderOptions) {
     const current = new AbortController();
     controller = current;
     again = false;
+    reloadAgain = false;
     if (retryTimer !== undefined) clearTimer(retryTimer);
     retryTimer = undefined;
     if (slowTimer === undefined) {
@@ -279,7 +288,7 @@ export function createTranscriptLoader(options: TranscriptLoaderOptions) {
         });
         remember();
         if (sessions.length > 0) options.onLoaded(sessions);
-        if (again) start(threadId, true);
+        if (again) start(threadId, !reloadAgain);
       },
       () => {
         if (controller !== current) return;
@@ -447,6 +456,7 @@ export function createTranscriptLoader(options: TranscriptLoaderOptions) {
       if (controller || retryTimer !== undefined) {
         // Never abort a running load for newer events; load once more after.
         if (reason !== "missing") again = true;
+        if (reason === "reload") reloadAgain = true;
         return;
       }
       // A session the last load did not return is not asked for in a loop.

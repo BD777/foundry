@@ -143,6 +143,36 @@ func (s *Service) ItemConversationSessions(ctx context.Context, agent store.Pers
 	return ids, nil
 }
 
+// HomeConversationSessions names the sessions the assistant's home
+// conversation may hold, oldest first (PA-31): the top-level sessions of
+// its project and of those it lived in before, less those an item's
+// conversation or a message channel holds. Which of them are the person's
+// conversation the caller decides as it presents them (roles, channel
+// origins).
+func (s *Service) HomeConversationSessions(ctx context.Context, agent store.PersonalAgent) ([]store.AgentSession, error) {
+	if agent.WorkspaceID == "" {
+		return []store.AgentSession{}, nil
+	}
+	refs, err := s.store.AgentSessionRefs(ctx, store.AgentSessionRefQuery{TopLevelIn: append([]string{agent.WorkspaceID}, agent.FormerWorkspaceIDs...)})
+	if err != nil {
+		return nil, err
+	}
+	others, err := s.store.PersonalAgentItemConversationSessions(ctx, agent.ID, agent.UserID, "")
+	if err != nil {
+		return nil, err
+	}
+	if s.messageChannels != nil {
+		channelSessions, err := s.messageChannels.MessageChannelSessions(ctx, agent.ID, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range channelSessions {
+			others[id] = true
+		}
+	}
+	return slices.DeleteFunc(refs, func(session store.AgentSession) bool { return others[session.ID] }), nil
+}
+
 // itemFacts is the item's view (ItemViews) as Foundry states it in the turn
 // context: structured fields, the person's words it rests on, where its file
 // is when the item has a home, and what is happening on it now.

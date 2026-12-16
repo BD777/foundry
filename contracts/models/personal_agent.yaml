@@ -1473,18 +1473,23 @@ components:
         homeMessage:
           $ref: "#/components/schemas/PersonalAgentItemHomeMessage"
           x-go-type-skip-optional-pointer: false
-    PersonalAgentItemThread:
+    PersonalAgentConversationThread:
       description: >-
-        GET /api/personal-agent/items/{id}/thread: the item's own
-        conversation with the assistant as its page first shows it. Query
+        GET /api/personal-agent/home-thread (the assistant's home, in its
+        project and those it lived in before, without the item and message
+        channel conversations that run there) and GET
+        /api/personal-agent/items/{id}/thread (an item's own conversation):
+        an assistant conversation as its page first shows it. Query
         eventsLimit (default 200, at most 1000) is the budget of events of
         the whole read. sessions are the newest conversation sessions, oldest
         first, each with its newest events and, as GET
         /api/agent-session-threads/{id} returns them, eventsBefore (only the
         oldest one may have older events, paged through GET
         /api/agent-sessions/{id}?eventsBefore=), eventsAfter and panel.
-        earlier are the sessions before those, oldest first, as list
-        summaries without events.
+        earlier names the sessions before those, oldest first, each read
+        with GET /api/agent-sessions/{id}?eventsLimit=. children are the
+        sessions the returned sessions started (their helpers), without
+        prompt, answer or events.
       type: object
       required:
         - sessions
@@ -1498,7 +1503,21 @@ components:
         earlier:
           type: array
           items:
+            $ref: "#/components/schemas/PersonalAgentThreadSessionRef"
+        children:
+          type: array
+          items:
             $ref: ./sessions.yaml#/components/schemas/AgentSession
+    PersonalAgentThreadSessionRef:
+      description: A session of an assistant conversation, named without being read.
+      type: object
+      required: [id, createdAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        createdAt:
+          type: string
     PersonalAgentItemHomeMessage:
       description: >-
         The person's message on the Assistant home the item came from: the

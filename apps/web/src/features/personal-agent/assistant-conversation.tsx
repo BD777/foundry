@@ -2,7 +2,6 @@ import { useAssistantSkillPicker } from "./use-assistant-skill-picker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
-import { ChevronDown } from "lucide-react";
 import type {
   ChatAttachment,
   DeviceProjection,
@@ -367,22 +366,6 @@ export function AssistantConversation({
         .filter((entry) => entry.nextSessionId)
         .map((entry) => [entry.nextSessionId!, entry]),
     );
-    if (conversation.earlierCount > 0)
-      items.push({
-        id: "assistant-earlier",
-        role: "bot",
-        kind: "boundary",
-        text: (
-          <Button
-            onClick={() => conversation.showEarlier()}
-            size="sm"
-            variant="ghost"
-          >
-            <ChevronDown aria-hidden="true" size={14} />
-            {t("conversation.earlier", { count: conversation.earlierCount })}
-          </Button>
-        ),
-      });
     for (const entry of placeProposals(visibleLines, shown)) {
       if ("proposal" in entry) {
         if (!onAnswerProposal) continue;
@@ -521,9 +504,7 @@ export function AssistantConversation({
   }, [
     conversation.lines,
     conversation.breaks,
-    conversation.earlierCount,
     conversation.pendingBreak,
-    conversation.showEarlier,
     conversation.latestSession,
     conversation.waitingInbox,
     conversation.inbox,
@@ -556,7 +537,7 @@ export function AssistantConversation({
           {t("retry")}
         </Button>
       </Alert>
-    ) : onlySource && !conversation.itemHistory?.moreEarlier ? (
+    ) : onlySource && !conversation.history.moreEarlier ? (
       <>
         <EmptyState
           body={t(itemId ? "items.chat.emptyBody" : "conversation.emptyBody")}
@@ -573,14 +554,14 @@ export function AssistantConversation({
           </p>
         ) : null}
       </>
-    ) : conversation.itemHistory ? (
+    ) : (
       <ChatTranscriptHistory
-        moreEarlier={conversation.itemHistory.moreEarlier}
-        onLoadEarlier={conversation.itemHistory.loadEarlier}
-        onRetry={conversation.itemHistory.retry}
-        state={conversation.itemHistory.state}
+        moreEarlier={conversation.history.moreEarlier}
+        onLoadEarlier={conversation.history.loadEarlier}
+        onRetry={conversation.history.retry}
+        state={conversation.history.state}
       />
-    ) : undefined;
+    );
   // In the transcript's column, as wide as its messages.
   const history = historyNotice ? (
     <div className="mx-auto w-full max-w-[calc(var(--fdy-chat-content-max)+2*var(--fdy-chat-content-padding))] px-(--fdy-chat-content-padding)">
@@ -615,7 +596,7 @@ export function AssistantConversation({
       disabled={Boolean(itemId && conversation.state !== "ready")}
       focusMessageId={focusMessageId}
       history={history}
-      onReachHistoryStart={conversation.itemHistory?.loadEarlier}
+      onReachHistoryStart={conversation.history.loadEarlier}
       onMessageFocused={onMessageFocused}
       onAttachmentsAdd={(files) => void attachments.add(files)}
       onAttachmentsRestore={attachments.restore}

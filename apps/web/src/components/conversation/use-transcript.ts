@@ -29,6 +29,11 @@ import {
 export interface ChatTranscript {
   state: TranscriptLoadState;
   retry: () => void;
+  /**
+   * Reads the recent window again because the conversation changed (a
+   * session joined it), after a running load (see TranscriptLoadReason).
+   */
+  reload: () => void;
   loadEarlier: () => void;
   /**
    * Reads back to a message the transcript has not loaded (see
@@ -181,6 +186,7 @@ export function useChatTranscript({
   }, [loader, selection]);
 
   const retry = useCallback(() => loader.request("retry"), [loader]);
+  const reload = useCallback(() => loader.request("reload"), [loader]);
   // A new cursor re-arms a viewport already at the top, including when a
   // returned page overlaps cached events and changes no rendered row.
   const loadEarlier = useCallback(
@@ -197,5 +203,5 @@ export function useChatTranscript({
     (sessions: WindowedAgentSession[]) => loader.include(sessions),
     [loader],
   );
-  return { state, retry, loadEarlier, seekMessage, include };
+  return { state, retry, reload, loadEarlier, seekMessage, include };
 }

@@ -49,10 +49,10 @@ function ItemDetail(props) {
 
 const { WorkspaceItems } =
   await import("../src/features/personal-agent/workspace-items.tsx");
-const { clearItemThreads } =
-  await import("../src/features/personal-agent/item-threads.ts");
+const { clearAssistantThreads } =
+  await import("../src/features/personal-agent/assistant-threads.ts");
 // Held item conversations follow the stream; nothing is left following it.
-after(() => clearItemThreads());
+after(() => clearAssistantThreads());
 const { AssistantItemsPage } =
   await import("../src/features/personal-agent/items-page.tsx");
 const { ItemsReview } =
@@ -125,7 +125,7 @@ const noop = async () => {};
 async function mount(component, props) {
   // Each view starts without what the one before it read.
   liveStore.clear();
-  clearItemThreads();
+  clearAssistantThreads();
   const container = window.document.createElement("div");
   window.document.body.append(container);
   const root = createRoot(container);

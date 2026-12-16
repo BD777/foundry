@@ -253,39 +253,40 @@ export function listPersonalAgentInbox(
 }
 
 /** Stable IDs of the parts of an item's conversation, or of all item conversations. */
-export function listItemConversationSessions(
-  assistantId?: string,
-  itemId?: string,
-): Promise<string[]> {
-  return request(
-    "GET",
-    `${personalAgentApiBase(assistantId)}/item-conversation-sessions${itemConversationQuery(itemId)}`,
-  );
-}
-
 /**
- * An item's conversation as GET …/items/{id}/thread answers it: its newest
- * sessions, oldest first, whose newest events together fill `eventsLimit`
- * (only the oldest of them may continue further back, from its
- * eventsBefore), and the summaries of the sessions before those.
+ * An assistant conversation (the home, or an item's) as its thread read
+ * answers it (GET …/home-thread, …/items/{id}/thread): its newest sessions,
+ * oldest first, whose newest events together fill `eventsLimit` (only the
+ * oldest of them may continue further back, from its eventsBefore), the
+ * sessions before those only named (each read on request), and the helpers
+ * the shown sessions started.
  */
-export interface ItemConversationThread {
+export interface ConversationThread {
   sessions: WindowedAgentSession[];
-  earlier: AgentSession[];
+  earlier: ConversationThreadRef[];
+  children?: AgentSession[];
 }
 
-export function getItemConversationThread(
+/** A session of a conversation, named without being read. */
+export interface ConversationThreadRef {
+  id: string;
+  createdAt: string;
+}
+
+/** The thread of an item's conversation, or (`itemId` "") of the home. */
+export function getConversationThread(
   assistantId: string | undefined,
   itemId: string,
   options: RequestOptions & { eventsLimit?: number } = {},
-): Promise<ItemConversationThread> {
+): Promise<ConversationThread> {
   const params = new URLSearchParams();
   if (options.eventsLimit)
     params.set("eventsLimit", String(options.eventsLimit));
   const query = params.size ? `?${params.toString()}` : "";
+  const path = itemId ? `items/${id(itemId)}/thread` : "home-thread";
   return request(
     "GET",
-    `${personalAgentApiBase(assistantId)}/items/${id(itemId)}/thread${query}`,
+    `${personalAgentApiBase(assistantId)}/${path}${query}`,
     { signal: options.signal },
   );
 }
@@ -373,15 +374,6 @@ export function resumePersonalAgent(
  * The sessions of the assistant's own project, without their transcripts
  * and with their prompts as previews (a session's own read has them whole).
  */
-export function listPersonalAgentSessions(
-  workspaceId: string,
-  includeArchived = false,
-): Promise<AgentSession[]> {
-  const params = new URLSearchParams({ workspaceId, view: "list" });
-  if (includeArchived) params.set("archived", "include");
-  return request("GET", `/api/agent-sessions?${params.toString()}`);
-}
-
 export function listPersonalAgentProposals(
   assistantId?: string,
 ): Promise<PersonalAgentProposal[]> {

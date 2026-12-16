@@ -10,6 +10,8 @@ import { DatabaseSync } from "node:sqlite";
 const longEvents = 2400;
 const firstVisitBudgetBytes = 300 * 1024;
 const revisitBudgetMs = 150;
+// The home page lays out more around its conversation than an item's pane.
+const homeRevisitBudgetMs = 200;
 
 async function waitOrExplain(page, locator, what, timeout = 30_000) {
   try {
@@ -30,14 +32,14 @@ function eventTime(ms) {
 /**
  * Starts a real session in the assistant's home (the person's conversation
  * with it), lets it settle, then gives it `count` more turns of stored
- * events and ties it to the item as the inbox does.
+ * events marked `${marker}-OLDEST` … `${marker}-NEWEST`.
  */
-async function seedConversation(stack, assistant, database, item, count) {
+async function seedSession(stack, assistant, database, marker, prompt, count) {
   const session = await stack.ownerRequest("POST", "/api/agent-sessions", {
     workspaceId: assistant.workspaceId,
     provider: "claude",
     profileId: stack.profile,
-    prompt: `Start ${item.id}`,
+    prompt,
     source: "chat",
   });
   await stack.sessionClient(assistant.workspaceId).settle(session.id);
@@ -52,14 +54,14 @@ async function seedConversation(stack, assistant, database, item, count) {
   for (let index = 0; index < count; index += 1) {
     const at = eventTime(start + index * 10);
     const person = index % 2 === 0;
-    const marker =
+    const label =
       index === 0
-        ? `${item.marker}-OLDEST`
+        ? `${marker}-OLDEST`
         : index === count - 1
-          ? `${item.marker}-NEWEST`
+          ? `${marker}-NEWEST`
           : `${person ? "Q" : "A"} ${index}`;
-    const text = `${marker} ${filler}`;
-    const id = `evt_${item.id}_${index}`;
+    const text = `${label} ${filler}`;
+    const id = `evt_${session.id}_${index}`;
     insert.run(
       id,
       session.id,
@@ -71,7 +73,7 @@ async function seedConversation(stack, assistant, database, item, count) {
         level: "info",
         detail: text,
         message: {
-          id: `msg_${item.id}_${index}`,
+          id: `msg_${session.id}_${index}`,
           kind: person ? "user" : "assistant",
           text,
           at,
@@ -81,6 +83,22 @@ async function seedConversation(stack, assistant, database, item, count) {
     );
   }
   database.exec("COMMIT");
+  return { session, start };
+}
+
+/**
+ * A seeded home session tied to the item as the inbox does: the item's
+ * conversation, not the home's.
+ */
+async function seedConversation(stack, assistant, database, item, count) {
+  const { session, start } = await seedSession(
+    stack,
+    assistant,
+    database,
+    item.marker,
+    `Start ${item.id}`,
+    count,
+  );
   database
     .prepare(
       `INSERT INTO pa_inbox (id, user_id, assistant_id, channel, message_id, text, status, revision,
@@ -290,5 +308,183 @@ export async function checkItemSwitch(stack, page, assistant) {
   await page.unroute("**/items/*/thread*");
   console.log(
     `✔ item-switch: title ${titleMs} ms before the conversation (${firstMs} ms with it held 1.5 s), first visit ${Math.round(firstBytes / 1024)} KB for a ${longEvents}-event item, back to it in ${revisits.join("/")} ms (median ${revisitMs}) with no transcript read`,
+  );
+  await checkHomeSwitch(stack, page, assistant, () => {
+    const seen = traffic;
+    traffic = [];
+    return seen;
+  });
+}
+
+/** More home sessions than the session list holds (it stops at 80). */
+const homeParts = 90;
+
+/**
+ * PA-31: the Assistant home is read as an item is. Its conversation is one
+ * windowed read of the home (found from the assistant's projects, never the
+ * capped session list), its item conversations left out; going back to it
+ * shows it from what the tab holds, with no transcript request.
+ */
+async function checkHomeSwitch(stack, page, assistant, takeTraffic) {
+  const database = new DatabaseSync(stack.database);
+  let newest;
+  try {
+    database.exec("PRAGMA busy_timeout=5000");
+    ({ session: newest } = await seedSession(
+      stack,
+      assistant,
+      database,
+      "HOME",
+      "Start the home",
+      longEvents,
+    ));
+    // Earlier parts of the home, older than every other session: copies of
+    // the real one under new ids.
+    const copy = database.prepare(
+      `INSERT INTO agent_sessions (id, workspace_id, agent_id, device_id, provider, status, parent_session_id,
+         payload_json, created_at, updated_at, activity_at)
+       SELECT ?, workspace_id, agent_id, device_id, provider, status, parent_session_id,
+         json_set(json_remove(payload_json, '$.nativeSessionId'), '$.id', ?, '$.threadId', ?, '$.title', ?, '$.input.id', ?),
+         ?, ?, ?
+       FROM agent_sessions WHERE id = ?`,
+    );
+    const oldest = Date.now() - 30 * 86_400_000;
+    database.exec("BEGIN");
+    for (let index = 0; index < homeParts - 1; index += 1) {
+      const id = `sess_web_e2e_home_${String(index).padStart(3, "0")}`;
+      const at = eventTime(oldest + index * 60_000);
+      copy.run(
+        id,
+        id,
+        id,
+        `Earlier part ${index}`,
+        `input_${id}`,
+        at,
+        at,
+        at,
+        newest.id,
+      );
+    }
+    database.exec("COMMIT");
+  } finally {
+    database.close();
+  }
+  const named = await stack.ownerRequest(
+    "GET",
+    "/api/personal-agent/home-thread?eventsLimit=1",
+  );
+  const listed = [...named.earlier, ...named.sessions].map(({ id }) => id);
+  assert.ok(
+    listed.length >= homeParts && listed.at(-1) === newest.id,
+    `the home names all its ${homeParts}+ parts, newest last (${listed.length})`,
+  );
+
+  const nav = (id) => page.locator(`[data-nav-id="${id}"]`).first();
+  const home = () => page.getByText("HOME-NEWEST").first();
+  // A browser that never opened an assistant is shown the list first; the
+  // sidebar entry opens the one chosen there from then on.
+  await nav("assistant").click();
+  const open = page.getByRole("button", {
+    name: "Open Assistant",
+    exact: true,
+  });
+  await waitOrExplain(page, open, "the assistant list's Open");
+  takeTraffic();
+  const firstClick = Date.now();
+  await open.click();
+  await page.waitForURL(/\/assistants?\//);
+  await waitOrExplain(page, home(), "the home conversation", 30_000);
+  const firstMs = Date.now() - firstClick;
+  assert.equal(
+    await page.getByText("HOME-OLDEST").count(),
+    0,
+    "only the newest window is shown",
+  );
+  for (const marker of ["LONG-NEWEST", "SHORT-NEWEST"])
+    assert.equal(
+      await page.getByText(marker).count(),
+      0,
+      `the home leaves the item's conversation (${marker}) out`,
+    );
+  await page.waitForTimeout(500);
+  const first = takeTraffic();
+  const firstBytes = first.reduce((sum, entry) => sum + entry.bytes, 0);
+  const threadReads = first.filter((entry) =>
+    /\/home-thread(\?|$)/.test(entry.path),
+  );
+  assert.deepEqual(
+    threadReads.map((entry) => entry.path.replace(/^.*\/home-thread/, "")),
+    ["?eventsLimit=200"],
+    "one windowed read of the home",
+  );
+  const wholeReads = first.filter(
+    (entry) =>
+      /^\/api\/agent-sessions(\?|$)/.test(entry.path) ||
+      /^\/api\/agent-sessions\/[^/?]+$/.test(entry.path) ||
+      entry.path.includes("item-conversation-sessions"),
+  );
+  assert.deepEqual(
+    wholeReads.map((entry) => entry.path),
+    [],
+    "no session list or full transcript read",
+  );
+  assert.ok(
+    firstBytes < firstVisitBudgetBytes,
+    `the first visit moved ${firstBytes} bytes: ${first.map((entry) => `${entry.path} ${entry.bytes}`).join(", ")}`,
+  );
+
+  // Measured in the page from the click to the frame that holds the home's
+  // newest message; three times to the items and back.
+  const switchTo = (id, marker) =>
+    page.evaluate(
+      ({ id, marker }) =>
+        new Promise((resolve, reject) => {
+          const start = performance.now();
+          document.querySelector(`[data-nav-id="${id}"]`).click();
+          const shown = () => {
+            if (
+              location.pathname.startsWith(
+                id === "items" ? "/items" : "/assistant",
+              ) &&
+              (!marker || document.body.textContent.includes(marker))
+            )
+              resolve(Math.round(performance.now() - start));
+            else if (performance.now() - start > 15_000)
+              reject(
+                new Error(
+                  `${id} did not show ${marker ?? "its page"} at ${location.pathname}: ${document.body.innerText.slice(0, 1500)}`,
+                ),
+              );
+            else requestAnimationFrame(shown);
+          };
+          shown();
+        }),
+      { id, marker },
+    );
+  const revisits = [];
+  for (let round = 0; round < 3; round += 1) {
+    await switchTo("items");
+    await page.waitForTimeout(300);
+    revisits.push(await switchTo("assistant", "HOME-NEWEST"));
+    await page.waitForTimeout(300);
+  }
+  await page.waitForTimeout(500);
+  const revisitMs = [...revisits].sort((a, b) => a - b)[1];
+  const transcriptReads = takeTraffic().filter(
+    (entry) =>
+      entry.path.includes("thread") ||
+      /^\/api\/agent-sessions(\/[^/?]+)?(\?|$)/.test(entry.path),
+  );
+  assert.deepEqual(
+    transcriptReads.map((entry) => entry.path),
+    [],
+    "going back to the home reads no transcript",
+  );
+  assert.ok(
+    revisitMs < homeRevisitBudgetMs,
+    `going back to the home took ${revisits.join(", ")} ms`,
+  );
+  console.log(
+    `✔ home-switch: first visit ${firstMs} ms, ${Math.round(firstBytes / 1024)} KB, one windowed read of a ${listed.length}-part home (${longEvents} events in its newest), back to it in ${revisits.join("/")} ms (median ${revisitMs}) with no transcript read`,
   );
 }

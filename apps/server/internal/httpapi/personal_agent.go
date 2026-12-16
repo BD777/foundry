@@ -420,15 +420,6 @@ func (s *Server) handleListPersonalAgentInbox(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, views)
 }
 
-func (s *Server) handleItemConversationSessions(w http.ResponseWriter, r *http.Request) {
-	agent, ok := s.personalAgentOf(w, r)
-	if !ok {
-		return
-	}
-	ids, err := s.assistant.ItemConversationSessions(r.Context(), agent, r.URL.Query().Get("itemId"))
-	writeResult(w, ids, err)
-}
-
 // personalAgentInboxView is an inbox entry as the assistant's home reads
 // it: a failed attempt's error classified the way a failed turn's
 // needs-you item is, so the home says why in one plain line.

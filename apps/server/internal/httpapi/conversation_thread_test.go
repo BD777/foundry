@@ -17,8 +17,9 @@ import (
 )
 
 type itemThreadForTest struct {
-	Sessions []itemThreadSessionForTest `json:"sessions"`
-	Earlier  []store.AgentSession       `json:"earlier"`
+	Sessions []itemThreadSessionForTest            `json:"sessions"`
+	Earlier  []store.PersonalAgentThreadSessionRef `json:"earlier"`
+	Children []store.AgentSession                  `json:"children"`
 }
 
 type itemThreadSessionForTest struct {
@@ -105,8 +106,7 @@ func TestItemThreadWindowsTheNewestSessionsWithinOneBudget(t *testing.T) {
 			t.Fatalf("%s: %d sessions, %d earlier; want 3 and %d", base, len(thread.Sessions), len(thread.Earlier), parts-3)
 		}
 		total := 0
-		var all []store.AgentSession
-		all = append(all, thread.Earlier...)
+		all := slices.Clone(thread.Earlier)
 		for index, session := range thread.Sessions {
 			total += len(session.Events)
 			if (session.EventsBefore != nil) != (index == 0) {
@@ -116,7 +116,7 @@ func TestItemThreadWindowsTheNewestSessionsWithinOneBudget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			all = append(all, record)
+			all = append(all, store.PersonalAgentThreadSessionRef{ID: record.ID, CreatedAt: record.CreatedAt})
 		}
 		if last := thread.Sessions[2]; last.Status != "completed" || last.Response != "Booked the venue." {
 			t.Fatalf("newest part = %s %q; want its answer kept", last.Status, last.Response)
@@ -125,8 +125,8 @@ func TestItemThreadWindowsTheNewestSessionsWithinOneBudget(t *testing.T) {
 			t.Fatalf("window holds %d events; want 10, the two newest sessions whole", total)
 		}
 		for _, session := range thread.Earlier {
-			if len(session.Events) != 0 || session.Role != store.AgentSessionRolePersonalAgent {
-				t.Fatalf("earlier summary = %+v", session)
+			if session.CreatedAt == "" {
+				t.Fatalf("earlier session = %+v; want it named with its creation", session)
 			}
 		}
 		ids := map[string]bool{}
@@ -136,7 +136,7 @@ func TestItemThreadWindowsTheNewestSessionsWithinOneBudget(t *testing.T) {
 		if !reflect.DeepEqual(ids, created) {
 			t.Fatalf("thread names %d sessions; want the %d the item's messages reached", len(ids), len(created))
 		}
-		if !slices.IsSortedFunc(all, func(a, b store.AgentSession) int {
+		if !slices.IsSortedFunc(all, func(a, b store.PersonalAgentThreadSessionRef) int {
 			return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.ID, b.ID))
 		}) {
 			t.Fatal("thread is not oldest first")
@@ -154,7 +154,7 @@ func TestItemThreadWindowsTheNewestSessionsWithinOneBudget(t *testing.T) {
 	for _, session := range thread.Sessions {
 		total += len(session.Events)
 	}
-	if total != itemThreadEvents || len(thread.Sessions)+len(thread.Earlier) != parts {
+	if total != conversationThreadEvents || len(thread.Sessions)+len(thread.Earlier) != parts {
 		t.Fatalf("default window = %d events over %d+%d sessions", total, len(thread.Sessions), len(thread.Earlier))
 	}
 	get("/api/personal-agent/items/"+item.ID+"/thread?eventsBefore=x", http.StatusBadRequest)
@@ -319,4 +319,133 @@ func TestPresentSessionsBatchesLookupsAndMatchesOneByOne(t *testing.T) {
 	if counting.channelSessionReads.Load() != 0 || counting.originReads.Load() != 0 {
 		t.Fatalf("per-session channel reads = %d, origin reads = %d; want none", counting.channelSessionReads.Load(), counting.originReads.Load())
 	}
+}
+
+// The assistant's home is read as an item's conversation is (PA-31): from
+// the sessions of its projects, the one it moved from too, however many
+// there are (the session list stops at 80), without the item's, message
+// channel's and archived ones and the helpers its turns started (those are
+// named apart), its newest events within one budget.
+func TestHomeThreadWindowsTheHomeAcrossItsProjects(t *testing.T) {
+	t.Parallel()
+	f := newAssistantFixture(t)
+	ctx := context.Background()
+	agent := mustAgent(t, f)
+	home := map[string]bool{}
+	part := func(workspaceID, parentID, prompt string) store.AgentSession {
+		t.Helper()
+		session := f.startSession(t, workspaceID, parentID, prompt)
+		for event := range 3 {
+			if err := f.server.store.AppendAgentSessionEvent(ctx, store.AgentSessionEvent{
+				ID: fmt.Sprintf("evt_%s_%d", session.ID, event), SessionID: session.ID, Label: "Response stream", Detail: "answer", Level: "info",
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return session
+	}
+	if err := f.server.store.AppendAgentSessionEvent(ctx, store.AgentSessionEvent{
+		ID: "evt_first", SessionID: f.conversation.ID, Label: "Response stream", Detail: "answer", Level: "info",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	home[f.conversation.ID] = true
+	for index := range 84 {
+		home[part("ws_pa", "", fmt.Sprintf("part %d", index)).ID] = true
+	}
+	item := addItem(t, f, agent, "Plan the offsite", store.PersonalAgentItemOwnerAssistant)
+	itemPart := part("ws_pa", "", "the item's part")
+	entry, err := f.server.assistant.CaptureInbox(ctx, agent, "web", store.PersonalAgentInboxCapture{MessageID: "m-item", Text: "More", ItemID: item.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.SessionID, entry.Status = itemPart.ID, "delivered"
+	if _, err := f.server.store.SavePersonalAgentInbox(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	channelPart := part("ws_pa", "", "a channel's part")
+	if err := f.server.store.(store.MessageChannelStore).RecordMessageChannelSession(ctx, store.MessageChannelSession{
+		SessionID: channelPart.ID, ChannelID: "mc_team", AssistantID: agent.ID, SessionKey: "team",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	archived := part("ws_pa", "", "put away")
+	if _, err := f.server.store.CompleteAgentSession(ctx, archived.ID, "Done.", "native_archived"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.server.store.ArchiveChats(ctx, store.ArchiveChatsInput{WorkspaceID: "ws_pa", ChatIDs: []string{archived.ID}, ArchivedByUser: f.aliceID}, false); err != nil {
+		t.Fatal(err)
+	}
+	part("ws_bob", "", "a project's own chat")
+	// The assistant moves: ws_pa joins its former projects, and its newest
+	// part runs in the new one and starts a helper elsewhere.
+	if _, err := f.server.store.MovePersonalAgentHome(ctx, agent.ID, "ws_alice", "dev_alice"); err != nil {
+		t.Fatal(err)
+	}
+	newest := part("ws_alice", "", "after the move")
+	home[newest.ID] = true
+	helper := part("ws_bob", newest.ID, "helper")
+
+	threadOf := func(path string) itemThreadForTest {
+		t.Helper()
+		rec := doAuthCall(t, f.handler, f.as(f.alice, http.MethodGet, path, ""))
+		expectStatus(t, rec, http.StatusOK, path)
+		var thread itemThreadForTest
+		if err := json.Unmarshal(rec.Body.Bytes(), &thread); err != nil {
+			t.Fatalf("%s = %s", path, rec.Body.Bytes())
+		}
+		return thread
+	}
+	for _, base := range []string{"/api/personal-agent", "/api/assistants/" + agent.ID} {
+		// Each part holds its input and 3 events: 10 events are the two
+		// newest parts whole and the third cut.
+		thread := threadOf(base + "/home-thread?eventsLimit=10")
+		if len(thread.Sessions) != 3 || len(thread.Earlier) != len(home)-3 {
+			t.Fatalf("%s: %d sessions, %d earlier; want 3 and %d", base, len(thread.Sessions), len(thread.Earlier), len(home)-3)
+		}
+		all := slices.Clone(thread.Earlier)
+		total := 0
+		for index, session := range thread.Sessions {
+			total += len(session.Events)
+			if (session.EventsBefore != nil) != (index == 0) {
+				t.Fatalf("session %d cursor = %v; only the oldest shown is cut", index, session.EventsBefore)
+			}
+			record, err := f.server.store.GetAgentSessionRecord(ctx, session.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			all = append(all, store.PersonalAgentThreadSessionRef{ID: record.ID, CreatedAt: record.CreatedAt})
+		}
+		if total != 10 || thread.Sessions[2].ID != newest.ID {
+			t.Fatalf("window holds %d events ending at %s; want 10 ending at %s", total, thread.Sessions[2].ID, newest.ID)
+		}
+		ids := map[string]bool{}
+		for _, session := range all {
+			ids[session.ID] = true
+		}
+		if !reflect.DeepEqual(ids, home) {
+			t.Fatalf("home names %d sessions; want its %d own", len(ids), len(home))
+		}
+		if !slices.IsSortedFunc(all, func(a, b store.PersonalAgentThreadSessionRef) int {
+			return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.ID, b.ID))
+		}) {
+			t.Fatal("home is not oldest first")
+		}
+		if len(thread.Children) != 1 || thread.Children[0].ID != helper.ID || thread.Children[0].ParentSessionID != newest.ID ||
+			thread.Children[0].Prompt != "" || thread.Children[0].Title == "" {
+			t.Fatalf("children = %+v; want the helper named without its transcript", thread.Children)
+		}
+	}
+	thread := threadOf("/api/personal-agent/home-thread")
+	total := 0
+	for _, session := range thread.Sessions {
+		total += len(session.Events)
+	}
+	if total != conversationThreadEvents {
+		t.Fatalf("default window = %d events", total)
+	}
+	rec := doAuthCall(t, f.handler, f.as(f.alice, http.MethodGet, "/api/personal-agent/home-thread?eventsBefore=x", ""))
+	expectStatus(t, rec, http.StatusBadRequest, "eventsBefore")
+	rec = doAuthCall(t, f.handler, f.as(f.bob, http.MethodGet, "/api/assistants/"+agent.ID+"/home-thread", ""))
+	expectStatus(t, rec, http.StatusNotFound, "another person's assistant")
 }

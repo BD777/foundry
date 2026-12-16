@@ -8,4 +8,4 @@ export {
 export { AssistantItemsPage, type AssistantItemsPageProps } from "./items-page";
 export { WorkspaceItems, type WorkspaceItemsProps } from "./workspace-items";
 export type { AssistantFeatureEvent } from "./assistant-events";
-export { clearItemThreads } from "./item-threads";
+export { clearAssistantThreads } from "./assistant-threads";

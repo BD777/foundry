@@ -6,10 +6,16 @@ import { setupDom } from "./harness/dom.mjs";
 const { window } = await setupDom({
   url: "https://foundry.example/assistant?workspace=ws_project",
 });
+let streamSource;
 globalThis.EventSource = class {
+  constructor() {
+    streamSource = this;
+  }
   addEventListener() {}
   close() {}
 };
+/** The stream opens: reads waiting on it (a conversation's) start. */
+const openStream = () => act(async () => streamSource?.onopen?.());
 // The diff worker, run in-process: happy-dom has no Worker.
 const { createFileDiff } =
   await import("../src/components/ui/file-diff-engine.ts");
@@ -253,8 +259,15 @@ globalThis.fetch = async (input, init = {}) => {
         ],
         legacyUncopied: 0,
       });
-    case "GET /api/personal-agent/item-conversation-sessions":
-      return json([]);
+    case "GET /api/personal-agent/home-thread":
+      // The server reads the home from the assistant's projects, the one it
+      // moved from too.
+      return json({
+        sessions: overview.agent?.formerWorkspaceIds?.includes("ws_old")
+          ? [formerSession, { ...assistantSession, events: [] }]
+          : [{ ...assistantSession, events: [] }],
+        earlier: [],
+      });
     case "GET /api/personal-agent/channels":
       return json({ channels: [] });
     case "GET /api/personal-agent/inbox":
@@ -309,10 +322,6 @@ globalThis.fetch = async (input, init = {}) => {
         stopped: 1,
         reply: "New work paused; 1 execution stop requested.",
       });
-    case "GET /api/agent-sessions":
-      return url.searchParams.get("workspaceId") === "ws_old"
-        ? json([{ ...formerSession, events: undefined }])
-        : json([{ ...assistantSession, events: undefined }]);
     case "GET /api/agent-sessions/sess_old":
       return json(formerSession);
     case "GET /api/agent-sessions/sess_pa":
@@ -382,6 +391,8 @@ const { ProposalCard } =
   await import("../src/features/personal-agent/proposal-card.tsx");
 const { FeishuChatsPanel } =
   await import("../src/features/channels/feishu-chats-panel.tsx");
+const { clearAssistantThreads } =
+  await import("../src/features/personal-agent/assistant-threads.ts");
 
 async function settle() {
   for (let index = 0; index < 4; index += 1)
@@ -391,6 +402,7 @@ async function settle() {
 async function render(component, props) {
   // Each view starts without what the one before it read.
   liveStore.clear();
+  clearAssistantThreads();
   const container = window.document.createElement("div");
   window.document.body.append(container);
   const root = createRoot(container);
@@ -832,6 +844,8 @@ test("home: plain words, proposal cards, what it's doing, stop before the model"
     workspaces: [{ id: "ws_budget", name: "Family budget" }],
     onEvent: (event) => events.push(event),
   });
+  await openStream();
+  await settle();
   // The transcript itself is virtualized (not laid out here); its lines
   // and cards are the projection's, tested above and below.
   const text = page.container.textContent;
@@ -855,15 +869,17 @@ test("home: plain words, proposal cards, what it's doing, stop before the model"
   );
   assert.ok(todayRead, JSON.stringify(calls));
   assert.equal(new URLSearchParams(todayRead.search).has("from"), false);
-  // Reading the assistant never asks for, or changes, the shown project.
+  // Reading the assistant never asks for, or changes, the shown project:
+  // its conversation is one windowed read.
   assert.ok(
-    calls.every(
-      (call) =>
-        call.path.startsWith("/api/personal-agent") ||
-        call.search === "?workspaceId=ws_pa&view=list" ||
-        call.path === "/api/agent-sessions/sess_pa",
-    ),
+    calls.every((call) => call.path.startsWith("/api/personal-agent")),
     JSON.stringify(calls),
+  );
+  assert.deepEqual(
+    calls
+      .filter((call) => call.path === "/api/personal-agent/home-thread")
+      .map((call) => call.search),
+    ["?eventsLimit=200"],
   );
 
   // A bare "ok" answers the waiting proposal, without the model.
@@ -943,14 +959,17 @@ test("after a move the conversation keeps its history; new messages go to the ne
     workspaces: [],
     onEvent: () => {},
   });
+  await openStream();
+  await settle();
+  // The server reads the former project's sessions with the home's, in the
+  // one thread read; no session is read apart.
   assert.ok(
-    calls.some((call) => call.search === "?workspaceId=ws_old&view=list"),
-    "the former project's sessions are read",
+    calls.some((call) => call.path === "/api/personal-agent/home-thread"),
   );
-  // The transcript is virtualized (not laid out here): both conversations
-  // are read in full.
-  assert.ok(calls.some((call) => call.path === "/api/agent-sessions/sess_old"));
-  assert.ok(calls.some((call) => call.path === "/api/agent-sessions/sess_pa"));
+  assert.ok(
+    !calls.some((call) => call.path.startsWith("/api/agent-sessions")),
+    JSON.stringify(calls),
+  );
   await type(page.container, "anything new?");
   const sent = calls.find((call) => call.method === "POST");
   assert.equal(sent.path, "/api/personal-agent/inbox");

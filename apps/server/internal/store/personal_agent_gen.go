@@ -494,6 +494,13 @@ type PersonalAgentConnectorsView struct {
 	Connectors jsonempty.List[PersonalAgentConnector] `json:"connectors"`
 }
 
+// PersonalAgentConversationThread GET /api/personal-agent/home-thread (the assistant's home, in its project and those it lived in before, without the item and message channel conversations that run there) and GET /api/personal-agent/items/{id}/thread (an item's own conversation): an assistant conversation as its page first shows it. Query eventsLimit (default 200, at most 1000) is the budget of events of the whole read. sessions are the newest conversation sessions, oldest first, each with its newest events and, as GET /api/agent-session-threads/{id} returns them, eventsBefore (only the oldest one may have older events, paged through GET /api/agent-sessions/{id}?eventsBefore=), eventsAfter and panel. earlier names the sessions before those, oldest first, each read with GET /api/agent-sessions/{id}?eventsLimit=. children are the sessions the returned sessions started (their helpers), without prompt, answer or events.
+type PersonalAgentConversationThread struct {
+	Sessions jsonempty.List[AgentSession]                  `json:"sessions"`
+	Earlier  jsonempty.List[PersonalAgentThreadSessionRef] `json:"earlier"`
+	Children []AgentSession                                `json:"children,omitempty"`
+}
+
 // PersonalAgentItem One thing someone wants done or plans, in their words, as the side card and the items page show it. The assistant's list owns the content; Foundry fills times, derived helper state and archive.
 type PersonalAgentItem struct {
 	ID string `json:"id"`
@@ -949,10 +956,10 @@ type PersonalAgentItemRouteDecision = PersonalAgentRouteDecision
 // PersonalAgentItemStatus An item is open, done or dropped; "in progress" and "waiting" are derived from its helpers and needs_you items, never stored.
 type PersonalAgentItemStatus = string
 
-// PersonalAgentItemThread GET /api/personal-agent/items/{id}/thread: the item's own conversation with the assistant as its page first shows it. Query eventsLimit (default 200, at most 1000) is the budget of events of the whole read. sessions are the newest conversation sessions, oldest first, each with its newest events and, as GET /api/agent-session-threads/{id} returns them, eventsBefore (only the oldest one may have older events, paged through GET /api/agent-sessions/{id}?eventsBefore=), eventsAfter and panel. earlier are the sessions before those, oldest first, as list summaries without events.
-type PersonalAgentItemThread struct {
-	Sessions jsonempty.List[AgentSession] `json:"sessions"`
-	Earlier  jsonempty.List[AgentSession] `json:"earlier"`
+// PersonalAgentThreadSessionRef A session of an assistant conversation, named without being read.
+type PersonalAgentThreadSessionRef struct {
+	ID        string `json:"id"`
+	CreatedAt string `json:"createdAt"`
 }
 
 // SessionModelBindingFacts defines model for SessionModelBindingFacts.

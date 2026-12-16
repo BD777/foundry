@@ -16,8 +16,9 @@
 //   item-activity: needs-you pinned first; list, header, Sessions and footer
 //      agree while the holder runs (scripts/e2e/item-activity.mjs)
 //   item-switch: going back to an item reads no transcript and shows in
-//      under 150 ms; a first visit paints from the row, one windowed read
-//      (scripts/e2e/item-switch.mjs)
+//      under 150 ms; a first visit paints from the row, one windowed read;
+//      the Assistant home likewise (one windowed read of a 90-part home,
+//      back to it with no transcript read) (scripts/e2e/item-switch.mjs)
 //   4. request-budget (opt-in, --only-request-budget): idle Chats / Pending / Assistant pages stay inside
 //      request and byte budgets on a heavy seeded workspace (scripts/e2e/request-budget.mjs)
 //

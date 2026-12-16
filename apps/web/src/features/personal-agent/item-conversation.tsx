@@ -118,7 +118,6 @@ export function ItemConversation({
     agent?.workspaceId ?? "",
     agent?.formerWorkspaceIds,
     item.id,
-    Boolean(item.archivedAt),
   );
 
   const updating = conversation.working || conversation.waitingInbox.length > 0;
