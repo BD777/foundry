@@ -321,6 +321,17 @@ func newDigestFixtureReporting(t *testing.T, connectors []any) digestFixture {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the device's hello was never handled")
 	}
+	// The hello also sends the device its queued sessions, in a pass of its
+	// own begun before onDeviceConnected. A pass still running would send a
+	// session a test creates queued (a needs-you fixture's conversation)
+	// ahead of the run the test waits for.
+	if conn := server.hub.connectionFor("dev_home"); conn != nil {
+		for deadline := time.Now().Add(5 * time.Second); !conn.queued.idle(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the hello's queued-session pass never ended")
+			}
+		}
+	}
 	ctx := context.Background()
 	var reported []store.ConnectorDescriptor
 	if connectors != nil {

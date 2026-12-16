@@ -247,12 +247,14 @@ func (c *daemonConnection) onHello(_ context.Context, envelope wsEnvelope) error
 	c.hub.subagents.invalidateAll()
 	c.reply(wsEnvelope{Type: wsRegisteredType, ID: envelope.ID})
 	deviceID := registration.Device.ID
+	// The claim and queued-session passes are under way before the hello's
+	// own work (onDeviceConnected) starts. A daemon serves several
+	// workspaces; hello names only one of them.
+	c.askForClaims()
+	c.dispatchQueued("")
 	if c.hub.onDeviceConnected != nil {
 		c.hub.work.Go(func() { c.hub.onDeviceConnected(c.lifetime, deviceID) })
 	}
-	c.askForClaims()
-	// A daemon serves several workspaces; hello names only one of them.
-	c.dispatchQueued("")
 	c.hub.work.Go(c.recoverOrphanedAgentSessions)
 	c.hub.work.Go(func() { c.hub.reconcileNativeArchives(deviceID) })
 	return nil
