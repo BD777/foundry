@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
+  FeishuCardCallbackHealth,
   PersonalAgentNotifyTestResult,
   PersonalAgentSettings,
 } from "@bd777/foundry-protocol";
@@ -18,6 +19,7 @@ import {
 } from "../../components/ui/select-menu";
 import { ButtonRow } from "../../components/ui/button-row";
 import { unsentNotices } from "../../lib/pending-display";
+import { CardCallbackStatus } from "./settings-card-callbacks";
 import {
   SettingsCheck,
   SettingsField,
@@ -36,6 +38,8 @@ interface NoticeInstance {
   label: string;
   /** Why the bot cannot carry notices yet; "" when it can. */
   reason: string;
+  /** Whether presses on its cards' buttons come back, per Feishu app. */
+  cardCallbacks: FeishuCardCallbackHealth[];
 }
 
 /** The copy key for a reason the bot cannot carry notices yet. */
@@ -77,6 +81,7 @@ function useNoticeBot(assistantId?: string): {
             id: bot.connectorInstanceId,
             label: bot.label,
             reason: bot.reason ?? "",
+            cardCallbacks: bot.cardCallbacks ?? [],
           },
           loadFailed: false,
         });
@@ -219,6 +224,9 @@ export function NotifySection({
           })}
         </FieldHint>
       ) : null}
+      {bot?.cardCallbacks.map((health) => (
+        <CardCallbackStatus health={health} key={health.appId} />
+      ))}
       {retired ? (
         <FieldHint role="status">{t("settings.entry.notifyRetired")}</FieldHint>
       ) : null}

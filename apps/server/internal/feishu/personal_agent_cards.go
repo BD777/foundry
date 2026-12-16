@@ -154,6 +154,7 @@ func (m *WSManager) PersonalAgentProposalCreated(ctx context.Context, proposal s
 		if app := m.app(topic.clientID); app != nil {
 			cardMessageID, err := app.client.ReplyCard(ctx, topic.rootMessageID, card)
 			if err == nil {
+				m.noteButtonCard(ctx, topic.clientID)
 				m.rememberProposalCard(proposal.ID, proposalCard{clientID: topic.clientID, chatID: topic.chatID, cardMessageID: cardMessageID})
 				return
 			}
@@ -169,6 +170,7 @@ func (m *WSManager) PersonalAgentProposalCreated(ctx context.Context, proposal s
 		log.Printf("[feishu] post proposal %s in the direct chat: %v", proposal.ID, err)
 		return
 	}
+	m.noteButtonCard(ctx, app.clientID)
 	m.rememberProposalCard(proposal.ID, proposalCard{clientID: app.clientID, chatID: chatID, cardMessageID: cardMessageID})
 }
 

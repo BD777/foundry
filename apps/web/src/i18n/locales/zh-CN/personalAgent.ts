@@ -1518,6 +1518,25 @@ export const personalAgent: Translation<typeof en> = {
         "测试通知已发出，请到你与 Foundry 机器人的飞书私聊里查看。",
       notifyTestFailed: "测试通知发送失败。",
       notifyTestFailedWith: "测试通知发送失败：{{reason}}",
+      cardCallbacks: {
+        unknownTitle: "在飞书开启卡片按钮",
+        unknown:
+          "这个应用还没有发出过带按钮的卡片。完成下面的设置，卡片上的按钮和回复框才能传回 Foundry。",
+        notReceivingTitle: "卡片按钮没有传回 Foundry",
+        notReceiving:
+          "机器人卡片上的点击没有传回来，按钮和回复框不起作用。最近一次发出带按钮的卡片：",
+        working: "卡片按钮可用",
+        lastReceived: "最近一次点击",
+        steps: {
+          open: "打开<console>飞书开发者后台中的应用 {{app}} <icon/></console>（App ID <code>{{appId}}</code>）。",
+          mode: "进入<b>「事件与回调」</b>→<b>「回调配置」</b>，订阅方式选择<b>「使用长连接接收回调」</b>并保存。无需填写 URL、Token 或加密密钥；保存时飞书会检查长连接，Foundry 已保持这条连接。",
+          callback:
+            "点<b>「添加回调」</b>，添加<b>「卡片回传交互」</b>（<code>card.action.trigger</code>）。",
+          publish: "创建并发布一个新的应用版本，可能需要企业管理员审核。",
+        },
+        check:
+          "验证方法：在飞书里点一下下一张 Foundry 卡片上的按钮，然后刷新本页，这里会变成“卡片按钮可用”。",
+      },
       notifyKindLabels: {
         question: "提问",
         approval: "审批",

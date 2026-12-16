@@ -92,6 +92,14 @@ func (s *Store) setupFeishu(ctx context.Context) error {
 			PRIMARY KEY (app_id, event_id)
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_feishu_event_receipts_received ON feishu_event_receipts (received_ms)`,
+		// One row per Feishu app (its client id): whether its card callbacks
+		// reach the server. '' is "never".
+		`CREATE TABLE IF NOT EXISTS feishu_card_callbacks (
+			client_id TEXT PRIMARY KEY,
+			last_button_card_at TEXT NOT NULL DEFAULT '',
+			unanswered_since TEXT NOT NULL DEFAULT '',
+			last_callback_at TEXT NOT NULL DEFAULT ''
+		)`,
 	}
 	for _, statement := range statements {
 		if _, err := s.conn().ExecContext(ctx, statement); err != nil {
@@ -402,6 +410,44 @@ func (s *Store) RecordFeishuEvent(ctx context.Context, appID, eventID string, at
 		return nil
 	})
 	return first, err
+}
+
+func (s *Store) RecordFeishuButtonCard(ctx context.Context, clientID string, at time.Time) error {
+	when := formatTime(at)
+	if _, err := s.conn().ExecContext(ctx, `INSERT INTO feishu_card_callbacks (client_id, last_button_card_at, unanswered_since) VALUES (?, ?, ?)
+		ON CONFLICT (client_id) DO UPDATE SET
+			last_button_card_at = excluded.last_button_card_at,
+			unanswered_since = CASE WHEN feishu_card_callbacks.unanswered_since = '' THEN excluded.unanswered_since ELSE feishu_card_callbacks.unanswered_since END`,
+		clientID, when, when); err != nil {
+		return fmt.Errorf("record a button card of feishu app %s: %w", clientID, err)
+	}
+	return nil
+}
+
+func (s *Store) RecordFeishuCardCallback(ctx context.Context, clientID string, at time.Time) error {
+	if _, err := s.conn().ExecContext(ctx, `INSERT INTO feishu_card_callbacks (client_id, last_callback_at) VALUES (?, ?)
+		ON CONFLICT (client_id) DO UPDATE SET last_callback_at = excluded.last_callback_at, unanswered_since = ''`,
+		clientID, formatTime(at)); err != nil {
+		return fmt.Errorf("record a card callback of feishu app %s: %w", clientID, err)
+	}
+	return nil
+}
+
+func (s *Store) FeishuCardCallbacks(ctx context.Context, clientID string) (store.FeishuCardCallbacks, error) {
+	callbacks := store.FeishuCardCallbacks{ClientID: clientID}
+	var lastButtonCard, unansweredSince, lastCallback string
+	err := s.conn().QueryRowContext(ctx, `SELECT last_button_card_at, unanswered_since, last_callback_at
+		FROM feishu_card_callbacks WHERE client_id = ?`, clientID).Scan(&lastButtonCard, &unansweredSince, &lastCallback)
+	if errors.Is(err, sql.ErrNoRows) {
+		return callbacks, nil
+	}
+	if err != nil {
+		return callbacks, fmt.Errorf("read the card callbacks of feishu app %s: %w", clientID, err)
+	}
+	callbacks.LastButtonCardAt = parseStoredTime(lastButtonCard)
+	callbacks.UnansweredSince = parseStoredTime(unansweredSince)
+	callbacks.LastCallbackAt = parseStoredTime(lastCallback)
+	return callbacks, nil
 }
 
 func (s *Store) GetFeishuChatThread(ctx context.Context, rootMessageID string) (store.FeishuChatThread, error) {

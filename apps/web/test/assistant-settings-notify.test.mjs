@@ -404,3 +404,89 @@ test("the setting says how many recent requests were not sent and why; nothing w
     await quiet.unmount();
   }
 });
+
+function callbacksOf(status, extra = {}) {
+  return {
+    appId: "cli_notice",
+    appName: "Foundry Bot",
+    consoleUrl: "https://open.feishu.cn/app/cli_notice",
+    status,
+    ...extra,
+  };
+}
+
+async function renderWithCallbacks(health) {
+  notifyInstances = [{ ...bot, cardCallbacks: [health] }];
+  return render(savedDraft);
+}
+
+test("card callbacks not confirmed yet: the console steps stand out with the app's page", async () => {
+  for (const [status, title, tone] of [
+    ["unknown", "Turn on card buttons in Feishu", "info"],
+    ["not_receiving", "Card buttons don't reach Foundry", "warning"],
+  ]) {
+    const page = await renderWithCallbacks(
+      callbacksOf(status, {
+        lastButtonCardAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+      }),
+    );
+    try {
+      const guide = page.container.querySelector(
+        `[data-card-callbacks="${status}"]`,
+      );
+      assert.ok(guide, `no guide for ${status}`);
+      assert.equal(guide.tagName, "SECTION", "the guide is an Alert");
+      assert.equal(guide.dataset.tone, tone);
+      assert.match(guide.textContent, new RegExp(title));
+      assert.match(guide.textContent, /cli_notice/);
+      assert.match(guide.textContent, /card\.action\.trigger/);
+      assert.match(
+        guide.textContent,
+        /Receive callbacks through persistent connection/,
+      );
+      assert.match(guide.textContent, /To check: press a button/);
+      const link = guide.querySelector(
+        'a[href="https://open.feishu.cn/app/cli_notice"]',
+      );
+      assert.ok(link, "the steps link to the app's console page");
+      assert.equal(link.getAttribute("target"), "_blank");
+      assert.match(link.textContent, /Foundry Bot/);
+      assert.equal(guide.querySelector("details"), null);
+    } finally {
+      await page.unmount();
+    }
+  }
+  notifyInstances = [bot];
+});
+
+test("card callbacks working: the guide folds into a status line with the last press", async () => {
+  const page = await renderWithCallbacks(
+    callbacksOf("working", {
+      lastCallbackAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
+    }),
+  );
+  try {
+    const status = page.container.querySelector(
+      '[data-card-callbacks="working"]',
+    );
+    assert.ok(status);
+    assert.equal(status.tagName, "DETAILS");
+    assert.equal(status.open, false, "the steps stay folded");
+    const summary = status.querySelector("summary");
+    assert.match(summary.textContent, /Card buttons work · last press 3h/);
+    assert.ok(summary.querySelector("time"));
+    assert.doesNotMatch(page.container.textContent, /Turn on card buttons/);
+  } finally {
+    await page.unmount();
+    notifyInstances = [bot];
+  }
+});
+
+test("no card callbacks listed: nothing about them shows", async () => {
+  const page = await render(savedDraft);
+  try {
+    assert.equal(page.container.querySelector("[data-card-callbacks]"), null);
+  } finally {
+    await page.unmount();
+  }
+});

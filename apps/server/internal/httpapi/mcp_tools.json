@@ -3428,7 +3428,7 @@
     "_meta": {
       "anthropic/searchHint": "assistant settings: notice, digest, hours, interface, model settings, test, new context"
     },
-    "description": "Read/update assistant settings (notify, quietHours, digest, interface, models, feishu). op get: returns sections & revision. op update: patch + expectedRevision (immediate fields apply now & return actionId for undo; proposal fields return needs_confirmation). op notify_instances/notify_find_chat/notify_test: builtin:feishu notices. op new_context: start next message in fresh session (optional note <=4000 chars).",
+    "description": "Read/update assistant settings (notify, quietHours, digest, interface, models, feishu). op get: returns sections & revision. op update: patch + expectedRevision (immediate fields apply now & return actionId for undo; proposal fields return needs_confirmation). op notify_instances/notify_find_chat/notify_test: builtin:feishu notices (notify_instances adds per-app cardCallbacks status + consoleUrl). op new_context: start next message in fresh session (optional note <=4000 chars).",
     "summary": "Reads and changes the assistant's notice, digest, hours, interface and model settings; tests its notice connector; starts the conversation's next message in a fresh context.",
     "limits": [
       "Immediate fields apply at once and are audited; undo reverts them while nothing else has changed.",

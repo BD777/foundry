@@ -95,6 +95,9 @@ type PersonalAgentNotifyInstance struct {
 	// Recommended marks the sink the person is best served by: the built-in
 	// bot, once it is paired with the assistant (DEV-300).
 	Recommended bool `json:"recommended,omitempty"`
+	// CardCallbacks says, per bot app the cards go out on, whether presses on
+	// their buttons come back (card.action.trigger), with the app's console page.
+	CardCallbacks []feishu.CardCallbackHealth `json:"cardCallbacks,omitempty"`
 }
 
 // notifyFeishuBotLabel names the built-in bot as a notice sink.
@@ -427,7 +430,10 @@ func (s *Server) handleListPersonalAgentNotifyInstances(w http.ResponseWriter, r
 // a paired direct chat is listed with notifyReasonFeishuNotPaired.
 func (s *Server) listPersonalAgentNotifyInstances(ctx context.Context, agent store.PersonalAgent) ([]PersonalAgentNotifyInstance, error) {
 	reason := s.feishu.NoticeChatReason(ctx, agent.UserID, agent.ID)
-	return []PersonalAgentNotifyInstance{{ConnectorInstanceID: feishu.NoticeSinkID, Label: notifyFeishuBotLabel, Reason: reason, Recommended: reason == ""}}, nil
+	return []PersonalAgentNotifyInstance{{
+		ConnectorInstanceID: feishu.NoticeSinkID, Label: notifyFeishuBotLabel, Reason: reason, Recommended: reason == "",
+		CardCallbacks: s.feishu.CardCallbacks(ctx, agent.UserID, agent.ID),
+	}}, nil
 }
 
 // handleSendPersonalAgentTestNotice sends one test notice to the chosen

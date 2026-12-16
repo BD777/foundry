@@ -88,7 +88,11 @@ func (m *WSManager) sendNotice(ctx context.Context, notice store.PersonNotice) (
 	if app == nil {
 		return "", errors.New("no direct chat with the Foundry bot is running for the assistant")
 	}
-	return app.client.SendCard(ctx, chatID, card)
+	messageID, err := app.client.SendCard(ctx, chatID, card)
+	if err == nil && noticeIsOpen(notice.State) {
+		m.noteButtonCard(ctx, app.clientID)
+	}
+	return messageID, err
 }
 
 // RefreshNotice shows the notice's state on the card it was sent as.
@@ -238,6 +242,9 @@ func (m *WSManager) noticeByOpenID(ctx context.Context, notice store.PersonNotic
 			return "", err
 		}
 		m.routeOpenIDChat(ctx, target, chatID, notice.UserID)
+		if noticeIsOpen(notice.State) {
+			m.noteButtonCard(ctx, target.clientID)
+		}
 		return messageID, nil
 	}
 	if refused {

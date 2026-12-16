@@ -249,6 +249,26 @@ export interface PersonalAgentNotifyInstance {
   reason?: string;
   /** The sink the person is best served by: the built-in bot once paired. */
   recommended?: boolean;
+  /** Per bot app the cards go out on: whether button presses come back. */
+  cardCallbacks?: FeishuCardCallbackHealth[];
+}
+
+/**
+ * Whether a Feishu app's card callbacks (`card.action.trigger`) reach the
+ * server: unknown before any card with buttons went out, not_receiving while
+ * button cards get no press back, working once a press came back.
+ */
+export type FeishuCardCallbackStatus = "unknown" | "not_receiving" | "working";
+
+export interface FeishuCardCallbackHealth {
+  /** Feishu's id of the app (cli_…). */
+  appId: string;
+  appName?: string;
+  /** The app's page in the Feishu (or Lark) developer console. */
+  consoleUrl: string;
+  status: FeishuCardCallbackStatus;
+  lastCallbackAt?: string;
+  lastButtonCardAt?: string;
 }
 
 export interface PersonalAgentNotifyInstancesResult {

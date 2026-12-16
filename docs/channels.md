@@ -31,6 +31,12 @@
 
 - **模型之前的固定词**（`feishu/personal_agent.go`）：只认单聊配对的那个飞书用户。整条消息是“停 / stop”等时按停止开关处理，是“继续 / resume”时恢复，是“好的 / 不用了”等时回答该话题（或该单聊里卡片所在）的待定提议；助理停下或家电脑离线时由 Server 用固定文案回复。
 - **卡片按钮回调已接入 Bot 路由**（`personal_agent_cards.go`）：提议卡片的“好的 / 不用了”和停止卡片的“继续”经 `card.action.trigger` 回到应用的长连接，只认单聊配对的那个人按下；提议被接受、拒绝、执行、失败或过期时，卡片原地更新。**应用需要在“事件与回调”里以长连接方式订阅回调 `card.action.trigger`**，否则按钮无效，只能回复固定词或在 Web 上确认。
+- **卡片回调的设置指引与健康状态**（`feishu/card_callbacks.go`）：Server 按应用（client id）在 `feishu_card_callbacks` 记下最近一次发出带按钮的卡片（未结束的通知卡片、提议卡片）、最近一次收到 `card.action.trigger`（不论谁按、是否被拒，收到即说明订阅生效），以及最近一次回调之后第一张没人按的卡片的时间。状态：`unknown`（还没发过带按钮的卡片）、`not_receiving`（发过但从未收到回调，或回调之后卡片连续 14 天没人按）、`working`。状态随 `GET /api/personal-agent/notify/instances` 的 `cardCallbacks`（每个应用一条：`appId`、`consoleUrl`、`status`、`lastCallbackAt`、`lastButtonCardAt`）返回，MCP `assistant_settings` 的 `notify_instances` 同样带上。**产品内指引在助理设置 › 入口（`/assistant/settings/entry`）的“通知你”一节**（`apps/web/src/features/personal-agent/settings-card-callbacks.tsx`）：未确认可用时显示下面的步骤、App ID 与开发者后台链接，可用后收起为“卡片按钮可用 · 最近一次点击 …”。Agent 不能替人改应用配置（`feishugateway/policy.go` 拦截 `application/v6` 写入），只能由本人在开放平台操作。控制台步骤（参考）：
+  1. 打开开放平台的应用页（`https://open.feishu.cn/app/<App ID>`，Lark 为 `open.larksuite.com`）。
+  2. 「事件与回调」→「回调配置」，订阅方式选「使用长连接接收回调」并保存。无需 URL、Token 或加密密钥；保存时飞书检查长连接，Foundry 一直保持这条连接。
+  3. 「添加回调」→「卡片回传交互」`card.action.trigger`。
+  4. 创建并发布新版本（可能需要企业管理员审核）。
+  5. 验证：在飞书里点一下 Foundry 卡片上的按钮，刷新设置页，状态变为“卡片按钮可用”。
 - Server 一侧是 `httpapi/personal_agent_feishu.go`（`feishu.PersonalAgentDesk` 的实现，调用与 Web 相同的停止、恢复与提议服务，提议只按该单聊绑定的账号查找）。
 
 ### 关键决定

@@ -1634,6 +1634,26 @@ export const personalAgent = {
         "The test notice was sent. Check your direct chat with the Foundry bot.",
       notifyTestFailed: "The test notice failed.",
       notifyTestFailedWith: "The test notice failed: {{reason}}",
+      cardCallbacks: {
+        unknownTitle: "Turn on card buttons in Feishu",
+        unknown:
+          "No card with buttons has gone out from this app yet. Set this up so that pressing a card's buttons or sending its reply box reaches Foundry.",
+        notReceivingTitle: "Card buttons don't reach Foundry",
+        notReceiving:
+          "Presses on the bot's cards are not coming back, so its buttons and reply boxes do nothing. Last card with buttons sent:",
+        working: "Card buttons work",
+        lastReceived: "last press",
+        steps: {
+          open: "Open <console>{{app}} in the Feishu developer console <icon/></console> (app ID <code>{{appId}}</code>).",
+          mode: "Go to <b>Events & Callbacks</b> → <b>Callback configuration</b>, choose <b>Receive callbacks through persistent connection</b> and save. No URL, token or encrypt key is needed; Foundry already holds the connection that Feishu checks on save.",
+          callback:
+            "Choose <b>Add callback</b> and add the card action callback, <code>card.action.trigger</code>.",
+          publish:
+            "Create and publish a new app version. Your organisation's admin may need to approve it.",
+        },
+        check:
+          'To check: press a button on the next Foundry card in Feishu, then reload this page. This turns into "Card buttons work".',
+      },
       notifyKindLabels: {
         question: "Questions",
         approval: "Approvals",
