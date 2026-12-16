@@ -54,8 +54,8 @@ func TestNoticeCardsCarryEachKind(t *testing.T) {
 			t.Fatalf("question card lacks %s:\n%s", want, question)
 		}
 	}
-	if strings.Contains(question, "第四行不显示") {
-		t.Fatalf("the context is not limited to three lines:\n%s", question)
+	if body, _ := elementsOf(t, question); strings.Contains(body[0]["content"].(string), "第四行不显示") || body[1]["tag"] != "collapsible_panel" {
+		t.Fatalf("the context is not limited to three lines, with the rest folded:\n%s", question)
 	}
 
 	approval := openNotice("approval", "同意", "拒绝")

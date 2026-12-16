@@ -65,16 +65,6 @@ func personNoticeKind(item store.PendingItem) (string, bool) {
 	return "question", true
 }
 
-// canAnswerFromNotice reports whether the person's reply to an item's notice
-// can answer the item. A question answers through its message in its chat. A
-// question with no message (a helper's question the assistant handed over
-// from its answer) is answered by the assistant, so its notice takes no reply
-// and the reply goes to the assistant's inbox.
-func canAnswerFromNotice(item store.PendingItem) bool {
-	return (item.Source != store.PendingSourceAssistantQuestion || len(item.Questions) == 0) && len(item.Questions) <= 1 && (item.WaitQuestion == nil || item.WaitQuestion.AllowsOther()) &&
-		item.Source != store.PendingSourceTurnFailed && (item.Source != store.PendingSourceQuestion || item.MessageID != "")
-}
-
 // itemIsApproval reports whether the person's answer decides the item only
 // as an approve or a refusal: a connector write, or a question that asks for
 // approval. Anything else the person writes about it is more information.
@@ -199,7 +189,7 @@ func (s *Server) noticeDecision(ctx context.Context, item store.PendingItem, bot
 func noticeRoute(item store.PendingItem, kind, ownerID, origin string) personnotice.Route {
 	title, text := noticeWords(item, kind)
 	route := personnotice.Route{
-		AssistantID: ownerID, SinkID: feishu.NoticeSinkID, Kind: kind, AllowFreeText: canAnswerFromNotice(item),
+		AssistantID: ownerID, SinkID: feishu.NoticeSinkID, Kind: kind, AllowFreeText: noticeTakesText(item),
 		Title: title, Text: text, Link: origin + "/pending?item=" + url.QueryEscape(item.ID),
 	}
 	if itemIsApproval(item) {
@@ -369,7 +359,7 @@ func (s *Server) messageChannelNoticeReply(ctx context.Context, channel store.Me
 	if !found || !noticeAnswersFrom(notice, channel.UserID, envelope) {
 		return false
 	}
-	if s.settleNoticeReply(ctx, notice, envelope.Text, envelope.MessageID) == noticeNotSettled {
+	if settled, _ := s.settleNoticeReply(ctx, notice, envelope.Text, envelope.MessageID); settled == noticeNotSettled {
 		return false
 	}
 	if err := s.messageChannelAck(ctx, channel, true, []string{envelope.MessageID}); err != nil {
@@ -404,16 +394,17 @@ const (
 // reply in the notice's chat and for a press on the notice's card. sourceID
 // names the reply or press. A reply to an approval that is not one of its
 // options is information, not a decision: it goes to the approval's conversation
-// and the item stays open.
-func (s *Server) settleNoticeReply(ctx context.Context, notice store.PersonNotice, reply, sourceID string) noticeSettlement {
+// and the item stays open. A problem is why the answer's path refused it, for
+// the card to show.
+func (s *Server) settleNoticeReply(ctx context.Context, notice store.PersonNotice, reply, sourceID string) (noticeSettlement, *feishu.NoticeProblem) {
 	reply = strings.TrimSpace(reply)
 	if reply == "" {
-		return noticeNotSettled
+		return noticeNotSettled, nil
 	}
 	item, err := s.store.GetPendingItem(ctx, notice.UserID, notice.ItemID)
 	if err != nil {
 		log.Printf("notice %s item: %v", notice.ID, err)
-		return noticeNotSettled
+		return noticeNotSettled, nil
 	}
 	if item.State != store.PendingOpen {
 		// Answered or withdrawn elsewhere: the notice is over, and the reply
@@ -421,20 +412,31 @@ func (s *Server) settleNoticeReply(ctx context.Context, notice store.PersonNotic
 		if _, err := s.store.SupersedePersonNotices(ctx, item.ID, time.Now().UTC()); err != nil {
 			log.Printf("supersede notice %s: %v", notice.ID, err)
 		}
-		return noticeNotSettled
+		return noticeNotSettled, nil
 	}
 	index, named := personnotice.MatchOption(notice, reply)
 	if !named {
 		if !notice.AllowFreeText {
-			return noticeNotSettled
+			return noticeNotSettled, nil
 		}
 		if itemIsApproval(item) {
 			if err := s.addDecisionNote(ctx, item, sourceID, reply); err != nil {
 				log.Printf("decision note for notice %s: %v", notice.ID, err)
-				return noticeNotSettled
+				return noticeNotSettled, nil
 			}
-			return noticeNoted
+			return noticeNoted, nil
 		}
+	}
+	if form, _ := noticeForm(item); form != nil {
+		// A reply answers a form of one question, as a choice or in words.
+		if len(form.Questions) != 1 {
+			return noticeNotSettled, nil
+		}
+		settled, problem, err := s.settleNoticeForm(ctx, notice, item, *form, replyAnswers(form.Questions[0], reply))
+		if err != nil {
+			return noticeNotSettled, nil
+		}
+		return settled, problem
 	}
 	answer := reply
 	if named {
@@ -445,25 +447,44 @@ func (s *Server) settleNoticeReply(ctx context.Context, notice store.PersonNotic
 		}
 	}
 	answer = truncateRunes(answer, store.PendingAnswerLimit)
-	// The notice is taken before the item is answered, so only the first
-	// reply settles it, and the item's supersede cannot race it.
+	return s.answerNoticeOnce(ctx, notice, item, answer, func() error {
+		return s.settleItemByReply(ctx, item, index, named, answer)
+	})
+}
+
+// answerNoticeOnce records answer as the notice's and then settles its item.
+// The notice is taken before the item is answered, so only the first reply or
+// press settles it, and the item's supersede cannot race it; a settlement that
+// fails gives the notice back, with the refusal's reason when its path refused
+// it as it would the Web's answer.
+func (s *Server) answerNoticeOnce(ctx context.Context, notice store.PersonNotice, item store.PendingItem, answer string, settle func() error) (noticeSettlement, *feishu.NoticeProblem) {
+	answer = truncateRunes(answer, store.PendingAnswerLimit)
 	won, err := s.store.AnswerPersonNotice(ctx, notice.ID, store.PendingAnsweredByPerson, answer, time.Now().UTC())
 	if err != nil {
 		log.Printf("answer notice %s: %v", notice.ID, err)
-		return noticeNotSettled
+		return noticeNotSettled, nil
 	}
 	if !won {
 		// Another reply answered it first: this one is a repeat, not an answer.
-		return noticeAnswered
+		return noticeAnswered, nil
 	}
-	if err := s.settleItemByReply(ctx, item, index, named, answer); err != nil {
+	if err := settle(); err != nil {
 		log.Printf("settle item %s from notice %s: %v", item.ID, notice.ID, err)
 		if _, err := s.store.ReopenPersonNotice(ctx, notice.ID, time.Now().UTC()); err != nil {
 			log.Printf("reopen notice %s: %v", notice.ID, err)
 		}
-		return noticeNotSettled
+		return noticeNotSettled, noticeRefusal(err)
 	}
-	return noticeAnswered
+	return noticeAnswered, nil
+}
+
+// noticeRefusal is the problem a card shows for a settlement its path refused
+// (a 4xx the Web shows too), nil for any other failure.
+func noticeRefusal(err error) *feishu.NoticeProblem {
+	if status := errorStatus(err); status < 400 || status >= 500 {
+		return nil
+	}
+	return &feishu.NoticeProblem{Reason: feishu.NoticeProblemRefused, Detail: err.Error()}
 }
 
 // settleItemByReply gives the item the person's answer through the path its
@@ -505,10 +526,16 @@ func (s *Server) answerQuestionInChat(ctx context.Context, item store.PendingIte
 	if item.MessageID == "" {
 		return errors.New("the question has no message to answer")
 	}
+	return s.sendQuestionReplyInChat(ctx, item, agentQuestionReplyAt(item.MessageID, item.QuestionIndex(), item.Title, answer))
+}
+
+// sendQuestionReplyInChat steers a question's reply envelope into its chat's
+// running turn, or queues it as the chat's next message, as the chat's
+// composer sends it.
+func (s *Server) sendQuestionReplyInChat(ctx context.Context, item store.PendingItem, text string) error {
 	if _, channelChat := s.messageChannelSessionOf(ctx, item.SessionID); channelChat {
 		return errors.New("the chat takes input only from its channel")
 	}
-	text := agentQuestionReplyAt(item.MessageID, item.QuestionIndex(), item.Title, answer)
 	if handled, err := s.answerAntigravityTurn(ctx, item.WorkspaceID, item.SessionID, text, 0); handled || err != nil {
 		return err
 	}
@@ -609,11 +636,31 @@ func (d feishuNoticeDesk) NoticeFacts(ctx context.Context, notice store.PersonNo
 		}
 	}
 	facts.Context = item.Excerpt
+	switch item.Source {
+	case store.PendingSourceQuestion, store.PendingSourceAssistantQuestion:
+		// The question is the card's title and form; around it, what led to it.
+		facts.Context = item.Context
+		if excerpt := strings.TrimSpace(item.Excerpt); facts.Context == "" && excerpt != strings.TrimSpace(item.Title) {
+			facts.Context = excerpt
+		}
+	case store.PendingSourceItemWait:
+		facts.Item, facts.Context = item.Context, ""
+	}
 	if notice.Kind == "hand_over" && strings.TrimSpace(item.Note) != "" {
 		facts.Context = item.Note
 	}
 	if item.ConnectorWrite != nil {
 		facts.Command = item.ConnectorWrite.Operation
+	}
+	if item.State != store.PendingOpen {
+		facts.Answer = item.Answer
+		return facts, nil
+	}
+	facts.Form, facts.Locked = noticeForm(item)
+	if facts.Form != nil && item.Source == store.PendingSourceQuestion {
+		if _, channelChat := d.s.messageChannelSessionOf(ctx, item.SessionID); channelChat {
+			facts.Form, facts.Locked = nil, feishu.NoticeLockedChannel
+		}
 	}
 	return facts, nil
 }
@@ -627,6 +674,18 @@ func (d feishuNoticeDesk) AnswerNotice(ctx context.Context, press feishu.NoticeP
 		return feishu.NoticeAnswer{}, err
 	}
 	outcome := feishu.NoticeUnsettled
+	if notice.State == store.NoticeSent && press.Form {
+		problem, err := d.answerForm(ctx, notice, press, &outcome)
+		if err != nil {
+			return feishu.NoticeAnswer{}, err
+		}
+		latest, err := d.noticeOfPress(ctx, press)
+		if err != nil {
+			return feishu.NoticeAnswer{}, err
+		}
+		return feishu.NoticeAnswer{Notice: latest, Outcome: outcome, Problem: problem}, nil
+	}
+	var problem *feishu.NoticeProblem
 	if notice.State == store.NoticeSent {
 		reply := strings.TrimSpace(press.Text)
 		if press.Option != "" {
@@ -636,7 +695,9 @@ func (d feishuNoticeDesk) AnswerNotice(ctx context.Context, press feishu.NoticeP
 			}
 			reply = notice.Options[index].Label
 		}
-		switch d.s.settleNoticeReply(ctx, notice, reply, press.PressID) {
+		var settled noticeSettlement
+		settled, problem = d.s.settleNoticeReply(ctx, notice, reply, press.PressID)
+		switch settled {
 		case noticeAnswered:
 			outcome = feishu.NoticeAnswered
 		case noticeNoted:
@@ -647,7 +708,34 @@ func (d feishuNoticeDesk) AnswerNotice(ctx context.Context, press feishu.NoticeP
 	if err != nil {
 		return feishu.NoticeAnswer{}, err
 	}
-	return feishu.NoticeAnswer{Notice: latest, Outcome: outcome}, nil
+	return feishu.NoticeAnswer{Notice: latest, Outcome: outcome, Problem: problem}, nil
+}
+
+// answerForm settles a press on the card's form through settleNoticeForm. An
+// item answered or withdrawn elsewhere ends the notice, so the card shows that.
+func (d feishuNoticeDesk) answerForm(ctx context.Context, notice store.PersonNotice, press feishu.NoticePress, outcome *feishu.NoticeOutcome) (*feishu.NoticeProblem, error) {
+	item, err := d.s.store.GetPendingItem(ctx, notice.UserID, notice.ItemID)
+	if err != nil {
+		return nil, fmt.Errorf("notice %s item: %w", notice.ID, err)
+	}
+	if item.State != store.PendingOpen {
+		if _, err := d.s.store.SupersedePersonNotices(ctx, item.ID, time.Now().UTC()); err != nil {
+			log.Printf("supersede notice %s: %v", notice.ID, err)
+		}
+		return nil, nil
+	}
+	form, _ := noticeForm(item)
+	if form == nil {
+		return nil, fmt.Errorf("item %s of notice %s takes no form", item.ID, notice.ID)
+	}
+	settled, problem, err := d.s.settleNoticeForm(ctx, notice, item, *form, pressAnswers(press))
+	if err != nil {
+		return nil, fmt.Errorf("notice %s: %w", notice.ID, err)
+	}
+	if settled == noticeAnswered {
+		*outcome = feishu.NoticeAnswered
+	}
+	return problem, nil
 }
 
 // noticeOfPress reads the notice whose card the press came from, and refuses

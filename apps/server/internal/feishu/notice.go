@@ -45,6 +45,10 @@ type NoticePress struct {
 	// Option is the index of the option pressed; empty for typed text.
 	Option string
 	Text   string
+	// Form says the press came from the card's form (NoticeForm): Option is
+	// then a choice of its one question, and Answers what the form held.
+	Form    bool
+	Answers map[int]NoticeQuestionAnswer
 	// PressID is the callback's event, which keeps a note from being recorded twice.
 	PressID string
 }
@@ -53,6 +57,8 @@ type NoticePress struct {
 type NoticeAnswer struct {
 	Notice  store.PersonNotice
 	Outcome NoticeOutcome
+	// Problem is why a submitted answer was not taken; the notice stays open.
+	Problem *NoticeProblem
 }
 
 // NoticeOutcome says what became of a press.
@@ -280,18 +286,19 @@ func (m *WSManager) settleNoticeCard(ctx context.Context, client botClient, pres
 	if m.Notices == nil {
 		return errors.New("notices are not connected")
 	}
-	if press.Option == "" && strings.TrimSpace(press.Text) == "" {
+	if !press.Form && press.Option == "" && strings.TrimSpace(press.Text) == "" {
 		return nil
 	}
 	answer, err := m.Notices.AnswerNotice(ctx, press)
 	if err != nil {
 		return err
 	}
-	var view NoticeView
-	switch answer.Outcome {
-	case NoticeNoted:
+	view := NoticeView{Problem: answer.Problem}
+	switch {
+	case answer.Problem != nil:
+	case answer.Outcome == NoticeNoted:
 		view.Note = strings.TrimSpace(press.Text)
-	case NoticeUnsettled:
+	case answer.Outcome == NoticeUnsettled:
 		view.Unsettled = true
 	}
 	card := BuildNoticeCard(answer.Notice, m.noticeFactsOf(ctx, answer.Notice), view, language)

@@ -361,6 +361,9 @@ func (m *WSManager) handleCardAction(ctx context.Context, event feishuevents.Eve
 			UserID: userID, AssistantID: chat.assistant.route.AssistantID, NoticeID: noticeID,
 			CardMessageID: cardMessageID, Option: option, Text: noticeText, PressID: event.ID,
 		}
+		if marker, _ := data.Action.Value[noticeFormMarker].(string); marker != "" {
+			press.Form, press.Answers = true, noticeFormAnswers(data.Action.FormValue)
+		}
 		m.settleNoticeCardInBackground(app.client, press, language)
 	case cardActionNoticeProbe:
 		m.answerNoticeProbeInBackground(app.client, cardMessageID, language, time.Now())

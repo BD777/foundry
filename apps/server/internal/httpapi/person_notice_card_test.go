@@ -86,7 +86,8 @@ func TestNoticeCardPressSettlesOnce(t *testing.T) {
 	}
 }
 
-// The card's facts are the assistant's name, the item's project and its words.
+// The card's facts are the assistant's name, the item's project, what led to
+// the question (not the question again: it is the card's title) and its form.
 func TestNoticeCardFactsReadTheItem(t *testing.T) {
 	t.Parallel()
 	f, agent := itemNoticeFixture(t, "question")
@@ -96,8 +97,8 @@ func TestNoticeCardFactsReadTheItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if facts.Context != "Which way q_facts?" || facts.Command != "" {
-		t.Fatalf("facts = %+v, want the item's words and no command", facts)
+	if facts.Context != "" || facts.Command != "" || facts.Form == nil || len(facts.Form.Questions[0].Choices) != 2 || facts.Locked != "" {
+		t.Fatalf("facts = %+v, want no repeated question, no command and a form of its two options", facts)
 	}
 }
 

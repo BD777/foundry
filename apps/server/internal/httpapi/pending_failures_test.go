@@ -524,7 +524,7 @@ func TestAntigravityQuotaCreatesOneNotifiableFailure(t *testing.T) {
 		t.Fatalf("failures = %+v", items)
 	}
 	item := items[0]
-	if kind, ok := personNoticeKind(item); !ok || kind != "ask" || canAnswerFromNotice(item) ||
+	if kind, ok := personNoticeKind(item); !ok || kind != "ask" || noticeTakesText(item) ||
 		item.FailureAccountID != "selected" || item.FailureResetAt != "" || item.Title != failure {
 		t.Fatalf("quota notice = %+v, kind = %q", item, kind)
 	}
