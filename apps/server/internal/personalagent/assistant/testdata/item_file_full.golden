@@ -1,0 +1,114 @@
+---
+# 由 Foundry 生成，只读，改动会被覆盖；改事项用 update_list（op claim 接手并替换当前 holder，op decide 记本人的决定）
+id: "pai_golden"
+title: "Ship the \"Q4\" report to finance"
+status: "done"
+closed: "2026-12-07T15:00:00Z"
+owner: "assistant"
+home: "ws_home"
+touches: ["ws_web","ws_data"]
+holder: "sess_lead"
+updated: "2026-12-07T15:00:00.123456789Z"
+revision: 42
+---
+
+# Ship the "Q4" report to finance
+
+## 目标
+
+本人原话：
+
+> make the report
+>   with charts
+> <b>&</b>
+
+摘要：
+
+**Done**: totals.
+
+- charts pending
+
+## 决定
+
+- ~~2026-12-01 16:00 UTC+8 · `pie_a` · Post a short text line~~（已被 `pie_b` 取代）
+  > 回一句
+- 2026-12-01 17:00 UTC+8 · `pie_b` · Charts too
+  > 要图
+- 2026-12-06 14:00 UTC+8 · `` · Ship it
+  > 发
+
+## 交付
+
+完成即：The quarterly report is sent
+
+- d1 [delivered] Totals
+  - 完成标准：All four are listed
+  - 备注：see the appendix
+  - 交付结论
+
+    **Q4** is 34.
+    Q3 is 30.
+
+  - [pr] Card PR (https://example.test/pull/3)
+  - [file] docs/totals.md
+  - 核验：passed (stale) · sess_verifier · 2026-12-07 21:00 UTC+8
+    - 方法：Recomputed
+    - 结论：Totals match
+    - [file] check.txt
+    - [url] Check (https://example.test/c)
+  - 上次打回：2026-12-02 17:00 UTC+8 · Please add Q4.
+  - 已验收：2026-12-07 22:30 UTC+8
+  - 提出：session sess_writer · 2026-12-01 16:00 UTC+8
+  - 最近更新：2026-12-07 22:00 UTC+8
+  - Helpers ended since this deliverable last changed: 2
+- d2 [planned] Appendix
+  - 完成标准待补 (done-when still to write)
+  - 提出：person · 2026-12-01 17:00 UTC+8
+  - Helpers ended since this deliverable last changed: 3
+- d3 [in_progress] Charts
+  - 完成标准：
+    - One chart per quarter
+    - Axis labels
+    - in the person's language
+  - Helpers ended since this deliverable last changed: 3
+
+## 进展
+
+- 进展：server done
+- 下一步：worker build
+
+## 证据
+
+- [test] passes (go test ./internal/x)，2026-12-07 15:30 UTC+8
+- looked fine，not a time
+- [pr]  (https://example.test/pull/9)
+
+## 帮手
+
+- sess_a — Server side — done
+- sess_b — Web — running（ws_web）
+- sess_c — failed（ws_web）
+- sess_d — Charts（ws_data）
+
+## 最近时间线
+
+- 2026-12-07 23:00 UTC+8 · foundry · closed
+- 2026-12-06 14:00 UTC+8 · person · decided：Ship it
+- 2026-12-06 13:00 UTC+8 · foundry · status_changed：done，all accepted
+- 2026-12-06 12:00 UTC+8 · assistant · plan_updated：d3 edited [planned → in_progress] · text "Chart" → "Charts" · doneWhen "One" → "- One chart" · person asked，d2 added
+- 2026-12-06 11:00 UTC+8 · session · deliverable_verified：d1，passed (stale)
+- 2026-12-05 11:00 UTC+8 · person · deliverable_rejected：d1，「Please add Q4.」
+- 2026-12-04 11:00 UTC+8 · person · needs_you_answered：asked，「go ahead」
+- 2026-12-03 11:00 UTC+8 · foundry · helper_ended：running → done，Server side，sess_a，ws_home
+- 2026-12-03 10:00 UTC+8 · session · claimed：replaced sess_old
+- 2026-12-03 09:00 UTC+8 · session · rehomed：inbox → ws_home
+- 2026-12-02 15:11 UTC+8 · assistant · summary_updated
+- 2026-12-02 15:10 UTC+8 · assistant · summary_updated
+- 2026-12-02 15:09 UTC+8 · assistant · summary_updated
+- 2026-12-02 15:08 UTC+8 · assistant · summary_updated
+- 2026-12-02 15:07 UTC+8 · assistant · summary_updated
+- 2026-12-02 15:06 UTC+8 · assistant · summary_updated
+- 2026-12-02 15:05 UTC+8 · assistant · summary_updated
+- 2026-12-02 15:04 UTC+8 · assistant · summary_updated
+- 2026-12-02 15:03 UTC+8 · assistant · summary_updated
+- 2026-12-02 15:02 UTC+8 · assistant · summary_updated

@@ -504,26 +504,6 @@ func DeliverableVerificationStale(d PersonalAgentItemDeliverable) bool {
 	return itemTimeAfter(d.EvidenceUpdatedAt, verified) || itemTimeAfter(d.DeliveredAt, verified)
 }
 
-// DeliverableHelpersEndedSince counts observed helper endings after the
-// deliverable's last recorded change (or creation of a legacy item).
-func DeliverableHelpersEndedSince(d PersonalAgentItemDeliverable, itemCreatedAt string, helpers []PersonalAgentTask) int {
-	at := d.UpdatedAt
-	if at == "" {
-		at = itemCreatedAt
-	}
-	changed, err := time.Parse(time.RFC3339Nano, at)
-	if err != nil {
-		return 0
-	}
-	count := 0
-	for _, helper := range helpers {
-		if itemTimeAfter(helper.EndedAt, changed) {
-			count++
-		}
-	}
-	return count
-}
-
 func itemTimeAfter(value string, reference time.Time) bool {
 	at, err := time.Parse(time.RFC3339Nano, value)
 	return err == nil && at.After(reference)

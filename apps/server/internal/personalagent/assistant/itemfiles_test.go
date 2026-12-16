@@ -34,7 +34,7 @@ func TestItemFileRendersFactsAndSections(t *testing.T) {
 	events = append(events, store.PersonalAgentItemEvent{At: "2026-11-21T07:59:00Z", Actor: "session", Kind: store.PersonalAgentItemEventRehomed,
 		Detail: &store.PersonalAgentItemEventDetail{To: "ws_home"}})
 
-	file := ItemFile(item, helpers, events, time.UTC)
+	file := itemFileOf(item, helpers, events, time.UTC)
 	head := "---\n" + ItemFileNotice + "\n" +
 		"id: \"pai_1\"\ntitle: \"Ship the \\\"items\\\" ledger\"\nstatus: \"open\"\nowner: \"assistant\"\nhome: \"ws_home\"\n" +
 		"touches: [\"ws_web\"]\nholder: \"sess_lead\"\nupdated: \"2026-11-21T08:00:00Z\"\nrevision: 7\n---\n"
@@ -59,7 +59,7 @@ func TestItemFileRendersFactsAndSections(t *testing.T) {
 		t.Fatal("the timeline kept an event older than the latest 20")
 	}
 
-	bare := ItemFile(store.PersonalAgentListItem{ID: "pai_2", Text: "Call mum", Status: store.PersonalAgentItemDone, Owner: "person"}, nil, nil, time.UTC)
+	bare := itemFileOf(store.PersonalAgentListItem{ID: "pai_2", Text: "Call mum", Status: store.PersonalAgentItemDone, Owner: "person"}, nil, nil, time.UTC)
 	for _, want := range []string{"touches: []\n", "holder: \"\"\n", "> Call mum\n", "## 进展\n\n（暂无）\n", "## 证据\n\n（暂无）\n", "## 帮手\n\n（暂无）\n", "## 最近时间线\n\n（暂无）\n"} {
 		if !strings.Contains(bare, want) {
 			t.Fatalf("missing %q in:\n%s", want, bare)
@@ -90,7 +90,7 @@ func TestItemFileListsDecisionsAndDeliverables(t *testing.T) {
 	for i := range 30 {
 		events = append(events, store.PersonalAgentItemEvent{At: fmt.Sprintf("2026-11-20T07:%02d:00Z", i), Actor: "assistant", Kind: "summary_updated"})
 	}
-	file := ItemFile(item, nil, events, time.UTC)
+	file := itemFileOf(item, nil, events, time.UTC)
 	for _, want := range []string{
 		"## 决定\n\n- ~~2026-11-19 06:00 UTC · `pie_a` · Post a short text line~~（已被 `pie_b` 取代）\n  > 回一句\n" +
 			"- 2026-11-19 07:00 UTC · `pie_b` · React with an emoji only\n  > 用表情\n",
@@ -102,7 +102,7 @@ func TestItemFileListsDecisionsAndDeliverables(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, file)
 		}
 	}
-	bare := ItemFile(store.PersonalAgentListItem{ID: "pai_2", Text: "Call mum", Status: store.PersonalAgentItemOpen, Owner: "person"}, nil, nil, time.UTC)
+	bare := itemFileOf(store.PersonalAgentListItem{ID: "pai_2", Text: "Call mum", Status: store.PersonalAgentItemOpen, Owner: "person"}, nil, nil, time.UTC)
 	for _, want := range []string{"## 决定\n\n（暂无）\n", "## 交付\n\n（暂无）\n"} {
 		if !strings.Contains(bare, want) {
 			t.Fatalf("missing %q in:\n%s", want, bare)
@@ -140,7 +140,7 @@ func TestItemFileTimesInPersonZone(t *testing.T) {
 		{"New York", zone("America/New_York"), "2026-11-20 18:15 UTC-5", "2026-11-20 22:30 UTC-5", "2026-11-20 22:09 UTC-5"},
 		{"Kolkata", zone("Asia/Kolkata"), "2026-11-21 04:45 UTC+5:30", "2026-11-21 09:00 UTC+5:30", "2026-11-21 08:39 UTC+5:30"},
 	} {
-		file := ItemFile(item, nil, events, c.location)
+		file := itemFileOf(item, nil, events, c.location)
 		for _, want := range []string{
 			"updated: \"2026-11-21T03:09:53.337313233Z\"\n",
 			"## 决定\n\n- " + c.decision + " · `pie_a` · Use the offset\n",
@@ -177,7 +177,7 @@ func TestItemFileShowsDeliverableTrustFacts(t *testing.T) {
 			{ID: "d3", Text: "Charts", DoneWhen: "- One chart per quarter\n- Axis labels in the person's language", State: "planned"},
 		},
 	}}
-	file := ItemFile(item, helpers, nil, time.UTC)
+	file := itemFileOf(item, helpers, nil, time.UTC)
 	if strings.Contains(file, "confirmed") || strings.Contains(file, "draft") {
 		t.Errorf("item file still shows the removed confirmation step:\n%s", file)
 	}
@@ -197,11 +197,11 @@ func TestItemFileShowsDeliverableTrustFacts(t *testing.T) {
 func TestItemFileShowsWhenAClosedItemClosed(t *testing.T) {
 	t.Parallel()
 	done := store.PersonalAgentListItem{ID: "pai_done", Text: "Ship equity valuation", Status: store.PersonalAgentItemDone, Owner: "assistant", ClosedAt: "2026-12-09T11:46:12Z"}
-	if file := ItemFile(done, nil, nil, time.UTC); !strings.Contains(file, "status: \"done\"\nclosed: \"2026-12-09T11:46:12Z\"\n") {
+	if file := itemFileOf(done, nil, nil, time.UTC); !strings.Contains(file, "status: \"done\"\nclosed: \"2026-12-09T11:46:12Z\"\n") {
 		t.Fatalf("closed item front matter:\n%s", file)
 	}
 	done.Status, done.ClosedAt = store.PersonalAgentItemOpen, ""
-	if file := ItemFile(done, nil, nil, time.UTC); strings.Contains(file, "closed:") {
+	if file := itemFileOf(done, nil, nil, time.UTC); strings.Contains(file, "closed:") {
 		t.Fatalf("a reopened item still shows closed:\n%s", file)
 	}
 }

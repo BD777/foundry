@@ -807,8 +807,8 @@ type listItemView struct {
 	ClosedAt     string                `json:"closedAt,omitempty"`
 	ArchivedAt   string                `json:"archivedAt,omitempty"`
 	Helpers      []listHelperView      `json:"helpers,omitempty"`
-	// Activity and HolderState are ItemRuntimes', as the items page shows
-	// them.
+	// Activity and HolderState are derived when read (ItemRuntimes), as
+	// the items page shows them.
 	Activity    *store.PersonalAgentItemActivity `json:"activity,omitempty"`
 	HolderState *store.PersonalAgentItemHolder   `json:"holder,omitempty"`
 }
@@ -875,22 +875,13 @@ func (s *Service) ReadList(ctx context.Context, scope Scope, args map[string]jso
 			return listPage{}, err
 		}
 	}
-	visible := make(map[string][]store.PersonalAgentTask, len(page.Items))
-	for _, item := range page.Items {
-		for _, helper := range page.Helpers[item.ID] {
-			if !helper.PersonTracked || scope.Reaches(helper.WorkspaceID) {
-				visible[item.ID] = append(visible[item.ID], helper)
-			}
-		}
-	}
-	runtimes, err := s.ItemRuntimes(ctx, scope.Agent.UserID, page.Items, visible, time.Now())
+	views, err := s.ItemViews(ctx, scope.Agent.UserID, page.Items, page.Helpers, scope.Reaches)
 	if err != nil {
 		return listPage{}, err
 	}
-	items := make([]listItemView, 0, len(page.Items))
-	for _, item := range page.Items {
-		runtime := runtimes[item.ID]
-		items = append(items, listItemViewOf(item, visible[item.ID], s.isAssistantWorkspace(ctx), &runtime))
+	items := make([]listItemView, 0, len(views))
+	for _, view := range views {
+		items = append(items, listItemViewOf(view))
 	}
 	return listPage{Now: time.Now().In(location).Format("2006-01-02 15:04 MST"), Total: page.Total, Offset: page.Offset,
 		NextOffset: page.NextOffset, Items: items, Operations: operations}, nil
@@ -908,27 +899,23 @@ func closedSinceOf(value string, location *time.Location) (time.Time, error) {
 	return time.Time{}, &personalagent.Refusal{Status: http.StatusBadRequest, Err: errors.New("closedSince is a date (2026-10-13) or a time (RFC 3339)")}
 }
 
-// listItemViewOf is an item as read_list shows it, with its helpers and, when
-// known, its runtime (ItemRuntimes).
-func listItemViewOf(item store.PersonalAgentListItem, helpers []store.PersonalAgentTask, isAssistantWorkspace func(string) bool, runtime *ItemRuntime) listItemView {
-	view := listItemView{ID: item.ID, Revision: item.Revision, Text: item.Text, When: item.When, At: item.At, Owner: item.Owner, Status: item.Status,
-		Home: item.HomeWorkspaceID, Touches: store.ItemTouches(item.HomeWorkspaceID, helpers), Holder: item.HolderSessionID,
-		Summary: item.Summary, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt, ClosedAt: item.ClosedAt, ArchivedAt: item.ArchivedAt}
-	if plan := store.ItemFileRefWorkspaces(item, helpers, isAssistantWorkspace); plan != nil {
+// listItemViewOf is an item's view (ItemViews) as read_list shows it.
+func listItemViewOf(item store.PersonalAgentItem) listItemView {
+	view := listItemView{ID: item.ID, Revision: int64(item.Revision), Text: item.Text, When: item.When, At: item.At, Owner: item.Owner, Status: item.Status,
+		Home: item.HomeWorkspaceID, Touches: item.Touches, Holder: item.HolderSessionID,
+		Summary: item.Summary, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt, ClosedAt: item.ClosedAt, ArchivedAt: item.ArchivedAt,
+		Activity: item.Activity, HolderState: item.Holder}
+	if plan := item.Plan; plan != nil {
 		view.Outcome = plan.Outcome
 		for _, d := range plan.Deliverables {
-			view.Deliverables = append(view.Deliverables, listDeliverableView{d, store.DeliverableHelpersEndedSince(d, item.CreatedAt, helpers)})
+			view.Deliverables = append(view.Deliverables, listDeliverableView{d, helpersEndedSince(d, item.CreatedAt, item.Helpers)})
 		}
 	}
 	if utf8.RuneCountInString(item.Quote) <= listQuoteLimit {
 		view.Quote = item.Quote
 	}
-	for _, task := range helpers {
-		view.Helpers = append(view.Helpers, listHelperView{SessionID: task.SessionID, Title: task.Title, Status: task.Status})
-	}
-	if runtime != nil {
-		activity := runtime.Activity
-		view.Activity, view.HolderState = &activity, runtime.Holder
+	for _, helper := range item.Helpers {
+		view.Helpers = append(view.Helpers, listHelperView{SessionID: helper.SessionID, Title: helper.Title, Status: helper.Status})
 	}
 	return view
 }
@@ -1659,13 +1646,4 @@ func (s *Service) itemWaitAnswered(ctx context.Context, userID, itemID, key stri
 		}
 	}
 	return false, nil
-}
-
-// isAssistantWorkspace reports whether a workspace is a person's assistant
-// workspace (store.ItemFileRefWorkspaces does not place helpers' files there).
-func (s *Service) isAssistantWorkspace(ctx context.Context) func(string) bool {
-	return func(id string) bool {
-		workspace, err := s.store.GetWorkspace(ctx, id)
-		return err == nil && workspace.Kind == store.WorkspaceKindPersonalAgent
-	}
 }

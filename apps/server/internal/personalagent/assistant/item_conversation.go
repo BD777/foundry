@@ -143,13 +143,27 @@ func (s *Service) ItemConversationSessions(ctx context.Context, agent store.Pers
 	return ids, nil
 }
 
-// itemFacts is the item as Foundry states it in the turn context: structured fields, the person's words it rests on,
-// and where its file is when the item has a home.
+// itemFacts is the item's view (ItemViews) as Foundry states it in the turn
+// context: structured fields, the person's words it rests on, where its file
+// is when the item has a home, and what is happening on it now.
 func (s *Service) itemFacts(ctx context.Context, agent store.PersonalAgent, itemID string) (string, error) {
-	item, err := s.conversationItem(ctx, agent, itemID)
+	listItem, err := s.conversationItem(ctx, agent, itemID)
 	if err != nil {
 		return "", err
 	}
+	helpers, err := s.store.ListPersonalAgentItemHelpers(ctx, agent.ID, itemID)
+	if err != nil {
+		return "", err
+	}
+	views, err := s.ItemViews(ctx, agent.UserID, []store.PersonalAgentListItem{listItem}, map[string][]store.PersonalAgentTask{itemID: helpers}, nil)
+	if err != nil {
+		return "", err
+	}
+	return itemFactsText(views[0])
+}
+
+// itemFactsText is an item's view as the turn context states it.
+func itemFactsText(item store.PersonalAgentItem) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Item: %s\nText: %s\n", item.ID, item.Text)
 	if item.When != "" {
@@ -181,6 +195,13 @@ func (s *Service) itemFacts(ctx context.Context, agent store.PersonalAgent, item
 		fmt.Fprintf(&out, "Holder: %s\n", item.HolderSessionID)
 	} else {
 		out.WriteString("Holder: none\n")
+	}
+	if item.Activity != nil {
+		activity, err := json.Marshal(item.Activity)
+		if err != nil {
+			return "", fmt.Errorf("encode item activity: %w", err)
+		}
+		fmt.Fprintf(&out, "Activity (what is happening on it now, derived by Foundry): %s\n", activity)
 	}
 	return out.String(), nil
 }

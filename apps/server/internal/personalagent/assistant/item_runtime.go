@@ -26,14 +26,11 @@ type ItemRuntime struct {
 // holders' and helpers' sessions, latest steps, requests and answer markers)
 // and derives each item's runtime, by item id.
 func (s *Service) ItemRuntimes(ctx context.Context, userID string, items []store.PersonalAgentListItem, helpers map[string][]store.PersonalAgentTask, now time.Time) (map[string]ItemRuntime, error) {
-	runtimes := make(map[string]ItemRuntime, len(items))
 	if len(items) == 0 {
-		return runtimes, nil
+		return map[string]ItemRuntime{}, nil
 	}
-	ids := make([]string, 0, len(items))
 	var sessionIDs []string
 	for _, listItem := range items {
-		ids = append(ids, listItem.ID)
 		if listItem.HolderSessionID != "" {
 			sessionIDs = append(sessionIDs, listItem.HolderSessionID)
 		}
@@ -46,6 +43,20 @@ func (s *Service) ItemRuntimes(ctx context.Context, userID string, items []store
 	sessions, err := s.store.HelperSessionStates(ctx, sessionIDs)
 	if err != nil {
 		return nil, err
+	}
+	return s.itemRuntimes(ctx, userID, items, helpers, sessions, now)
+}
+
+// itemRuntimes is ItemRuntimes over the sessions of the items' holders and
+// helpers, already read.
+func (s *Service) itemRuntimes(ctx context.Context, userID string, items []store.PersonalAgentListItem, helpers map[string][]store.PersonalAgentTask, sessions map[string]store.HelperSessionState, now time.Time) (map[string]ItemRuntime, error) {
+	runtimes := make(map[string]ItemRuntime, len(items))
+	if len(items) == 0 {
+		return runtimes, nil
+	}
+	ids := make([]string, 0, len(items))
+	for _, listItem := range items {
+		ids = append(ids, listItem.ID)
 	}
 	operations, err := s.store.LatestPersonalAgentOperations(ctx, userID, ids)
 	if err != nil {

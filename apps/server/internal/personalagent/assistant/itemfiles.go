@@ -144,6 +144,20 @@ func (s *Service) writeItemFiles(ctx context.Context, workspaceID string, change
 	if err != nil {
 		return err
 	}
+	var written []store.PersonalAgentListItem
+	for _, item := range items {
+		if itemFileID.MatchString(item.ID) && (changed == nil || changed[item.ID]) {
+			written = append(written, item)
+		}
+	}
+	views, err := s.itemViews(ctx, owner, written, helpers, nil, false)
+	if err != nil {
+		return err
+	}
+	viewOf := make(map[string]store.PersonalAgentItem, len(views))
+	for _, view := range views {
+		viewOf[view.ID] = view
+	}
 	if changed == nil && len(items) == 0 {
 		// A workspace no item ever had as its home has no files to prune:
 		// a full pass asks its device nothing.
@@ -186,7 +200,7 @@ func (s *Service) writeItemFiles(ctx context.Context, workspaceID string, change
 			location = s.PersonLocation(ctx, agent)
 			locations[item.AssistantID] = location
 		}
-		content := ItemFile(item, helpers[item.ID], events, location)
+		content := ItemFile(viewOf[item.ID], events, location)
 		name := item.ID + ".md"
 		key := workspaceID + "/" + item.ID
 		sum := sha256.Sum256([]byte(content))
@@ -227,17 +241,19 @@ func (s *Service) writeItemFiles(ctx context.Context, workspaceID string, change
 	return firstErr
 }
 
-// ItemFile is an item as its home's agents read it: front matter with its
-// facts, then its goal, progress, evidence, helpers and latest events. The
-// front matter keeps RFC 3339; the times people read are in location.
-func ItemFile(item store.PersonalAgentListItem, helpers []store.PersonalAgentTask, events []store.PersonalAgentItemEvent, location *time.Location) string {
+// ItemFile is an item's view (ItemViews) as its home's agents read it: front
+// matter with its facts, then its goal, progress, evidence, helpers and latest
+// events. What is derived when read (activity, holder state, Needs you) stays
+// out: the file is rewritten only when the item changes. The front matter
+// keeps RFC 3339; the times people read are in location.
+func ItemFile(item store.PersonalAgentItem, events []store.PersonalAgentItemEvent, location *time.Location) string {
 	var out strings.Builder
 	out.WriteString("---\n")
 	out.WriteString(ItemFileNotice + "\n")
 	field := func(key string, value any) {
 		fmt.Fprintf(&out, "%s: %s\n", key, yamlValue(value))
 	}
-	touches := store.ItemTouches(item.HomeWorkspaceID, helpers)
+	touches := item.Touches
 	if touches == nil {
 		touches = []string{}
 	}
@@ -341,7 +357,7 @@ func ItemFile(item store.PersonalAgentListItem, helpers []store.PersonalAgentTas
 		if d.UpdatedAt != "" {
 			fmt.Fprintf(&out, "  - 最近更新：%s\n", zonedTime(d.UpdatedAt, location))
 		}
-		fmt.Fprintf(&out, "  - Helpers ended since this deliverable last changed: %d\n", store.DeliverableHelpersEndedSince(d, item.CreatedAt, helpers))
+		fmt.Fprintf(&out, "  - Helpers ended since this deliverable last changed: %d\n", helpersEndedSince(d, item.CreatedAt, item.Helpers))
 	}
 	if len(plan.Deliverables) == 0 {
 		none()
@@ -379,7 +395,7 @@ func ItemFile(item store.PersonalAgentListItem, helpers []store.PersonalAgentTas
 	}
 
 	section("帮手")
-	for _, helper := range helpers {
+	for _, helper := range item.Helpers {
 		line := "- " + helper.SessionID
 		if title := itemFileLine(helper.Title); title != "" {
 			line += " — " + title
@@ -392,7 +408,7 @@ func ItemFile(item store.PersonalAgentListItem, helpers []store.PersonalAgentTas
 		}
 		out.WriteString(line + "\n")
 	}
-	if len(helpers) == 0 {
+	if len(item.Helpers) == 0 {
 		none()
 	}
 

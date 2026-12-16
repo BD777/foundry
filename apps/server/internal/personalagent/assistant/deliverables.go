@@ -99,8 +99,12 @@ func (s *Service) readVerifierItem(ctx context.Context, scope Scope) (listPage, 
 	helpers = slices.DeleteFunc(helpers, func(helper store.PersonalAgentTask) bool {
 		return !scope.Reaches(helper.WorkspaceID)
 	})
+	views, err := s.ItemViews(ctx, scope.Agent.UserID, []store.PersonalAgentListItem{item}, map[string][]store.PersonalAgentTask{item.ID: helpers}, scope.Reaches)
+	if err != nil {
+		return listPage{}, err
+	}
 	return listPage{
 		Now:   time.Now().In(s.PersonLocation(ctx, scope.Agent)).Format("2006-01-02 15:04 MST"),
-		Total: 1, Items: []listItemView{listItemViewOf(item, helpers, s.isAssistantWorkspace(ctx), nil)}, Operations: []store.PersonalAgentOperation{},
+		Total: 1, Items: []listItemView{listItemViewOf(views[0])}, Operations: []store.PersonalAgentOperation{},
 	}, nil
 }
