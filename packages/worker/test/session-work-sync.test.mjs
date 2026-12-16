@@ -47,6 +47,7 @@ function cursorServer({ pageSize = 100 } = {}) {
   let seq = 0;
   const server = {
     requests: [],
+    sweepRevision: 0,
     put(item) {
       // The server stores and answers fields in its own order.
       const observation = Object.fromEntries(
@@ -70,6 +71,7 @@ function cursorServer({ pageSize = 100 } = {}) {
         cursor,
         items: body?.items?.length ?? 0,
         bytes: init?.body?.length ?? 0,
+        sweepRevision: body?.coverage?.sweepRevision,
       });
       for (const item of body?.items || []) {
         const stored = rows.get(item.id)?.item;
@@ -93,6 +95,7 @@ function cursorServer({ pageSize = 100 } = {}) {
           operations: [],
           barrier: false,
           coverage: {},
+          sweepRevision: server.sweepRevision,
         }),
         { headers: { "Content-Type": "application/json" } },
       );
@@ -170,6 +173,52 @@ test("an unchanged inventory is read by cursor, reported once, and the sweep bac
     "only the controlled item is reported",
   );
   assert.equal(supervisor.nextDelay(), 3000);
+});
+
+test("item reports repeat the last sweep's acknowledgement until the sweep's end replaces it", async (t) => {
+  // CHAT-36: a batch sending "0" withdrew the acknowledgement, so every
+  // sweep with changes flipped the stored coverage 0 -> N and back.
+  const server = cursorServer();
+  server.sweepRevision = 7;
+  server.put(schedule("work_a"));
+  const { supervisor } = await supervisorFor(t, server);
+  await supervisor.start("http://isolated.invalid");
+  await supervisor.stop();
+  const reported = (requests) =>
+    requests
+      .filter((r) => r.method === "POST")
+      .map((r) => [r.items > 0, r.sweepRevision]);
+  assert.deepEqual(
+    reported(server.requests.splice(0)),
+    [
+      [true, "0"],
+      [false, "7"],
+    ],
+    "before any sweep completed nothing is acknowledged",
+  );
+
+  // A new control (operation 8) arrives with a changed item: its batch
+  // keeps the completed sweep's 7 and only the sweep's end names 8.
+  server.sweepRevision = 8;
+  server.put({ ...schedule("work_a"), desiredState: "paused", revision: 2 });
+  await supervisor.tick();
+  assert.deepEqual(reported(server.requests.splice(0)), [
+    [true, "7"],
+    [false, "8"],
+  ]);
+
+  // A changed item with no new control: no report names another revision.
+  server.put({ ...schedule("work_a"), desiredState: "enabled", revision: 3 });
+  await supervisor.tick();
+  const sweep = reported(server.requests.splice(0));
+  assert.ok(
+    sweep.some(([items]) => items),
+    "the change is reported",
+  );
+  assert.deepEqual(
+    new Set(sweep.map(([, revision]) => revision)),
+    new Set(["8"]),
+  );
 });
 
 test("deletions on the server leave the local inventory", async (t) => {

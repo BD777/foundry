@@ -14,10 +14,12 @@ export * from "./skills";
 export * from "./workspaces";
 export * from "./issues";
 export {
-  assistantConversationIndex,
+  assistantConversationBreaks,
   assistantHomeUnread,
   assistantInbox,
   assistantItemDetail,
+  assistantItemModelHistory,
+  assistantItemOperations,
   assistantItemPages,
   assistantItems,
   assistantItemsPageSize,
@@ -27,9 +29,9 @@ export {
   readAssistantItem,
   readAssistantItems,
   readAssistantItemsPage,
-  ConversationMembershipError,
   failedReadRetryMs,
-  type AssistantConversationIndex,
+  itemSeen,
+  withListItems,
   type AssistantItemsParams,
   type AssistantWork,
 } from "./personal-agent";
@@ -37,6 +39,7 @@ export {
   assistantChannels,
   assistantKnowledge,
   assistantMaintenance,
+  assistantNotifyInstances,
   assistantRuns,
   readAssistantChannels,
   readKnowledgeEntries,

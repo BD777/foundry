@@ -7,6 +7,7 @@ export const pending: Translation<typeof en> = {
     intro:
       "所有等你的事都在这一个列表里：你的对话、助理交出去的工作、你的账号和设备。",
     unreadChats: "未读会话",
+    unreadReplies: "未读回复",
     unreadChatsCount: "未读会话 {{count}}",
     loadingUnread: "正在读取未读会话…",
     unreadFailed: "无法读取未读会话。",
@@ -58,6 +59,7 @@ export const pending: Translation<typeof en> = {
     reminder: "到点提醒",
     digest: "每日小结",
     item_done: "事项已完成",
+    item_attention: "事项需要你看一下",
   },
   state: {
     open: "未处理",
@@ -133,6 +135,7 @@ export const pending: Translation<typeof en> = {
     showContext: "显示上下文",
     hideContext: "收起上下文",
     showMore: "显示全部",
+    deliveredRefs: "交付物",
     showLess: "收起",
     options: "选项",
     recommended: "推荐",

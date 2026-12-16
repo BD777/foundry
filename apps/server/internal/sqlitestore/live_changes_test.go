@@ -33,6 +33,12 @@ func (o *liveObserverForTest) AccountDataChanged(userID, workspaceID string, dat
 	o.told = append(o.told, userID+"/"+workspaceID+":"+strings.Join(names, ","))
 }
 
+func (o *liveObserverForTest) AssistantItemsSeen(userID string, itemIDs ...string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.told = append(o.told, "seen "+userID+":"+strings.Join(itemIDs, ","))
+}
+
 func (o *liveObserverForTest) SessionWorkChanged(workspaceID, sessionID string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()

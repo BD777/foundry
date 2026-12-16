@@ -30,6 +30,13 @@ export interface PersonalAgentOperation {
   status: string;
   reason?: string;
   sessionId?: string;
+  /** The session the step waits or failed on: the item's other running executor, or its busy target. */
+  conflictSessionId?: string;
+  /** When the step began waiting for its current reason, and how many rounds it waited. */
+  waitingSince?: string;
+  attempts?: number;
+  /** The last state the item's conversation was told of ("stalled:<reason>", "failed:<reason>"). */
+  noticedReason?: string;
   revision: number;
   createdAt: string;
   updatedAt: string;

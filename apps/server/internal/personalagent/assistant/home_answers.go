@@ -15,9 +15,10 @@ import (
 // view. The marker is state, not a judgement: any turn source counts, a
 // helper's report included, and the person's own messages never do.
 
-// RecordHomeAnswer notes a home-conversation turn that ended with an
-// answer in the person's general conversation. Helpers, message channels,
-// item conversations and utility sessions have their own destinations.
+// RecordHomeAnswer notes a turn of the person's conversation with their
+// assistant that ended with an answer: on the home conversation, or on the
+// item whose own conversation it is (DEV-419). Helpers, message channels
+// and utility sessions have their own destinations.
 func (s *Service) RecordHomeAnswer(ctx context.Context, session store.AgentSession) {
 	if session.ParentSessionID != "" || strings.TrimSpace(session.Response) == "" {
 		return
@@ -32,20 +33,31 @@ func (s *Service) RecordHomeAnswer(ctx context.Context, session store.AgentSessi
 	if err != nil || agent.UserID != session.CreatedByUserID {
 		return
 	}
-	_, err = s.store.PersonalAgentConversationItem(ctx, agent.ID, session.ID, session.Input.ID)
-	if !errors.Is(err, store.ErrNotFound) {
-		if err != nil {
-			log.Printf("personal agent %s: resolve home answer conversation: %v", agent.ID, err)
-		}
-		return
-	}
 	at := session.CompletedAt
 	if at == "" {
 		at = time.Now().UTC().Format(time.RFC3339Nano)
 	}
+	itemID, err := s.conversationItemID(ctx, agent, session)
+	if err != nil {
+		log.Printf("personal agent %s: resolve home answer conversation: %v", agent.ID, err)
+		return
+	}
+	if itemID != "" {
+		// An item's own conversation keeps its own unread marker (DEV-419).
+		if err := s.store.MarkPersonalAgentItemAnswer(ctx, agent.ID, itemID, at); err != nil && !errors.Is(err, store.ErrNotFound) {
+			log.Printf("personal agent %s: mark item %s answer: %v", agent.ID, itemID, err)
+		}
+		return
+	}
 	if err := s.store.MarkAssistantHomeAnswer(ctx, agent.ID, at); err != nil {
 		log.Printf("personal agent %s: mark home answer: %v", agent.ID, err)
 	}
+}
+
+// MarkItemSeen records that the person is looking at an item's own
+// conversation (DEV-419).
+func (s *Service) MarkItemSeen(ctx context.Context, agent store.PersonalAgent, itemID string) (store.PersonalAgentItemAnswer, error) {
+	return s.store.MarkPersonalAgentItemSeen(ctx, agent.ID, itemID)
 }
 
 // MarkHomeSeen records that the person is looking at the home conversation:

@@ -12,6 +12,13 @@ type coalesced struct {
 	again   bool
 }
 
+// idle reports whether no run is pending or under way.
+func (c *coalesced) idle() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.running
+}
+
 // trigger runs job on hub's work group unless a run is already pending,
 // which then runs once more. Coalesced jobs of different devices, and of
 // one device's claims and queued sends, never wait for each other: none

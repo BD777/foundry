@@ -37,6 +37,7 @@ import (
 type Backend interface {
 	store.ComposerSkillStore
 	store.Store
+	store.AgentSessionBatchStore
 	store.AccountStore
 	store.SessionConnectorGrantStore
 	store.OwnershipStore
@@ -431,6 +432,8 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 		server.resourceLeasesDeviceConnected(ctx, deviceID)
 		// The assistant hears what waited for the computer.
 		server.assistant.DeviceBack(ctx, deviceID)
+		// The items its sessions hold or help with are looked at again.
+		server.assistant.DeviceSessionsChanged(ctx, deviceID)
 		// Item files that changed while the device was away are written.
 		server.hub.work.Go(func() { server.assistant.ProjectDeviceItemFiles(ctx, deviceID) })
 		// A workspace move waiting for this device goes on.
@@ -451,7 +454,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.sessionService.OnInboxMessageFailed(server.childMessageFailed)
 	// The person's message to their assistant goes before what sessions sent it.
 	server.sessionService.SetPersonFirst(server.assistant.PersonFirst)
-	server.sessionService.SetStaleInboxCheck(server.staleInboxItem)
+	server.sessionService.SetStaleInboxCheck(server.assistant.StaleItemNotice)
 	sessionEvents.Observe(sessions.Observers{
 		// A change of a session's state: a scheduled run's outcome, what
 		// its or its parent's work list shows, its Feishu card, the chat's queued messages, the chat's title, the

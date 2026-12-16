@@ -5,6 +5,7 @@ import {
   cancelWorkspaceArchive,
   createArchiveDownloadLink,
   createSessionFileDownloadLink,
+  createWorkspaceFileDownloadLink,
   getWorkspaceArchive,
   isAbortError,
   startNativeDownload,
@@ -199,6 +200,28 @@ export function downloadSessionFile(file: {
     (signal, show) =>
       requestDeviceFile(
         () => createSessionFileDownloadLink(file, { signal }),
+        signal,
+        () => show({ description: t("retrying") }),
+      ),
+  );
+}
+
+/** One file of a workspace, by its path in the workspace. */
+export function downloadWorkspaceFile(file: {
+  workspaceId: string;
+  path: string;
+}): void {
+  const name = baseName(file.path) ?? "download";
+  void withDownloadToast(
+    `workspace-file:${file.workspaceId}:${file.path}`,
+    {
+      done: t("done", { name }),
+      failed: t("failed", { name }),
+      title: t("preparingFile", { name }),
+    },
+    (signal, show) =>
+      requestDeviceFile(
+        () => createWorkspaceFileDownloadLink(file, { signal }),
         signal,
         () => show({ description: t("retrying") }),
       ),

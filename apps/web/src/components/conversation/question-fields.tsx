@@ -61,7 +61,7 @@ export function QuestionBackground({
   const { t } = useTranslation("conversation");
   return (
     <QuestionProse
-      clamp={2}
+      clamp={12}
       className="fdy-pending-question-background"
       expandOnFocus
       previewLabel={t("question.background")}

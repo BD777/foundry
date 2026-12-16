@@ -57,6 +57,12 @@ func TestWorkspaceDigestSummaryLoop(t *testing.T) {
 	if claimed, _ := db.ClaimWorkspaceDigestSummary(ctx, userID, "ws_home", "sess_2", "rev1"); claimed {
 		t.Fatal("a second summary session claimed a running one")
 	}
+	if claimed, err := db.ClaimWorkspaceDigestSummary(ctx, userID, "ws_home", "sess_1", "rev-stale"); err != nil || !claimed {
+		t.Fatalf("the running session's claim again = %v, %v", claimed, err)
+	}
+	if record, err := db.WorkspaceDigestForSummarySession(ctx, "sess_1"); err != nil || record.PendingRev != "rev1" {
+		t.Fatalf("after claiming again: %+v, %v", record, err)
+	}
 	// A change while it runs is due again after it.
 	if err := db.SaveWorkspaceDigest(ctx, digestRecord(userID, "ws_home", "rev2", "2026-10-15T02:00:00Z")); err != nil {
 		t.Fatal(err)

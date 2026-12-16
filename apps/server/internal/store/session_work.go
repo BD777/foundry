@@ -190,6 +190,8 @@ func WorkRunInputID(sessionID, runID string) string {
 type WorkStore interface {
 	ListWorkspaceServices(context.Context, string) ([]SessionWork, error)
 	SessionWorkSources(context.Context, string) ([]AgentSession, error)
+	// SessionWorkSourcesOf is SessionWorkSources of many roots in one read.
+	SessionWorkSourcesOf(context.Context, []string) ([]AgentSession, error)
 	SaveWorkCoverage(context.Context, string, map[string]string) error
 	// SessionsShowingDeviceWork are the sessions whose work list shows
 	// work with the device's coverage: those of the device that list a

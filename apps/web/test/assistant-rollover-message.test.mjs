@@ -76,7 +76,7 @@ function homeSession(id, at, prompt, overrides = {}) {
 let sessions;
 let inbox;
 let breaks;
-/** When set, each session-list read waits here until released (a slow server). */
+/** When set, each thread read waits here until released (a slow server). */
 let heldLists;
 
 globalThis.fetch = async (url, init = {}) => {
@@ -87,24 +87,16 @@ globalThis.fetch = async (url, init = {}) => {
       status,
       headers: { "Content-Type": "application/json" },
     });
-  if (method === "GET" && target.pathname === "/api/agent-sessions") {
+  if (method === "GET" && target.pathname.endsWith("/home-thread")) {
     // The answer is what the server held when the read reached it.
-    const listed = sessions.map((session) => ({
-      ...session,
-      events: undefined,
-    }));
+    const answer = { sessions: [...sessions], earlier: [] };
     if (heldLists) await new Promise((release) => heldLists.push(release));
-    return json(listed);
+    return json(answer);
   }
   const one = sessions.find(
     (session) => target.pathname === `/api/agent-sessions/${session.id}`,
   );
   if (method === "GET" && one) return json(one);
-  if (
-    method === "GET" &&
-    target.pathname.endsWith("/item-conversation-sessions")
-  )
-    return json([]);
   if (method === "GET" && target.pathname.endsWith("/conversation-breaks"))
     return json(breaks);
   if (method === "GET" && target.pathname.endsWith("/inbox"))
@@ -126,8 +118,6 @@ globalThis.fetch = async (url, init = {}) => {
     inbox = [entry];
     return json(entry, 202);
   }
-  if (method === "GET" && target.pathname.endsWith("/channels"))
-    return json({ channels: [] });
   throw new Error(`unexpected ${method} ${target.pathname}`);
 };
 
@@ -162,7 +152,12 @@ const personLines = (view) =>
 
 // What a test leaves held in the live store is dropped: the next test reads
 // anew, and no held entry keeps the process alive.
-afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
+afterEach(async () => {
+  (await import("../src/live/index.ts")).liveStore.clear();
+  (
+    await import("../src/features/personal-agent/assistant-threads.ts")
+  ).clearAssistantThreads();
+});
 
 test("a message answered in a new part of the conversation stays shown", async () => {
   sessions = [homeSession("sess_a", earlierAt, "earlier question")];
@@ -227,42 +222,49 @@ test("a delivered message stays shown while the list does not have its new sessi
   }
 });
 
-test("reads asked for faster than a slow server answers still show the new session", async () => {
+test("sessions announced faster than a slow server answers share one more read", async () => {
   sessions = [homeSession("sess_a", earlierAt, "earlier question")];
   inbox = [];
   breaks = [];
   heldLists = undefined;
   const view = await mountConversation();
   try {
-    // The new session exists; the server is slow to list it.
+    // A new part starts; the server is slow to answer the read it asks.
     const next = homeSession("sess_b", "2026-12-09T15:00:33Z", text, {
       status: "running",
     });
     sessions = [...sessions, next];
     heldLists = [];
-    await act(async () => void view.conversation.retry());
-    await settle();
-    assert.equal(heldLists.length, 1, "the first read waits on the list");
-
-    // The inbox poll and the stream ask again before it answers.
-    await act(async () => void view.conversation.retry());
-    await act(async () => void view.conversation.retry());
-    await settle();
-
-    // The first read's answer arrives; it holds the new session.
-    heldLists.shift()();
-    await settle();
-    assert.equal(
-      view.conversation.latestSession?.id,
-      "sess_b",
-      "the answer that arrived is shown, not dropped for a newer read",
+    await act(async () =>
+      emit("agent_session_created", { ...next, events: undefined }),
     );
-    assert.ok(personLines(view).includes(text));
+    await settle();
+    assert.equal(heldLists.length, 1, "the read waits on the server");
 
-    // The requests made meanwhile share one more read, not one each.
+    // Two more parts are announced before it answers: no read starts and
+    // none is dropped.
+    const third = homeSession("sess_c", "2026-12-09T15:00:40Z", "and this", {
+      status: "running",
+    });
+    sessions = [...sessions, third];
+    await act(async () =>
+      emit("agent_session_created", { ...third, events: undefined }),
+    );
+    await act(async () =>
+      emit("agent_session_started", { ...third, events: undefined }),
+    );
+    await settle();
     assert.equal(heldLists.length, 1);
+
+    // The first answer arrives (it holds sess_b), then the one more read.
     heldLists.shift()();
     await settle();
+    assert.equal(view.conversation.latestSession?.id, "sess_b");
+    assert.ok(personLines(view).includes(text));
+    assert.equal(heldLists.length, 1, "one more read for what came meanwhile");
+    heldLists.shift()();
+    await settle();
+    assert.equal(view.conversation.latestSession?.id, "sess_c");
     assert.equal(heldLists.length, 0);
   } finally {
     heldLists = undefined;

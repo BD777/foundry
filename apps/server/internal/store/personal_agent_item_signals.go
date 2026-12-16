@@ -34,9 +34,6 @@ type PersonalAgentItemSignal struct {
 	// replace this one: an alert repeated while it waits is one signal.
 	MergeKey  string
 	CreatedAt time.Time
-	// ItemUpdatedAt is set for an idle-item fact. The queue checks that the
-	// item is still idle at this update and keeps one fact per update.
-	ItemUpdatedAt string
 }
 
 // PersonalAgentItemRef names an item: the assistant whose list holds it and
@@ -51,16 +48,6 @@ type PersonalAgentItemSignalHandoff struct {
 	PersonalAgentItemRef
 	PreviousHolderID  string
 	AllowLivePrevious bool
-}
-
-// IdlePersonalAgentItem is an open assistant-owned item with no live helper
-// and no idle fact recorded for its current update.
-type IdlePersonalAgentItem struct {
-	PersonalAgentItemRef
-	UserID         string
-	Text           string
-	UpdatedAt      string
-	LastProgressAt string
 }
 
 // PersonalAgentItemSignalStore keeps the items the helpers of sessions other
@@ -90,9 +77,19 @@ type PersonalAgentItemSignalStore interface {
 	// the assistant's tasks on it (pa_tasks.item_id) and the helpers linked to
 	// it (pa_item_helpers), a session once.
 	ListPersonalAgentItemHelpers(ctx context.Context, assistantID, itemID string) ([]PersonalAgentTask, error)
-	// ListIdlePersonalAgentItems takes either an item ref to check after a
-	// helper ends, or an empty ref and a cutoff for the idle sweep.
-	ListIdlePersonalAgentItems(ctx context.Context, ref PersonalAgentItemRef, cutoff time.Time) ([]IdlePersonalAgentItem, error)
+	// MarkPersonalAgentItemAnswer keeps the newest answer time of an
+	// item's own conversation; MarkPersonalAgentItemSeen moves the person's
+	// last look at it to that answer; PersonalAgentItemAnswers reads both
+	// (DEV-419).
+	MarkPersonalAgentItemAnswer(ctx context.Context, assistantID, itemID, at string) error
+	MarkPersonalAgentItemSeen(ctx context.Context, assistantID, itemID string) (PersonalAgentItemAnswer, error)
+	PersonalAgentItemAnswers(ctx context.Context, assistantID string, itemIDs []string) (map[string]PersonalAgentItemAnswer, error)
+	// LatestPersonalAgentItemProgress is when the item's work last moved:
+	// its latest helper, status, summary, deliverable, decision, edit or
+	// Needs you event, or a save by the assistant or the person (a plan
+	// change included); not Foundry's claims, releases or rehoming. Zero
+	// when none.
+	LatestPersonalAgentItemProgress(ctx context.Context, assistantID, itemID string) (time.Time, error)
 	// QueuePersonalAgentItemSignal keeps a signal on its item. One with an id
 	// already kept changes nothing; one with a merge key replaces the waiting
 	// signals with that key. It reports whether it was kept anew.
@@ -111,4 +108,12 @@ type PersonalAgentItemSignalStore interface {
 	// recipientID (when recipientID ran the signal directly as its opening
 	// turn) and applies any fallback holder handoff in the same transaction.
 	MarkPersonalAgentItemSignalSent(ctx context.Context, signalID, recipientID string, at time.Time, handoff *PersonalAgentItemSignalHandoff) (bool, error)
+}
+
+// PersonalAgentItemAnswer is whether an item's own conversation holds an
+// answer the person has not looked at (DEV-419): state, not a judgement of
+// the answer.
+type PersonalAgentItemAnswer struct {
+	AnswerAt string `json:"answerAt,omitempty"`
+	Unread   bool   `json:"answerUnread"`
 }

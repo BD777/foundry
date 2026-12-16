@@ -12,14 +12,13 @@ import { Button } from "../../components/ui/button";
 import { RowMenu, type RowMenuItem } from "../../components/ui/row-menu";
 import { fullWhen } from "../../lib/time-format";
 import {
-  awaitsAcceptance,
   DeliverableCriteria,
   DeliverableMark,
   ItemReference,
   missingStandard,
   type OpenTrackedChat,
 } from "./item-deliverable-presentation";
-import { shortWhen } from "./items-model";
+import { awaitsAcceptance, shortWhen } from "./items-model";
 
 const verdictTone = {
   passed: "online",

@@ -219,6 +219,21 @@ test(
     const auth = "⚠ UNAUTHENTICATED (code 401)";
     const busy = "⚠ UNAVAILABLE (code 503)";
     const notFound = "⚠ NOT_FOUND (code 404): Requested entity was not found.";
+    const invalid =
+      "⚠ INVALID_ARGUMENT (code 400): Request contains an invalid argument.";
+    // agy reports a Foundry MCP call as `MCP Tool <name>`; the bridge's
+    // marker names the tools annotated readOnlyHint.
+    await writeFile(
+      join(cwd, "mcp-ready"),
+      JSON.stringify({
+        readOnlyTools: ["list_sessions", "read_context", "read_list"],
+      }),
+    );
+    const mcp = (tool, args, server = "foundry") => ({
+      title: `MCP Tool ${tool}`,
+      kind: "other",
+      rawInput: { ServerName: server, ToolName: tool, Arguments: args ?? {} },
+    });
     for (const [attempts, expected] of [
       [[[auth], ["ok"]], "ok"],
       [[[auth], [auth]], /auth.*401/],
@@ -234,6 +249,56 @@ test(
       [
         [[{ kind: "read" }, {}, busy]],
         /transient.*503.*Not retried automatically/,
+      ],
+      // Read-only Foundry MCP calls keep the turn repeatable, whether agy
+      // sends the call's arguments or only its title.
+      [
+        [
+          [
+            mcp("list_sessions"),
+            { title: "MCP Tool read_context" },
+            mcp(
+              "foundry_tools",
+              JSON.stringify({ op: "call", name: "read_list" }),
+            ),
+            mcp("foundry_tools", { op: "search", query: "skills" }),
+            notFound,
+          ],
+          ["ok"],
+        ],
+        "ok",
+      ],
+      [[[mcp("send_message"), notFound]], /Not retried automatically/],
+      [
+        [[{ title: "MCP Tool create_session" }, notFound]],
+        /Not retried automatically/,
+      ],
+      [
+        [[mcp("foundry_tools", { op: "call", name: "update_list" }), notFound]],
+        /Not retried automatically/,
+      ],
+      [
+        [[mcp("list_sessions", {}, "other"), notFound]],
+        /Not retried automatically/,
+      ],
+      // INVALID_ARGUMENT after the model had streamed is retried once; before
+      // any output it is a failure at once.
+      [[["partial", invalid], ["ok"]], "ok"],
+      [[[mcp("read_context"), invalid], ["ok"]], "ok"],
+      [
+        [
+          ["partial", invalid],
+          ["again", invalid],
+        ],
+        /API error: ⚠ INVALID_ARGUMENT \(code 400\).*still failing after 1 automatic retry\)$/,
+      ],
+      [
+        [[invalid]],
+        /^Error: Antigravity API error: ⚠ INVALID_ARGUMENT \(code 400\): Request contains an invalid argument\.$/,
+      ],
+      [
+        [[mcp("update_list"), invalid]],
+        /INVALID_ARGUMENT.*Not retried automatically/,
       ],
       [[["User location is not supported"]], /region/],
       [

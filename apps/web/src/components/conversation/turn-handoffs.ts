@@ -98,6 +98,11 @@ export interface TurnHandoffView {
   itemSummary?: string;
   delivery?: "interrupt" | "turn_end";
   status?: string;
+  /**
+   * A tracked item's state in words, as its owner (the items feature) words
+   * it; shown instead of `status`.
+   */
+  statusText?: string;
   failed?: boolean;
   failure?: string;
 }

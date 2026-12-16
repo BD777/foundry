@@ -153,7 +153,7 @@ func TestItemDeliverableTrustLifecycle(t *testing.T) {
 	if d.VerificationStale {
 		t.Fatal("a note change invalidated evidence")
 	}
-	d.Refs = []store.PersonalAgentItemDeliverableRef{{Kind: "file", Ref: "report.md"}}
+	d.Refs = []store.PersonalAgentItemDeliverableRef{{Kind: "url", Ref: "https://example.com/report"}}
 	change(d, "")
 	d = read()
 	if !d.VerificationStale {

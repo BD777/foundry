@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/feishuevents"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -154,6 +155,7 @@ func (m *WSManager) PersonalAgentProposalCreated(ctx context.Context, proposal s
 		if app := m.app(topic.clientID); app != nil {
 			cardMessageID, err := app.client.ReplyCard(ctx, topic.rootMessageID, card)
 			if err == nil {
+				m.noteButtonCard(ctx, topic.clientID)
 				m.rememberProposalCard(proposal.ID, proposalCard{clientID: topic.clientID, chatID: topic.chatID, cardMessageID: cardMessageID})
 				return
 			}
@@ -169,6 +171,7 @@ func (m *WSManager) PersonalAgentProposalCreated(ctx context.Context, proposal s
 		log.Printf("[feishu] post proposal %s in the direct chat: %v", proposal.ID, err)
 		return
 	}
+	m.noteButtonCard(ctx, app.clientID)
 	m.rememberProposalCard(proposal.ID, proposalCard{clientID: app.clientID, chatID: chatID, cardMessageID: cardMessageID})
 }
 
@@ -359,6 +362,8 @@ func (m *WSManager) handleCardAction(ctx context.Context, event feishuevents.Eve
 			CardMessageID: cardMessageID, Option: option, Text: noticeText, PressID: event.ID,
 		}
 		m.settleNoticeCardInBackground(app.client, press, language)
+	case cardActionNoticeProbe:
+		m.answerNoticeProbeInBackground(app.client, cardMessageID, language, time.Now())
 	case cardActionResume:
 		card := BuildAssistantCard(assistantText(language, "runningTitle"), assistantText(language, "running"), "grey")
 		if chat.assistant.route.Stopped {

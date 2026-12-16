@@ -54,6 +54,17 @@ func (s *Store) EnsurePersonalAgentRunControl(ctx context.Context, v store.Perso
 	if v.ID == "" || v.UserID == "" || v.AssistantID == "" || v.SessionID == "" || v.InputID == "" {
 		return v, fmt.Errorf("run control requires an exact accepted input")
 	}
+	// A control is kept once and never removed: one already there is
+	// answered from the read pool, without the writer (every change of a
+	// budgeted session ensures its control).
+	if s.exec == nil {
+		if old, err := s.GetPersonalAgentRunControl(ctx, v.AssistantID, v.ID); err == nil {
+			if old.SessionID != v.SessionID || old.InputID != v.InputID {
+				return old, store.ErrIdempotencyConflict
+			}
+			return old, nil
+		}
+	}
 	var saved store.PersonalAgentRunControl
 	err := s.withTx(ctx, func(tx *Store) error {
 		old, err := tx.GetPersonalAgentRunControl(ctx, v.AssistantID, v.ID)
@@ -160,8 +171,11 @@ func (s *Store) queryPARunControls(ctx context.Context, where string, args ...an
 func (s *Store) ListPersonalAgentRunControls(ctx context.Context, assistantID string) ([]store.PersonalAgentRunControl, error) {
 	return s.queryPARunControls(ctx, `assistant_id=? AND (state IN ('monitoring','stop_requested') OR id IN (SELECT id FROM pa_run_controls WHERE assistant_id=? ORDER BY rowid DESC LIMIT 200)) ORDER BY CASE WHEN state IN ('monitoring','stop_requested') THEN 0 ELSE 1 END,rowid DESC`, assistantID, assistantID)
 }
-func (s *Store) ActivePersonalAgentRunControls(ctx context.Context) ([]store.PersonalAgentRunControl, error) {
-	return s.queryPARunControls(ctx, `state IN ('monitoring','stop_requested') ORDER BY CASE state WHEN 'stop_requested' THEN 0 ELSE 1 END,json_extract(payload_json,'$.updatedAt') LIMIT 100`)
+
+// ActivePersonalAgentRunControls is a page of the controls not settled yet,
+// by id after afterID: a reconciler pages through all of them.
+func (s *Store) ActivePersonalAgentRunControls(ctx context.Context, afterID string, limit int) ([]store.PersonalAgentRunControl, error) {
+	return s.queryPARunControls(ctx, `state IN ('monitoring','stop_requested') AND id > ? ORDER BY id LIMIT ?`, afterID, limit)
 }
 func (s *Store) CancelPersonalAgentInput(ctx context.Context, sessionID, inputID, reason string) (store.AgentSession, bool, error) {
 	var result store.AgentSession

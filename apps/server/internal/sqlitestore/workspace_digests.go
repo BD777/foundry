@@ -162,9 +162,11 @@ func (s *Store) ScheduleWorkspaceDigestSummary(ctx context.Context, userID, work
 }
 
 func (s *Store) ClaimWorkspaceDigestSummary(ctx context.Context, userID, workspaceID, sessionID, rev string) (bool, error) {
+	// The session holding the claim may claim again: a dispatcher that listed
+	// the summary before it was claimed resumes that same session.
 	result, err := s.conn().ExecContext(ctx, `UPDATE workspace_digests
-		SET summary_session_id = ?, pending_rev = ?, summary_due_at = ''
-		WHERE user_id = ? AND workspace_id = ? AND summary_session_id = ''`, sessionID, rev, userID, workspaceID)
+		SET summary_session_id = ?, pending_rev = CASE WHEN summary_session_id = ? THEN pending_rev ELSE ? END, summary_due_at = ''
+		WHERE user_id = ? AND workspace_id = ? AND summary_session_id IN ('', ?)`, sessionID, sessionID, rev, userID, workspaceID, sessionID)
 	if err != nil {
 		return false, fmt.Errorf("claim workspace summary: %w", err)
 	}

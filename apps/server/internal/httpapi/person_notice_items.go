@@ -15,6 +15,7 @@ import (
 
 	"github.com/foundry-dev/foundry/apps/server/internal/feishu"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
+	paitem "github.com/foundry-dev/foundry/apps/server/internal/personalagent/item"
 	"github.com/foundry-dev/foundry/apps/server/internal/personnotice"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -32,10 +33,20 @@ import (
 // index 0 approves and index 1 refuses. The reply aliases are in personnotice.
 var approvalNoticeOptions = []string{"同意", "拒绝"}
 
+// attentionNoticeOptions are the choices an item's attention notice offers:
+// pressing one is the person's reply in those words, as the item page's
+// "ask the assistant to go on" is.
+var attentionNoticeOptions = []string{"让助理继续"}
+
 // personNoticeKind is the notice kind an item earns, the kind the settings
 // name ("question", "approval", "hand_over", "ask"); false when it earns none.
 func personNoticeKind(item store.PendingItem) (string, bool) {
 	switch {
+	case item.Source == store.PendingSourceItemAttention:
+		// An item still in attention after its follower was told (DEV-422).
+		// Off until the person approves its card: it earns a notice only
+		// once "attention" is a kind a sink may take (personNotifyKinds).
+		return noticeKindAttention, slices.Contains(personNotifyKinds, noticeKindAttention)
 	case item.Source == store.PendingSourceTurnFailed && item.FailureProvider == "antigravity" && item.FailureCategory == store.PendingFailureQuotaExhausted:
 		return "ask", true
 	case item.Source == store.PendingSourceAssistantQuestion, item.Source == store.PendingSourceItemWait:
@@ -90,6 +101,9 @@ func noticeWords(item store.PendingItem, kind string) (title, text string) {
 	}
 	if item.Source == store.PendingSourceItemWait {
 		text = strings.TrimSpace("事项：" + item.Context + "\n\n" + item.Excerpt)
+	}
+	if item.Source == store.PendingSourceItemAttention {
+		text = item.Excerpt
 	}
 	return title, text
 }
@@ -175,17 +189,32 @@ func (s *Server) noticeDecision(ctx context.Context, item store.PendingItem, bot
 			skip = noticeSkipBotNotPaired
 			continue
 		}
-		title, text := noticeWords(item, kind)
-		route = personnotice.Route{
-			AssistantID: ownerID, SinkID: feishu.NoticeSinkID, Kind: kind, AllowFreeText: canAnswerFromNotice(item),
-			Title: title, Text: text, Link: origin + "/pending?item=" + url.QueryEscape(item.ID),
-		}
-		if itemIsApproval(item) {
-			route.Options = approvalNoticeOptions
-		}
-		return route, true, ""
+		return noticeRoute(item, kind, ownerID, origin), true, ""
 	}
 	return personnotice.Route{}, true, skip
+}
+
+// noticeRoute is the notice an item gets through the Foundry bot's card sink:
+// its words, choices, note box and the link its card opens.
+func noticeRoute(item store.PendingItem, kind, ownerID, origin string) personnotice.Route {
+	title, text := noticeWords(item, kind)
+	route := personnotice.Route{
+		AssistantID: ownerID, SinkID: feishu.NoticeSinkID, Kind: kind, AllowFreeText: canAnswerFromNotice(item),
+		Title: title, Text: text, Link: origin + "/pending?item=" + url.QueryEscape(item.ID),
+	}
+	if itemIsApproval(item) {
+		route.Options = approvalNoticeOptions
+	}
+	if item.Source == store.PendingSourceItemAttention {
+		// The card opens the item itself, and offers what the item page
+		// offers: asking the assistant to go on, unless only a computer
+		// coming back helps.
+		route.Link = origin + "/items/" + url.PathEscape(item.WaitItemID)
+		if item.Rule != paitem.ReasonDeviceOffline {
+			route.Options = attentionNoticeOptions
+		}
+	}
+	return route
 }
 
 // queueItemNotice is noticeAboutItem with the bot lookup given. A skipped
@@ -449,6 +478,9 @@ func (s *Server) settleItemByReply(ctx context.Context, item store.PendingItem, 
 	case item.Source == store.PendingSourceItemWait:
 		_, err := s.answerItemWait(ctx, item, store.PendingItemAnswerInput{Text: answer})
 		return err
+	case item.Source == store.PendingSourceItemAttention:
+		_, err := s.answerItemAttention(ctx, item, store.PendingItemAnswerInput{Text: answer})
+		return err
 	case item.Source == store.PendingSourceConnectorWrite && item.ConnectorWrite != nil:
 		agent, err := s.store.GetAssistant(ctx, item.AssistantID)
 		if err != nil {
@@ -519,15 +551,17 @@ func (s *Server) addDecisionNote(ctx context.Context, item store.PendingItem, me
 
 // feishuNoticeSink delivers a notice as a card through the built-in bot. The
 // feishu package posts the card and knows nothing of the dispatcher, so this
-// adapter names every failure transient: the chat may come back, and a notice
-// that cannot be sent ends after its attempts.
+// adapter classifies its failures: a person Feishu will not message and a card
+// its content audit refused end the notice at once, with the refusal as its
+// error; any other failure is transient, since the chat may come back, and a
+// notice that cannot be sent ends after its attempts.
 type feishuNoticeSink struct {
 	ws *feishu.WSManager
 }
 
 func (k feishuNoticeSink) Send(ctx context.Context, notice store.PersonNotice) (personnotice.SendResult, error) {
 	messageID, err := k.ws.SendNotice(ctx, notice)
-	if errors.Is(err, feishu.ErrUserNotReachable) {
+	if errors.Is(err, feishu.ErrUserNotReachable) || errors.Is(err, feishu.ErrContentAudit) {
 		return personnotice.SendResult{}, personnotice.Permanent(err)
 	}
 	if err != nil {

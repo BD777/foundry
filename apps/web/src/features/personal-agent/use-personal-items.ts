@@ -20,9 +20,11 @@ import {
   assistantItemDetail,
   assistantItemsPageSize,
   assistantItemPages,
+  assistantItemOperations,
   assistantItems,
-  assistantOperations,
+  itemSeen,
   readAssistantItemsPage,
+  withListItems,
   useLive,
   useLiveMutation,
   useLiveRefresh,
@@ -155,6 +157,8 @@ export interface PagedPersonalItems {
   loadMore: () => Promise<void>;
   /** Reads again from the top, keeping as many pages as were shown. */
   reload: () => Promise<void>;
+  /** Shows the item's answers as seen at once (the person is looking). */
+  markSeen: (itemId: string) => void;
 }
 
 /**
@@ -198,6 +202,17 @@ export function usePagedPersonalItems(
         setMore({ key: asked.key, error: serverErrorText(reason) });
     }
   }, [nextOffset, addPage]);
+  const markSeen = useCallback(
+    (itemId: string) =>
+      addPage((held) =>
+        held?.map((page) =>
+          withListItems(page, (item) =>
+            item.id === itemId ? itemSeen(item) : item,
+          ),
+        ),
+      ),
+    [addPage],
+  );
 
   return {
     items: pages ? pages.flatMap((page) => page.items) : [],
@@ -207,6 +222,7 @@ export function usePagedPersonalItems(
     error: error ? serverErrorText(error) : more?.key === key ? more.error : "",
     loadMore,
     reload,
+    markSeen,
   };
 }
 
@@ -214,13 +230,18 @@ export function usePagedPersonalItems(
 export function usePersonalItemDetail(
   assistantId: string | undefined,
   itemId: string | undefined,
-): LiveRead<PersonalAgentItemDetail> {
+): LiveRead<PersonalAgentItemDetail> & { markSeen: () => void } {
   const params = { assistantId, itemId: itemId ?? "" };
   const { data, error } = useLive(assistantItemDetail, params, {
     enabled: itemId !== undefined,
   });
   const reload = useReload(useLiveRefresh(assistantItemDetail, params));
-  return liveRead(data, error, reload);
+  const write = useLiveMutation(assistantItemDetail, params);
+  const markSeen = useCallback(
+    () => write((held) => held && { ...held, item: itemSeen(held.item) }),
+    [write],
+  );
+  return { ...liveRead(data, error, reload), markSeen };
 }
 
 /** The deterministic review of a range; `range` undefined reads nothing. */
@@ -237,20 +258,19 @@ export function usePersonalItemReport(
 }
 
 /**
- * The assistant's runs (live/ assistantOperations); a plan shows the latest
- * one of its item.
+ * One item's runs (live/ assistantItemOperations): its plan shows the latest
+ * one. `itemId` undefined reads nothing.
  */
-export function usePersonalOperations(
+export function usePersonalItemOperations(
   assistantId: string | undefined,
+  itemId: string | undefined,
 ): LiveRead<PersonalAgentOperationSummary[]> {
-  const read = useLive(assistantOperations, { assistantId });
-  const refresh = useLiveRefresh(assistantOperations, { assistantId });
-  const reload = useCallback(() => refresh().catch(() => undefined), [refresh]);
-  return {
-    value: read.data,
-    error: read.error === undefined ? "" : serverErrorText(read.error),
-    reload,
-  };
+  const params = { assistantId, itemId: itemId ?? "" };
+  const read = useLive(assistantItemOperations, params, {
+    enabled: itemId !== undefined,
+  });
+  const reload = useReload(useLiveRefresh(assistantItemOperations, params));
+  return liveRead(read.data, read.error, reload);
 }
 
 /**

@@ -8,6 +8,13 @@ import type {
 } from "@bd777/foundry-protocol";
 import { ContextRow, ContextRowIcon } from "../../components/ui/context-card";
 import { chatHref } from "../../lib/in-app-navigation";
+import {
+  distinctRefs,
+  DocumentRefs,
+  fileRefTarget,
+} from "../../components/workspace/document-refs";
+import { WorkspaceFileButton } from "../../components/workspace/workspace-file-preview";
+import { awaitsAcceptance } from "./items-model";
 
 export type OpenTrackedChat = (id: string, trigger: HTMLElement) => void;
 
@@ -62,12 +69,10 @@ export function ItemReference({
 }) {
   const { t } = useTranslation("personalAgent");
   const label =
-    value.kind === "file"
-      ? value.ref
-      : value.label ||
-        (value.kind === "session"
-          ? t("items.deliverables.sessionRef")
-          : value.ref);
+    value.label?.trim() ||
+    (value.kind === "session" ? t("items.deliverables.sessionRef") : value.ref);
+  const file = fileRefTarget(value);
+  if (file) return <WorkspaceFileButton chip={chip} target={file} />;
   const linkClass = chip
     ? "max-w-full rounded-md bg-inset px-2 py-0.5 text-xs text-ink hover:underline wrap-anywhere"
     : "text-accent-dark underline decoration-line-strong underline-offset-2 hover:decoration-current wrap-anywhere";
@@ -117,10 +122,6 @@ export function ItemReference({
       {label}
     </span>
   );
-}
-
-export function awaitsAcceptance(value: PersonalAgentItemDeliverable) {
-  return value.state === "delivered" && !value.acceptedAt;
 }
 
 export function missingStandard(value: PersonalAgentItemDeliverable) {
@@ -193,5 +194,28 @@ export function DeliverableRow({
         </span>
       </span>
     </ContextRow>
+  );
+}
+
+/**
+ * A deliverable's documents under its sidebar row: its files, links and
+ * pull requests as chips, so they open without the deliverables tab.
+ */
+export function DeliverableDocuments({
+  value,
+}: {
+  value: PersonalAgentItemDeliverable;
+}) {
+  const { t } = useTranslation("conversation");
+  const documents = distinctRefs(value.refs).filter(
+    (ref) => ref.kind !== "session",
+  );
+  if (!documents.length) return null;
+  return (
+    <DocumentRefs
+      className="ps-6"
+      label={t("fileRef.documents", { count: documents.length })}
+      refs={documents}
+    />
   );
 }

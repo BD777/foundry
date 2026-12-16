@@ -144,6 +144,10 @@ func (c deviceConnectionCapabilities) HasCapability(capability string) bool {
 	return c.connection.hasCapability(capability)
 }
 
+func (c deviceConnectionCapabilities) RunsSession(sessionID string) bool {
+	return c.connection.hasActiveSession(sessionID)
+}
+
 func (d assistantDevices) Label(ctx context.Context, deviceID string) string {
 	return d.s.deviceLabel(ctx, deviceID)
 }
@@ -328,6 +332,10 @@ func (c assistantChannel) DeliverAssistantInboxResult(ctx context.Context, entry
 	return c.s.feishu.DeliverAssistantInboxResult(ctx, entry, workspaceID, sessionURL)
 }
 
+func (c assistantChannel) NoticeAboutItem(ctx context.Context, item store.PendingItem) {
+	c.s.noticeAboutItem(ctx, item)
+}
+
 func (c assistantChannel) TellPerson(ctx context.Context, agent store.PersonalAgent, note, sessionURL string) (bool, error) {
 	return c.s.feishu.TellPerson(ctx, agent, note, sessionURL)
 }
@@ -410,7 +418,5 @@ func newAssistant(s *Server, events sessions.ChangeNotifier) *assistant.Service 
 		Origin: s.options.AllowedOrigin, FileTimeout: deviceFileRequestTimeout,
 		MessageChannels: messageChannelStoreOf(s.store), ChannelTarget: s.messageChannelTarget, ChannelOf: s.messageChannelSessionAssistant,
 		ArchiveItemSessions: s.archiveItemSessionsForAssistant, RestoreItemSessions: s.restoreItemSessionsForAssistant,
-		ItemClaimed:    s.itemClaimed,
-		SweepIdleItems: s.sweepIdleItems,
 	})
 }

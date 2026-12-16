@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
+	paitem "github.com/foundry-dev/foundry/apps/server/internal/personalagent/item"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -64,8 +64,19 @@ func (s *Store) setupPersonalAgentList(ctx context.Context) error {
 			detail_json TEXT NOT NULL DEFAULT '{}'
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_pa_item_events_item ON pa_item_events (assistant_id, item_id, at)`,
+		// The item conversation's unread marker (DEV-419): its newest answer
+		// and the person's last look at the conversation, as the home
+		// conversation keeps them on assistants (DEV-278).
+		`CREATE TABLE IF NOT EXISTS pa_item_answers (
+			assistant_id TEXT NOT NULL,
+			item_id TEXT NOT NULL,
+			answer_at TEXT NOT NULL DEFAULT '',
+			seen_at TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (assistant_id, item_id)
+		)`,
 	}
 	statements = append(statements, itemSignalSchema...)
+	statements = append(statements, itemEscalationSchema...)
 	for _, statement := range statements {
 		if _, err := s.conn().ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("migrate sqlite personal agent list: %w", err)
@@ -90,10 +101,14 @@ func (s *Store) migratePersonalAgentItems(ctx context.Context) error {
 				return fmt.Errorf("migrate sqlite personal agent items: backfill owner: %w", err)
 			}
 		}
+		// progressed_at: the last save by the assistant or the person
+		// (DEV-419); Foundry's bookkeeping (claims, releases, rehoming a
+		// deleted workspace's items) never moves it.
 		for _, column := range []struct{ name, definition string }{
 			{"summary", `TEXT NOT NULL DEFAULT ''`},
 			{"origin_json", `TEXT NOT NULL DEFAULT ''`},
 			{"archived_at", `TEXT NOT NULL DEFAULT ''`},
+			{"progressed_at", `TEXT NOT NULL DEFAULT ''`},
 		} {
 			if _, err := tx.addColumnIfMissing(ctx, "pa_items", column.name, column.definition); err != nil {
 				return err
@@ -310,6 +325,9 @@ func (s *Store) addPersonalAgentItem(ctx context.Context, actor string, item sto
 	if err := s.recordItemEvent(ctx, item, now, actor, store.PersonalAgentItemEventCreated, store.PersonalAgentItemEventDetail{}); err != nil {
 		return item, err
 	}
+	if err := s.recordItemSpawned(ctx, item, actor, now); err != nil {
+		return item, err
+	}
 	if err := s.recordDeliverableChanges(ctx, item, actor, now, nil, changes, nil); err != nil {
 		return item, err
 	}
@@ -318,6 +336,37 @@ func (s *Store) addPersonalAgentItem(ctx context.Context, actor string, item sto
 	}
 	item.WritingSessionID = ""
 	return item, nil
+}
+
+// recordItemSpawned links an item another item's conversation started
+// (origin.fromItemId) with that item: spawned_from on the new item,
+// spawned_item on the one it came from, both naming the other. The item it
+// came from is on the same assistant's list.
+func (s *Store) recordItemSpawned(ctx context.Context, item store.PersonalAgentListItem, actor, now string) error {
+	if item.Origin == nil || item.Origin.FromItemID == "" {
+		return nil
+	}
+	parent, err := s.GetPersonalAgentItem(ctx, item.AssistantID, item.Origin.FromItemID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && parent.Text == "") {
+		return fmt.Errorf("%w: origin.fromItemId %q is no item on this list", store.ErrPersonalAgentItemInvalid, item.Origin.FromItemID)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.recordItemEvent(ctx, item, now, actor, store.PersonalAgentItemEventSpawnedFrom,
+		store.PersonalAgentItemEventDetail{RelatedItemID: parent.ID, Title: parent.Text, SessionID: item.Origin.SessionID}); err != nil {
+		return err
+	}
+	return s.recordItemEvent(ctx, parent, now, actor, store.PersonalAgentItemEventSpawnedItem,
+		store.PersonalAgentItemEventDetail{RelatedItemID: item.ID, Title: item.Text, SessionID: item.Origin.SessionID})
+}
+
+// PersonalAgentItemsHeldBy lists the person's items whose holder is sessionID.
+func (s *Store) PersonalAgentItemsHeldBy(ctx context.Context, userID, sessionID string) ([]store.PersonalAgentListItem, error) {
+	if sessionID == "" {
+		return []store.PersonalAgentListItem{}, nil
+	}
+	return s.queryItems(ctx, `user_id = ? AND holder_session_id = ? AND text <> '' ORDER BY rowid`, userID, sessionID)
 }
 
 // SavePersonalAgentItem stores the item's fields. Closing stamps ClosedAt
@@ -342,7 +391,7 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 		}
 		item.Revision = previous.Revision + 1
 		item.IntentRevision = previous.IntentRevision
-		if !sameItemIntent(previous, item) {
+		if !paitem.SameIntent(previous, item) {
 			item.IntentRevision++
 		}
 		item.SourceInputID, item.CaptureKey, item.CaptureHash = previous.SourceInputID, previous.CaptureKey, previous.CaptureHash
@@ -393,10 +442,10 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 			return err
 		}
 		if _, err := tx.conn().ExecContext(ctx, `UPDATE pa_items SET text = ?, when_text = ?, at = ?, remind = ?, status = ?, quote = ?,
-			updated_at = ?, closed_at = ?, reminded_at = ?, revision = ?, plan_json = ?, intent_revision = ?, owner = ?, summary = ?, archived_at = ?,
+			updated_at = ?, progressed_at = ?, closed_at = ?, reminded_at = ?, revision = ?, plan_json = ?, intent_revision = ?, owner = ?, summary = ?, archived_at = ?,
 			home_workspace_id = ?
 			WHERE assistant_id = ? AND id = ?`,
-			item.Text, item.When, item.At, item.Remind, item.Status, item.Quote, item.UpdatedAt, item.ClosedAt,
+			item.Text, item.When, item.At, item.Remind, item.Status, item.Quote, item.UpdatedAt, item.UpdatedAt, item.ClosedAt,
 			item.RemindedAt, item.Revision, plan, item.IntentRevision, item.Owner, item.Summary, item.ArchivedAt,
 			item.HomeWorkspaceID, item.AssistantID, item.ID); err != nil {
 			return fmt.Errorf("save personal agent item: %w", err)
@@ -554,7 +603,7 @@ func (s *Store) ClaimPersonalAgentReminder(ctx context.Context, assistantID, id,
 	if err != nil {
 		return false, fmt.Errorf("claim personal agent reminder: %w", err)
 	}
-	s.accountDataChanged(userID, "", store.AccountDataAssistantItems)
+	s.itemDataChanged(userID, store.AccountDataAssistantItems, true, id)
 	return true, nil
 }
 
@@ -634,28 +683,4 @@ func encodeItemOrigin(origin *store.PersonalAgentItemOrigin) (string, error) {
 // sqlPlaceholders is "?, ?, …" for n values.
 func sqlPlaceholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
-}
-
-// Operational progress and references do not mint a new authorization identity.
-func sameItemIntent(a, b store.PersonalAgentListItem) bool {
-	normalize := func(i store.PersonalAgentListItem) any {
-		var mode, workspace, action string
-		var dependencies []string
-		clarify := false
-		workspace = i.HomeWorkspaceID
-		if i.Plan != nil {
-			mode = i.Plan.Mode
-			action = i.Plan.NextAction
-			dependencies = i.Plan.Dependencies
-			if i.Plan.Route != nil {
-				clarify = i.Plan.Route.NeedsClarification || i.Plan.Route.Kind == "clarify"
-			}
-		}
-		return struct {
-			Text, When, Status, Mode, Workspace, Action string
-			Dependencies                                []string
-			Clarify                                     bool
-		}{i.Text, i.When, i.Status, mode, workspace, action, dependencies, clarify}
-	}
-	return reflect.DeepEqual(normalize(a), normalize(b))
 }

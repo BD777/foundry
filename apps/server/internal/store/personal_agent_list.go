@@ -90,6 +90,21 @@ const (
 	// (detail needsYouId and quote, their own words).
 	PersonalAgentItemEventNeedsYouOpened   = "needs_you_opened"
 	PersonalAgentItemEventNeedsYouAnswered = "needs_you_answered"
+	// DispatchCancelled / DispatchFailed: a dispatched step of the item
+	// stopped before it was done (detail title, its stepKey; reason; and
+	// sessionId, the session it reached, if any).
+	PersonalAgentItemEventDispatchCancelled = "dispatch_cancelled"
+	PersonalAgentItemEventDispatchFailed    = "dispatch_failed"
+	// Steered: the assistant's main conversation sent the item's
+	// conversation an instruction (detail sessionId, that conversation;
+	// quote, the person's words it passed on).
+	PersonalAgentItemEventSteered = "steered"
+	// SpawnedItem: this item's conversation started another item at the
+	// person's request (detail relatedItemId and title, the new item;
+	// sessionId, the conversation). SpawnedFrom: the other side, on the new
+	// item (relatedItemId and title, the item it came from).
+	PersonalAgentItemEventSpawnedItem = "spawned_item"
+	PersonalAgentItemEventSpawnedFrom = "spawned_from"
 )
 
 // Views of the items page: open, finished (done or dropped) and archived; all
@@ -351,6 +366,7 @@ type PersonalAgentArchivedItem struct {
 // mark. Every call is scoped to one assistant (assistantID) but the due scans.
 type PersonalAgentListStore interface {
 	PersonalAgentItemSignalStore
+	PersonalAgentItemEscalationStore
 	// ListPersonalAgentItems lists the person's open items and those
 	// closed since closedSince ("" for none), oldest first.
 	ListPersonalAgentItems(ctx context.Context, assistantID, closedSince string) ([]PersonalAgentListItem, error)
@@ -396,6 +412,12 @@ type PersonalAgentListStore interface {
 	// on the person or that they answered it: kind needs_you_opened or
 	// needs_you_answered, with its detail.
 	RecordPersonalAgentItemNeedsYouEvent(ctx context.Context, actor, assistantID, itemID, kind string, detail PersonalAgentItemEventDetail) error
+	// RecordPersonalAgentItemSteered records that the assistant's main
+	// conversation steered the item (op steer), with detail sessionId and
+	// quote.
+	RecordPersonalAgentItemSteered(ctx context.Context, actor, assistantID, itemID string, detail PersonalAgentItemEventDetail) error
+	// PersonalAgentItemsHeldBy lists the person's items sessionID holds.
+	PersonalAgentItemsHeldBy(ctx context.Context, userID, sessionID string) ([]PersonalAgentListItem, error)
 	ListPersonalAgentItemPage(ctx context.Context, assistantID string, filter PersonalAgentItemFilter) (PersonalAgentItemPage, error)
 	// ReportPersonalAgentItems reviews [from, to), both RFC 3339 instants.
 	ReportPersonalAgentItems(ctx context.Context, assistantID, from, to string) (PersonalAgentItemRangeReport, error)
@@ -496,26 +518,6 @@ func DeliverableVerificationStale(d PersonalAgentItemDeliverable) bool {
 		return true
 	}
 	return itemTimeAfter(d.EvidenceUpdatedAt, verified) || itemTimeAfter(d.DeliveredAt, verified)
-}
-
-// DeliverableHelpersEndedSince counts observed helper endings after the
-// deliverable's last recorded change (or creation of a legacy item).
-func DeliverableHelpersEndedSince(d PersonalAgentItemDeliverable, itemCreatedAt string, helpers []PersonalAgentTask) int {
-	at := d.UpdatedAt
-	if at == "" {
-		at = itemCreatedAt
-	}
-	changed, err := time.Parse(time.RFC3339Nano, at)
-	if err != nil {
-		return 0
-	}
-	count := 0
-	for _, helper := range helpers {
-		if itemTimeAfter(helper.EndedAt, changed) {
-			count++
-		}
-	}
-	return count
 }
 
 func itemTimeAfter(value string, reference time.Time) bool {

@@ -9,6 +9,8 @@ const dom = await setupDom({
   url: "https://foundry.example/assistants/asst_1",
 });
 
+const { i18n } = await import("../src/i18n/index.ts");
+await i18n.changeLanguage("en");
 const { trackedItemsByMessage } =
   await import("../src/features/personal-agent/assistant-conversation.tsx");
 const { TurnHandoffRows } =
@@ -42,23 +44,29 @@ test("trackedItemsByMessage carries live status and finished summary onto Tracke
         owner: "assistant",
         status: "open",
         helpers: [{ sessionId: "sess_h1", status: "running", title: "deploy" }],
+        activity: {
+          tier: "running",
+          reason: "helper_running",
+          sessionId: "sess_h1",
+        },
         sourceSessionId: "sess_home",
         sourceInputId: "in_2",
       },
     ],
     undefined,
+    i18n.getFixedT("en", "personalAgent"),
   );
 
   const doneRows = byMessage.get("sess_home:in_1");
   assert.equal(doneRows.length, 1);
-  assert.equal(doneRows[0].status, "done");
+  assert.equal(doneRows[0].statusText, "Done");
   assert.equal(
     doneRows[0].itemSummary,
     "Limen 不需要单独的 1-year 授权码，对 Claude 只认 setup-token。",
   );
 
   const runningRows = byMessage.get("sess_home:in_2");
-  assert.equal(runningRows[0].status, "running");
+  assert.equal(runningRows[0].statusText, "Helper working");
   assert.equal(runningRows[0].itemSummary, undefined);
 
   const view = await dom.mount(
@@ -67,13 +75,13 @@ test("trackedItemsByMessage carries live status and finished summary onto Tracke
   try {
     const text = view.container.textContent;
     assert.match(text, /核实 Limen 是否需要 1-year 授权码/);
-    assert.match(text, /· done/);
+    assert.match(text, /· Done/);
     assert.match(
       text,
       /Limen 不需要单独的 1-year 授权码，对 Claude 只认 setup-token。/,
     );
     assert.match(text, /Deploy blinklet parser/);
-    assert.match(text, /· running/);
+    assert.match(text, /· Helper working/);
   } finally {
     await view.unmount();
   }

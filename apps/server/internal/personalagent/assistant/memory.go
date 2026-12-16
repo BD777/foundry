@@ -120,13 +120,13 @@ func (s *Service) planRemember(ctx context.Context, scope Scope, args map[string
 			if quote == "" {
 				return write, invalid("item.quote is required: copy the person's own words this fact rests on from their messages in this conversation, or set item.inferred when you concluded it")
 			}
-			said, err := s.personSaid(ctx, scope.SessionID, scope.Turn)
+			found, anyWords, err := s.quoteGrounded(ctx, scope.words("", "", false), quote)
 			if err != nil {
 				return write, err
 			}
-			grounded = personalagent.QuoteGrounded(quote, said)
+			grounded = found
 			note = memoryNoteExternal
-			if len(said) > 0 {
+			if anyWords {
 				note = memoryNoteUngrounded
 			}
 		}
@@ -193,44 +193,6 @@ func (s *Service) rememberVault(ctx context.Context, agent store.PersonalAgent, 
 		}
 	}
 	return store.KnowledgeVault{}, refuse(store.PersonalAgentRefusalInvalid, http.StatusNotFound, "no memory entry %q in this assistant's layers", spec.Item.ID)
-}
-
-// personSaid is what the person wrote in the assistant conversation: each
-// input and message steered into a turn, without the server's notices, the
-// timers' prompts or Foundry's context for a turn. Tool outputs, files and
-// helpers' answers are never inputs.
-func (s *Service) personSaid(ctx context.Context, sessionID string, turn store.SessionInput) ([]string, error) {
-	session, err := s.store.GetAgentSession(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	var said []string
-	add := func(input store.SessionInput) {
-		if text, ok := personalagent.PersonWords(input); ok {
-			said = append(said, withoutTurnContext(text))
-		}
-	}
-	for _, event := range session.Events {
-		switch {
-		case event.Label == store.EventLabelUserMessage && event.Message != nil && event.Message.Kind == "user":
-			input := store.SessionInput{Prompt: event.Message.Text}
-			if event.Metadata != nil {
-				input.TimerFire = event.Metadata.TimerFire
-				input.SentBySessionID = event.Metadata.SentBySessionID
-				input.InputSource = event.Metadata.InputSource
-			}
-			add(input)
-		case event.Label == store.EventLabelSteeredIntoTurn:
-			input := store.SessionInput{Prompt: event.Detail}
-			if event.Metadata != nil {
-				input.SentBySessionID = event.Metadata.SentBySessionID
-				input.InputSource = event.Metadata.InputSource
-			}
-			add(input)
-		}
-	}
-	add(turn)
-	return said, nil
 }
 
 // withoutTurnContext drops Foundry's context blocks (prompt.TurnContext)
@@ -345,60 +307,29 @@ func (s *Service) planRememberSource(ctx context.Context, scope Scope, spec memo
 // Resolve the actual user event, not the later notice that happened to recall
 // it. Stable origin identity also prevents repeated notices duplicating a fact.
 func (s *Service) personFactSource(ctx context.Context, scope Scope, quote string) (store.SessionInput, error) {
-	source, found, err := s.PersonQuoteSource(ctx, scope.SessionID, scope.Turn, quote, false)
+	words, found, err := s.findPersonWords(ctx, scope.words("", "", false), quote, false, true)
 	if err != nil {
 		return store.SessionInput{}, err
 	}
 	if !found {
 		return store.SessionInput{}, invalid("the stated fact has no attributable user event")
 	}
-	return source, nil
+	return words.Input, nil
 }
 
-// PersonQuoteSource is the person's own message that quote comes from, in
-// conversation sessionID whose current input is turn: the current input if
-// it holds the quote, else the newest earlier message that does. Relays can
-// quote a one-character reply in full. Other callers use the grounding rules
-// of update_list.
-func (s *Service) PersonQuoteSource(ctx context.Context, sessionID string, turn store.SessionInput, quote string, relay bool) (source store.SessionInput, found bool, err error) {
-	matches := func(input store.SessionInput) bool {
-		words, ok := personalagent.PersonWords(input)
-		if !ok {
-			return false
+// PersonQuoteSource is where quote comes from among the person's words in the
+// conversation of session (an agent passing them on with personQuote): one
+// message of theirs in it or in an earlier part of it, or, for an item's
+// conversation, in the item's other conversation sessions or the item's
+// record (visitPersonWords). Relays can quote a one-character reply in full.
+func (s *Service) PersonQuoteSource(ctx context.Context, session store.AgentSession, quote string, relay bool) (PersonWords, bool, error) {
+	w := wordsScope{SessionID: session.ID, Turn: session.Input}
+	if agent, ok := s.Conversation(ctx, session); ok {
+		itemID, err := s.conversationItemID(ctx, agent, session)
+		if err != nil {
+			return PersonWords{}, false, err
 		}
-		words = withoutTurnContext(words)
-		if relay {
-			return personalagent.RelayQuoteGrounded(quote, words)
-		}
-		return personalagent.QuoteGrounded(quote, []string{words})
+		w.AssistantID, w.UserID, w.ItemID, w.Record = agent.ID, agent.UserID, itemID, true
 	}
-	if turn.ID != "" && matches(turn) {
-		return turn, true, nil
-	}
-	session, err := s.store.GetAgentSession(ctx, sessionID)
-	if err != nil {
-		return store.SessionInput{}, false, err
-	}
-	for i := len(session.Events) - 1; i >= 0; i-- {
-		event := session.Events[i]
-		var input store.SessionInput
-		switch {
-		case event.Label == store.EventLabelUserMessage && event.Message != nil && event.Message.Kind == "user":
-			input = store.SessionInput{ID: event.Message.ID, Prompt: event.Message.Text, At: event.At}
-		case event.Label == store.EventLabelSteeredIntoTurn:
-			inputID, _ := store.SessionInputIDOfEvent(event.ID)
-			input = store.SessionInput{ID: inputID, Prompt: event.Detail, At: event.At}
-		default:
-			continue
-		}
-		if event.Metadata != nil {
-			input.SentBySessionID = event.Metadata.SentBySessionID
-			input.TimerFire = event.Metadata.TimerFire
-			input.InputSource = event.Metadata.InputSource
-		}
-		if input.ID != "" && matches(input) {
-			return input, true, nil
-		}
-	}
-	return store.SessionInput{}, false, nil
+	return s.findPersonWords(ctx, w, quote, relay, false)
 }

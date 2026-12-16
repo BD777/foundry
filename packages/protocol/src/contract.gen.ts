@@ -3647,6 +3647,8 @@ interface components {
       /** @description The assistant conversation that received the message. */
       sessionId?: string;
       messageId?: string;
+      /** @description The item whose own conversation started this one, at the person's request there; absent for an item started anywhere else. */
+      fromItemId?: string;
     };
     /**
      * @description Who caused the change an event records. session is a session the person started in a workspace, changing an item whose home is there.
@@ -3679,9 +3681,15 @@ interface components {
       | "deliverable_confirmed"
       | "deliverable_verified"
       | "deliverable_accepted"
-      | "deliverable_rejected";
-    /** @description The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes). */
+      | "deliverable_rejected"
+      | "dispatch_cancelled"
+      | "dispatch_failed"
+      | "steered"
+      | "spawned_item"
+      | "spawned_from";
+    /** @description The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title). */
     PersonalAgentItemEventDetail: {
+      relatedItemId?: string;
       decision?: string;
       quote?: string;
       supersedes?: string;
@@ -3725,7 +3733,7 @@ interface components {
       /** @description The workspace's name, when it still exists. */
       project?: string;
       workspaceId?: string;
-      /** @description queued, running, asking, done, failed or cancelled. */
+      /** @description queued, running, blocked (its session waits on an approval or a question asked while its turn runs), asking, done, failed or cancelled. */
       status: string;
       readOnly: boolean;
       /** @description The person linked a workspace chat they started. */
@@ -3734,6 +3742,10 @@ interface components {
       endedAt?: string;
       /** @description The helper's session is archived. */
       archived?: boolean;
+      /** @description Its session's model, when known. */
+      model?: string;
+      /** @description Its session's chosen effort for its runtime (claudeEffort, codexReasoningEffort or antigravityEffort); absent for the runtime's default. */
+      effort?: string;
     };
     /** @description Legacy choices from item waits already stored. */
     ItemWaitQuestion: {
@@ -3856,6 +3868,8 @@ interface components {
       ref: string;
       /** @description A short name to show instead of ref, at most 80 characters. */
       label?: string;
+      /** @description For a file: the workspace its path is relative to. Read items carry it on every file reference: one written without it is resolved from the deliverable's session references, then the item's home and helper workspaces. */
+      workspaceId?: string;
     };
     /** @description The assistant's explainable routing decision for an item. */
     PersonalAgentItemRouteDecision: {
@@ -3886,6 +3900,8 @@ interface components {
     /** @description One thing someone wants done or plans, in their words, as the side card and the items page show it. The assistant's list owns the content; Foundry fills times, derived helper state and archive. */
     PersonalAgentItem: {
       id: string;
+      /** @description The assistant whose ledger holds the item. */
+      assistantId?: string;
       intentRevision?: number;
       revision: number;
       owner: components["schemas"]["PersonalAgentItemOwner"];
@@ -3909,14 +3925,48 @@ interface components {
       touches?: string[];
       /** @description The session that claimed the item and follows it now; absent when none has. A new claim replaces the holder. */
       holderSessionId?: string;
+      /** @description When the item's own conversation last ended a turn with an answer (RFC 3339); absent when it never has. */
+      readonly answerAt?: string;
+      /** @description The person has not looked at the item's conversation since that answer. State, not a judgement of the answer's content. */
+      readonly answerUnread?: boolean;
       archivedAt?: string;
       remindedAt?: string;
       createdAt: string;
       updatedAt: string;
       closedAt?: string;
       helpers: components["schemas"]["PersonalAgentItemHelper"][];
+      activity?: components["schemas"]["PersonalAgentItemActivity"];
+      holder?: components["schemas"]["PersonalAgentItemHolder"];
       /** @description What waits on the person for this open item (Needs you), newest first: the open entries the person handles whose session is one of the item's helpers, or the session that holds it and no other open item. Derived when the list or the item is read, never stored; absent when nothing waits or on other replies. */
       needsYou?: components["schemas"]["PersonalAgentItemNeedsYou"][];
+    };
+    /**
+     * @description How much the item asks of the person now: you (it waits on them), attention (something went wrong and nobody is on it), running (work is underway) or quiet.
+     * @enum {string}
+     */
+    PersonalAgentItemActivityTier: "you" | "attention" | "running" | "quiet";
+    /** @description What is happening on the item now, derived by Foundry from its holder, helpers, latest dispatch and requests when the item is read; never stored. */
+    PersonalAgentItemActivity: {
+      tier: components["schemas"]["PersonalAgentItemActivityTier"];
+      /** @description Why, as a code: request, unread_answer, helper_stuck, holder_running, helper_running, dispatching, assistant_answering, holder_failed, helper_failed, dispatch_failed, dispatch_cancelled, device_offline, claimed_working_idle, waiting_external, not_started, in_review, paused, person_owned or closed. */
+      reason: string;
+      /** @description When the reason began (RFC 3339), when known. */
+      since?: string;
+      /** @description The session the reason is about, if one. */
+      sessionId?: string;
+      /** @description The computer the reason waits on, if one. */
+      deviceId?: string;
+    };
+    /** @description The session that holds the item, as it stands now. */
+    PersonalAgentItemHolder: {
+      sessionId: string;
+      /** @description Its session's status (queued, running, blocked, completed, failed or canceled). */
+      status: string;
+      model?: string;
+      /** @description Its session's chosen effort for its runtime (claudeEffort, codexReasoningEffort or antigravityEffort); absent for the runtime's default. */
+      effort?: string;
+      /** @description Its latest turn failed. */
+      lastTurnFailed?: boolean;
     };
     /** @description One Needs you entry stuck on an item: what it asks, in its source's words, and the session it came from. */
     PersonalAgentItemNeedsYou: {
@@ -3956,6 +4006,17 @@ interface components {
       modelHistory?: components["schemas"]["ItemSessionModelHistory"][];
       events: components["schemas"]["PersonalAgentItemEvent"][];
       homeMessage?: components["schemas"]["PersonalAgentItemHomeMessage"];
+    };
+    /** @description GET /api/personal-agent/home-thread (the assistant's home, in its project and those it lived in before, without the item and message channel conversations that run there) and GET /api/personal-agent/items/{id}/thread (an item's own conversation): an assistant conversation as its page first shows it. Query eventsLimit (default 200, at most 1000) is the budget of events of the whole read. sessions are the newest conversation sessions, oldest first, each with its newest events and, as GET /api/agent-session-threads/{id} returns them, eventsBefore (only the oldest one may have older events, paged through GET /api/agent-sessions/{id}?eventsBefore=), eventsAfter and panel. earlier names the sessions before those, oldest first, each read with GET /api/agent-sessions/{id}?eventsLimit=. children are the sessions the returned sessions started (their helpers), without prompt, answer or events. */
+    PersonalAgentConversationThread: {
+      sessions: components["schemas"]["AgentSession"][];
+      earlier: components["schemas"]["PersonalAgentThreadSessionRef"][];
+      children?: components["schemas"]["AgentSession"][];
+    };
+    /** @description A session of an assistant conversation, named without being read. */
+    PersonalAgentThreadSessionRef: {
+      id: string;
+      createdAt: string;
     };
     /** @description The person's message on the Assistant home the item came from: the item's source message (sourceInboxId) when it was sent in the home conversation, not in an item's conversation or a message channel. Foundry reads it from the record; absent for every other item. */
     PersonalAgentItemHomeMessage: {
@@ -5078,6 +5139,8 @@ interface components {
         | "channel";
       /** @description The session that sent it (session, child_report). */
       sessionId?: string;
+      /** @description A child report: the input of the child's turn it reports, whose final answer the report carries. */
+      inputId?: string;
       /** @description The sender's title at send time (child_report), for its source row. */
       title?: string;
       /** @description A child report's turn status (completed, failed, canceled). */
@@ -6366,6 +6429,12 @@ export type PersonalAgentWorkReference =
 export type PersonalAgentCompletionEvidence =
   components["schemas"]["PersonalAgentCompletionEvidence"];
 export type PersonalAgentItem = components["schemas"]["PersonalAgentItem"];
+export type PersonalAgentItemActivityTier =
+  components["schemas"]["PersonalAgentItemActivityTier"];
+export type PersonalAgentItemActivity =
+  components["schemas"]["PersonalAgentItemActivity"];
+export type PersonalAgentItemHolder =
+  components["schemas"]["PersonalAgentItemHolder"];
 export type PersonalAgentItemNeedsYou =
   components["schemas"]["PersonalAgentItemNeedsYou"];
 export type SessionModelBindingFacts =
@@ -6375,6 +6444,10 @@ export type ItemSessionModelHistory =
   components["schemas"]["ItemSessionModelHistory"];
 export type PersonalAgentItemDetail =
   components["schemas"]["PersonalAgentItemDetail"];
+export type PersonalAgentConversationThread =
+  components["schemas"]["PersonalAgentConversationThread"];
+export type PersonalAgentThreadSessionRef =
+  components["schemas"]["PersonalAgentThreadSessionRef"];
 export type PersonalAgentItemHomeMessage =
   components["schemas"]["PersonalAgentItemHomeMessage"];
 export type PersonalAgentItemList =

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -420,15 +421,6 @@ func (s *Server) handleListPersonalAgentInbox(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, views)
 }
 
-func (s *Server) handleItemConversationSessions(w http.ResponseWriter, r *http.Request) {
-	agent, ok := s.personalAgentOf(w, r)
-	if !ok {
-		return
-	}
-	ids, err := s.assistant.ItemConversationSessions(r.Context(), agent, r.URL.Query().Get("itemId"))
-	writeResult(w, ids, err)
-}
-
 // personalAgentInboxView is an inbox entry as the assistant's home reads
 // it: a failed attempt's error classified the way a failed turn's
 // needs-you item is, so the home says why in one plain line.
@@ -487,6 +479,10 @@ func (s *Server) handlePersonalAgentOperations(w http.ResponseWriter, r *http.Re
 		return
 	}
 	ops, err := s.store.ListPersonalAgentOperations(r.Context(), agent.ID)
+	// ?itemId= keeps the operations of one item: what its page shows.
+	if item := r.URL.Query().Get("itemId"); err == nil && item != "" {
+		ops = slices.DeleteFunc(ops, func(op store.PersonalAgentOperation) bool { return op.ItemID != item })
+	}
 	if err != nil || r.URL.Query().Get("view") != sessionViewList {
 		writeResult(w, ops, err)
 		return
@@ -532,6 +528,23 @@ func (s *Server) handleCancelPendingDispatch(w http.ResponseWriter, r *http.Requ
 		e = &statusError{http.StatusConflict, e}
 	}
 	writeResult(w, op, e)
+}
+
+// handleRetryFailedDispatch captures a failed step again as a new step of the
+// same intent (assistant.RetryOperation).
+func (s *Server) handleRetryFailedDispatch(w http.ResponseWriter, r *http.Request) {
+	agent, ok := s.personalAgentOf(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision int64 `json:"revision"`
+	}
+	if !decodeJSONRequest(w, r, &input) {
+		return
+	}
+	op, err := s.assistant.RetryOperation(r.Context(), agent, r.PathValue("operation"), input.Revision)
+	writeResultWithStatus(w, http.StatusAccepted, operationListItem{PersonalAgentOperation: op}, err)
 }
 
 func (s *Server) handleMaintenanceList(w http.ResponseWriter, r *http.Request) {

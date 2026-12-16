@@ -23,6 +23,10 @@ var update = flag.Bool("update", false, "rewrite testdata/*.golden from the outp
 // system.md alone; from that version it covers system.md and every skill.
 // Changing any instruction fails here until it gets a new Version and line.
 var promptVersions = map[string]string{
+	"2026-12-16.1": "16068a7855e21c40eeb40b075fae6981bd8885b70ff7accddfe6caaf7677891e", // DEV-422 B4: an approval on the item or earlier in the conversation stands (a fact, not a prohibition); an item's conversation can start a new item.
+	"2026-12-15.1": "5fd14b36dc2564787f3eda647b92862b0bed840fbee855b4b806f71b9a580a98", // DEV-419: the card links to the reply of the turn that asked (a fact, no step order).
+	"2026-12-14.2": "82b01cb22955ac2b876ad2965bf03f60e5da942ef878a4d10b5c40a8365fd570", // DEV-419 slim-down: length by information density; the card's visibility stated as a fact, no step order; idle facts state, nothing prescribed.
+	"2026-12-14.1": "486fca6185566c075ca64ffd330b4f8f1fe0b0f94820f2bf96c4b2e39426cff9", // DEV-419: show results before asking for a decision; a delivered stage with a next step stays open; idle facts ask for nothing.
 	"2026-12-09.2": "8298cd5f6da6a835df1af157813b36edd16fb113969b4263bcacc7758cba0da6", // DEV-411: reopen a closed item the person continues with new work or a rejection.
 	"2026-12-09.1": "e92f83bb4892422650fa406231209e988d3d80be5d48b8293ce987656f175f37", // DEV-406: deliverables are in effect once written; done-when criteria one per line.
 	"2026-12-08.4": "751931c470e602439b64bd1d99d6939c0aff23063f508c5b38c376ce78e8d327", // DEV-375: free-form task labels.

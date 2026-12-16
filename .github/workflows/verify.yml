@@ -249,6 +249,21 @@ jobs:
         with:
           go: "true"
           go-cache: e2e
+      # The Worker offers read-only sessions (an item's own conversation, a
+      # verifier) only with its sandbox, as on a person's Linux computer.
+      - name: Enable bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+          fi
+          bwrap --ro-bind / / --dev /dev --proc /proc -- \
+            bwrap --ro-bind / / --unshare-user --unshare-pid --unshare-ipc \
+            --proc /proc --dev /dev -- true
       - name: Build Server, Worker, and Web bundle
         run: |
           pnpm --filter '@bd777/foundry-worker...' build

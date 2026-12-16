@@ -93,20 +93,20 @@ func (s *Service) DispatchItem(ctx context.Context, scope Scope, args map[string
 	if spec.ExecutionChoice != "default" {
 		return store.PersonalAgentOperation{}, invalid("executionChoice was retired; pass profileId and model from model_options")
 	}
+	item, err := s.store.GetPersonalAgentItem(ctx, scope.Agent.ID, spec.ItemID)
+	if err != nil {
+		return store.PersonalAgentOperation{}, err
+	}
 	targetID := spec.SessionID
 	if targetID == "" {
-		item, err := s.store.GetPersonalAgentItem(ctx, scope.Agent.ID, spec.ItemID)
-		if err != nil {
-			return store.PersonalAgentOperation{}, err
-		}
-		if item.Plan != nil {
-			for _, ref := range item.Plan.WorkRefs {
-				if ref.Kind == "session" && ref.Relation == "executing" && ref.WorkspaceID == spec.WorkspaceID {
-					targetID = ref.ID
-					break
-				}
-			}
-		}
+		targetID = executingSession(item, spec.WorkspaceID)
+	}
+	// A running executor of the item refuses the step now rather than
+	// leaving it queued behind that session; an ended one hands over.
+	if owners, err := s.resolveOwner(ctx, item, spec.WorkspaceID, targetID); err != nil {
+		return store.PersonalAgentOperation{}, err
+	} else if owners.Conflict != "" {
+		return store.PersonalAgentOperation{}, ownerConflict(owners.Conflict, spec.WorkspaceID)
 	}
 	if targetID != "" {
 		target, err := control(targetID)
@@ -174,18 +174,63 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 	s.timeOperation(op, dispatchtiming.Mark("operation.drain"), true)
 	defer func() { s.timeOperation(op, dispatchtiming.Elapsed("operation.drain_end", started), false) }()
 	save := func(status, reason, session string) {
+		now := time.Now()
 		op.Status, op.Reason, op.SessionID = status, reason, session
 		op.LeaseUntil = ""
-		if (status == "waiting" && reason != "dispatch_retry") || status == "delivered" {
-			op.LeaseUntil = time.Now().Add(10 * time.Second).UTC().Format(time.RFC3339Nano)
+		if !ownerReason(reason) {
+			op.ConflictSessionID = ""
+		}
+		notify := false
+		switch {
+		case status == "waiting" && reason != "dispatch_retry":
+			// The wait counts from the step's first wait: switching between
+			// reasons never restarts the bound.
+			if op.WaitingSince == "" {
+				op.WaitingSince = formatPATime(now)
+			}
+			op.Attempts++
+			since, _ := parsePATime(op.WaitingSince)
+			waited := now.Sub(since)
+			if ownerWait(reason) && waited >= s.ownerWaitLimit() {
+				// A step never waits on a session forever: it fails, and its
+				// conversation is told, after the bounded wait.
+				op.Status = "failed"
+				log.Printf("personal agent operation %s: %s on %s for %s after %d attempts: failed", op.ID, reason, op.ConflictSessionID, waited.Round(time.Second), op.Attempts)
+				break
+			}
+			op.LeaseUntil = now.Add(waitLease(reason, op.Attempts)).UTC().Format(time.RFC3339Nano)
+			if ownerWait(reason) {
+				log.Printf("personal agent operation %s: %s on %s (attempt %d, waiting %s)", op.ID, reason, op.ConflictSessionID, op.Attempts, waited.Round(time.Second))
+			}
+			if stallNoticed(reason) && waited >= s.stallNoticeAfter() && op.NoticedReason != "stalled:"+reason {
+				op.NoticedReason, notify = "stalled:"+reason, true
+			}
+		case status == "delivered":
+			op.LeaseUntil = now.Add(10 * time.Second).UTC().Format(time.RFC3339Nano)
+		}
+		// A step that failed or was cancelled before any session took it has
+		// no helper to report it: its conversation is told once. A step of
+		// an assistant-owned item is that item's attention, which the item
+		// watch tells.
+		if (op.Status == "failed" || op.Status == "cancelled") && session == "" && !s.itemEscalates(ctx, op.AssistantID, op.ItemID) &&
+			op.NoticedReason != op.Status+":"+op.Reason {
+			op.NoticedReason, notify = op.Status+":"+op.Reason, true
 		}
 		receiptCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if saved, e := s.store.SavePersonalAgentOperation(receiptCtx, op); e == nil {
 			op = saved
-			s.timeOperation(op, timedReason("operation."+status, reason), false)
+			s.timeOperation(op, timedReason("operation."+op.Status, reason), false)
+			if op.ItemID != "" {
+				s.watch.ItemsChanged(store.PersonalAgentItemRef{AssistantID: op.AssistantID, ItemID: op.ItemID})
+			}
 			if session != "" {
 				s.linkOperation(receiptCtx, saved, session)
+			}
+			if notify {
+				noticeCtx, done := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+				defer done()
+				s.noticeOperation(noticeCtx, saved)
 			}
 		} else if !errors.Is(e, store.ErrPersonalAgentRevision) {
 			log.Printf("personal agent operation %s: save receipt: %v", op.ID, e)
@@ -280,25 +325,35 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 		return
 	}
 	targetID := op.TargetSessionID
-	if item.Plan != nil {
-		for _, ref := range item.Plan.WorkRefs {
-			if ref.Kind == "session" && ref.Relation == "executing" && ref.WorkspaceID == op.WorkspaceID {
-				if (targetID != "" && targetID != ref.ID) || (targetID == "" && op.Binding != nil) {
-					save("waiting", "existing_owner_conflict", "")
-					return
-				}
-				targetID = ref.ID
-			}
-		}
+	if targetID == "" && op.Binding == nil {
+		// A legacy step without a captured launch continues the executor.
+		targetID = executingSession(item, op.WorkspaceID)
+	}
+	owners, err := s.resolveOwner(ctx, item, op.WorkspaceID, targetID)
+	if err != nil {
+		retry(err)
+		return
+	}
+	if owners.Conflict != "" {
+		op.ConflictSessionID = owners.Conflict
+		save("waiting", "existing_owner_conflict", "")
+		return
 	}
 	var target store.AgentSession
 	if targetID != "" {
 		target, err = s.store.GetAgentSessionSummary(ctx, targetID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			retry(err)
+			return
+		}
 		if err != nil || target.CreatedByUserID != op.UserID || target.WorkspaceID != op.WorkspaceID {
-			save("waiting", "owner_permission_required", "")
+			// Nothing changes this by waiting: the step fails at once.
+			op.ConflictSessionID = targetID
+			save("failed", "owner_permission_required", "")
 			return
 		}
 		if store.IsActiveSessionStatus(target.Status) {
+			op.ConflictSessionID = targetID
 			save("waiting", "existing_owner_busy", "")
 			return
 		}
@@ -451,8 +506,18 @@ func (s *Service) linkOperation(ctx context.Context, op store.PersonalAgentOpera
 			}
 		}
 	}
-	if !linked {
+	// The session that took the step executes the item from now on, even when
+	// it was only observed before; executors that ended step back.
+	if !linked || op.Status == "delivered" || op.Status == "review" {
 		item.Plan.WorkRefs = withSessionRelation(item.Plan.WorkRefs, sessionID, op.WorkspaceID, "executing")
+		for i, ref := range item.Plan.WorkRefs {
+			if ref.Kind != "session" || ref.Relation != "executing" || ref.ID == sessionID || ref.WorkspaceID != op.WorkspaceID {
+				continue
+			}
+			if running, err := s.sessionRuns(ctx, ref.ID); err == nil && !running {
+				item.Plan.WorkRefs[i].Relation = "observing"
+			}
+		}
 	}
 	switch op.Status {
 	case "review":

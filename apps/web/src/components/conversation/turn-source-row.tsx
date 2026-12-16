@@ -14,7 +14,11 @@ import type {
   AgentSessionNotice,
 } from "@bd777/foundry-protocol";
 import { CodeBlockCopyButton } from "streamdown";
-import { isAbortError } from "../../api";
+import {
+  getAgentSessionAnswer,
+  isAbortError,
+  isNotFoundForCaller,
+} from "../../api";
 import { readBackgroundOutput } from "../../live";
 import { cn } from "../../lib/cn";
 import { chatHref, itemHref, pendingHref } from "../../lib/in-app-navigation";
@@ -364,6 +368,105 @@ function SourceSessionLink({
   );
 }
 
+/**
+ * Whether a report row's text may be only the start of the answer: long
+ * enough to clamp, or cut by the server (it ends the excerpt with "…").
+ */
+export function reportCut(text: string): boolean {
+  return isLongBody(text) || /(?:…|\.\.\.)\s*$/.test(text);
+}
+
+/**
+ * A helper's report: the start the row carries, clamped, and on request
+ * the whole final answer read from the helper's session in its place.
+ */
+function ReportBody({
+  sessionId,
+  inputId,
+  at,
+  text,
+}: {
+  sessionId: string;
+  /** The helper's turn the report carries: its answer, exactly. */
+  inputId?: string;
+  at: string;
+  text: string;
+}) {
+  const { t } = useTranslation("conversation");
+  const [open, setOpen] = useState(false);
+  const [full, setFull] = useState<string>();
+  // gone: the session no longer has that answer (or is not the reader's);
+  // failed: the read did not get through and may on another try.
+  const [failure, setFailure] = useState<"" | "gone" | "failed">("");
+  const [attempt, setAttempt] = useState(0);
+  const failed = failure !== "";
+  useEffect(() => {
+    if (!open || full !== undefined) return undefined;
+    const controller = new AbortController();
+    setFailure("");
+    getAgentSessionAnswer(sessionId, inputId ? { inputId } : { at }, {
+      signal: controller.signal,
+    })
+      .then((answer) => {
+        if (!controller.signal.aborted) setFull(answer.text);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || isAbortError(error)) return;
+        setFailure(isNotFoundForCaller(error) ? "gone" : "failed");
+      });
+    return () => controller.abort();
+  }, [open, full, sessionId, inputId, at, attempt]);
+  const shown = open && full?.trim() ? full : text;
+  return (
+    <div
+      className="grid min-w-0 gap-1"
+      data-full-report={open && full ? "true" : undefined}
+    >
+      <div
+        className={cn(
+          "min-w-0 text-sm text-ink-muted [overflow-wrap:anywhere]",
+          !open && "max-h-[122px] overflow-hidden",
+        )}
+      >
+        <MarkdownContent compact>{shown}</MarkdownContent>
+      </div>
+      {open && full === undefined && !failed ? (
+        <LoadingState label={t("turnSource.fullReportLoading")} />
+      ) : null}
+      {open && failure === "gone" ? (
+        <p className="text-xs text-ink-muted" role="status">
+          {t("turnSource.fullReportGone")}
+        </p>
+      ) : null}
+      {open && failure === "failed" ? (
+        <p
+          className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted"
+          role="alert"
+        >
+          {t("turnSource.fullReportFailed")}
+          <Button
+            className="font-semibold"
+            onClick={() => setAttempt((value) => value + 1)}
+            size="inline"
+            variant="link"
+          >
+            {t("turnSource.fullReportRetry")}
+          </Button>
+        </p>
+      ) : null}
+      <Button
+        aria-expanded={open}
+        className="justify-self-start font-semibold text-ink-muted"
+        onClick={() => setOpen((value) => !value)}
+        size="inline"
+        variant="link"
+      >
+        {t(open ? "turnSource.hideFullReport" : "turnSource.fullReport")}
+      </Button>
+    </div>
+  );
+}
+
 function SourceBody({
   markdown = false,
   text,
@@ -629,6 +732,12 @@ function SystemSourceRow({
     source.kind === "report" ||
     source.kind === "session" ||
     source.kind === "notice";
+  // A helper's report row shows the start of its answer; the whole comes
+  // from the helper's session.
+  const reportSession =
+    source.kind === "report"
+      ? message.inputSource?.sessionId || message.sentBy?.sessionId
+      : undefined;
   const detailText = source.detail?.trim();
   const hasDetails = Boolean(source.tasks?.length || detailText);
   const [open, setOpen] = useState(false);
@@ -666,7 +775,16 @@ function SystemSourceRow({
           ) : null}
         </div>
         {!continuation && text ? (
-          <SourceBody markdown={markdownBody} text={text} />
+          reportSession && message.at && reportCut(text) ? (
+            <ReportBody
+              at={message.at}
+              inputId={message.inputSource?.inputId}
+              sessionId={reportSession}
+              text={text}
+            />
+          ) : (
+            <SourceBody markdown={markdownBody} text={text} />
+          )
         ) : null}
         {source.notices?.map((entry, index, entries) =>
           entries.length > 1 || entry.body ? (

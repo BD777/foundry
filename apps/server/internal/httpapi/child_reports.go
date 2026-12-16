@@ -75,10 +75,6 @@ func (r childReportReactions) SessionChanged(ctx context.Context, change session
 		r.s.reportChildTurn(ctx, session)
 	}
 	r.s.reportTrackedChatTurn(ctx, session)
-	// Task observers have already recorded the helper's actual status.
-	// The item fact follows the report, including when the report was
-	// skipped (for example an opted-out or canceled helper).
-	r.s.itemHelperEnded(ctx, session)
 }
 
 // childReportTarget is the session the child reports to (or, with
@@ -166,7 +162,7 @@ func (s *Server) childReport(ctx context.Context, child store.AgentSession) (ite
 // carries. Released outdated reports have no single answer.
 func childReportSource(child store.AgentSession, answer bool) *store.AgentSessionInputSource {
 	source := &store.AgentSessionInputSource{
-		Kind: "child_report", SessionID: child.ID, Title: child.Title, Status: child.Status,
+		Kind: "child_report", SessionID: child.ID, InputID: child.Input.ID, Title: child.Title, Status: child.Status,
 	}
 	if final := strings.TrimSpace(child.Response); answer && final != "" {
 		source.Response = textcut.Excerpt(final, childReportAnswerLimit)
@@ -219,7 +215,7 @@ func (s *Server) reportChildTurn(ctx context.Context, child store.AgentSession) 
 		return
 	}
 	if target.Queued() {
-		s.queueItemSignal(ctx, target, item, "")
+		s.assistant.QueueItemSignal(ctx, target, item, "")
 		return
 	}
 	if s.childTurnSuperseded(ctx, child, target) {
@@ -234,7 +230,7 @@ func (s *Server) reportChildTurn(ctx context.Context, child store.AgentSession) 
 // admitChildSignal puts a child's signal in the inbox of the session target
 // names, after what waited on the child's item for a session to follow it.
 func (s *Server) admitChildSignal(ctx context.Context, child store.AgentSession, target assistant.SignalTarget, item store.SessionInboxItem) {
-	s.sendWaitingItemSignals(ctx, target)
+	s.assistant.SendWaitingItemSignals(ctx, target)
 	s.admitChildReport(ctx, child, item)
 }
 

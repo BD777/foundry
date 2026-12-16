@@ -276,6 +276,7 @@ func pendingItemUpdate(existing, item store.PendingItem) store.PendingItem {
 	next.Options, next.Recommendation, next.Rule = item.Options, item.Recommendation, item.Rule
 	next.QuestionDetails = item.QuestionDetails
 	next.Questions = item.Questions
+	next.Refs = item.Refs
 	next.Count = item.Count
 	if item.Source == store.PendingSourceTurnFailed {
 		next.SessionID, next.WorkspaceID = item.SessionID, item.WorkspaceID
@@ -302,7 +303,7 @@ func pendingSame(a, b store.PendingItem) bool {
 	return a.Title == b.Title && a.Excerpt == b.Excerpt && a.Context == b.Context &&
 		slices.Equal(a.Options, b.Options) && a.Recommendation == b.Recommendation && a.Rule == b.Rule &&
 		samePendingQuestionDetails(a.QuestionDetails, b.QuestionDetails) && reflect.DeepEqual(a.Questions, b.Questions) &&
-		a.Occurrences == b.Occurrences && a.Count == b.Count && a.EventID == b.EventID && a.MessageID == b.MessageID &&
+		slices.Equal(a.Refs, b.Refs) && a.Occurrences == b.Occurrences && a.Count == b.Count && a.EventID == b.EventID && a.MessageID == b.MessageID &&
 		a.SessionID == b.SessionID && a.WorkspaceID == b.WorkspaceID && a.Handler == b.Handler &&
 		a.DeadlineAt == b.DeadlineAt && a.AcknowledgedAt == b.AcknowledgedAt &&
 		a.NotifiedAt == b.NotifiedAt && a.Outcome == b.Outcome &&

@@ -342,10 +342,30 @@ func (s *Server) dispatchItemForMCP(call mcpCall) (string, error) {
 				Effort: snapshot.Effort, Reason: snapshot.SelectionReason}
 		}
 	}
+	state, started, note := dispatchDelivery(op)
 	return encodeJSON(struct {
 		store.PersonalAgentOperation
-		Helper helperPreview `json:"helper"`
-	}{op, preview})
+		Helper         helperPreview `json:"helper"`
+		DeliveryState  string        `json:"deliveryState"`
+		SessionStarted bool          `json:"sessionStarted"`
+		DeliveryNote   string        `json:"deliveryNote,omitempty"`
+	}{op, preview, state, started, note})
+}
+
+// dispatchDelivery says how far a captured step got: queued (no session
+// yet), waiting (no session yet, for a named reason), started (a session took
+// it) or its settled status (failed, cancelled, review).
+func dispatchDelivery(op store.PersonalAgentOperation) (string, bool, string) {
+	switch {
+	case op.SessionID != "":
+		return "started", true, ""
+	case op.Status == "pending" || op.Status == "dispatching":
+		return "queued", false, "Registered only: no helper session has started yet, and nothing runs until Foundry delivers it in the background. A change to the item's text, time, status, home workspace or mode before then cancels it; plan progress and nextAction do not. If it stalls, fails or is cancelled, the conversation following this item is told."
+	case op.Status == "waiting":
+		return "waiting", false, "Registered and waiting (" + op.Reason + "): no helper session has started yet. If it keeps waiting, fails or is cancelled, the conversation following this item is told."
+	default:
+		return op.Status, false, ""
+	}
 }
 
 // helperPreview reports the captured account, model, effort and reason.

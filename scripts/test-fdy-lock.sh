@@ -6,13 +6,13 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 lock="$root/scripts/fdy-lock"
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+export RELEASE="$tmp/release" RELEASE2="$tmp/release2"
+# A failed check must not leave a holder waiting forever on the runner.
+trap 'touch "$RELEASE" "$RELEASE2" 2>/dev/null; wait; rm -rf "$tmp"' EXIT
 export FOUNDRY_HEAVY_LOCK="$tmp/heavy.lock"
 export FOUNDRY_LOCK_LOG="$tmp/lock-log.jsonl"
 export FOUNDRY_LOCK_POLL=0.1
 export ORDER="$tmp/order"
-
-export RELEASE="$tmp/release"
 
 FOUNDRY_SESSION_ID=holder "$lock" heavy -- sh -c 'while [ ! -f "$RELEASE" ]; do sleep 0.05; done; echo holder >> "$ORDER"' &
 holder=$!
@@ -67,7 +67,6 @@ printf '{"pid":%s,"sessionId":"stale","command":"gone","startedAt":"2020-01-01T0
 status="$("$lock" status heavy)"
 grep -q 'session=stale .*STALE' <<<"$status"
 rm -f "$FOUNDRY_HEAVY_LOCK.holder"
-export RELEASE2="$tmp/release2"
 flock "$FOUNDRY_HEAVY_LOCK" -c 'while [ ! -f "$RELEASE2" ]; do sleep 0.05; done' &
 external=$!
 for _ in $(seq 1 100); do
@@ -76,7 +75,10 @@ for _ in $(seq 1 100); do
   sleep 0.05
 done
 status_out="$("$lock" status heavy)"
-grep -q 'holder external pid=' <<<"$status_out"
+grep -q 'holder external pid=' <<<"$status_out" || {
+  echo "status did not name the external flock holder: $status_out" >&2
+  exit 1
+}
 touch "$RELEASE2"
 wait "$external"
 echo "fdy-lock: PASS (FIFO waiters, holder sidecar, stale detection, shared log)"

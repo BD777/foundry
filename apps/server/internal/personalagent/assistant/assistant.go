@@ -65,6 +65,86 @@ func (s *Service) SessionRole(ctx context.Context, session store.AgentSession) s
 	return ""
 }
 
+// SessionRoles is SessionRole of each of sessions, read at once: each
+// workspace's assistant once, the channel sessions among them in one query
+// and each assistant they name once (DEV-422), however long the list.
+func (s *Service) SessionRoles(ctx context.Context, sessions []store.AgentSession) []string {
+	type found struct {
+		agent store.PersonalAgent
+		err   error
+	}
+	roles := make([]string, len(sessions))
+	byWorkspace := map[string]found{}
+	var candidates []int
+	var unhomed []string
+	for index, session := range sessions {
+		if session.Role != "" {
+			roles[index] = session.Role
+			continue
+		}
+		if session.ParentSessionID != "" || session.CreatedByUserID == "" || notAssistantSource(session.Source) {
+			continue
+		}
+		home, read := byWorkspace[session.WorkspaceID]
+		if !read {
+			home.agent, home.err = s.store.AssistantForWorkspace(ctx, session.WorkspaceID)
+			byWorkspace[session.WorkspaceID] = home
+		}
+		candidates = append(candidates, index)
+		if errors.Is(home.err, store.ErrNotFound) {
+			unhomed = append(unhomed, session.ID)
+		}
+	}
+	channels := s.channelAssistants(ctx, unhomed)
+	byID := map[string]found{}
+	for _, index := range candidates {
+		session := sessions[index]
+		owner := byWorkspace[session.WorkspaceID]
+		if errors.Is(owner.err, store.ErrNotFound) {
+			// A message channel's session (DEV-203) runs in the channel's
+			// workspace but is the assistant's own conversation.
+			if id, ok := channels[session.ID]; ok {
+				assistant, read := byID[id]
+				if !read {
+					assistant.agent, assistant.err = s.store.GetAssistant(ctx, id)
+					byID[id] = assistant
+				}
+				owner = assistant
+			}
+		}
+		if owner.err == nil && owner.agent.UserID == session.CreatedByUserID {
+			roles[index] = store.AgentSessionRolePersonalAgent
+		}
+	}
+	return roles
+}
+
+// channelAssistants is the assistant of each of sessionIDs a message
+// channel holds: in one read when the store answers for a set.
+func (s *Service) channelAssistants(ctx context.Context, sessionIDs []string) map[string]string {
+	assistants := map[string]string{}
+	if len(sessionIDs) == 0 {
+		return assistants
+	}
+	if s.messageChannels != nil {
+		read, err := s.messageChannels.MessageChannelSessionAssistants(ctx, sessionIDs)
+		if err != nil {
+			log.Printf("read channel sessions of %d sessions: %v", len(sessionIDs), err)
+			return assistants
+		}
+		return read
+	}
+	if s.channelOf == nil {
+		return assistants
+	}
+	for _, id := range sessionIDs {
+		if assistantID, ok := s.channelOf(ctx, id); ok {
+			assistants[id] = assistantID
+		}
+	}
+	return assistants
+}
+
 // settingsURL is the assistant's settings as a full link: what
 // the assistant passes on works in the web and in a Feishu chat alike.
 func (s *Service) settingsURL(agent store.PersonalAgent) string {
@@ -186,9 +266,7 @@ func sessionEndedAt(session store.AgentSession) string {
 // with their sessions.
 func (s *Service) RefreshTasks(ctx context.Context, agent store.PersonalAgent) {
 	userID := agent.UserID
-	tasks, err := s.store.ListPersonalAgentTasks(ctx, agent.ID, []string{
-		store.PersonalAgentTaskQueued, store.PersonalAgentTaskRunning, store.PersonalAgentTaskAsking,
-	})
+	tasks, err := s.store.ListPersonalAgentTasks(ctx, agent.ID, store.PersonalAgentTaskUnfinished)
 	if err != nil {
 		log.Printf("personal agent %s: list tasks: %v", userID, err)
 		return
@@ -205,6 +283,10 @@ func (s *Service) RefreshTasks(ctx context.Context, agent store.PersonalAgent) {
 			continue
 		}
 		status := taskStatusOf(session.Status)
+		if retryBlocked(session) {
+			// Waiting on its model service retrying, it still runs.
+			status = store.PersonalAgentTaskRunning
+		}
 		// A helper that ended with a question waits for the person's answer.
 		asking := task.Status == store.PersonalAgentTaskAsking && session.Status == "completed"
 		if status == store.PersonalAgentTaskRunning || status == task.Status || asking {

@@ -7,6 +7,7 @@ import type {
   PersonalAgentOperationSummary,
 } from "@bd777/foundry-protocol";
 import { cancelPendingPersonalAgentOperation } from "../../api";
+import { latestItemOperation, operationReasonKey } from "./item-activity";
 import { Button } from "../../components/ui/button";
 import { ClampedText } from "../../components/ui/clamped-text";
 import { Subheading } from "../../components/ui/subheading";
@@ -58,8 +59,7 @@ export function ItemPlan({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const plan = item.plan;
-  const runs = operations.filter((op) => op.itemId === item.id);
-  const latest = runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const latest = latestItemOperation(item.id, operations);
   // A run whose result was checked: the item is done, or the plan records
   // evidence from the run's session observed after the run was dispatched.
   const latestChecked =
@@ -90,28 +90,8 @@ export function ItemPlan({
       ? t(`planning.operation.${value}` as never)
       : value;
   function operationReason(value: string) {
-    const known = [
-      "existing_owner_busy",
-      "worker_update_required",
-      "owner_configuration_differs",
-      "execution_configuration_unavailable",
-      "device_offline",
-      "assistant_paused",
-      "dependency_pending",
-      "existing_owner_conflict",
-      "owner_permission_required",
-      "dispatch_unavailable",
-      "execution_completed_requires_evidence",
-      "execution_failed",
-      "execution_cancelled",
-      "intent_changed",
-      "owner_input_changed_requires_evidence",
-      "execution_policy_limit",
-    ];
-    const code = value.split(":")[0] ?? value;
-    return known.includes(code)
-      ? t(`planning.reasons.${code}` as never)
-      : value;
+    const key = operationReasonKey(value);
+    return key ? t(key as never) : value;
   }
   async function save() {
     if (!draft || !onSave) return;

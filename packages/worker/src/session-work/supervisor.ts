@@ -910,9 +910,12 @@ export class WorkSupervisor {
           "/api/daemon/session-work",
           {
             items: batch.map((x) => JSON.parse(x.raw)),
-            // Item batches, including split retries, never acknowledge a whole
-            // discovery sweep. A later batch can still fail or be quarantined.
-            coverage: { ...this.coverage, sweepRevision: "0" },
+            // Item batches, including split retries, never acknowledge the
+            // sweep in progress (a later batch can still fail or be
+            // quarantined); they repeat the last completed sweep's
+            // acknowledgement, which the sweep's end replaces. Sending "0"
+            // would withdraw it and flip every sweep's coverage (CHAT-36).
+            coverage: { ...this.coverage },
           },
         );
         for (const sent of batch) {

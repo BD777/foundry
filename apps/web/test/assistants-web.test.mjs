@@ -321,13 +321,15 @@ async function fixtureFetch(input, init = {}) {
     return json({ ...assistants[1], id: "asst_created", name: body.name }, 201);
   if (method === "GET" && url.pathname === "/api/assistants/asst_default")
     return json({ agent: homeAgent, homeDeviceOnline });
-  if (method === "GET" && url.pathname === "/api/agent-sessions")
-    return json([]);
+  if (
+    method === "GET" &&
+    url.pathname === "/api/assistants/asst_default/home-thread"
+  )
+    return json({ sessions: [], earlier: [] });
   if (
     method === "GET" &&
     [
       "/api/assistants/asst_default/inbox",
-      "/api/assistants/asst_default/item-conversation-sessions",
       "/api/assistants/asst_default/channels",
       "/api/assistants/asst_default/proposals",
       "/api/assistants/asst_default/tasks",

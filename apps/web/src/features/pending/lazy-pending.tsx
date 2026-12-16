@@ -10,6 +10,11 @@ const LoadedItemCard = lazy(() =>
 const LoadedItemCards = lazy(() =>
   import("./item-pending-cards").then((m) => ({ default: m.ItemPendingCards })),
 );
+const LoadedAttentionReply = lazy(() =>
+  import("./item-pending-cards").then((m) => ({
+    default: m.ItemAttentionReply,
+  })),
+);
 const LoadedChatBar = lazy(() =>
   import("./pending-chat-bar").then((m) => ({ default: m.PendingChatBar })),
 );
@@ -28,6 +33,16 @@ export function ItemPendingCards(
   return (
     <Suspense fallback={null}>
       <LoadedItemCards {...props} />
+    </Suspense>
+  );
+}
+
+export function ItemAttentionReply(
+  props: ComponentProps<typeof LoadedAttentionReply>,
+) {
+  return (
+    <Suspense fallback={null}>
+      <LoadedAttentionReply {...props} />
     </Suspense>
   );
 }

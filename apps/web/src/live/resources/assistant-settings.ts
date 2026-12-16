@@ -1,7 +1,8 @@
-// What the assistant's settings page keeps current. None of it is announced
-// by the stream (a device's work and the server's jobs report nothing), so
-// each is read on an interval while its section is shown, and only while
-// something in it is still moving where the data says so.
+// What the assistant's settings page keeps current. Most of it is not
+// announced by the stream (a device's work and the server's jobs report
+// nothing), so each is read on an interval while its section is shown, and
+// only while something in it is still moving where the data says so. The
+// notice destinations are announced (account_data_changed notifyInstances).
 
 import type {
   KnowledgeEntry,
@@ -12,10 +13,12 @@ import type {
   KnowledgeVault,
   MessageChannelList,
   PersonalAgentMaintenance,
+  PersonalAgentNotifyInstancesResult,
   PersonalAgentRunControl,
   PersonalAgentRunSnapshot,
 } from "@bd777/foundry-protocol";
 import {
+  getPersonalAgentNotifyInstances,
   listKnowledgeEntries,
   listKnowledgeMigrations,
   listKnowledgeMutations,
@@ -53,6 +56,24 @@ export const assistantChannels = defineLiveResource<
   scope: "account",
   read: ({ assistantId }) => readAssistantChannels(assistantId),
   fallback: { whileStreamDown: false, pollMs: 15_000 },
+});
+
+/**
+ * Where the assistant's notices can go, with whether the bot's card buttons
+ * reach Foundry. The server announces a test notice going out and any press
+ * coming back, so the setting turns to "Card buttons work" without a reload.
+ */
+export const assistantNotifyInstances = defineLiveResource<
+  PersonalAgentNotifyInstancesResult,
+  AssistantParams
+>({
+  name: "assistantNotifyInstances",
+  scope: "account",
+  read: ({ assistantId }) => getPersonalAgentNotifyInstances(assistantId),
+  changedBy: {
+    account_data_changed: ({ resources }) =>
+      resources.includes("notifyInstances") ? "read" : undefined,
+  },
 });
 
 const activeMaintenance = ["pending", "waiting", "starting", "running"];

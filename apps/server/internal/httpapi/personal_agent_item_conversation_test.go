@@ -206,8 +206,16 @@ func TestItemConversationReadsAreScopedAndUncappedForSessionIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(call(http.MethodGet, bases[0]+"/item-conversation-sessions?itemId="+item.ID, nil, http.StatusOK)); strings.TrimSpace(got) != "[]" {
-		t.Fatalf("empty conversation sessions = %s", got)
+	sessionsOf := func(itemID string) []string {
+		t.Helper()
+		ids, err := f.server.assistant.ItemConversationSessions(ctx, agent, itemID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	if ids := sessionsOf(item.ID); len(ids) != 0 {
+		t.Fatalf("empty conversation sessions = %v", ids)
 	}
 	home := capture(bases[0], "home", "")
 	first := capture(bases[1], "first part", item.ID)
@@ -233,21 +241,18 @@ func TestItemConversationReadsAreScopedAndUncappedForSessionIDs(t *testing.T) {
 		if err := json.Unmarshal(raw, &entries); err != nil || len(entries) != 1 || entries[0].SessionID != "other-part" {
 			t.Fatalf("other item's inbox = %s (%v)", raw, err)
 		}
-		for _, scope := range []struct {
-			query string
-			ids   []string
-		}{
-			{"?itemId=" + item.ID, []string{"item-part-1", "item-part-2"}},
-			{"", []string{"item-part-1", "item-part-2", "other-part"}},
-		} {
-			raw := call(http.MethodGet, base+"/item-conversation-sessions"+scope.query, nil, http.StatusOK)
-			var ids []string
-			if err := json.Unmarshal(raw, &ids); err != nil || !slices.Equal(ids, scope.ids) {
-				t.Fatalf("session IDs = %s (%v), want %v", raw, err, scope.ids)
-			}
-		}
-		for _, path := range []string{"/inbox", "/item-conversation-sessions"} {
-			call(http.MethodGet, base+path+"?itemId=missing", nil, http.StatusNotFound)
+		call(http.MethodGet, base+"/inbox?itemId=missing", nil, http.StatusNotFound)
+		call(http.MethodGet, base+"/items/missing/thread", nil, http.StatusNotFound)
+	}
+	for _, scope := range []struct {
+		itemID string
+		ids    []string
+	}{
+		{item.ID, []string{"item-part-1", "item-part-2"}},
+		{"", []string{"item-part-1", "item-part-2", "other-part"}},
+	} {
+		if ids := sessionsOf(scope.itemID); !slices.Equal(ids, scope.ids) {
+			t.Fatalf("session IDs = %v, want %v", ids, scope.ids)
 		}
 	}
 	after, err := f.server.store.ListAgentSessionSummaries(ctx, agent.WorkspaceID)
@@ -441,19 +446,30 @@ func TestItemConversationClassifiedAtSessionPersistenceAndOwnedByNondefaultAssis
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{"", "?itemId=" + item.ID} {
-		raw := get(base+"/item-conversation-sessions"+query, http.StatusOK)
-		var ids []string
-		if err := json.Unmarshal(raw, &ids); err != nil || !slices.Equal(ids, []string{session.ID}) {
-			t.Fatalf("before the receipt, session IDs = %s (%v), want %s", raw, err, session.ID)
+	for _, itemID := range []string{"", item.ID} {
+		ids, err := f.server.assistant.ItemConversationSessions(ctx, agent, itemID)
+		if err != nil || !slices.Equal(ids, []string{session.ID}) {
+			t.Fatalf("before the receipt, session IDs = %v (%v), want %s", ids, err, session.ID)
 		}
 	}
-	if raw := get("/api/personal-agent/item-conversation-sessions", http.StatusOK); strings.TrimSpace(string(raw)) != "[]" {
-		t.Fatalf("nondefault part was listed under the default assistant: %s", raw)
+	// Its thread names it; neither assistant's home does.
+	var thread struct {
+		Sessions []store.AgentSession `json:"sessions"`
 	}
-	for _, suffix := range []string{"/item-conversation-sessions", "/inbox"} {
-		get("/api/personal-agent"+suffix+"?itemId="+item.ID, http.StatusNotFound)
-		rec := doAuthCall(t, f.handler, f.as(f.bob, http.MethodGet, base+suffix+"?itemId="+item.ID, ""))
+	if raw := get(base+"/items/"+item.ID+"/thread", http.StatusOK); json.Unmarshal(raw, &thread) != nil || len(thread.Sessions) != 1 || thread.Sessions[0].ID != session.ID {
+		t.Fatalf("item thread before the receipt = %s", raw)
+	}
+	for _, root := range []string{"/api/personal-agent", base} {
+		if raw := get(root+"/home-thread", http.StatusOK); strings.Contains(string(raw), session.ID) {
+			t.Fatalf("%s home names the item's part: %s", root, raw)
+		}
+	}
+	if ids, err := f.server.assistant.ItemConversationSessions(ctx, defaultAgent, ""); err != nil || len(ids) != 0 {
+		t.Fatalf("nondefault part was listed under the default assistant: %v (%v)", ids, err)
+	}
+	get("/api/personal-agent/inbox?itemId="+item.ID, http.StatusNotFound)
+	for _, suffix := range []string{"/items/" + item.ID + "/thread", "/inbox?itemId=" + item.ID} {
+		rec := doAuthCall(t, f.handler, f.as(f.bob, http.MethodGet, base+suffix, ""))
 		expectStatus(t, rec, http.StatusNotFound, "another person's assistant")
 	}
 }

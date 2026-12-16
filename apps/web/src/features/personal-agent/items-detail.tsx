@@ -23,6 +23,7 @@ import type {
   PersonalAgentItem,
   PersonalAgentItemDetail,
   PersonalAgentItemStatus,
+  PersonalAgentOperationSummary,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
 import { capturePersonalAgentInbox } from "../../api";
@@ -40,20 +41,28 @@ import {
 } from "../../components/ui/context-card";
 import { TextInput } from "../../components/ui/field";
 import { RowMenu } from "../../components/ui/row-menu";
+import { cn } from "../../lib/cn";
 import { serverErrorText } from "../../lib/errors";
 import { compactWhen, fullWhen } from "../../lib/time-format";
 import { HomeChooser, WorkspaceName } from "./items-home";
-import { whenLabel } from "./items-marks";
-import { DeliverableRow } from "./item-deliverable-presentation";
+import { ActivityMark, activityTextClass, whenLabel } from "./items-marks";
+import { activityOperation, itemActivity } from "./item-activity";
+import { ItemAttention } from "./item-attention";
+import {
+  DeliverableDocuments,
+  DeliverableRow,
+} from "./item-deliverable-presentation";
 import type { ItemDetailTab } from "./items-detail-pane";
-import { ItemSessions, itemSessions } from "./item-sessions";
-import { deliverableCount, itemMark } from "./items-model";
+import { holderSince, ItemSessions, itemSessions } from "./item-sessions";
+import { deliverableCount } from "./items-model";
 import { personalItemActions } from "./use-personal-items";
 
 export interface ItemDetailProps {
   assistantId?: string;
   detail: PersonalAgentItemDetail;
   needsYou?: ReactNode;
+  /** The reply to its item_attention entry, inside its attention notice. */
+  attentionReply?: ReactNode;
   onOpenPanel: (tab: ItemDetailTab, trigger: HTMLElement) => void;
   onOpenTrackedChat?: (sessionId: string, trigger: HTMLElement) => void;
   workspaces: WorkspaceProjection[];
@@ -64,12 +73,15 @@ export interface ItemDetailProps {
   onChanged: () => Promise<void>;
   /** After the person deleted it: the selection clears. */
   onDeleted: () => void;
+  /** The assistant's runs: what is sent, held up or failed for this item. */
+  operations?: PersonalAgentOperationSummary[];
 }
 
 export function ItemDetail({
   assistantId,
   detail,
   needsYou,
+  attentionReply,
   onOpenPanel,
   onOpenTrackedChat,
   workspaces,
@@ -77,6 +89,7 @@ export function ItemDetail({
   onOpenAssistant,
   onChanged,
   onDeleted,
+  operations = [],
 }: ItemDetailProps) {
   const { t, i18n } = useTranslation("personalAgent");
   const [pending, setPending] = useState(false);
@@ -88,63 +101,18 @@ export function ItemDetail({
   const open = item.status === "open";
   const editable = open && !item.archivedAt;
   const plan = item.plan;
-  const hasItemWait = item.needsYou?.some(
-    ({ source }) => source === "item_wait",
-  );
-  const waitsOnPerson =
-    open && plan?.progress === "waiting" && plan.waitingOn === "person";
+  const activity = itemActivity(item);
+  // A request shows what it waits for in its own card above.
   const waitingFor =
-    hasItemWait || (waitsOnPerson && needsYou !== undefined)
-      ? undefined
-      : plan?.waitingFor;
+    activity.reason === "request" ? undefined : plan?.waitingFor;
   const nextAction = open ? plan?.nextAction : undefined;
-  const mark = itemMark(item);
-  const notStarted =
-    open &&
-    mark.kind === "assistant" &&
-    mark.state === "idle" &&
-    !item.holderSessionId &&
-    !item.summary &&
-    !nextAction &&
-    !plan?.waitingFor &&
-    (!plan?.progress || plan.progress === "inbox");
-  const awaitingDecision =
-    item.needsYou?.some(({ source }) =>
-      [
-        "question",
-        "decision",
-        "assistant_question",
-        "issue_question",
-        "connector_write",
-      ].includes(source),
-    ) ||
-    (waitsOnPerson && Boolean(plan?.waitQuestion?.choices.length)) ||
-    (mark.kind === "assistant" &&
-      mark.state === "asking" &&
-      !item.needsYou?.length);
-  const stateLabel = !open
-    ? t(`items.status.${item.status}`)
-    : awaitingDecision
-      ? t("items.detail.awaitingDecision")
-      : item.needsYou?.length || waitsOnPerson || item.owner === "person"
-        ? t("items.detail.awaitingAction")
-        : notStarted
-          ? t("items.detail.notStartedStatus")
-          : plan?.progress === "waiting"
-            ? t("planning.progress.waiting")
-            : t("items.detail.inProgress");
+  const dispatch = activityOperation(item, operations);
   const deliverables = plan?.deliverables ?? [];
   const count = deliverableCount(item);
   const workspaceId =
     item.homeWorkspaceId ||
     (item.touches?.length === 1 ? (item.touches[0] ?? "") : "");
   const due = whenLabel(item, i18n.language, t);
-  const needsAttention =
-    open &&
-    (awaitingDecision ||
-      item.needsYou?.length ||
-      waitsOnPerson ||
-      item.owner === "person");
   const helpers = itemSessions(item);
   const inlineHelpers = helpers.slice(0, 3);
 
@@ -364,13 +332,14 @@ export function ItemDetail({
         ) : null}
         <p className="flex min-w-0 flex-wrap items-baseline gap-y-0.5 text-xs text-ink-muted">
           <span
-            className={`inline-flex flex-none items-center gap-1 whitespace-nowrap ${needsAttention ? "text-warning-text" : ""}`}
+            className={cn(
+              "inline-flex flex-none items-center gap-1 whitespace-nowrap",
+              activityTextClass(activity.tone),
+            )}
+            data-activity={activity.reason ?? activity.tier}
           >
-            <span
-              aria-hidden="true"
-              className={`size-2 rounded-full ${item.status === "done" ? "bg-success-text" : needsAttention ? "bg-warning-text" : "bg-ink-muted"}`}
-            />
-            {stateLabel}
+            <ActivityMark bare mark={activity.mark} tone={activity.tone} />
+            {t(activity.labelKey as never)}
           </span>
           <span className="inline-flex max-w-full flex-none items-center gap-1 wrap-anywhere">
             <span aria-hidden="true" className="mx-1.5">
@@ -400,6 +369,20 @@ export function ItemDetail({
             {compactWhen(item.updatedAt)}
           </time>
         </p>
+        <ItemAttention
+          activity={activity}
+          assistantId={assistantId}
+          busy={pending}
+          dispatch={dispatch}
+          itemId={item.id}
+          onAskContinue={
+            editable
+              ? () => void askAssistant("planning.continuePrompt")
+              : undefined
+          }
+          onChanged={onChanged}
+          reply={attentionReply}
+        />
       </header>
       <ContextSection
         aria-label={t("items.detail.deliverables")}
@@ -434,11 +417,13 @@ export function ItemDetail({
         {deliverables.length ? (
           <ContextList className="gap-0.5">
             {deliverables.map((value) => (
-              <DeliverableRow
-                key={value.id}
-                value={value}
-                onOpen={openTab("deliverables")}
-              />
+              <div className="grid min-w-0 gap-1" key={value.id}>
+                <DeliverableRow
+                  value={value}
+                  onOpen={openTab("deliverables")}
+                />
+                <DeliverableDocuments value={value} />
+              </div>
             ))}
           </ContextList>
         ) : (
@@ -483,7 +468,7 @@ export function ItemDetail({
           ) : null}
         </ContextSection>
       ) : null}
-      {helpers.length ? (
+      {helpers.length || dispatch ? (
         <ContextSection className="grid min-w-0 gap-2 border-b border-line px-3 py-3">
           <ContextHeading
             compact
@@ -501,8 +486,13 @@ export function ItemDetail({
           </ContextHeading>
           <ItemSessions
             helpers={inlineHelpers}
+            holder={item.holder}
+            holderSince={holderSince(item)}
             holderSessionId={open ? item.holderSessionId : undefined}
             onOpenTrackedChat={onOpenTrackedChat}
+            dispatch={dispatch}
+            assistantId={assistantId}
+            onChanged={onChanged}
           />
         </ContextSection>
       ) : null}

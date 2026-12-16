@@ -41,10 +41,21 @@ type PersonalAgentOperation struct {
 	Status           string                 `json:"status"`
 	Reason           string                 `json:"reason,omitempty"`
 	SessionID        string                 `json:"sessionId,omitempty"`
-	Revision         int64                  `json:"revision"`
-	LeaseUntil       string                 `json:"-"`
-	CreatedAt        string                 `json:"createdAt"`
-	UpdatedAt        string                 `json:"updatedAt"`
+	// ConflictSessionID is the session the step waits on or failed on: the
+	// item's other running executor (existing_owner_conflict) or its busy
+	// target (existing_owner_busy).
+	ConflictSessionID string `json:"conflictSessionId,omitempty"`
+	// WaitingSince is when the step began waiting for its current reason;
+	// Attempts counts the delivery rounds spent waiting for it.
+	WaitingSince string `json:"waitingSince,omitempty"`
+	Attempts     int    `json:"attempts,omitempty"`
+	// NoticedReason is the last state ("stalled:<reason>", "failed:<reason>")
+	// the item's follower was told of, so each is told once.
+	NoticedReason string `json:"noticedReason,omitempty"`
+	Revision      int64  `json:"revision"`
+	LeaseUntil    string `json:"-"`
+	CreatedAt     string `json:"createdAt"`
+	UpdatedAt     string `json:"updatedAt"`
 }
 
 type PersonalAgentOperationStore interface {
@@ -53,6 +64,9 @@ type PersonalAgentOperationStore interface {
 	CapturePersonalAgentOperation(context.Context, PersonalAgentOperation) (PersonalAgentOperation, error)
 	GetPersonalAgentOperation(context.Context, string, string) (PersonalAgentOperation, error)
 	ListPersonalAgentOperations(context.Context, string) ([]PersonalAgentOperation, error)
+	// LatestPersonalAgentOperations is the latest step of each of a
+	// person's items among the ids, by item id.
+	LatestPersonalAgentOperations(ctx context.Context, userID string, itemIDs []string) (map[string]PersonalAgentOperation, error)
 	DuePersonalAgentOperations(context.Context, string, int) ([]PersonalAgentOperation, error)
 	SavePersonalAgentOperation(context.Context, PersonalAgentOperation) (PersonalAgentOperation, error)
 }

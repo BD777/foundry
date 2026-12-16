@@ -74,6 +74,7 @@ var deferredMigrations = []deferredMigration{
 	deferredIndex("idx_chat_archive_events_workspace", "chat_archive_events", "workspace_id"),
 	deferredIndex("idx_pending_items_workspace", "pending_items", "workspace_id"),
 	deferredIndex("idx_pa_items_source_session", "pa_items", "source_session_id"),
+	deferredIndex("idx_pa_items_holder_session", "pa_items", "holder_session_id"),
 	deferredIndex("idx_pa_tasks_conversation_session", "pa_tasks", "conversation_session_id"),
 	deferredIndex("idx_pa_tasks_workspace", "pa_tasks", "workspace_id"),
 	deferredIndex("idx_pa_item_signals_sender", "pa_item_signals", "sender_session_id"),
@@ -86,6 +87,11 @@ var deferredMigrations = []deferredMigration{
 	deferredIndex("idx_workspace_chat_reads_workspace_id", "workspace_chat_reads", "workspace_id"),
 	deferredIndex("idx_workspace_chat_reviewed_session", "workspace_chat_reviewed", "session_id"),
 	deferredIndex("idx_evidence_records_workspace", "evidence_records", "workspace_id"),
+	// SaveWorkCoverage finds the sessions showing a device's work while it
+	// holds the writer (sessionsShowingDeviceWorkSQL). Without it the query
+	// parsed every payload of the device, 23k processes and 29 MB on dev:
+	// 2 s on average, 14 s at worst, every other write waiting (CHAT-35).
+	deferredIndex("session_work_device_kind", "session_work", "device_id, "+sessionWorkKindSQL+", thread_id, session_id"),
 	// Chats stored whole move their transcripts to chat_transcripts, in
 	// short writes (chat_transcripts.go): 132 MB on dev.
 	{name: "chat_transcripts_split", run: func(ctx context.Context, s *Store) error {

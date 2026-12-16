@@ -1,3 +1,5 @@
+import { DocumentRefs } from "../../components/workspace/document-refs";
+import { TurnReplyLink } from "../../components/conversation/turn-reply-link";
 import { useId, useState, type ReactNode } from "react";
 import { ArrowUpRight, MessageCircleQuestion } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -135,6 +137,14 @@ export function PendingQuestionSet({
         <QuestionBackground className="mx-3 mb-2 sm:mx-4">
           {first.context}
         </QuestionBackground>
+      ) : null}
+      <DocumentRefs className="mx-3 mb-2 sm:mx-4" refs={first.refs} />
+      {first.askedInputId && first.sessionId ? (
+        <TurnReplyLink
+          className="mx-3 mb-2 sm:mx-4"
+          inputId={first.askedInputId}
+          sessionId={first.sessionId}
+        />
       ) : null}
       <QuestionForm
         busy={sending || sent}

@@ -80,6 +80,13 @@ test("derivatives stay within byte budgets, never upscale or modify originals", 
   assert.ok(preview.size <= imagePreviewBudget);
   assert.equal(preview.data.length, preview.size);
   assert.deepEqual(readFileSync(path), data);
+  // A file named by its type: older ffprobe builds (2.x) cannot detect a
+  // JPEG read from a pipe.
+  const previewPath = join(
+    root,
+    preview.mimeType === "image/webp" ? "preview.webp" : "preview.jpg",
+  );
+  writeFileSync(previewPath, preview.data);
   const probe = spawnSync(
     "ffprobe",
     [
@@ -91,11 +98,12 @@ test("derivatives stay within byte budgets, never upscale or modify originals", 
       "stream=width,height",
       "-of",
       "json",
-      "pipe:0",
+      previewPath,
     ],
-    { input: preview.data, encoding: "utf8" },
+    { encoding: "utf8" },
   );
-  const dimensions = JSON.parse(probe.stdout).streams[0];
+  const dimensions = JSON.parse(probe.stdout).streams?.[0];
+  assert.ok(dimensions, `ffprobe read no image: ${probe.stderr}`);
   assert.ok(dimensions.width <= 320 && dimensions.height <= 240);
   const tiny = await readAttachmentPreviewChunk(input, "placeholder");
   assert.ok(tiny.size <= 2048);

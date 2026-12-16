@@ -136,7 +136,7 @@ func (s *Service) DeviceBack(ctx context.Context, deviceID string) {
 		}
 		for _, session := range sessions {
 			agent, task, ok := s.TaskOf(ctx, session)
-			if !ok || (task.Status != store.PersonalAgentTaskQueued && task.Status != store.PersonalAgentTaskRunning && task.Status != store.PersonalAgentTaskAsking) {
+			if !ok || !slices.Contains(store.PersonalAgentTaskUnfinished, task.Status) {
 				continue
 			}
 			kind := "helper_waited_for_device"

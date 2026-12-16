@@ -5,6 +5,7 @@ export const pending = {
     intro:
       "Everything that waits for you, in one list: from your chats, the work your assistant handed off, your accounts and devices.",
     unreadChats: "Unread chats",
+    unreadReplies: "Unread replies",
     unreadChatsCount: "Unread chats {{count}}",
     loadingUnread: "Reading unread chats…",
     unreadFailed: "Unread chats could not be loaded.",
@@ -58,6 +59,7 @@ export const pending = {
     reminder: "Reminder",
     digest: "Daily digest",
     item_done: "Item finished",
+    item_attention: "An item needs a look",
   },
   state: {
     open: "Open",
@@ -134,6 +136,7 @@ export const pending = {
     showContext: "Show context",
     hideContext: "Hide context",
     showMore: "Show all",
+    deliveredRefs: "Delivered",
     showLess: "Show less",
     options: "Options",
     recommended: "Recommended",

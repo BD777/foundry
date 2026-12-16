@@ -247,3 +247,95 @@ func TestDeviceDataChangesNameWhoSeesThem(t *testing.T) {
 		t.Fatalf("outsider got %v", got)
 	}
 }
+
+// Items the person looked at go out as assistantItemSeen naming them, a
+// burst of looks as one with every item, never as a change of the list
+// (DEV-422).
+func TestItemSeenChangesNameTheirItems(t *testing.T) {
+	interval := liveChangeInterval
+	liveChangeInterval = 150 * time.Millisecond
+	defer func() { liveChangeInterval = interval }()
+	stream := newBrowserStream()
+	accounts := newAccountChanges(stream)
+	alice := subscribeReachForTest(stream, personReachForTest("usr_alice", "ws_a"))
+	payloads := func(events []streamedForTest) []browserevent.AccountDataChangedPayload {
+		t.Helper()
+		var out []browserevent.AccountDataChangedPayload
+		for _, event := range events {
+			if event.kind != browserevent.AccountDataChanged {
+				continue
+			}
+			var payload browserevent.AccountDataChangedPayload
+			if err := json.Unmarshal(event.payload, &payload); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, payload)
+		}
+		return out
+	}
+	accounts.seen("usr_alice", "pai_b")
+	accounts.seen("usr_alice", "pai_c")
+	accounts.seen("usr_alice", "pai_a", "pai_c")
+	first := payloads(drainForTest(t, alice))
+	if !reflect.DeepEqual(first, []browserevent.AccountDataChangedPayload{{Resources: []store.AccountData{store.AccountDataAssistantItemSeen}, ItemIDs: []string{"pai_b"}}}) {
+		t.Fatalf("first look = %+v", first)
+	}
+	time.Sleep(300 * time.Millisecond)
+	trailing := payloads(drainForTest(t, alice))
+	if !reflect.DeepEqual(trailing, []browserevent.AccountDataChangedPayload{{Resources: []store.AccountData{store.AccountDataAssistantItemSeen}, ItemIDs: []string{"pai_a", "pai_c"}}}) {
+		t.Fatalf("end of the looks = %+v", trailing)
+	}
+}
+
+// Changes of item data name their items while every change of a burst did:
+// an answer leaves items in place, an edit may move one, and a change that
+// named none makes the whole announcement name none.
+func TestItemDataChangesNameTheirItems(t *testing.T) {
+	interval := liveChangeInterval
+	liveChangeInterval = 150 * time.Millisecond
+	defer func() { liveChangeInterval = interval }()
+	stream := newBrowserStream()
+	accounts := newAccountChanges(stream)
+	alice := subscribeReachForTest(stream, personReachForTest("usr_alice", "ws_a"))
+	payloads := func() []browserevent.AccountDataChangedPayload {
+		t.Helper()
+		var out []browserevent.AccountDataChangedPayload
+		for _, event := range drainForTest(t, alice) {
+			if event.kind != browserevent.AccountDataChanged {
+				continue
+			}
+			var payload browserevent.AccountDataChangedPayload
+			if err := json.Unmarshal(event.payload, &payload); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, payload)
+		}
+		return out
+	}
+	items := []store.AccountData{store.AccountDataAssistantItems}
+	accounts.itemData("usr_alice", store.AccountDataAssistantItems, true, "pai_b")
+	if got := payloads(); !reflect.DeepEqual(got, []browserevent.AccountDataChangedPayload{{Resources: items, ChangedItemIDs: []string{"pai_b"}, ItemsInPlace: true}}) {
+		t.Fatalf("answer = %+v", got)
+	}
+	time.Sleep(300 * time.Millisecond)
+	accounts.itemData("usr_alice", store.AccountDataAssistantItems, true, "pai_c")
+	accounts.itemData("usr_alice", store.AccountDataAssistantItems, false, "pai_a")
+	accounts.itemData("usr_alice", store.AccountDataAssistantOperations, true, "pai_a")
+	payloads()
+	time.Sleep(300 * time.Millisecond)
+	if got := payloads(); !reflect.DeepEqual(got, []browserevent.AccountDataChangedPayload{{
+		Resources:      []store.AccountData{store.AccountDataAssistantItems, store.AccountDataAssistantOperations},
+		ChangedItemIDs: []string{"pai_a"},
+	}}) {
+		t.Fatalf("edit and operation = %+v", got)
+	}
+	time.Sleep(300 * time.Millisecond)
+	accounts.itemData("usr_alice", store.AccountDataAssistantItems, true, "pai_d")
+	accounts.itemData("usr_alice", store.AccountDataAssistantItems, true, "pai_e")
+	accounts.changed("usr_alice", "", store.AccountDataAssistantItems)
+	payloads()
+	time.Sleep(300 * time.Millisecond)
+	if got := payloads(); !reflect.DeepEqual(got, []browserevent.AccountDataChangedPayload{{Resources: items}}) {
+		t.Fatalf("a change naming no item = %+v", got)
+	}
+}

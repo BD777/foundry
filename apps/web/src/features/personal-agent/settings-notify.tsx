@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
+  FeishuCardCallbackHealth,
   PersonalAgentNotifyTestResult,
   PersonalAgentSettings,
 } from "@bd777/foundry-protocol";
-import {
-  getPersonalAgentNotifyInstances,
-  sendPersonalAgentTestNotice,
-  type PendingItem,
-} from "../../api";
+import { sendPersonalAgentTestNotice, type PendingItem } from "../../api";
+import { assistantNotifyInstances, useLive } from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { FieldHint } from "../../components/ui/field";
@@ -18,6 +16,7 @@ import {
 } from "../../components/ui/select-menu";
 import { ButtonRow } from "../../components/ui/button-row";
 import { unsentNotices } from "../../lib/pending-display";
+import { FeishuCardCallbackStatus } from "./settings-card-callbacks";
 import {
   SettingsCheck,
   SettingsField,
@@ -36,6 +35,8 @@ interface NoticeInstance {
   label: string;
   /** Why the bot cannot carry notices yet; "" when it can. */
   reason: string;
+  /** Whether presses on its cards' buttons come back, per Feishu app. */
+  cardCallbacks: FeishuCardCallbackHealth[];
 }
 
 /** The copy key for a reason the bot cannot carry notices yet. */
@@ -55,41 +56,31 @@ function instanceReasonKey(
   }
 }
 
-/** The Foundry bot as the server lists it, with whether it can carry notices. */
+/**
+ * The Foundry bot as the server lists it, with whether it can carry notices.
+ * Kept current: a test notice going out and a press on a card coming back are
+ * announced by the server.
+ */
 function useNoticeBot(assistantId?: string): {
   bot?: NoticeInstance;
   loadFailed: boolean;
 } {
-  const [state, setState] = useState<{
-    bot?: NoticeInstance;
-    loadFailed: boolean;
-  }>({ loadFailed: false });
-  useEffect(() => {
-    let current = true;
-    getPersonalAgentNotifyInstances(assistantId).then(
-      (view) => {
-        if (!current) return;
-        const bot = view.instances.find(
-          (instance) => instance.connectorInstanceId === feishuBotSinkID,
-        );
-        setState({
-          bot: bot && {
-            id: bot.connectorInstanceId,
-            label: bot.label,
-            reason: bot.reason ?? "",
-          },
-          loadFailed: false,
-        });
-      },
-      () => {
-        if (current) setState({ loadFailed: true });
-      },
+  const { data, error } = useLive(assistantNotifyInstances, { assistantId });
+  return useMemo(() => {
+    if (!data) return { loadFailed: error !== undefined };
+    const bot = data.instances.find(
+      (instance) => instance.connectorInstanceId === feishuBotSinkID,
     );
-    return () => {
-      current = false;
+    return {
+      bot: bot && {
+        id: bot.connectorInstanceId,
+        label: bot.label,
+        reason: bot.reason ?? "",
+        cardCallbacks: bot.cardCallbacks ?? [],
+      },
+      loadFailed: false,
     };
-  }, [assistantId]);
-  return state;
+  }, [data, error]);
 }
 
 /**
@@ -175,11 +166,16 @@ export function NotifySection({
     });
   };
 
+  // The test notice is the bot's card-callback probe: while a guide says
+  // card buttons are not confirmed, its action sits in the guide's check step.
+  const guided = bot?.cardCallbacks.find(
+    (health) => health.status !== "working",
+  );
+
   const sendTest = () => {
-    if (!sink) return;
     setTesting(true);
     setTestResult(undefined);
-    sendPersonalAgentTestNotice(assistantId, sink.connectorInstanceId).then(
+    sendPersonalAgentTestNotice(assistantId, feishuBotSinkID).then(
       (result) => {
         setTesting(false);
         setTestResult(result);
@@ -190,6 +186,60 @@ export function NotifySection({
       },
     );
   };
+
+  const testButton = (
+    <ButtonRow gap="wide">
+      <Button disabled={testing} onClick={sendTest} variant="secondary">
+        {testing
+          ? t("settings.entry.notifyTesting")
+          : t("settings.entry.notifyTest")}
+      </Button>
+    </ButtonRow>
+  );
+  const testFailure =
+    testResult && testResult.status !== "sent"
+      ? testResult.reason
+        ? t("settings.entry.notifyTestFailedWith", {
+            reason: testResult.reason,
+          })
+        : t("settings.entry.notifyTestFailed")
+      : undefined;
+  // In the guide the test notice's progress is the guide's own line (sent,
+  // waiting for the press, or not arrived), so only a failed send is added.
+  const guidedTestAction = (
+    <>
+      {testButton}
+      {testFailure ? (
+        <FieldHint className="mt-0" role="alert" tone="error">
+          {testFailure}
+        </FieldHint>
+      ) : null}
+    </>
+  );
+  const testAction = (
+    <>
+      {testButton}
+      {testResult ? (
+        testFailure ? (
+          <Alert
+            size="compact"
+            title={t("settings.entry.notifyTest")}
+            tone="error"
+          >
+            {testFailure}
+          </Alert>
+        ) : (
+          <Alert
+            size="compact"
+            title={t("settings.entry.notifyTest")}
+            tone="success"
+          >
+            {t("settings.entry.notifyTestSent")}
+          </Alert>
+        )
+      ) : null}
+    </>
+  );
 
   return (
     <SettingsGroup title={t("settings.entry.notifyTitle")}>
@@ -219,6 +269,13 @@ export function NotifySection({
           })}
         </FieldHint>
       ) : null}
+      {bot?.cardCallbacks.map((health) => (
+        <FeishuCardCallbackStatus
+          health={health}
+          key={health.appId}
+          testAction={health === guided ? guidedTestAction : undefined}
+        />
+      ))}
       {retired ? (
         <FieldHint role="status">{t("settings.entry.notifyRetired")}</FieldHint>
       ) : null}
@@ -252,36 +309,7 @@ export function NotifySection({
               />
             ))}
           </SettingsField>
-          <ButtonRow gap="wide">
-            <Button disabled={testing} onClick={sendTest} variant="secondary">
-              {testing
-                ? t("settings.entry.notifyTesting")
-                : t("settings.entry.notifyTest")}
-            </Button>
-          </ButtonRow>
-          {testResult ? (
-            testResult.status === "sent" ? (
-              <Alert
-                size="compact"
-                title={t("settings.entry.notifyTest")}
-                tone="success"
-              >
-                {t("settings.entry.notifyTestSent")}
-              </Alert>
-            ) : (
-              <Alert
-                size="compact"
-                title={t("settings.entry.notifyTest")}
-                tone="error"
-              >
-                {testResult.reason
-                  ? t("settings.entry.notifyTestFailedWith", {
-                      reason: testResult.reason,
-                    })
-                  : t("settings.entry.notifyTestFailed")}
-              </Alert>
-            )
-          ) : null}
+          {guided ? null : testAction}
         </>
       ) : null}
     </SettingsGroup>

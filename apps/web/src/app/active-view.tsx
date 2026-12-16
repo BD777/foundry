@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { AgentSession, PersonalAgentItem } from "@bd777/foundry-protocol";
+import type { AgentSession } from "@bd777/foundry-protocol";
 import { sessionTranscriptItems } from "../features/chat";
 import type {
   AssistantSettingsSection,
@@ -22,6 +22,7 @@ import { pendingRequest } from "../lib/pending-display";
 import type { AssistantFeatureEvent } from "../features/personal-agent";
 import type { IssueDraftRequest, IssuesFeatureEvent } from "../features/issues";
 import {
+  ItemAttentionReply,
   ItemPendingCards,
   openPendingItem,
   PendingItemCard,
@@ -183,34 +184,6 @@ export function ActiveView({
     }
   }
 
-  const needsYouByItem = useMemo(() => {
-    if (!pending.list) return undefined;
-    const entries = new Map<
-      string,
-      NonNullable<PersonalAgentItem["needsYou"]>
-    >();
-    for (const entry of pending.list.items) {
-      if (
-        !entry.itemId ||
-        entry.state !== "open" ||
-        entry.handler === "assistant" ||
-        entry.source === "digest" ||
-        entry.source === "item_done"
-      )
-        continue;
-      const rows = entries.get(entry.itemId) ?? [];
-      rows.push({
-        id: entry.id,
-        source: entry.source,
-        title: entry.title,
-        sessionId: entry.sessionId,
-        createdAt: entry.createdAt,
-      });
-      entries.set(entry.itemId, rows);
-    }
-    return entries;
-  }, [pending.list]);
-
   const requestCards = pendingCards(
     pending.list?.items.filter(pendingRequest) ?? [],
   );
@@ -328,7 +301,6 @@ export function ActiveView({
             onOpenAssistant={() => location.setActiveView("assistant")}
             devices={data.devices}
             onSelectItem={(itemId) => location.setSelectedItemId(itemId ?? "")}
-            needsYouByItem={needsYouByItem}
             onOpenTrackedChat={(itemId, sessionId, trigger) =>
               setSource({ itemId, sessionId, trigger })
             }
@@ -351,6 +323,14 @@ export function ActiveView({
                     sessionId: entry.sessionId,
                   });
                 }}
+                pending={pending}
+              />
+            )}
+            renderAttentionReply={(item, onChanged) => (
+              <ItemAttentionReply
+                drafts={pendingDrafts}
+                item={item}
+                onChanged={onChanged}
                 pending={pending}
               />
             )}

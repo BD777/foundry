@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -43,6 +44,15 @@ var itemWaitAnswerSpace = uuid.MustParse("5d2f9a61-0c4b-4e7a-b3f8-61a9c2e47d05")
 
 // errItemWaitGone refuses an answer to an item that no longer waits for it.
 var errItemWaitGone = errors.New("the item no longer waits on the person for this")
+
+// errItemAttentionGone refuses a reply to an attention entry whose item closed
+// or that was already handled.
+var errItemAttentionGone = errors.New("the item no longer needs this attention")
+
+// errItemConversationUnsupported refuses an answer no session can take now
+// because the assistant's computer cannot start the item's own conversation.
+var errItemConversationUnsupported = &statusError{http.StatusConflict, errors.New("no conversation follows this item, and the assistant's computer cannot start one: its Worker cannot run read-only sessions (on Linux, bubblewrap is missing or user namespaces are disabled). Install bubblewrap there (sudo apt install -y bubblewrap) or update its Worker, then reply again")}
+
 var errItemWaitSelection = errors.New("the answer does not match the choices for this item wait")
 
 // itemWaitWatch gathers the assistants whose items changed, so each is
@@ -241,25 +251,53 @@ func (s *Server) answerItemWait(ctx context.Context, entry store.PendingItem, in
 			display.Options = append(display.Options, item.Plan.WaitQuestion.Choices[index].Label)
 		}
 	}
+	return s.deliverItemAnswer(ctx, entry, item, personItemAnswer{
+		prompt: personalagent.ItemAnswerFrame(item.ID, item.Plan.WaitingFor, answer, indexes, display.Options),
+		source: personalagent.RelaySource(store.NoticeKindQuestionAnswer, entry.ID, item.Plan.WaitingFor, answer, display),
+		words:  answer,
+	})
+}
+
+// personItemAnswer is the person's answer to one of an item's Needs you entries:
+// the input the session following the item reads, and their words.
+type personItemAnswer struct {
+	prompt string
+	source *store.AgentSessionInputSource
+	words  string
+}
+
+// deliverItemAnswer is the one way the person's answer to an item's entry
+// (item_wait, item_attention) reaches the item: the session that follows it
+// (ItemSignalTarget: its live holder, else the item's own live conversation)
+// takes it as their words; with none (a failed, archived or home holder) it
+// waits on the item and starts the item's own conversation on the current
+// coordinator through the item's signals (SendWaitingItemSignals). The item's
+// timeline records their words and the entry closes as answered by the person.
+// A connected home computer that can never start that conversation refuses
+// the answer and the entry stays open: kept on the item, the person's words
+// would wait unseen until the computer is fixed.
+func (s *Server) deliverItemAnswer(ctx context.Context, entry store.PendingItem, item store.PersonalAgentListItem, answer personItemAnswer) (store.PendingItem, error) {
 	ref := store.PersonalAgentItemRef{AssistantID: item.AssistantID, ItemID: item.ID}
 	target := s.assistant.ItemSignalTarget(ctx, ref)
+	if target.SessionID == "" && target.NeedsItemConversation && s.assistant.ItemConversationsUnsupported(ctx, item.AssistantID) {
+		return store.PendingItem{}, errItemConversationUnsupported
+	}
 	inbox := store.SessionInboxItem{
 		SessionID: target.SessionID, SenderSessionID: target.SessionID,
 		InputID:           uuid.NewSHA1(itemWaitAnswerSpace, []byte(entry.ID)).String(),
-		Prompt:            personalagent.ItemAnswerFrame(item.ID, item.Plan.WaitingFor, answer, indexes, display.Options),
+		Prompt:            answer.prompt,
 		RequestedDelivery: store.DeliveryBoundary,
-		InputSource:       personalagent.RelaySource(store.NoticeKindQuestionAnswer, entry.ID, item.Plan.WaitingFor, answer, display),
+		InputSource:       answer.source,
 	}
 	if target.SessionID == "" {
 		// No session follows the item now: the answer waits on it for the next
-		// one, sent as by the session that kept it last.
-		inbox.SenderSessionID = cmp.Or(item.HolderSessionID, item.SourceSessionID)
-		if inbox.SenderSessionID == "" {
-			return store.PendingItem{}, fmt.Errorf("item %s has no session to send the answer as", item.ID)
-		}
-		if err := s.queueItemSignal(ctx, target, inbox, ""); err != nil {
+		// one, sent as by the session that kept it last (Foundry's own, for an
+		// item no session ever kept).
+		inbox.SenderSessionID = cmp.Or(item.HolderSessionID, item.SourceSessionID, store.PersonalAgentItemSignalSystemSender)
+		if err := s.assistant.QueueItemSignal(ctx, target, inbox, ""); err != nil {
 			return store.PendingItem{}, fmt.Errorf("queue the answer on item %s: %w", item.ID, err)
 		}
+		s.assistant.SendWaitingItemSignals(ctx, target)
 	} else {
 		admission, err := s.store.AdmitSessionInboxItem(ctx, inbox, store.SessionInboxRules{Now: time.Now().UTC(), DedupWindow: sessions.InboxDedupWindow})
 		if err != nil {
@@ -270,11 +308,49 @@ func (s *Server) answerItemWait(ctx context.Context, entry store.PendingItem, in
 		}
 	}
 	if err := s.store.RecordPersonalAgentItemNeedsYouEvent(ctx, store.PersonalAgentActorPerson, item.AssistantID, item.ID,
-		store.PersonalAgentItemEventNeedsYouAnswered, store.PersonalAgentItemEventDetail{NeedsYouID: entry.ID, Quote: textcut.Excerpt(strings.TrimSpace(answer), store.PersonalAgentItemDecisionMaxLength)}); err != nil {
-		log.Printf("item wait of %s: record the answer: %v", item.ID, err)
+		store.PersonalAgentItemEventNeedsYouAnswered, store.PersonalAgentItemEventDetail{NeedsYouID: entry.ID, Quote: textcut.Excerpt(strings.TrimSpace(answer.words), store.PersonalAgentItemDecisionMaxLength)}); err != nil {
+		log.Printf("item %s: record the answer to %s: %v", item.ID, entry.ID, err)
 	}
 	return s.store.ResolvePendingItem(ctx, entry.UserID, entry.ID, store.PendingDone, store.PendingOutcomePersonAnswered,
-		store.PendingAnswer{Text: answer, By: store.PendingAnsweredByPerson})
+		store.PendingAnswer{Text: answer.words, By: store.PendingAnsweredByPerson})
+}
+
+// answerItemAttention gives the person's reply to an item's attention entry
+// (DEV-422, item_attention) to the session that follows the item, as
+// deliverItemAnswer does for an item_wait. An item that was deleted or closed
+// takes no reply and its entry closes.
+func (s *Server) answerItemAttention(ctx context.Context, entry store.PendingItem, input store.PendingItemAnswerInput) (store.PendingItem, error) {
+	s.itemWaits.actions.Lock()
+	defer s.itemWaits.actions.Unlock()
+	current, err := s.store.GetPendingItem(ctx, entry.UserID, entry.ID)
+	if err != nil {
+		return store.PendingItem{}, err
+	}
+	if current.State != store.PendingOpen {
+		return store.PendingItem{}, fmt.Errorf("%w: it is already %s", errItemAttentionGone, current.State)
+	}
+	entry = current
+	item, err := s.store.GetPersonalAgentItem(ctx, entry.AssistantID, entry.WaitItemID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return store.PendingItem{}, err
+	}
+	if err != nil || item.Text == "" || item.Status != store.PersonalAgentItemOpen || item.ArchivedAt != "" {
+		if _, err := s.store.ResolvePendingItems(ctx, store.PendingResolution{
+			Key: entry.Key, Sources: []string{store.PendingSourceItemAttention}, State: store.PendingSuperseded,
+			Outcome: store.PendingOutcomeAutoResolved, ResolutionReason: store.PendingResolutionAutoResolved, ResolutionDetail: "item_closed",
+		}); err != nil {
+			log.Printf("item attention %s: close: %v", entry.Key, err)
+		}
+		return store.PendingItem{}, errItemAttentionGone
+	}
+	words := strings.TrimSpace(input.Text)
+	what := strings.TrimSpace(entry.Excerpt)
+	return s.deliverItemAnswer(ctx, entry, item, personItemAnswer{
+		prompt: personalagent.ItemAttentionReplyFrame(item.ID, entry.Rule, what, words),
+		source: personalagent.RelaySource(store.NoticeKindQuestionAnswer, entry.ID, what, words,
+			store.AgentSessionQuestionAnswer{Question: what, Answer: words}),
+		words: words,
+	})
 }
 
 func itemWaitAnswer(question *store.ItemWaitQuestion, input store.PendingItemAnswerInput) (string, []int, error) {

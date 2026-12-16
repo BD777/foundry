@@ -440,6 +440,7 @@ func (m *WSManager) HandleEvent(ctx context.Context, event feishuevents.Event) {
 		return
 	}
 	if event.Type == cardActionTriggered {
+		m.noteCardCallback(ctx, event.AppID)
 		m.handleCardAction(ctx, event)
 		return
 	}

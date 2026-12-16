@@ -100,6 +100,11 @@ func (s *Service) helperStatus(ctx context.Context, change sessions.Change, sess
 	switch {
 	case change != sessions.Completed && session.Status == "queued":
 		return store.PersonalAgentTaskQueued, ""
+	case change != sessions.Completed && session.Status == "blocked" && !retryBlocked(session):
+		// It waits on an approval or a question (DEV-422): blocked, not
+		// running. Its item is the person's turn when that request is theirs
+		// (Needs you), else it runs on.
+		return store.PersonalAgentTaskBlocked, ""
 	case change != sessions.Completed:
 		return store.PersonalAgentTaskRunning, ""
 	case session.Status == "completed" && s.waitsOnQuestion(ctx, session):
@@ -286,7 +291,8 @@ func (s *Service) superviseNow(ctx context.Context) {
 
 // Supervise tells the conversations of the running tasks
 // whose session had no activity for TaskSilentAfter (once per such
-// silence), or that run past the person's StuckAfterMinutes (once).
+// silence), or whose current turn runs past the person's StuckAfterMinutes
+// (once per turn).
 func (s *Service) Supervise(ctx context.Context, now time.Time) error {
 	sessions, err := s.store.ActiveAgentSessions(ctx)
 	if err != nil {
@@ -307,7 +313,12 @@ func (s *Service) Supervise(ctx context.Context, now time.Time) error {
 		if !ok || (task.Status != store.PersonalAgentTaskRunning && task.Status != store.PersonalAgentTaskQueued) {
 			continue
 		}
-		started, _ := parsePATime(task.CreatedAt)
+		// Stuck counts from the start of the session's current turn: a
+		// helper sent more work runs a new turn, not the task's first.
+		started, _ := parsePATime(session.StartedAt)
+		if stuck, ok := parsePATime(task.StuckSince); ok && stuck.Before(started) {
+			task.StuckSince = ""
+		}
 		stuckAfter := time.Duration(personalagent.EffectiveLimits(agent.Settings.Limits).StuckAfterMinutes) * time.Minute
 		lastNotice, noticed := parsePATime(task.LastEventAt)
 		// Told once per spell of failed attempts.
@@ -331,8 +342,15 @@ func (s *Service) Supervise(ctx context.Context, now time.Time) error {
 		if err := s.store.UpdatePersonalAgentTask(ctx, store.PersonalAgentActorFoundry, task); err != nil {
 			return err
 		}
-		if kind == assistantTaskEventUnreachable || task.StuckSince == formatPATime(now) {
+		newlyStuck := kind != assistantTaskEventUnreachable && task.StuckSince == formatPATime(now)
+		if kind == assistantTaskEventUnreachable || newlyStuck {
 			s.recordHelperStuck(ctx, agent, task, session, s.taskLine(ctx, agent, task, session, kind, now))
+		}
+		if newlyStuck && task.ItemID != "" {
+			// A stuck helper is its item's attention (helper_stuck): the
+			// item watch tells the item's follower.
+			s.watch.ItemsChanged(store.PersonalAgentItemRef{AssistantID: task.AssistantID, ItemID: task.ItemID})
+			continue
 		}
 		s.noticeTask(ctx, agent, task, session, kind, now)
 	}
@@ -463,7 +481,7 @@ func (s *Service) SessionURL(session store.AgentSession) string {
 // ones by default), brought up to date.
 func (s *Service) ListTasks(ctx context.Context, scope Scope, statuses []string) ([]store.PersonalAgentTask, error) {
 	if len(statuses) == 0 {
-		statuses = []string{store.PersonalAgentTaskQueued, store.PersonalAgentTaskRunning, store.PersonalAgentTaskAsking}
+		statuses = store.PersonalAgentTaskUnfinished
 	}
 	s.RefreshTasks(ctx, scope.Agent)
 	tasks, err := s.store.ListPersonalAgentTasks(ctx, scope.Agent.ID, statuses)

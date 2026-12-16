@@ -55,8 +55,10 @@ func (s *Server) backgroundJobs() []backgroundJob {
 			})
 		}},
 		{"item-signals", func(ctx context.Context) {
-			everyAfter(ctx, itemSignalPumpInterval, nil, s.pumpItemSignals)
+			everyAfter(ctx, itemSignalPumpInterval, nil, s.assistant.PumpItemSignals)
 		}},
+		// The one item escalator (DEV-422): its changes, rechecks and sweep.
+		{"item-watch", s.assistant.WatchItems},
 		{"session-retries", func(ctx context.Context) {
 			everyAfter(ctx, sessionRetryPumpInterval, nil, func(ctx context.Context) {
 				s.sessionRetries.Pump(ctx, time.Now().UTC())

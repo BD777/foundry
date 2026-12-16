@@ -157,6 +157,9 @@ type MessageChannelStore interface {
 	// MessageChannelSessionOrigin describes the channel turn a session
 	// belongs to; ErrNotFound for a session no channel delivered to.
 	MessageChannelSessionOrigin(ctx context.Context, sessionID string) (MessageChannelOriginSummary, error)
+	// MessageChannelSessionOrigins is MessageChannelSessionOrigin of each
+	// of sessionIDs at once; a session no channel delivered to is absent.
+	MessageChannelSessionOrigins(ctx context.Context, sessionIDs []string) (map[string]MessageChannelOriginSummary, error)
 	// CountMessageChannelConversations counts the source conversations the
 	// channel delivered a message from since (the retention window).
 	CountMessageChannelConversations(ctx context.Context, channelID, since string) (int, error)
@@ -181,6 +184,10 @@ type MessageChannelStore interface {
 	// (once; later calls for the same session change nothing).
 	RecordMessageChannelSession(ctx context.Context, session MessageChannelSession) error
 	GetMessageChannelSession(ctx context.Context, sessionID string) (MessageChannelSession, error)
+	// MessageChannelSessionAssistants is the assistant of each of
+	// sessionIDs a channel segment holds (GetMessageChannelSession's), at
+	// once; any other session is absent.
+	MessageChannelSessionAssistants(ctx context.Context, sessionIDs []string) (map[string]string, error)
 	// PruneMessageChannelDeliveries removes dropped records created before
 	// droppedBefore and clears the text of the others created before
 	// keptBefore.

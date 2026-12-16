@@ -192,17 +192,30 @@ test("foundry mcp marks readiness only after a successful tools/list reply", asy
   const state = mkdtempSync(join(tmpdir(), "foundry-mcp-ready-"));
   t.after(() => removeSkillSnapshotTree(state));
   const readyFile = join(state, "ready");
-  const { url } = await fakeServer(t, (request, res) => {
+  const { requests, url } = await fakeServer(t, (request, res) => {
     assert.equal(request.authorization, "Bearer tok_bridge");
     const { id } = request.body;
     res.setHeader("content-type", "application/json");
+    // The full catalog, which the client's compact surface leaves out.
+    const full = request.path === "/api/mcp?surface=full";
     res.end(
       JSON.stringify({
         jsonrpc: "2.0",
         id,
         ...(id === 1
           ? { error: { code: -32000, message: "still starting" } }
-          : { result: { tools: [{ name: "probe" }] } }),
+          : {
+              result: {
+                tools: full
+                  ? [
+                      { name: "probe", annotations: { readOnlyHint: true } },
+                      { name: "deferred", annotations: { readOnlyHint: true } },
+                      { name: "change", annotations: { readOnlyHint: false } },
+                      { name: "plain" },
+                    ]
+                  : [{ name: "probe" }],
+              },
+            }),
       }),
     );
   });
@@ -235,6 +248,14 @@ test("foundry mcp marks readiness only after a successful tools/list reply", asy
     assert.ok(Number.isFinite(phase.at));
     assert.ok(phase.durationMs >= 0);
   }
+  assert.deepEqual(timing.readOnlyTools, ["probe", "deferred"]);
+  assert.ok(
+    requests.some(
+      (request) =>
+        request.path === "/api/mcp?surface=full" &&
+        request.body.method === "tools/list",
+    ),
+  );
   assert.deepEqual(
     output.messages().map(({ id }) => id),
     [1, 2],

@@ -133,3 +133,87 @@ func TestHomeUnreadRoutesMarkSeen(t *testing.T) {
 		t.Fatalf("home-unread after seen = %d %+v", code, state)
 	}
 }
+
+// An item's own conversation keeps its own unread marker (DEV-419): its
+// answer marks the item, never the home conversation, and the person's look
+// at the item's conversation clears it.
+func TestItemConversationAnswerIsUnreadUntilThePersonLooks(t *testing.T) {
+	t.Parallel()
+	f := newNeedsYouFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	item := addConversationItem(t, f.digestFixture, agent, f.aliceID, "Compare the plans", store.PersonalAgentItemOwnerAssistant)
+	entry, err := f.server.assistant.CaptureInbox(ctx, agent, "web", store.PersonalAgentInboxCapture{
+		MessageID: "item-answer", Text: "Where are we?", ItemID: item.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		CreatedByUserID: f.aliceID, WorkspaceID: agent.WorkspaceID, AgentID: "agent_pa", Provider: "claude",
+		Source: store.SessionSourceChat, WorkspaceAccess: store.SessionWorkspaceAccessRead, Prompt: entry.Text, InputID: entry.InputID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := f.conversation
+	finished.ID, finished.Input, finished.WorkspaceAccess = part.ID, part.Input, part.WorkspaceAccess
+	finished.Status, finished.Response = "completed", "Plan B is cheaper; pick one on the card."
+	finished.CompletedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	homeAnswerReactions{f.server}.SessionChanged(ctx, sessions.Completed, finished)
+
+	call := func(method, path string) (int, []byte) {
+		t.Helper()
+		request := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		request.Header.Set("Content-Type", "application/json")
+		recorder := httptest.NewRecorder()
+		f.server.testActor = &Actor{Kind: ActorAccount, Account: &store.User{ID: f.aliceID}}
+		defer func() { f.server.testActor = nil }()
+		f.server.Routes().ServeHTTP(recorder, request)
+		return recorder.Code, recorder.Body.Bytes()
+	}
+	detail := func() store.PersonalAgentItem {
+		t.Helper()
+		code, body := call(http.MethodGet, "/api/personal-agent/items/"+item.ID)
+		var out store.PersonalAgentItemDetail
+		if code != http.StatusOK || json.Unmarshal(body, &out) != nil {
+			t.Fatalf("item detail = %d %s", code, body)
+		}
+		return out.Item
+	}
+	if got := detail(); !got.AnswerUnread || got.AnswerAt == "" {
+		t.Fatalf("the item conversation's answer is not unread: %+v", got)
+	}
+	code, body := call(http.MethodGet, "/api/personal-agent/items?view=open")
+	if code != http.StatusOK || !strings.Contains(string(body), `"answerUnread":true`) {
+		t.Fatalf("item list lacks the unread marker: %d %s", code, body)
+	}
+	if home, _ := f.server.assistant.HomeUnread(ctx, agent); home.Unread {
+		t.Fatal("an item answer marked the home conversation unread")
+	}
+	code, body = call(http.MethodPost, "/api/personal-agent/items/"+item.ID+"/seen")
+	var state store.PersonalAgentItemAnswer
+	if code != http.StatusOK || json.Unmarshal(body, &state) != nil || state.Unread || state.AnswerAt == "" {
+		t.Fatalf("seen = %d %s", code, body)
+	}
+	if got := detail(); got.AnswerUnread {
+		t.Fatalf("the looked-at answer stays unread: %+v", got)
+	}
+	// An older answer never moves the marker back; a newer one is unread again.
+	if err := f.db.MarkPersonalAgentItemAnswer(ctx, agent.ID, item.ID, "2020-01-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if got := detail(); got.AnswerUnread {
+		t.Fatal("an older answer made the item unread")
+	}
+	time.Sleep(time.Millisecond)
+	if err := f.db.MarkPersonalAgentItemAnswer(ctx, agent.ID, item.ID, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	if got := detail(); !got.AnswerUnread {
+		t.Fatal("a newer answer is not unread")
+	}
+	if code, _ := call(http.MethodPost, "/api/personal-agent/items/pai_missing/seen"); code != http.StatusNotFound {
+		t.Fatalf("seen on a missing item = %d", code)
+	}
+}

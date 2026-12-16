@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -74,6 +75,38 @@ func TestSessionFileDownloadLinkIsSingleUseAndKeepsViewerPolicy(t *testing.T) {
 	expectStatus(t, revoked, http.StatusNotFound, "membership revoked before use")
 	if !strings.Contains(revoked.Body.String(), "download_link_invalid") || bytes.Contains(revoked.Body.Bytes(), data[:64]) {
 		t.Fatalf("revoked: %s", revoked.Body.String())
+	}
+}
+
+func TestWorkspaceFileDownloadLinkStreamsTheFileOnce(t *testing.T) {
+	data := bytes.Repeat([]byte("辩论赛😀\r\n"), 30000)
+	f, device, _ := downloadTestFixture(t, []string{}, func(path string, request wsFileDownloadRequest) any {
+		if path == "missing.txt" {
+			return map[string]any{"code": "not_found", "error": "not found"}
+		}
+		return downloadAnswer(data, path, request)
+	})
+	mint := func(user, path string) *httptest.ResponseRecorder {
+		return doAuthCall(t, f.handler, f.as(user, http.MethodPost, "/api/workspace-files/download-link?workspaceId=ws_alice&path="+url.QueryEscape(path), ""))
+	}
+	expectStatus(t, mint(f.alice, "missing.txt"), http.StatusNotFound, "missing file")
+	expectStatus(t, mint(f.alice, " "), http.StatusBadRequest, "no path")
+	expectStatus(t, mint(f.bob, "第十届/资料.md"), http.StatusNotFound, "not a member")
+	link := linkOf(t, mint(f.alice, "第十届/资料.md"))
+	if link.Name != "资料.md" || link.Size != int64(len(data)) {
+		t.Fatalf("link %+v", link)
+	}
+	response := redeem(t, f, link.URL)
+	expectStatus(t, response, http.StatusOK, "redeem")
+	if !bytes.Equal(response.Body.Bytes(), data) {
+		t.Fatalf("redeem: %d bytes, want %d", response.Body.Len(), len(data))
+	}
+	if _, params, err := mime.ParseMediaType(response.Header().Get("Content-Disposition")); err != nil || params["filename"] != "资料.md" {
+		t.Fatalf("filename %v %v", params, err)
+	}
+	expectStatus(t, redeem(t, f, link.URL), http.StatusNotFound, "second use")
+	if len(device.received(wsReadFileType)) == 0 || len(device.received(wsReadSessionFileType)) != 0 {
+		t.Fatal("a workspace file link reads through the workspace file reader")
 	}
 }
 

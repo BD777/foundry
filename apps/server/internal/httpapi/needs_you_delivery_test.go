@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/feishu"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/personnotice"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -52,10 +53,10 @@ func TestNeedsYouCountsRequestsNotNotes(t *testing.T) {
 	if list.Open != 1 || list.BySession[f.session.ID] != 1 || list.NoticeOpen != 1 || len(list.Items) != 2 {
 		t.Fatalf("open %d, by session %+v, notes %d, items %d; want 1 request, 1 note, both listed", list.Open, list.BySession, list.NoticeOpen, len(list.Items))
 	}
-	if waitsOnPerson(store.PendingItem{State: store.PendingOpen, Source: store.PendingSourceNotice, Handler: store.PendingHandlerPerson}) {
+	if assistant.WaitsOnPerson(store.PendingItem{State: store.PendingOpen, Source: store.PendingSourceNotice, Handler: store.PendingHandlerPerson}) {
 		t.Fatal("a note counts as waiting on the person")
 	}
-	if !waitsOnPerson(store.PendingItem{State: store.PendingOpen, Source: store.PendingSourceQuestion}) {
+	if !assistant.WaitsOnPerson(store.PendingItem{State: store.PendingOpen, Source: store.PendingSourceQuestion}) {
 		t.Fatal("an open question does not count as waiting on the person")
 	}
 }

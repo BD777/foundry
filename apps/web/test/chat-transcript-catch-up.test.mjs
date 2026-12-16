@@ -5,7 +5,7 @@ import test from "node:test";
 register("./bundler-resolve.mjs", import.meta.url);
 
 const { createTranscriptLoader } =
-  await import("../src/features/chat/thread/chat-transcript-loader.ts");
+  await import("../src/components/conversation/transcript-loader.ts");
 
 const settle = async () => {
   for (let index = 0; index < 5; index++)
@@ -189,4 +189,55 @@ test("a resync while the first window loads catches up from it once it lands", a
     ["recent", "thread"],
     ["after", "s", "c1"],
   ]);
+});
+
+test("a reload asked for during a load reads the window once more after it, never in its place", async () => {
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const window = [{ id: "s", events: [event("s", "e1")], eventsAfter: "c1" }];
+  const calls = [];
+  const loaded = [];
+  const loader = createTranscriptLoader({
+    transport: {
+      loadRecent: async (threadId, { signal }) => {
+        calls.push(["recent", threadId, signal]);
+        if (calls.length === 2) await held;
+        return window;
+      },
+      loadEarlier: async () => {
+        throw new Error("not paged here");
+      },
+      loadAfter: async (sessionId, cursor) => {
+        calls.push(["after", sessionId, cursor]);
+        return { id: sessionId, events: [], eventsAfter: cursor };
+      },
+    },
+    onLoaded: (sessions) => loaded.push(sessions),
+    onState: () => undefined,
+    epoch: () => 0,
+  });
+  loader.select("thread");
+  loader.request("missing");
+  await settle();
+  // A session joined: the window is read again (a catch-up would miss it).
+  loader.request("reload");
+  await settle();
+  assert.deepEqual(
+    calls.map(([kind]) => kind),
+    ["recent", "recent"],
+  );
+  // More joined while that read waits: no read starts and none is dropped.
+  loader.request("reload");
+  loader.request("reload");
+  await settle();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][2].aborted, false);
+  release();
+  await settle();
+  assert.deepEqual(
+    calls.map(([kind]) => kind),
+    ["recent", "recent", "recent"],
+    "one more window read for what came meanwhile",
+  );
+  assert.equal(loaded.length, 3);
 });

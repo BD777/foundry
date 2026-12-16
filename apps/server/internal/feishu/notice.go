@@ -74,15 +74,32 @@ const (
 // that chat is an error: the chat may come back, and the caller decides how to
 // retry.
 func (m *WSManager) SendNotice(ctx context.Context, notice store.PersonNotice) (string, error) {
-	card := m.noticeCard(ctx, notice, NoticeView{})
-	if len(m.pairedDirectChats(ctx, notice.UserID, notice.AssistantID)) == 0 {
-		return m.noticeByOpenID(ctx, notice, card)
+	messageID, err := m.sendNotice(ctx, notice)
+	logContentAudit("send", notice, err)
+	return messageID, err
+}
+
+func (m *WSManager) sendNotice(ctx context.Context, notice store.PersonNotice) (string, error) {
+	messageID, clientID, err := m.sendPersonCard(ctx, notice.UserID, notice.AssistantID, m.noticeCard(ctx, notice, NoticeView{}))
+	if err == nil && noticeIsOpen(notice.State) {
+		m.noteButtonCard(ctx, clientID)
 	}
-	app, chatID := m.assistantDirectChat(ctx, notice.UserID, notice.AssistantID)
+	return messageID, err
+}
+
+// sendPersonCard posts card in the assistant's direct chat with the person, or
+// by their open_id when there is no direct chat yet (noticeByOpenID), and
+// returns the card's message id and the client id of the app it went out on.
+func (m *WSManager) sendPersonCard(ctx context.Context, userID, assistantID, card string) (string, string, error) {
+	if len(m.pairedDirectChats(ctx, userID, assistantID)) == 0 {
+		return m.noticeByOpenID(ctx, userID, assistantID, card)
+	}
+	app, chatID := m.assistantDirectChat(ctx, userID, assistantID)
 	if app == nil {
-		return "", errors.New("no direct chat with the Foundry bot is running for the assistant")
+		return "", "", errors.New("no direct chat with the Foundry bot is running for the assistant")
 	}
-	return app.client.SendCard(ctx, chatID, card)
+	messageID, err := app.client.SendCard(ctx, chatID, card)
+	return messageID, app.clientID, err
 }
 
 // RefreshNotice shows the notice's state on the card it was sent as.
@@ -91,7 +108,17 @@ func (m *WSManager) RefreshNotice(ctx context.Context, notice store.PersonNotice
 	if app == nil {
 		return errors.New("no direct chat with the Foundry bot is running for the assistant")
 	}
-	return app.client.PatchCard(ctx, notice.ProviderMessageID, m.noticeCard(ctx, notice, NoticeView{}))
+	err := app.client.PatchCard(ctx, notice.ProviderMessageID, m.noticeCard(ctx, notice, NoticeView{}))
+	logContentAudit("refresh", notice, err)
+	return err
+}
+
+// logContentAudit names the notice Feishu's content audit refused, which
+// otherwise shows only as the notice's error.
+func logContentAudit(action string, notice store.PersonNotice, err error) {
+	if errors.Is(err, ErrContentAudit) {
+		log.Printf("[feishu] %s notice %s (item %s): %v", action, notice.ID, notice.ItemID, err)
+	}
 }
 
 // noticeCard is the card of a notice in its own state, in the person's language.
@@ -194,15 +221,16 @@ func (m *WSManager) openIDTargets(ctx context.Context, userID, assistantID strin
 	return targets
 }
 
-// noticeByOpenID sends the notice to the person by open_id, on a running app
-// they have an identity on. Feishu opens the direct chat, and the chat is
-// recorded as their route, so later notices and card updates use it as any
-// paired chat. A person outside the app's availability range is
-// ErrUserNotReachable, and the route keeps the refusal for the settings.
-func (m *WSManager) noticeByOpenID(ctx context.Context, notice store.PersonNotice, card string) (string, error) {
-	targets := m.openIDTargets(ctx, notice.UserID, notice.AssistantID)
+// noticeByOpenID sends a card to the person by open_id, on a running app
+// they have an identity on, and returns its message id and the app's client
+// id. Feishu opens the direct chat, and the chat is recorded as their route, so
+// later notices and card updates use it as any paired chat. A person outside
+// the app's availability range is ErrUserNotReachable, and the route keeps
+// the refusal for the settings.
+func (m *WSManager) noticeByOpenID(ctx context.Context, userID, assistantID, card string) (string, string, error) {
+	targets := m.openIDTargets(ctx, userID, assistantID)
 	if len(targets) == 0 {
-		return "", errors.New("the person has no Feishu identity for the Foundry bot yet")
+		return "", "", errors.New("the person has no Feishu identity for the Foundry bot yet")
 	}
 	refused := false
 	for _, target := range targets {
@@ -219,15 +247,15 @@ func (m *WSManager) noticeByOpenID(ctx context.Context, notice store.PersonNotic
 			continue
 		}
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
-		m.routeOpenIDChat(ctx, target, chatID, notice.UserID)
-		return messageID, nil
+		m.routeOpenIDChat(ctx, target, chatID, userID)
+		return messageID, target.clientID, nil
 	}
 	if refused {
-		return "", ErrUserNotReachable
+		return "", "", ErrUserNotReachable
 	}
-	return "", errors.New("no Feishu app carrying the person's identity is running")
+	return "", "", errors.New("no Feishu app carrying the person's identity is running")
 }
 
 // routeOpenIDChat routes the direct chat Feishu opened for the target's person to

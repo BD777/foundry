@@ -381,12 +381,19 @@ export const personalAgent = {
     hideDetails: "Hide details",
     resultAvailable: "Result available",
 
+    dispatchRow: {
+      title: "Step {{step}}",
+      waited: "Waited {{minutes}} min · attempt {{attempts}}",
+      conflict: "Open the blocking conversation",
+      cancel: "Cancel step",
+      retry: "Retry step",
+    },
     cancelPending: "Cancel unsent step",
     reasons: {
       worker_update_required:
         "The loaded worker needs an update; this request stays saved.",
       existing_owner_busy:
-        "The existing owner is still working. This follow-up stays saved.",
+        "The target conversation is still working; it takes the step once idle, and the step fails if the wait runs too long.",
       owner_configuration_differs:
         "The owner uses different execution settings. Review the account or explicitly choose a clean continuation.",
       execution_configuration_unavailable:
@@ -396,9 +403,9 @@ export const personalAgent = {
       assistant_paused: "The assistant is paused.",
       dependency_pending: "A prerequisite is not complete yet.",
       existing_owner_conflict:
-        "More than one owner is linked. Clarify which one should continue.",
+        "Another conversation executing this item is still running: the step is sent once it ends, or continue that conversation directly.",
       owner_permission_required:
-        "Control of the existing owner is unavailable.",
+        "The target conversation is gone or cannot be controlled, so the step cannot be sent.",
       dispatch_unavailable:
         "The request could not be delivered. Inspect the saved receipt before retrying.",
       execution_completed_requires_evidence:
@@ -409,6 +416,7 @@ export const personalAgent = {
       intent_changed: "The saved intent changed before this step could run.",
       owner_input_changed_requires_evidence:
         "The owner has moved to another input. Verify the earlier result in its history.",
+      cancelled_before_dispatch: "Cancelled before it was sent.",
       execution_policy_limit:
         "Execution is waiting for your policy or usage limit.",
     },
@@ -560,7 +568,6 @@ export const personalAgent = {
     },
     newTopic: "New topic",
     newTopicFailed: "Couldn't start a new topic",
-    earlier: "Show earlier conversation ({{count}} more)",
     emptyTitle: "What can I do for you?",
     emptyBody:
       "For example: “Make a small web page to track our family spending” or “Remind me tomorrow at 9 to pay the rent”.",
@@ -601,6 +608,58 @@ export const personalAgent = {
     },
   },
   items: {
+    activity: {
+      needsYou: "Needs you",
+      awaitingAcceptance: "{{count}} to accept",
+      retryMessage: "Retry the failed message",
+      tier: {
+        you: "Needs you",
+        attention: "Needs a look",
+        running: "Running",
+        quiet: "Nothing to do",
+      },
+      label: {
+        request: "Waiting for you",
+        unread_answer: "Replied",
+        holder_failed: "Run failed",
+        helper_failed: "Helper failed",
+        helper_stuck: "Helper stuck",
+        dispatch_failed: "Step didn't start",
+        dispatch_cancelled: "Step cancelled",
+        device_offline: "Computer offline",
+        claimed_working_idle: "Stalled",
+        holder_running: "Working",
+        helper_running: "Helper working",
+        dispatching: "Sending a step",
+        assistant_answering: "Assistant answering",
+        waiting_external: "Waiting on others",
+        not_started: "Not started",
+        in_review: "In review",
+        paused: "Paused",
+        person_owned: "Your to-do",
+      },
+      explain: {
+        request:
+          "The assistant needs your answer or approval before it can go on.",
+        unread_answer:
+          "The assistant answered in this item's conversation and you haven't read it yet.",
+        holder_failed:
+          "The conversation following this item stopped with an error, and nothing is running now. Retry the failed message, or ask the assistant to continue.",
+        helper_failed:
+          "A helper session ended without success, and nothing has picked the work up since.",
+        helper_stuck:
+          "A helper has run past your time limit in its current turn.",
+        dispatch_failed:
+          "A step the assistant sent could not start. Retry it, or ask the assistant to continue.",
+        dispatch_cancelled:
+          "A step the assistant sent was cancelled before it ran, and nothing replaced it.",
+        device_offline:
+          "The work waits for a computer that is not connected; it starts once that computer is back online.",
+        claimed_working_idle:
+          "The item says work is in progress, but nothing has run since the last turn ended.",
+      },
+    },
+    unreadReply: "New reply",
     title: "Items",
     tabs: {
       review: "Review",
@@ -647,8 +706,10 @@ export const personalAgent = {
         running: "In progress",
         blocked: "Blocked",
         asking: "Has a question for you",
+        idle: "Idle",
         done: "Done",
         failed: "Didn't work out",
+        lastTurnFailed: "Last turn failed",
         cancelled: "Stopped",
       },
     },
@@ -683,7 +744,6 @@ export const personalAgent = {
       sourceTitle: "Source conversation",
       sourceDescription:
         "This conversation is linked to the request in your item.",
-      count: "Waiting on you: {{count}}",
       open: "View in Needs you",
       loadFailed: "Could not load what needs you",
       review: "Review",
@@ -712,12 +772,6 @@ export const personalAgent = {
         "You sent this from the Assistant home · <when>{{time}}</when> — <home>open there</home>",
     },
     detail: {
-      awaitingDecision: "Needs decision",
-      awaitingAction: "Waiting for you",
-      notStartedStatus: "Not started",
-      inProgress: "In progress",
-      holderRunning: "Running",
-      holderIdle: "Idle",
       followingSession: "Following session",
       sidebarContext: "Background",
       sidebarHistory: "History",
@@ -734,16 +788,14 @@ export const personalAgent = {
       closePane: "Close reading pane",
       label: "Details",
       back: "Back to items",
-      yourTodo: "Your to-do",
-      assistantWorking: "Assistant working",
-      assistantIdle: "Assistant's · nothing running",
-      following: "Following",
       now: "Now",
       next: "Next",
       waitingFor: "Waiting for",
       changeHome: "Change workspace",
       whenBoth: "{{when}} ({{at}})",
       sessions: "Sessions",
+      file: "Document",
+      fileMissing: "Open a document from the item to read it here.",
       deliverables: "Deliverables",
       activity: "Activity history",
       context: "Background & request",
@@ -935,7 +987,13 @@ export const personalAgent = {
       claimedReplaced: "Another chat took it over",
       released: "The chat stopped following it",
       rehomed: "Workspace: {{from}} → {{to}}",
+      dispatchCancelled: "Step not started, cancelled: {{title}}",
+      dispatchFailed: "Step failed to start: {{title}}",
       decided: "Decided: {{decision}}",
+      steered: "The Assistant home passed on an instruction",
+      steeredWith: "The Assistant home passed on your words: “{{words}}”",
+      spawnedItem: "Started item <item>{{title}}</item>",
+      spawnedFrom: "Started from <item>{{title}}</item>",
     },
     review: {
       title: "Review",
@@ -1576,9 +1634,33 @@ export const personalAgent = {
       notifyTest: "Send a test notice",
       notifyTesting: "Sending…",
       notifyTestSent:
-        "The test notice was sent. Check your direct chat with the Foundry bot.",
+        'The test notice was sent. Press "Buttons work" on it in your direct chat with the Foundry bot.',
       notifyTestFailed: "The test notice failed.",
       notifyTestFailedWith: "The test notice failed: {{reason}}",
+      cardCallbacks: {
+        unknownTitle: "Turn on card buttons in Feishu",
+        unknown:
+          "No card with buttons has gone out from this app yet. Set this up so that pressing a card's buttons or sending its reply box reaches Foundry.",
+        notReceivingTitle: "Card buttons don't reach Foundry",
+        notReceiving:
+          "Presses on the bot's cards are not coming back, so its buttons and reply boxes do nothing. Last card with buttons sent:",
+        working: "Card buttons work",
+        lastReceived: "last press",
+        steps: {
+          open: "Open <console>{{app}} in the Feishu developer console <icon/></console> (app ID <code>{{appId}}</code>).",
+          mode: "Go to <b>Events & Callbacks</b> → <b>Callback configuration</b>, choose <b>Receive callbacks through persistent connection</b> and save. No URL, token or encrypt key is needed; Foundry already holds the connection that Feishu checks on save.",
+          callback:
+            "Choose <b>Add callback</b> and add the card action callback, <code>card.action.trigger</code>.",
+          publish:
+            "Create and publish a new app version. Your organisation's admin may need to approve it.",
+        },
+        check:
+          'To check: send a test notice below and press "Buttons work" on it in Feishu. This turns into "Card buttons work".',
+        probeWaiting:
+          'Test notice sent. Waiting for the press on "Buttons work" in Feishu…',
+        probeMissed:
+          "The press on the test notice did not reach Foundry. Feishu is most likely still on the old app version (publish the new one in step 4), or the callback was not saved in step 3. Fix that, then send another test notice.",
+      },
       notifyKindLabels: {
         question: "Questions",
         approval: "Approvals",

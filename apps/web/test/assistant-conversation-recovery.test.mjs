@@ -1,8 +1,8 @@
 // The assistant's conversation recovers and stays current (DEV-287). Two
 // replays on the hook alone:
-// - a full read that started before the session's completion arrived on the
-//   stream must not put its older status back (the page showed Running after
-//   the answer had been stored);
+// - a thread read that started before the session's completion arrived on
+//   the stream must not put its older status back (the page showed Running
+//   after the answer had been stored);
 // - a read that failed while the network was down is read again by itself;
 //   the page used to keep its error until someone pressed retry.
 import assert from "node:assert/strict";
@@ -50,10 +50,10 @@ const input = { id: "input_1", prompt: "How are the helpers?", at: startedAt };
 
 /** What the server holds for the home session; reads answer from it. */
 let stored;
-/** When set, the next full read of the session waits for this promise. */
-let holdSessionRead;
-/** How many of the next session-list reads fail (the network is down). */
-let failSessionListReads = 0;
+/** When set, the next thread read waits for this promise. */
+let holdThreadRead;
+/** How many of the next thread reads fail (the network is down). */
+let failThreadReads = 0;
 /** How many of the next inbox reads fail. */
 let failInboxReads = 0;
 
@@ -85,27 +85,16 @@ globalThis.fetch = async (url, init = {}) => {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
-  if (method === "GET" && target.pathname === "/api/agent-sessions") {
-    if (failSessionListReads > 0) {
-      failSessionListReads -= 1;
+  if (method === "GET" && target.pathname.endsWith("/home-thread")) {
+    if (failThreadReads > 0) {
+      failThreadReads -= 1;
       throw new TypeError("Failed to fetch");
     }
-    return json([{ ...stored, events: undefined }]);
-  }
-  if (
-    method === "GET" &&
-    target.pathname === `/api/agent-sessions/${sessionId}`
-  ) {
     // The answer carries the session as it was when the read reached the server.
-    const answer = stored;
-    if (holdSessionRead) await holdSessionRead.promise;
+    const answer = { sessions: [stored], earlier: [] };
+    if (holdThreadRead) await holdThreadRead.promise;
     return json(answer);
   }
-  if (
-    method === "GET" &&
-    target.pathname.endsWith("/item-conversation-sessions")
-  )
-    return json([]);
   if (method === "GET" && target.pathname.endsWith("/inbox")) {
     if (failInboxReads > 0) {
       failInboxReads -= 1;
@@ -113,7 +102,7 @@ globalThis.fetch = async (url, init = {}) => {
     }
     return json([]);
   }
-  if (method === "GET" && target.pathname.endsWith("/channels"))
+  if (method === "GET" && target.pathname.endsWith("/conversation-breaks"))
     return json([]);
   throw new Error(`unexpected ${method} ${target.pathname}`);
 };
@@ -150,7 +139,12 @@ function deferred() {
 
 // What a test leaves held in the live store is dropped: the next test reads
 // anew, and no held entry keeps the process alive.
-afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
+afterEach(async () => {
+  (await import("../src/live/index.ts")).liveStore.clear();
+  (
+    await import("../src/features/personal-agent/assistant-threads.ts")
+  ).clearAssistantThreads();
+});
 
 test("a read started before a completion keeps the completion it overtook", async () => {
   stored = session();
@@ -158,11 +152,10 @@ test("a read started before a completion keeps the completion it overtook", asyn
   assert.equal(view.conversation.state, "ready");
   assert.equal(view.conversation.latestSession?.status, "running");
 
-  // A read of the session starts and waits on the network.
-  holdSessionRead = deferred();
-  let reading;
+  // A read of the conversation starts and waits on the network.
+  holdThreadRead = deferred();
   await act(async () => {
-    reading = view.conversation.retry();
+    void view.conversation.retry();
   });
   await settle(2);
 
@@ -178,9 +171,8 @@ test("a read started before a completion keeps the completion it overtook", asyn
   assert.equal(view.conversation.latestSession?.status, "completed");
 
   // The read answers with what the session was before the completion.
-  holdSessionRead.resolve();
-  holdSessionRead = undefined;
-  await act(async () => reading);
+  holdThreadRead.resolve();
+  holdThreadRead = undefined;
   await settle();
 
   assert.equal(
@@ -198,7 +190,7 @@ test("a read that failed while offline is read again without a retry press", asy
     completedAt: startedAt,
     response: "Done.",
   });
-  failSessionListReads = 1;
+  failThreadReads = 1;
   const view = await mountConversation();
   assert.equal(view.conversation.state, "failed");
 

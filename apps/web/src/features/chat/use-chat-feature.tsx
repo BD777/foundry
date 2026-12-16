@@ -62,12 +62,12 @@ import {
   threadScheduleWakes,
 } from "./context/chat-schedule-model";
 import { chatDetailHydrationId } from "./thread/chat-hydration-policy";
-import { useChatTranscript } from "./thread/use-chat-transcript";
+import { useChatTranscript } from "../../components/conversation/use-transcript";
 import { useNativeChatHistory } from "./thread/use-native-chat-history";
 import { useChatSelection } from "./session/use-chat-selection";
 import { useFollowLinkedChat } from "./session/use-linked-chat-session";
 import { selectedChatNotices } from "./thread/chat-thread-notice";
-import { ChatTranscriptHistory } from "./thread/chat-transcript-history";
+import { ChatTranscriptHistory } from "../../components/conversation/transcript-history";
 import { useChatSubagents } from "./context/use-chat-subagents";
 import {
   useChatOutbox,

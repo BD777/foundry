@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -39,7 +40,7 @@ func TestItemHelpersAreReadOncePerPage(t *testing.T) {
 		sessions[session.ID] = true
 	}
 	counter := &helperReads{Backend: f.server.store}
-	view, err := (&Server{store: counter}).personalAgentItemWithHelpers(context.Background(), agent.ID, item)
+	view, err := (&Server{store: counter, assistant: assistant.New(counter, nil, assistant.Ports{})}).personalAgentItemWithHelpers(context.Background(), agent.ID, item)
 	if err != nil {
 		t.Fatal(err)
 	}

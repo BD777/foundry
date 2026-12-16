@@ -109,6 +109,19 @@ func (s *Service) canRunItemConversation(deviceID string) bool {
 	return connection != nil && connection.HasCapability(store.DaemonCapabilityReadOnlyAssistantItemSessions)
 }
 
+// ItemConversationsUnsupported reports whether the assistant's home computer
+// is connected with a Worker that cannot run an item's own conversation (no
+// read-only sandbox: bubblewrap missing or user namespaces disabled on Linux,
+// or a Worker too old). Waiting does not help such a computer; one that is
+// offline may still run it once it is back.
+func (s *Service) ItemConversationsUnsupported(ctx context.Context, assistantID string) bool {
+	agent, err := s.store.GetAssistant(ctx, assistantID)
+	if err != nil {
+		return false
+	}
+	return s.devices.Connected(agent.HomeDeviceID) && !s.canRunItemConversation(agent.HomeDeviceID)
+}
+
 func checkConversationItemScope(scope Scope, itemID string) error {
 	if scope.ItemID != "" && scope.ItemID != itemID {
 		return refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden, "this conversation follows only item %q", scope.ItemID)
@@ -143,13 +156,65 @@ func (s *Service) ItemConversationSessions(ctx context.Context, agent store.Pers
 	return ids, nil
 }
 
-// itemFacts is the item as Foundry states it in the turn context: structured fields, the person's words it rests on,
-// and where its file is when the item has a home.
+// HomeConversationSessions names the sessions the assistant's home
+// conversation may hold, oldest first (PA-31): the top-level sessions of
+// its project and of those it lived in before, less those an item's
+// conversation or a message channel holds. Which of them are the person's
+// conversation the caller decides as it presents them (roles, channel
+// origins).
+func (s *Service) HomeConversationSessions(ctx context.Context, agent store.PersonalAgent) ([]store.AgentSession, error) {
+	if agent.WorkspaceID == "" {
+		return []store.AgentSession{}, nil
+	}
+	refs, err := s.store.AgentSessionRefs(ctx, store.AgentSessionRefQuery{TopLevelIn: append([]string{agent.WorkspaceID}, agent.FormerWorkspaceIDs...)})
+	if err != nil {
+		return nil, err
+	}
+	others, err := s.store.PersonalAgentItemConversationSessions(ctx, agent.ID, agent.UserID, "")
+	if err != nil {
+		return nil, err
+	}
+	if s.messageChannels != nil {
+		channelSessions, err := s.messageChannels.MessageChannelSessions(ctx, agent.ID, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range channelSessions {
+			others[id] = true
+		}
+	}
+	return slices.DeleteFunc(refs, func(session store.AgentSession) bool { return others[session.ID] }), nil
+}
+
+// itemFacts is the item's view (ItemViews) as Foundry states it in the turn
+// context: structured fields, the person's words it rests on, where its file
+// is when the item has a home, and what is happening on it now.
 func (s *Service) itemFacts(ctx context.Context, agent store.PersonalAgent, itemID string) (string, error) {
-	item, err := s.conversationItem(ctx, agent, itemID)
+	listItem, err := s.conversationItem(ctx, agent, itemID)
 	if err != nil {
 		return "", err
 	}
+	helpers, err := s.store.ListPersonalAgentItemHelpers(ctx, agent.ID, itemID)
+	if err != nil {
+		return "", err
+	}
+	views, err := s.ItemViews(ctx, agent.UserID, []store.PersonalAgentListItem{listItem}, map[string][]store.PersonalAgentTask{itemID: helpers}, nil)
+	if err != nil {
+		return "", err
+	}
+	facts, err := itemFactsText(views[0])
+	if err != nil {
+		return "", err
+	}
+	record, err := s.itemRecordFacts(ctx, agent, listItem)
+	if err != nil {
+		return "", err
+	}
+	return facts + record, nil
+}
+
+// itemFactsText is an item's view as the turn context states it.
+func itemFactsText(item store.PersonalAgentItem) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "Item: %s\nText: %s\n", item.ID, item.Text)
 	if item.When != "" {
@@ -181,6 +246,13 @@ func (s *Service) itemFacts(ctx context.Context, agent store.PersonalAgent, item
 		fmt.Fprintf(&out, "Holder: %s\n", item.HolderSessionID)
 	} else {
 		out.WriteString("Holder: none\n")
+	}
+	if item.Activity != nil {
+		activity, err := json.Marshal(item.Activity)
+		if err != nil {
+			return "", fmt.Errorf("encode item activity: %w", err)
+		}
+		fmt.Fprintf(&out, "Activity (what is happening on it now, derived by Foundry): %s\n", activity)
 	}
 	return out.String(), nil
 }

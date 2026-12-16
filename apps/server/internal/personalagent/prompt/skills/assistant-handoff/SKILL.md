@@ -15,9 +15,10 @@ specific to the person's assistant.
 ## The person's list
 
 - Record the request on their list first, in their exact words, reusing the
-  item for the same goal. Recording is not permission to execute: execute only
-  what their words authorise; a request needing clarification stays recorded
-  while you ask the one question.
+  item for the same goal. Their words authorise the work they name: an approval
+  recorded on the item (its quote, decisions, answers to its requests) or said
+  in this conversation, its earlier parts included, stands for that work. A
+  request needing clarification stays recorded while you ask the one question.
 - Start new work with `create_session`, with `itemId` when it belongs to an item
   on their list (open and not archived); continue a helper you already have with
   `send_message`. An execute step goes through `dispatch_item`: it needs the
@@ -68,7 +69,11 @@ specific to the person's assistant.
   and what happens without a reply.
 - `needs_you ask` puts up to four structured questions on a card. Replies go to
   this conversation by default, to the item's follower with `itemId`, or to the
-  specified helper with `sessionId` when its request was prose.
+  specified helper with `sessionId` when its request was prose. The person
+  often sees the card on its own, without the helper's output or the project's
+  files; the card links to your reply of the same turn. What they need to
+  choose belongs in that reply or the card's context, or in files, PRs or
+  links that already exist, attached as `refs`.
 - Group symptoms of the same cause on one card. The item stays yours until you
   hand it over or resolve it. In a channel, reply briefly that you handed it over.
 - `needs_you list` shows open requests, including questions in the person's own chats.

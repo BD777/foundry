@@ -12,7 +12,7 @@ const { withOutbox } =
 const { useChatQueue } =
   await import("../src/features/chat/composer/use-chat-queue.ts");
 const { createTranscriptLoader, transcriptSlowAfterMs } =
-  await import("../src/features/chat/thread/chat-transcript-loader.ts");
+  await import("../src/components/conversation/transcript-loader.ts");
 const { subagentActivity, subagentFetchDelay } =
   await import("../src/features/chat/context/chat-subagent-policy.ts");
 const { processDisplayRows, processDisplaySummary } =

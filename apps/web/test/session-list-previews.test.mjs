@@ -125,7 +125,7 @@ test("a chat opened by link is looked up with the summary read, and an archive b
   assert.deepEqual(reads, ["/api/agent-sessions/sess_a?events=none"]);
 });
 
-test("the operations list and the assistant's sessions are asked for as list views", async (t) => {
+test("the operations list is asked for as a list view", async (t) => {
   const reads = [];
   await installScopedDom(t);
   const fetch = mockJsonFetch((method, url) => {
@@ -133,12 +133,8 @@ test("the operations list and the assistant's sessions are asked for as list vie
     return [];
   });
   t.after(() => fetch.restore());
-  const { listPersonalAgentOperations, listPersonalAgentSessions } =
+  const { listPersonalAgentOperations } =
     await import("../src/api/personal-agent.ts");
   await listPersonalAgentOperations("pa_1");
-  await listPersonalAgentSessions("ws_home", true);
   assert.match(reads[0], /\/operations\?view=list$/);
-  assert.match(reads[1], /^\/api\/agent-sessions\?/);
-  assert.match(reads[1], /view=list/);
-  assert.match(reads[1], /archived=include/);
 });

@@ -482,6 +482,50 @@ func (s *Store) MessageChannelSessionOrigin(ctx context.Context, sessionID strin
 	if err != nil {
 		return store.MessageChannelOriginSummary{}, err
 	}
+	return messageChannelOrigin(channel, records), nil
+}
+
+// MessageChannelSessionOrigins reads the records of every session among
+// sessionIDs in one query per batch, and each channel they name once.
+func (s *Store) MessageChannelSessionOrigins(ctx context.Context, sessionIDs []string) (map[string]store.MessageChannelOriginSummary, error) {
+	origins := map[string]store.MessageChannelOriginSummary{}
+	bySession := map[string][]store.MessageChannelDeliveryRecord{}
+	for start := 0; start < len(sessionIDs); start += helperSessionBatch {
+		batch := sessionIDs[start:min(start+helperSessionBatch, len(sessionIDs))]
+		args := make([]any, len(batch))
+		for index, id := range batch {
+			args[index] = id
+		}
+		records, err := s.messageChannelDeliveriesWhere(ctx, `SELECT `+messageDeliveryColumns+` FROM message_channel_deliveries
+			WHERE session_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")+`) ORDER BY session_id, created_at, id`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for _, record := range records {
+			bySession[record.SessionID] = append(bySession[record.SessionID], record)
+		}
+	}
+	channels := map[string]*store.MessageChannelRecord{}
+	for sessionID, records := range bySession {
+		channelID := records[0].ChannelID
+		channel, read := channels[channelID]
+		if !read {
+			if found, err := s.GetMessageChannel(ctx, channelID); err == nil {
+				channel = &found
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return nil, err
+			}
+			channels[channelID] = channel
+		}
+		if channel != nil {
+			origins[sessionID] = messageChannelOrigin(*channel, records)
+		}
+	}
+	return origins, nil
+}
+
+// messageChannelOrigin is the origin a session's records (oldest first) give.
+func messageChannelOrigin(channel store.MessageChannelRecord, records []store.MessageChannelDeliveryRecord) store.MessageChannelOriginSummary {
 	first, last := records[0], records[len(records)-1]
 	lastAt := last.Envelope.OccurredAt
 	if lastAt == "" {
@@ -495,7 +539,7 @@ func (s *Store) MessageChannelSessionOrigin(ctx context.Context, sessionID strin
 		SessionNew: first.SessionNew, NewReason: first.NewReason,
 		StartedAt: first.CreatedAt, LastSender: last.Envelope.Sender, LastAt: lastAt,
 	}
-	return summary, nil
+	return summary
 }
 
 func (s *Store) CountMessageChannelConversations(ctx context.Context, channelID, since string) (int, error) {
@@ -677,6 +721,32 @@ func (s *Store) GetMessageChannelSession(ctx context.Context, sessionID string) 
 		return session, store.ErrNotFound
 	}
 	return session, err
+}
+
+// MessageChannelSessionAssistants reads the segments of sessionIDs in one
+// query per batch.
+func (s *Store) MessageChannelSessionAssistants(ctx context.Context, sessionIDs []string) (map[string]string, error) {
+	assistants := map[string]string{}
+	for start := 0; start < len(sessionIDs); start += helperSessionBatch {
+		batch := sessionIDs[start:min(start+helperSessionBatch, len(sessionIDs))]
+		args := make([]any, len(batch))
+		for index, id := range batch {
+			args[index] = id
+		}
+		err := scanRows(ctx, s.reader(), `SELECT session_id, assistant_id FROM message_channel_sessions
+			WHERE session_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")+`)`, func(rows *sql.Rows) error {
+			var sessionID, assistantID string
+			if err := rows.Scan(&sessionID, &assistantID); err != nil {
+				return err
+			}
+			assistants[sessionID] = assistantID
+			return nil
+		}, args...)
+		if err != nil {
+			return nil, fmt.Errorf("read channel sessions: %w", err)
+		}
+	}
+	return assistants, nil
 }
 
 func (s *Store) MessageChannelGatewayActions(ctx context.Context, accountID string, sessionIDs []string, since string, limit int) ([]store.ExternalAccountEvent, error) {

@@ -66,8 +66,10 @@ func decodeItemBody(t *testing.T, recorder *httptest.ResponseRecorder) map[strin
 	return body
 }
 
-// forbiddenItemKeys are the store's references and captures the items page never shows.
-var forbiddenItemKeys = []string{"taskId", "sourceSessionId", "sourceInputId", "sourceInboxId", "captureKey", "captureHash", "userId", "assistantId"}
+// forbiddenItemKeys are the store's references and captures the items page
+// never shows. An item names its assistant (assistantId): the page opens its
+// conversation from the row (DEV-422).
+var forbiddenItemKeys = []string{"taskId", "sourceSessionId", "sourceInputId", "sourceInboxId", "captureKey", "captureHash", "userId"}
 
 func expectNoForbiddenItemKeys(t *testing.T, raw string) {
 	t.Helper()
@@ -258,7 +260,9 @@ func TestPersonalAgentItemDetailShowsHelpersAndTimeline(t *testing.T) {
 	if got := body["assistantId"]; got != agent.ID {
 		t.Fatalf("assistantId = %v, want %s", got, agent.ID)
 	}
-	delete(body, "assistantId")
+	if shown, _ := body["item"].(map[string]any); shown["assistantId"] != agent.ID {
+		t.Fatalf("item assistantId = %v, want %s", shown["assistantId"], agent.ID)
+	}
 	remaining, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)

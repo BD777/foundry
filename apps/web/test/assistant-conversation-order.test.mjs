@@ -78,10 +78,6 @@ globalThis.fetch = async (input, init = {}) => {
       headers: { "Content-Type": "application/json" },
     });
   const route = `${method} ${url.pathname}`;
-  if (route === "GET /api/personal-agent/item-conversation-sessions")
-    return json([]);
-  if (route === "GET /api/personal-agent/channels")
-    return json({ channels: [] });
   if (route === "GET /api/personal-agent/inbox") return json(inbox);
   if (route === "POST /api/personal-agent/inbox") {
     const existing = inbox.find((e) => e.messageId === body.messageId);
@@ -102,15 +98,14 @@ globalThis.fetch = async (input, init = {}) => {
     dispatchInbox(entry);
     return json(entry, 202);
   }
-  if (route === "GET /api/agent-sessions")
-    return json(
-      [...stored.values()]
-        .filter(
-          (session) =>
-            session.workspaceId === url.searchParams.get("workspaceId"),
-        )
-        .map(slim),
-    );
+  if (route === "GET /api/personal-agent/home-thread")
+    return json({
+      sessions: [...stored.values()].map((session) => ({
+        ...session,
+        events: [...session.events],
+      })),
+      earlier: [],
+    });
   const read = url.pathname.match(/^\/api\/agent-sessions\/([^/]+)$/);
   if (method === "GET" && read && stored.has(read[1]))
     return json(stored.get(read[1]));
@@ -269,7 +264,12 @@ async function openConversation() {
 
 // What a test leaves held in the live store is dropped: the next test reads
 // anew, and no held entry keeps the process alive.
-afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
+afterEach(async () => {
+  (await import("../src/live/index.ts")).liveStore.clear();
+  (
+    await import("../src/features/personal-agent/assistant-threads.ts")
+  ).clearAssistantThreads();
+});
 
 test("the first message stays first after the second is answered (real sequence)", async () => {
   const page = await openConversation();

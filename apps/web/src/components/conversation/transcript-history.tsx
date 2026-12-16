@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "../../../components/ui/button";
-import { formatBytes } from "../../../lib/format";
-import { cn } from "../../../lib/cn";
-import type { TranscriptLoadState } from "./chat-transcript-loader";
-import { Spinner } from "../../../components/ui/loading";
+import { Button } from "../ui/button";
+import { formatBytes } from "../../lib/format";
+import { cn } from "../../lib/cn";
+import type { TranscriptLoadState } from "./transcript-loader";
+import { Spinner } from "../ui/loading";
 
 const historyRow =
   "fdy-chat-history flex flex-wrap items-center justify-center gap-2.5 px-4 pt-1 pb-3 text-sm text-ink-muted";
@@ -14,16 +14,22 @@ const historyRow =
  * slow or failed) and the way to older messages.
  */
 export function ChatTranscriptHistory({
+  moreEarlier = false,
   onLoadEarlier,
   onRetry,
   state,
 }: {
+  /**
+   * Older messages the loader does not page yet (earlier sessions the
+   * caller reads apart): offered as its own are.
+   */
+  moreEarlier?: boolean;
   onLoadEarlier: () => void;
   onRetry: () => void;
   state: TranscriptLoadState;
 }) {
   const { t } = useTranslation(["chat", "common"]);
-  const hasEarlier = Object.keys(state.earlier).length > 0;
+  const hasEarlier = Object.keys(state.earlier).length > 0 || moreEarlier;
   // Once older messages were offered, their row stays, as the conversation's
   // start: it sits above every message, so if it went away when the last of
   // them arrived, everything the person is reading would move up.

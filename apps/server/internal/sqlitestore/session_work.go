@@ -53,6 +53,18 @@ func (s *Store) SessionWorkSources(ctx context.Context, id string) ([]store.Agen
 	return listJSON[store.AgentSession](ctx, s.reader(), `SELECT json_remove(payload_json,'$.events','$.response') FROM agent_sessions WHERE id=?`, id)
 }
 
+// SessionWorkSourcesOf is SessionWorkSources of many roots in one read.
+func (s *Store) SessionWorkSourcesOf(ctx context.Context, ids []string) ([]store.AgentSession, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	listed, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	return listJSON[store.AgentSession](ctx, s.reader(), `SELECT json_remove(payload_json,'$.events','$.response') FROM agent_sessions WHERE id IN (SELECT value FROM json_each(?))`, string(listed))
+}
+
 func (s *Store) ListSessionWork(ctx context.Context, threadID, deviceID string) (store.SessionWorkList, error) {
 	return s.listSessionWork(ctx, threadID, deviceID, true)
 }
@@ -1018,11 +1030,18 @@ func workCoverageShownAlike(before, after map[string]string, now time.Time) bool
 	return maps.Equal(shown(before), shown(after))
 }
 
+// sessionWorkKindSQL is the work's kind. It must match the
+// session_work_device_kind index text (deferredMigrations) for SQLite to
+// use it.
+const sessionWorkKindSQL = `json_extract(payload_json,'$.kind')`
+
 // sessionsShowingDeviceWorkSQL: the device's sessions that list a schedule
 // or an agent of it (their list reads the coverage of their own device).
+// SaveWorkCoverage runs it while holding the writer: both branches must stay
+// lookups in session_work_device_kind, not a walk over the device's rows.
 const sessionsShowingDeviceWorkSQL = `SELECT workspace_id, id FROM agent_sessions WHERE device_id = ?1 AND id IN (
- SELECT thread_id FROM session_work WHERE device_id = ?1 AND json_extract(payload_json,'$.kind') IN ('schedule','agent')
- UNION SELECT session_id FROM session_work WHERE device_id = ?1 AND json_extract(payload_json,'$.kind') IN ('schedule','agent'))
+ SELECT thread_id FROM session_work WHERE device_id = ?1 AND ` + sessionWorkKindSQL + ` IN ('schedule','agent')
+ UNION SELECT session_id FROM session_work WHERE device_id = ?1 AND ` + sessionWorkKindSQL + ` IN ('schedule','agent'))
  ORDER BY id`
 
 func (s *Store) SessionsShowingDeviceWork(ctx context.Context, deviceID string) ([]store.WorkSessionReference, error) {

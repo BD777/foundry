@@ -55,7 +55,7 @@ func (c *Client) ReplyCard(ctx context.Context, messageID string, cardJSON strin
 func (c *Client) ReplyCardWithKey(ctx context.Context, messageID, cardJSON, key string) (string, error) {
 	body := larkim.NewReplyMessageReqBodyBuilder().
 		MsgType(larkim.MsgTypeInteractive).
-		Content(cardJSON).
+		Content(auditSafeContent(cardJSON)).
 		ReplyInThread(true)
 	if key != "" {
 		body.Uuid(key)
@@ -70,7 +70,7 @@ func (c *Client) ReplyCardWithKey(ctx context.Context, messageID, cardJSON, key 
 		return "", fmt.Errorf("feishu reply card: %w", err)
 	}
 	if !resp.Success() {
-		return "", fmt.Errorf("feishu reply card failed [%d]: %s", resp.Code, resp.Msg)
+		return "", sendRefusal("feishu reply card", resp.Code, resp.Msg)
 	}
 	if resp.Data == nil || resp.Data.MessageId == nil {
 		return "", fmt.Errorf("feishu reply card: missing message id in response")
@@ -124,7 +124,7 @@ func (c *Client) SendCardToOpenID(ctx context.Context, openID string, cardJSON s
 		Body(larkim.NewCreateMessageReqBodyBuilder().
 			ReceiveId(openID).
 			MsgType(larkim.MsgTypeInteractive).
-			Content(cardJSON).
+			Content(auditSafeContent(cardJSON)).
 			Build()).
 		Build()
 	resp, err := c.lark.Im.V1.Message.Create(ctx, req)
@@ -135,7 +135,7 @@ func (c *Client) SendCardToOpenID(ctx context.Context, openID string, cardJSON s
 		if notReachableCodes[resp.Code] {
 			return "", "", fmt.Errorf("%w: feishu [%d]: %s", ErrUserNotReachable, resp.Code, resp.Msg)
 		}
-		return "", "", fmt.Errorf("feishu send card by open_id failed [%d]: %s", resp.Code, resp.Msg)
+		return "", "", sendRefusal("feishu send card by open_id", resp.Code, resp.Msg)
 	}
 	if resp.Data == nil || resp.Data.MessageId == nil || resp.Data.ChatId == nil {
 		return "", "", fmt.Errorf("feishu send card by open_id: missing message or chat id in response")
@@ -150,7 +150,7 @@ func (c *Client) SendCard(ctx context.Context, chatID string, cardJSON string) (
 		Body(larkim.NewCreateMessageReqBodyBuilder().
 			ReceiveId(chatID).
 			MsgType(larkim.MsgTypeInteractive).
-			Content(cardJSON).
+			Content(auditSafeContent(cardJSON)).
 			Build()).
 		Build()
 	resp, err := c.lark.Im.V1.Message.Create(ctx, req)
@@ -158,7 +158,7 @@ func (c *Client) SendCard(ctx context.Context, chatID string, cardJSON string) (
 		return "", fmt.Errorf("feishu send card: %w", err)
 	}
 	if !resp.Success() {
-		return "", fmt.Errorf("feishu send card failed [%d]: %s", resp.Code, resp.Msg)
+		return "", sendRefusal("feishu send card", resp.Code, resp.Msg)
 	}
 	if resp.Data == nil || resp.Data.MessageId == nil {
 		return "", fmt.Errorf("feishu send card: missing message id in response")
@@ -170,7 +170,7 @@ func (c *Client) PatchCard(ctx context.Context, cardMessageID string, cardJSON s
 	req := larkim.NewPatchMessageReqBuilder().
 		MessageId(cardMessageID).
 		Body(larkim.NewPatchMessageReqBodyBuilder().
-			Content(cardJSON).
+			Content(auditSafeContent(cardJSON)).
 			Build()).
 		Build()
 
@@ -179,9 +179,20 @@ func (c *Client) PatchCard(ctx context.Context, cardMessageID string, cardJSON s
 		return fmt.Errorf("feishu patch card: %w", err)
 	}
 	if !resp.Success() {
-		return fmt.Errorf("feishu patch card failed [%d]: %s", resp.Code, resp.Msg)
+		return sendRefusal("feishu patch card", resp.Code, resp.Msg)
 	}
 	return nil
+}
+
+// sendRefusal is Feishu's refusal of a message the bot sent; a refusal by the
+// content audit is ErrContentAudit. Every card is already audit-safe
+// (auditSafeContent), so the same text is not sent again: the refusal names a
+// token the rewrite does not cover yet.
+func sendRefusal(action string, code int, msg string) error {
+	if code == contentAuditCode {
+		return fmt.Errorf("%s failed [%d]: %s: %w", action, code, msg, ErrContentAudit)
+	}
+	return fmt.Errorf("%s failed [%d]: %s", action, code, msg)
 }
 
 // ChatName is the chat's name in Feishu (GET /open-apis/im/v1/chats/:chat_id,

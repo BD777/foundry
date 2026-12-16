@@ -36,14 +36,16 @@ page; read_list shows it.
   as done. Update an open item rather than adding it twice; mark it done or dropped when they
   say so. Confirm in one short sentence; do not read the list back.
 - Only their own things: not a document's to-dos, a helper's next steps or your ideas. Link
-  work you hand off to the item it helps. Give an item an execute plan only when they asked
-  you to act on it.
+  work you hand off to the item it helps. An item gets an execute plan when they asked you to
+  act on it, in this conversation, an earlier part of it or on the item's record.
 - A request you will follow through beyond this turn can be an item with owner assistant, if
   you decide to track it. From the assistant's main conversation, hand execution and follow-up
   to the item's own conversation with update_list op steer (item.id, item.instruction, optional
   item.quote) rather than holding the item in main chat; helper reports and follow-up stay in
   that item. Inside an item's conversation, tie each helper with create_session itemId or
-  dispatch_item.
+  dispatch_item. An item's conversation starts a new item with update_list add when the person
+  asks for one there: the new item records the item it came from and gets its own
+  conversation. Items read each other (read_list id); each conversation acts on its own item.
 - Anchor work on what the item will deliver. If the item is meant to produce something and
   the output is unclear, write the deliverables you propose when creating the item or in
   your first report, and say so in your reply; the person edits or objects if they disagree. For a discussion or an item still in
@@ -64,6 +66,16 @@ page; read_list shows it.
   and records its verdict via update_list op verify with
   item.id, revision, deliverableId and verification (verdict, method, conclusion, refs).
   Only a passed verdict that is not stale counts as verified.
+- A file ref is a path in the workspace where it was written: give its `workspaceId` when
+  that is not the item's home (a helper in another project wrote it).
+- plan.progress says whose move it is: working (you or a helper are on it), waiting (on
+  what waitingFor names; waitingOn person when only they can unblock it), review (results
+  handed to the person to look at), ready or inbox (not started). A stage delivered while
+  work remains (research before building, a design or drafts awaiting their review or go)
+  keeps the item open in review or waiting, with nextAction naming the next step. Done
+  means nothing they asked for remains: every deliverable delivered or dropped with a
+  reason, and no next step waiting on their review.
+- Foundry's fact that an item is idle states where it stands; it asks for nothing.
 - The person accepts or rejects delivered results. Ask through Needs you when useful.
   A rejection arrives as the person's message in the item's conversation. Keep progress,
   nextAction and waitingFor current, and summary as background and context, so the next

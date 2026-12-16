@@ -19,6 +19,7 @@ import {
   PackageX,
   RotateCcw,
   ScrollText,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import type {
@@ -108,6 +109,7 @@ export const pendingKindIcon = {
   reminder: { icon: Info, tone: "brass" },
   digest: { icon: ScrollText, tone: "brass" },
   item_done: { icon: CircleCheck, tone: "green" },
+  item_attention: { icon: TriangleAlert, tone: "warn" },
 } as const;
 
 /** Pending item actions and layout shared by the inbox, chat and item views. */
@@ -146,6 +148,7 @@ export function PendingItemCard({
 }) {
   const { t } = useTranslation("pending");
   const { t: chat } = useTranslation("conversation");
+  const { t: agent, i18n: agentI18n } = useTranslation("personalAgent");
   const titleId = useId();
   const recommendedId = useId();
   const replyRef = useRef<HTMLTextAreaElement>(null);
@@ -237,14 +240,27 @@ export function PendingItemCard({
     );
   const resolved = pendingResolved(item);
   const decision = pendingDecisionQuestion(item);
-  const question =
-    decision || item.source === "item_wait" || item.approval === true;
-  const topic =
-    item.source === "item_wait"
-      ? t("source.item_wait")
-      : item.questionDetails?.header?.trim() ||
-        item.itemText ||
-        (decision ? t("item.questionTopic") : t(`source.${item.source}`));
+  // An item waiting on the person, or in trouble after its follower was
+  // told, is answered through the item: its words reach whoever follows it.
+  const itemRequest =
+    item.source === "item_wait" || item.source === "item_attention";
+  // On the item's own page the item is already in view: the card opens
+  // nothing and repeats none of its words.
+  const onItsItem = where === "item" && itemRequest;
+  const question = decision || itemRequest || item.approval === true;
+  // An item in trouble names what went wrong in the items page's words.
+  const attentionKey = `items.activity.label.${item.rule ?? ""}`;
+  const attentionLabel =
+    item.source === "item_attention" &&
+    item.rule &&
+    agentI18n.exists(attentionKey, { ns: "personalAgent" })
+      ? agent(attentionKey as never)
+      : "";
+  const topic = itemRequest
+    ? [t(`source.${item.source}`), attentionLabel].filter(Boolean).join(" · ")
+    : item.questionDetails?.header?.trim() ||
+      item.itemText ||
+      (decision ? t("item.questionTopic") : t(`source.${item.source}`));
   const own = pendingPersonal(item);
   const failure = pendingFailure(item);
   const known = failure && failure.kind !== "other";
@@ -389,7 +405,7 @@ export function PendingItemCard({
           ? t("item.openConnectors")
           : item.issueId
             ? t("page.openIssue")
-            : item.source === "item_wait"
+            : itemRequest
               ? t("item.openItem")
               : where === "chat"
                 ? t("item.jumpToMessage")
@@ -402,21 +418,14 @@ export function PendingItemCard({
       : openLabel;
 
   const menu: RowMenuItem[] = [];
-  if (
-    (primary !== "open" || readOnly) &&
-    !(where === "item" && item.source === "item_wait")
-  )
+  if ((primary !== "open" || readOnly) && !onItsItem)
     menu.push({
       key: "open",
       label: openLabel,
       icon: <ArrowUpRight aria-hidden="true" size={15} />,
       onSelect: () => onOpenMessage(item),
     });
-  if (
-    item.context &&
-    !question &&
-    !(where === "item" && item.source === "item_wait")
-  )
+  if (item.context && !question && !onItsItem)
     menu.push({
       key: "context",
       label:
@@ -550,11 +559,7 @@ export function PendingItemCard({
         size="sm"
       >
         <CornerDownLeft aria-hidden="true" size={14} />
-        {t(
-          decision || (where === "item" && item.source === "item_wait")
-            ? "item.questionReply"
-            : "item.reply",
-        )}
+        {t(decision || onItsItem ? "item.questionReply" : "item.reply")}
       </Button>
     );
   else if (primary === "open")

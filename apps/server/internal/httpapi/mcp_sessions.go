@@ -405,6 +405,13 @@ func (s *Server) sendMessageForMCP(call mcpCall) (string, error) {
 	if target.ArchivedAt != "" {
 		return "", store.ErrSessionArchived
 	}
+	if call.actor.Agent() {
+		if caller, err := s.store.GetAgentSessionRecord(ctx, call.actor.Identity.SessionID); err == nil {
+			if err := s.assistant.CheckItemConversationTarget(ctx, caller, target); err != nil {
+				return "", err
+			}
+		}
+	}
 	fact, err := s.relayPersonQuoteFact(ctx, call.actor, args)
 	if err != nil {
 		return "", err

@@ -1,8 +1,8 @@
 import { useAssistantSkillPicker } from "./use-assistant-skill-picker";
+import { useStableMessages } from "../../components/conversation/stable-messages";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
-import { ChevronDown } from "lucide-react";
 import type {
   ChatAttachment,
   DeviceProjection,
@@ -15,6 +15,7 @@ import type {
 } from "@bd777/foundry-protocol";
 import { ApiError } from "../../api";
 import { Conversation } from "../../components/conversation/conversation";
+import { ChatTranscriptHistory } from "../../components/conversation/transcript-history";
 import { conversationStoragePrefixes } from "../../components/conversation/conversation-storage";
 import { useChatAttachments } from "../../components/conversation/use-chat-attachments";
 import type { ChatMessageItem } from "../../components/conversation/conversation-types";
@@ -43,7 +44,8 @@ import {
   withoutRetiredUpkeepTurns,
 } from "./assistant-model";
 import { contextStartOf } from "./conversation-breaks";
-import { itemConclusionHeadline, itemMark } from "./items-model";
+import { itemConclusionHeadline } from "./items-model";
+import { activityLabel } from "./items-marks";
 import { ProposalCard } from "./proposal-card";
 import type { useAssistantConversation } from "./use-assistant-conversation";
 import {
@@ -100,6 +102,7 @@ const noMessages: ChatMessageItem[] = [];
 export function trackedItemsByMessage(
   items: readonly PersonalAgentItem[],
   openItemId: string | undefined,
+  t: TFunction<"personalAgent">,
 ): Map<string, TurnHandoffView[]> {
   const byMessage = new Map<string, TurnHandoffView[]>();
   for (const item of items) {
@@ -107,15 +110,8 @@ export function trackedItemsByMessage(
       continue;
     const key = `${item.sourceSessionId}:${item.sourceInputId}`;
     if (byMessage.get(key)?.some((row) => row.itemId === item.id)) continue;
-    const mark = item.status
-      ? itemMark({ ...item, helpers: item.helpers ?? [] })
-      : undefined;
-    const status =
-      mark?.kind === "closed"
-        ? mark.state
-        : mark?.kind === "assistant" && mark.state !== "idle"
-          ? mark.state
-          : undefined;
+    // The same words the item's row and header show (item-activity.ts).
+    const statusText = item.status ? activityLabel(item, t) : undefined;
     const itemSummary =
       item.status === "done"
         ? itemConclusionHeadline(item) || undefined
@@ -127,7 +123,7 @@ export function trackedItemsByMessage(
         kind: "tracked_item",
         itemId: item.id,
         itemTitle: item.text,
-        ...(status ? { status } : {}),
+        ...(statusText ? { statusText } : {}),
         ...(itemSummary ? { itemSummary } : {}),
       },
     ]);
@@ -197,6 +193,7 @@ export function AssistantConversation({
   homeMessage,
   onMessageFocused,
   agent,
+  assistantId = agent?.id ?? "",
   answerCommand,
   conversation,
   devices,
@@ -210,7 +207,13 @@ export function AssistantConversation({
   turnOutlineHost,
   workspaces,
 }: {
-  agent: PersonalAgent;
+  /**
+   * The assistant, once read: what a message is sent with (the skills it
+   * offers, the project files go to). The transcript does not wait for it.
+   */
+  agent?: PersonalAgent;
+  /** The assistant whose conversation it is; default `agent`'s. */
+  assistantId?: string;
   answerCommand?: (text: string) => Promise<boolean>;
   conversation: ReturnType<typeof useAssistantConversation>;
   devices: DeviceProjection[];
@@ -321,12 +324,12 @@ export function AssistantConversation({
   // and carried into its inbox entry, exactly as a chat's composer does.
   const attachments = useChatAttachments({
     notify,
-    workspaceId: agent.workspaceId,
+    workspaceId: agent?.workspaceId ?? "",
   });
   const { reset: resetAttachments } = attachments;
   useEffect(() => {
     resetAttachments();
-  }, [agent.id, resetAttachments]);
+  }, [assistantId, resetAttachments]);
   async function send(
     text: string,
     queuedAttachments?: ChatAttachment[],
@@ -362,8 +365,9 @@ export function AssistantConversation({
         (firstAt !== "" && proposal.createdAt >= firstAt),
     );
     const items: ChatMessageItem[] = [];
-    if (itemId && homeMessage) items.push(homeSourceRow(agent.id, homeMessage));
-    const trackedItems = trackedItemsByMessage(knownItems, itemId);
+    if (itemId && homeMessage)
+      items.push(homeSourceRow(assistantId, homeMessage));
+    const trackedItems = trackedItemsByMessage(knownItems, itemId, t);
     const visibleLines = withoutRetiredUpkeepTurns(conversation.lines);
     // Where each later part of the conversation began, and why (DEV-336).
     const breakBefore = new Map(
@@ -371,22 +375,6 @@ export function AssistantConversation({
         .filter((entry) => entry.nextSessionId)
         .map((entry) => [entry.nextSessionId!, entry]),
     );
-    if (conversation.earlierCount > 0)
-      items.push({
-        id: "assistant-earlier",
-        role: "bot",
-        kind: "boundary",
-        text: (
-          <Button
-            onClick={() => conversation.showEarlier()}
-            size="sm"
-            variant="ghost"
-          >
-            <ChevronDown aria-hidden="true" size={14} />
-            {t("conversation.earlier", { count: conversation.earlierCount })}
-          </Button>
-        ),
-      });
     for (const entry of placeProposals(visibleLines, shown)) {
       if ("proposal" in entry) {
         if (!onAnswerProposal) continue;
@@ -525,9 +513,7 @@ export function AssistantConversation({
   }, [
     conversation.lines,
     conversation.breaks,
-    conversation.earlierCount,
     conversation.pendingBreak,
-    conversation.showEarlier,
     conversation.latestSession,
     conversation.waitingInbox,
     conversation.inbox,
@@ -536,7 +522,7 @@ export function AssistantConversation({
     itemId,
     homeMessage,
     knownItems,
-    agent.id,
+    assistantId,
     onOpenTrackedChat,
     handoffOf,
     retrySaved,
@@ -548,6 +534,7 @@ export function AssistantConversation({
   // An item conversation with nothing in it yet says where the item came
   // from inside its empty notice: as the transcript's only row it would sit
   // at the bottom, far from the notice at the top.
+  const stableMessages = useStableMessages(messages);
   const onlySource = messages.every((message) => message.id === homeSourceId);
   const sourceRow = loneHomeSource(messages);
   const historyNotice =
@@ -560,7 +547,7 @@ export function AssistantConversation({
           {t("retry")}
         </Button>
       </Alert>
-    ) : onlySource ? (
+    ) : onlySource && !conversation.history.moreEarlier ? (
       <>
         <EmptyState
           body={t(itemId ? "items.chat.emptyBody" : "conversation.emptyBody")}
@@ -577,7 +564,14 @@ export function AssistantConversation({
           </p>
         ) : null}
       </>
-    ) : undefined;
+    ) : (
+      <ChatTranscriptHistory
+        moreEarlier={conversation.history.moreEarlier}
+        onLoadEarlier={conversation.history.loadEarlier}
+        onRetry={conversation.history.retry}
+        state={conversation.history.state}
+      />
+    );
   // In the transcript's column, as wide as its messages.
   const history = historyNotice ? (
     <div className="mx-auto w-full max-w-[calc(var(--fdy-chat-content-max)+2*var(--fdy-chat-content-padding))] px-(--fdy-chat-content-padding)">
@@ -601,7 +595,7 @@ export function AssistantConversation({
           : (draft) => (
               <AssistantDirectChat
                 {...draft}
-                assistantId={agent.id}
+                assistantId={assistantId}
                 attachments={attachments.attachments}
                 removeSentFiles={attachments.removeSent}
                 workspace={workspace}
@@ -612,12 +606,13 @@ export function AssistantConversation({
       disabled={Boolean(itemId && conversation.state !== "ready")}
       focusMessageId={focusMessageId}
       history={history}
+      onReachHistoryStart={conversation.history.loadEarlier}
       onMessageFocused={onMessageFocused}
       onAttachmentsAdd={(files) => void attachments.add(files)}
       onAttachmentsRestore={attachments.restore}
       onAttachmentRemove={attachments.remove}
       inputLabel={t("conversation.inputLabel")}
-      messages={sourceRow ? noMessages : messages}
+      messages={sourceRow ? noMessages : stableMessages}
       onSend={send}
       onStop={() => conversation.stopReply()}
       placeholder={t(
@@ -630,8 +625,8 @@ export function AssistantConversation({
       storageKeyPrefix={conversationStoragePrefixes.chat}
       threadKey={
         itemId
-          ? JSON.stringify(["assistant-item", agent.id, itemId])
-          : `assistant:${agent.workspaceId}`
+          ? JSON.stringify(["assistant-item", assistantId, itemId])
+          : `assistant:${agent?.workspaceId ?? ""}`
       }
     />
   );

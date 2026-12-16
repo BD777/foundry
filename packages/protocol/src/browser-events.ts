@@ -232,7 +232,9 @@ export type AccountDataResource =
   | "assistantUnread"
   | "assistantInbox"
   | "assistantOperations"
-  | "assistantItems";
+  | "assistantItems"
+  | "assistantItemSeen"
+  | "notifyInstances";
 
 /**
  * Data of the person changed (`resources` names it): readers of it read it
@@ -243,6 +245,23 @@ export type AccountDataResource =
 export interface AccountDataChangedPayload {
   resources: AccountDataResource[];
   workspaceId?: string;
+  /**
+   * With assistantItemSeen: the items whose answers the person saw (their
+   * unread marks clear; nothing else about them changed).
+   */
+  itemIds?: string[];
+  /**
+   * The items the assistantItems and assistantOperations changes name,
+   * present only when each of them named its items: readers of other items
+   * read nothing. Absent: any of the person's items may have changed.
+   */
+  changedItemIds?: string[];
+  /**
+   * With changedItemIds: none of those changes moved an item into, out of
+   * or within a list of items (a new answer marks one), so a list holding
+   * none of them has nothing to read.
+   */
+  itemsInPlace?: boolean;
 }
 
 /**

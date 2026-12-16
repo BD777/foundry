@@ -1,47 +1,13 @@
 import type {
   PersonalAgentItem,
-  PersonalAgentItemHelper,
+  PersonalAgentItemDeliverable,
   PersonalAgentItemReport,
   PersonalAgentItemReportKind,
 } from "@bd777/foundry-protocol";
 
-// 「事项」 as the side card and the items page read it. Everything here is
-// derived from stored facts (owner, status, helpers, times); nothing decides
-// what an item means.
-
-/** The state shown by the item's lead and status text. */
-export type ItemMark =
-  | { kind: "person" }
-  | { kind: "closed"; state: "done" | "dropped" }
-  | {
-      kind: "assistant";
-      state: "asking";
-      count: number;
-      helper?: PersonalAgentItemHelper;
-    }
-  | {
-      kind: "assistant";
-      state: "running" | "queued";
-      helper: PersonalAgentItemHelper;
-    }
-  | { kind: "assistant"; state: "idle" };
-
-export function itemMark(item: PersonalAgentItem): ItemMark {
-  if (item.status !== "open") return { kind: "closed", state: item.status };
-  if (item.owner === "person") return { kind: "person" };
-  const asking = item.helpers.filter((helper) => helper.status === "asking");
-  // The Needs you entries can already include the helpers' questions.
-  const count =
-    item.needsYou?.filter((entry) => entry.source !== "notice").length ??
-    asking.length;
-  if (count > 0)
-    return { kind: "assistant", state: "asking", count, helper: asking[0] };
-  const running = item.helpers.find((helper) => helper.status === "running");
-  if (running) return { kind: "assistant", state: "running", helper: running };
-  const queued = item.helpers.find((helper) => helper.status === "queued");
-  if (queued) return { kind: "assistant", state: "queued", helper: queued };
-  return { kind: "assistant", state: "idle" };
-}
+// 「事项」 as the side card and the items page read it: dates, ranges,
+// headlines and counts of stored facts. What is happening on an item is its
+// activity (item-activity.ts), never derived here.
 
 /** Local midnight at the start of `now`'s day. */
 export function startOfLocalDay(now = new Date()): Date {
@@ -317,11 +283,18 @@ export function itemsFilterQuery(filter: string): {
   return filter === inboxFilter ? { inbox: true } : { workspace: filter };
 }
 
+/** A delivered deliverable the person has not accepted yet. */
+export function awaitsAcceptance(value: PersonalAgentItemDeliverable): boolean {
+  return value.state === "delivered" && !value.acceptedAt;
+}
+
 export function deliverableCount(item: PersonalAgentItem) {
   const rows = item.plan?.deliverables;
   if (!rows?.length) return undefined;
   return {
     delivered: rows.filter(({ state }) => state === "delivered").length,
     total: rows.filter(({ state }) => state !== "dropped").length,
+    /** Waiting for the person's acceptance: secondary text, never a request. */
+    awaiting: item.archivedAt ? 0 : rows.filter(awaitsAcceptance).length,
   };
 }

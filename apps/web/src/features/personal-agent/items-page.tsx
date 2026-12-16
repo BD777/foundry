@@ -1,5 +1,5 @@
 import { useItemCompletion } from "./item-completion";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type {
@@ -22,6 +22,7 @@ import { serverErrorText } from "../../lib/errors";
 import { itemsWorkspaceParam } from "../../lib/in-app-navigation";
 import { readPageQuery, replacePageQuery } from "../../lib/page-query";
 import { dateOnly } from "../../lib/time-format";
+import { assistantOverview, useLiveEach } from "../../live";
 import {
   customRange,
   inboxFilter,
@@ -41,8 +42,8 @@ import {
   personalItemActions,
   usePagedPersonalItems,
   usePersonalItemDetail,
+  usePersonalItemOperations,
   usePersonalItemReport,
-  usePersonalOperations,
 } from "./use-personal-items";
 
 type ItemsTab = "open" | "finished" | "archived" | "review";
@@ -52,14 +53,15 @@ export interface AssistantItemsPageProps {
   assistantId?: string;
   /** The item whose conversation is open; the URL names it. */
   selectedItemId?: string;
-  needsYouByItem?: ReadonlyMap<
-    string,
-    NonNullable<PersonalAgentItem["needsYou"]>
-  >;
   renderNeedsYou?: (
     item: PersonalAgentItem,
     onChanged: () => Promise<void>,
     openSource: (sessionId: string, messageId: string) => boolean,
+  ) => ReactNode;
+  /** The reply to an item's item_attention entry, in its attention notice. */
+  renderAttentionReply?: (
+    item: PersonalAgentItem,
+    onChanged: () => Promise<void>,
   ) => ReactNode;
   sidebarCollapsed?: boolean;
   devices?: DeviceProjection[];
@@ -90,8 +92,8 @@ export function AssistantItemsPage({
   devices = [],
   sidebarCollapsed = false,
   selectedItemId,
-  needsYouByItem,
   renderNeedsYou,
+  renderAttentionReply,
   onSelectItem,
   onOpenTrackedChat,
   onOpenAssistant,
@@ -130,7 +132,6 @@ export function AssistantItemsPage({
         },
   );
   const detail = usePersonalItemDetail(assistantId, selectedItemId);
-  const operations = usePersonalOperations(assistantId);
   const review = usePersonalItemReport(
     assistantId,
     reviewing
@@ -237,15 +238,31 @@ export function AssistantItemsPage({
       : undefined;
   const reviewItems =
     review.value?.groups.flatMap((group) => group.items) ?? [];
-  const withNeedsYou = (item: PersonalAgentItem): PersonalAgentItem =>
-    needsYouByItem
-      ? { ...item, needsYou: needsYouByItem.get(item.id) ?? [] }
-      : item;
-  const listItems = needsYouByItem ? list.items.map(withNeedsYou) : list.items;
-  const visibleItems = reviewing ? reviewItems.map(withNeedsYou) : listItems;
-  const selectedDetail = detail.value && {
-    ...detail.value,
-    item: withNeedsYou(detail.value.item),
+  const listItems = list.items;
+  const visibleItems = reviewing ? reviewItems : listItems;
+  // The row the person picked shows the item at once (its words, state and
+  // summary); its timeline and conversation load beside it.
+  const row = selectedItemId
+    ? visibleItems.find((item) => item.id === selectedItemId)
+    : undefined;
+  const rowAssistant = row?.assistantId ?? assistantId;
+  // The item's runs, from its own assistant once known: only its plan
+  // shows them.
+  const itemAssistant =
+    detail.value?.assistantId ?? row?.assistantId ?? assistantId;
+  const operations = usePersonalItemOperations(
+    itemAssistant,
+    itemAssistant ? selectedItemId : undefined,
+  );
+  useWarmAssistants(listItems, assistantId);
+  const selectedDetail =
+    detail.value ??
+    (row && rowAssistant
+      ? { assistantId: rowAssistant, item: row, events: [] }
+      : undefined);
+  const markSeen = (itemId: string) => {
+    list.markSeen(itemId);
+    detail.markSeen();
   };
   const rowProps = {
     busyId: completion.busyId,
@@ -381,22 +398,29 @@ export function AssistantItemsPage({
               devices={devices}
               homeMessage={selectedDetail.homeMessage}
               item={selectedDetail.item}
-              key={JSON.stringify([
-                selectedDetail.assistantId ?? "",
-                selectedItemId,
-              ])}
+              key={selectedItemId}
+              onAnswerSeen={markSeen}
               onBack={backToList}
               onOpenTrackedChat={openTrackedChat}
-              renderPanel={(tab, onTab, onClose, insideDialog) => (
+              renderPanel={(
+                tab,
+                onTab,
+                onClose,
+                insideDialog,
+                file,
+                onDismiss,
+              ) => (
                 <ItemDetailPane
                   assistantId={selectedDetail.assistantId}
                   detail={selectedDetail}
+                  file={file}
                   insideDialog={insideDialog}
                   items={visibleItems.filter(
                     (entry) => entry.status === "open",
                   )}
                   onChanged={reloadAll}
                   onClose={onClose}
+                  onDismiss={onDismiss}
                   onOpenTrackedChat={openTrackedChat}
                   onTab={onTab}
                   operations={operations.value ?? []}
@@ -405,7 +429,6 @@ export function AssistantItemsPage({
                   workspacesLoaded={workspacesLoaded}
                 />
               )}
-              refreshItem={detail.reload}
               sidebarCollapsed={sidebarCollapsed}
               workspaces={workspaces}
             >
@@ -430,14 +453,19 @@ export function AssistantItemsPage({
                         )
                       : undefined
                   }
+                  attentionReply={renderAttentionReply?.(
+                    selectedDetail.item,
+                    reloadAll,
+                  )}
                   workspaces={workspaces}
                   workspacesLoaded={workspacesLoaded}
+                  operations={operations.value ?? []}
                 />
               )}
             </ItemConversation>
           ) : (
             <>
-              <ItemPaneHeader onBack={backToList} />
+              <ItemPaneHeader onBack={backToList} title={row?.text} />
               <div className="p-4">
                 {detail.error ? (
                   <Alert title={t("items.detail.loadFailed")} tone="error">
@@ -473,6 +501,37 @@ function describeRange(
     ? dateOnly(new Date(Date.parse(bounds.to) - 1).toISOString())
     : "";
   return `${first} – ${last}`;
+}
+
+/** At most this many assistants' overviews are kept for the rows shown. */
+const warmAssistantLimit = 4;
+
+/**
+ * Keeps the overviews of the assistants the rows belong to while the page
+ * shows them, so opening an item finds its assistant already read (its
+ * conversation does not wait for it either way).
+ */
+function useWarmAssistants(
+  items: readonly PersonalAgentItem[],
+  assistantId: string | undefined,
+): void {
+  const ids = [
+    ...new Set([
+      ...(assistantId ? [assistantId] : []),
+      ...items.flatMap((item) => (item.assistantId ? [item.assistantId] : [])),
+    ]),
+  ]
+    .slice(0, warmAssistantLimit)
+    .join("\n");
+  const params = useMemo(
+    () =>
+      ids
+        .split("\n")
+        .filter(Boolean)
+        .map((id) => ({ assistantId: id })),
+    [ids],
+  );
+  useLiveEach(assistantOverview, params);
 }
 
 /** A value that follows its source after `delayMs` of no change. */

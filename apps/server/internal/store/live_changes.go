@@ -20,6 +20,12 @@ const (
 	AccountDataAssistantOperations AccountData = "assistantOperations"
 	// AccountDataAssistantItems: the person's assistant items.
 	AccountDataAssistantItems AccountData = "assistantItems"
+	// AccountDataAssistantItemSeen: the person saw the answers of the items
+	// the change names (itemIds); nothing else about them changed.
+	AccountDataAssistantItemSeen AccountData = "assistantItemSeen"
+	// AccountDataNotifyInstances: where the person's notices go and whether
+	// the bot's card buttons reach Foundry (GET /api/personal-agent/notify/instances).
+	AccountDataNotifyInstances AccountData = "notifyInstances"
 )
 
 // LiveChangeObserver is told of committed writes to data browsers keep
@@ -30,9 +36,23 @@ type LiveChangeObserver interface {
 	// AccountDataChanged: data of the account changed; workspaceID is the
 	// workspace it concerns, "" for none.
 	AccountDataChanged(userID, workspaceID string, data ...AccountData)
+	// AssistantItemsSeen: the person saw the answers of these items
+	// (AccountDataAssistantItemSeen).
+	AssistantItemsSeen(userID string, itemIDs ...string)
 	// SessionWorkChanged: the work a session lists (GET
 	// /api/agent-sessions/{id}/work) changed.
 	SessionWorkChanged(workspaceID, sessionID string)
+}
+
+// ItemDataObserver is a LiveChangeObserver that is also told which items a
+// change of item data names (assistantItems, assistantOperations), so a
+// browser showing other items reads nothing. The store tells an observer
+// without it AccountDataChanged instead.
+type ItemDataObserver interface {
+	// ItemDataChanged: data of these items changed. inPlace: no item moved
+	// into, out of or within a list of items (only a mark it shows changed,
+	// such as a new answer), so a list not holding them has nothing to read.
+	ItemDataChanged(userID string, data AccountData, inPlace bool, itemIDs ...string)
 }
 
 // LiveChangeSource tells one observer of every such write, set once before

@@ -13,6 +13,7 @@ import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { QuestionProse } from "../../components/conversation/question-fields";
+import { DocumentRefs } from "../../components/workspace/document-refs";
 import { IconBox } from "../../components/ui/icon-box";
 import { MetaLine } from "../../components/ui/meta-line";
 import { CompactTime } from "../../components/ui/compact-time";
@@ -194,6 +195,9 @@ export function NoticeItemCard({
         >
           {note}
         </QuestionProse>
+        {isItemDone && item.refs?.length ? (
+          <DocumentRefs label={t("item.deliveredRefs")} refs={item.refs} />
+        ) : null}
         {error ? <Alert size="compact" title={error} tone="error" /> : null}
       </PendingCardBody>
     </PendingCardFrame>

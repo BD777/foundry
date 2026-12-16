@@ -27,14 +27,20 @@ import {
 import { ItemHistory } from "./items-history";
 import { ItemModelHistory } from "./item-model-history";
 import { WorkspaceName } from "./items-home";
-import { ItemSessions, itemSessions } from "./item-sessions";
+import { holderSince, ItemSessions, itemSessions } from "./item-sessions";
 import { originLabel } from "./items-marks";
+import { activityOperation } from "./item-activity";
 import { shortWhen } from "./items-model";
 import { ItemPlan } from "./person-list-plan";
+import {
+  fileTargetName,
+  WorkspaceFilePreview,
+  type WorkspaceFileTarget,
+} from "../../components/workspace/workspace-file-preview";
 import { personalItemActions } from "./use-personal-items";
 
 const tabs = ["deliverables", "context", "execution", "history"] as const;
-export type ItemDetailTab = (typeof tabs)[number] | "sessions";
+export type ItemDetailTab = (typeof tabs)[number] | "sessions" | "file";
 
 export function itemDetailLabel(
   tab: ItemDetailTab,
@@ -46,6 +52,7 @@ export function itemDetailLabel(
     execution: t("items.detail.execution"),
     history: t("items.detail.activity"),
     sessions: t("items.detail.sessions"),
+    file: t("items.detail.file"),
   }[tab];
 }
 
@@ -55,6 +62,7 @@ export function ItemDetailPane({
   tab,
   onTab,
   onClose,
+  onDismiss,
   insideDialog,
   onOpenTrackedChat,
   items,
@@ -62,12 +70,17 @@ export function ItemDetailPane({
   workspaces,
   workspacesLoaded,
   onChanged,
+  file,
 }: {
   assistantId?: string;
   detail: PersonalAgentItemDetail;
+  /** The document the file tab shows. */
+  file?: WorkspaceFileTarget;
   tab: ItemDetailTab;
   onTab: (tab: ItemDetailTab) => void;
   onClose: () => void;
+  /** Closes the reading pane for good; Back (onClose) returns to the tab a file was opened from. */
+  onDismiss?: () => void;
   insideDialog: boolean;
   onOpenTrackedChat?: OpenTrackedChat;
   items: PersonalAgentItem[];
@@ -77,6 +90,10 @@ export function ItemDetailPane({
   onChanged: () => Promise<void>;
 }) {
   const { t, i18n } = useTranslation("personalAgent");
+  const fileShown = tab === "file" ? file : undefined;
+  const heading = fileShown
+    ? fileTargetName(fileShown)
+    : itemDetailLabel(tab, t);
   const back = useRef<HTMLButtonElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -86,6 +103,7 @@ export function ItemDetailPane({
     scroll.current?.scrollTo(0, 0);
   }, [tab]);
   const { item, events } = detail;
+  const subheading = fileShown ? fileShown.path : item.text;
   const sorted = [...events].sort((a, b) => a.at.localeCompare(b.at));
   const decisions = sorted.filter(
     (event) => event.kind === "decided" && event.detail?.decision,
@@ -122,7 +140,7 @@ export function ItemDetailPane({
 
   return (
     <section
-      aria-label={itemDetailLabel(tab, t)}
+      aria-label={heading}
       className="flex h-full min-h-0 min-w-0 flex-col bg-panel"
       onKeyDown={(event) => {
         if (event.key === "Escape" && !insideDialog && !event.defaultPrevented)
@@ -142,15 +160,15 @@ export function ItemDetailPane({
           </Button>
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-base font-semibold text-ink">
-              {itemDetailLabel(tab, t)}
+              {heading}
             </h2>
-            <p className="truncate text-xs text-ink-muted" title={item.text}>
-              {item.text}
+            <p className="truncate text-xs text-ink-muted" title={subheading}>
+              {subheading}
             </p>
           </div>
           <Button
             aria-label={t("items.detail.closePane")}
-            onClick={onClose}
+            onClick={onDismiss ?? onClose}
             size="icon"
             variant="ghost"
           >
@@ -158,7 +176,7 @@ export function ItemDetailPane({
           </Button>
         </header>
       ) : null}
-      {tab !== "sessions" ? (
+      {tab !== "sessions" && tab !== "file" ? (
         <div className="min-w-0 flex-none border-b border-line px-3 py-2">
           <SegmentedControl
             aria-label={t("items.detail.materials")}
@@ -261,7 +279,6 @@ export function ItemDetailPane({
                 key={item.id}
                 assistantId={assistantId}
                 itemId={item.id}
-                histories={detail.modelHistory}
                 helpers={item.helpers}
               />
               {!item.plan && !decisions.length && !editable ? (
@@ -281,13 +298,30 @@ export function ItemDetailPane({
               workspacesLoaded={workspacesLoaded}
             />
           ) : null}
+          {tab === "file" ? (
+            fileShown ? (
+              <WorkspaceFilePreview
+                key={`${fileShown.workspaceId}:${fileShown.path}`}
+                target={fileShown}
+              />
+            ) : (
+              <p className="text-sm text-ink-muted">
+                {t("items.detail.fileMissing")}
+              </p>
+            )
+          ) : null}
           {tab === "sessions" ? (
             <ItemSessions
               helpers={itemSessions(item)}
+              holder={item.holder}
+              holderSince={holderSince(item)}
               holderSessionId={
                 item.status === "open" ? item.holderSessionId : undefined
               }
               onOpenTrackedChat={onOpenTrackedChat}
+              dispatch={activityOperation(item, operations)}
+              assistantId={assistantId}
+              onChanged={onChanged}
             />
           ) : null}
         </div>

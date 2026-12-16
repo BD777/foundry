@@ -52,7 +52,8 @@ under `$FOUNDRY_WORKSPACE/.foundry/attachments/` and write
   `.foundry/items/<id>.md` files.
 - An item's plan holds its measurable outcome and deliverables. Each
   deliverable has a checkable `doneWhen` and can link the finished output
-  with `refs`.
+  with `refs`; a file ref names the workspace holding it (`workspaceId`,
+  default the item's home).
 - `dispatch_item` starts or continues a helper for an item. Helpers linked by
   `itemId` can work across workspaces and report to the item's holder. Reports wait on the item when
   it has no reachable holder.

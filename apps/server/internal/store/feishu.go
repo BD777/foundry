@@ -134,6 +134,19 @@ type FeishuAppWorkspaceUse struct {
 	Chats       int    `json:"chats"`
 }
 
+// FeishuCardCallbacks is what the server saw of a Feishu app's card
+// callbacks (card.action.trigger): when it last sent a card with buttons, when
+// a press last came back, since when its button cards went unanswered (the
+// first one sent after the last press), and when it last sent the test
+// notice, whose one button exists to be pressed. Zero times are "never".
+type FeishuCardCallbacks struct {
+	ClientID         string
+	LastButtonCardAt time.Time
+	UnansweredSince  time.Time
+	LastCallbackAt   time.Time
+	LastProbeAt      time.Time
+}
+
 type FeishuChatThread struct {
 	RootMessageID   string `json:"rootMessageId"`
 	WorkspaceID     string `json:"workspaceId"`
@@ -205,6 +218,38 @@ type FeishuBotStore interface {
 	// arrived and reports whether it is the first time within ttl.
 	RecordFeishuEvent(ctx context.Context, appID, eventID string, at time.Time, ttl time.Duration) (bool, error)
 
+	// RecordFeishuButtonCard notes that a card with callback buttons went out
+	// on Feishu app clientID.
+	RecordFeishuButtonCard(ctx context.Context, clientID string, at time.Time) error
+	// RecordFeishuNoticeProbe notes that the test notice, a card with one
+	// callback button, went out on Feishu app clientID.
+	RecordFeishuNoticeProbe(ctx context.Context, clientID string, at time.Time) error
+	// RecordFeishuCardCallback notes that a card.action.trigger of Feishu app
+	// clientID arrived.
+	RecordFeishuCardCallback(ctx context.Context, clientID string, at time.Time) error
+	// FeishuCardCallbacks reads what was noted for Feishu app clientID; an
+	// app with nothing noted has zero times.
+	FeishuCardCallbacks(ctx context.Context, clientID string) (FeishuCardCallbacks, error)
+
 	GetFeishuChatThread(ctx context.Context, rootMessageID string) (FeishuChatThread, error)
 	SaveFeishuChatThread(ctx context.Context, thread FeishuChatThread) error
+}
+
+// FeishuCardCallbackStatus says whether a Feishu app's card callbacks reach
+// the server: unknown, not_receiving or working.
+type FeishuCardCallbackStatus string
+
+// FeishuCardCallbackHealth is one bot app's card callbacks as the settings
+// show them, with where in Feishu's developer console the app is set up.
+type FeishuCardCallbackHealth struct {
+	// AppID is Feishu's id of the app (cli_…).
+	AppID   string `json:"appId"`
+	AppName string `json:"appName,omitempty"`
+	// ConsoleURL is the app's page in the developer console (Feishu or Lark).
+	ConsoleURL       string                   `json:"consoleUrl"`
+	Status           FeishuCardCallbackStatus `json:"status"`
+	LastCallbackAt   string                   `json:"lastCallbackAt,omitempty"`
+	LastButtonCardAt string                   `json:"lastButtonCardAt,omitempty"`
+	// LastProbeAt is when the test notice last went out on the app.
+	LastProbeAt string `json:"lastProbeAt,omitempty"`
 }

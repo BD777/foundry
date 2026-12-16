@@ -2,6 +2,10 @@ import {
   UnreadWorkspaceChatsView,
   useUnreadWorkspaceChats,
 } from "./unread-workspace-chats";
+import {
+  UnreadItemRepliesView,
+  useUnreadItemReplies,
+} from "./unread-item-replies";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "../../components/ui/alert";
@@ -43,6 +47,7 @@ export function PendingFeature({
   const { t } = useTranslation("pending");
   const [unread, setUnread] = useState(false);
   const unreadChats = useUnreadWorkspaceChats();
+  const unreadReplies = useUnreadItemReplies();
   const [filter, setFilter] = useState<PendingFilter>("open");
   const [assistantFilter, setAssistantFilter] =
     useState<PendingAssistantFilter>("all");
@@ -114,7 +119,9 @@ export function PendingFeature({
         {
           value: "unread",
           label: unreadChats.page
-            ? t("page.unreadChatsCount", { count: unreadChats.page.total })
+            ? t("page.unreadChatsCount", {
+                count: unreadChats.page.total + unreadReplies.length,
+              })
             : t("page.unreadChats"),
         },
       ]}
@@ -126,6 +133,7 @@ export function PendingFeature({
       <PageSurface variant="pending">
         <PageHeader title={t("page.title")} />
         {viewPicker}
+        <UnreadItemRepliesView items={unreadReplies} />
         <UnreadWorkspaceChatsView
           workspaceNames={workspaceNames}
           state={unreadChats}

@@ -62,6 +62,7 @@ import {
   type RequestOptions,
 } from "./http";
 import { apiBaseUrl } from "../lib/api-base-url";
+import type { WindowedAgentSession } from "./sessions";
 
 // The Personal Agent ("assistant", docs/personal-agent.md §10–§11). Every
 // call here is the signed-in person's own: the server refuses session tokens
@@ -180,7 +181,7 @@ export function getPersonalAgentConnectors(
   return request("GET", `${personalAgentApiBase(assistantId)}/connectors`);
 }
 
-/** Sends one test notice to the chosen connector and reports the result. */
+/** Where the assistant's notices can go, with the bot's card callbacks. */
 export function getPersonalAgentNotifyInstances(
   assistantId: string | undefined,
 ): Promise<PersonalAgentNotifyInstancesResult> {
@@ -190,6 +191,7 @@ export function getPersonalAgentNotifyInstances(
   );
 }
 
+/** Sends one test notice to the chosen connector and reports the result. */
 export function sendPersonalAgentTestNotice(
   assistantId: string | undefined,
   connectorInstanceId: string,
@@ -252,13 +254,41 @@ export function listPersonalAgentInbox(
 }
 
 /** Stable IDs of the parts of an item's conversation, or of all item conversations. */
-export function listItemConversationSessions(
-  assistantId?: string,
-  itemId?: string,
-): Promise<string[]> {
+/**
+ * An assistant conversation (the home, or an item's) as its thread read
+ * answers it (GET …/home-thread, …/items/{id}/thread): its newest sessions,
+ * oldest first, whose newest events together fill `eventsLimit` (only the
+ * oldest of them may continue further back, from its eventsBefore), the
+ * sessions before those only named (each read on request), and the helpers
+ * the shown sessions started.
+ */
+export interface ConversationThread {
+  sessions: WindowedAgentSession[];
+  earlier: ConversationThreadRef[];
+  children?: AgentSession[];
+}
+
+/** A session of a conversation, named without being read. */
+export interface ConversationThreadRef {
+  id: string;
+  createdAt: string;
+}
+
+/** The thread of an item's conversation, or (`itemId` "") of the home. */
+export function getConversationThread(
+  assistantId: string | undefined,
+  itemId: string,
+  options: RequestOptions & { eventsLimit?: number } = {},
+): Promise<ConversationThread> {
+  const params = new URLSearchParams();
+  if (options.eventsLimit)
+    params.set("eventsLimit", String(options.eventsLimit));
+  const query = params.size ? `?${params.toString()}` : "";
+  const path = itemId ? `items/${id(itemId)}/thread` : "home-thread";
   return request(
     "GET",
-    `${personalAgentApiBase(assistantId)}/item-conversation-sessions${itemConversationQuery(itemId)}`,
+    `${personalAgentApiBase(assistantId)}/${path}${query}`,
+    { signal: options.signal },
   );
 }
 
@@ -345,15 +375,6 @@ export function resumePersonalAgent(
  * The sessions of the assistant's own project, without their transcripts
  * and with their prompts as previews (a session's own read has them whole).
  */
-export function listPersonalAgentSessions(
-  workspaceId: string,
-  includeArchived = false,
-): Promise<AgentSession[]> {
-  const params = new URLSearchParams({ workspaceId, view: "list" });
-  if (includeArchived) params.set("archived", "include");
-  return request("GET", `/api/agent-sessions?${params.toString()}`);
-}
-
 export function listPersonalAgentProposals(
   assistantId?: string,
 ): Promise<PersonalAgentProposal[]> {
@@ -441,14 +462,19 @@ export function listPersonalAgentItems(
 export function getPersonalAgentItem(
   assistantId: string | undefined,
   itemId: string,
-  history?: { sessionId: string; offset: number },
+  history?: { sessionId: string; offset: number } | "all",
 ): Promise<PersonalAgentItemDetail> {
-  const query = history
-    ? `?${new URLSearchParams({
-        modelHistorySessionId: history.sessionId,
-        modelHistoryOffset: String(history.offset),
-      })}`
-    : "";
+  // The helpers' model history comes only when asked for: every helper
+  // costs the server reads (the panel showing it asks when it opens).
+  const query =
+    history === "all"
+      ? `?${new URLSearchParams({ modelHistory: "1" })}`
+      : history
+        ? `?${new URLSearchParams({
+            modelHistorySessionId: history.sessionId,
+            modelHistoryOffset: String(history.offset),
+          })}`
+        : "";
   return request(
     "GET",
     `${personalAgentApiBase(assistantId)}/items/${id(itemId)}${query}`,
@@ -488,6 +514,26 @@ export function reviewPersonalAgentDeliverable(
 }
 
 /** The review of changes to items in a date range. */
+/** Whether an item's conversation holds an answer the person has not seen. */
+export interface PersonalAgentItemAnswerState {
+  answerAt?: string;
+  answerUnread: boolean;
+}
+
+/**
+ * The person is looking at the item's conversation now: its answers are
+ * seen; one recorded after this stays unseen until they look again.
+ */
+export function markPersonalAgentItemSeen(
+  assistantId: string | undefined,
+  itemId: string,
+): Promise<PersonalAgentItemAnswerState> {
+  return request(
+    "POST",
+    `${personalAgentApiBase(assistantId)}/items/${id(itemId)}/seen`,
+  );
+}
+
 export function getPersonalAgentItemReport(
   assistantId: string | undefined,
   from: string,
@@ -592,13 +638,19 @@ export function stopPersonalAgentRun(
   );
 }
 
-/** The assistant's operations as lists read them: without prompt and binding. */
+/**
+ * The assistant's operations as lists read them: without prompt and
+ * binding; `itemId`: only that item's.
+ */
 export function listPersonalAgentOperations(
   assistantId?: string,
+  itemId?: string,
 ): Promise<import("@bd777/foundry-protocol").PersonalAgentOperationSummary[]> {
+  const query = new URLSearchParams({ view: "list" });
+  if (itemId) query.set("itemId", itemId);
   return request(
     "GET",
-    `${personalAgentApiBase(assistantId)}/operations?view=list`,
+    `${personalAgentApiBase(assistantId)}/operations?${query}`,
   );
 }
 
@@ -610,6 +662,19 @@ export function cancelPendingPersonalAgentOperation(
   return request(
     "POST",
     `${personalAgentApiBase(assistantId)}/operations/${id(idValue)}/cancel-pending`,
+    { body: { revision } },
+  );
+}
+
+/** Captures a failed step again as a new step of the same intent. */
+export function retryFailedPersonalAgentOperation(
+  assistantId: string | undefined,
+  idValue: string,
+  revision: number,
+): Promise<import("@bd777/foundry-protocol").PersonalAgentOperationSummary> {
+  return request(
+    "POST",
+    `${personalAgentApiBase(assistantId)}/operations/${id(idValue)}/retry`,
     { body: { revision } },
   );
 }

@@ -2,7 +2,7 @@
 process.env.TZ = "Asia/Shanghai";
 
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after } from "node:test";
 import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 
@@ -30,15 +30,16 @@ function ItemDetail(props) {
       devices: [],
       item: props.detail.item,
       onBack() {},
-      refreshItem: noop,
       workspaces: props.workspaces,
-      renderPanel: (tab, onTab, onClose, insideDialog) =>
+      renderPanel: (tab, onTab, onClose, insideDialog, file, onDismiss) =>
         createElement(ItemDetailPane, {
           ...props,
           tab,
           onTab,
           onClose,
+          onDismiss,
           insideDialog,
+          file,
         }),
     },
     (_, onOpenPanel) => createElement(ItemSidebar, { ...props, onOpenPanel }),
@@ -47,16 +48,31 @@ function ItemDetail(props) {
 
 const { WorkspaceItems } =
   await import("../src/features/personal-agent/workspace-items.tsx");
+const { clearAssistantThreads } =
+  await import("../src/features/personal-agent/assistant-threads.ts");
+// Held item conversations follow the stream; nothing is left following it.
+after(() => clearAssistantThreads());
 const { AssistantItemsPage } =
   await import("../src/features/personal-agent/items-page.tsx");
 const { ItemsReview } =
   await import("../src/features/personal-agent/items-review.tsx");
 
-// The live reads subscribe to the stream; nothing streams here.
+// The live reads subscribe to the stream; nothing streams here. A test
+// whose view waits for the stream to open (an item's conversation) opens it.
+let streamSource;
 globalThis.EventSource = class {
+  constructor() {
+    streamSource = this;
+  }
   addEventListener() {}
   close() {}
 };
+async function openStream() {
+  await act(async () => {
+    streamSource?.onopen?.();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
 
 // Each test that reads the server sets `answer`; the calls are kept.
 const calls = [];
@@ -108,6 +124,7 @@ const noop = async () => {};
 async function mount(component, props) {
   // Each view starts without what the one before it read.
   liveStore.clear();
+  clearAssistantThreads();
   const container = window.document.createElement("div");
   window.document.body.append(container);
   const root = createRoot(container);
@@ -163,6 +180,11 @@ test("a person's item ticks done; the assistant's running item says whose helper
   const running = item("ccm", {
     owner: "assistant",
     text: "check the ccm rollout",
+    activity: {
+      tier: "running",
+      reason: "helper_running",
+      sessionId: "sess_ccm",
+    },
     helpers: [
       {
         sessionId: "sess_ccm",
@@ -182,7 +204,7 @@ test("a person's item ticks done; the assistant's running item says whose helper
   const text = page.container.textContent;
   assert.match(text, /buy paper/);
   assert.match(text, /Your to-do · after work/);
-  assert.match(text, /Assistant working · ccm-omh-integration/);
+  assert.match(text, /Helper working · ccm-omh-integration/);
   const tick = page.container.querySelector(
     'input[type="checkbox"][aria-label="Mark “buy paper” done"]',
   );
@@ -271,36 +293,48 @@ test("a helper without an item shows apart; one of an item stays on the item", a
   await page.unmount();
 });
 
-test("each item row names its state in both the lead and the visible words", async () => {
-  const withHelper = (status) => ({
+test("each item row names its activity in both the lead and the visible words", async () => {
+  const doing = (tier, reason) => ({
     owner: "assistant",
-    helpers: [{ sessionId: `sess_${status}`, status, readOnly: false }],
+    activity: { tier, reason },
   });
   const cases = [
     ["buy paper", {}, "Your to-do", 'input[aria-description="Your to-do"]'],
     [
       "confirm date",
-      withHelper("asking"),
-      "Waiting on you: 1",
+      doing("you", "request"),
+      "Waiting for you",
       ".lucide-circle-help",
     ],
     [
       "check rollout",
-      withHelper("running"),
-      "Assistant working",
+      doing("running", "holder_running"),
+      "Working",
       ".lucide-loader-circle",
     ],
     [
       "write notes",
-      withHelper("queued"),
-      "Waiting its turn",
+      doing("running", "helper_running"),
+      "Helper working",
       ".lucide-loader-circle",
     ],
     [
       "keep digest",
-      { owner: "assistant" },
-      "Assistant's · nothing running",
-      ".lucide-circle-pause",
+      doing("quiet", "not_started"),
+      "Not started",
+      ".lucide-circle-dashed",
+    ],
+    [
+      "fix gateway",
+      doing("attention", "holder_failed"),
+      "Run failed",
+      ".lucide-circle-alert",
+    ],
+    [
+      "wait for vendor",
+      doing("quiet", "waiting_external"),
+      "Waiting on others",
+      ".lucide-clock",
     ],
     ["send digest", { status: "done" }, "Done", ".lucide-check"],
     ["print digest", { status: "dropped" }, "Not doing it", ".lucide-minus"],
@@ -322,7 +356,116 @@ test("each item row names its state in both the lead and the visible words", asy
     if (lead.getAttribute("role") === "img")
       assert.equal(lead.getAttribute("aria-label"), words, title);
   }
+  assert.doesNotMatch(page.container.textContent, /nothing running/i);
   await page.unmount();
+});
+
+test("「Needs you」 is pinned above the days: the person's turn first, then what went wrong", async () => {
+  const yesterday = new Date(Date.now() - 26 * 60 * 60_000).toISOString();
+  const page = await mount(ItemsList, {
+    items: [
+      item("run", {
+        text: "running today",
+        owner: "assistant",
+        activity: { tier: "running", reason: "holder_running" },
+      }),
+      item("cancelled", {
+        text: "step was cancelled",
+        owner: "assistant",
+        updatedAt: yesterday,
+        activity: { tier: "attention", reason: "dispatch_cancelled" },
+      }),
+      item("ask", {
+        text: "pick a vendor",
+        owner: "assistant",
+        updatedAt: yesterday,
+        activity: { tier: "you", reason: "request" },
+      }),
+      item("accept", {
+        text: "accept the guide",
+        owner: "assistant",
+        activity: { tier: "quiet", reason: "in_review" },
+        plan: {
+          mode: "execute",
+          progress: "review",
+          deliverables: [
+            {
+              id: "d1",
+              text: "guide",
+              doneWhen: "reviewed",
+              state: "delivered",
+            },
+          ],
+        },
+      }),
+    ],
+    workspaces,
+    busyId: "",
+    onOpen: () => {},
+    onTick: () => {},
+  });
+  try {
+    const sections = [...page.container.querySelectorAll("section")];
+    assert.equal(sections[0].getAttribute("aria-label"), "Needs you");
+    assert.equal(sections[0].dataset.pinned, "needs-you");
+    const pinned = [...sections[0].querySelectorAll("button[title]")].map(
+      (row) => row.getAttribute("title"),
+    );
+    assert.deepEqual(pinned, ["pick a vendor", "step was cancelled"]);
+    assert.equal(sections[1].getAttribute("aria-label"), "Today");
+    const today = [...sections[1].querySelectorAll("button[title]")].map(
+      (row) => row.getAttribute("title"),
+    );
+    assert.deepEqual(today, ["running today", "accept the guide"]);
+    assert.equal(
+      sections.length,
+      2,
+      "yesterday's rows sit in the pinned group only",
+    );
+    // Awaiting acceptance is secondary text; it does not pin the row.
+    const accept = page.container.querySelector(
+      'button[title="accept the guide"]',
+    );
+    assert.match(accept.textContent, /In review · 1 to accept/);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("an unread reply shows its dot whether or not work runs, as the Chat list does", async () => {
+  const page = await mount(ItemsList, {
+    items: [
+      item("running", {
+        text: "running with a reply",
+        owner: "assistant",
+        answerUnread: true,
+        activity: { tier: "running", reason: "holder_running" },
+      }),
+      item("unread", {
+        text: "just a reply",
+        owner: "assistant",
+        answerUnread: true,
+        activity: { tier: "you", reason: "unread_answer" },
+      }),
+    ],
+    workspaces,
+    busyId: "",
+    onOpen: () => {},
+    onTick: () => {},
+  });
+  try {
+    const running = page.container.querySelector(
+      'button[title="running with a reply"]',
+    );
+    assert.ok(running.querySelector("[data-unread-reply]"));
+    assert.match(running.textContent, /New reply\s*· Working/);
+    assert.ok(running.previousElementSibling.querySelector("[data-running]"));
+    const unread = page.container.querySelector('button[title="just a reply"]');
+    assert.ok(unread.querySelector("[data-unread-reply]"));
+    assert.equal(unread.querySelector("em").textContent, "New reply");
+  } finally {
+    await page.unmount();
+  }
 });
 
 test("the list groups by day and marks the selected row", async () => {
@@ -420,6 +563,7 @@ test("review is a list tab with actionable rows and the only date range", async 
   const waiting = item("waiting", {
     owner: "assistant",
     text: "Confirm the handover schedule",
+    activity: { tier: "you", reason: "request" },
     needsYou: [
       { id: "ask-1", kind: "question" },
       { id: "ask-2", kind: "question" },
@@ -431,6 +575,7 @@ test("review is a list tab with actionable rows and the only date range", async 
   const helperQuestion = item("helper-question", {
     owner: "assistant",
     text: "Choose the handout format",
+    activity: { tier: "you", reason: "request", sessionId: "sess_ask" },
     helpers: [{ sessionId: "sess_ask", status: "asking", readOnly: false }],
   });
   const done = item("done", { status: "done", text: "Book the meeting room" });
@@ -494,7 +639,7 @@ test("review is a list tab with actionable rows and the only date range", async 
       ),
       ["Done", "New", "Moved forward"],
     );
-    assert.match(text, /Moved forward · 2.*Waiting on you: 2/s);
+    assert.match(text, /Moved forward · 2.*Waiting for you/s);
     assert.ok(
       page.container.querySelector(
         'section[aria-label="Moved forward"] button[title="Choose the handout format"]',
@@ -984,20 +1129,8 @@ async function selectMenuItem(menu, label, container, selector) {
 }
 
 test("the status line says where the item lives and which chat follows it; its home changes from the menu", async () => {
-  answer = (method, url) =>
-    method === "GET" &&
-    url.pathname === "/api/agent-sessions/sess_holder" &&
-    url.searchParams.get("events") === "none"
-      ? {
-          id: "sess_holder",
-          workspaceId: "ws_home",
-          title: "Ledger web",
-          activityAt: nowIso,
-          model: "opus",
-          claudeEffort: "high",
-          status: "running",
-        }
-      : undefined;
+  // The rows say what the item read of its sessions: nothing is read per row.
+  answer = () => undefined;
   const at = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
   const detail = {
     item: item("lives", {
@@ -1005,6 +1138,18 @@ test("the status line says where the item lives and which chat follows it; its h
       homeWorkspaceId: "ws_home",
       touches: ["ws_docs", "ws_gone"],
       holderSessionId: "sess_holder",
+      holder: {
+        sessionId: "sess_holder",
+        status: "running",
+        model: "opus",
+        effort: "high",
+      },
+      activity: {
+        tier: "running",
+        reason: "holder_running",
+        since: nowIso,
+        sessionId: "sess_holder",
+      },
       updatedAt: at(65),
       helpers: [
         {
@@ -1062,8 +1207,13 @@ test("the status line says where the item lives and which chat follows it; its h
   );
   await loading.unmount();
 
+  calls.length = 0;
   const page = await mount(ItemDetail, detailProps(detail));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  assert.ok(
+    !calls.some(({ path }) => path.startsWith("/api/agent-sessions/")),
+    "no session is read per row",
+  );
   const text = page.container.textContent;
   const home = page.container.querySelector(
     'a[href="/workspace?workspace=ws_home"]',
@@ -1075,16 +1225,14 @@ test("the status line says where the item lives and which chat follows it; its h
   assert.match(plan.textContent, /A workspace you can't see/);
   await closeReadingPane(plan);
   assert.doesNotMatch(text, /ws_gone|sess_holder|sess_old/);
-  const holder = page.container.querySelector(
-    'a[href="/chats/sess_holder?workspace=ws_home"]',
-  );
+  const holder = page.container.querySelector('a[href="/chats/sess_holder"]');
   assert.ok(holder, "the chat that follows the item links to it");
   assert.match(
     holder.textContent,
-    /Following sessionRunning · opus high · \d{1,2}:\d{2}/i,
+    /Following sessionIn progress · opus high · \d{1,2}:\d{2}/i,
   );
-  assert.doesNotMatch(holder.textContent, /Ledger web/);
-  assert.match(holder.title, /^Ledger web · Running · opus high/i);
+  assert.match(holder.title, /^Following session · In progress · opus high/i);
+  assert.ok(holder.querySelector("[data-running]"), "a running holder spins");
   assert.equal(holder.querySelector("time").dateTime, nowIso);
   const sidebar = page.container.querySelector("article");
   assert.equal(sidebar.querySelectorAll(":scope > header").length, 1);
@@ -1204,7 +1352,7 @@ test("the person's item shows its words and the deliverables empty state", async
     }),
   );
   const text = page.container.textContent;
-  assert.match(text, /Waiting for you/);
+  assert.match(text, /Your to-do/);
   assert.match(
     page.container.querySelector("article header time").title,
     /今天下班前/,
@@ -1225,7 +1373,11 @@ test("an unstarted assistant item keeps the continue action in its menu and link
   const page = await mount(
     ItemDetail,
     detailProps({
-      item: item("waiting", { owner: "assistant", text: "check the batch" }),
+      item: item("waiting", {
+        owner: "assistant",
+        text: "check the batch",
+        activity: { tier: "quiet", reason: "not_started" },
+      }),
       events: [
         {
           id: "e1",
@@ -1360,11 +1512,10 @@ test("a selected item opens its conversation with the full title available", asy
       };
     if (url.pathname === `/api/assistants/${assistantId}/composer-skills`)
       return { workspaceId: "ws_items", native: [], projects: [] };
-    if (
-      url.pathname === "/api/agent-sessions" ||
-      url.pathname.startsWith(`/api/assistants/${assistantId}/`)
-    )
-      return [];
+    // The conversation is read by the item (its thread), not by a list.
+    if (url.pathname.endsWith("/items/conversation/thread"))
+      return { sessions: [], earlier: [] };
+    if (url.pathname.startsWith(`/api/assistants/${assistantId}/`)) return [];
     return undefined;
   };
   const page = await mount(AssistantItemsPage, {
@@ -1373,6 +1524,11 @@ test("a selected item opens its conversation with the full title available", asy
     onOpenAssistant() {},
     workspaces,
   });
+  await openStream();
+  assert.ok(
+    !calls.some(({ path }) => path === "/api/agent-sessions"),
+    "no session list is read for an item",
+  );
   const chat = page.container.querySelector('[aria-label="Item conversation"]');
   assert.equal(chat.querySelector("h2").title, selected.text);
   assert.match(chat.textContent, /Start a conversation about this item/);
@@ -1400,12 +1556,10 @@ test("a selected item opens its conversation with the full title available", asy
     onOpenAssistant() {},
     workspaces,
   });
+  await openStream();
   assert.ok(
-    calls.some(
-      ({ path, query }) =>
-        path === "/api/agent-sessions" && query.get("archived") === "include",
-    ),
-    "archived item history includes its archived sessions",
+    calls.some(({ path }) => path.endsWith("/items/conversation/thread")),
+    "an archived item's conversation is read by the item (archived sessions included)",
   );
   const archivedChat = archivedPage.container.querySelector(
     '[aria-label="Item conversation"]',
@@ -1416,6 +1570,145 @@ test("a selected item opens its conversation with the full title available", asy
     "archived chat is read-only",
   );
   await archivedPage.unmount();
+});
+
+test("a document opened from a tab goes back to that tab; closing the details leaves no tab behind", async () => {
+  const assistantId = "asst_docs";
+  const now = new Date().toISOString();
+  const selected = item("docs", {
+    owner: "assistant",
+    text: "梳理 Hive 方案",
+    plan: {
+      mode: "execute",
+      progress: "review",
+      deliverables: [
+        {
+          id: "d1",
+          text: "梳理报告",
+          doneWhen: "- 写完",
+          state: "delivered",
+          deliveredAt: now,
+          conclusion: "结论见报告。",
+          refs: [
+            {
+              kind: "file",
+              ref: "recon/SUMMARY.md",
+              label: "最终梳理报告",
+              workspaceId: "ws_home",
+            },
+          ],
+        },
+      ],
+    },
+  });
+  window.localStorage.removeItem("foundry:items:details-column-open");
+  answer = (method, url) => {
+    if (method !== "GET") return undefined;
+    if (url.pathname === "/api/personal-agent/items")
+      return { items: [selected], total: 1, offset: 0 };
+    if (url.pathname.endsWith("/items/docs"))
+      return { assistantId, item: selected, events: [] };
+    if (url.pathname === `/api/assistants/${assistantId}`)
+      return {
+        agent: {
+          id: assistantId,
+          workspaceId: "ws_items",
+          settings: { timezone: "UTC" },
+        },
+      };
+    if (url.pathname === `/api/assistants/${assistantId}/composer-skills`)
+      return { workspaceId: "ws_items", native: [], projects: [] };
+    if (url.pathname === "/api/workspace-files/read")
+      return {
+        workspaceId: "ws_home",
+        path: "recon/SUMMARY.md",
+        content: "# 报告\n\n正文",
+        truncated: false,
+      };
+    return [];
+  };
+  window.happyDOM.setViewport({ width: 1500 });
+  const page = await mount(AssistantItemsPage, {
+    selectedItemId: "docs",
+    onSelectItem() {},
+    onOpenAssistant() {},
+    workspaces,
+  });
+  const settle = () =>
+    act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  await settle();
+  // The reading pane is the section that holds the Back button.
+  const pane = () =>
+    page.container
+      .querySelector('button[aria-label="Back to item details"]')
+      ?.closest("section");
+  const paneButton = (label) =>
+    [...(pane()?.querySelectorAll("button") ?? [])].find(
+      (button) => button.getAttribute("aria-label") === label,
+    );
+  const details = () =>
+    [...page.container.querySelectorAll("header button")].find(
+      (button) => button.textContent === "Details",
+    );
+  // The sidebar mounts again when the details column is shown again.
+  const sidebarRow = () =>
+    [...page.container.querySelectorAll("aside button")].find((button) =>
+      /梳理报告/.test(button.textContent),
+    );
+  const openDocFromTab = async () => {
+    const row = sidebarRow();
+    assert.ok(row, "the sidebar lists the deliverable");
+    await act(async () => row.click());
+    assert.equal(pane()?.getAttribute("aria-label"), "Deliverables");
+    const doc = paneButton("Open 最终梳理报告");
+    assert.ok(doc, "the deliverables tab links the document");
+    await act(async () => doc.click());
+    await settle();
+    assert.equal(pane()?.getAttribute("aria-label"), "最终梳理报告");
+  };
+  try {
+    // Back returns to the tab the document came from.
+    await openDocFromTab();
+    await act(async () => paneButton("Back to item details").click());
+    assert.equal(pane()?.getAttribute("aria-label"), "Deliverables");
+    await act(async () => paneButton("Close reading pane").click());
+    assert.equal(pane(), undefined);
+
+    // Closing the pane from the document leaves no tab behind.
+    await openDocFromTab();
+    await act(async () => paneButton("Close reading pane").click());
+    assert.equal(pane(), undefined, "the close button returns to the sidebar");
+    await act(async () => details().click());
+    await act(async () => details().click());
+    assert.equal(pane(), undefined, "and the details reopen on the sidebar");
+
+    // Hiding and showing the details from a document opens the sidebar.
+    await openDocFromTab();
+    await act(async () => details().click());
+    await act(async () => details().click());
+    assert.equal(pane(), undefined, "the details reopen on the sidebar");
+
+    // A second document opened while one shows replaces it, and Back still
+    // returns to the tab the first one came from.
+    await openDocFromTab();
+    const another = [...page.container.querySelectorAll("aside button")].find(
+      (button) => button.getAttribute("aria-label") === "Open 最终梳理报告",
+    );
+    assert.ok(another, "the sidebar keeps its document chip");
+    await act(async () => another.click());
+    await settle();
+    assert.equal(pane()?.getAttribute("aria-label"), "最终梳理报告");
+    await act(async () => paneButton("Back to item details").click());
+    assert.equal(
+      pane()?.getAttribute("aria-label"),
+      "Deliverables",
+      "Back returns to the first document's tab",
+    );
+    await act(async () => paneButton("Close reading pane").click());
+  } finally {
+    await page.unmount();
+    window.localStorage.removeItem("foundry:items:details-column-open");
+  }
 });
 
 test("item sheets start closed and never change the saved column preference", async () => {
@@ -1671,10 +1964,11 @@ test("before the workspaces are read, a workspace not in the list is not yet cal
   window.history.replaceState(null, "", "/items");
 });
 
-test("an item shows what waits on the person: a count on its row, the entries in its detail", async () => {
+test("an item shows what waits on the person: its turn on its row, the entries in its detail", async () => {
   const waiting = item("waiting", {
     owner: "assistant",
     text: "renew the passport",
+    activity: { tier: "you", reason: "request", since: nowIso },
     needsYou: [
       {
         id: "pnd_1",
@@ -1700,18 +1994,21 @@ test("an item shows what waits on the person: a count on its row, the entries in
     onTick: () => {},
   });
   const rows = [...list.container.querySelectorAll("button")].filter((row) =>
-    /Waiting on you/.test(row.textContent),
+    /Waiting for you/.test(row.textContent),
   );
   assert.equal(rows.length, 1);
   assert.match(rows[0].textContent, /renew the passport/);
-  assert.equal(rows[0].querySelector("em").textContent, "Waiting on you: 2");
+  assert.equal(rows[0].querySelector("em").textContent, "Waiting for you");
   await list.unmount();
 
   const page = await mount(
     ItemDetail,
     detailProps({ item: waiting, events: [] }),
   );
-  assert.equal(page.container.textContent.match(/Needs decision/g)?.length, 1);
+  assert.equal(
+    page.container.querySelector("article header [data-activity]").textContent,
+    "Waiting for you",
+  );
   assert.equal(page.container.querySelector('a[href="/pending"]'), null);
   await page.unmount();
 });
@@ -2287,5 +2584,352 @@ test("the assistant home checkbox uses the same completion prompt", async () => 
     ]);
   } finally {
     await page.unmount();
+  }
+});
+
+// DEV-422 (2026-12-15 screenshot): the list said "nothing running", the
+// Sessions panel a stale Idle, and only the conversation's footer was right.
+// All three now read the same item: its activity, holder and helpers.
+test("list, header and Sessions panel agree while the holder runs after a helper asked", async () => {
+  const assistantId = "asst_consistent";
+  const started = new Date(Date.now() - 60_000).toISOString();
+  const running = item("consistent", {
+    owner: "assistant",
+    text: "Revise the Redis to Hive guide",
+    assistantId,
+    holderSessionId: "sess_holder",
+    holder: { sessionId: "sess_holder", status: "running", model: "opus" },
+    activity: {
+      tier: "running",
+      reason: "holder_running",
+      since: started,
+      sessionId: "sess_holder",
+    },
+    plan: { mode: "execute", progress: "working" },
+    helpers: [
+      {
+        sessionId: "sess_helper",
+        title: "draft the guide",
+        status: "asking",
+        readOnly: false,
+        startedAt: started,
+      },
+    ],
+  });
+  const holderSession = {
+    id: "sess_holder",
+    workspaceId: "ws_items",
+    role: "personal_agent",
+    status: "running",
+    startedAt: started,
+    lastActivityAt: started,
+    input: { id: "input_holder", prompt: "Answer the helper", at: started },
+    events: [],
+  };
+  window.localStorage.removeItem("foundry:items:details-column-open");
+  calls.length = 0;
+  answer = (method, url) => {
+    if (method !== "GET") return undefined;
+    if (url.pathname === "/api/personal-agent/items")
+      return { items: [running], total: 1, offset: 0 };
+    if (url.pathname.endsWith("/items/consistent/thread"))
+      return { sessions: [holderSession], earlier: [] };
+    if (url.pathname.endsWith("/items/consistent"))
+      return { assistantId, item: running, events: [] };
+    if (url.pathname === `/api/assistants/${assistantId}`)
+      return {
+        agent: {
+          id: assistantId,
+          workspaceId: "ws_items",
+          settings: { timezone: "UTC" },
+        },
+      };
+    if (url.pathname === `/api/assistants/${assistantId}/composer-skills`)
+      return { workspaceId: "ws_items", native: [], projects: [] };
+    if (url.pathname.endsWith("/agent-sessions/sess_holder"))
+      return holderSession;
+    return [];
+  };
+  window.happyDOM.setViewport({ width: 1500 });
+  const page = await mount(AssistantItemsPage, {
+    selectedItemId: running.id,
+    onSelectItem() {},
+    onOpenAssistant() {},
+    workspaces,
+  });
+  try {
+    await openStream();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    // The list: running, with a spinner; nothing pinned, no "nothing running".
+    const row = page.container.querySelector(`button[title="${running.text}"]`);
+    assert.equal(row.querySelector("em").textContent, "Working");
+    assert.ok(row.previousElementSibling.querySelector("[data-running]"));
+    assert.equal(
+      page.container.querySelector('[data-pinned="needs-you"]'),
+      null,
+    );
+    assert.doesNotMatch(page.container.textContent, /nothing running/i);
+    // The details: the same word in the header, the holder running.
+    const article = page.container.querySelector("article");
+    assert.equal(
+      article.querySelector("header [data-activity]").textContent,
+      "Working",
+    );
+    const holder = article.querySelector('a[href="/chats/sess_holder"]');
+    assert.match(holder.textContent, /Following session/);
+    assert.match(holder.textContent, /In progress/);
+    assert.ok(holder.querySelector("[data-running]"));
+    assert.doesNotMatch(holder.textContent, /Idle/);
+    // The conversation footer ("Working on it…") draws in the virtualized
+    // transcript, which happy-dom does not lay out: the hermetic browser
+    // case checks it (scripts/e2e/item-activity.mjs).
+  } finally {
+    await page.unmount();
+    window.happyDOM.setViewport({ width: 1024 });
+  }
+});
+
+test("a failed holder needs a look: pinned, marked failed in Sessions, and its message retried from the notice", async () => {
+  const assistantId = "asst_failed";
+  const ended = new Date(Date.now() - 5 * 60_000).toISOString();
+  const failed = item("failed", {
+    owner: "assistant",
+    text: "Gemini 400 stopped the holder",
+    assistantId,
+    holderSessionId: "sess_holder",
+    holder: {
+      sessionId: "sess_holder",
+      status: "completed",
+      model: "gemini-3-pro",
+      lastTurnFailed: true,
+    },
+    activity: {
+      tier: "attention",
+      reason: "holder_failed",
+      since: ended,
+      sessionId: "sess_holder",
+    },
+  });
+  const inbox = [
+    {
+      id: "inb_failed",
+      rootId: "inb_failed",
+      channel: "web",
+      messageId: "m1",
+      text: "Go on with the guide",
+      status: "resolved",
+      resultStatus: "failed",
+      sessionId: "sess_holder",
+      revision: 4,
+      inputId: "input_failed",
+      itemId: "failed",
+      createdAt: ended,
+      updatedAt: ended,
+    },
+  ];
+  window.localStorage.removeItem("foundry:items:details-column-open");
+  calls.length = 0;
+  answer = (method, url) => {
+    if (method === "POST" && url.pathname.endsWith("/inbox/inb_failed/action"))
+      return { ...inbox[0], status: "pending", revision: 5 };
+    if (method !== "GET") return undefined;
+    if (url.pathname === "/api/personal-agent/items")
+      return { items: [failed], total: 1, offset: 0 };
+    if (url.pathname.endsWith("/items/failed/thread"))
+      return { sessions: [], earlier: [] };
+    if (url.pathname.endsWith("/items/failed"))
+      return { assistantId, item: failed, events: [] };
+    if (url.pathname === `/api/assistants/${assistantId}`)
+      return {
+        agent: {
+          id: assistantId,
+          workspaceId: "ws_items",
+          settings: { timezone: "UTC" },
+        },
+      };
+    if (url.pathname === `/api/assistants/${assistantId}/composer-skills`)
+      return { workspaceId: "ws_items", native: [], projects: [] };
+    if (url.pathname === `/api/assistants/${assistantId}/inbox`) return inbox;
+    return [];
+  };
+  window.happyDOM.setViewport({ width: 1500 });
+  const page = await mount(AssistantItemsPage, {
+    selectedItemId: failed.id,
+    onSelectItem() {},
+    onOpenAssistant() {},
+    workspaces,
+  });
+  try {
+    await openStream();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    const pinned = page.container.querySelector('[data-pinned="needs-you"]');
+    assert.ok(pinned?.querySelector(`button[title="${failed.text}"]`));
+    assert.match(pinned.textContent, /Run failed/);
+    const article = page.container.querySelector("article");
+    const holder = article.querySelector('a[href="/chats/sess_holder"]');
+    assert.match(holder.textContent, /Last turn failed/);
+    assert.equal(
+      holder.querySelector("[data-session-status]").dataset.sessionStatus,
+      "failed",
+    );
+    const notice = article.querySelector('[data-attention="holder_failed"]');
+    assert.match(notice.textContent, /stopped with an error/);
+    const retry = [...notice.querySelectorAll("button")].find(
+      (button) => button.textContent === "Retry the failed message",
+    );
+    assert.ok(retry, "the failed message can be retried from the notice");
+    await act(async () => retry.click());
+    const sent = calls.findLast(({ method }) => method === "POST");
+    assert.equal(
+      sent.path,
+      `/api/assistants/${assistantId}/inbox/inb_failed/action`,
+    );
+    assert.equal(sent.body.action, "retry");
+    assert.equal(sent.body.revision, 4);
+  } finally {
+    await page.unmount();
+    window.happyDOM.setViewport({ width: 1024 });
+  }
+});
+
+test("an item in trouble shows its Needs-you entry once: inside its attention notice, where the reply goes to the entry and Not needed dismisses it", async () => {
+  const { ItemAttentionReply, ItemPendingCards } =
+    await import("../src/features/pending/item-pending-cards.tsx");
+  const assistantId = "asst_attention";
+  const stuck = item("stuck", {
+    owner: "assistant",
+    text: "Send the routing accuracy weekly to the group",
+    assistantId,
+    activity: {
+      tier: "attention",
+      reason: "claimed_working_idle",
+      since: nowIso,
+    },
+    needsYou: [
+      {
+        id: "pending_attention",
+        source: "item_attention",
+        title: "Send the routing accuracy weekly to the group",
+        createdAt: nowIso,
+      },
+    ],
+  });
+  const entry = {
+    id: "pending_attention",
+    itemId: stuck.id,
+    itemText: stuck.text,
+    assistantId,
+    source: "item_attention",
+    rule: "claimed_working_idle",
+    state: "open",
+    handler: "person",
+    title: stuck.text,
+    excerpt:
+      "It says work is under way, but no session is working on it. Its follower was told and it is still not back on track.",
+    context: stuck.text,
+    workspaceId: "ws_home",
+    occurrences: 1,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  const replies = [];
+  const states = [];
+  const pending = {
+    list: { items: [entry] },
+    reply: async (target, text) => replies.push([target.id, text]),
+    changeState: async (target, state) => states.push([target.id, state]),
+    replySet: noop,
+    retry: noop,
+    decide: noop,
+  };
+  const drafts = new Map();
+  answer = (method, url) => {
+    if (method !== "GET") return undefined;
+    if (url.pathname === "/api/personal-agent/items")
+      return { items: [stuck], total: 1, offset: 0 };
+    if (url.pathname.endsWith("/items/stuck/thread"))
+      return { sessions: [], earlier: [] };
+    if (url.pathname.endsWith("/items/stuck"))
+      return { assistantId, item: stuck, events: [] };
+    if (url.pathname === `/api/assistants/${assistantId}`)
+      return {
+        agent: {
+          id: assistantId,
+          workspaceId: "ws_items",
+          settings: { timezone: "UTC" },
+        },
+      };
+    if (url.pathname === `/api/assistants/${assistantId}/composer-skills`)
+      return { workspaceId: "ws_items", native: [], projects: [] };
+    return [];
+  };
+  window.happyDOM.setViewport({ width: 1500 });
+  const page = await mount(AssistantItemsPage, {
+    selectedItemId: stuck.id,
+    onSelectItem() {},
+    onOpenAssistant() {},
+    workspaces,
+    renderNeedsYou: (shown, onChanged) =>
+      createElement(ItemPendingCards, {
+        drafts,
+        item: shown,
+        onChanged,
+        onOpenSource() {},
+        pending,
+      }),
+    renderAttentionReply: (shown, onChanged) =>
+      createElement(ItemAttentionReply, {
+        drafts,
+        item: shown,
+        onChanged,
+        pending,
+      }),
+  });
+  try {
+    await openStream();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    const article = page.container.querySelector("article");
+    assert.equal(
+      article.querySelector('[aria-label="Needs you"]'),
+      null,
+      "no second Needs-you bar for the attention entry",
+    );
+    const notice = article.querySelector(
+      '[data-attention="claimed_working_idle"]',
+    );
+    assert.ok(notice, "the attention notice");
+    assert.equal(
+      article.querySelectorAll("[data-attention]").length,
+      1,
+      "the item's trouble is said once",
+    );
+    const button = (name) =>
+      [...notice.querySelectorAll("button")].find(
+        (candidate) => candidate.textContent.trim() === name,
+      );
+    await act(async () => button("Reply…").click());
+    const input = notice.querySelector("textarea");
+    assert.ok(input, "the reply box opens inside the notice");
+    assert.match(
+      notice.textContent,
+      /session following this item/,
+      "it says where the reply goes",
+    );
+    await act(async () => {
+      input.value = "Hold it until I confirm the numbers.";
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await act(async () =>
+      notice.querySelector('button[aria-label="Send"]').click(),
+    );
+    assert.deepEqual(replies, [
+      ["pending_attention", "Hold it until I confirm the numbers."],
+    ]);
+    assert.equal(notice.querySelector("textarea"), null);
+    await act(async () => button("Not for me").click());
+    assert.deepEqual(states, [["pending_attention", "dismissed"]]);
+  } finally {
+    await page.unmount();
+    window.happyDOM.setViewport({ width: 1024 });
   }
 });

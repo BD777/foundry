@@ -68,10 +68,12 @@ append_log() {
 
 holder_summary() {
   local holder="$1"
-  local lock="${holder%.holder}" external
+  local lock="${holder%.holder}" external real
   [ -f "$holder" ] || {
     if command -v lslocks >/dev/null 2>&1; then
-      external="$(lslocks -n -o PID,PATH 2>/dev/null | awk -v lock="$lock" '$NF == lock { print $1; exit }')"
+      # lslocks names the file by its resolved path (a symlinked home or /tmp).
+      real="$(readlink -f "$lock" 2>/dev/null || printf '%s' "$lock")"
+      external="$(lslocks -n -o PID,PATH 2>/dev/null | awk -v lock="$lock" -v real="$real" '$NF == lock || $NF == real { print $1; exit }')"
       if [ -n "$external" ]; then
         echo "holder external pid=$external command=$(ps -o args= -p "$external" 2>/dev/null | tr '\n' ' ')"
         return

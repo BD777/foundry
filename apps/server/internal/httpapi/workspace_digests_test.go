@@ -29,6 +29,10 @@ type digestDaemon struct {
 	// heldReads, when set, holds the answers to file reads (holdReads).
 	heldReads    atomic.Pointer[readHold]
 	ignoreCancel atomic.Bool
+	// cancelPending answers a cancel as a Worker without a run of the
+	// input does: pending, not stopped. cancels counts the cancels.
+	cancelPending atomic.Bool
+	cancels       atomic.Int32
 	// closing: the test is ending and closes the socket.
 	closing        atomic.Bool
 	t              *testing.T
@@ -39,6 +43,8 @@ type digestDaemon struct {
 	instructions   map[string]string
 	filesMu        sync.Mutex
 	files          map[string]string
+	// missing are paths the device answers as not there, read or listed.
+	missing sync.Map
 }
 
 // readHold holds a digestDaemon's file reads: seen closes at the first
@@ -138,6 +144,9 @@ func connectDigestDaemonReporting(t *testing.T, live *httptest.Server, connector
 					content = instruction
 				}
 				reply := map[string]any{"workspaceId": read.WorkspaceID, "path": read.Path, "content": content}
+				if _, gone := daemon.missing.Load(read.Path); gone {
+					reply = map[string]any{"workspaceId": read.WorkspaceID, "path": read.Path, "error": "ENOENT: no such file or directory"}
+				}
 				if hold := daemon.heldReads.Load(); hold != nil {
 					hold.once.Do(func() { close(hold.seen) })
 					go func(id string) {
@@ -154,6 +163,14 @@ func connectDigestDaemonReporting(t *testing.T, live *httptest.Server, connector
 			case wsListWorkspaceTreeType:
 				var request wsListWorkspaceTreePayload
 				_ = json.Unmarshal(envelope.Payload, &request)
+				if _, gone := daemon.missing.Load(request.Path); gone {
+					if !answer(envelope.ID, wsWorkspaceTreeListedType, wsWorkspaceTreeListedPayload{
+						WorkspaceID: request.WorkspaceID, Path: request.Path, wsReplyError: wsReplyError{Error: "ENOENT: no such file or directory"},
+					}) {
+						return
+					}
+					continue
+				}
 				if !answer(envelope.ID, wsWorkspaceTreeListedType, wsWorkspaceTreeListedPayload{
 					WorkspaceID: request.WorkspaceID, Path: request.Path, Entries: daemon.tree(request.WorkspaceID, request.Path),
 				}) {
@@ -182,12 +199,17 @@ func connectDigestDaemonReporting(t *testing.T, live *httptest.Server, connector
 					return
 				}
 			case wsCancelSessionType:
+				daemon.cancels.Add(1)
 				if daemon.ignoreCancel.Load() {
 					continue
 				}
 				var cancel wsCancelSessionPayload
 				_ = json.Unmarshal(envelope.Payload, &cancel)
-				if !answer(envelope.ID, wsSessionCanceledType, map[string]any{"sessionId": cancel.SessionID, "inputId": cancel.InputID, "stopped": true}) {
+				reply := map[string]any{"sessionId": cancel.SessionID, "inputId": cancel.InputID, "stopped": true}
+				if daemon.cancelPending.Load() {
+					reply = map[string]any{"sessionId": cancel.SessionID, "inputId": cancel.InputID, "pending": true}
+				}
+				if !answer(envelope.ID, wsSessionCanceledType, reply) {
 					return
 				}
 			case wsRunSessionType:
@@ -298,6 +320,17 @@ func newDigestFixtureReporting(t *testing.T, connectors []any) digestFixture {
 	case <-helloHandled:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the device's hello was never handled")
+	}
+	// The hello also sends the device its queued sessions, in a pass of its
+	// own begun before onDeviceConnected. A pass still running would send a
+	// session a test creates queued (a needs-you fixture's conversation)
+	// ahead of the run the test waits for.
+	if conn := server.hub.connectionFor("dev_home"); conn != nil {
+		for deadline := time.Now().Add(5 * time.Second); !conn.queued.idle(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the hello's queued-session pass never ended")
+			}
+		}
 	}
 	ctx := context.Background()
 	var reported []store.ConnectorDescriptor
@@ -520,6 +553,38 @@ func waitForDigest(t *testing.T, f digestFixture, done func(store.WorkspaceDiges
 			return record
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Two dispatchers may list the same due summary; the one that starts it
+// second still holds the record as listed (unclaimed). Its start resumes
+// the same session and must leave that running summary claimed, not fail
+// it after its device already took it (DEVTOOL-14).
+func TestAStaleDueRecordLeavesTheRunningSummaryClaimed(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	f.digest(t)
+	if err := f.db.ScheduleWorkspaceDigestSummary(ctx, f.aliceID, "ws_budget", "2000-01-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	service := f.server.workspaceDigests()
+	due, err := service.Due(ctx, 0, digestDueBatch)
+	if err != nil || len(due) != 1 {
+		t.Fatalf("due = %+v, %v", due, err)
+	}
+	if err := f.server.startDigestSummary(ctx, service, due[0]); err != nil {
+		t.Fatal(err)
+	}
+	run := f.daemon.nextRun()
+	if err := f.server.startDigestSummary(ctx, service, due[0]); err != nil {
+		t.Fatal(err)
+	}
+	if record, err := f.db.WorkspaceDigestForSummarySession(ctx, run.Session.ID); err != nil || record.Digest.WorkspaceID != "ws_budget" {
+		t.Fatalf("the running summary lost its claim: %+v, %v", record, err)
+	}
+	if stored, err := f.db.GetAgentSession(ctx, run.Session.ID); err != nil || !store.IsActiveSessionStatus(stored.Status) {
+		t.Fatalf("the running summary was ended: %s %q, %v", stored.Status, stored.Error, err)
 	}
 }
 

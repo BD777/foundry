@@ -139,6 +139,7 @@ func (s *Server) observeItemChanges() {
 	if source, ok := s.store.(store.PersonalAgentItemChangeSource); ok {
 		source.ObservePersonalAgentItemChanges(func(change store.PersonalAgentItemChange) {
 			s.assistant.ItemChanged(change)
+			s.assistant.ItemWatch().ItemsChanged(store.PersonalAgentItemRef{AssistantID: change.AssistantID, ItemID: change.ItemID})
 			// Every change, including one to an item with no home of its own
 			// (an inbox item): its waits are kept here, never when read.
 			s.itemChangedForWaits(change)
@@ -232,28 +233,11 @@ func (s *Server) writePersonalAgentItemPage(w http.ResponseWriter, r *http.Reque
 	if userID == "" {
 		userID = agent.UserID
 	}
-	timer.mark("needsYouByItem")
-	needsYou, err := s.needsYouByItem(ctx, userID)
-	if err != nil {
-		writeResult(w, nil, err)
-		return
-	}
-	timer.mark("readItemHelperFacts")
-	facts, err := s.readItemHelperFacts(ctx, page.Helpers)
-	if err != nil {
-		writeResult(w, nil, err)
-		return
-	}
 	timer.mark("itemViews")
-	items := make([]store.PersonalAgentItem, 0, len(page.Items))
-	for _, item := range page.Items {
-		view, err := facts.itemView(ctx, item, page.Helpers[item.ID])
-		if err != nil {
-			writeResult(w, nil, err)
-			return
-		}
-		view.NeedsYou = needsYou[item.ID]
-		items = append(items, view)
+	items, err := s.assistant.ItemViews(ctx, userID, page.Items, page.Helpers, nil)
+	if err != nil {
+		writeResult(w, nil, err)
+		return
 	}
 	list := store.PersonalAgentItemList{Items: items, Total: page.Total, Offset: page.Offset}
 	if page.NextOffset > 0 {
@@ -261,6 +245,21 @@ func (s *Server) writePersonalAgentItemPage(w http.ResponseWriter, r *http.Reque
 		list.NextOffset = &next
 	}
 	writeResult(w, list, nil)
+}
+
+// handleMarkPersonalAgentItemSeen: the person is looking at the item's own
+// conversation now, so every answer it holds is seen (DEV-419).
+func (s *Server) handleMarkPersonalAgentItemSeen(w http.ResponseWriter, r *http.Request) {
+	agent, ok := s.personalAgentOfItem(w, r)
+	if !ok {
+		return
+	}
+	if _, err := s.store.GetPersonalAgentItem(r.Context(), agent.ID, r.PathValue("id")); err != nil {
+		writeResult(w, nil, err)
+		return
+	}
+	state, err := s.assistant.MarkItemSeen(r.Context(), agent, r.PathValue("id"))
+	writeResult(w, state, err)
 }
 
 // handleGetPersonalAgentItem answers one item with its helpers and its
@@ -276,26 +275,31 @@ func (s *Server) handleGetPersonalAgentItem(w http.ResponseWriter, r *http.Reque
 		writeResult(w, nil, err)
 		return
 	}
-	view, err := s.personalAgentItemWithHelpers(ctx, agent.ID, item)
+	helpers, err := s.store.ListPersonalAgentItemHelpers(ctx, agent.ID, item.ID)
 	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
-	needsYou, err := s.needsYouByItem(ctx, agent.UserID)
+	views, err := s.assistant.ItemViews(ctx, agent.UserID, []store.PersonalAgentListItem{item}, map[string][]store.PersonalAgentTask{item.ID: helpers}, nil)
 	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
-	view.NeedsYou = needsYou[item.ID]
+	view := views[0]
 	events, err := s.store.ListPersonalAgentItemEvents(ctx, agent.ID, item.ID)
 	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
-	history, err := s.itemModelHistory(r, view)
-	if err != nil {
-		writeResult(w, nil, err)
-		return
+	// Model history costs reads per helper: only the tab that shows it asks
+	// (?modelHistory=1, or a page of one helper's).
+	var history []store.ItemSessionModelHistory
+	if query := r.URL.Query(); query.Get("modelHistory") == "1" || query.Get("modelHistorySessionId") != "" {
+		history, err = s.itemModelHistory(r, view)
+		if err != nil {
+			writeResult(w, nil, err)
+			return
+		}
 	}
 	homeMessage, err := s.itemHomeMessage(ctx, agent.ID, item)
 	if err != nil {
@@ -405,23 +409,19 @@ func (s *Server) handleReportPersonalAgentItems(w http.ResponseWriter, r *http.R
 		writeResult(w, nil, personalAgentItemError(err))
 		return
 	}
-	facts, err := s.readItemHelperFacts(ctx, report.Helpers)
+	var reported []store.PersonalAgentListItem
+	for _, group := range report.Groups {
+		reported = append(reported, group.Items...)
+	}
+	views, err := s.assistant.ItemViews(ctx, agent.UserID, reported, report.Helpers, nil)
 	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
 	groups := make([]store.PersonalAgentItemReportGroup, 0, len(report.Groups))
 	for _, group := range report.Groups {
-		items := make([]store.PersonalAgentItem, 0, len(group.Items))
-		for _, item := range group.Items {
-			view, err := facts.itemView(ctx, item, report.Helpers[item.ID])
-			if err != nil {
-				writeResult(w, nil, err)
-				return
-			}
-			items = append(items, view)
-		}
-		groups = append(groups, store.PersonalAgentItemReportGroup{Kind: group.Kind, Items: items})
+		groups = append(groups, store.PersonalAgentItemReportGroup{Kind: group.Kind, Items: views[:len(group.Items):len(group.Items)]})
+		views = views[len(group.Items):]
 	}
 	writeResult(w, store.PersonalAgentItemReport{From: report.From, To: report.To, Counts: report.Counts, Groups: groups}, nil)
 }
@@ -657,138 +657,18 @@ func (s *Server) personActorOf(ctx context.Context, assistantID string) (Actor, 
 	return Actor{Kind: ActorAccount, Account: &person}, nil
 }
 
-// personalAgentItemWithHelpers is one item with the helpers that work on it.
+// personalAgentItemWithHelpers is one item's view with the helpers that
+// work on it (assistant.ItemViews).
 func (s *Server) personalAgentItemWithHelpers(ctx context.Context, assistantID string, item store.PersonalAgentListItem) (store.PersonalAgentItem, error) {
 	helpers, err := s.store.ListPersonalAgentItemHelpers(ctx, assistantID, item.ID)
 	if err != nil {
 		return store.PersonalAgentItem{}, err
 	}
-	facts, err := s.readItemHelperFacts(ctx, map[string][]store.PersonalAgentTask{item.ID: helpers})
+	views, err := s.assistant.ItemViews(ctx, item.UserID, []store.PersonalAgentListItem{item}, map[string][]store.PersonalAgentTask{item.ID: helpers}, nil)
 	if err != nil {
 		return store.PersonalAgentItem{}, err
 	}
-	return facts.itemView(ctx, item, helpers)
-}
-
-// itemHelperFacts are what the helpers of a page of items show of their
-// workspaces and sessions, read once for the page: per helper, they were
-// the read pool's busiest callers after a restart and made the item list
-// take seconds (DEV-399, CHAT-19).
-type itemHelperFacts struct {
-	store      Backend
-	workspaces map[string]store.WorkspaceProjection
-	sessions   map[string]store.HelperSessionState
-	// roles are each person's workspace roles, read when a tracked helper
-	// asks.
-	roles map[string]map[string]string
-}
-
-func (s *Server) readItemHelperFacts(ctx context.Context, helpers map[string][]store.PersonalAgentTask) (itemHelperFacts, error) {
-	facts := itemHelperFacts{store: s.store, workspaces: map[string]store.WorkspaceProjection{}, roles: map[string]map[string]string{}}
-	seenWorkspaces := map[string]bool{}
-	var sessionIDs []string
-	for _, tasks := range helpers {
-		for _, task := range tasks {
-			if !seenWorkspaces[task.WorkspaceID] {
-				seenWorkspaces[task.WorkspaceID] = true
-				workspace, err := s.store.GetWorkspace(ctx, task.WorkspaceID)
-				switch {
-				case err == nil:
-					facts.workspaces[task.WorkspaceID] = workspace
-				case !errors.Is(err, store.ErrNotFound):
-					return facts, fmt.Errorf("read helper workspace: %w", err)
-				}
-			}
-			if task.SessionID != "" {
-				sessionIDs = append(sessionIDs, task.SessionID)
-			}
-		}
-	}
-	if len(sessionIDs) == 0 {
-		return facts, nil
-	}
-	sessions, err := s.store.HelperSessionStates(ctx, sessionIDs)
-	if err != nil {
-		return facts, fmt.Errorf("read helper sessions: %w", err)
-	}
-	facts.sessions = sessions
-	return facts, nil
-}
-
-// itemView maps a store item and its helper tasks to the contract's
-// PersonalAgentItem.
-func (facts itemHelperFacts) itemView(ctx context.Context, item store.PersonalAgentListItem, tasks []store.PersonalAgentTask) (store.PersonalAgentItem, error) {
-	helpers := make([]store.PersonalAgentItemHelper, 0, len(tasks))
-	visibleTasks := make([]store.PersonalAgentTask, 0, len(tasks))
-	for _, task := range tasks {
-		if task.PersonTracked {
-			roles, read := facts.roles[item.UserID]
-			if !read {
-				var err error
-				roles, err = facts.store.WorkspaceRolesForUser(ctx, item.UserID)
-				if err != nil {
-					return store.PersonalAgentItem{}, err
-				}
-				facts.roles[item.UserID] = roles
-			}
-			if roles[task.WorkspaceID] == "" {
-				continue
-			}
-		}
-		visibleTasks = append(visibleTasks, task)
-		helpers = append(helpers, facts.helperView(task))
-	}
-	return store.PersonalAgentItem{
-		ID:              item.ID,
-		IntentRevision:  int(item.IntentRevision),
-		Revision:        int(item.Revision),
-		Owner:           item.Owner,
-		Text:            item.Text,
-		When:            item.When,
-		At:              item.At,
-		Remind:          item.Remind,
-		Status:          item.Status,
-		Summary:         item.Summary,
-		Quote:           item.Quote,
-		Origin:          item.Origin,
-		SourceSessionID: item.SourceSessionID,
-		SourceInputID:   item.SourceInputID,
-		Plan:            item.Plan,
-		HomeWorkspaceID: item.HomeWorkspaceID,
-		Touches:         store.ItemTouches(item.HomeWorkspaceID, visibleTasks),
-		HolderSessionID: item.HolderSessionID,
-		ArchivedAt:      item.ArchivedAt,
-		RemindedAt:      item.RemindedAt,
-		CreatedAt:       item.CreatedAt,
-		UpdatedAt:       item.UpdatedAt,
-		ClosedAt:        item.ClosedAt,
-		Helpers:         helpers,
-	}, nil
-}
-
-// helperView is one helper of an item: its session, its workspace, and
-// whether it is archived.
-func (facts itemHelperFacts) helperView(task store.PersonalAgentTask) store.PersonalAgentItemHelper {
-	helper := store.PersonalAgentItemHelper{
-		PersonTracked: task.PersonTracked,
-		SessionID:     task.SessionID,
-		Title:         task.Title,
-		WorkspaceID:   task.WorkspaceID,
-		Status:        task.Status,
-		ReadOnly:      task.ReadOnly,
-		StartedAt:     task.CreatedAt,
-		EndedAt:       task.EndedAt,
-	}
-	if workspace, ok := facts.workspaces[task.WorkspaceID]; ok {
-		helper.Project = workspace.Name
-	}
-	if session, ok := facts.sessions[task.SessionID]; ok && task.SessionID != "" {
-		helper.Archived = session.ArchivedAt != ""
-		if task.PersonTracked {
-			helper.StartedAt = session.StartedAt
-		}
-	}
-	return helper
+	return views[0], nil
 }
 
 // profileLabels names the connections a model history mentions by their

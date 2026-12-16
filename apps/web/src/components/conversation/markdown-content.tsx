@@ -1,5 +1,10 @@
 import { FileClock, FolderOpen } from "lucide-react";
-import { useMemo, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import {
+  memo,
+  useMemo,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import remarkBreaks from "remark-breaks";
 import remarkCjkFriendly from "remark-cjk-friendly";
@@ -477,7 +482,12 @@ function withFencedBlocks(
   return next;
 }
 
-function MarkdownText({
+/**
+ * One block of settled or streaming text. Memoized: a message rendered again
+ * with the same text and options (the transcript re-rendering around it)
+ * is not parsed again.
+ */
+const MarkdownText = memo(function MarkdownText({
   children,
   components = markdownComponents,
   controls = markdownControls,
@@ -526,7 +536,7 @@ function MarkdownText({
       </Streamdown>
     </MarkdownSourceContext.Provider>
   );
-}
+});
 
 function preserveLiteralListMarkers(text: string): string {
   return text

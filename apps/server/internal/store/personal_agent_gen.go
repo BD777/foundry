@@ -494,9 +494,19 @@ type PersonalAgentConnectorsView struct {
 	Connectors jsonempty.List[PersonalAgentConnector] `json:"connectors"`
 }
 
+// PersonalAgentConversationThread GET /api/personal-agent/home-thread (the assistant's home, in its project and those it lived in before, without the item and message channel conversations that run there) and GET /api/personal-agent/items/{id}/thread (an item's own conversation): an assistant conversation as its page first shows it. Query eventsLimit (default 200, at most 1000) is the budget of events of the whole read. sessions are the newest conversation sessions, oldest first, each with its newest events and, as GET /api/agent-session-threads/{id} returns them, eventsBefore (only the oldest one may have older events, paged through GET /api/agent-sessions/{id}?eventsBefore=), eventsAfter and panel. earlier names the sessions before those, oldest first, each read with GET /api/agent-sessions/{id}?eventsLimit=. children are the sessions the returned sessions started (their helpers), without prompt, answer or events.
+type PersonalAgentConversationThread struct {
+	Sessions jsonempty.List[AgentSession]                  `json:"sessions"`
+	Earlier  jsonempty.List[PersonalAgentThreadSessionRef] `json:"earlier"`
+	Children []AgentSession                                `json:"children,omitempty"`
+}
+
 // PersonalAgentItem One thing someone wants done or plans, in their words, as the side card and the items page show it. The assistant's list owns the content; Foundry fills times, derived helper state and archive.
 type PersonalAgentItem struct {
-	ID             string `json:"id"`
+	ID string `json:"id"`
+
+	// AssistantID The assistant whose ledger holds the item.
+	AssistantID    string `json:"assistantId,omitempty"`
 	IntentRevision int    `json:"intentRevision,omitempty"`
 	Revision       int    `json:"revision"`
 
@@ -533,17 +543,50 @@ type PersonalAgentItem struct {
 	Touches []string `json:"touches,omitempty"`
 
 	// HolderSessionID The session that claimed the item and follows it now; absent when none has. A new claim replaces the holder.
-	HolderSessionID string                                  `json:"holderSessionId,omitempty"`
-	ArchivedAt      string                                  `json:"archivedAt,omitempty"`
-	RemindedAt      string                                  `json:"remindedAt,omitempty"`
-	CreatedAt       string                                  `json:"createdAt"`
-	UpdatedAt       string                                  `json:"updatedAt"`
-	ClosedAt        string                                  `json:"closedAt,omitempty"`
-	Helpers         jsonempty.List[PersonalAgentItemHelper] `json:"helpers"`
+	HolderSessionID string `json:"holderSessionId,omitempty"`
+
+	// AnswerAt When the item's own conversation last ended a turn with an answer (RFC 3339); absent when it never has.
+	AnswerAt string `json:"answerAt,omitempty"`
+
+	// AnswerUnread The person has not looked at the item's conversation since that answer. State, not a judgement of the answer's content.
+	AnswerUnread bool                                    `json:"answerUnread,omitempty"`
+	ArchivedAt   string                                  `json:"archivedAt,omitempty"`
+	RemindedAt   string                                  `json:"remindedAt,omitempty"`
+	CreatedAt    string                                  `json:"createdAt"`
+	UpdatedAt    string                                  `json:"updatedAt"`
+	ClosedAt     string                                  `json:"closedAt,omitempty"`
+	Helpers      jsonempty.List[PersonalAgentItemHelper] `json:"helpers"`
+
+	// Activity What is happening on the item now, derived by Foundry from its holder, helpers, latest dispatch and requests when the item is read; never stored.
+	Activity *PersonalAgentItemActivity `json:"activity,omitempty"`
+
+	// Holder The session that holds the item, as it stands now.
+	Holder *PersonalAgentItemHolder `json:"holder,omitempty"`
 
 	// NeedsYou What waits on the person for this open item (Needs you), newest first: the open entries the person handles whose session is one of the item's helpers, or the session that holds it and no other open item. Derived when the list or the item is read, never stored; absent when nothing waits or on other replies.
 	NeedsYou []PersonalAgentItemNeedsYou `json:"needsYou,omitempty"`
 }
+
+// PersonalAgentItemActivity What is happening on the item now, derived by Foundry from its holder, helpers, latest dispatch and requests when the item is read; never stored.
+type PersonalAgentItemActivity struct {
+	// Tier How much the item asks of the person now: you (it waits on them), attention (something went wrong and nobody is on it), running (work is underway) or quiet.
+	Tier PersonalAgentItemActivityTier `json:"tier"`
+
+	// Reason Why, as a code: request, unread_answer, helper_stuck, holder_running, helper_running, dispatching, assistant_answering, holder_failed, helper_failed, dispatch_failed, dispatch_cancelled, device_offline, claimed_working_idle, waiting_external, not_started, in_review, paused, person_owned or closed.
+	Reason string `json:"reason"`
+
+	// Since When the reason began (RFC 3339), when known.
+	Since string `json:"since,omitempty"`
+
+	// SessionID The session the reason is about, if one.
+	SessionID string `json:"sessionId,omitempty"`
+
+	// DeviceID The computer the reason waits on, if one.
+	DeviceID string `json:"deviceId,omitempty"`
+}
+
+// PersonalAgentItemActivityTier How much the item asks of the person now: you (it waits on them), attention (something went wrong and nobody is on it), running (work is underway) or quiet.
+type PersonalAgentItemActivityTier = string
 
 // PersonalAgentItemDeliverable One thing the item hands over: what it is, the checkable standard it is done by, where it stands and what it produced.
 type PersonalAgentItemDeliverable struct {
@@ -650,6 +693,9 @@ type PersonalAgentItemDeliverableRef struct {
 
 	// Label A short name to show instead of ref, at most 80 characters.
 	Label string `json:"label,omitempty"`
+
+	// WorkspaceID For a file: the workspace its path is relative to. Read items carry it on every file reference: one written without it is resolved from the deliverable's session references, then the item's home and helper workspaces.
+	WorkspaceID string `json:"workspaceId,omitempty"`
 }
 
 // PersonalAgentItemDeliverableRefKind defines model for PersonalAgentItemDeliverableRef.Kind.
@@ -728,15 +774,16 @@ type PersonalAgentItemEvent struct {
 	// Kind The mechanical fact an event records.
 	Kind PersonalAgentItemEventKind `json:"kind"`
 
-	// Detail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes).
+	// Detail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title).
 	Detail *PersonalAgentItemEventDetail `json:"detail,omitempty"`
 }
 
 // PersonalAgentItemEventActor Who caused the change an event records. session is a session the person started in a workspace, changing an item whose home is there.
 type PersonalAgentItemEventActor = string
 
-// PersonalAgentItemEventDetail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes).
+// PersonalAgentItemEventDetail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title).
 type PersonalAgentItemEventDetail struct {
+	RelatedItemID      string                               `json:"relatedItemId,omitempty"`
 	Decision           string                               `json:"decision,omitempty"`
 	Quote              string                               `json:"quote,omitempty"`
 	Supersedes         string                               `json:"supersedes,omitempty"`
@@ -765,7 +812,7 @@ type PersonalAgentItemHelper struct {
 	Project     string `json:"project,omitempty"`
 	WorkspaceID string `json:"workspaceId,omitempty"`
 
-	// Status queued, running, asking, done, failed or cancelled.
+	// Status queued, running, blocked (its session waits on an approval or a question asked while its turn runs), asking, done, failed or cancelled.
 	Status   string `json:"status"`
 	ReadOnly bool   `json:"readOnly"`
 
@@ -776,6 +823,27 @@ type PersonalAgentItemHelper struct {
 
 	// Archived The helper's session is archived.
 	Archived bool `json:"archived,omitempty"`
+
+	// Model Its session's model, when known.
+	Model string `json:"model,omitempty"`
+
+	// Effort Its session's chosen effort for its runtime (claudeEffort, codexReasoningEffort or antigravityEffort); absent for the runtime's default.
+	Effort string `json:"effort,omitempty"`
+}
+
+// PersonalAgentItemHolder The session that holds the item, as it stands now.
+type PersonalAgentItemHolder struct {
+	SessionID string `json:"sessionId"`
+
+	// Status Its session's status (queued, running, blocked, completed, failed or canceled).
+	Status string `json:"status"`
+	Model  string `json:"model,omitempty"`
+
+	// Effort Its session's chosen effort for its runtime (claudeEffort, codexReasoningEffort or antigravityEffort); absent for the runtime's default.
+	Effort string `json:"effort,omitempty"`
+
+	// LastTurnFailed Its latest turn failed.
+	LastTurnFailed bool `json:"lastTurnFailed,omitempty"`
 }
 
 // PersonalAgentItemHomeMessage The person's message on the Assistant home the item came from: the item's source message (sourceInboxId) when it was sent in the home conversation, not in an item's conversation or a message channel. Foundry reads it from the record; absent for every other item.
@@ -831,6 +899,9 @@ type PersonalAgentItemOrigin struct {
 	// SessionID The assistant conversation that received the message.
 	SessionID string `json:"sessionId,omitempty"`
 	MessageID string `json:"messageId,omitempty"`
+
+	// FromItemID The item whose own conversation started this one, at the person's request there; absent for an item started anywhere else.
+	FromItemID string `json:"fromItemId,omitempty"`
 }
 
 // PersonalAgentItemOriginKind Where an item started.
@@ -888,6 +959,12 @@ type PersonalAgentItemRouteDecision = PersonalAgentRouteDecision
 
 // PersonalAgentItemStatus An item is open, done or dropped; "in progress" and "waiting" are derived from its helpers and needs_you items, never stored.
 type PersonalAgentItemStatus = string
+
+// PersonalAgentThreadSessionRef A session of an assistant conversation, named without being read.
+type PersonalAgentThreadSessionRef struct {
+	ID        string `json:"id"`
+	CreatedAt string `json:"createdAt"`
+}
 
 // SessionModelBindingFacts defines model for SessionModelBindingFacts.
 type SessionModelBindingFacts struct {

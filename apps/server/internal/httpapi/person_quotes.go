@@ -15,8 +15,8 @@ import (
 // A session that hands work on (create_session, send_message, dispatch_item)
 // may pass on the person's own words, such as an approval they gave it, as
 // personQuote. Foundry finds them in one of the person's messages in the
-// sender's conversation, the check update_list applies to a quote
-// (assistant.PersonQuoteSource), and adds them to the message as a fact:
+// sender's conversation, its earlier parts or its item's record, the check
+// update_list applies to a quote (assistant.PersonQuoteSource), and adds them to the message as a fact:
 // whose words, when and where they were said. Words it does not find there
 // are refused. What the recipient makes of them is its own judgement.
 
@@ -49,12 +49,12 @@ func (s *Server) personQuoteFact(ctx context.Context, actor Actor, args map[stri
 	if err != nil {
 		return "", err
 	}
-	source, found, err := s.assistant.PersonQuoteSource(ctx, conversation.ID, conversation.Input, quote, relay)
+	source, found, err := s.assistant.PersonQuoteSource(ctx, conversation, quote, relay)
 	if err != nil {
 		return "", err
 	}
 	if !found {
-		return "", invalid("personQuote is not in any one of the person's own messages in this conversation (%s): copy their words from one message as they wrote them, marking words left out with …", conversation.ID)
+		return "", invalid("personQuote is not in any one of the person's own messages in this conversation (%s) or its earlier parts, nor in its item's record: copy their words from one message as they wrote them, marking words left out with …", conversation.ID)
 	}
 	person := "The person"
 	if user, err := s.store.GetUser(ctx, conversation.CreatedByUserID); err == nil {
@@ -65,9 +65,23 @@ func (s *Server) personQuoteFact(ctx context.Context, actor Actor, args map[stri
 		at = parsed.UTC().Format(time.RFC3339)
 	}
 	var builder strings.Builder
-	fmt.Fprintf(&builder, "%s\n%s wrote this at %s in their own message in session %s", personQuoteHeading, person, at, conversation.ID)
-	if link := s.assistant.SessionURL(conversation); link != "" {
-		fmt.Fprintf(&builder, " (%s)", link)
+	switch {
+	case source.SessionID == "":
+		fmt.Fprintf(&builder, "%s\n%s's words, recorded at %s on item %s", personQuoteHeading, person, at, source.ItemID)
+		if source.EventID != "" {
+			fmt.Fprintf(&builder, " (event %s)", source.EventID)
+		}
+	default:
+		where := conversation
+		if source.SessionID != conversation.ID {
+			if earlier, err := s.store.GetAgentSessionRecord(ctx, source.SessionID); err == nil {
+				where = earlier
+			}
+		}
+		fmt.Fprintf(&builder, "%s\n%s wrote this at %s in their own message in session %s", personQuoteHeading, person, at, where.ID)
+		if link := s.assistant.SessionURL(where); link != "" {
+			fmt.Fprintf(&builder, " (%s)", link)
+		}
 	}
 	builder.WriteString(":\n")
 	for _, line := range strings.Split(quote, "\n") {

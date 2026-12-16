@@ -84,67 +84,6 @@ test("a custom range includes both calendar days and ignores an unreadable side"
   assert.deepEqual(model.customRange("10/01/2026", ""), {});
 });
 
-test("item marks use closed status, owner, requests, running, then queued", () => {
-  const running = helper("running");
-  const queued = helper("queued");
-  const asking = helper("asking");
-  const needsYou = [{ id: "pnd_1" }, { id: "pnd_2" }];
-  const cases = [
-    [
-      "person",
-      { owner: "person", needsYou, helpers: [running] },
-      { kind: "person" },
-    ],
-    [
-      "requests",
-      { needsYou, helpers: [running] },
-      { kind: "assistant", state: "asking", count: 2, helper: undefined },
-    ],
-    [
-      "overlapping request and helper",
-      { needsYou, helpers: [asking] },
-      { kind: "assistant", state: "asking", count: 2, helper: asking },
-    ],
-    [
-      "helper question",
-      { helpers: [queued, running, asking] },
-      { kind: "assistant", state: "asking", count: 1, helper: asking },
-    ],
-    [
-      "running ahead of queued",
-      { helpers: [queued, running] },
-      { kind: "assistant", state: "running", helper: running },
-    ],
-    [
-      "queued",
-      { helpers: [queued] },
-      { kind: "assistant", state: "queued", helper: queued },
-    ],
-    [
-      "idle",
-      { helpers: [helper("done"), helper("failed")] },
-      { kind: "assistant", state: "idle" },
-    ],
-    [
-      "done",
-      { status: "done", needsYou, helpers: [running] },
-      { kind: "closed", state: "done" },
-    ],
-    [
-      "dropped",
-      { owner: "person", status: "dropped" },
-      { kind: "closed", state: "dropped" },
-    ],
-  ];
-  for (const [label, fields, expected] of cases) {
-    assert.deepEqual(
-      model.itemMark(item(label, { owner: "assistant", ...fields })),
-      expected,
-      label,
-    );
-  }
-});
-
 test("closed today is what the card folds: done or dropped since local midnight", () => {
   const items = [
     item("open", { closedAt: undefined }),

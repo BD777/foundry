@@ -19,11 +19,13 @@ export function openPendingItem(item: PendingItem): void {
   else if (item.issueId) navigateToIssue(item.issueId);
   else if (
     (item.source === "item_wait" ||
+      item.source === "item_attention" ||
       item.source === "item_done" ||
       item.source === "reminder") &&
     item.itemId
   )
-    // An item waiting on the person, completed, or reminded opens at that item.
+    // An item waiting on the person, in trouble, completed, or reminded
+    // opens at that item.
     navigateToItems("", item.itemId);
   else if (item.source === "assistant_inbox" && item.sessionId)
     // A saved message's attempt is the assistant's conversation itself.

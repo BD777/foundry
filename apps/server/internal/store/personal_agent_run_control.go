@@ -41,7 +41,7 @@ type PersonalAgentRunControlStore interface {
 	EnsurePersonalAgentRunControl(context.Context, PersonalAgentRunControl) (PersonalAgentRunControl, error)
 	GetPersonalAgentRunControl(context.Context, string, string) (PersonalAgentRunControl, error)
 	ListPersonalAgentRunControls(context.Context, string) ([]PersonalAgentRunControl, error)
-	ActivePersonalAgentRunControls(context.Context) ([]PersonalAgentRunControl, error)
+	ActivePersonalAgentRunControls(ctx context.Context, afterID string, limit int) ([]PersonalAgentRunControl, error)
 	SavePersonalAgentRunControl(context.Context, PersonalAgentRunControl) (PersonalAgentRunControl, error)
 	RequestPersonalAgentRunStop(context.Context, string, string, string) (PersonalAgentRunControl, error)
 	CancelPersonalAgentInput(context.Context, string, string, string) (AgentSession, bool, error)

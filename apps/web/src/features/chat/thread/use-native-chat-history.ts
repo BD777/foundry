@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatThread, TranscriptMessage } from "@bd777/foundry-protocol";
 import { getNativeChatHistory } from "../../../api";
-import type { TranscriptLoadState } from "./chat-transcript-loader";
+import type { TranscriptLoadState } from "../../../components/conversation/transcript-loader";
 
 /** What was read of a native chat's earlier log, oldest page first. */
 export interface NativeChatHistory {

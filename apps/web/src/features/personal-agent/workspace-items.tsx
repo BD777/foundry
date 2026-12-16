@@ -16,7 +16,7 @@ import { FieldHint } from "../../components/ui/field";
 import { Skeleton } from "../../components/ui/loading";
 import { Panel, PanelHeader } from "../../components/ui/panel";
 import { Subheading } from "../../components/ui/subheading";
-import { ownerLabel, stateLabel, workspaceLabel } from "./items-marks";
+import { activityLabel, ownerLabel, workspaceLabel } from "./items-marks";
 import { usePersonalItems } from "./use-personal-items";
 
 /** The rows the overview shows; the count of the rest links to the items page. */
@@ -137,7 +137,7 @@ function WorkspaceItemGroup({
             <ContextRowCopy
               detail={[
                 item.status === "open" ? "" : ownerLabel(item.owner, t),
-                stateLabel(item, t),
+                activityLabel(item, t),
                 workspaces
                   ? workspaceLabel(item.homeWorkspaceId, workspaces, t)
                   : "",

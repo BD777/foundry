@@ -1,11 +1,13 @@
 import type {
   AgentSession,
+  BrowserEventPayloads,
   AssistantHomeUnread,
-  MessageChannelList,
+  ConversationBreak,
   PersonalAgentInboxEntry,
   PersonalAgentOperationSummary,
   PersonalAgentItem,
   PersonalAgentItemDetail,
+  ItemSessionModelHistory,
   PersonalAgentItemList,
   PersonalAgentOverview,
   PersonalAgentProposal,
@@ -16,13 +18,11 @@ import {
   getAssistantHomeUnread,
   getPersonalAgent,
   getPersonalAgentItem,
-  listItemConversationSessions,
-  listMessageChannels,
+  listConversationBreaks,
   listPersonalAgentInbox,
   listPersonalAgentItems,
   listPersonalAgentOperations,
   listPersonalAgentProposals,
-  listPersonalAgentSessions,
   listPersonalAgentTasks,
   type PersonalAgentItemsQuery,
 } from "../../api";
@@ -81,6 +81,33 @@ function itemSessions(items: readonly PersonalAgentItem[]): Set<string> {
 }
 
 /**
+ * Whether the session is one the items name, or a helper one of those
+ * started (it joins them once the server links it, which it announces).
+ */
+function concernsItems(
+  session: AgentSession,
+  items: readonly PersonalAgentItem[],
+): boolean {
+  if (items.length === 0) return false;
+  const sessions = itemSessions(items);
+  return (
+    sessions.has(session.id) ||
+    Boolean(session.parentSessionId && sessions.has(session.parentSessionId))
+  );
+}
+
+/**
+ * Whether a change of the person's item data (account_data_changed) may
+ * concern the item: it names no items, or names this one.
+ */
+function namesItem(
+  { changedItemIds }: { changedItemIds?: string[] },
+  itemId: string,
+): boolean {
+  return !changedItemIds || changedItemIds.includes(itemId);
+}
+
+/**
  * Start, block, resume and end of the sessions `concerns` names: the one
  * change of an entry that no account event announces.
  */
@@ -104,26 +131,80 @@ function sessionLifecycle<T, P>(
 
 /**
  * What changes items and what they show: the server announces every write
- * of an item; a helper session starting or ending changes what its row
- * derives (helper state, what waits on the person), and so does a session
- * the rows already name.
+ * of an item (`concerned` says which of them the entry reads again for);
+ * a session the items name, or a helper one of those started, changes what
+ * they derive (helper state, what waits on the person) when it starts,
+ * blocks, resumes or ends. Other sessions of the account read nothing.
  */
 function itemsChangedBy<T, P>(
   itemsOf: (data: T | undefined) => readonly PersonalAgentItem[],
+  withItems: (
+    data: T,
+    update: (item: PersonalAgentItem) => PersonalAgentItem,
+  ) => T,
+  concerned: (
+    change: BrowserEventPayloads["account_data_changed"],
+    params: P,
+    held: readonly PersonalAgentItem[],
+  ) => boolean,
 ): LiveChangedBy<T, P> {
   return {
     // A row also derives what waits on the person (a pending item) and its
-    // helper tasks: the server announces those writes as well.
-    account_data_changed: ({ resources }) =>
-      resources.includes("assistantItems") || resources.includes("pendingItems")
-        ? "read"
-        : undefined,
-    ...sessionLifecycle<T, P>(
-      (session, _, current) =>
-        isHelperSession(session) ||
-        itemSessions(itemsOf(current)).has(session.id),
+    // helper tasks: the server announces those writes as well. The person
+    // seeing an item's answers changes only that item's unread mark, which
+    // the event carries: nothing is read for it.
+    account_data_changed: (change, params, current) => {
+      const { resources, itemIds } = change;
+      if (
+        resources.includes("pendingItems") ||
+        (resources.includes("assistantItems") &&
+          concerned(change, params, itemsOf(current)))
+      )
+        return "read";
+      if (!resources.includes("assistantItemSeen") || !itemIds?.length)
+        return undefined;
+      const seen = new Set(itemIds);
+      return {
+        apply: (data: T) =>
+          withItems(data, (item) =>
+            seen.has(item.id) ? itemSeen(item) : item,
+          ),
+      };
+    },
+    ...sessionLifecycle<T, P>((session, _, current) =>
+      concernsItems(session, itemsOf(current)),
     ),
   };
+}
+
+/**
+ * A list reads an item change again unless the change names its items,
+ * moved none of them (an answer marks one in place) and the list holds
+ * none of them: a moved item may enter it, a held one shows the change.
+ */
+function listConcerned(
+  {
+    changedItemIds,
+    itemsInPlace,
+  }: BrowserEventPayloads["account_data_changed"],
+  _params: unknown,
+  held: readonly PersonalAgentItem[],
+): boolean {
+  if (!changedItemIds || !itemsInPlace) return true;
+  return held.some((item) => changedItemIds.includes(item.id));
+}
+
+/** The item once the person saw its answers: none is unread. */
+export function itemSeen(item: PersonalAgentItem): PersonalAgentItem {
+  return item.answerUnread ? { ...item, answerUnread: false } : item;
+}
+
+/** A page of items with `update` applied to each. */
+export function withListItems(
+  list: PersonalAgentItemList,
+  update: (item: PersonalAgentItem) => PersonalAgentItem,
+): PersonalAgentItemList {
+  return { ...list, items: list.items.map(update) };
 }
 
 /** How many items one page of the paged list asks for. */
@@ -184,7 +265,11 @@ export const assistantItems = defineLiveResource<
   scope: "account",
   read: ({ assistantId, query }, signal) =>
     readAssistantItems(assistantId, query, signal),
-  changedBy: itemsChangedBy((list) => list?.items ?? []),
+  changedBy: itemsChangedBy(
+    (list) => list?.items ?? [],
+    withListItems,
+    listConcerned,
+  ),
   readDelayMs: assistantReadDelayMs,
 });
 
@@ -213,14 +298,17 @@ export const assistantItemPages = defineLiveResource<
   },
   changedBy: itemsChangedBy(
     (pages) => pages?.flatMap((page) => page.items) ?? [],
+    (pages, update) => pages.map((page) => withListItems(page, update)),
+    listConcerned,
   ),
   readDelayMs: assistantReadDelayMs,
 });
 
 /**
- * One item with its timeline. Besides the item's own writes, what its
- * holder and helpers do is part of what it shows: their events read it again
- * (a streaming turn reads at most once per burst).
+ * One item with its timeline: read again for its own writes (a change that
+ * names other items reads nothing) and when its holder or a helper starts,
+ * blocks, resumes or ends. What a turn writes on the way (summary, plan,
+ * timeline) is an item write; the turn's streamed events are not.
  */
 export const assistantItemDetail = defineLiveResource<
   PersonalAgentItemDetail,
@@ -229,12 +317,35 @@ export const assistantItemDetail = defineLiveResource<
   name: "assistantItemDetail",
   scope: "account",
   read: ({ assistantId, itemId }) => getPersonalAgentItem(assistantId, itemId),
+  changedBy: itemsChangedBy<
+    PersonalAgentItemDetail,
+    { assistantId?: string; itemId: string }
+  >(
+    (detail) => (detail ? [detail.item] : []),
+    (detail, update) => ({ ...detail, item: update(detail.item) }),
+    (change, { itemId }) => namesItem(change, itemId),
+  ),
+  readDelayMs: assistantReadDelayMs,
+});
+
+/**
+ * The model history of an item's helpers (which model each ran on, and
+ * when it changed): read when the panel showing it opens, and again when
+ * the item changes.
+ */
+export const assistantItemModelHistory = defineLiveResource<
+  ItemSessionModelHistory[],
+  { assistantId?: string; itemId: string }
+>({
+  name: "assistantItemModelHistory",
+  scope: "account",
+  read: async ({ assistantId, itemId }) =>
+    (await getPersonalAgentItem(assistantId, itemId, "all")).modelHistory ?? [],
   changedBy: {
-    ...itemsChangedBy<PersonalAgentItemDetail, unknown>((detail) =>
-      detail ? [detail.item] : [],
-    ),
-    agent_session_event: ({ sessionId }, _, detail) =>
-      detail && itemSessions([detail.item]).has(sessionId) ? "read" : undefined,
+    account_data_changed: (change, { itemId }) =>
+      change.resources.includes("assistantItems") && namesItem(change, itemId)
+        ? "read"
+        : undefined,
   },
   readDelayMs: assistantReadDelayMs,
 });
@@ -342,6 +453,50 @@ export const assistantInbox = defineLiveResource<
   fallback: { failedPollMs: failedReadRetryMs },
 });
 
+/**
+ * Where the assistant's conversations went on in a fresh context, and why
+ * (DEV-336): kept per assistant for every conversation shown (home and
+ * items), read again when one of its sessions starts or ends (a session
+ * takes up the break asked for before it).
+ */
+export const assistantConversationBreaks = defineLiveResource<
+  ConversationBreak[],
+  { assistantId?: string }
+>({
+  name: "assistantConversationBreaks",
+  scope: "account",
+  read: ({ assistantId }) => listConversationBreaks(assistantId),
+  changedBy: {
+    agent_session_created: (session) =>
+      isAssistantSession(session) ? "read" : undefined,
+    agent_session_completed: (session) =>
+      isAssistantSession(session) ? "read" : undefined,
+  },
+  readDelayMs: assistantReadDelayMs,
+});
+
+/**
+ * One item's runs (GET …/operations?itemId=): what its page shows (the
+ * latest step of its plan), read again only for a change of them.
+ */
+export const assistantItemOperations = defineLiveResource<
+  PersonalAgentOperationSummary[],
+  { assistantId?: string; itemId: string }
+>({
+  name: "assistantItemOperations",
+  scope: "account",
+  read: ({ assistantId, itemId }) =>
+    listPersonalAgentOperations(assistantId, itemId),
+  changedBy: {
+    account_data_changed: (change, { itemId }) =>
+      change.resources.includes("assistantOperations") &&
+      namesItem(change, itemId)
+        ? "read"
+        : undefined,
+  },
+  readDelayMs: assistantReadDelayMs,
+});
+
 /** The assistant's runs, as lists show them. */
 export const assistantOperations = defineLiveResource<
   PersonalAgentOperationSummary[],
@@ -353,112 +508,5 @@ export const assistantOperations = defineLiveResource<
   changedBy: {
     account_data_changed: (payload) =>
       payload.resources.includes("assistantOperations") ? "read" : undefined,
-  },
-});
-
-/**
- * Which sessions make up the assistant's conversation: every session of its
- * projects (the current one first, then those it lived in before), and the
- * server's indexes that sort them into an item's conversation or a message
- * channel's. The transcripts of the parts shown are read apart, in full.
- */
-export interface AssistantConversationIndex {
-  listed: AgentSession[];
-  /** The ids of `listed`: sessions the indexes have sorted. */
-  classified: ReadonlySet<string>;
-  /** The sessions of item conversations (of `itemId`'s when given). */
-  itemSessions: string[];
-  /** Absent for an item's conversation. */
-  channels?: MessageChannelList;
-  /** The full reads after this index failed: it is read again shortly. */
-  detailFailed?: boolean;
-}
-
-/**
- * The indexes that sort the sessions could not be read: no session may be
- * shown as the conversation's until they are (`cause` says why).
- */
-export class ConversationMembershipError extends Error {
-  readonly reason: unknown;
-  constructor(reason: unknown) {
-    super(reason instanceof Error ? reason.message : String(reason));
-    this.reason = reason;
-    this.name = "ConversationMembershipError";
-  }
-}
-
-const conversationChanged = (
-  session: AgentSession,
-  { workspaceIds }: { workspaceIds: readonly string[] },
-  index: AssistantConversationIndex | undefined,
-) =>
-  workspaceIds.includes(session.workspaceId) &&
-  isAssistantSession(session) &&
-  !session.channelOrigin &&
-  !session.input?.channelOrigin &&
-  // A session the indexes sorted already is followed on the stream.
-  !index?.classified.has(session.id)
-    ? "read"
-    : undefined;
-
-export const assistantConversationIndex = defineLiveResource<
-  AssistantConversationIndex,
-  {
-    assistantId?: string;
-    /** The current project first. */
-    workspaceIds: readonly string[];
-    itemId?: string;
-    includeArchived: boolean;
-  }
->({
-  name: "assistantConversationIndex",
-  scope: "account",
-  async read({ assistantId, workspaceIds, itemId, includeArchived }) {
-    const [home = "", ...former] = workspaceIds;
-    const listed = (
-      await Promise.all([
-        listPersonalAgentSessions(home, includeArchived),
-        // A project it left may be gone; its conversations go with it.
-        ...former.map((id) =>
-          listPersonalAgentSessions(id, includeArchived).catch(() => []),
-        ),
-      ])
-    ).flat();
-    // Read the indexes after the session list, so every session listed is
-    // sorted by them.
-    const [itemSessions, channels] = await Promise.all([
-      listItemConversationSessions(assistantId, itemId),
-      itemId ? undefined : listMessageChannels(assistantId),
-    ]).catch((reason: unknown) => {
-      throw new ConversationMembershipError(reason);
-    });
-    return {
-      listed,
-      classified: new Set(listed.map((session) => session.id)),
-      itemSessions,
-      channels,
-    };
-  },
-  changedBy: {
-    agent_session_created: conversationChanged,
-    agent_session_started: conversationChanged,
-    agent_session_blocked: conversationChanged,
-    agent_session_resumed: conversationChanged,
-    agent_session_completed: conversationChanged,
-  },
-  // A burst of lifecycle events in one moment is one read.
-  readDelayMs: 1,
-  // Reads queue behind one another; one that hangs is given up.
-  timeoutMs: 30_000,
-  // A page that could not read its conversation (the network was down,
-  // the indexes were unavailable) reads it again by itself: after a short
-  // outage the stream resumes without a resync, so nothing else would.
-  fallback: {
-    pollMs: (index, error) =>
-      index === undefined ||
-      index.detailFailed === true ||
-      error instanceof ConversationMembershipError
-        ? failedReadRetryMs
-        : undefined,
   },
 });

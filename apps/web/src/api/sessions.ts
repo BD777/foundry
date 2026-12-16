@@ -201,6 +201,19 @@ export function getAgentSessionEventsAfter(
   });
 }
 
+/** A session with its newest `eventsLimit` events, as a thread read has it. */
+export function getAgentSessionWindow(
+  sessionId: string,
+  options: RequestOptions & { eventsLimit: number },
+): Promise<WindowedAgentSession> {
+  const params = new URLSearchParams({
+    eventsLimit: String(options.eventsLimit),
+  });
+  return request("GET", `${sessionPath(sessionId)}?${params.toString()}`, {
+    signal: options.signal,
+  });
+}
+
 /** A page of a session's events older than `before` (a cursor from a load). */
 export function getAgentSessionEventsBefore(
   sessionId: string,
@@ -236,6 +249,33 @@ export function getAgentSessionEventsThrough(
   return request("GET", `${sessionPath(sessionId)}?${params.toString()}`, {
     signal: options.signal,
   });
+}
+
+/** A session's final answer, as one of its turns ended it. */
+export interface AgentSessionAnswer {
+  text: string;
+  at: string;
+}
+
+/**
+ * A session's full final answer: of one turn (`inputId`, exact), or the one
+ * it (its thread) gave at or just before `at`. A helper's report row shows
+ * the start of it; a question card links the reply of the turn that asked.
+ * 404 when that turn has not answered (yet) or none was given.
+ */
+export function getAgentSessionAnswer(
+  sessionId: string,
+  which: { inputId?: string; at?: string },
+  options: RequestOptions = {},
+): Promise<AgentSessionAnswer> {
+  const params = new URLSearchParams();
+  if (which.inputId) params.set("inputId", which.inputId);
+  else if (which.at) params.set("at", which.at);
+  return request(
+    "GET",
+    `${sessionPath(sessionId)}/answer?${params.toString()}`,
+    options,
+  );
 }
 
 /** One of a session's recorded files, read from its device. */

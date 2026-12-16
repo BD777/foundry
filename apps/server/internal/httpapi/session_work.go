@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -449,10 +451,19 @@ func (s *Server) handleDeviceWork(w http.ResponseWriter, r *http.Request) {
 	}
 	// Session timers are imported without loading the full transcript: a
 	// session a sandboxed host runs reports them only in its events.
-	if sessions, err := s.store.DeviceSessionTimers(ctx, deviceID, time.Now().UTC()); err == nil {
+	if sessions, err := s.store.DeviceSessionTimers(ctx, deviceID, time.Now().UTC()); err == nil && len(sessions) > 0 {
+		ids := make([]string, 0, len(sessions))
 		for _, timers := range sessions {
-			session, err := s.store.GetAgentSessionSummary(ctx, timers.SessionID)
-			if err != nil {
+			ids = append(ids, timers.SessionID)
+		}
+		owners, err := s.store.GetAgentSessionSummaries(ctx, ids)
+		if err != nil {
+			writeResult(w, nil, err)
+			return
+		}
+		for _, timers := range sessions {
+			session, found := owners[timers.SessionID]
+			if !found {
 				continue
 			}
 			for _, timer := range timers.Timers {
@@ -535,51 +546,90 @@ func (s *Server) writeDeviceWorkChanges(w http.ResponseWriter, r *http.Request, 
 		s.stopWorkChildren(ctx, stops)
 	}
 	var list store.SessionWorkList
+	cursor, scopesSent, _ := strings.Cut(cursor, deviceWorkScopesMark)
 	if err == nil {
 		list, err = s.store.DeviceSessionWorkChanges(ctx, deviceID, cursor, deviceWorkPageSize)
 	}
 	if err == nil {
 		err = s.prepareDeviceWork(r, deviceID, &list)
 	}
+	if err == nil {
+		// The device keeps the scopes it was told (the Worker's
+		// supervisor adds each to its inventory and saves it with the
+		// cursor), so they go only when they changed since the cursor
+		// it sends: every scope each poll read every controlled thread
+		// again.
+		scopes := deviceWorkScopesDigest(list.Scopes)
+		if scopes == scopesSent {
+			list.Scopes = nil
+		}
+		list.Cursor += deviceWorkScopesMark + scopes
+	}
 	writeResult(w, list, err)
+}
+
+// deviceWorkScopesMark separates, in a device's work cursor, the store's
+// change cursor from the digest of the scopes the device was last told.
+// The Worker keeps the cursor as an opaque string.
+const deviceWorkScopesMark = "~"
+
+// deviceWorkScopesDigest names a device's scopes as listed.
+func deviceWorkScopesDigest(scopes []store.SessionWorkScope) string {
+	encoded, _ := json.Marshal(scopes)
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:8])
 }
 
 // prepareDeviceWork completes a device's work list for its reconciler: the
 // scopes of controlled threads are named, and each item carries its folder.
 func (s *Server) prepareDeviceWork(r *http.Request, deviceID string, list *store.SessionWorkList) error {
 	ctx := r.Context()
-	seen := map[string]bool{}
-	for _, root := range append(list.StoppedThreads, list.ScopeIDs...) {
-		scopes, err := s.store.SessionWorkSources(ctx, root)
-		if err != nil {
-			return err
-		}
-		for _, scope := range scopes {
-			if seen[scope.ID] || scope.DeviceID != deviceID {
-				continue
-			}
-			workspace, readErr := s.store.GetWorkspace(ctx, scope.WorkspaceID)
-			if readErr != nil {
-				continue
-			}
-			seen[scope.ID] = true
-			list.Scopes = append(list.Scopes, store.SessionWorkScope{ID: scope.ID, ThreadID: sessionwork.Thread(scope), WorkspaceID: scope.WorkspaceID, DeviceID: scope.DeviceID, WorkspacePath: workspace.LocalPath, NativeSessionID: scope.NativeSessionID})
-		}
+	// Look each workspace up once: a device lists every item it ever
+	// reported (thousands), and its scopes, in a few workspaces.
+	type folder struct {
+		path string
+		read bool
 	}
-	// Look each workspace up once, outside workMu: a device lists every
-	// item it ever reported (thousands), most in a few workspaces.
-	paths := map[string]string{}
+	folders := map[string]folder{}
+	pathOf := func(workspaceID string) (string, bool) {
+		found, known := folders[workspaceID]
+		if !known {
+			if workspace, readErr := s.store.GetWorkspace(ctx, workspaceID); readErr == nil {
+				found = folder{path: workspace.LocalPath, read: true}
+			}
+			folders[workspaceID] = found
+		}
+		return found.path, found.read
+	}
+	roots := append(append([]string{}, list.StoppedThreads...), list.ScopeIDs...)
+	// Every root's session in one read, rather than one read per thread the
+	// device ever had a control for.
+	sources, err := s.store.SessionWorkSourcesOf(ctx, roots)
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]store.AgentSession, len(sources))
+	for _, source := range sources {
+		byID[source.ID] = source
+	}
+	seen := map[string]bool{}
+	for _, root := range roots {
+		scope, found := byID[root]
+		if !found || seen[scope.ID] || scope.DeviceID != deviceID {
+			continue
+		}
+		path, ok := pathOf(scope.WorkspaceID)
+		if !ok {
+			continue
+		}
+		seen[scope.ID] = true
+		list.Scopes = append(list.Scopes, store.SessionWorkScope{ID: scope.ID, ThreadID: sessionwork.Thread(scope), WorkspaceID: scope.WorkspaceID, DeviceID: scope.DeviceID, WorkspacePath: path, NativeSessionID: scope.NativeSessionID})
+	}
 	for index, item := range list.Items {
 		if item.Spec.Cwd != "" {
 			continue
 		}
-		path, known := paths[item.WorkspaceID]
-		if !known {
-			if workspace, readErr := s.store.GetWorkspace(ctx, item.WorkspaceID); readErr == nil {
-				path = workspace.LocalPath
-			}
-			paths[item.WorkspaceID] = path
-		}
+		path, _ := pathOf(item.WorkspaceID)
 		list.Items[index].Spec.Cwd = path
 	}
 	return nil

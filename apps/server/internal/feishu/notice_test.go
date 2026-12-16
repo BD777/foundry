@@ -291,3 +291,53 @@ func TestHasNoticeChatFollowsThePairing(t *testing.T) {
 		t.Fatal("another person's assistant counts as paired")
 	}
 }
+
+// An item still in attention after its follower was told (DEV-422) has its
+// own card, on the item_wait/ask pattern: its header names the kind, its body
+// the item, what happened and what was tried; it offers asking the assistant
+// to go on, a note box whose words reach the item's follower, and opening the
+// item. The kind is off until the person approves this card; the logged card
+// is its mockup.
+func TestItemAttentionNoticeCard(t *testing.T) {
+	t.Parallel()
+	notice := openNotice("attention", "让助理继续")
+	notice.Title = "把助理路由准确率周报发到群里"
+	notice.Link = "https://foundry.example/items/pai_7cecd814"
+	facts := NoticeFacts{Assistant: "默认助理", Project: "assistant-eval",
+		Context: "跟进这件事的对话上一轮失败了。已开了一个新的事项对话接手，仍没有恢复。"}
+	card := BuildNoticeCard(notice, facts, NoticeView{}, "zh")
+	t.Logf("item_attention card (zh):\n%s", card)
+	tree := noticeTestCard(t, card)
+	header := tree["header"].(map[string]any)
+	if title := header["title"].(map[string]any)["content"]; title != "事项需要你看一下 · 默认助理 · assistant-eval" || header["template"] != "red" {
+		t.Fatalf("header = %+v", header)
+	}
+	elements := tree["body"].(map[string]any)["elements"].([]any)
+	if len(elements) != 4 {
+		t.Fatalf("elements = %d, want body, the go-on button, the note box and the open button:\n%s", len(elements), card)
+	}
+	body := elements[0].(map[string]any)["content"].(string)
+	if body != "**把助理路由准确率周报发到群里**\n\n情况：\n跟进这件事的对话上一轮失败了。已开了一个新的事项对话接手，仍没有恢复。" {
+		t.Fatalf("body = %q", body)
+	}
+	for _, want := range []string{`"content":"让助理继续"`, `"type":"primary_filled"`, `"name":"notice_reply"`, `"content":"补充说明"`,
+		`"content":"打开事项"`, `"default_url":"https://foundry.example/items/pai_7cecd814"`, `"noticeId":"pn_1","op":"notice_answer","option":"0"`} {
+		if !strings.Contains(card, want) {
+			t.Errorf("card lacks %s", want)
+		}
+	}
+	if strings.Contains(card, "在 Foundry 打开") || strings.Contains(card, "背景") {
+		t.Errorf("card uses another kind's words:\n%s", card)
+	}
+	english := BuildNoticeCard(notice, facts, NoticeView{}, "en")
+	for _, want := range []string{"An item needs a look", "What happened", "Open the item"} {
+		if !strings.Contains(english, want) {
+			t.Errorf("english card lacks %q", want)
+		}
+	}
+	notice.State, notice.AnswerText = store.NoticeAnswered, "先别重跑，等我确认数据"
+	if answered := BuildNoticeCard(notice, facts, NoticeView{}, "zh"); !strings.Contains(answered, "已处理：先别重跑，等我确认数据") || strings.Contains(answered, "notice_reply") {
+		t.Fatalf("answered card = %s", answered)
+	}
+	t.Logf("item_attention card preview (zh):\n[事项需要你看一下 · 默认助理 · assistant-eval]\n%s\n[让助理继续]\n[补充说明____] [发送]\n[打开事项 → %s]", body, "https://foundry.example/items/pai_7cecd814")
+}

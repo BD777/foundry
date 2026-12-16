@@ -1,6 +1,7 @@
 export { PendingFeature } from "./pending-feature";
 export { openPendingItem } from "./pending-open";
 export {
+  ItemAttentionReply,
   ItemPendingCards,
   PendingChatBar,
   PendingItemCard,

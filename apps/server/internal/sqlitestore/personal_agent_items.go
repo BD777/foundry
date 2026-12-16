@@ -64,7 +64,7 @@ func (s *Store) itemClosed(item store.PersonalAgentListItem, homes ...string) {
 }
 
 func (s *Store) notifyItemChange(item store.PersonalAgentListItem, closed bool, homes ...string) {
-	s.accountDataChanged(item.UserID, "", store.AccountDataAssistantItems)
+	s.itemDataChanged(item.UserID, store.AccountDataAssistantItems, false, item.ID)
 	if s.itemChanges == nil {
 		return
 	}
@@ -218,6 +218,17 @@ func (s *Store) RecordPersonalAgentItemNeedsYouEvent(ctx context.Context, actor,
 	return s.recordItemEvent(ctx, item, paNow(), actor, kind, detail)
 }
 
+// RecordPersonalAgentItemSteered records that the assistant's main
+// conversation sent the item's conversation an instruction, with the
+// person's words it passed on.
+func (s *Store) RecordPersonalAgentItemSteered(ctx context.Context, actor, assistantID, itemID string, detail store.PersonalAgentItemEventDetail) error {
+	item, err := s.GetPersonalAgentItem(ctx, assistantID, itemID)
+	if err != nil {
+		return err
+	}
+	return s.recordItemEvent(ctx, item, paNow(), actor, store.PersonalAgentItemEventSteered, detail)
+}
+
 // setItemArchived archives a closed item that no helper of it runs for, or
 // restores it, and records the change for actor.
 func (s *Store) setItemArchived(ctx context.Context, actor string, item store.PersonalAgentListItem, archived bool, now string) error {
@@ -250,11 +261,16 @@ func (s *Store) checkItemArchivable(ctx context.Context, item store.PersonalAgen
 	return nil
 }
 
-// hasRunningHelper reports whether a helper of the item is queued, running or asking.
+// hasRunningHelper reports whether one of the assistant's tasks on the item
+// is unfinished. It is the archive guard inside the archiving transaction,
+// over the recorded task statuses only: item activity (personalagent/item)
+// answers "is anything running" for people and the escalator, but it needs
+// the sessions' and devices' live state, which a store transaction does not
+// have.
 func (s *Store) hasRunningHelper(ctx context.Context, assistantID, itemID string) (bool, error) {
 	var running bool
-	if err := s.conn().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pa_tasks WHERE assistant_id = ? AND item_id = ? AND status IN (?, ?, ?))`,
-		assistantID, itemID, store.PersonalAgentTaskQueued, store.PersonalAgentTaskRunning, store.PersonalAgentTaskAsking).Scan(&running); err != nil {
+	if err := s.conn().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pa_tasks WHERE assistant_id = ? AND item_id = ? AND status IN (?, ?, ?, ?))`,
+		assistantID, itemID, store.PersonalAgentTaskQueued, store.PersonalAgentTaskRunning, store.PersonalAgentTaskBlocked, store.PersonalAgentTaskAsking).Scan(&running); err != nil {
 		return false, fmt.Errorf("check personal agent item helpers: %w", err)
 	}
 	return running, nil
@@ -343,10 +359,10 @@ func (s *Store) SweepArchiveFinishedItems(ctx context.Context, now time.Time, af
 	archived := []store.PersonalAgentArchivedItem{}
 	err := s.withTx(ctx, func(tx *Store) error {
 		items, err := tx.queryItems(ctx, `text <> '' AND archived_at = '' AND status IN (?, ?) AND closed_at <> '' AND julianday(closed_at) <= julianday(?)
-			AND NOT EXISTS (SELECT 1 FROM pa_tasks WHERE pa_tasks.assistant_id = pa_items.assistant_id AND pa_tasks.item_id = pa_items.id AND pa_tasks.status IN (?, ?, ?))
+			AND NOT EXISTS (SELECT 1 FROM pa_tasks WHERE pa_tasks.assistant_id = pa_items.assistant_id AND pa_tasks.item_id = pa_items.id AND pa_tasks.status IN (?, ?, ?, ?))
 			ORDER BY julianday(closed_at), rowid`,
 			store.PersonalAgentItemDone, store.PersonalAgentItemDropped, cutoff,
-			store.PersonalAgentTaskQueued, store.PersonalAgentTaskRunning, store.PersonalAgentTaskAsking)
+			store.PersonalAgentTaskQueued, store.PersonalAgentTaskRunning, store.PersonalAgentTaskBlocked, store.PersonalAgentTaskAsking)
 		if err != nil {
 			return fmt.Errorf("find finished personal agent items: %w", err)
 		}
@@ -403,12 +419,6 @@ func (s *Store) claimPersonalAgentItem(ctx context.Context, actor, assistantID, 
 			return err
 		}
 		saved, err = tx.GetPersonalAgentItem(ctx, assistantID, id)
-		if err != nil {
-			return err
-		}
-		// Taking over an item alone does not rearm the idle fact for this update.
-		_, err = tx.conn().ExecContext(ctx, `UPDATE pa_item_signals SET merge_key = ? WHERE assistant_id = ? AND item_id = ? AND merge_key = ?`,
-			idleItemSignalKey+saved.UpdatedAt, item.AssistantID, item.ID, idleItemSignalKey+item.UpdatedAt)
 		return err
 	})
 	return saved, replaced, err

@@ -249,6 +249,28 @@ export interface PersonalAgentNotifyInstance {
   reason?: string;
   /** The sink the person is best served by: the built-in bot once paired. */
   recommended?: boolean;
+  /** Per bot app the cards go out on: whether button presses come back. */
+  cardCallbacks?: FeishuCardCallbackHealth[];
+}
+
+/**
+ * Whether a Feishu app's card callbacks (`card.action.trigger`) reach the
+ * server: unknown before any card with buttons went out, not_receiving while
+ * button cards get no press back, working once a press came back.
+ */
+export type FeishuCardCallbackStatus = "unknown" | "not_receiving" | "working";
+
+export interface FeishuCardCallbackHealth {
+  /** Feishu's id of the app (cli_…). */
+  appId: string;
+  appName?: string;
+  /** The app's page in the Feishu (or Lark) developer console. */
+  consoleUrl: string;
+  status: FeishuCardCallbackStatus;
+  lastCallbackAt?: string;
+  lastButtonCardAt?: string;
+  /** When the test notice, whose one button proves presses come back, last went out. */
+  lastProbeAt?: string;
 }
 
 export interface PersonalAgentNotifyInstancesResult {
@@ -440,11 +462,12 @@ export interface PersonalAgentRuleChange {
 
 /**
  * "queued": its session waits for its device (or for the project's writing
- * session to finish); "asking": its turn ended on a question still waiting
- * for an answer.
+ * session to finish); "blocked": its session waits on an approval or a
+ * question asked while its turn runs; "asking": its turn ended on a question
+ * still waiting for an answer.
  */
 export type PersonalAgentTaskStatus =
-  "queued" | "running" | "asking" | "done" | "failed" | "cancelled";
+  "queued" | "running" | "blocked" | "asking" | "done" | "failed" | "cancelled";
 
 /** Work the assistant handed off and follows up (table pa_tasks). */
 export interface PersonalAgentTask {

@@ -110,13 +110,13 @@ func (s *Server) sessionAlertRecipient(ctx context.Context, alert store.SessionA
 		return s.store.GetAgentSessionSummary(ctx, alert.RecipientSessionID)
 	}
 	if target.Queued() {
-		s.queueItemSignal(ctx, target, store.SessionInboxItem{
+		s.assistant.QueueItemSignal(ctx, target, store.SessionInboxItem{
 			InputID: alert.ID, SenderSessionID: child.ID, Prompt: sessionalerts.AlertText(alert, child),
 			RequestedDelivery: store.DeliveryBoundary, InputSource: sessionAlertSource(alert, child),
 		}, alertMergeKey(child.ID, alert.Code))
 		return store.AgentSession{}, sessionalerts.ErrDeliveryQueued
 	}
-	s.sendWaitingItemSignals(ctx, target)
+	s.assistant.SendWaitingItemSignals(ctx, target)
 	return s.store.GetAgentSessionSummary(ctx, target.SessionID)
 }
 
