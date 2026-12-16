@@ -74,6 +74,12 @@ const (
 // that chat is an error: the chat may come back, and the caller decides how to
 // retry.
 func (m *WSManager) SendNotice(ctx context.Context, notice store.PersonNotice) (string, error) {
+	messageID, err := m.sendNotice(ctx, notice)
+	logContentAudit("send", notice, err)
+	return messageID, err
+}
+
+func (m *WSManager) sendNotice(ctx context.Context, notice store.PersonNotice) (string, error) {
 	card := m.noticeCard(ctx, notice, NoticeView{})
 	if len(m.pairedDirectChats(ctx, notice.UserID, notice.AssistantID)) == 0 {
 		return m.noticeByOpenID(ctx, notice, card)
@@ -91,7 +97,17 @@ func (m *WSManager) RefreshNotice(ctx context.Context, notice store.PersonNotice
 	if app == nil {
 		return errors.New("no direct chat with the Foundry bot is running for the assistant")
 	}
-	return app.client.PatchCard(ctx, notice.ProviderMessageID, m.noticeCard(ctx, notice, NoticeView{}))
+	err := app.client.PatchCard(ctx, notice.ProviderMessageID, m.noticeCard(ctx, notice, NoticeView{}))
+	logContentAudit("refresh", notice, err)
+	return err
+}
+
+// logContentAudit names the notice Feishu's content audit refused, which
+// otherwise shows only as the notice's error.
+func logContentAudit(action string, notice store.PersonNotice, err error) {
+	if errors.Is(err, ErrContentAudit) {
+		log.Printf("[feishu] %s notice %s (item %s): %v", action, notice.ID, notice.ItemID, err)
+	}
 }
 
 // noticeCard is the card of a notice in its own state, in the person's language.

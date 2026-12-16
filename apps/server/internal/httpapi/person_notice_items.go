@@ -551,15 +551,17 @@ func (s *Server) addDecisionNote(ctx context.Context, item store.PendingItem, me
 
 // feishuNoticeSink delivers a notice as a card through the built-in bot. The
 // feishu package posts the card and knows nothing of the dispatcher, so this
-// adapter names every failure transient: the chat may come back, and a notice
-// that cannot be sent ends after its attempts.
+// adapter classifies its failures: a person Feishu will not message and a card
+// its content audit refused end the notice at once, with the refusal as its
+// error; any other failure is transient, since the chat may come back, and a
+// notice that cannot be sent ends after its attempts.
 type feishuNoticeSink struct {
 	ws *feishu.WSManager
 }
 
 func (k feishuNoticeSink) Send(ctx context.Context, notice store.PersonNotice) (personnotice.SendResult, error) {
 	messageID, err := k.ws.SendNotice(ctx, notice)
-	if errors.Is(err, feishu.ErrUserNotReachable) {
+	if errors.Is(err, feishu.ErrUserNotReachable) || errors.Is(err, feishu.ErrContentAudit) {
 		return personnotice.SendResult{}, personnotice.Permanent(err)
 	}
 	if err != nil {
