@@ -229,3 +229,20 @@ type FeishuBotStore interface {
 	GetFeishuChatThread(ctx context.Context, rootMessageID string) (FeishuChatThread, error)
 	SaveFeishuChatThread(ctx context.Context, thread FeishuChatThread) error
 }
+
+// FeishuCardCallbackStatus says whether a Feishu app's card callbacks reach
+// the server: unknown, not_receiving or working.
+type FeishuCardCallbackStatus string
+
+// FeishuCardCallbackHealth is one bot app's card callbacks as the settings
+// show them, with where in Feishu's developer console the app is set up.
+type FeishuCardCallbackHealth struct {
+	// AppID is Feishu's id of the app (cli_…).
+	AppID   string `json:"appId"`
+	AppName string `json:"appName,omitempty"`
+	// ConsoleURL is the app's page in the developer console (Feishu or Lark).
+	ConsoleURL       string                   `json:"consoleUrl"`
+	Status           FeishuCardCallbackStatus `json:"status"`
+	LastCallbackAt   string                   `json:"lastCallbackAt,omitempty"`
+	LastButtonCardAt string                   `json:"lastButtonCardAt,omitempty"`
+}

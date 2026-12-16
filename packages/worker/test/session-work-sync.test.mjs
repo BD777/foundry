@@ -211,7 +211,10 @@ test("item reports repeat the last sweep's acknowledgement until the sweep's end
   server.put({ ...schedule("work_a"), desiredState: "enabled", revision: 3 });
   await supervisor.tick();
   const sweep = reported(server.requests.splice(0));
-  assert.ok(sweep.some(([items]) => items), "the change is reported");
+  assert.ok(
+    sweep.some(([items]) => items),
+    "the change is reported",
+  );
   assert.deepEqual(
     new Set(sweep.map(([, revision]) => revision)),
     new Set(["8"]),

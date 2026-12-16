@@ -19,7 +19,7 @@ import (
 // the subscription works and show the console steps until it does.
 
 // CardCallbackStatus says whether a Feishu app's card callbacks reach the server.
-type CardCallbackStatus string
+type CardCallbackStatus = store.FeishuCardCallbackStatus
 
 const (
 	// CardCallbacksUnknown: no card with buttons was sent yet, and no press came.
@@ -51,17 +51,8 @@ func CardCallbackStatusOf(callbacks store.FeishuCardCallbacks, now time.Time) Ca
 }
 
 // CardCallbackHealth is one bot app's card callbacks as the settings show
-// them, with where in Feishu's developer console the app is set up.
-type CardCallbackHealth struct {
-	// AppID is Feishu's id of the app (cli_…).
-	AppID   string `json:"appId"`
-	AppName string `json:"appName,omitempty"`
-	// ConsoleURL is the app's page in the developer console (Feishu or Lark).
-	ConsoleURL       string             `json:"consoleUrl"`
-	Status           CardCallbackStatus `json:"status"`
-	LastCallbackAt   string             `json:"lastCallbackAt,omitempty"`
-	LastButtonCardAt string             `json:"lastButtonCardAt,omitempty"`
-}
+// them (store.FeishuCardCallbackHealth).
+type CardCallbackHealth = store.FeishuCardCallbackHealth
 
 // ConsoleAppURL is an app's page in the developer console of the open
 // platform at baseURL (open.feishu.cn, or open.larksuite.com for Lark).

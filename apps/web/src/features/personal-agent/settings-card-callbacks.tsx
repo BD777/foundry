@@ -53,7 +53,7 @@ function SetupSteps({ health }: { health: FeishuCardCallbackHealth }) {
  * the console steps stand out until a press came back, then fold into a
  * status line.
  */
-export function CardCallbackStatus({
+export function FeishuCardCallbackStatus({
   health,
 }: {
   health: FeishuCardCallbackHealth;

@@ -19,7 +19,7 @@ import {
 } from "../../components/ui/select-menu";
 import { ButtonRow } from "../../components/ui/button-row";
 import { unsentNotices } from "../../lib/pending-display";
-import { CardCallbackStatus } from "./settings-card-callbacks";
+import { FeishuCardCallbackStatus } from "./settings-card-callbacks";
 import {
   SettingsCheck,
   SettingsField,
@@ -225,7 +225,7 @@ export function NotifySection({
         </FieldHint>
       ) : null}
       {bot?.cardCallbacks.map((health) => (
-        <CardCallbackStatus health={health} key={health.appId} />
+        <FeishuCardCallbackStatus health={health} key={health.appId} />
       ))}
       {retired ? (
         <FieldHint role="status">{t("settings.entry.notifyRetired")}</FieldHint>
