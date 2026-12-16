@@ -73,6 +73,9 @@ func (l *Leases) tryAcquire(ctx context.Context, req AcquireRequest, ids []strin
 			return acquireAttempt{}, err
 		}
 	}
+	if lease := l.separateShared(state, req, ids, session, now); lease != nil {
+		return acquireAttempt{leases: []store.ResourceLease{*lease}}, l.save(ctx, state)
+	}
 	held := heldBy(state, req.SessionID)
 	if mine := ownLeases(held, ids); len(mine) == len(ids) {
 		// Asking again for what it holds: the leases, with a new hold. A
@@ -134,6 +137,49 @@ func (l *Leases) tryAcquire(ctx context.Context, req AcquireRequest, ids []strin
 		return acquireAttempt{}, err
 	}
 	return acquireAttempt{waitID: wait.ID, waiter: waiter, wait: effective}, nil
+}
+
+// separateShared grants a Separate request at once when the session holds
+// a live shared lease on its one instance: the new lease joins the
+// session's slot (activeSessions counts holders, not leases), so it waits
+// for nothing and fences nothing, and it is contended and preempted with the
+// lease beside it rather than restarting that clock. nil: the request takes
+// the ordinary path.
+func (l *Leases) separateShared(state *leaseState, req AcquireRequest, ids []string, session SessionInfo, now time.Time) *store.ResourceLease {
+	if !req.Separate || len(ids) != 1 {
+		return nil
+	}
+	id := ids[0]
+	mode := req.Mode
+	if mode == "" {
+		mode = specOrDefault(state.instances[id].Type).DefaultMode()
+	}
+	if mode != store.LeaseShared {
+		return nil
+	}
+	existing := state.leaseOf(id, req.SessionID)
+	if existing == nil || existing.Mode != store.LeaseShared {
+		return nil
+	}
+	instance := state.instances[id]
+	fence := state.fence(id, instance.Source.ID)
+	fence.Generation++
+	lease := &store.ResourceLease{
+		ID: newID("lease"), ResourceID: id, SourceID: instance.Source.ID, Generation: fence.Generation, Mode: store.LeaseShared,
+		HolderSessionID: req.SessionID, HolderUserID: session.UserID, HolderDeviceID: session.DeviceID,
+		Reason: req.Reason, State: store.LeaseActive, AcquiredAt: formatTime(now),
+		ContendedSince: existing.ContendedSince, PreemptAt: existing.PreemptAt, WarnedAt: existing.WarnedAt, Extended: existing.Extended,
+	}
+	if req.HoldFor != nil && *req.HoldFor > 0 {
+		lease.HoldUntil = formatTime(now.Add(l.holdFor(ids, state, *req.HoldFor)))
+	}
+	if !l.inTurn(req.SessionID, session.Status) {
+		lease.State = store.LeaseParked
+		lease.ParkUntil = l.parkUntil(state, lease, now)
+	}
+	state.addLive(lease)
+	state.touch(lease)
+	return lease
 }
 
 // queue finds the session's wait for ids, or adds it at the end, and keeps
@@ -510,8 +556,14 @@ func (l *Leases) conflicts(state *leaseState, wait *store.ResourceWait, resource
 			oldest = lease
 		}
 	}
-	if activeShared(others) >= l.capacity(state, resourceID) && oldest != nil {
-		blocking, full = append(blocking, oldest), true
+	if activeSessions(others) >= l.capacity(state, resourceID) && oldest != nil {
+		// A slot frees when every active shared lease of its session ends.
+		for _, lease := range others {
+			if lease.HolderSessionID == oldest.HolderSessionID && lease.Mode == store.LeaseShared && lease.State == store.LeaseActive {
+				blocking = append(blocking, lease)
+			}
+		}
+		full = true
 	}
 	return blocking, full
 }

@@ -867,7 +867,7 @@ test("short managed commands retain their actual exit and signal exits are termi
   const root = scratch(t);
   const processes = new WorkProcesses(root);
   for (let n = 0; n < 10; n++) {
-    const item = work({ id: "short_" + n, spec: { argv: ["/bin/true"] } });
+    const item = work({ id: "short_" + n, spec: { argv: ["/usr/bin/true"] } });
     await processes.start(item, root);
     for (
       let i = 0;

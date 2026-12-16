@@ -30,6 +30,7 @@ const shellTests = [
   ["scripts/test-deploy-lock-args.sh", linuxOnly],
   ["scripts/test-fdy-lock.sh", linuxOnly],
   ["scripts/test-remote-lease-release.sh"],
+  ["scripts/test-remote-lease-lost.sh"],
   ["scripts/test-remote-runner-fallback.sh"],
   ["scripts/test-remote-slot-contention.sh"],
 ];

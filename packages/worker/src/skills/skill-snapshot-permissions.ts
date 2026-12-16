@@ -22,7 +22,10 @@ export function removeSkillSnapshotTree(path: string): void {
     return;
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
-    if (code !== "EACCES" && code !== "EPERM") throw error;
+    // A sealed (read-only) folder's entries cannot be unlinked: Linux says
+    // EACCES, macOS (Node's recursive rm) ENOTEMPTY on the folder above.
+    if (code !== "EACCES" && code !== "EPERM" && code !== "ENOTEMPTY")
+      throw error;
   }
   setDirectoryWriteAccess(path, true);
   rmSync(path, { recursive: true, force: true });

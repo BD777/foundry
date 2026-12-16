@@ -24,9 +24,12 @@ import {
   cancelActiveSession,
 } from "../dist/session/session-control.js";
 
+// The retry cases below wait the runner's real 3.5 s pause before each of
+// their 13 retries (about 46 s of the test's time): a 60 s bound left a
+// slower machine (a Mac running the full suite) a few seconds of margin.
 test(
   "ACP Chat streams and approves native options, then resumes the same session and cancels",
-  { timeout: 60000 },
+  { timeout: 120000 },
   async (t) => {
     const cwd = await mkdtemp(join(tmpdir(), "agy-chat-"));
     process.env.FOUNDRY_TOOLS_ROOT = join(cwd, "tools");

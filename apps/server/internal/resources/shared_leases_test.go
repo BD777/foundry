@@ -366,3 +366,89 @@ func TestLeasePolicyRefusesWorkspaces(t *testing.T) {
 	}
 	f.mustAcquire("sess_c", compute)
 }
+
+// Parallel commands of one session (acquire_resource forCommands) each get
+// a shared lease of their own: they share the session's slot, fence
+// nothing, and one ending stops only its own commands, so the others keep
+// running. Asking again without Separate still answers the held lease.
+func TestSeparateSharedLeasesOfOneSession(t *testing.T) {
+	t.Parallel()
+	f := newLeaseFixture(t)
+	compute := f.computeWithSlots(2)
+	separate := func(sessionID string) store.ResourceLease {
+		t.Helper()
+		leases, err := f.leases.Acquire(f.ctx, resources.AcquireRequest{SessionID: sessionID, ResourceIDs: []string{compute}, Reason: "check", Separate: true})
+		if err != nil || len(leases) != 1 {
+			t.Fatalf("separate acquire = %+v %v", leases, err)
+		}
+		return leases[0]
+	}
+	first := separate("sess_a")
+	f.confirm()
+	resets := f.resetCount()
+	second := separate("sess_a")
+	third := separate("sess_a")
+	if second.ID == first.ID || third.ID == second.ID || second.Mode != store.LeaseShared || second.Generation <= first.Generation {
+		t.Fatalf("separate leases = %+v %+v %+v", first, second, third)
+	}
+	if f.resetCount() != resets {
+		t.Fatalf("a separate lease fenced the instance: %+v", f.router.last())
+	}
+	if again := f.mustAcquire("sess_a", compute); again.ID != first.ID {
+		t.Fatalf("asking again without Separate = %+v, want the held %s", again, first.ID)
+	}
+	// Three leases of one session take one of the two slots.
+	b := f.mustAcquire("sess_b", compute)
+	if instance := f.instance(compute); instance.Slots == nil || instance.Slots.InUse != 2 {
+		t.Fatalf("slots with three leases of one session and one of another = %+v", instance.Slots)
+	}
+	if _, err := f.acquire("sess_c", 0, compute); code(err) != resources.CodeBusy {
+		t.Fatalf("a third session on two slots = %v", err)
+	}
+	// One ending stops its own commands only.
+	if _, err := f.leases.Release(f.ctx, first.ID, "sess_a"); err != nil {
+		t.Fatal(err)
+	}
+	if reset := f.router.last(); !reset.LeaseOnly || reset.Generation != first.Generation {
+		t.Fatalf("ending one of the session's leases = %+v", reset)
+	}
+	for _, lease := range []store.ResourceLease{second, third, b} {
+		if live := f.lease(lease.ID); !store.LeaseLive(live.State) {
+			t.Fatalf("%s ended with %s: %+v", lease.ID, first.ID, live)
+		}
+		ticket, err := f.leases.Begin(f.ctx, lease.ID, lease.HolderSessionID)
+		if err != nil {
+			t.Fatalf("begin on %s after another lease ended: %v", lease.ID, err)
+		}
+		if err := f.leases.Finish(f.ctx, ticket, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A session waiting for the full instance gets a slot once every
+	// lease of the oldest session ended, not when one of them did.
+	waiting := f.acquireAsync("sess_c", 10*time.Minute, compute)
+	f.waitsFor(1)
+	for _, lease := range []store.ResourceLease{second, third} {
+		if contended := f.lease(lease.ID); contended.PreemptAt == "" {
+			t.Fatalf("a lease of the session holding the oldest slot is not told someone waits: %+v", contended)
+		}
+	}
+	if _, err := f.leases.Release(f.ctx, second.ID, "sess_a"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case result := <-waiting:
+		t.Fatalf("granted while sess_a still holds %s: %+v", third.ID, result)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if _, err := f.leases.Release(f.ctx, third.ID, "sess_a"); err != nil {
+		t.Fatal(err)
+	}
+	if result := receive(t, waiting); result.err != nil || len(result.leases) != 1 {
+		t.Fatalf("waiting session = %+v %v", result.leases, result.err)
+	}
+	// Exclusive is never separate: it asks for what the session holds.
+	if _, err := f.leases.Acquire(f.ctx, resources.AcquireRequest{SessionID: "sess_b", ResourceIDs: []string{compute}, Mode: store.LeaseExclusive, Separate: true}); code(err) != resources.CodeInvalid {
+		t.Fatalf("an exclusive separate request beside a held shared lease = %v", err)
+	}
+}

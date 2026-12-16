@@ -266,6 +266,7 @@ func (s *Server) acquireResourceForMCP(r *http.Request, actor Actor, args map[st
 	if forCommands && (len(instances) != 1 || instances[0].Type != "compute") {
 		return "", &statusError{http.StatusBadRequest, errors.New("forCommands hands one compute lease to your commands: name a single compute resource")}
 	}
+	request.Separate = forCommands
 	leases, err := s.leases.Acquire(ctx, request)
 	if err != nil {
 		return "", leaseToolError(err)

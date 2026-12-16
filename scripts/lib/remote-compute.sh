@@ -289,12 +289,21 @@ if [ -n "${RC_HTTPS_PROXY:-}" ]; then
 fi
 export FOUNDRY_LOCK_DISABLE=1'
 
+# rc_lease_ended <error file>: whether a failed call says the lease is gone (released,
+# revoked, preempted, or fenced by a newer generation) rather than a passing fault.
+rc_lease_ended() {
+  grep -Eqi 'stale_lease|has ended|no longer works|not_holder|nothing_held|lease [a-z0-9_]+ not found|answered 401' "$1" 2>/dev/null
+}
+
 # job <name> <timeout seconds> <shell line> <local log> [quiet]: runs a line in the
 # background on the device (stopped if the lease ends); appends its output to the local
 # log, echoing new output to stderr unless quiet; answers its exit status (124 past the
-# timeout, 125 when the device stopped it).
+# timeout, 125 when the device stopped it or the lease ended). Polls that fail because
+# the lease ended stop at once; other failures stop once none succeeded for
+# REMOTE_POLL_LOST_SECONDS (default 300).
 job() {
   local out="$rc_job/run/$1.log" status="$rc_job/run/$1.status" pidfile="$rc_job/run/$1.pid" offset=0 count exit_code file before streaming=0
+  local poll_err="$rc_work/poll-$1.err" answered=$SECONDS lost="${REMOTE_POLL_LOST_SECONDS:-300}"
   [ "${5:-}" = quiet ] || streaming=1
   file="$(RC_REPO="$rc_remote_repo" RC_JOB="$rc_job" RC_JOB_CPUS="$rc_job_cpus" RC_HTTPS_PROXY="$rc_https_proxy" LINE="$3" OUT="$out" STATUS="$status" PIDFILE="$pidfile" SETUP="$rc_setup" args '{command: `mkdir -p "$(dirname "$JOB_OUT")"; rm -f "$JOB_OUT" "$JOB_STATUS" "$JOB_PID"; nohup sh -c '"'"'(eval "$JOB_SETUP"; eval "$JOB_LINE"); echo $? > "$JOB_STATUS"'"'"' > "$JOB_OUT" 2>&1 < /dev/null & echo $! > "$JOB_PID"`, env: {JOB_SETUP: process.env.SETUP, JOB_LINE: process.env.LINE, JOB_OUT: process.env.OUT, JOB_STATUS: process.env.STATUS, JOB_PID: process.env.PIDFILE, RC_REPO: process.env.RC_REPO, RC_JOB: process.env.RC_JOB, RC_JOB_CPUS: process.env.RC_JOB_CPUS, RC_HTTPS_PROXY: process.env.RC_HTTPS_PROXY}, timeoutSec: 60}')"
   operate "$file" run >/dev/null || return 125
@@ -317,7 +326,16 @@ while :; do
   fi
   if [ \"\$(date +%s)\" -ge \"\$end\" ] || { [ $streaming = 1 ] && [ \"\$size\" -gt $offset ]; }; then echo \"running \$size\"; exit 0; fi
   sleep 2
-done" 2>/dev/null)" || answer=""
+done" 2>"$poll_err")" || answer=""
+    if [ -n "$answer" ]; then
+      answered=$SECONDS
+    elif rc_lease_ended "$poll_err"; then
+      log "$1 lost lease $rc_lease ($(tr -s '\n' ' ' <"$poll_err" | cut -c1-300)); the device stops the job with the lease. Acquire a new lease and run it again."
+      return 125
+    elif [ $((SECONDS - answered)) -ge "$lost" ]; then
+      log "$1: no answer from the device for ${lost}s (last: $(tr -s '\n' ' ' <"$poll_err" | cut -c1-300)); giving up"
+      return 125
+    fi
     read -r state size exit_code <<<"$answer" || true
     while [ "${size:-0}" -gt "$offset" ]; do
       before=$(wc -c <"$4" | tr -d ' ')

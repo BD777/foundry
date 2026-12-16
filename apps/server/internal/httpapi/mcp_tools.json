@@ -467,7 +467,7 @@
         },
         "forCommands": {
           "type": "boolean",
-          "description": "With one compute resource: also answer commandToken, for a command you run (FOUNDRY_LEASE_TOKEN for the foundry CLI) to operate, read and release this lease alone."
+          "description": "With one compute resource: also answer commandToken, for a command you run (FOUNDRY_LEASE_TOKEN for the foundry CLI) to operate, read and release this lease alone. A shared lease asked for this way is the command's own, beside any your session holds there, so parallel commands release theirs independently."
         },
         "mode": {
           "type": "string",

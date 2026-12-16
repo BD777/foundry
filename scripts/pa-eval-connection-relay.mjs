@@ -182,6 +182,25 @@ export async function helperSlot(
   }
 }
 
+// A unix socket's path must fit sockaddr_un.sun_path with its closing NUL:
+// 104 bytes on macOS and the BSDs, 108 on Linux.
+const socketPathLimit = process.platform === "linux" ? 107 : 103;
+
+/**
+ * The relay's socket in the run folder, which the sandbox sees at the same
+ * path (its own /tmp does not have it). A path past the platform's limit
+ * would fail to listen with a bare EINVAL: refuse it by name instead.
+ */
+export function relaySocketPath(runDir) {
+  const path = resolve(runDir, "relay.sock");
+  const bytes = Buffer.byteLength(path);
+  if (bytes > socketPathLimit)
+    throw new Error(
+      `the connection relay's socket ${path} is ${bytes} bytes, over the ${socketPathLimit}-byte unix socket path limit on ${process.platform}: use a run folder with a shorter path`,
+    );
+  return path;
+}
+
 /**
  * Starts the relay for one provider: returns the device profile for the
  * worker's agent-profiles.local.json and a stop function.
@@ -192,7 +211,7 @@ export function startConnectionRelay(
   log = () => {},
   net = null,
 ) {
-  const socketPath = resolve(runDir, "connection-relay.sock");
+  const socketPath = relaySocketPath(runDir);
   const shimPath = resolve(runDir, "connection-relay-shim.cjs");
   rmSync(socketPath, { force: true });
   writeFileSync(shimPath, shimSource(socketPath), { mode: 0o700 });

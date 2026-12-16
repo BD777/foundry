@@ -199,6 +199,23 @@ function shortTemporaryRoot(): string {
 }
 
 /**
+ * A new scratch directory in the short root. A sandboxed session (macOS
+ * Seatbelt writes only its own roots) may not write /tmp: it keeps its
+ * scratch in its own TMPDIR, deep or not.
+ */
+function makeScratchDirectory(): string {
+  const root = shortTemporaryRoot();
+  try {
+    return mkdtempSync(join(root, "fdy-"));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (root === tmpdir() || !["EPERM", "EACCES", "EROFS"].includes(code ?? ""))
+      throw error;
+    return mkdtempSync(join(tmpdir(), "fdy-"));
+  }
+}
+
+/**
  * A session's own temporary directory, its TMPDIR. What the session creates
  * there (a browser's profile or singleton files) marks processes as the
  * session's even after they rewrite their environment or leave its tree.
@@ -208,8 +225,7 @@ function shortTemporaryRoot(): string {
 export function sessionScratchDirectory(sessionId: string): string {
   const known = knownSessionScratchDirectory(sessionId);
   const directory =
-    (known ? ownDirectory(known) : undefined) ??
-    mkdtempSync(join(shortTemporaryRoot(), "fdy-"));
+    (known ? ownDirectory(known) : undefined) ?? makeScratchDirectory();
   recordScratchUse(sessionId, directory);
   return directory;
 }

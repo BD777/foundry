@@ -32,7 +32,7 @@ const provider = (patch = {}) => ({
   model: "claude-sonnet-4-5",
   models: ["claude-sonnet-4-5", "claude-opus-4-1"],
   externalConnection: {
-    executable: "/bin/true",
+    executable: "/usr/bin/true",
     args: ["default"],
     identity: "person-a",
   },
@@ -91,7 +91,7 @@ test("saving a default model keeps the connection's passed check", () => {
   saveConnectorModelProviders([
     provider({
       externalConnection: {
-        executable: "/bin/true",
+        executable: "/usr/bin/true",
         args: ["default"],
         identity: "person-b",
       },

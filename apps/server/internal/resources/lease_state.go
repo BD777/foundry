@@ -280,15 +280,16 @@ func modeOf(state *leaseState, wait *store.ResourceWait, resourceID string) stri
 	return specOrDefault(state.instances[resourceID].Type).DefaultMode()
 }
 
-// activeShared counts the active shared leases among leases.
-func activeShared(leases []*store.ResourceLease) int {
-	count := 0
+// activeSessions counts the sessions with active shared leases among
+// leases: the slots they take. A session's Separate leases share its slot.
+func activeSessions(leases []*store.ResourceLease) int {
+	sessions := map[string]bool{}
 	for _, lease := range leases {
 		if lease.Mode == store.LeaseShared && lease.State == store.LeaseActive {
-			count++
+			sessions[lease.HolderSessionID] = true
 		}
 	}
-	return count
+	return len(sessions)
 }
 
 // settle hands out what became free and recomputes contention.
