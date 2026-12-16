@@ -6,6 +6,7 @@ import type {
   PersonalAgentItemDeliverable,
 } from "@bd777/foundry-protocol";
 import { MarkdownContent } from "../../components/conversation/markdown-content";
+import { Alert } from "../../components/ui/alert";
 import { Badge, type BadgeProps } from "../../components/ui/badge";
 import { FieldHint } from "../../components/ui/field";
 import { Button } from "../../components/ui/button";
@@ -18,7 +19,7 @@ import {
   missingStandard,
   type OpenTrackedChat,
 } from "./item-deliverable-presentation";
-import { awaitsAcceptance, shortWhen } from "./items-model";
+import { awaitsAcceptance, shortWhen, uncheckedDelivery } from "./items-model";
 
 const verdictTone = {
   passed: "online",
@@ -102,6 +103,7 @@ export function DeliverableCard({
   onEdit,
   menu,
   onAccept,
+  onAcceptUnchecked,
   onReject,
   rejectionForm,
   onOpenTrackedChat,
@@ -112,6 +114,7 @@ export function DeliverableCard({
   onEdit?: MouseEventHandler<HTMLButtonElement>;
   menu: RowMenuItem[];
   onAccept: () => void;
+  onAcceptUnchecked: () => void;
   onReject: MouseEventHandler<HTMLButtonElement>;
   rejectionForm?: ReactNode;
   onOpenTrackedChat?: OpenTrackedChat;
@@ -119,6 +122,10 @@ export function DeliverableCard({
   const { t } = useTranslation("personalAgent");
   const { verification, verificationStale } = value;
   const needsReview = !item.archivedAt && awaitsAcceptance(value);
+  const unchecked = uncheckedDelivery(value);
+  const acceptedUnchecked = Boolean(
+    value.acceptedAt && value.uncheckedDelivery?.acceptedAt,
+  );
   return (
     <article tabIndex={-1} className={deliverableCardClass}>
       <div className="flex min-w-0 items-start gap-2">
@@ -160,8 +167,12 @@ export function DeliverableCard({
         {value.acceptedAt ? (
           <CardTag tone="online">
             <UserRound size={12} aria-hidden="true" />
-            {t("items.deliverables.review.accepted")} ·{" "}
-            <DeliverableTime at={value.acceptedAt} />
+            {t(
+              acceptedUnchecked
+                ? "items.deliverables.unchecked.accepted"
+                : "items.deliverables.review.accepted",
+            )}{" "}
+            · <DeliverableTime at={value.acceptedAt} />
           </CardTag>
         ) : null}
       </div>
@@ -190,6 +201,7 @@ export function DeliverableCard({
           </CardField>
         ) : null}
       </dl>
+      {unchecked ? <UncheckedDeliveryNotice record={unchecked} /> : null}
       <DeliverableEvidence
         item={item}
         value={value}
@@ -206,21 +218,27 @@ export function DeliverableCard({
                 </FieldHint>
               ) : null}
               <div className="flex min-w-0 flex-wrap justify-end gap-2">
-                <Button
-                  disabled={disabled}
-                  size="sm"
-                  variant="ghost"
-                  onClick={onReject}
-                >
-                  {t("items.deliverables.reject")}
-                </Button>
+                {value.state === "delivered" ? (
+                  <Button
+                    disabled={disabled}
+                    size="sm"
+                    variant="ghost"
+                    onClick={onReject}
+                  >
+                    {t("items.deliverables.reject")}
+                  </Button>
+                ) : null}
                 <Button
                   disabled={disabled}
                   size="sm"
                   variant="primary"
-                  onClick={onAccept}
+                  onClick={unchecked ? onAcceptUnchecked : onAccept}
                 >
-                  {t("items.deliverables.accept")}
+                  {t(
+                    unchecked
+                      ? "items.deliverables.unchecked.accept"
+                      : "items.deliverables.accept",
+                  )}
                 </Button>
               </div>
             </div>
@@ -229,6 +247,42 @@ export function DeliverableCard({
         </footer>
       ) : null}
     </article>
+  );
+}
+
+/**
+ * A delivery Foundry refused because it could not reach the computer to
+ * check its files: which files, on which computer, and that only a file it
+ * could not reach (never one found missing) can be accepted without the check.
+ */
+function UncheckedDeliveryNotice({
+  record,
+}: {
+  record: NonNullable<PersonalAgentItemDeliverable["uncheckedDelivery"]>;
+}) {
+  const { t } = useTranslation("personalAgent");
+  return (
+    <Alert
+      role="status"
+      size="compact"
+      tone="warning"
+      title={t("items.deliverables.unchecked.title")}
+    >
+      <ul className="grid gap-0.5 wrap-anywhere">
+        {record.problems.map((problem) => (
+          <li key={`${problem.ref.workspaceId ?? ""}:${problem.ref.ref}`}>
+            {t("items.deliverables.unchecked.problem", {
+              file: problem.ref.label || problem.ref.ref,
+              device: problem.deviceLabel || problem.deviceId || "—",
+              reason: t(
+                `items.deliverables.unchecked.reason.${problem.reason}`,
+              ),
+            })}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1">{t("items.deliverables.unchecked.hint")}</p>
+    </Alert>
   );
 }
 

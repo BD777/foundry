@@ -198,6 +198,12 @@ type ItemDeliverableAction struct {
 	ID           string
 	Verification *PersonalAgentItemDeliverableVerificationInput
 	Rejection    string
+	// Unchecked is the person's accept of the deliverable's
+	// UncheckedDelivery: delivered and accepted without the check.
+	Unchecked bool
+	// UncheckedDelivery is Foundry's record (Kind "unchecked") of a delivery
+	// it refused because it could not check the files it names.
+	UncheckedDelivery *PersonalAgentItemDeliverableUncheckedDelivery
 }
 
 // PersonalAgentListItemInput is the person's edit of an item on the web;

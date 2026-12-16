@@ -182,8 +182,14 @@ export function ItemDeliverables({
       close,
     );
   };
-  const accept = (deliverableId: string) =>
-    void run(() => onReview(item, "accept", { deliverableId }));
+  const accept = (deliverableId: string, unchecked?: boolean) =>
+    void run(() =>
+      onReview(
+        item,
+        "accept",
+        unchecked ? { deliverableId, unchecked } : { deliverableId },
+      ),
+    );
   const move = (index: number, offset: number) => {
     const rows = [...deliverables];
     const target = index + offset;
@@ -333,6 +339,7 @@ export function ItemDeliverables({
                         : undefined
                     }
                     onAccept={() => accept(value.id)}
+                    onAcceptUnchecked={() => accept(value.id, true)}
                     onReject={(event) =>
                       start(
                         { kind: "reject", id: value.id },

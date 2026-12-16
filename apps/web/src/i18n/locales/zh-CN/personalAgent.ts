@@ -843,6 +843,18 @@ export const personalAgent: Translation<typeof en> = {
         uncertain: "核验不确定",
         stale: "核验已过期",
         missingStandard: "完成标准待补",
+        notVerified: "交付未核验",
+      },
+      unchecked: {
+        title: "交付未核验",
+        problem: "{{device}} 上的 {{file}}（{{reason}}）",
+        reason: {
+          device_offline: "离线",
+          device_unreachable: "无响应",
+        },
+        hint: "Foundry 连不上这台电脑，无法核对这些文件，所以助理不能把它标为已交付。你可以不核验直接验收；Foundry 核对后发现缺失的文件不能这样验收。",
+        accept: "不核验，直接验收",
+        accepted: "未核验即验收",
       },
       state: {
         planned: "未开始",
@@ -887,6 +899,7 @@ export const personalAgent: Translation<typeof en> = {
       deliverableAccepted: "验收了交付",
       deliverableAcceptedWithVerification: "验收了交付 · {{verification}}",
       noVerification: "当时未核验",
+      acceptedUnchecked: "未核验即验收（连不上电脑）",
       deliverableRejected: "打回了交付",
       deliverableChange: "{{from}} → {{to}}",
       decisionRecorded: "已记录决定",

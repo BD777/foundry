@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -205,6 +207,133 @@ func TestDeliveredRefsMustResolve(t *testing.T) {
 	}
 	if done == nil || len(done.Refs) != 3 || done.Refs[0].Ref != "docs/handbook.md" || done.Refs[0].WorkspaceID != "ws_budget" {
 		t.Fatalf("item_done notice = %+v", done)
+	}
+}
+
+// PA-30: a delivery refused only because its files could not be checked
+// (their computer offline) is recorded on the deliverable; only the person
+// accepts it without the check, and a file found missing never passes so.
+func TestUncheckedDeliveryOnlyThePersonAccepts(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	if err := f.db.RegisterDaemon(ctx, store.DaemonRegistration{
+		Device:    store.DeviceProjection{ID: "dev_away", Label: "Studio Mac", Status: "connected"},
+		Workspace: store.WorkspaceProjection{ID: "ws_away", Name: "Away", LocalPath: "/home/me/away"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.SetWorkspaceMember(ctx, "ws_away", f.aliceID, store.WorkspaceRoleOwner, "test"); err != nil {
+		t.Fatal(err)
+	}
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	item := addConversationItem(t, f, agent, f.aliceID, "Write the report", store.PersonalAgentItemOwnerAssistant)
+	run := s2ItemRun(t, f, agent, "m-work", "Please write the report.", item.ID)
+	tools := itemTools(f)
+	token := tools.mint(t, run.ID)
+	deliver := func(state string, refs ...map[string]any) (string, bool) {
+		deliverable := map[string]any{"id": "d1", "text": "Report", "doneWhen": "- the report is written", "state": state}
+		if len(refs) > 0 {
+			deliverable["refs"] = refs
+		}
+		if state != "delivered" {
+			deliverable["note"] = "writing"
+		}
+		return tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": map[string]any{
+			"id": item.ID, "plan": map[string]any{"mode": "execute", "progress": "review", "deliverables": []any{deliverable}}}})
+	}
+	d1 := func() store.PersonalAgentItemDeliverable {
+		t.Helper()
+		current, err := f.db.GetPersonalAgentItem(ctx, agent.ID, item.ID)
+		if err != nil || current.Plan == nil || len(current.Plan.Deliverables) != 1 {
+			t.Fatalf("item = %+v, %v", current, err)
+		}
+		return current.Plan.Deliverables[0]
+	}
+	acceptUnchecked := func() error {
+		current, err := f.db.GetPersonalAgentItem(ctx, agent.ID, item.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.server.assistant.ActOnDeliverable(ctx, agent, item.ID, "accept",
+			store.PersonalAgentItemDeliverableActionInput{Revision: int(current.Revision), DeliverableID: "d1", Unchecked: true})
+		return err
+	}
+	if answer, failed := deliver("in_progress"); failed {
+		t.Fatalf("saving d1 in progress: %s", answer)
+	}
+	offline := map[string]any{"kind": "file", "ref": "out/report.md", "workspaceId": "ws_away"}
+	missing := map[string]any{"kind": "file", "ref": "docs/missing.md", "workspaceId": "ws_budget"}
+	f.daemon.missing.Store("docs/missing.md", true)
+
+	// Checked and missing: refused, nothing recorded, nothing to accept.
+	for _, refs := range [][]map[string]any{{missing}, {offline, missing}} {
+		if answer, failed := deliver("delivered", refs...); !failed || !strings.Contains(answer, "not found in workspace ws_budget") || strings.Contains(answer, "Foundry recorded") {
+			t.Fatalf("delivering %v = %s (failed %v)", refs, answer, failed)
+		}
+		if got := d1(); got.UncheckedDelivery != nil || got.State != store.PersonalAgentItemDeliverableStateInProgress {
+			t.Fatalf("after a missing file d1 = %+v", got)
+		}
+	}
+	if err := acceptUnchecked(); err == nil || !strings.Contains(err.Error(), "could not check") {
+		t.Fatalf("accepting a missing file without the check = %v", err)
+	}
+
+	// Only offline: refused, and the facts are recorded on d1.
+	answer, failed := deliver("delivered", offline)
+	if !failed || !strings.Contains(answer, "offline") || !strings.Contains(answer, "Foundry recorded on deliverable d1") {
+		t.Fatalf("delivering an offline file = %s (failed %v)", answer, failed)
+	}
+	got := d1()
+	record := got.UncheckedDelivery
+	if got.State != store.PersonalAgentItemDeliverableStateInProgress || record == nil || record.At == "" || record.AcceptedAt != "" ||
+		record.SessionID != run.ID || len(record.Refs) != 1 || record.Refs[0].Ref != "out/report.md" || len(record.Problems) != 1 ||
+		record.Problems[0].Reason != store.PersonalAgentItemDeliverableUncheckedRefReasonDeviceOffline ||
+		record.Problems[0].DeviceID != "dev_away" || record.Problems[0].DeviceLabel != "Studio Mac" || record.Problems[0].Ref.Ref != "out/report.md" {
+		t.Fatalf("recorded d1 = %+v, unchecked %+v", got, record)
+	}
+
+	// The agent cannot accept it: not through the person's route, not
+	// through the store as a session.
+	current, err := f.db.GetPersonalAgentItem(ctx, agent.ID, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"deliverableId":"d1","revision":%d,"unchecked":true}`, current.Revision)
+	recorder := doAuthCall(t, tools.handler, authCall{method: http.MethodPost, path: "/api/personal-agent/items/" + item.ID + "/deliverables/accept", body: body,
+		headers: map[string]string{"Authorization": "Bearer " + token}})
+	if recorder.Code == http.StatusOK {
+		t.Fatalf("a session accepted without the check: %d %s", recorder.Code, recorder.Body.String())
+	}
+	current.WritingSessionID = run.ID
+	current.DeliverableAction = &store.ItemDeliverableAction{Kind: "accept", ID: "d1", Unchecked: true}
+	if _, err := f.db.SavePersonalAgentItem(ctx, store.PersonalAgentActorSession, current); err == nil {
+		t.Fatal("the store let a session accept without the check")
+	}
+	if got := d1(); got.AcceptedAt != "" || got.State != store.PersonalAgentItemDeliverableStateInProgress {
+		t.Fatalf("after the agent's attempts d1 = %+v", got)
+	}
+
+	// The person accepts it: delivered and accepted, noted as unchecked.
+	if err := acceptUnchecked(); err != nil {
+		t.Fatalf("person accepts without the check: %v", err)
+	}
+	got = d1()
+	if got.State != store.PersonalAgentItemDeliverableStateDelivered || got.AcceptedAt == "" || got.DeliveredBySessionID != run.ID ||
+		len(got.Refs) != 1 || got.Refs[0].Ref != "out/report.md" || got.UncheckedDelivery == nil ||
+		got.UncheckedDelivery.AcceptedAt == "" || got.UncheckedDelivery.Note != "unchecked: device offline" {
+		t.Fatalf("accepted d1 = %+v, unchecked %+v", got, got.UncheckedDelivery)
+	}
+	accepted := itemEventsOf(t, f, agent, item.ID, store.PersonalAgentItemEventDeliverableAccepted)
+	if len(accepted) != 1 || accepted[0].Actor != store.PersonalAgentActorPerson || accepted[0].Detail == nil || accepted[0].Detail.Reason != "unchecked: device offline" {
+		t.Fatalf("accepted events = %+v", accepted)
+	}
+	if err := acceptUnchecked(); err == nil {
+		t.Fatal("an unchecked delivery was accepted twice")
+	}
+	// What the person let through is not checked again when the item closes.
+	if answer, failed := tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": map[string]any{"id": item.ID, "status": "done"}}); failed {
+		t.Fatalf("closing done after the person's acceptance: %s", answer)
 	}
 }
 

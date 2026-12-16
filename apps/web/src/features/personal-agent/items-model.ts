@@ -283,9 +283,24 @@ export function itemsFilterQuery(filter: string): {
   return filter === inboxFilter ? { inbox: true } : { workspace: filter };
 }
 
-/** A delivered deliverable the person has not accepted yet. */
+/**
+ * A delivery Foundry refused because it could not check its files (their
+ * computer offline or not answering), which the person has not accepted.
+ */
+export function uncheckedDelivery(value: PersonalAgentItemDeliverable) {
+  const record = value.uncheckedDelivery;
+  return record && !record.acceptedAt ? record : undefined;
+}
+
+/**
+ * A delivered deliverable the person has not accepted yet, or a delivery
+ * Foundry could not check that only the person can accept.
+ */
 export function awaitsAcceptance(value: PersonalAgentItemDeliverable): boolean {
-  return value.state === "delivered" && !value.acceptedAt;
+  return (
+    (value.state === "delivered" && !value.acceptedAt) ||
+    Boolean(uncheckedDelivery(value))
+  );
 }
 
 export function deliverableCount(item: PersonalAgentItem) {

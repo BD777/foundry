@@ -3826,6 +3826,36 @@ interface components {
       readonly createdBy?: components["schemas"]["PersonalAgentItemDeliverableCreator"];
       /** @description When this deliverable last changed. */
       readonly updatedAt?: string;
+      readonly uncheckedDelivery?: components["schemas"]["PersonalAgentItemDeliverableUncheckedDelivery"];
+    };
+    /** @description A delivery Foundry refused because it could not check the files it names: their computer was offline or did not answer. Foundry keeps what was delivered and why it was not checked. Only the person may accept it without the check (deliverables/accept with unchecked); a reference Foundry checked and found wrong is never recorded here. */
+    PersonalAgentItemDeliverableUncheckedDelivery: {
+      /** @description When Foundry refused the delivery (RFC 3339). */
+      at: string;
+      /** @description The session that delivered. */
+      sessionId?: string;
+      /** @description The references delivered. */
+      refs: components["schemas"]["PersonalAgentItemDeliverableRef"][];
+      /** @description The conclusion delivered with them. */
+      conclusion?: string;
+      /** @description Each reference Foundry could not check. */
+      problems: components["schemas"]["PersonalAgentItemDeliverableUncheckedRef"][];
+      /** @description When the person accepted the delivery without the check. */
+      acceptedAt?: string;
+      /** @description The verification note of that acceptance, such as "unchecked: device offline". */
+      note?: string;
+    };
+    /** @description A reference Foundry could not check, and why. */
+    PersonalAgentItemDeliverableUncheckedRef: {
+      ref: components["schemas"]["PersonalAgentItemDeliverableRef"];
+      /**
+       * @description device_offline (its computer is not connected) or device_unreachable (it did not answer in time).
+       * @enum {string}
+       */
+      reason: "device_offline" | "device_unreachable";
+      deviceId?: string;
+      /** @description The computer's name when Foundry refused. */
+      deviceLabel?: string;
     };
     /** @description Foundry records the person or writing session that first added the deliverable. */
     PersonalAgentItemDeliverableCreator: {
@@ -3853,12 +3883,14 @@ interface components {
       verifierSessionId: string;
       at: string;
     };
-    /** @description A person's revision-guarded accept or reject of one delivered deliverable. A rejection is recorded on the deliverable; the Web sends it to the item conversation with the person's other changes. */
+    /** @description A person's revision-guarded accept or reject of one delivered deliverable, or (unchecked) their acceptance of a delivery Foundry could not check. A rejection is recorded on the deliverable; the Web sends it to the item conversation with the person's other changes. */
     PersonalAgentItemDeliverableActionInput: {
       revision: number;
       deliverableId: string;
       /** @description The person's rejection message, 1 to 500 characters. */
       text?: string;
+      /** @description Accept the delivery Foundry could not check (the deliverable's uncheckedDelivery): it becomes delivered and accepted, noted as unchecked. Only for references whose computer was offline or did not answer. */
+      unchecked?: boolean;
     };
     /** @description A session, pull request, file or link a deliverable produced or rests on. */
     PersonalAgentItemDeliverableRef: {
@@ -6410,6 +6442,10 @@ export type PersonalAgentItemPlan =
   components["schemas"]["PersonalAgentItemPlan"];
 export type PersonalAgentItemDeliverable =
   components["schemas"]["PersonalAgentItemDeliverable"];
+export type PersonalAgentItemDeliverableUncheckedDelivery =
+  components["schemas"]["PersonalAgentItemDeliverableUncheckedDelivery"];
+export type PersonalAgentItemDeliverableUncheckedRef =
+  components["schemas"]["PersonalAgentItemDeliverableUncheckedRef"];
 export type PersonalAgentItemDeliverableCreator =
   components["schemas"]["PersonalAgentItemDeliverableCreator"];
 export type PersonalAgentItemDeliverableVerdict =

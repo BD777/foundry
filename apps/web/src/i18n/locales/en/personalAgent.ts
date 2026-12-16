@@ -920,6 +920,18 @@ export const personalAgent = {
         uncertain: "Verification uncertain",
         stale: "Verification out of date",
         missingStandard: "Completion standard needed",
+        notVerified: "Delivery not verified",
+      },
+      unchecked: {
+        title: "Delivery not verified",
+        problem: "{{file}} on {{device}} ({{reason}})",
+        reason: {
+          device_offline: "offline",
+          device_unreachable: "not answering",
+        },
+        hint: "Foundry couldn’t reach the computer to check these files, so the assistant can’t mark this delivered. You can accept it without the check. A file Foundry checked and found missing can’t be accepted this way.",
+        accept: "Accept without the check",
+        accepted: "Accepted without the check",
       },
       state: {
         planned: "Planned",
@@ -965,6 +977,7 @@ export const personalAgent = {
       deliverableAcceptedWithVerification:
         "Deliverable accepted · {{verification}}",
       noVerification: "No verification recorded",
+      acceptedUnchecked: "Accepted without the check (computer unreachable)",
       deliverableRejected: "Deliverable sent back",
       deliverableChange: "{{from}} → {{to}}",
       decisionRecorded: "Decision recorded",

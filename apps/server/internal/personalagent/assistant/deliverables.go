@@ -74,6 +74,12 @@ func (s *Service) ActOnDeliverable(ctx context.Context, agent store.PersonalAgen
 	} else if input.Text != "" {
 		return store.PersonalAgentListItem{}, invalid("text belongs to reject")
 	}
+	if input.Unchecked {
+		if kind != "accept" {
+			return store.PersonalAgentListItem{}, invalid("unchecked belongs to accept")
+		}
+		action.Unchecked = true
+	}
 	item.DeliverableAction = action
 	saved, err := s.store.SavePersonalAgentItem(ctx, store.PersonalAgentActorPerson, item)
 	if err != nil {
