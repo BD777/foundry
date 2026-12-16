@@ -1,10 +1,13 @@
 package connectors
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -38,6 +41,12 @@ type DeviceHeld struct {
 
 	authorizationMu sync.Mutex
 	authorizations  map[string]*authorizationSlot
+
+	// confirmed is when a reading the store already held was read again,
+	// by device and kind: Record does not write a reading that changed
+	// nothing, and the listings show it as checked then (CHAT-38).
+	confirmedMu sync.Mutex
+	confirmed   map[string]string
 }
 
 // DeviceHeldStore is the device-held records plus the workspace and
@@ -97,9 +106,17 @@ func (d *DeviceHeld) withExpiry(state store.DeviceConnectorState, descriptor sto
 // carries over: the first reading inside the reminder window starts it, a
 // reading of a fresh login (a new sign-in) clears it.
 func (d *DeviceHeld) Record(ctx context.Context, deviceID string, reading store.DeviceConnectorState) (store.DeviceConnectorState, error) {
+	state, _, err := d.RecordReading(ctx, deviceID, reading)
+	return state, err
+}
+
+// RecordReading is Record, and says whether the reading changed what the
+// store held. A reading that only confirms the stored one is not written:
+// every device's reconnect reads each of its connectors again.
+func (d *DeviceHeld) RecordReading(ctx context.Context, deviceID string, reading store.DeviceConnectorState) (store.DeviceConnectorState, bool, error) {
 	descriptor, err := d.ConnectorOn(ctx, deviceID, reading.Kind)
 	if err != nil {
-		return store.DeviceConnectorState{}, err
+		return store.DeviceConnectorState{}, false, err
 	}
 	reading.DeviceID = deviceID
 	reading.CheckedAt = d.Now().UTC().Format(time.RFC3339)
@@ -165,7 +182,7 @@ func (d *DeviceHeld) Record(ctx context.Context, deviceID string, reading store.
 		reading.ExpiresAt = ""
 	}
 	reading = d.withExpiry(reading, descriptor)
-	previous, _ := d.state(ctx, deviceID, reading.Kind)
+	previous, stored := d.state(ctx, deviceID, reading.Kind)
 	switch reading.Status {
 	case store.DeviceConnectorExpiring, store.DeviceConnectorExpired:
 		reading.ExpiringSince = previous.ExpiringSince
@@ -177,13 +194,76 @@ func (d *DeviceHeld) Record(ctx context.Context, deviceID string, reading store.
 	default:
 		reading.ExpiringSince = previous.ExpiringSince
 	}
-	if err := d.store.SaveDeviceConnectorState(ctx, reading); err != nil {
-		return store.DeviceConnectorState{}, err
+	key := deviceID + "\x00" + reading.Kind
+	if stored && sameReading(previous, reading) {
+		d.confirmedMu.Lock()
+		if d.confirmed == nil {
+			d.confirmed = map[string]string{}
+		}
+		d.confirmed[key] = reading.CheckedAt
+		d.confirmedMu.Unlock()
+		return reading, false, nil
 	}
+	if err := d.store.SaveDeviceConnectorState(ctx, reading); err != nil {
+		return store.DeviceConnectorState{}, false, err
+	}
+	d.confirmedMu.Lock()
+	delete(d.confirmed, key)
+	d.confirmedMu.Unlock()
 	if d.OnAvailabilityChanged != nil && holdsUsableLogin(previous) != holdsUsableLogin(reading) {
 		d.OnAvailabilityChanged()
 	}
-	return reading, nil
+	return reading, true, nil
+}
+
+// sameReading reports whether two readings say the same, apart from when
+// they were taken.
+func sameReading(a, b store.DeviceConnectorState) bool {
+	left, errLeft := json.Marshal(withCheckedAt(a, ""))
+	right, errRight := json.Marshal(withCheckedAt(b, ""))
+	return errLeft == nil && errRight == nil && bytes.Equal(left, right)
+}
+
+// withCheckedAt is state as checked at checkedAt: the reading's, its
+// authorizations' and its session check's time.
+func withCheckedAt(state store.DeviceConnectorState, checkedAt string) store.DeviceConnectorState {
+	state.CheckedAt = checkedAt
+	state.Authorizations = slices.Clone(state.Authorizations)
+	for i := range state.Authorizations {
+		state.Authorizations[i].CheckedAt = checkedAt
+	}
+	if state.SessionCheck != nil {
+		check := *state.SessionCheck
+		check.CheckedAt = checkedAt
+		state.SessionCheck = &check
+	}
+	return state
+}
+
+// withConfirmed brings stored states up to the last time Record found them
+// unchanged.
+func (d *DeviceHeld) withConfirmed(states []store.DeviceConnectorState) []store.DeviceConnectorState {
+	d.confirmedMu.Lock()
+	defer d.confirmedMu.Unlock()
+	if len(d.confirmed) == 0 {
+		return states
+	}
+	for i, state := range states {
+		if at, ok := d.confirmed[state.DeviceID+"\x00"+state.Kind]; ok && laterTime(at, state.CheckedAt) {
+			states[i] = withCheckedAt(state, at)
+		}
+	}
+	return states
+}
+
+// laterTime reports whether RFC 3339 time a is after b.
+func laterTime(a, b string) bool {
+	at, err := time.Parse(time.RFC3339, a)
+	if err != nil {
+		return false
+	}
+	bt, err := time.Parse(time.RFC3339, b)
+	return err != nil || at.After(bt)
 }
 
 func holdsUsableLogin(state store.DeviceConnectorState) bool {
@@ -195,7 +275,7 @@ func (d *DeviceHeld) state(ctx context.Context, deviceID, kind string) (store.De
 	if err != nil {
 		return store.DeviceConnectorState{}, false
 	}
-	for _, state := range states {
+	for _, state := range d.withConfirmed(states) {
 		if state.Kind == kind {
 			return state, true
 		}
@@ -210,6 +290,7 @@ func (d *DeviceHeld) States(ctx context.Context, deviceIDs []string) ([]store.De
 	if err != nil {
 		return nil, err
 	}
+	states = d.withConfirmed(states)
 	on, err := d.connectorsOn(ctx, deviceIDs)
 	if err != nil {
 		return nil, err

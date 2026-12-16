@@ -76,12 +76,10 @@ func (c *daemonConnection) dispatchQueued(workspaceID string) {
 		c.queued.pending = nil
 		c.queued.pendingMu.Unlock()
 		if pending[""] {
-			c.dispatchQueuedAgentSessions("")
+			c.dispatchQueuedAgentSessionsIn(nil)
 			return
 		}
-		for workspaceID := range pending {
-			c.dispatchQueuedAgentSessions(workspaceID)
-		}
+		c.dispatchQueuedAgentSessionsIn(pending)
 	})
 }
 

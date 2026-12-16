@@ -186,7 +186,7 @@ func (s *Store) listAgentSessions(ctx context.Context, workspaceID string) ([]st
 // UnsettledAgentSessionsOnDevice returns summaries of the device's queued,
 // running and blocked sessions in every workspace, oldest first.
 func (s *Store) UnsettledAgentSessionsOnDevice(ctx context.Context, deviceID string) ([]store.AgentSession, error) {
-	sessions, err := listJSON[store.AgentSession](ctx, s.conn(), `SELECT `+agentSessionSummarySQL+` FROM agent_sessions WHERE device_id = ? AND status IN `+store.ActiveSessionStatusesSQL+` AND `+visibleAgentSessionSQL+` ORDER BY created_at`, deviceID)
+	sessions, err := listJSON[store.AgentSession](ctx, s.reader(), `SELECT `+agentSessionSummarySQL+` FROM agent_sessions WHERE device_id = ? AND status IN `+store.ActiveSessionStatusesSQL+` AND `+visibleAgentSessionSQL+` ORDER BY created_at`, deviceID)
 	if err != nil {
 		return nil, err
 	}

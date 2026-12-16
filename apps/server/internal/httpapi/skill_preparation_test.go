@@ -31,7 +31,7 @@ func TestSkillPreparationSelectsOnlyDeviceWorkspaceRevisions(t *testing.T) {
 	for _, device := range []string{"dev_alice", "dev_bob"} {
 		h.connections[device] = &daemonConnection{deviceID: device, done: make(chan struct{}), send: make(chan wsEnvelope, 10)}
 	}
-	if err := h.prepareSelectedSkills(ctx); err != nil {
+	if err := h.prepareSelectedSkills(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, device := range []string{"dev_alice", "dev_bob"} {

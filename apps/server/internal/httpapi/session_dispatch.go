@@ -218,7 +218,7 @@ func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.
 		withBuiltinSkills(sources.Refs, session.Provider),
 	); err != nil {
 		return wsRunSessionPayload{}, err
-	} else if refs, toolPins, err = deviceSkillRefs(ctx, c.hub.store, refs, session.DeviceID); err != nil {
+	} else if refs, toolPins, err = deviceSkillRefs(ctx, c.hub.store, &c.hub.bundles, refs, session.DeviceID); err != nil {
 		return wsRunSessionPayload{}, fmt.Errorf("resolve the device's bundle versions: %w", err)
 	} else {
 		toolPins = mergeToolPins(toolPins, packagePins)
@@ -441,6 +441,15 @@ func issueUserFiles(issue store.Issue, device Actor) string {
 // unsettledSessions lists this device's queued, running and blocked sessions
 // in one workspace, or in all of its workspaces when workspaceID is empty.
 func (c *daemonConnection) unsettledSessions(workspaceID string) ([]store.AgentSession, error) {
+	if workspaceID == "" {
+		return c.unsettledSessionsIn(nil)
+	}
+	return c.unsettledSessionsIn(map[string]bool{workspaceID: true})
+}
+
+// unsettledSessionsIn is unsettledSessions of several workspaces (nil: all
+// of them), in one read.
+func (c *daemonConnection) unsettledSessionsIn(workspaceIDs map[string]bool) ([]store.AgentSession, error) {
 	deviceID, _ := c.registrationSnapshot()
 	onDevice, err := c.hub.store.UnsettledAgentSessionsOnDevice(context.Background(), deviceID)
 	if err != nil {
@@ -449,7 +458,7 @@ func (c *daemonConnection) unsettledSessions(workspaceID string) ([]store.AgentS
 	unsettled := onDevice[:0]
 	for _, session := range onDevice {
 		if session.DeviceID == deviceID && store.IsActiveSessionStatus(session.Status) &&
-			(workspaceID == "" || session.WorkspaceID == workspaceID) {
+			(workspaceIDs == nil || workspaceIDs[session.WorkspaceID]) {
 			unsettled = append(unsettled, session)
 		}
 	}
@@ -462,7 +471,18 @@ func (c *daemonConnection) unsettledSessions(workspaceID string) ([]store.AgentS
 // was sent, at most the device's maxConcurrentTasks at once (the worker's
 // scheduler holds the rest).
 func (c *daemonConnection) dispatchQueuedAgentSessions(workspaceID string) {
-	unsettled, err := c.unsettledSessions(workspaceID)
+	if workspaceID == "" {
+		c.dispatchQueuedAgentSessionsIn(nil)
+		return
+	}
+	c.dispatchQueuedAgentSessionsIn(map[string]bool{workspaceID: true})
+}
+
+// dispatchQueuedAgentSessionsIn is dispatchQueuedAgentSessions of several
+// workspaces (nil: all of them), read once: a device's registrations each
+// ask for theirs, coalesced (queuedDispatch).
+func (c *daemonConnection) dispatchQueuedAgentSessionsIn(workspaceIDs map[string]bool) {
+	unsettled, err := c.unsettledSessionsIn(workspaceIDs)
 	if err != nil {
 		c.reply(wsEnvelope{Type: wsErrorType, Error: err.Error()})
 		return

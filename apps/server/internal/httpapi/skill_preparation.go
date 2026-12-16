@@ -28,7 +28,11 @@ func skillPreparationChanged(resources []string) bool {
 // Coalesce changes and recompute current selections, never prewarm the whole
 // library. Offline devices catch up on hello. This is disposable preparation,
 // not a session, an authorization grant or a durable background job.
-func (h *DaemonHub) queueSkillPreparation() {
+// Without devices it prepares every connected device (the library or a
+// selection changed); with them, only those (they registered): a burst of
+// reconnecting devices no longer reads every device's workspaces for each
+// registration (CHAT-38).
+func (h *DaemonHub) queueSkillPreparation(deviceIDs ...string) {
 	if h == nil || h.isShuttingDown() {
 		return
 	}
@@ -40,6 +44,15 @@ func (h *DaemonHub) queueSkillPreparation() {
 	}
 	h.skillWarmMu.Lock()
 	h.skillWarmDirty = true
+	if len(deviceIDs) == 0 {
+		h.skillWarmAll = true
+	}
+	for _, deviceID := range deviceIDs {
+		if h.skillWarmDevices == nil {
+			h.skillWarmDevices = map[string]bool{}
+		}
+		h.skillWarmDevices[deviceID] = true
+	}
 	if h.skillWarmRunning {
 		h.skillWarmMu.Unlock()
 		return
@@ -51,10 +64,17 @@ func (h *DaemonHub) queueSkillPreparation() {
 			time.Sleep(250 * time.Millisecond)
 			h.skillWarmMu.Lock()
 			h.skillWarmDirty = false
+			devices := h.skillWarmDevices
+			if h.skillWarmAll {
+				devices = nil
+			}
+			h.skillWarmAll, h.skillWarmDevices = false, nil
 			h.skillWarmMu.Unlock()
 			if !h.isShuttingDown() {
-				ctx, cancel := context.WithTimeout(h.work.ctx, 15*time.Second)
-				if err := h.prepareSelectedSkills(ctx); err != nil && !h.isShuttingDown() {
+				// One pass reads each fact once (an owner's defaults, a
+				// bundle selection) however many workspaces ask it.
+				ctx, cancel := context.WithTimeout(store.WithReadMemo(h.work.ctx), 15*time.Second)
+				if err := h.prepareSelectedSkills(ctx, devices); err != nil && !h.isShuttingDown() {
 					log.Printf("Skill prewarm selection: %v", err)
 				}
 				cancel()
@@ -75,7 +95,9 @@ func (h *DaemonHub) queueSkillPreparation() {
 	}
 }
 
-func (h *DaemonHub) prepareSelectedSkills(ctx context.Context) error {
+// prepareSelectedSkills sends the connected devices among devices (nil:
+// every connected device) the skills their workspaces' sessions get.
+func (h *DaemonHub) prepareSelectedSkills(ctx context.Context, devices map[string]bool) error {
 	workspaces, err := h.store.ListWorkspaces(ctx)
 	if err != nil {
 		return err
@@ -83,7 +105,9 @@ func (h *DaemonHub) prepareSelectedSkills(ctx context.Context) error {
 	byDevice := map[string][]store.SessionSkillRef{}
 	h.mu.Lock()
 	for device := range h.connections {
-		byDevice[device] = []store.SessionSkillRef{}
+		if devices == nil || devices[device] {
+			byDevice[device] = []store.SessionSkillRef{}
+		}
 	}
 	h.mu.Unlock()
 	seen := map[string]map[string]bool{}
@@ -91,14 +115,14 @@ func (h *DaemonHub) prepareSelectedSkills(ctx context.Context) error {
 		if workspace.ArchivedAt != "" || workspace.UnavailableOnDevice != nil {
 			continue
 		}
-		if h.connectionFor(workspace.DeviceID) == nil {
+		if _, wanted := byDevice[workspace.DeviceID]; !wanted || h.connectionFor(workspace.DeviceID) == nil {
 			continue
 		}
 		refs, _, err := workspaceSkillRefs(ctx, h.store, workspace.ID)
 		if err != nil {
 			return err
 		}
-		if refs, _, err = deviceSkillRefs(ctx, h.store, refs, workspace.DeviceID); err != nil {
+		if refs, _, err = deviceSkillRefs(ctx, h.store, &h.bundles, refs, workspace.DeviceID); err != nil {
 			return err
 		}
 		// Runtime-specific built-ins are small, verified immutable versions.

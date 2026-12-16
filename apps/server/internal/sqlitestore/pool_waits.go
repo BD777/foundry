@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -89,6 +90,13 @@ type poolUses struct {
 	taken [2]atomic.Uint64
 	mu    sync.Mutex
 	sites [2]map[string]int
+	// traced, while set, counts every use by site (TracePoolUses).
+	traced atomic.Pointer[poolTrace]
+}
+
+type poolTrace struct {
+	mu    sync.Mutex
+	sites map[string]int
 }
 
 func newPoolUses() *poolUses {
@@ -102,6 +110,12 @@ func (u *poolUses) note(pool int) {
 		return
 	}
 	u.taken[pool].Add(1)
+	if trace := u.traced.Load(); trace != nil {
+		site := []string{"writer", "read"}[pool] + " " + poolUseSite()
+		trace.mu.Lock()
+		trace.sites[site]++
+		trace.mu.Unlock()
+	}
 	if !u.on.Load() || u.seen.Add(1)%poolUseSample != 0 {
 		return
 	}
@@ -120,6 +134,23 @@ func (s *Store) PoolUseCounts() (writer, read uint64) {
 		return 0, 0
 	}
 	return s.poolUses.taken[writerPool].Load(), s.poolUses.taken[readPool].Load()
+}
+
+// TracePoolUses counts every use of the pools from now on by its site
+// ("writer|read storeMethod <- caller") until the returned stop, which
+// answers the counts. Tests measure where a flow's database cost goes.
+func (s *Store) TracePoolUses() (stop func() map[string]int) {
+	if s.poolUses == nil {
+		return func() map[string]int { return map[string]int{} }
+	}
+	trace := &poolTrace{sites: map[string]int{}}
+	s.poolUses.traced.Store(trace)
+	return func() map[string]int {
+		s.poolUses.traced.CompareAndSwap(trace, nil)
+		trace.mu.Lock()
+		defer trace.mu.Unlock()
+		return maps.Clone(trace.sites)
+	}
 }
 
 // take returns what was counted since the last look, as text for the log

@@ -48,8 +48,12 @@ type DaemonHub struct {
 	skillWarmMu         sync.Mutex
 	skillWarmDirty      bool
 	skillWarmRunning    bool
-	skillScans          map[string]*skillScan
-	skillScansMu        sync.Mutex
+	// skillWarmAll and skillWarmDevices: what the next preparation pass
+	// covers, every connected device or the named ones (queueSkillPreparation).
+	skillWarmAll     bool
+	skillWarmDevices map[string]bool
+	skillScans       map[string]*skillScan
+	skillScansMu     sync.Mutex
 	// skillScanAnswers keeps each device's last scan answer (skills.go).
 	skillScanAnswers keptSkillScans
 	// onDeviceConnected runs once per daemon hello, until that socket closes.
@@ -115,6 +119,13 @@ type DaemonHub struct {
 	connectorProgress connectorProgressBoard
 	// probeAfter and probeWindow override daemonProbeAfter/Window in tests.
 	probeAfter, probeWindow time.Duration
+	// runtimeStates and connectSpread keep a burst of reconnecting devices
+	// from writing what the store holds and from starting their follow-up
+	// work at once (device_reconnect_load.go).
+	runtimeStates runtimeStates
+	connectSpread connectSpread
+	// bundles caches the bundle reads of deviceSkillRefs (bundle_reads.go).
+	bundles bundleReads
 }
 
 // daemonReadTimeout is the default readTimeout: two missed 30s pings.
@@ -131,6 +142,7 @@ func NewDaemonHub(store Backend, notifiers daemonNotifiers, allowedOrigin string
 		store:           store,
 		subagents:       newSubagentListCache(),
 		readTimeout:     daemonReadTimeout,
+		connectSpread:   connectSpread{step: connectSpreadStep},
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
 				return webSocketOriginAllowed(allowedOrigin, r)
@@ -442,17 +454,20 @@ func (c *daemonConnection) syncRegistration(registration store.DaemonRegistratio
 	}
 	c.hub.connectionEstablished(deviceID)
 	if c.hub.onEvidenceConnected != nil && registration.Workspace.ID != "" {
-		c.hub.work.Go(func() {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			go func() {
-				select {
-				case <-c.done:
-					cancel()
-				case <-ctx.Done():
-				}
-			}()
-			c.hub.onEvidenceConnected(ctx, registration.Workspace.ID)
+		// In the device's turn of a connect burst (afterConnectSpread).
+		c.hub.afterConnectSpread(c.lifetime, deviceID, func() {
+			c.hub.work.Go(func() {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				go func() {
+					select {
+					case <-c.done:
+						cancel()
+					case <-ctx.Done():
+					}
+				}()
+				c.hub.onEvidenceConnected(ctx, registration.Workspace.ID)
+			})
 		})
 	}
 	return nil

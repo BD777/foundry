@@ -17,6 +17,10 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
+// Devices a test connects start their follow-up work at once; the tests of
+// the spread set their server's step themselves.
+func init() { connectSpreadStep = 0 }
+
 // testOwner is the account package tests act as unless a test logs in for
 // real through the auth routes.
 var testOwner = store.User{

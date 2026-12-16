@@ -387,7 +387,7 @@ func (s *Store) SetDeviceStatus(ctx context.Context, id string, status string, l
 // deviceDisplayName is the name a person gave the device, if any.
 func (s *Store) deviceDisplayName(ctx context.Context, id string) (string, error) {
 	var name string
-	err := s.conn().QueryRowContext(ctx, `SELECT name FROM device_display_names WHERE device_id = ?`, id).Scan(&name)
+	err := s.reader().QueryRowContext(ctx, `SELECT name FROM device_display_names WHERE device_id = ?`, id).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -623,6 +623,10 @@ func (s *Store) saveDevice(ctx context.Context, value store.DeviceProjection, up
 	if err != nil {
 		return err
 	}
+	// A registration carries no runtime state: the heartbeat's sample
+	// (SaveDeviceRuntimeState) stays. Dropping it made every registration
+	// a device change announced to every browser, and the next heartbeat
+	// write it again (CHAT-38).
 	_, err = s.conn().ExecContext(ctx, `INSERT INTO devices
 		(id, label, status, last_seen_label, payload_json, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?)
@@ -630,7 +634,11 @@ func (s *Store) saveDevice(ctx context.Context, value store.DeviceProjection, up
 			label = excluded.label,
 			status = excluded.status,
 			last_seen_label = excluded.last_seen_label,
-			payload_json = excluded.payload_json,
+			payload_json = CASE
+				WHEN json_type(excluded.payload_json, '$.runtimeState') IS NULL
+					AND json_type(devices.payload_json, '$.runtimeState') = 'object'
+				THEN json_set(excluded.payload_json, '$.runtimeState', json(json_extract(devices.payload_json, '$.runtimeState')))
+				ELSE excluded.payload_json END,
 			updated_at = excluded.updated_at`,
 		value.ID,
 		value.Label,
