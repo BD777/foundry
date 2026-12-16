@@ -162,6 +162,12 @@ func resolveDeliverable(d *store.PersonalAgentItemDeliverable, old store.Persona
 	}
 	d.Verification = old.Verification
 	d.VerificationStale = false
+	// Foundry alone records an unchecked delivery; new evidence or another
+	// state makes it out of date.
+	d.UncheckedDelivery = old.UncheckedDelivery
+	if evidenceChanged || stateChanged {
+		d.UncheckedDelivery = nil
+	}
 	return change, nil
 }
 
@@ -228,11 +234,16 @@ func applyDeliverableAction(item *store.PersonalAgentListItem, actor, now string
 	if action == nil {
 		return nil, nil
 	}
-	if action.Kind == "verify" {
+	switch {
+	case action.Kind == "verify":
 		if (actor != store.PersonalAgentActorAssistant && actor != store.PersonalAgentActorSession) || item.WritingSessionID == "" || action.ID == "" || action.Verification == nil {
 			return nil, invalidDeliverable("verification requires a session, deliverableId and verification")
 		}
-	} else if actor != store.PersonalAgentActorPerson {
+	case action.Kind == "unchecked":
+		if actor == store.PersonalAgentActorPerson || action.ID == "" || action.UncheckedDelivery == nil {
+			return nil, invalidDeliverable("Foundry records an unchecked delivery of a session's write")
+		}
+	case actor != store.PersonalAgentActorPerson:
 		return nil, invalidDeliverable("deliverable %s is a person action", action.Kind)
 	}
 	var events []deliverableEvent
@@ -261,6 +272,15 @@ func applyDeliverableAction(item *store.PersonalAgentListItem, actor, now string
 
 func changeDeliverable(d *store.PersonalAgentItemDeliverable, action *store.ItemDeliverableAction, sessionID, now string) (string, store.PersonalAgentItemEventDetail, error) {
 	var detail store.PersonalAgentItemEventDetail
+	switch {
+	case action.Kind == "unchecked":
+		record := *action.UncheckedDelivery
+		record.At = now
+		d.UncheckedDelivery = &record
+		return "", detail, nil
+	case action.Kind == "accept" && action.Unchecked:
+		return acceptUnchecked(d, now)
+	}
 	if d.State != store.PersonalAgentItemDeliverableStateDelivered {
 		return "", detail, invalidDeliverable("deliverable %q must be delivered to %s", d.ID, action.Kind)
 	}
@@ -297,6 +317,44 @@ func changeDeliverable(d *store.PersonalAgentItemDeliverable, action *store.Item
 	default:
 		return "", detail, invalidDeliverable("unknown deliverable action %q", action.Kind)
 	}
+}
+
+// acceptUnchecked is the person's accept of a delivery Foundry could not
+// check: the deliverable becomes delivered with what the session delivered,
+// and accepted, noted as unchecked. A reference Foundry checked and found
+// wrong is never recorded as unchecked, so it never passes this way.
+func acceptUnchecked(d *store.PersonalAgentItemDeliverable, now string) (string, store.PersonalAgentItemEventDetail, error) {
+	var detail store.PersonalAgentItemEventDetail
+	record := d.UncheckedDelivery
+	if record == nil || record.AcceptedAt != "" {
+		return "", detail, invalidDeliverable("deliverable %q has no delivery Foundry could not check: accepting without the check covers only files on a computer that was offline or did not answer, never a reference found missing or wrong", d.ID)
+	}
+	if d.State != store.PersonalAgentItemDeliverableStateDelivered {
+		d.State, d.Refs = store.PersonalAgentItemDeliverableStateDelivered, slices.Clone(record.Refs)
+		if record.Conclusion != "" {
+			d.Conclusion = record.Conclusion
+		}
+		d.DeliveredAt, d.DeliveredBySessionID, d.EvidenceUpdatedAt = now, record.SessionID, now
+	}
+	accepted := *record
+	accepted.AcceptedAt, accepted.Note = now, uncheckedNote(record.Problems)
+	d.AcceptedAt, d.UncheckedDelivery = now, &accepted
+	detail.Reason = accepted.Note
+	if v := d.Verification; v != nil {
+		detail.Verdict, detail.SessionID = v.Verdict, v.VerifierSessionID
+		detail.VerificationStale = store.DeliverableVerificationStale(*d)
+	}
+	return store.PersonalAgentItemEventDeliverableAccepted, detail, nil
+}
+
+// uncheckedNote is the verification note of an unchecked acceptance.
+func uncheckedNote(problems []store.PersonalAgentItemDeliverableUncheckedRef) string {
+	for _, problem := range problems {
+		if problem.Reason == store.PersonalAgentItemDeliverableUncheckedRefReasonDeviceUnreachable {
+			return "unchecked: device not answering"
+		}
+	}
+	return "unchecked: device offline"
 }
 
 func (s *Store) recordDeliverableChanges(ctx context.Context, item store.PersonalAgentListItem, actor, now string, previous *store.PersonalAgentItemPlan, changes []store.PersonalAgentItemDeliverableChange, events []deliverableEvent) error {

@@ -265,6 +265,7 @@ export function itemEventLabel(
         ? t(`items.deliverables.review.${detail.verdict}`)
         : t("items.event.deliverableVerified");
     case "deliverable_accepted": {
+      if (detail.reason) return t("items.event.acceptedUnchecked");
       const verification = detail.verificationStale
         ? t("items.deliverables.review.stale")
         : detail.verdict

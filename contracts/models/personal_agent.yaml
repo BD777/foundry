@@ -1037,6 +1037,67 @@ components:
           description: When this deliverable last changed.
           type: string
           readOnly: true
+        uncheckedDelivery:
+          $ref: "#/components/schemas/PersonalAgentItemDeliverableUncheckedDelivery"
+          x-go-type-skip-optional-pointer: false
+          readOnly: true
+    PersonalAgentItemDeliverableUncheckedDelivery:
+      description: >-
+        A delivery Foundry refused because it could not check the files it
+        names: their computer was offline or did not answer. Foundry keeps
+        what was delivered and why it was not checked. Only the person may
+        accept it without the check (deliverables/accept with unchecked); a
+        reference Foundry checked and found wrong is never recorded here.
+      type: object
+      required: [at, refs, problems]
+      additionalProperties: false
+      properties:
+        at:
+          description: When Foundry refused the delivery (RFC 3339).
+          type: string
+        sessionId:
+          description: The session that delivered.
+          type: string
+        refs:
+          description: The references delivered.
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentItemDeliverableRef"
+        conclusion:
+          description: The conclusion delivered with them.
+          type: string
+        problems:
+          description: Each reference Foundry could not check.
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentItemDeliverableUncheckedRef"
+        acceptedAt:
+          description: When the person accepted the delivery without the check.
+          type: string
+        note:
+          description: >-
+            The verification note of that acceptance, such as "unchecked:
+            device offline".
+          type: string
+    PersonalAgentItemDeliverableUncheckedRef:
+      description: A reference Foundry could not check, and why.
+      type: object
+      required: [ref, reason]
+      additionalProperties: false
+      properties:
+        ref:
+          $ref: "#/components/schemas/PersonalAgentItemDeliverableRef"
+        reason:
+          description: >-
+            device_offline (its computer is not connected) or
+            device_unreachable (it did not answer in time).
+          type: string
+          enum: [device_offline, device_unreachable]
+        deviceId:
+          type: string
+        deviceLabel:
+          description: The computer's name when Foundry refused.
+          type: string
     PersonalAgentItemDeliverableCreator:
       description: Foundry records the person or writing session that first added the deliverable.
       type: object
@@ -1092,7 +1153,8 @@ components:
     PersonalAgentItemDeliverableActionInput:
       description: >-
         A person's revision-guarded accept or reject of one delivered
-        deliverable. A rejection is recorded on the deliverable; the Web sends
+        deliverable, or (unchecked) their acceptance of a delivery Foundry
+        could not check. A rejection is recorded on the deliverable; the Web sends
         it to the item conversation with the person's other changes.
       type: object
       required: [revision, deliverableId]
@@ -1105,6 +1167,13 @@ components:
         text:
           description: The person's rejection message, 1 to 500 characters.
           type: string
+        unchecked:
+          description: >-
+            Accept the delivery Foundry could not check (the deliverable's
+            uncheckedDelivery): it becomes delivered and accepted, noted as
+            unchecked. Only for references whose computer was offline or did
+            not answer.
+          type: boolean
     PersonalAgentItemDeliverableRef:
       description: A session, pull request, file or link a deliverable produced or rests on.
       type: object

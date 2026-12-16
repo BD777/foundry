@@ -150,6 +150,24 @@ func (e PersonalAgentItemDeliverableRefKind) Valid() bool {
 	}
 }
 
+// Defines values for PersonalAgentItemDeliverableUncheckedRefReason.
+const (
+	PersonalAgentItemDeliverableUncheckedRefReasonDeviceOffline     PersonalAgentItemDeliverableUncheckedRefReason = "device_offline"
+	PersonalAgentItemDeliverableUncheckedRefReasonDeviceUnreachable PersonalAgentItemDeliverableUncheckedRefReason = "device_unreachable"
+)
+
+// Valid indicates whether the value is a known member of the PersonalAgentItemDeliverableUncheckedRefReason enum.
+func (e PersonalAgentItemDeliverableUncheckedRefReason) Valid() bool {
+	switch e {
+	case PersonalAgentItemDeliverableUncheckedRefReasonDeviceOffline:
+		return true
+	case PersonalAgentItemDeliverableUncheckedRefReasonDeviceUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PersonalAgentItemDeliverableVerdict.
 const (
 	PersonalAgentItemDeliverableVerdictFailed    PersonalAgentItemDeliverableVerdict = "failed"
@@ -645,18 +663,24 @@ type PersonalAgentItemDeliverable struct {
 
 	// UpdatedAt When this deliverable last changed.
 	UpdatedAt string `json:"updatedAt,omitempty"`
+
+	// UncheckedDelivery A delivery Foundry refused because it could not check the files it names: their computer was offline or did not answer. Foundry keeps what was delivered and why it was not checked. Only the person may accept it without the check (deliverables/accept with unchecked); a reference Foundry checked and found wrong is never recorded here.
+	UncheckedDelivery *PersonalAgentItemDeliverableUncheckedDelivery `json:"uncheckedDelivery,omitempty"`
 }
 
 // PersonalAgentItemDeliverableState defines model for PersonalAgentItemDeliverable.State.
 type PersonalAgentItemDeliverableState string
 
-// PersonalAgentItemDeliverableActionInput A person's revision-guarded accept or reject of one delivered deliverable. A rejection is recorded on the deliverable; the Web sends it to the item conversation with the person's other changes.
+// PersonalAgentItemDeliverableActionInput A person's revision-guarded accept or reject of one delivered deliverable, or (unchecked) their acceptance of a delivery Foundry could not check. A rejection is recorded on the deliverable; the Web sends it to the item conversation with the person's other changes.
 type PersonalAgentItemDeliverableActionInput struct {
 	Revision      int    `json:"revision"`
 	DeliverableID string `json:"deliverableId"`
 
 	// Text The person's rejection message, 1 to 500 characters.
 	Text string `json:"text,omitempty"`
+
+	// Unchecked Accept the delivery Foundry could not check (the deliverable's uncheckedDelivery): it becomes delivered and accepted, noted as unchecked. Only for references whose computer was offline or did not answer.
+	Unchecked bool `json:"unchecked,omitempty"`
 }
 
 // PersonalAgentItemDeliverableChange defines model for PersonalAgentItemDeliverableChange.
@@ -700,6 +724,46 @@ type PersonalAgentItemDeliverableRef struct {
 
 // PersonalAgentItemDeliverableRefKind defines model for PersonalAgentItemDeliverableRef.Kind.
 type PersonalAgentItemDeliverableRefKind string
+
+// PersonalAgentItemDeliverableUncheckedDelivery A delivery Foundry refused because it could not check the files it names: their computer was offline or did not answer. Foundry keeps what was delivered and why it was not checked. Only the person may accept it without the check (deliverables/accept with unchecked); a reference Foundry checked and found wrong is never recorded here.
+type PersonalAgentItemDeliverableUncheckedDelivery struct {
+	// At When Foundry refused the delivery (RFC 3339).
+	At string `json:"at"`
+
+	// SessionID The session that delivered.
+	SessionID string `json:"sessionId,omitempty"`
+
+	// Refs The references delivered.
+	Refs jsonempty.List[PersonalAgentItemDeliverableRef] `json:"refs"`
+
+	// Conclusion The conclusion delivered with them.
+	Conclusion string `json:"conclusion,omitempty"`
+
+	// Problems Each reference Foundry could not check.
+	Problems jsonempty.List[PersonalAgentItemDeliverableUncheckedRef] `json:"problems"`
+
+	// AcceptedAt When the person accepted the delivery without the check.
+	AcceptedAt string `json:"acceptedAt,omitempty"`
+
+	// Note The verification note of that acceptance, such as "unchecked: device offline".
+	Note string `json:"note,omitempty"`
+}
+
+// PersonalAgentItemDeliverableUncheckedRef A reference Foundry could not check, and why.
+type PersonalAgentItemDeliverableUncheckedRef struct {
+	// Ref A session, pull request, file or link a deliverable produced or rests on.
+	Ref PersonalAgentItemDeliverableRef `json:"ref"`
+
+	// Reason device_offline (its computer is not connected) or device_unreachable (it did not answer in time).
+	Reason   PersonalAgentItemDeliverableUncheckedRefReason `json:"reason"`
+	DeviceID string                                         `json:"deviceId,omitempty"`
+
+	// DeviceLabel The computer's name when Foundry refused.
+	DeviceLabel string `json:"deviceLabel,omitempty"`
+}
+
+// PersonalAgentItemDeliverableUncheckedRefReason device_offline (its computer is not connected) or device_unreachable (it did not answer in time).
+type PersonalAgentItemDeliverableUncheckedRefReason string
 
 // PersonalAgentItemDeliverableVerdict defines model for PersonalAgentItemDeliverableVerdict.
 type PersonalAgentItemDeliverableVerdict string

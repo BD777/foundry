@@ -14,7 +14,7 @@ import {
   fileRefTarget,
 } from "../../components/workspace/document-refs";
 import { WorkspaceFileButton } from "../../components/workspace/workspace-file-preview";
-import { awaitsAcceptance } from "./items-model";
+import { awaitsAcceptance, uncheckedDelivery } from "./items-model";
 
 export type OpenTrackedChat = (id: string, trigger: HTMLElement) => void;
 
@@ -163,17 +163,19 @@ export function DeliverableRow({
   onOpen: MouseEventHandler<HTMLButtonElement>;
 }) {
   const { t } = useTranslation("personalAgent");
-  const priority = awaitsAcceptance(value)
-    ? "awaitingAcceptance"
-    : missingStandard(value)
-      ? "missingStandard"
-      : value.verification?.verdict === "failed"
-        ? "failed"
-        : value.verificationStale
-          ? "stale"
-          : value.acceptedAt
-            ? "accepted"
-            : undefined;
+  const priority = uncheckedDelivery(value)
+    ? "notVerified"
+    : awaitsAcceptance(value)
+      ? "awaitingAcceptance"
+      : missingStandard(value)
+        ? "missingStandard"
+        : value.verification?.verdict === "failed"
+          ? "failed"
+          : value.verificationStale
+            ? "stale"
+            : value.acceptedAt
+              ? "accepted"
+              : undefined;
   const status = t(`items.deliverables.state.${value.state}`);
   return (
     <ContextRow className="items-start gap-2 px-0 py-1" onClick={onOpen}>

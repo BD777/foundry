@@ -2351,6 +2351,112 @@ test("review actions use the item revision and any deliverable can be dropped or
   }
 });
 
+test("a delivery Foundry could not check names the file and computer, and only the person accepts it without the check", async () => {
+  const offlineRef = {
+    kind: "file",
+    ref: "out/report.md",
+    workspaceId: "ws_away",
+  };
+  const record = {
+    at: nowIso,
+    sessionId: "sess_writer",
+    refs: [offlineRef],
+    problems: [
+      {
+        ref: offlineRef,
+        reason: "device_offline",
+        deviceId: "dev_away",
+        deviceLabel: "Studio Mac",
+      },
+    ],
+  };
+  const pending = delivery("Report", {
+    state: "in_progress",
+    note: "Writing",
+    uncheckedDelivery: record,
+  });
+  const accepted = delivery("Summary", {
+    state: "delivered",
+    acceptedAt: nowIso,
+    refs: [offlineRef],
+    uncheckedDelivery: {
+      ...record,
+      acceptedAt: nowIso,
+      note: "unchecked: device offline",
+    },
+  });
+  const selected = deliveryItem([pending, accepted]);
+  answer = (method, url) =>
+    method === "POST" && url.pathname.includes("/items/delivery/deliverables/")
+      ? selected
+      : undefined;
+  const page = await mount(
+    ItemDetail,
+    detailProps({ item: selected, events: [] }),
+  );
+  try {
+    const rail = page.container.querySelector(
+      'section[aria-label="Deliverables"]',
+    );
+    assert.deepEqual(
+      [...rail.querySelectorAll("button strong + span")].map(
+        (element) => element.textContent,
+      ),
+      ["Delivery not verified", "Accepted by you"],
+    );
+    const pane = await openReadingPane(page.container, /^Edit$/);
+    const cardOf = (text) =>
+      [...pane.querySelectorAll("article")].find(
+        (element) => element.querySelector("h3")?.textContent === text,
+      );
+    const card = cardOf("Deliverable Report");
+    const notice = card.querySelector('[role="status"]');
+    assert.ok(notice, "the card shows the unchecked delivery");
+    assert.match(notice.textContent, /^Delivery not verified/);
+    assert.match(
+      notice.textContent,
+      /out\/report\.md on Studio Mac \(offline\)/,
+    );
+    assert.match(
+      notice.textContent,
+      /found missing can’t be accepted this way/,
+    );
+    assert.equal(
+      [...card.querySelectorAll("button")].some(
+        (button) => button.textContent.trim() === "Send back",
+      ),
+      false,
+      "nothing delivered to send back",
+    );
+    calls.length = 0;
+    await act(async () =>
+      namedButton(card, "Accept without the check").click(),
+    );
+    assert.deepEqual(
+      calls
+        .filter(({ method }) => method === "POST")
+        .map(({ path, body }) => [path, body]),
+      [
+        [
+          "/api/assistants/asst_1/items/delivery/deliverables/accept",
+          { revision: 8, deliverableId: "Report", unchecked: true },
+        ],
+      ],
+    );
+    const done = cardOf("Deliverable Summary");
+    assert.equal(done.querySelector('[role="status"]'), null);
+    assert.match(done.textContent, /Accepted without the check/);
+    assert.equal(
+      [...done.querySelectorAll("button")].some((button) =>
+        /Accept/.test(button.textContent),
+      ),
+      false,
+    );
+  } finally {
+    await page.unmount();
+  }
+});
+
 test("deliverable changes show at once and reach the assistant as one message", async () => {
   const plan = delivery("d1", { text: "Price table" });
   const shipped = delivery("d2", { text: "Release notes", state: "planned" });
