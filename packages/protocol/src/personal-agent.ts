@@ -269,6 +269,8 @@ export interface FeishuCardCallbackHealth {
   status: FeishuCardCallbackStatus;
   lastCallbackAt?: string;
   lastButtonCardAt?: string;
+  /** When the test notice, whose one button proves presses come back, last went out. */
+  lastProbeAt?: string;
 }
 
 export interface PersonalAgentNotifyInstancesResult {

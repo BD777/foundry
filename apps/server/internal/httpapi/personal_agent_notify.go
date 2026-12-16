@@ -437,8 +437,7 @@ func (s *Server) listPersonalAgentNotifyInstances(ctx context.Context, agent sto
 }
 
 // handleSendPersonalAgentTestNotice sends one test notice to the chosen
-// connector instance and reports the send's result. It goes straight to the
-// sink, not the queue, so it is not stored as a notice that could be answered.
+// connector instance and reports the send's result (sendPersonalAgentTestNotice).
 func (s *Server) handleSendPersonalAgentTestNotice(w http.ResponseWriter, r *http.Request) {
 	agent, ok := s.personalAgentOf(w, r)
 	if !ok {
@@ -456,35 +455,22 @@ func (s *Server) handleSendPersonalAgentTestNotice(w http.ResponseWriter, r *htt
 }
 
 // sendPersonalAgentTestNotice sends the test notice that the Settings route
-// and assistant_settings both send. It goes straight to the sink, not the
-// queue, so it is not stored as a notice that could be answered.
+// and assistant_settings both send: the bot's card-callback probe, whose one
+// button proves presses reach Foundry once pressed (feishu.SendNoticeProbe).
+// It goes straight to the bot, not the notice queue, so it is not stored as a
+// notice and answers no item.
 func (s *Server) sendPersonalAgentTestNotice(ctx context.Context, agent store.PersonalAgent, instanceID string) PersonalAgentNotifyTestResult {
-	notice := store.PersonNotice{
-		ID:          uuid.NewString(),
-		UserID:      agent.UserID,
-		AssistantID: agent.ID,
-		Kind:        "question",
-		Title:       "[测试] Foundry 通知联调",
-		Text:        "这是一条测试通知，用于确认 Foundry 能把通知发到你的自聊。无需处理。",
-		SinkID:      noticeSinkID(instanceID),
-		CreatedAt:   time.Now().UTC(),
-	}
 	result := PersonalAgentNotifyTestResult{Status: "failed"}
 	if instanceID != feishu.NoticeSinkID {
 		result.Reason = notifyOnlyBotMessage
 		return result
 	}
-	sink, ok := s.resolveNoticeSink(notice.SinkID)
-	if !ok {
-		result.Reason = "the connector instance id is empty"
-		return result
-	}
-	sent, err := sink.Send(ctx, notice)
+	messageID, err := s.feishu.SendNoticeProbe(ctx, agent.UserID, agent.ID, uuid.NewString())
 	if err != nil {
 		result.Reason = err.Error()
-	} else {
-		result.Status = "sent"
-		result.MessageID = sent.ProviderMessageID
+		return result
 	}
+	result.Status = "sent"
+	result.MessageID = messageID
 	return result
 }

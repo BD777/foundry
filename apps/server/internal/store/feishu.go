@@ -136,13 +136,15 @@ type FeishuAppWorkspaceUse struct {
 
 // FeishuCardCallbacks is what the server saw of a Feishu app's card
 // callbacks (card.action.trigger): when it last sent a card with buttons, when
-// a press last came back, and since when its button cards went unanswered (the
-// first one sent after the last press). Zero times are "never".
+// a press last came back, since when its button cards went unanswered (the
+// first one sent after the last press), and when it last sent the test
+// notice, whose one button exists to be pressed. Zero times are "never".
 type FeishuCardCallbacks struct {
 	ClientID         string
 	LastButtonCardAt time.Time
 	UnansweredSince  time.Time
 	LastCallbackAt   time.Time
+	LastProbeAt      time.Time
 }
 
 type FeishuChatThread struct {
@@ -219,6 +221,9 @@ type FeishuBotStore interface {
 	// RecordFeishuButtonCard notes that a card with callback buttons went out
 	// on Feishu app clientID.
 	RecordFeishuButtonCard(ctx context.Context, clientID string, at time.Time) error
+	// RecordFeishuNoticeProbe notes that the test notice, a card with one
+	// callback button, went out on Feishu app clientID.
+	RecordFeishuNoticeProbe(ctx context.Context, clientID string, at time.Time) error
 	// RecordFeishuCardCallback notes that a card.action.trigger of Feishu app
 	// clientID arrived.
 	RecordFeishuCardCallback(ctx context.Context, clientID string, at time.Time) error
@@ -245,4 +250,6 @@ type FeishuCardCallbackHealth struct {
 	Status           FeishuCardCallbackStatus `json:"status"`
 	LastCallbackAt   string                   `json:"lastCallbackAt,omitempty"`
 	LastButtonCardAt string                   `json:"lastButtonCardAt,omitempty"`
+	// LastProbeAt is when the test notice last went out on the app.
+	LastProbeAt string `json:"lastProbeAt,omitempty"`
 }

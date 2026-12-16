@@ -38,6 +38,7 @@ export {
   assistantChannels,
   assistantKnowledge,
   assistantMaintenance,
+  assistantNotifyInstances,
   assistantRuns,
   readAssistantChannels,
   readKnowledgeEntries,

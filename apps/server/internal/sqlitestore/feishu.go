@@ -98,13 +98,30 @@ func (s *Store) setupFeishu(ctx context.Context) error {
 			client_id TEXT PRIMARY KEY,
 			last_button_card_at TEXT NOT NULL DEFAULT '',
 			unanswered_since TEXT NOT NULL DEFAULT '',
-			last_callback_at TEXT NOT NULL DEFAULT ''
+			last_callback_at TEXT NOT NULL DEFAULT '',
+			last_probe_at TEXT NOT NULL DEFAULT ''
 		)`,
 	}
 	for _, statement := range statements {
 		if _, err := s.conn().ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("migrate sqlite feishu: %w", err)
 		}
+	}
+	return s.addFeishuCardProbeColumn(ctx)
+}
+
+// addFeishuCardProbeColumn adds last_probe_at to a card callback table made
+// before it existed; a fresh table gets it from its CREATE TABLE.
+func (s *Store) addFeishuCardProbeColumn(ctx context.Context) error {
+	var present int
+	if err := s.conn().QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('feishu_card_callbacks') WHERE name = 'last_probe_at'`).Scan(&present); err != nil {
+		return fmt.Errorf("check feishu card probe column: %w", err)
+	}
+	if present > 0 {
+		return nil
+	}
+	if _, err := s.conn().ExecContext(ctx, `ALTER TABLE feishu_card_callbacks ADD COLUMN last_probe_at TEXT NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("add feishu card probe column: %w", err)
 	}
 	return nil
 }
@@ -421,7 +438,20 @@ func (s *Store) RecordFeishuButtonCard(ctx context.Context, clientID string, at 
 		clientID, when, when); err != nil {
 		return fmt.Errorf("record a button card of feishu app %s: %w", clientID, err)
 	}
-	return nil
+	return s.feishuCardCallbacksChanged(ctx, clientID)
+}
+
+func (s *Store) RecordFeishuNoticeProbe(ctx context.Context, clientID string, at time.Time) error {
+	when := formatTime(at)
+	if _, err := s.conn().ExecContext(ctx, `INSERT INTO feishu_card_callbacks (client_id, last_button_card_at, unanswered_since, last_probe_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (client_id) DO UPDATE SET
+			last_button_card_at = excluded.last_button_card_at,
+			last_probe_at = excluded.last_probe_at,
+			unanswered_since = CASE WHEN feishu_card_callbacks.unanswered_since = '' THEN excluded.unanswered_since ELSE feishu_card_callbacks.unanswered_since END`,
+		clientID, when, when, when); err != nil {
+		return fmt.Errorf("record the test notice of feishu app %s: %w", clientID, err)
+	}
+	return s.feishuCardCallbacksChanged(ctx, clientID)
 }
 
 func (s *Store) RecordFeishuCardCallback(ctx context.Context, clientID string, at time.Time) error {
@@ -430,14 +460,45 @@ func (s *Store) RecordFeishuCardCallback(ctx context.Context, clientID string, a
 		clientID, formatTime(at)); err != nil {
 		return fmt.Errorf("record a card callback of feishu app %s: %w", clientID, err)
 	}
+	return s.feishuCardCallbacksChanged(ctx, clientID)
+}
+
+// feishuCardCallbacksChanged tells the people whose chats or routes run on
+// Feishu app clientID that its card callbacks changed: their notice settings
+// show them.
+func (s *Store) feishuCardCallbacksChanged(ctx context.Context, clientID string) error {
+	if s.live == nil {
+		return nil
+	}
+	rows, err := s.conn().QueryContext(ctx, `SELECT DISTINCT r.bound_user_id
+		FROM feishu_bot_routes r JOIN external_provider_apps a ON a.id = r.app_id
+		WHERE a.client_id = ? AND r.bound_user_id <> ''`, clientID)
+	if err != nil {
+		return fmt.Errorf("read the people of feishu app %s: %w", clientID, err)
+	}
+	defer rows.Close()
+	var userIDs []string
+	for rows.Next() {
+		var userID string
+		if err := rows.Scan(&userID); err != nil {
+			return fmt.Errorf("read the people of feishu app %s: %w", clientID, err)
+		}
+		userIDs = append(userIDs, userID)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read the people of feishu app %s: %w", clientID, err)
+	}
+	for _, userID := range userIDs {
+		s.accountDataChanged(userID, "", store.AccountDataNotifyInstances)
+	}
 	return nil
 }
 
 func (s *Store) FeishuCardCallbacks(ctx context.Context, clientID string) (store.FeishuCardCallbacks, error) {
 	callbacks := store.FeishuCardCallbacks{ClientID: clientID}
-	var lastButtonCard, unansweredSince, lastCallback string
-	err := s.conn().QueryRowContext(ctx, `SELECT last_button_card_at, unanswered_since, last_callback_at
-		FROM feishu_card_callbacks WHERE client_id = ?`, clientID).Scan(&lastButtonCard, &unansweredSince, &lastCallback)
+	var lastButtonCard, unansweredSince, lastCallback, lastProbe string
+	err := s.conn().QueryRowContext(ctx, `SELECT last_button_card_at, unanswered_since, last_callback_at, last_probe_at
+		FROM feishu_card_callbacks WHERE client_id = ?`, clientID).Scan(&lastButtonCard, &unansweredSince, &lastCallback, &lastProbe)
 	if errors.Is(err, sql.ErrNoRows) {
 		return callbacks, nil
 	}
@@ -447,6 +508,7 @@ func (s *Store) FeishuCardCallbacks(ctx context.Context, clientID string) (store
 	callbacks.LastButtonCardAt = parseStoredTime(lastButtonCard)
 	callbacks.UnansweredSince = parseStoredTime(unansweredSince)
 	callbacks.LastCallbackAt = parseStoredTime(lastCallback)
+	callbacks.LastProbeAt = parseStoredTime(lastProbe)
 	return callbacks, nil
 }
 

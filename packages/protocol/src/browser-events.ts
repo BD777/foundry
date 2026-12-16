@@ -233,7 +233,8 @@ export type AccountDataResource =
   | "assistantInbox"
   | "assistantOperations"
   | "assistantItems"
-  | "assistantItemSeen";
+  | "assistantItemSeen"
+  | "notifyInstances";
 
 /**
  * Data of the person changed (`resources` names it): readers of it read it

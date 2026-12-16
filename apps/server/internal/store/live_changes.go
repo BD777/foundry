@@ -23,6 +23,9 @@ const (
 	// AccountDataAssistantItemSeen: the person saw the answers of the items
 	// the change names (itemIds); nothing else about them changed.
 	AccountDataAssistantItemSeen AccountData = "assistantItemSeen"
+	// AccountDataNotifyInstances: where the person's notices go and whether
+	// the bot's card buttons reach Foundry (GET /api/personal-agent/notify/instances).
+	AccountDataNotifyInstances AccountData = "notifyInstances"
 )
 
 // LiveChangeObserver is told of committed writes to data browsers keep

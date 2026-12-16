@@ -1518,7 +1518,7 @@ export const personalAgent: Translation<typeof en> = {
       notifyTest: "发一条测试通知",
       notifyTesting: "正在发送…",
       notifyTestSent:
-        "测试通知已发出，请到你与 Foundry 机器人的飞书私聊里查看。",
+        "测试通知已发出，请到你与 Foundry 机器人的飞书私聊里点「按钮能用」。",
       notifyTestFailed: "测试通知发送失败。",
       notifyTestFailedWith: "测试通知发送失败：{{reason}}",
       cardCallbacks: {
@@ -1538,7 +1538,10 @@ export const personalAgent: Translation<typeof en> = {
           publish: "创建并发布一个新的应用版本，可能需要企业管理员审核。",
         },
         check:
-          "验证方法：在飞书里点一下下一张 Foundry 卡片上的按钮，然后刷新本页，这里会变成“卡片按钮可用”。",
+          "验证方法：在下面发一条测试通知，到飞书里点它上面的「按钮能用」，这里会变成“卡片按钮可用”。",
+        probeWaiting: "测试通知已发出，等你在飞书里点「按钮能用」…",
+        probeMissed:
+          "测试通知上的点击没有传回 Foundry。多半是飞书还在用旧的应用版本（第 4 步发布新版本），或第 3 步的回调没有保存。改好后再发一条测试通知。",
       },
       notifyKindLabels: {
         question: "提问",

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/feishuevents"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -361,6 +362,8 @@ func (m *WSManager) handleCardAction(ctx context.Context, event feishuevents.Eve
 			CardMessageID: cardMessageID, Option: option, Text: noticeText, PressID: event.ID,
 		}
 		m.settleNoticeCardInBackground(app.client, press, language)
+	case cardActionNoticeProbe:
+		m.answerNoticeProbeInBackground(app.client, cardMessageID, language, time.Now())
 	case cardActionResume:
 		card := BuildAssistantCard(assistantText(language, "runningTitle"), assistantText(language, "running"), "grey")
 		if chat.assistant.route.Stopped {

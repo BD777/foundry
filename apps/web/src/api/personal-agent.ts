@@ -181,7 +181,7 @@ export function getPersonalAgentConnectors(
   return request("GET", `${personalAgentApiBase(assistantId)}/connectors`);
 }
 
-/** Sends one test notice to the chosen connector and reports the result. */
+/** Where the assistant's notices can go, with the bot's card callbacks. */
 export function getPersonalAgentNotifyInstances(
   assistantId: string | undefined,
 ): Promise<PersonalAgentNotifyInstancesResult> {
@@ -191,6 +191,7 @@ export function getPersonalAgentNotifyInstances(
   );
 }
 
+/** Sends one test notice to the chosen connector and reports the result. */
 export function sendPersonalAgentTestNotice(
   assistantId: string | undefined,
   connectorInstanceId: string,

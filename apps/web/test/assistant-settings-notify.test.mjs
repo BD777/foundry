@@ -1,15 +1,27 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import { act, createElement } from "react";
 import { setupDom } from "./harness/dom.mjs";
 
 const { window } = await setupDom({
   url: "https://foundry.example/assistant/settings/entry",
 });
+let stream;
+let streamed = 0;
 globalThis.EventSource = class {
+  readyState = 1;
+  constructor() {
+    stream = this;
+  }
   addEventListener() {}
   close() {}
 };
+function emit(type, payload) {
+  stream?.onmessage?.({
+    lastEventId: `ep-${++streamed}`,
+    data: JSON.stringify({ type, payload }),
+  });
+}
 
 const bot = {
   connectorInstanceId: "builtin:feishu",
@@ -58,6 +70,9 @@ await i18n.changeLanguage("en");
 const { NotifySection } =
   await import("../src/features/personal-agent/settings-notify.tsx");
 const { unsentNotices } = await import("../src/lib/pending-display.ts");
+const { liveStore } = await import("../src/live/index.ts");
+// Each test reads its own server answers; nothing held carries over.
+afterEach(() => liveStore.clear());
 
 async function settle() {
   for (let index = 0; index < 4; index += 1)
@@ -65,6 +80,8 @@ async function settle() {
 }
 
 async function render(draft, change = () => {}, pendingItems) {
+  // Each render reads the server as the test set it up.
+  liveStore.clear();
   const container = window.document.createElement("div");
   window.document.body.append(container);
   const root = createRoot(container);
@@ -444,7 +461,11 @@ test("card callbacks not confirmed yet: the console steps stand out with the app
         guide.textContent,
         /Receive callbacks through persistent connection/,
       );
-      assert.match(guide.textContent, /To check: press a button/);
+      assert.match(
+        guide.textContent,
+        /To check: send a test notice below and press "Buttons work" on it in Feishu/,
+      );
+      assert.doesNotMatch(guide.textContent, /reload/i);
       const link = guide.querySelector(
         'a[href="https://open.feishu.cn/app/cli_notice"]',
       );
@@ -489,4 +510,158 @@ test("no card callbacks listed: nothing about them shows", async () => {
   } finally {
     await page.unmount();
   }
+});
+
+function guideButton(guide) {
+  return [...guide.querySelectorAll("button")].find(
+    (button) => button.textContent.trim() === "Send a test notice",
+  );
+}
+
+test("card buttons not confirmed: the check step holds the test notice action, once", async () => {
+  testResponse = { status: "sent", messageId: "om_probe" };
+  calls.length = 0;
+  const page = await renderWithCallbacks(callbacksOf("unknown"));
+  try {
+    const guide = page.container.querySelector(
+      '[data-card-callbacks="unknown"]',
+    );
+    const check = guide.querySelector("[data-card-callbacks-check]");
+    assert.ok(check, "the guide has its check step");
+    const button = guideButton(check);
+    assert.ok(button, "the test notice action sits at the check step");
+    const everywhere = [...page.container.querySelectorAll("button")].filter(
+      (node) => node.textContent.trim() === "Send a test notice",
+    );
+    assert.equal(everywhere.length, 1, "no second test notice button");
+    await act(async () => button.click());
+    await settle();
+    const sent = calls.find(
+      (call) => call.path === "/api/personal-agent/notify/test",
+    );
+    assert.deepEqual(sent?.body, { connectorInstanceId: "builtin:feishu" });
+  } finally {
+    await page.unmount();
+    notifyInstances = [bot];
+  }
+});
+
+test("the test notice press arriving turns the guide into working, without a reload", async () => {
+  const probeAt = new Date(Date.now() - 10_000).toISOString();
+  const page = await renderWithCallbacks(
+    callbacksOf("not_receiving", {
+      lastButtonCardAt: probeAt,
+      lastProbeAt: probeAt,
+    }),
+  );
+  try {
+    const guide = page.container.querySelector(
+      '[data-card-callbacks="not_receiving"]',
+    );
+    assert.ok(guide);
+    assert.equal(
+      guide.querySelector("[data-probe]")?.dataset.probe,
+      "waiting",
+      "a fresh test notice waits for its press",
+    );
+    assert.match(guide.textContent, /Waiting for the press on "Buttons work"/);
+
+    // The press comes back: the server announces the notify instances.
+    notifyInstances = [
+      {
+        ...bot,
+        cardCallbacks: [
+          callbacksOf("working", {
+            lastButtonCardAt: probeAt,
+            lastProbeAt: probeAt,
+            lastCallbackAt: new Date().toISOString(),
+          }),
+        ],
+      },
+    ];
+    await act(async () =>
+      emit("account_data_changed", { resources: ["pendingItems"] }),
+    );
+    await act(async () => new Promise((done) => setTimeout(done, 300)));
+    assert.ok(
+      page.container.querySelector('[data-card-callbacks="not_receiving"]'),
+      "another resource's change reads nothing",
+    );
+    await act(async () =>
+      emit("account_data_changed", { resources: ["notifyInstances"] }),
+    );
+    await act(async () => new Promise((done) => setTimeout(done, 300)));
+    await settle();
+    const working = page.container.querySelector(
+      '[data-card-callbacks="working"]',
+    );
+    assert.ok(working, "the status turned to working");
+    assert.match(working.textContent, /Card buttons work/);
+    assert.equal(
+      page.container.querySelector('[data-card-callbacks="not_receiving"]'),
+      null,
+    );
+    // Working: the test notice action is back in its own place, once.
+    const buttons = [...page.container.querySelectorAll("button")].filter(
+      (node) => node.textContent.trim() === "Send a test notice",
+    );
+    assert.equal(buttons.length, 1);
+    assert.equal(working.contains(buttons[0]), false);
+  } finally {
+    await page.unmount();
+    notifyInstances = [bot];
+  }
+});
+
+test("a test notice whose press did not come back within two minutes says so", async () => {
+  const probeAt = new Date(Date.now() - 3 * 60_000).toISOString();
+  const page = await renderWithCallbacks(
+    callbacksOf("not_receiving", {
+      lastButtonCardAt: probeAt,
+      lastProbeAt: probeAt,
+    }),
+  );
+  try {
+    const guide = page.container.querySelector(
+      '[data-card-callbacks="not_receiving"]',
+    );
+    assert.equal(guide.querySelector("[data-probe]")?.dataset.probe, "missed");
+    assert.match(
+      guide.textContent,
+      /The press on the test notice did not reach Foundry\. Feishu is most likely still on the old app version/,
+    );
+  } finally {
+    await page.unmount();
+    notifyInstances = [bot];
+  }
+});
+
+test("probe state: waiting, missed, and none once a press came back", async () => {
+  const { probeState } =
+    await import("../src/features/personal-agent/settings-card-callbacks.tsx");
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  const at = (seconds) => new Date(now - seconds * 1000).toISOString();
+  assert.equal(probeState(callbacksOf("unknown"), now), undefined);
+  assert.equal(
+    probeState(callbacksOf("not_receiving", { lastProbeAt: at(30) }), now),
+    "waiting",
+  );
+  assert.equal(
+    probeState(callbacksOf("not_receiving", { lastProbeAt: at(121) }), now),
+    "missed",
+  );
+  assert.equal(
+    probeState(
+      callbacksOf("not_receiving", {
+        lastProbeAt: at(30),
+        lastCallbackAt: at(10),
+      }),
+      now,
+    ),
+    undefined,
+  );
+  assert.equal(
+    probeState(callbacksOf("working", { lastProbeAt: at(300) }), now),
+    undefined,
+  );
 });

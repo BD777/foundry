@@ -74,6 +74,17 @@ func (m *WSManager) noteButtonCard(ctx context.Context, clientID string) {
 	}
 }
 
+// noteNoticeProbe notes that the test notice, a card whose one button exists
+// to be pressed, went out on app clientID.
+func (m *WSManager) noteNoticeProbe(ctx context.Context, clientID string) {
+	if clientID == "" {
+		return
+	}
+	if err := m.store.RecordFeishuNoticeProbe(ctx, clientID, time.Now()); err != nil {
+		log.Printf("[feishu] %v", err)
+	}
+}
+
 // noteCardCallback notes that a press came back on app clientID, whoever
 // pressed and whatever card: it proves the subscription.
 func (m *WSManager) noteCardCallback(ctx context.Context, clientID string) {
@@ -119,6 +130,7 @@ func (m *WSManager) CardCallbacks(ctx context.Context, userID, assistantID strin
 			Status:           CardCallbackStatusOf(callbacks, now),
 			LastCallbackAt:   optionalTime(callbacks.LastCallbackAt),
 			LastButtonCardAt: optionalTime(callbacks.LastButtonCardAt),
+			LastProbeAt:      optionalTime(callbacks.LastProbeAt),
 		})
 	}
 	return health

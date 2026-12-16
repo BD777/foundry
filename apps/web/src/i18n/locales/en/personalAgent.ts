@@ -1634,7 +1634,7 @@ export const personalAgent = {
       notifyTest: "Send a test notice",
       notifyTesting: "Sending…",
       notifyTestSent:
-        "The test notice was sent. Check your direct chat with the Foundry bot.",
+        'The test notice was sent. Press "Buttons work" on it in your direct chat with the Foundry bot.',
       notifyTestFailed: "The test notice failed.",
       notifyTestFailedWith: "The test notice failed: {{reason}}",
       cardCallbacks: {
@@ -1655,7 +1655,11 @@ export const personalAgent = {
             "Create and publish a new app version. Your organisation's admin may need to approve it.",
         },
         check:
-          'To check: press a button on the next Foundry card in Feishu, then reload this page. This turns into "Card buttons work".',
+          'To check: send a test notice below and press "Buttons work" on it in Feishu. This turns into "Card buttons work".',
+        probeWaiting:
+          'Test notice sent. Waiting for the press on "Buttons work" in Feishu…',
+        probeMissed:
+          "The press on the test notice did not reach Foundry. Feishu is most likely still on the old app version (publish the new one in step 4), or the callback was not saved in step 3. Fix that, then send another test notice.",
       },
       notifyKindLabels: {
         question: "Questions",
