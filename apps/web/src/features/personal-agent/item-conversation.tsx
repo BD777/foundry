@@ -117,6 +117,7 @@ export function ItemConversation({
     agent?.workspaceId ?? "",
     agent?.formerWorkspaceIds,
     item.id,
+    item.holderSessionId,
   );
 
   const inline = useInlineDetails(sidebarCollapsed);

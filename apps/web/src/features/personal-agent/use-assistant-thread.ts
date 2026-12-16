@@ -39,6 +39,7 @@ const noRefs: readonly { id: string; createdAt: string }[] = [];
 export function useAssistantThreadSessions({
   assistantId,
   itemId,
+  holderSessionId,
   projects,
   inbox,
   enabled,
@@ -46,6 +47,8 @@ export function useAssistantThreadSessions({
   assistantId?: string;
   /** An item's conversation; absent: the assistant's home. */
   itemId?: string;
+  /** The session holding the item now: one no read returned yet is read. */
+  holderSessionId?: string;
   /** The home's projects, the current one first. */
   projects?: readonly string[];
   inbox: readonly PersonalAgentInboxEntry[];
@@ -109,16 +112,19 @@ export function useAssistantThreadSessions({
   });
 
   // A message that went to a session no read returned (the assistant
-  // started a fresh one for it): the conversation is read again.
-  const unread = inbox
-    .filter(
-      (entry) =>
-        !isChannelInboxEntry(entry) &&
-        entry.sessionId &&
-        !thread?.sessions.has(entry.sessionId) &&
-        !earlier.some((session) => session.id === entry.sessionId),
-    )
-    .map((entry) => entry.sessionId)
+  // started a fresh one for it), or a new holder of the item (a signal
+  // started its conversation): the conversation is read again.
+  const unreadSession = (id: string | undefined): id is string =>
+    Boolean(id) &&
+    !thread?.sessions.has(id!) &&
+    !earlier.some((session) => session.id === id);
+  const unread = [
+    ...inbox
+      .filter((entry) => !isChannelInboxEntry(entry))
+      .map((entry) => entry.sessionId),
+    holderSessionId,
+  ]
+    .filter(unreadSession)
     .sort()
     .join("\n");
   const announced = thread?.announced.size ?? 0;

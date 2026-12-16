@@ -77,6 +77,7 @@ export function useAssistantConversation(
   workspaceId: string,
   formerWorkspaceIds: readonly string[] = [],
   itemId?: string,
+  holderSessionId?: string,
 ) {
   const former = formerWorkspaceIds.join("\n");
   const projects = useMemo(
@@ -98,6 +99,7 @@ export function useAssistantConversation(
   const thread = useAssistantThreadSessions({
     assistantId,
     itemId,
+    holderSessionId: itemId ? holderSessionId : undefined,
     projects: itemId ? undefined : projects,
     inbox,
     enabled: readable,
