@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +135,60 @@ func TestItemAttentionReplyStartsANewConversationForAFailedHolder(t *testing.T) 
 	}
 	if waiting, err := f.db.WaitingPersonalAgentItemSignals(ctx, agent.ID, listItem.ID); err != nil || len(waiting) != 0 {
 		t.Fatalf("signals still waiting = %+v (%v)", waiting, err)
+	}
+}
+
+// The CI e2e of PR 405: no session follows the item and the assistant's
+// computer is connected with a Worker that cannot run read-only sessions (no
+// bubblewrap). The reply cannot start the item's conversation, so it is
+// refused and the entry stays open, instead of closing as answered while the
+// words wait unseen on the item. Once the Worker can, the reply goes through.
+func TestItemAttentionReplyRefusedWhileTheComputerCannotStartTheConversation(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	listItem := addConversationItem(t, f, agent, f.aliceID, "Rotate the staging certificates", store.PersonalAgentItemOwnerAssistant)
+	entry := openAttentionEntry(t, f.db, f.aliceID, listItem, item.ReasonDispatchCancelled, "")
+	conn := f.server.hub.connectionFor(agent.HomeDeviceID)
+	conn.registrationMu.Lock()
+	capabilities := conn.registration.Capabilities
+	conn.registration.Capabilities = slices.DeleteFunc(slices.Clone(capabilities), func(capability string) bool {
+		return capability == store.DaemonCapabilityReadOnlyAssistantItemSessions
+	})
+	conn.registrationMu.Unlock()
+	person := needsYouFixture{digestFixture: f}
+	const words = "Rotate them after the release instead."
+
+	status, raw := person.personPost(t, attentionAnswerPath(entry), map[string]any{"text": words}, "attention-no-sandbox")
+	if status != http.StatusConflict || !strings.Contains(string(raw), "bubblewrap") {
+		t.Fatalf("answer = %d %s, want 409 naming the sandbox", status, raw)
+	}
+	if open, err := f.db.GetPendingItem(ctx, f.aliceID, entry.ID); err != nil || open.State != store.PendingOpen {
+		t.Fatalf("entry = %+v (%v), want it still open", open, err)
+	}
+	if waiting, err := f.db.WaitingPersonalAgentItemSignals(ctx, agent.ID, listItem.ID); err != nil || len(waiting) != 0 {
+		t.Fatalf("signals waiting = %+v (%v), want the reply not kept", waiting, err)
+	}
+	events, err := f.db.ListPersonalAgentItemEvents(ctx, agent.ID, listItem.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Kind == store.PersonalAgentItemEventNeedsYouAnswered {
+			t.Fatalf("item events = %+v, want no answer recorded", events)
+		}
+	}
+
+	conn.registrationMu.Lock()
+	conn.registration.Capabilities = capabilities
+	conn.registrationMu.Unlock()
+	if status, raw := person.personPost(t, attentionAnswerPath(entry), map[string]any{"text": words}, "attention-sandbox-back"); status != http.StatusOK {
+		t.Fatalf("answer = %d %s", status, raw)
+	}
+	run := f.daemon.nextChatRun()
+	if source := run.Session.Input.InputSource; source == nil || source.PersonWords != words || run.Session.WorkspaceAccess != store.SessionWorkspaceAccessRead {
+		t.Fatalf("new item conversation = %+v, want the person's reply as its input", run.Session)
 	}
 }
 

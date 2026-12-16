@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -47,6 +48,11 @@ var errItemWaitGone = errors.New("the item no longer waits on the person for thi
 // errItemAttentionGone refuses a reply to an attention entry whose item closed
 // or that was already handled.
 var errItemAttentionGone = errors.New("the item no longer needs this attention")
+
+// errItemConversationUnsupported refuses an answer no session can take now
+// because the assistant's computer cannot start the item's own conversation.
+var errItemConversationUnsupported = &statusError{http.StatusConflict, errors.New("no conversation follows this item, and the assistant's computer cannot start one: its Worker cannot run read-only sessions (on Linux, bubblewrap is missing or user namespaces are disabled). Install bubblewrap there (sudo apt install -y bubblewrap) or update its Worker, then reply again")}
+
 var errItemWaitSelection = errors.New("the answer does not match the choices for this item wait")
 
 // itemWaitWatch gathers the assistants whose items changed, so each is
@@ -267,9 +273,15 @@ type personItemAnswer struct {
 // waits on the item and starts the item's own conversation on the current
 // coordinator through the item's signals (SendWaitingItemSignals). The item's
 // timeline records their words and the entry closes as answered by the person.
+// A connected home computer that can never start that conversation refuses
+// the answer and the entry stays open: kept on the item, the person's words
+// would wait unseen until the computer is fixed.
 func (s *Server) deliverItemAnswer(ctx context.Context, entry store.PendingItem, item store.PersonalAgentListItem, answer personItemAnswer) (store.PendingItem, error) {
 	ref := store.PersonalAgentItemRef{AssistantID: item.AssistantID, ItemID: item.ID}
 	target := s.assistant.ItemSignalTarget(ctx, ref)
+	if target.SessionID == "" && target.NeedsItemConversation && s.assistant.ItemConversationsUnsupported(ctx, item.AssistantID) {
+		return store.PendingItem{}, errItemConversationUnsupported
+	}
 	inbox := store.SessionInboxItem{
 		SessionID: target.SessionID, SenderSessionID: target.SessionID,
 		InputID:           uuid.NewSHA1(itemWaitAnswerSpace, []byte(entry.ID)).String(),

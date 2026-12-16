@@ -109,6 +109,19 @@ func (s *Service) canRunItemConversation(deviceID string) bool {
 	return connection != nil && connection.HasCapability(store.DaemonCapabilityReadOnlyAssistantItemSessions)
 }
 
+// ItemConversationsUnsupported reports whether the assistant's home computer
+// is connected with a Worker that cannot run an item's own conversation (no
+// read-only sandbox: bubblewrap missing or user namespaces disabled on Linux,
+// or a Worker too old). Waiting does not help such a computer; one that is
+// offline may still run it once it is back.
+func (s *Service) ItemConversationsUnsupported(ctx context.Context, assistantID string) bool {
+	agent, err := s.store.GetAssistant(ctx, assistantID)
+	if err != nil {
+		return false
+	}
+	return s.devices.Connected(agent.HomeDeviceID) && !s.canRunItemConversation(agent.HomeDeviceID)
+}
+
 func checkConversationItemScope(scope Scope, itemID string) error {
 	if scope.ItemID != "" && scope.ItemID != itemID {
 		return refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden, "this conversation follows only item %q", scope.ItemID)
