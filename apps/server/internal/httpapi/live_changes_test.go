@@ -286,3 +286,56 @@ func TestItemSeenChangesNameTheirItems(t *testing.T) {
 		t.Fatalf("end of the looks = %+v", trailing)
 	}
 }
+
+// Changes of item data name their items while every change of a burst did:
+// an answer leaves items in place, an edit may move one, and a change that
+// named none makes the whole announcement name none.
+func TestItemDataChangesNameTheirItems(t *testing.T) {
+	interval := liveChangeInterval
+	liveChangeInterval = 150 * time.Millisecond
+	defer func() { liveChangeInterval = interval }()
+	stream := newBrowserStream()
+	accounts := newAccountChanges(stream)
+	alice := subscribeReachForTest(stream, personReachForTest("usr_alice", "ws_a"))
+	payloads := func() []browserevent.AccountDataChangedPayload {
+		t.Helper()
+		var out []browserevent.AccountDataChangedPayload
+		for _, event := range drainForTest(t, alice) {
+			if event.kind != browserevent.AccountDataChanged {
+				continue
+			}
+			var payload browserevent.AccountDataChangedPayload
+			if err := json.Unmarshal(event.payload, &payload); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, payload)
+		}
+		return out
+	}
+	items := []store.AccountData{store.AccountDataAssistantItems}
+	accounts.itemData("usr_alice", store.AccountDataAssistantItems, true, "pai_b")
+	if got := payloads(); !reflect.DeepEqual(got, []browserevent.AccountDataChangedPayload{{Resources: items, ChangedItemIDs: []string{"pai_b"}, ItemsInPlace: true}}) {
+		t.Fatalf("answer = %+v", got)
+	}
+	time.Sleep(300 * time.Millisecond)
+	accounts.itemData("usr_alice", store.AccountDataAssistantItems, true, "pai_c")
+	accounts.itemData("usr_alice", store.AccountDataAssistantItems, false, "pai_a")
+	accounts.itemData("usr_alice", store.AccountDataAssistantOperations, true, "pai_a")
+	payloads()
+	time.Sleep(300 * time.Millisecond)
+	if got := payloads(); !reflect.DeepEqual(got, []browserevent.AccountDataChangedPayload{{
+		Resources:      []store.AccountData{store.AccountDataAssistantItems, store.AccountDataAssistantOperations},
+		ChangedItemIDs: []string{"pai_a"},
+	}}) {
+		t.Fatalf("edit and operation = %+v", got)
+	}
+	time.Sleep(300 * time.Millisecond)
+	accounts.itemData("usr_alice", store.AccountDataAssistantItems, true, "pai_d")
+	accounts.itemData("usr_alice", store.AccountDataAssistantItems, true, "pai_e")
+	accounts.changed("usr_alice", "", store.AccountDataAssistantItems)
+	payloads()
+	time.Sleep(300 * time.Millisecond)
+	if got := payloads(); !reflect.DeepEqual(got, []browserevent.AccountDataChangedPayload{{Resources: items}}) {
+		t.Fatalf("a change naming no item = %+v", got)
+	}
+}

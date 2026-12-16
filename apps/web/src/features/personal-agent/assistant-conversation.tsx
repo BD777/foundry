@@ -1,4 +1,5 @@
 import { useAssistantSkillPicker } from "./use-assistant-skill-picker";
+import { useStableMessages } from "../../components/conversation/stable-messages";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
@@ -192,6 +193,7 @@ export function AssistantConversation({
   homeMessage,
   onMessageFocused,
   agent,
+  assistantId = agent?.id ?? "",
   answerCommand,
   conversation,
   devices,
@@ -205,7 +207,13 @@ export function AssistantConversation({
   turnOutlineHost,
   workspaces,
 }: {
-  agent: PersonalAgent;
+  /**
+   * The assistant, once read: what a message is sent with (the skills it
+   * offers, the project files go to). The transcript does not wait for it.
+   */
+  agent?: PersonalAgent;
+  /** The assistant whose conversation it is; default `agent`'s. */
+  assistantId?: string;
   answerCommand?: (text: string) => Promise<boolean>;
   conversation: ReturnType<typeof useAssistantConversation>;
   devices: DeviceProjection[];
@@ -316,12 +324,12 @@ export function AssistantConversation({
   // and carried into its inbox entry, exactly as a chat's composer does.
   const attachments = useChatAttachments({
     notify,
-    workspaceId: agent.workspaceId,
+    workspaceId: agent?.workspaceId ?? "",
   });
   const { reset: resetAttachments } = attachments;
   useEffect(() => {
     resetAttachments();
-  }, [agent.id, resetAttachments]);
+  }, [assistantId, resetAttachments]);
   async function send(
     text: string,
     queuedAttachments?: ChatAttachment[],
@@ -357,7 +365,8 @@ export function AssistantConversation({
         (firstAt !== "" && proposal.createdAt >= firstAt),
     );
     const items: ChatMessageItem[] = [];
-    if (itemId && homeMessage) items.push(homeSourceRow(agent.id, homeMessage));
+    if (itemId && homeMessage)
+      items.push(homeSourceRow(assistantId, homeMessage));
     const trackedItems = trackedItemsByMessage(knownItems, itemId, t);
     const visibleLines = withoutRetiredUpkeepTurns(conversation.lines);
     // Where each later part of the conversation began, and why (DEV-336).
@@ -513,7 +522,7 @@ export function AssistantConversation({
     itemId,
     homeMessage,
     knownItems,
-    agent.id,
+    assistantId,
     onOpenTrackedChat,
     handoffOf,
     retrySaved,
@@ -525,6 +534,7 @@ export function AssistantConversation({
   // An item conversation with nothing in it yet says where the item came
   // from inside its empty notice: as the transcript's only row it would sit
   // at the bottom, far from the notice at the top.
+  const stableMessages = useStableMessages(messages);
   const onlySource = messages.every((message) => message.id === homeSourceId);
   const sourceRow = loneHomeSource(messages);
   const historyNotice =
@@ -585,7 +595,7 @@ export function AssistantConversation({
           : (draft) => (
               <AssistantDirectChat
                 {...draft}
-                assistantId={agent.id}
+                assistantId={assistantId}
                 attachments={attachments.attachments}
                 removeSentFiles={attachments.removeSent}
                 workspace={workspace}
@@ -602,7 +612,7 @@ export function AssistantConversation({
       onAttachmentsRestore={attachments.restore}
       onAttachmentRemove={attachments.remove}
       inputLabel={t("conversation.inputLabel")}
-      messages={sourceRow ? noMessages : messages}
+      messages={sourceRow ? noMessages : stableMessages}
       onSend={send}
       onStop={() => conversation.stopReply()}
       placeholder={t(
@@ -615,8 +625,8 @@ export function AssistantConversation({
       storageKeyPrefix={conversationStoragePrefixes.chat}
       threadKey={
         itemId
-          ? JSON.stringify(["assistant-item", agent.id, itemId])
-          : `assistant:${agent.workspaceId}`
+          ? JSON.stringify(["assistant-item", assistantId, itemId])
+          : `assistant:${agent?.workspaceId ?? ""}`
       }
     />
   );

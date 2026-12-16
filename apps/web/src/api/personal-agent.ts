@@ -638,13 +638,19 @@ export function stopPersonalAgentRun(
   );
 }
 
-/** The assistant's operations as lists read them: without prompt and binding. */
+/**
+ * The assistant's operations as lists read them: without prompt and
+ * binding; `itemId`: only that item's.
+ */
 export function listPersonalAgentOperations(
   assistantId?: string,
+  itemId?: string,
 ): Promise<import("@bd777/foundry-protocol").PersonalAgentOperationSummary[]> {
+  const query = new URLSearchParams({ view: "list" });
+  if (itemId) query.set("itemId", itemId);
   return request(
     "GET",
-    `${personalAgentApiBase(assistantId)}/operations?view=list`,
+    `${personalAgentApiBase(assistantId)}/operations?${query}`,
   );
 }
 

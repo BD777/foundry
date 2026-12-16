@@ -681,7 +681,7 @@ func (s *Store) UpdatePersonalAgentTask(ctx context.Context, actor string, task 
 		// Items list their helpers as they are, and stop listing one that
 		// left them; recordHelperEvents records only starts and ends.
 		if next != previous && (previous.ItemID != "" || next.ItemID != "") {
-			tx.accountDataChanged(previous.UserID, "", store.AccountDataAssistantItems)
+			tx.itemDataChanged(previous.UserID, store.AccountDataAssistantItems, false, previous.ItemID, next.ItemID)
 		}
 		return tx.recordHelperEvents(ctx, actor, now, previous, next)
 	})

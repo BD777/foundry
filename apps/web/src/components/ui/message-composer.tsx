@@ -296,6 +296,10 @@ export function ComposerInput({
         resize="none"
         rows={2}
         value={value}
+        onFocus={(event) => {
+          slashPicker?.onPrepare?.();
+          props.onFocus?.(event);
+        }}
         onChange={(event) => {
           onChange?.(event);
           setEscDismissed(false);

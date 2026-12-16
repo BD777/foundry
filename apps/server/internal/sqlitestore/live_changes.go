@@ -27,7 +27,16 @@ func (s *Store) ObserveLiveChanges(observer store.LiveChangeObserver) {
 type liveChanges struct {
 	accounts []accountChange
 	seen     []itemsSeen
+	items    []itemDataChange
 	sessions []sessionWorkChange
+}
+
+// itemDataChange is a change of item data that names its items.
+type itemDataChange struct {
+	userID  string
+	data    store.AccountData
+	inPlace bool
+	itemIDs []string
 }
 
 type itemsSeen struct {
@@ -60,16 +69,29 @@ func (c *liveChanges) session(change sessionWorkChange) {
 	}
 }
 
-// tell tells observer what was written; nothing without one.
+// tell tells observer what was written; nothing without one. An observer
+// that is not told which items changed (store.ItemDataObserver) is told
+// their data changed, with the rest of the person's.
 func (c *liveChanges) tell(observer store.LiveChangeObserver) {
 	if observer == nil {
 		return
+	}
+	items, named := observer.(store.ItemDataObserver)
+	if !named {
+		for _, change := range c.items {
+			c.account(change.userID, "", change.data)
+		}
 	}
 	for _, change := range c.accounts {
 		observer.AccountDataChanged(change.userID, change.workspaceID, change.data...)
 	}
 	for _, seen := range c.seen {
 		observer.AssistantItemsSeen(seen.userID, seen.itemIDs...)
+	}
+	if named {
+		for _, change := range c.items {
+			items.ItemDataChanged(change.userID, change.data, change.inPlace, change.itemIDs...)
+		}
 	}
 	for _, change := range c.sessions {
 		observer.SessionWorkChanged(change.workspaceID, change.sessionID)
@@ -99,6 +121,24 @@ func (s *Store) accountDataChanged(userID, workspaceID string, data store.Accoun
 		return
 	}
 	s.onCommit(func(changes *liveChanges) { changes.account(userID, workspaceID, data) })
+}
+
+// itemDataChanged is accountDataChanged for a change of these items' data
+// (assistantItems, assistantOperations) in no workspace; inPlace: it moved
+// none of them in, out of or within a list (store.ItemDataObserver). With no
+// item named it is accountDataChanged.
+func (s *Store) itemDataChanged(userID string, data store.AccountData, inPlace bool, itemIDs ...string) {
+	ids := slices.DeleteFunc(slices.Clone(itemIDs), func(id string) bool { return id == "" })
+	if len(ids) == 0 {
+		s.accountDataChanged(userID, "", data)
+		return
+	}
+	if userID == "" {
+		return
+	}
+	s.onCommit(func(changes *liveChanges) {
+		changes.items = append(changes.items, itemDataChange{userID: userID, data: data, inPlace: inPlace, itemIDs: ids})
+	})
 }
 
 // itemsSeen tells the observer, once the write commits, that the person

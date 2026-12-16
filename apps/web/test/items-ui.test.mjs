@@ -30,7 +30,6 @@ function ItemDetail(props) {
       devices: [],
       item: props.detail.item,
       onBack() {},
-      refreshItem: noop,
       workspaces: props.workspaces,
       renderPanel: (tab, onTab, onClose, insideDialog, file, onDismiss) =>
         createElement(ItemDetailPane, {

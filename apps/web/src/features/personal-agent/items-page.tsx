@@ -1,5 +1,5 @@
 import { useItemCompletion } from "./item-completion";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type {
@@ -22,6 +22,7 @@ import { serverErrorText } from "../../lib/errors";
 import { itemsWorkspaceParam } from "../../lib/in-app-navigation";
 import { readPageQuery, replacePageQuery } from "../../lib/page-query";
 import { dateOnly } from "../../lib/time-format";
+import { assistantOverview, useLiveEach } from "../../live";
 import {
   customRange,
   inboxFilter,
@@ -41,8 +42,8 @@ import {
   personalItemActions,
   usePagedPersonalItems,
   usePersonalItemDetail,
+  usePersonalItemOperations,
   usePersonalItemReport,
-  usePersonalOperations,
 } from "./use-personal-items";
 
 type ItemsTab = "open" | "finished" | "archived" | "review";
@@ -131,7 +132,6 @@ export function AssistantItemsPage({
         },
   );
   const detail = usePersonalItemDetail(assistantId, selectedItemId);
-  const operations = usePersonalOperations(assistantId);
   const review = usePersonalItemReport(
     assistantId,
     reviewing
@@ -246,6 +246,15 @@ export function AssistantItemsPage({
     ? visibleItems.find((item) => item.id === selectedItemId)
     : undefined;
   const rowAssistant = row?.assistantId ?? assistantId;
+  // The item's runs, from its own assistant once known: only its plan
+  // shows them.
+  const itemAssistant =
+    detail.value?.assistantId ?? row?.assistantId ?? assistantId;
+  const operations = usePersonalItemOperations(
+    itemAssistant,
+    itemAssistant ? selectedItemId : undefined,
+  );
+  useWarmAssistants(listItems, assistantId);
   const selectedDetail =
     detail.value ??
     (row && rowAssistant
@@ -420,7 +429,6 @@ export function AssistantItemsPage({
                   workspacesLoaded={workspacesLoaded}
                 />
               )}
-              refreshItem={detail.reload}
               sidebarCollapsed={sidebarCollapsed}
               workspaces={workspaces}
             >
@@ -493,6 +501,37 @@ function describeRange(
     ? dateOnly(new Date(Date.parse(bounds.to) - 1).toISOString())
     : "";
   return `${first} – ${last}`;
+}
+
+/** At most this many assistants' overviews are kept for the rows shown. */
+const warmAssistantLimit = 4;
+
+/**
+ * Keeps the overviews of the assistants the rows belong to while the page
+ * shows them, so opening an item finds its assistant already read (its
+ * conversation does not wait for it either way).
+ */
+function useWarmAssistants(
+  items: readonly PersonalAgentItem[],
+  assistantId: string | undefined,
+): void {
+  const ids = [
+    ...new Set([
+      ...(assistantId ? [assistantId] : []),
+      ...items.flatMap((item) => (item.assistantId ? [item.assistantId] : [])),
+    ]),
+  ]
+    .slice(0, warmAssistantLimit)
+    .join("\n");
+  const params = useMemo(
+    () =>
+      ids
+        .split("\n")
+        .filter(Boolean)
+        .map((id) => ({ assistantId: id })),
+    [ids],
+  );
+  useLiveEach(assistantOverview, params);
 }
 
 /** A value that follows its source after `delayMs` of no change. */

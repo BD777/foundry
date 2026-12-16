@@ -191,12 +191,38 @@ export async function checkItemSwitch(stack, page, assistant) {
       // A response the page dropped (an aborted read) carried nothing.
     }
   });
+  // Every API request, as it leaves: a held answer still counts.
+  let requests = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith("/api/") || url.pathname === "/api/events")
+      return;
+    requests.push(`${request.method()} ${url.pathname}${url.search}`);
+  });
   // The first visit's conversation is held back, so what paints before it
   // shows: the row's words and summary must not wait for it.
   let holdThread = true;
   await page.route("**/items/*/thread*", async (route) => {
     if (holdThread) await new Promise((resolve) => setTimeout(resolve, 1500));
     await route.continue();
+  });
+  // The assistant's own read is held too, at least 1.5 s and until the
+  // conversation shows: the conversation must not wait for it.
+  let releaseOverview;
+  const overviewGate = new Promise((resolve) => {
+    releaseOverview = resolve;
+  });
+  let overviewAnswered = 0;
+  const overviewRoute = (url) =>
+    /^\/api\/assistants\/[^/]+$/.test(url.pathname);
+  await page.route(overviewRoute, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    await Promise.all([
+      overviewGate,
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+    await route.continue();
+    overviewAnswered += 1;
   });
 
   await page.setViewportSize({ width: 1600, height: 1000 });
@@ -208,6 +234,7 @@ export async function checkItemSwitch(stack, page, assistant) {
   const newest = (item) => chat.getByText(`${item.marker}-NEWEST`).first();
 
   traffic = [];
+  requests = [];
   const firstClick = Date.now();
   await row(long.text).click();
   await waitOrExplain(
@@ -234,6 +261,12 @@ export async function checkItemSwitch(stack, page, assistant) {
   await waitOrExplain(page, newest(long), "the long conversation", 30_000);
   const firstMs = Date.now() - firstClick;
   assert.equal(
+    overviewAnswered,
+    0,
+    "the conversation shows before the assistant's own read answers",
+  );
+  releaseOverview();
+  assert.equal(
     await chat.getByText(`${long.marker}-OLDEST`).count(),
     0,
     "only the newest window is shown",
@@ -254,6 +287,42 @@ export async function checkItemSwitch(stack, page, assistant) {
     wholeReads.map((entry) => entry.path),
     [],
     "no session list or full transcript read",
+  );
+  // What a first open asks for: the item, its conversation, its inbox, its
+  // breaks and its runs, each once; the assistant was kept for the list and
+  // its skills wait for the person to write.
+  const firstReads = requests.map((entry) => entry.replace(/^GET /, ""));
+  const readsOf = (pattern) =>
+    firstReads.filter((path) => pattern.test(path)).length;
+  const firstList = firstReads.join(", ");
+  for (const [what, pattern] of [
+    ["item", new RegExp(`/items/${long.id}$`)],
+    ["conversation", new RegExp(`/items/${long.id}/thread`)],
+    ["inbox", new RegExp(`/inbox\\?itemId=${long.id}`)],
+    ["breaks", /\/conversation-breaks$/],
+    ["runs", new RegExp(`/operations\\?view=list&itemId=${long.id}$`)],
+  ])
+    assert.equal(readsOf(pattern), 1, `${what} read once: ${firstList}`);
+  assert.equal(readsOf(/composer-skills/), 0, `no skills: ${firstList}`);
+  assert.equal(
+    readsOf(/^\/api\/assistants\/[^/?]+$/),
+    0,
+    `the assistant is not read again: ${firstList}`,
+  );
+  assert.equal(
+    readsOf(/^\/api\/personal-agent\/operations/),
+    0,
+    `no account-wide runs: ${firstList}`,
+  );
+  // Earlier checks leave the account busy (their sessions end, pending
+  // counts move): only what names the item is the open's own.
+  const itemReads = firstReads.filter((path) => path.includes(long.id));
+  // The item, its conversation, its inbox and its runs (breaks are the
+  // assistant's, read once above).
+  assert.equal(
+    itemReads.length,
+    4,
+    `a first open makes ${itemReads.length} requests of the item: ${firstList}`,
   );
   holdThread = false;
 
@@ -306,8 +375,9 @@ export async function checkItemSwitch(stack, page, assistant) {
     `going back to a seen item took ${revisits.join(", ")} ms`,
   );
   await page.unroute("**/items/*/thread*");
+  await page.unroute(overviewRoute);
   console.log(
-    `✔ item-switch: title ${titleMs} ms before the conversation (${firstMs} ms with it held 1.5 s), first visit ${Math.round(firstBytes / 1024)} KB for a ${longEvents}-event item, back to it in ${revisits.join("/")} ms (median ${revisitMs}) with no transcript read`,
+    `✔ item-switch: title ${titleMs} ms before the conversation (${firstMs} ms with it and the assistant held 1.5 s), first visit ${itemReads.length} item requests (${firstReads.length} in all) / ${Math.round(firstBytes / 1024)} KB for a ${longEvents}-event item, back to it in ${revisits.join("/")} ms (median ${revisitMs}) with no transcript read`,
   );
   await checkHomeSwitch(stack, page, assistant, () => {
     const seen = traffic;

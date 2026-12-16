@@ -83,32 +83,36 @@ export function useAssistantConversation(
     () => [workspaceId, ...former.split("\n").filter(Boolean)],
     [workspaceId, former],
   );
+  // An item's conversation, inbox and breaks are read by the item and its
+  // assistant, all at once: none waits for the assistant's own read (its
+  // project). The home's are read in its projects, once known.
+  const readable = itemId ? Boolean(assistantId) : Boolean(workspaceId);
   const inboxParams = { assistantId, itemId };
   const inboxRead = useLive(assistantInbox, inboxParams, {
-    enabled: Boolean(workspaceId),
+    enabled: readable,
   });
   const setInbox = useLiveMutation(assistantInbox, inboxParams);
   const refreshInbox = useLiveRefresh(assistantInbox, inboxParams);
   const inbox = inboxRead.data ?? noInbox;
-  // An item's is read by the item, not the assistant's project: it starts
-  // as soon as the item's assistant is known. An item no assistant holds
-  // has none.
+  // An item no assistant holds has none.
   const thread = useAssistantThreadSessions({
     assistantId,
     itemId,
     projects: itemId ? undefined : projects,
     inbox,
-    enabled: itemId ? Boolean(assistantId) : Boolean(workspaceId),
+    enabled: readable,
   });
   const [pending, setPending] = useState<PendingLine[]>([]);
   // Another conversation: what was being sent to the last one is not its.
-  useEffect(() => setPending([]), [assistantId, itemId, workspaceId]);
+  // An item's is the same whatever its assistant's project.
+  const conversationProject = itemId ? "" : workspaceId;
+  useEffect(() => setPending([]), [assistantId, itemId, conversationProject]);
   // Where the conversation went on in a fresh context, and why (DEV-336).
   // Unreadable breaks leave the dividers without their reasons.
   const breaksParams = { assistantId };
   const breaks =
     useLive(assistantConversationBreaks, breaksParams, {
-      enabled: Boolean(workspaceId),
+      enabled: readable,
     }).data ?? noBreaks;
   const setBreaks = useLiveMutation(assistantConversationBreaks, breaksParams);
 

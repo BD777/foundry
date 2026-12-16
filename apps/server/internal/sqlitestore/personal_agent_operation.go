@@ -97,7 +97,7 @@ func (s *Store) CapturePersonalAgentOperation(ctx context.Context, op store.Pers
 			return err
 		}
 		result = op
-		tx.accountDataChanged(op.UserID, "", store.AccountDataAssistantOperations)
+		tx.itemDataChanged(op.UserID, store.AccountDataAssistantOperations, true, op.ItemID)
 		return nil
 	})
 	return result, err
@@ -186,7 +186,7 @@ func (s *Store) SavePersonalAgentOperation(ctx context.Context, op store.Persona
 			}
 		}
 		result = old
-		tx.accountDataChanged(old.UserID, "", store.AccountDataAssistantOperations)
+		tx.itemDataChanged(old.UserID, store.AccountDataAssistantOperations, true, old.ItemID)
 		return nil
 	})
 	return result, err

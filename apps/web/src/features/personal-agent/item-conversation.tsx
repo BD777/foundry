@@ -20,7 +20,6 @@ import { itemDetailLabel, type ItemDetailTab } from "./items-detail-pane";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
-import { Skeleton } from "../../components/ui/loading";
 import { toast, type ToastTone } from "../../components/ui/toast";
 import { serverErrorText } from "../../lib/errors";
 import { assistantOverview, useLive, useLiveRefresh } from "../../live";
@@ -43,7 +42,6 @@ interface ItemConversationProps {
   onAnswerSeen?: (itemId: string) => void;
   onBack: () => void;
   onOpenTrackedChat?: (sessionId: string, trigger: HTMLElement) => void;
-  refreshItem: () => Promise<void>;
   sidebarCollapsed: boolean;
   workspaces: WorkspaceProjection[];
   children: (
@@ -91,7 +89,6 @@ export function ItemConversation({
   onAnswerSeen,
   onBack,
   onOpenTrackedChat,
-  refreshItem,
   sidebarCollapsed,
   workspaces,
   children,
@@ -111,43 +108,16 @@ export function ItemConversation({
       : overview.error
         ? { error: serverErrorText(overview.error) }
         : undefined;
+  // The item names its assistant: its conversation, inbox and breaks are
+  // read beside the assistant's own read, never after it. The item itself
+  // is read again by its own changes (live/ assistantItemDetail), not by
+  // what the conversation shows.
   const conversation = useAssistantConversation(
-    // The item names its assistant: its conversation is read beside the
-    // assistant's own read, not after it.
     agent?.id ?? assistantId,
     agent?.workspaceId ?? "",
     agent?.formerWorkspaceIds,
     item.id,
   );
-
-  const updating = conversation.working || conversation.waitingInbox.length > 0;
-  const turnId = conversation.latestTurnId;
-  const seenTurn = useRef<{
-    itemId?: string;
-    turnId?: string;
-    updating?: boolean;
-  }>({});
-  useEffect(() => {
-    // A turn can write its summary and plan before it emits a final answer:
-    // read the item again when one starts running, when a new one shows up
-    // and when one ends; the item's own writes (the server announces them)
-    // and its sessions' events keep it current in between. The turn the
-    // conversation shows on opening the item is not new: the item was just
-    // read (DEV-395, every switch read it twice).
-    const previous = seenTurn.current;
-    seenTurn.current = { itemId: item.id, turnId, updating };
-    const sameItem = previous.itemId === item.id;
-    // A first turn only appears while it runs (updating); the first turn id
-    // seen is the conversation loading.
-    const newTurn =
-      sameItem &&
-      Boolean(previous.turnId) &&
-      Boolean(turnId) &&
-      previous.turnId !== turnId;
-    const ended = sameItem && Boolean(previous.updating) && !updating;
-    if (!updating && !newTurn && !ended) return;
-    void refreshItem();
-  }, [item.id, refreshItem, turnId, updating]);
 
   const inline = useInlineDetails(sidebarCollapsed);
   const [columnOpen, setColumnOpen] = useState(
@@ -237,7 +207,11 @@ export function ItemConversation({
   const detailsLabel = t("items.detail.label");
   const unavailable =
     !assistantId || (load && !agent) || conversation.state === "failed";
-  useItemAnswerSeen(item, !unavailable && Boolean(agent), onAnswerSeen);
+  useItemAnswerSeen(
+    item,
+    !unavailable && conversation.state === "ready",
+    onAnswerSeen,
+  );
   const error = load?.error ?? conversation.error;
 
   const showInline = Boolean(!unavailable && inline && open);
@@ -317,9 +291,10 @@ export function ItemConversation({
                   )
                 : null}
             </div>
-          ) : agent ? (
+          ) : assistantId ? (
             <AssistantConversation
               agent={agent}
+              assistantId={assistantId}
               conversation={conversation}
               devices={devices}
               focusMessageId={sourceMessage}
@@ -333,11 +308,7 @@ export function ItemConversation({
               turnOutlineHost={turnOutlineHost}
               workspaces={workspaces}
             />
-          ) : (
-            <div className="p-4">
-              <Skeleton label={t("loading")} rows={3} />
-            </div>
-          )}
+          ) : null}
         </section>
         {showInline ? (
           <aside

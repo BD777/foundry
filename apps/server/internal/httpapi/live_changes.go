@@ -53,6 +53,10 @@ func (o liveChangeObserver) AssistantItemsSeen(userID string, itemIDs ...string)
 	o.accounts.seen(userID, itemIDs...)
 }
 
+func (o liveChangeObserver) ItemDataChanged(userID string, data store.AccountData, inPlace bool, itemIDs ...string) {
+	o.accounts.itemData(userID, data, inPlace, itemIDs...)
+}
+
 func (o liveChangeObserver) SessionWorkChanged(workspaceID, sessionID string) {
 	o.sessionWork.changed(workspaceID, sessionID)
 }
@@ -67,10 +71,22 @@ type accountChanges struct {
 type accountChangeKey struct{ userID, workspaceID string }
 
 // accountChange is what one announcement names: the data that changed and,
-// for assistantItemSeen, the items whose answers the person saw.
+// for assistantItemSeen, the items whose answers the person saw. changed
+// are the items the item data changes (assistantItems, assistantOperations)
+// named; unnamed: one of them did not name its items; moved: one of them
+// moved an item in, out of or within a list.
 type accountChange struct {
-	data  []store.AccountData
-	items []string
+	data    []store.AccountData
+	items   []string
+	changed []string
+	unnamed bool
+	moved   bool
+}
+
+// namesItemData reports whether data holds item data, whose changes name
+// their items when they can (store.ItemDataObserver).
+func namesItemData(data []store.AccountData) bool {
+	return slices.Contains(data, store.AccountDataAssistantItems) || slices.Contains(data, store.AccountDataAssistantOperations)
 }
 
 func newAccountChanges(stream eventstream.Publisher) *accountChanges {
@@ -90,7 +106,20 @@ func (a *accountChanges) changed(userID, workspaceID string, data ...store.Accou
 	if userID == "" || len(data) == 0 {
 		return
 	}
-	a.throttle.Add(accountChangeKey{userID, workspaceID}, accountChange{data: accountDataWith(nil, data)})
+	a.throttle.Add(accountChangeKey{userID, workspaceID}, accountChange{data: accountDataWith(nil, data), unnamed: namesItemData(data)})
+}
+
+// itemData announces that data of these items changed (store.ItemDataObserver).
+func (a *accountChanges) itemData(userID string, data store.AccountData, inPlace bool, itemIDs ...string) {
+	if userID == "" {
+		return
+	}
+	a.throttle.Add(accountChangeKey{userID, ""}, accountChange{
+		data:    []store.AccountData{data},
+		changed: idsWith(nil, itemIDs),
+		unnamed: len(itemIDs) == 0,
+		moved:   !inPlace && data == store.AccountDataAssistantItems,
+	})
 }
 
 // seen announces that the person saw the answers of these items: readers
@@ -103,13 +132,23 @@ func (a *accountChanges) seen(userID string, itemIDs ...string) {
 }
 
 func (a *accountChanges) publish(key accountChangeKey, change accountChange) {
-	accountDataChangedEvent.Publish(a.stream, eventstream.Route{Account: key.userID},
-		browserevent.AccountDataChangedPayload{Resources: change.data, WorkspaceID: key.workspaceID, ItemIDs: change.items})
+	payload := browserevent.AccountDataChangedPayload{Resources: change.data, WorkspaceID: key.workspaceID, ItemIDs: change.items}
+	if !change.unnamed && len(change.changed) > 0 {
+		payload.ChangedItemIDs = change.changed
+		payload.ItemsInPlace = !change.moved
+	}
+	accountDataChangedEvent.Publish(a.stream, eventstream.Route{Account: key.userID}, payload)
 }
 
 // accountChangeWith is what both announcements name.
 func accountChangeWith(waiting, next accountChange) accountChange {
-	return accountChange{data: accountDataWith(waiting.data, next.data), items: idsWith(waiting.items, next.items)}
+	return accountChange{
+		data:    accountDataWith(waiting.data, next.data),
+		items:   idsWith(waiting.items, next.items),
+		changed: idsWith(waiting.changed, next.changed),
+		unnamed: waiting.unnamed || next.unnamed,
+		moved:   waiting.moved || next.moved,
+	}
 }
 
 // accountDataWith is the data both name, sorted, each once.

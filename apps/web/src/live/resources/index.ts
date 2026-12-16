@@ -19,6 +19,7 @@ export {
   assistantInbox,
   assistantItemDetail,
   assistantItemModelHistory,
+  assistantItemOperations,
   assistantItemPages,
   assistantItems,
   assistantItemsPageSize,

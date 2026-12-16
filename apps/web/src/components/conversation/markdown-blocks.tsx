@@ -5,6 +5,7 @@ import {
   isValidElement,
   useCallback,
   useContext,
+  useMemo,
   useRef,
   useState,
   type ComponentPropsWithoutRef,
@@ -112,13 +113,31 @@ export const MarkdownSourceContext = createContext<string | undefined>(
   undefined,
 );
 
-/** The words of Streamdown's controls, in the viewer's language. */
+/** The words of the controls per language, looked up once for every block. */
+const translationsByLanguage = new Map<string, MarkdownTranslations>();
+
+/**
+ * The words of Streamdown's controls, in the viewer's language: one object
+ * per language, so a block rendered again neither looks them up again nor
+ * hands Streamdown new props.
+ */
 export function useMarkdownTranslations(): MarkdownTranslations {
-  const { t } = useTranslation("conversation");
-  return {
-    ...defaultTranslations,
-    ...t("diagram.controls", { returnObjects: true }),
-  };
+  const { t, i18n } = useTranslation("conversation");
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  return useMemo(() => {
+    const held = translationsByLanguage.get(language);
+    if (held) return held;
+    const words: unknown = t("diagram.controls", { returnObjects: true });
+    // Until its words are loaded the lookup answers its key: not kept.
+    if (!words || typeof words !== "object")
+      return defaultTranslations as MarkdownTranslations;
+    const translations = {
+      ...defaultTranslations,
+      ...words,
+    } as MarkdownTranslations;
+    translationsByLanguage.set(language, translations);
+    return translations;
+  }, [language, t]);
 }
 
 /** Whether a control (copy, download ...) is on, as Streamdown's config says. */

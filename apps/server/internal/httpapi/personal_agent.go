@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -478,6 +479,10 @@ func (s *Server) handlePersonalAgentOperations(w http.ResponseWriter, r *http.Re
 		return
 	}
 	ops, err := s.store.ListPersonalAgentOperations(r.Context(), agent.ID)
+	// ?itemId= keeps the operations of one item: what its page shows.
+	if item := r.URL.Query().Get("itemId"); err == nil && item != "" {
+		ops = slices.DeleteFunc(ops, func(op store.PersonalAgentOperation) bool { return op.ItemID != item })
+	}
 	if err != nil || r.URL.Query().Get("view") != sessionViewList {
 		writeResult(w, ops, err)
 		return

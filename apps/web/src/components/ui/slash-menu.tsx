@@ -33,6 +33,11 @@ export interface ComposerSlashPicker {
   status?: string;
   pending?: boolean;
   onOpen: () => void;
+  /**
+   * The person is about to write (the composer took focus): a picker that
+   * reads its suggestions lazily starts now, so they are there by "/".
+   */
+  onPrepare?: () => void;
   onPick: (item: SlashSuggestion) => void;
   search: (query: string, browseLimit?: number) => SlashMatches;
   searchWorkspaces?: (query: string) => SlashMatches;

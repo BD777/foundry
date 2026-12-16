@@ -8,6 +8,9 @@ const storageKey = "foundry:assistant-skill-catalog:v1";
 const empty = {};
 
 type SavedCatalog = { catalog: AssistantComposerSkills; etag: string };
+/** What the composer knows of one catalog: held, being read, failed. */
+export type AssistantSkillCatalogState = State;
+
 type State = {
   catalog?: AssistantComposerSkills;
   checkedAt?: number;

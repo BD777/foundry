@@ -603,7 +603,7 @@ func (s *Store) ClaimPersonalAgentReminder(ctx context.Context, assistantID, id,
 	if err != nil {
 		return false, fmt.Errorf("claim personal agent reminder: %w", err)
 	}
-	s.accountDataChanged(userID, "", store.AccountDataAssistantItems)
+	s.itemDataChanged(userID, store.AccountDataAssistantItems, true, id)
 	return true, nil
 }
 

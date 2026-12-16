@@ -7,6 +7,7 @@ register("./bundler-resolve.mjs", import.meta.url);
 const {
   assistantHomeUnread,
   assistantItemDetail,
+  assistantItemOperations,
   assistantItemPages,
   assistantItems,
   assistantKnowledge,
@@ -74,12 +75,15 @@ test("items read on the server's announcement, and on the sessions their rows na
       agent_session_created,
     } = resource.changedBy;
     assert.equal(
-      account_data_changed({ resources: ["assistantItems"] }),
+      account_data_changed({ resources: ["assistantItems"] }, {}, held),
       "read",
     );
-    assert.equal(account_data_changed({ resources: ["pendingItems"] }), "read");
     assert.equal(
-      account_data_changed({ resources: ["assistantInbox"] }),
+      account_data_changed({ resources: ["pendingItems"] }, {}, held),
+      "read",
+    );
+    assert.equal(
+      account_data_changed({ resources: ["assistantInbox"] }, {}, held),
       undefined,
     );
     // A chat of the person's own that no row names changes nothing.
@@ -92,42 +96,150 @@ test("items read on the server's announcement, and on the sessions their rows na
       agent_session_completed(session({ id: "helper" }), {}, held),
       "read",
     );
-    // A helper session starting is not named yet, but it is a helper.
+    // A helper the rows' sessions started is theirs; another helper of
+    // the account changes nothing.
+    assert.equal(
+      agent_session_created(session({ parentSessionId: "holder" }), {}, held),
+      "read",
+    );
     assert.equal(
       agent_session_created(
         session({ parentSessionId: "assistant" }),
         {},
-        undefined,
+        held,
+      ),
+      undefined,
+    );
+    assert.equal(agent_session_created(session(), {}, undefined), undefined);
+    // A change naming its items: an answer of an item no row holds moves
+    // nothing in; one of a held row, or a change that may move an item, reads.
+    assert.equal(
+      account_data_changed(
+        {
+          resources: ["assistantItems"],
+          changedItemIds: ["elsewhere"],
+          itemsInPlace: true,
+        },
+        {},
+        held,
+      ),
+      undefined,
+    );
+    assert.equal(
+      account_data_changed(
+        {
+          resources: ["assistantItems"],
+          changedItemIds: ["item"],
+          itemsInPlace: true,
+        },
+        {},
+        held,
       ),
       "read",
     );
-    assert.equal(agent_session_created(session(), {}, undefined), undefined);
+    assert.equal(
+      account_data_changed(
+        { resources: ["assistantItems"], changedItemIds: ["elsewhere"] },
+        {},
+        held,
+      ),
+      "read",
+    );
+    // An answer elsewhere and a look at a held row: the mark is applied.
+    const change = account_data_changed(
+      {
+        resources: ["assistantItems", "assistantItemSeen"],
+        changedItemIds: ["elsewhere"],
+        itemsInPlace: true,
+        itemIds: ["item"],
+      },
+      {},
+      held,
+    );
+    assert.equal(typeof change?.apply, "function");
   }
 });
 
-test("an item's detail follows its holder and helpers, event by event", () => {
-  const { agent_session_event, account_data_changed } =
-    assistantItemDetail.changedBy;
+test("an item's detail reads for its own changes and its sessions' turns, not their streamed events", () => {
+  const changedBy = assistantItemDetail.changedBy;
+  const { account_data_changed, agent_session_completed } = changedBy;
+  const params = { itemId: "item" };
   const detail = {
     item: item({
       holderSessionId: "holder",
       helpers: [{ sessionId: "helper" }],
     }),
   };
+  assert.equal(changedBy.agent_session_event, undefined);
   assert.equal(
-    read(agent_session_event, { sessionId: "helper" }, {}, detail),
+    agent_session_completed(session({ id: "helper" }), params, detail),
     "read",
   );
   assert.equal(
-    read(agent_session_event, { sessionId: "chat" }, {}, detail),
+    agent_session_completed(
+      session({ id: "child", parentSessionId: "holder" }),
+      params,
+      detail,
+    ),
+    "read",
+  );
+  // Another item's helper, anywhere in the account, reads nothing.
+  assert.equal(
+    agent_session_completed(
+      session({ id: "other", parentSessionId: "someone" }),
+      params,
+      detail,
+    ),
     undefined,
   );
   assert.equal(
-    read(agent_session_event, { sessionId: "helper" }, {}, undefined),
+    account_data_changed({ resources: ["assistantItems"] }, params, detail),
+    "read",
+  );
+  assert.equal(
+    account_data_changed(
+      { resources: ["assistantItems"], changedItemIds: ["other"] },
+      params,
+      detail,
+    ),
     undefined,
   );
-  assert.equal(account_data_changed({ resources: ["assistantItems"] }), "read");
+  assert.equal(
+    account_data_changed(
+      { resources: ["assistantItems"], changedItemIds: ["item", "other"] },
+      params,
+      detail,
+    ),
+    "read",
+  );
   assert.equal(assistantItemDetail.readDelayMs, 400);
+});
+
+test("an item's runs read only for a change of its own runs", () => {
+  const { account_data_changed } = assistantItemOperations.changedBy;
+  const params = { assistantId: "a", itemId: "item" };
+  assert.equal(
+    account_data_changed({ resources: ["assistantOperations"] }, params),
+    "read",
+  );
+  assert.equal(
+    account_data_changed(
+      { resources: ["assistantOperations"], changedItemIds: ["other"] },
+      params,
+    ),
+    undefined,
+  );
+  assert.equal(
+    account_data_changed(
+      { resources: ["assistantOperations"], changedItemIds: ["item"] },
+      params,
+    ),
+    "read",
+  );
+  assert.equal(
+    account_data_changed({ resources: ["assistantItems"] }, params),
+    undefined,
+  );
 });
 
 test("the overview and the work follow the home workspace and helper sessions", () => {

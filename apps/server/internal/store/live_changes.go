@@ -44,6 +44,17 @@ type LiveChangeObserver interface {
 	SessionWorkChanged(workspaceID, sessionID string)
 }
 
+// ItemDataObserver is a LiveChangeObserver that is also told which items a
+// change of item data names (assistantItems, assistantOperations), so a
+// browser showing other items reads nothing. The store tells an observer
+// without it AccountDataChanged instead.
+type ItemDataObserver interface {
+	// ItemDataChanged: data of these items changed. inPlace: no item moved
+	// into, out of or within a list of items (only a mark it shows changed,
+	// such as a new answer), so a list not holding them has nothing to read.
+	ItemDataChanged(userID string, data AccountData, inPlace bool, itemIDs ...string)
+}
+
 // LiveChangeSource tells one observer of every such write, set once before
 // the store is used.
 type LiveChangeSource interface {

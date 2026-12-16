@@ -20,8 +20,8 @@ import {
   assistantItemDetail,
   assistantItemsPageSize,
   assistantItemPages,
+  assistantItemOperations,
   assistantItems,
-  assistantOperations,
   itemSeen,
   readAssistantItemsPage,
   withListItems,
@@ -258,20 +258,19 @@ export function usePersonalItemReport(
 }
 
 /**
- * The assistant's runs (live/ assistantOperations); a plan shows the latest
- * one of its item.
+ * One item's runs (live/ assistantItemOperations): its plan shows the latest
+ * one. `itemId` undefined reads nothing.
  */
-export function usePersonalOperations(
+export function usePersonalItemOperations(
   assistantId: string | undefined,
+  itemId: string | undefined,
 ): LiveRead<PersonalAgentOperationSummary[]> {
-  const read = useLive(assistantOperations, { assistantId });
-  const refresh = useLiveRefresh(assistantOperations, { assistantId });
-  const reload = useCallback(() => refresh().catch(() => undefined), [refresh]);
-  return {
-    value: read.data,
-    error: read.error === undefined ? "" : serverErrorText(read.error),
-    reload,
-  };
+  const params = { assistantId, itemId: itemId ?? "" };
+  const read = useLive(assistantItemOperations, params, {
+    enabled: itemId !== undefined,
+  });
+  const reload = useReload(useLiveRefresh(assistantItemOperations, params));
+  return liveRead(read.data, read.error, reload);
 }
 
 /**

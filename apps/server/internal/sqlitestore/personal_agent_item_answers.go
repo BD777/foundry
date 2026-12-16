@@ -42,7 +42,8 @@ func (s *Store) MarkPersonalAgentItemAnswer(ctx context.Context, assistantID, it
 			ON CONFLICT (assistant_id, item_id) DO UPDATE SET answer_at = excluded.answer_at`, assistantID, itemID, stamp); err != nil {
 			return fmt.Errorf("mark item answer: %w", err)
 		}
-		tx.accountDataChanged(owner, "", store.AccountDataAssistantItems)
+		// A new answer marks the item; it moves in no list.
+		tx.itemDataChanged(owner, store.AccountDataAssistantItems, true, itemID)
 		return nil
 	})
 }

@@ -87,6 +87,15 @@ type AccountDataChangedPayload struct {
 	// ItemIDs are the items an assistantItemSeen change names: the person
 	// saw their answers.
 	ItemIDs []string `json:"itemIds,omitempty"`
+	// ChangedItemIDs are the items the assistantItems and
+	// assistantOperations changes name, present only when each of them
+	// named its items: readers of other items read nothing. Absent: any
+	// of the person's items may have changed.
+	ChangedItemIDs []string `json:"changedItemIds,omitempty"`
+	// ItemsInPlace, with ChangedItemIDs: none of those changes moved an
+	// item into, out of or within a list of items (a new answer marks one),
+	// so a list holding none of them has nothing to read.
+	ItemsInPlace bool `json:"itemsInPlace,omitempty"`
 }
 
 // SessionWorkChangedPayload tells a workspace's viewers that the work a
