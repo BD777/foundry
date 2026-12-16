@@ -53,12 +53,11 @@ func (s *Server) refreshDeviceConnectorsOnConnect(ctx context.Context, deviceID 
 	if err != nil || len(states) == 0 {
 		return
 	}
+	// The Worker the connection registered, not a read of every device.
 	workerVersion := ""
-	if devices, err := s.store.ListDevices(ctx); err == nil {
-		for _, device := range devices {
-			if device.ID == deviceID && device.Worker != nil {
-				workerVersion = device.Worker.Version
-			}
+	if connection := s.hub.connectionFor(deviceID); connection != nil {
+		if _, registration := connection.registrationSnapshot(); registration.Device.Worker != nil {
+			workerVersion = registration.Device.Worker.Version
 		}
 	}
 	if !s.connectorsOnConnect.due(deviceID, workerVersion, time.Now()) {

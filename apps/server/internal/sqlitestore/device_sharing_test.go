@@ -180,8 +180,23 @@ func TestDevicesReportingTheirAccountLaterKeepTheirIDs(t *testing.T) {
 	if changed, err := db.RecordDeviceAccountIdentity(ctx, "dev_old", store.DeviceAccountIdentity{OSAccountFingerprint: "account-1", HostFingerprint: "host"}); err != nil || !changed {
 		t.Fatalf("record identity: %v %v", changed, err)
 	}
+	// An unchanged report (every registration sends one) is compared on
+	// the read pool and never takes the writer (CHAT-38).
+	writerBefore, _ := db.PoolUseCounts()
 	if changed, _ := db.RecordDeviceAccountIdentity(ctx, "dev_old", store.DeviceAccountIdentity{OSAccountFingerprint: "account-1"}); changed {
 		t.Fatal("an unchanged report writes nothing")
+	}
+	if changed, _ := db.RecordDeviceAccountIdentity(ctx, "dev_old", store.DeviceAccountIdentity{OSAccountFingerprint: "account-1", HostFingerprint: "host"}); changed {
+		t.Fatal("an unchanged full report writes nothing")
+	}
+	if writerAfter, _ := db.PoolUseCounts(); writerAfter != writerBefore {
+		t.Fatalf("unchanged reports took the writer %d times", writerAfter-writerBefore)
+	}
+	if changed, err := db.RecordDeviceAccountIdentity(ctx, "dev_old", store.DeviceAccountIdentity{HostFingerprint: "host-2"}); err != nil || !changed {
+		t.Fatalf("a new host is recorded: %v %v", changed, err)
+	}
+	if changed, err := db.RecordDeviceAccountIdentity(ctx, "dev_old", store.DeviceAccountIdentity{HostFingerprint: "host"}); err != nil || !changed {
+		t.Fatalf("the host back is recorded: %v %v", changed, err)
 	}
 	// Another system account of that machine is a new device, not this one.
 	newToken(t, db, alice.ID, "t2")

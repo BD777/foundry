@@ -211,8 +211,10 @@ type Server struct {
 	// connectorsOnConnect rate-limits reading device-held connectors again
 	// when a device connects (device_connector_refresh.go).
 	connectorsOnConnect deviceConnectorRefreshes
-	deviceRunners       deviceRunners
-	setupCode           string
+	// presencePrune: connecting devices prune old presence once an hour.
+	presencePrune presencePrune
+	deviceRunners deviceRunners
+	setupCode     string
 	// stream is GET /api/events; the notifiers tell browsers on it, by
 	// domain, what the server's handlers change.
 	stream          *eventstream.Hub
@@ -366,6 +368,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	devices.reauthorizeOwner = server.reauthorizeDeviceOwner
 	server.devices = devices
 	server.hub = NewDaemonHub(store, daemonNotifiers{sessions: sessionEvents, issues: issueEvents, devices: devices, chats: chats, dataChanges: data}, options.AllowedOrigin)
+	data.bundles = &server.hub.bundles
 	server.hub.dispatchTiming = server.dispatchTiming
 	server.hub.usageStats = newUsageRecorder(store, server.assistant.SessionRole)
 	server.hub.health = newMemberHealth()
@@ -416,26 +419,30 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.hub.onWorkerUpdateStatus = server.recordWorkerUpdateStatus
 	server.hub.onDeviceRunner = server.recordDeviceRunner
 	server.hub.onDeviceConnected = func(ctx context.Context, deviceID string) {
-		server.hub.work.Go(func() { server.checkWaitingRepositories(ctx, deviceID) })
-		// A bundle rollout waiting for this device goes on.
-		server.hub.work.Go(func() { server.bundleRolloutsOnConnect(ctx, deviceID) })
-		// Device-network connector instances are probed from the new device.
-		server.hub.work.Go(func() { server.probeExtensionsOnDevice(ctx, deviceID) })
-		// What the device's previous Worker reported about its device-held
-		// connectors is read again.
-		server.hub.work.Go(func() { server.refreshDeviceConnectorsOnConnect(ctx, deviceID) })
+		// What does not deliver sessions or messages starts in the device's
+		// turn of a connect burst (afterConnectSpread, CHAT-38).
+		server.hub.afterConnectSpread(ctx, deviceID, func() {
+			server.hub.work.Go(func() { server.checkWaitingRepositories(ctx, deviceID) })
+			// A bundle rollout waiting for this device goes on.
+			server.hub.work.Go(func() { server.bundleRolloutsOnConnect(ctx, deviceID) })
+			// Device-network connector instances are probed from the new device.
+			server.hub.work.Go(func() { server.probeExtensionsOnDevice(ctx, deviceID) })
+			// What the device's previous Worker reported about its device-held
+			// connectors is read again.
+			server.hub.work.Go(func() { server.refreshDeviceConnectorsOnConnect(ctx, deviceID) })
+			// Rescans skills until the device goes; it must not hold up the rest.
+			server.hub.work.Go(func() { server.keepDeviceSkillsScanned(ctx, deviceID) })
+			// Item files that changed while the device was away are written.
+			server.hub.work.Go(func() { server.assistant.ProjectDeviceItemFiles(ctx, deviceID) })
+		})
 		// Messages queued while the device was away go out now.
 		server.kickPendingChatQueues(ctx)
-		// Rescans skills until the device goes; it must not hold up the rest.
-		server.hub.work.Go(func() { server.keepDeviceSkillsScanned(ctx, deviceID) })
-		server.hub.queueSkillPreparation()
+		server.hub.queueSkillPreparation(deviceID)
 		server.resourceLeasesDeviceConnected(ctx, deviceID)
 		// The assistant hears what waited for the computer.
 		server.assistant.DeviceBack(ctx, deviceID)
 		// The items its sessions hold or help with are looked at again.
 		server.assistant.DeviceSessionsChanged(ctx, deviceID)
-		// Item files that changed while the device was away are written.
-		server.hub.work.Go(func() { server.assistant.ProjectDeviceItemFiles(ctx, deviceID) })
 		// A workspace move waiting for this device goes on.
 		server.hub.migrations.kick()
 	}

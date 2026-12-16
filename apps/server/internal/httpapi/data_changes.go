@@ -25,7 +25,10 @@ var foundryDataChangeInterval = time.Second
 type dataChanges struct {
 	stream          snapshotStream
 	composerCatalog *composerCatalogCache
-	throttle        *eventstream.Throttle[dataAudience, changedFields]
+	// bundles is the hub's cache of bundle reads, dropped when the skill
+	// library changes.
+	bundles  *bundleReads
+	throttle *eventstream.Throttle[dataAudience, changedFields]
 }
 
 // dataAudience is whom a change is announced to: a workspace's viewers
@@ -86,6 +89,9 @@ func (d *dataChanges) announce(audience dataAudience, cause string, resources []
 	fields := fieldsOf(resources)
 	if d.composerCatalog != nil && composerCatalogChanged(fields) {
 		d.composerCatalog.invalidate()
+	}
+	if bundleReadsChanged(fields) {
+		d.bundles.invalidate()
 	}
 	d.throttle.Add(audience, fields)
 }

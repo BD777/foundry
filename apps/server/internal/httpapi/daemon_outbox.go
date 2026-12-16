@@ -72,17 +72,8 @@ func (c *daemonConnection) noteHeartbeat(payload json.RawMessage) {
 	}
 	c.noteHeartbeatClaims(heartbeat.ActiveSessionIDs)
 	if heartbeat.RuntimeState != nil {
-		deviceID, _ := c.registrationSnapshot()
-		if deviceID != "" {
-			if recorder, ok := c.hub.store.(store.DeviceRuntimeStateStore); ok {
-				if err := recorder.SaveDeviceRuntimeState(
-					context.Background(),
-					deviceID,
-					*heartbeat.RuntimeState,
-				); err != nil {
-					log.Printf("daemon %s runtime state not kept: %v", deviceID, err)
-				}
-			}
+		if deviceID, _ := c.registrationSnapshot(); deviceID != "" {
+			c.hub.keepRuntimeState(context.Background(), deviceID, *heartbeat.RuntimeState)
 		}
 	}
 	if heartbeat.Outbox == nil {

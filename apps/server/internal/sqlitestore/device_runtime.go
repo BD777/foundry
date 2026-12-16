@@ -2,6 +2,9 @@ package sqlitestore
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -27,4 +30,22 @@ func (s *Store) SaveDeviceRuntimeState(ctx context.Context, deviceID string, sta
 		return store.ErrNotFound
 	}
 	return nil
+}
+
+// DeviceRuntimeState reads the sample last saved for the device on the
+// read pool.
+func (s *Store) DeviceRuntimeState(ctx context.Context, deviceID string) (store.DeviceRuntimeState, bool, error) {
+	var raw sql.NullString
+	err := s.reader().QueryRowContext(ctx, `SELECT json_extract(payload_json, '$.runtimeState') FROM devices WHERE id = ?`, deviceID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!raw.Valid || raw.String == "")) {
+		return store.DeviceRuntimeState{}, false, nil
+	}
+	if err != nil {
+		return store.DeviceRuntimeState{}, false, fmt.Errorf("read device runtime state: %w", err)
+	}
+	var state store.DeviceRuntimeState
+	if err := json.Unmarshal([]byte(raw.String), &state); err != nil {
+		return store.DeviceRuntimeState{}, false, nil
+	}
+	return state, true, nil
 }

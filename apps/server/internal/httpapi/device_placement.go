@@ -32,20 +32,24 @@ func (s *Server) trackDevicePresence() {
 		if connected != nil {
 			connected(ctx, deviceID)
 		}
-		s.hub.work.Go(func() { s.followDevicePresence(ctx, deviceID) })
+		started := time.Now()
+		s.hub.afterConnectSpread(ctx, deviceID, func() {
+			s.hub.work.Go(func() { s.followDevicePresence(ctx, deviceID, started) })
+		})
 	}
 }
 
-func (s *Server) followDevicePresence(ctx context.Context, deviceID string) {
-	started := time.Now()
+func (s *Server) followDevicePresence(ctx context.Context, deviceID string, started time.Time) {
 	record := func(at time.Time) {
 		if err := s.store.RecordDevicePresence(context.WithoutCancel(ctx), deviceID, started, at); err != nil {
 			log.Printf("device %s presence: %v", deviceID, err)
 		}
 	}
-	record(started)
-	if err := s.store.PruneDevicePresence(ctx, started.Add(-2*personalagent.OnlineShareWindow)); err != nil {
-		log.Printf("prune device presence: %v", err)
+	record(time.Now())
+	if s.presencePrune.due(time.Now()) {
+		if err := s.store.PruneDevicePresence(ctx, started.Add(-2*personalagent.OnlineShareWindow)); err != nil {
+			log.Printf("prune device presence: %v", err)
+		}
 	}
 	ticker := time.NewTicker(devicePresenceTick)
 	defer ticker.Stop()

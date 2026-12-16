@@ -177,7 +177,7 @@ var inboundHandlers = map[string]inboundHandler{
 					return err
 				}
 				c.reply(wsEnvelope{Type: wsRegisteredType, ID: envelope.ID})
-				c.hub.queueSkillPreparation()
+				c.hub.queueSkillPreparation(reply.Registration.Device.ID)
 				c.dispatchQueued(reply.Registration.Workspace.ID)
 				c.askForClaims()
 			}
@@ -252,11 +252,16 @@ func (c *daemonConnection) onHello(_ context.Context, envelope wsEnvelope) error
 	// workspaces; hello names only one of them.
 	c.askForClaims()
 	c.dispatchQueued("")
+	// Devices that connect together (all of them, after a restart) start
+	// their non-urgent follow-up work in turns (afterConnectSpread).
+	c.hub.connectSpread.begin(deviceID, time.Now())
 	if c.hub.onDeviceConnected != nil {
 		c.hub.work.Go(func() { c.hub.onDeviceConnected(c.lifetime, deviceID) })
 	}
 	c.hub.work.Go(c.recoverOrphanedAgentSessions)
-	c.hub.work.Go(func() { c.hub.reconcileNativeArchives(deviceID) })
+	c.hub.afterConnectSpread(c.lifetime, deviceID, func() {
+		c.hub.work.Go(func() { c.hub.reconcileNativeArchives(deviceID) })
+	})
 	return nil
 }
 

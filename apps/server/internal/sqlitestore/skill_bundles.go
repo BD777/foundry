@@ -13,10 +13,16 @@ import (
 // bundleVersionsShown bounds the versions listed with a bundle.
 const bundleVersionsShown = 10
 
-func (s *Store) loadBundleVersions(ctx context.Context, repos []store.SkillRepository, index map[string]int) error {
-	rows, err := s.reader().QueryContext(ctx, `
+func (s *Store) loadBundleVersions(ctx context.Context, repos []store.SkillRepository, index map[string]int, id string) error {
+	query, args := `
 		SELECT repository_id, seq, tag, commit_sha, applied_at, payload_json FROM skill_bundle_versions
-		ORDER BY repository_id, seq DESC`)
+		ORDER BY repository_id, seq DESC`, []any{}
+	if id != "" {
+		query, args = `
+		SELECT repository_id, seq, tag, commit_sha, applied_at, payload_json FROM skill_bundle_versions
+		WHERE repository_id = ? ORDER BY seq DESC`, []any{id}
+	}
+	rows, err := s.reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("list bundle versions: %w", err)
 	}

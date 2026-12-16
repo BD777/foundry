@@ -49,7 +49,7 @@ func (s *Server) observeWorkspaceDigests() {
 		if connected != nil {
 			connected(ctx, deviceID)
 		}
-		reactions.deviceConnected(ctx, deviceID)
+		s.hub.afterConnectSpread(ctx, deviceID, func() { reactions.deviceConnected(ctx, deviceID) })
 	}
 }
 

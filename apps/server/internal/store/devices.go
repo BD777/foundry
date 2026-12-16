@@ -66,4 +66,7 @@ type UpsertAgentRuntimeSettingsInput struct {
 // limits.
 type DeviceRuntimeStateStore interface {
 	SaveDeviceRuntimeState(ctx context.Context, deviceID string, state DeviceRuntimeState) error
+	// DeviceRuntimeState is the sample last saved for the device; ok is
+	// false when there is none.
+	DeviceRuntimeState(ctx context.Context, deviceID string) (state DeviceRuntimeState, ok bool, err error)
 }

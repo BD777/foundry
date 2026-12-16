@@ -107,8 +107,8 @@ func (s *Server) readDeviceConnector(ctx context.Context, deviceID string, descr
 	}
 	reading := *reply.State
 	reading.Kind = descriptor.Kind
-	state, err := s.connectors.Devices.Record(ctx, deviceID, reading)
-	if err == nil && descriptor.RepositoryAccess != nil {
+	state, changed, err := s.connectors.Devices.RecordReading(ctx, deviceID, reading)
+	if err == nil && changed && descriptor.RepositoryAccess != nil {
 		s.visibilityChanged(ctx, deviceID)
 	}
 	return state, err

@@ -95,7 +95,7 @@ func (s *Store) ensureDeviceOwnerMembership(ctx context.Context, workspaceID, de
 }
 
 func (s *Store) ListWorkspaceMembers(ctx context.Context, workspaceID string) ([]store.WorkspaceMember, error) {
-	rows, err := s.conn().QueryContext(ctx, `SELECT workspace_id, user_id, role, added_by, created_at
+	rows, err := s.reader().QueryContext(ctx, `SELECT workspace_id, user_id, role, added_by, created_at
 		FROM workspace_members WHERE workspace_id = ? ORDER BY created_at ASC, user_id ASC`, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("list workspace members: %w", err)

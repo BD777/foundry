@@ -161,7 +161,7 @@ func (s *Store) insertUser(ctx context.Context, input store.NewUser) (store.User
 }
 
 func (s *Store) GetUser(ctx context.Context, id string) (store.User, error) {
-	user, err := scanUser(s.conn().QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE id = ?`, id))
+	user, err := scanUser(s.reader().QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.User{}, store.ErrUserNotFound
 	}

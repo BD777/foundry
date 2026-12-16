@@ -92,7 +92,7 @@ func (s *Store) archiveNativeSubject(ctx context.Context, ws string, v archiveSu
 	return nil
 }
 func (s *Store) NativeArchiveTargets(ctx context.Context, device string) ([]store.NativeArchiveTarget, error) {
-	return listJSON[store.NativeArchiveTarget](ctx, s.conn(), `SELECT payload_json FROM native_archive_targets WHERE device_id=? ORDER BY provider,native_id`, device)
+	return listJSON[store.NativeArchiveTarget](ctx, s.reader(), `SELECT payload_json FROM native_archive_targets WHERE device_id=? ORDER BY provider,native_id`, device)
 }
 func (s *Store) RecordNativeArchiveResult(ctx context.Context, v store.NativeArchiveTarget) error {
 	return s.withTx(ctx, func(tx *Store) error {

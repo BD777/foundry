@@ -118,8 +118,21 @@ func (s *Store) RemovedDeviceCredential(ctx context.Context, credentialHash stri
 
 // DeviceRemoved reports whether the device is tombstoned. Safe to call on any
 // executor (pool handle or transaction clone).
+//
+// It reads on the read pool: every device's registration and connector
+// read asks it, and a tombstone RemoveDevice committed is visible to the
+// next read there as on the writer (CHAT-38).
 func (s *Store) DeviceRemoved(ctx context.Context, deviceID string) (bool, error) {
-	return s.isDeviceRemoved(ctx, deviceID)
+	var found int
+	err := s.reader().QueryRowContext(ctx,
+		`SELECT 1 FROM removed_devices WHERE device_id = ? LIMIT 1`, deviceID).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // DeviceRemovalPreview counts the rows PurgeRemovedDevice would delete,

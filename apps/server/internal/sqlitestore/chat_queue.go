@@ -506,7 +506,7 @@ func (s *Store) RecoverChatQueueDispatches(ctx context.Context) ([]store.ChatQue
 
 func (s *Store) PendingChatQueues(ctx context.Context) ([]store.ChatQueueRef, error) {
 	refs := []store.ChatQueueRef{}
-	err := scanRows(ctx, s.conn(), `SELECT DISTINCT workspace_id, chat_id FROM chat_queue_items WHERE state = 'queued'`, func(rows *sql.Rows) error {
+	err := scanRows(ctx, s.reader(), `SELECT DISTINCT workspace_id, chat_id FROM chat_queue_items WHERE state = 'queued'`, func(rows *sql.Rows) error {
 		var ref store.ChatQueueRef
 		if err := rows.Scan(&ref.WorkspaceID, &ref.ChatID); err != nil {
 			return err

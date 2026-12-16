@@ -21,35 +21,34 @@ func (s *Store) SetDeviceServedWorkspaces(ctx context.Context, deviceID string, 
 	for _, id := range served {
 		reasons[id] = ""
 	}
+	wanted := func(id string) string {
+		if reason, listed := reasons[id]; listed {
+			return reason
+		}
+		return store.WorkspaceNotServed
+	}
+	// Every hello reports the same: compare on the read pool first, so an
+	// unchanged report never waits for the writer (CHAT-38).
+	current, err := s.deviceWorkspaceReasons(ctx, s.reader(), deviceID)
+	if err != nil {
+		return false, err
+	}
+	unchanged := true
+	for _, workspace := range current {
+		unchanged = unchanged && wanted(workspace.id) == workspace.reason
+	}
+	if unchanged {
+		return false, nil
+	}
 	since := formatTime(time.Now().UTC())
 	changed := false
-	err := s.withTx(ctx, func(tx *Store) error {
-		rows, err := tx.conn().QueryContext(ctx, `SELECT id, COALESCE(json_extract(payload_json, '$.unavailableOnDevice.reason'), '')
-			FROM workspaces WHERE json_extract(payload_json, '$.deviceId') = ?`, deviceID)
+	err = s.withTx(ctx, func(tx *Store) error {
+		workspaces, err := tx.deviceWorkspaceReasons(ctx, tx.conn(), deviceID)
 		if err != nil {
-			return fmt.Errorf("list device workspaces: %w", err)
-		}
-		type row struct {
-			id     string
-			reason string
-		}
-		var workspaces []row
-		for rows.Next() {
-			var item row
-			if err := rows.Scan(&item.id, &item.reason); err != nil {
-				rows.Close()
-				return err
-			}
-			workspaces = append(workspaces, item)
-		}
-		if err := rows.Close(); err != nil {
 			return err
 		}
 		for _, workspace := range workspaces {
-			reason, listed := reasons[workspace.id]
-			if !listed {
-				reason = store.WorkspaceNotServed
-			}
+			reason := wanted(workspace.id)
 			if reason == workspace.reason {
 				continue
 			}
@@ -71,4 +70,29 @@ func (s *Store) SetDeviceServedWorkspaces(ctx context.Context, deviceID string, 
 		return nil
 	})
 	return changed, err
+}
+
+type workspaceReason struct {
+	id     string
+	reason string
+}
+
+// deviceWorkspaceReasons lists the device's workspaces with why each is
+// unavailable there ("" when it is available).
+func (s *Store) deviceWorkspaceReasons(ctx context.Context, db dbExecutor, deviceID string) ([]workspaceReason, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id, COALESCE(json_extract(payload_json, '$.unavailableOnDevice.reason'), '')
+		FROM workspaces WHERE json_extract(payload_json, '$.deviceId') = ?`, deviceID)
+	if err != nil {
+		return nil, fmt.Errorf("list device workspaces: %w", err)
+	}
+	defer rows.Close()
+	var workspaces []workspaceReason
+	for rows.Next() {
+		var item workspaceReason
+		if err := rows.Scan(&item.id, &item.reason); err != nil {
+			return nil, err
+		}
+		workspaces = append(workspaces, item)
+	}
+	return workspaces, rows.Err()
 }

@@ -268,20 +268,20 @@ func (s *Server) withBundleDeviceNames(ctx context.Context, repos []store.SkillR
 // (pins). A bundle on its newest version keeps refs as they are. Of an
 // older version's skills a workspace gets the ones it gets now (not
 // turned off, no name taken by another skill) and the ones the bundle has
-// dropped since.
-func deviceSkillRefs(ctx context.Context, db Backend, refs []store.SessionSkillRef, deviceID string) ([]store.SessionSkillRef, []store.SessionToolPin, error) {
+// dropped since. bundles, when set, answers the bundles' reads.
+func deviceSkillRefs(ctx context.Context, db Backend, bundles *bundleReads, refs []store.SessionSkillRef, deviceID string) ([]store.SessionSkillRef, []store.SessionToolPin, error) {
 	if deviceID == "" {
 		return refs, nil, nil
 	}
-	bundles := []string{}
+	bundleIDs := []string{}
 	seen := map[string]bool{}
 	for _, ref := range refs {
 		if ref.Bundle != nil && !seen[ref.Bundle.ID] {
 			seen[ref.Bundle.ID] = true
-			bundles = append(bundles, ref.Bundle.ID)
+			bundleIDs = append(bundleIDs, ref.Bundle.ID)
 		}
 	}
-	if len(bundles) == 0 {
+	if len(bundleIDs) == 0 {
 		return refs, nil, nil
 	}
 	reported, err := db.ListDeviceTools(ctx, deviceID)
@@ -291,14 +291,13 @@ func deviceSkillRefs(ctx context.Context, db Backend, refs []store.SessionSkillR
 	installed := installedByDevice(reported)[deviceID]
 	var pins []store.SessionToolPin
 	replaced := map[string][]store.SessionSkillRef{}
-	for _, id := range bundles {
-		repo, err := db.GetSkillRepository(ctx, id)
-		if err != nil || len(repo.Tools) == 0 {
-			continue
-		}
-		versions, err := db.ListBundleVersions(ctx, id)
+	for _, id := range bundleIDs {
+		repo, versions, found, err := bundles.bundle(ctx, db, id)
 		if err != nil {
 			return nil, nil, err
+		}
+		if !found || len(repo.Tools) == 0 {
+			continue
 		}
 		version, standing, ok := bundleVersionForDevice(repo, versions, installed)
 		if !ok {

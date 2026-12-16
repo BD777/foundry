@@ -114,6 +114,20 @@ func (s *Store) RecordDeviceAccountIdentity(ctx context.Context, deviceID string
 	if account == "" && host == "" {
 		return false, nil
 	}
+	// Every registration reports the same identity: compare on the read
+	// pool first, so an unchanged one never waits for the writer (CHAT-38).
+	var storedAccount, storedHost string
+	err := s.reader().QueryRowContext(ctx, `SELECT os_account_fingerprint, host_fingerprint FROM device_identities WHERE device_id = ?`,
+		deviceID).Scan(&storedAccount, &storedHost)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read device account identity: %w", err)
+	}
+	if (account == "" || account == storedAccount) && (host == "" || host == storedHost) {
+		return false, nil
+	}
 	result, err := s.conn().ExecContext(ctx, `UPDATE device_identities
 		SET os_account_fingerprint = CASE WHEN ? = '' THEN os_account_fingerprint ELSE ? END,
 			host_fingerprint = CASE WHEN ? = '' THEN host_fingerprint ELSE ? END

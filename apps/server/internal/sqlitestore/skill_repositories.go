@@ -188,14 +188,25 @@ func (s *Store) querySkillRepositories(ctx context.Context, id string, details b
 	if !details || len(repos) == 0 {
 		return repos, nil
 	}
-	if err := s.loadBundleVersions(ctx, repos, index); err != nil {
+	// One repository reads only its own versions and skills, not every
+	// repository's (deviceSkillRefs reads one per bundle per session, CHAT-38).
+	if err := s.loadBundleVersions(ctx, repos, index, id); err != nil {
 		return nil, err
 	}
-	skills, err := s.reader().QueryContext(ctx, `
+	skillsQuery, skillsArgs := `
 		SELECT k.repository_id, k.skill_id, k.dir, k.commit_sha, COALESCE(p.name, ''), k.retired, k.missing
 		FROM skill_repository_skills k
 		LEFT JOIN promoted_skills p ON p.id = k.skill_id
-		ORDER BY k.dir`)
+		ORDER BY k.dir`, []any{}
+	if id != "" {
+		skillsQuery, skillsArgs = `
+		SELECT k.repository_id, k.skill_id, k.dir, k.commit_sha, COALESCE(p.name, ''), k.retired, k.missing
+		FROM skill_repository_skills k
+		LEFT JOIN promoted_skills p ON p.id = k.skill_id
+		WHERE k.repository_id = ?
+		ORDER BY k.dir`, []any{id}
+	}
+	skills, err := s.reader().QueryContext(ctx, skillsQuery, skillsArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("list repository skills: %w", err)
 	}

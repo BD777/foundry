@@ -140,7 +140,7 @@ func TestBundleRolloutCanaryPassesAndFailsBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		refs, pins, err := deviceSkillRefs(ctx, f.server.store, refs, "dev_alice")
+		refs, pins, err := deviceSkillRefs(ctx, f.server.store, &f.server.hub.bundles, refs, "dev_alice")
 		if err != nil {
 			t.Fatal(err)
 		}
