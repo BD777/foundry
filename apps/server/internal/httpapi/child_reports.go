@@ -166,7 +166,7 @@ func (s *Server) childReport(ctx context.Context, child store.AgentSession) (ite
 // carries. Released outdated reports have no single answer.
 func childReportSource(child store.AgentSession, answer bool) *store.AgentSessionInputSource {
 	source := &store.AgentSessionInputSource{
-		Kind: "child_report", SessionID: child.ID, Title: child.Title, Status: child.Status,
+		Kind: "child_report", SessionID: child.ID, InputID: child.Input.ID, Title: child.Title, Status: child.Status,
 	}
 	if final := strings.TrimSpace(child.Response); answer && final != "" {
 		source.Response = textcut.Excerpt(final, childReportAnswerLimit)

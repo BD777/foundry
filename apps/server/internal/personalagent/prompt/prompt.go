@@ -48,7 +48,7 @@ var assistantProjectsSkill string
 // Version names these embedded instructions; it is stored as each assistant's
 // prompt_version. Bump it whenever the system prompt or a skill changes
 // (prompt_test holds the digest of every version).
-const Version = "2026-12-09.2"
+const Version = "2026-12-15.1"
 
 // AssistantSkillsPath is where Foundry keeps the canonical skill files in the
 // assistant's folder. It is outside the workspace-draft roots; the Worker
@@ -784,7 +784,7 @@ func verbosity(level string) string {
 	if level == "detailed" {
 		return "Length: detailed; explain steps and reasons when they help, without filler."
 	}
-	return "Length: brief; one to three sentences unless the person asks for more."
+	return "Length: concise; short for routine replies, thorough enough to judge when sharing results or choices."
 }
 
 var languageNames = map[string]string{

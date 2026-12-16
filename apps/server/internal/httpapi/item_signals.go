@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
@@ -70,13 +72,14 @@ func (s *Server) signalIdleItems(ctx context.Context, ref store.PersonalAgentIte
 }
 
 func (s *Server) signalIdleItem(ctx context.Context, item store.IdlePersonalAgentItem, unanswered int) {
-	prompt := personalagent.Notice(fmt.Sprintf(
-		"Open assistant-owned item %s: %q\nNo helper running.\nUnanswered person requests: %d.\nLast recorded progress: %s.\n"+
-			"Tools, where available: dispatch_item continues authorized work. update_list records progress, marks an item done with completion evidence or dropped with a reason, and sets the time from the person's own words. needs_you can ask the person.",
-		item.ItemID, item.Text, unanswered, item.LastProgressAt))
+	listItem, err := s.store.GetPersonalAgentItem(ctx, item.AssistantID, item.ItemID)
+	if err != nil {
+		log.Printf("item %s: read for idle fact: %v", item.ItemID, err)
+		return
+	}
 	created, err := s.store.QueuePersonalAgentItemSignal(ctx, store.PersonalAgentItemSignal{
 		ID: uuid.NewString(), AssistantID: item.AssistantID, ItemID: item.ItemID, SenderSessionID: store.PersonalAgentItemSignalSystemSender,
-		Prompt: prompt, Delivery: store.DeliveryTurnEnd, ItemUpdatedAt: item.UpdatedAt,
+		Prompt: personalagent.Notice(itemIdleFact(item, listItem.Plan, unanswered)), Delivery: store.DeliveryTurnEnd, ItemUpdatedAt: item.UpdatedAt,
 		Source: &store.AgentSessionInputSource{Kind: "foundry_notice", NoticeKind: itemIdleNoticeKind, Notices: []store.AgentSessionNotice{{Kind: "item_idle", ItemID: item.ItemID, Title: item.Text}}},
 	})
 	if err != nil {
@@ -86,6 +89,57 @@ func (s *Server) signalIdleItem(ctx context.Context, item store.IdlePersonalAgen
 	if created {
 		s.sendWaitingItemSignals(ctx, s.assistant.ItemSignalTarget(ctx, item.PersonalAgentItemRef))
 	}
+}
+
+// itemIdleFact states where an idle item stands, as its plan records it:
+// what the follower would otherwise read with read_list. It names no tool
+// and suggests no step; what to do with an idle item is the assistant's
+// call (its assistant-memory-and-list skill).
+func itemIdleFact(item store.IdlePersonalAgentItem, plan *store.PersonalAgentItemPlan, unanswered int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Open assistant-owned item %s: %q\n", item.ItemID, item.Text)
+	if plan != nil {
+		fmt.Fprintf(&b, "Progress: %s.\n", cmp.Or(plan.Progress, "-"))
+		if next := strings.TrimSpace(plan.NextAction); next != "" {
+			fmt.Fprintf(&b, "Next action: %s\n", next)
+		}
+		if waiting := strings.TrimSpace(plan.WaitingFor); waiting != "" {
+			fmt.Fprintf(&b, "Waiting for: %s\n", waiting)
+		}
+		if counts := deliverableCounts(plan.Deliverables); counts != "" {
+			fmt.Fprintf(&b, "Deliverables: %s.\n", counts)
+		}
+	}
+	fmt.Fprintf(&b, "No helper running.\nUnanswered person requests: %d.\nLast recorded progress: %s.", unanswered, item.LastProgressAt)
+	return b.String()
+}
+
+// deliverableCounts is "2 delivered (1 accepted), 1 in_progress": the
+// deliverables by state, in the order work moves.
+func deliverableCounts(deliverables []store.PersonalAgentItemDeliverable) string {
+	counts := map[store.PersonalAgentItemDeliverableState]int{}
+	accepted := 0
+	for _, d := range deliverables {
+		counts[d.State]++
+		if d.State == store.PersonalAgentItemDeliverableStateDelivered && d.AcceptedAt != "" {
+			accepted++
+		}
+	}
+	var parts []string
+	for _, state := range []store.PersonalAgentItemDeliverableState{
+		store.PersonalAgentItemDeliverableStatePlanned, store.PersonalAgentItemDeliverableStateInProgress,
+		store.PersonalAgentItemDeliverableStateDelivered, store.PersonalAgentItemDeliverableStateDropped,
+	} {
+		if counts[state] == 0 {
+			continue
+		}
+		part := fmt.Sprintf("%d %s", counts[state], state)
+		if state == store.PersonalAgentItemDeliverableStateDelivered && accepted > 0 {
+			part += fmt.Sprintf(" (%d accepted by the person)", accepted)
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // queueItemSignal keeps item (a signal for no session yet) on the item
@@ -273,6 +327,17 @@ func (s *Server) itemIdleStateStale(ctx context.Context, listItem store.Personal
 	}
 	if store.ItemWaitsOnPerson(listItem) {
 		return "waiting_on_person", true
+	}
+	if listItem.Plan != nil && listItem.Plan.Progress == "review" {
+		return "in_review", true
+	}
+	if !since.IsZero() {
+		// The fact describes the item as it stood when it was taken: once its
+		// work moved (the follower recorded a result, a helper started or
+		// ended), the fact is old news. Foundry's own claims do not count.
+		if moved, err := s.store.LatestPersonalAgentItemProgress(ctx, listItem.AssistantID, listItem.ID); err == nil && moved.After(since) {
+			return "item_progressed", true
+		}
 	}
 	if !since.IsZero() && listItem.UserID != "" {
 		if requests, err := s.needsYouByItem(ctx, listItem.UserID); err == nil {

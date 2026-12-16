@@ -64,6 +64,16 @@ page; read_list shows it.
   and records its verdict via update_list op verify with
   item.id, revision, deliverableId and verification (verdict, method, conclusion, refs).
   Only a passed verdict that is not stale counts as verified.
+- A file ref is a path in the workspace where it was written: give its `workspaceId` when
+  that is not the item's home (a helper in another project wrote it).
+- plan.progress says whose move it is: working (you or a helper are on it), waiting (on
+  what waitingFor names; waitingOn person when only they can unblock it), review (results
+  handed to the person to look at), ready or inbox (not started). A stage delivered while
+  work remains (research before building, a design or drafts awaiting their review or go)
+  keeps the item open in review or waiting, with nextAction naming the next step. Done
+  means nothing they asked for remains: every deliverable delivered or dropped with a
+  reason, and no next step waiting on their review.
+- Foundry's fact that an item is idle states where it stands; it asks for nothing.
 - The person accepts or rejects delivered results. Ask through Needs you when useful.
   A rejection arrives as the person's message in the item's conversation. Keep progress,
   nextAction and waitingFor current, and summary as background and context, so the next

@@ -141,6 +141,20 @@ function markLabel(mark: ItemMark, t: TFunction<"personalAgent">): string {
   }
 }
 
+/** "New reply": the item's conversation holds an answer not yet seen. */
+export function UnreadReplyMark() {
+  const { t } = useTranslation("personalAgent");
+  return (
+    <span
+      className="inline-flex flex-none items-center gap-1 font-semibold text-accent-dark"
+      data-unread-reply="true"
+    >
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-accent" />
+      {t("items.unreadReply")}
+    </span>
+  );
+}
+
 /** A question for waiting, a spinner for active or queued work, or a pause for idle. */
 export function AssistantMark({
   state,

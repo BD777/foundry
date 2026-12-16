@@ -54,8 +54,10 @@ func TestOperationPreparationFailureReleasesClaim(t *testing.T) {
 	if err != nil || settled.Status != "failed" || settled.Reason != "dispatch_unavailable" || settled.LeaseUntil != "" {
 		t.Fatalf("second failure did not settle: %+v, %v", settled, err)
 	}
+	// The settled failure reads the assistant once more, to tell its item.
+	settledCalls := st.calls
 	service.drainOperations(ctx)
-	if st.calls != 2 {
-		t.Fatalf("attempts = %d, want 2", st.calls)
+	if settledCalls != 3 || st.calls != settledCalls {
+		t.Fatalf("calls = %d then %d, want 3 and no more attempts", settledCalls, st.calls)
 	}
 }

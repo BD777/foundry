@@ -23,7 +23,10 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { HermeticStack, check, until } from "../lib/hermetic-stack.mjs";
 import { checkConnectorWriteSet } from "./connector-write-set.mjs";
+import { checkItemDocuments } from "./item-documents.mjs";
+import { checkItemUnread } from "./item-unread.mjs";
 import { checkItemSidebar } from "./item-sidebar.mjs";
+import { checkItemDispatch } from "./item-dispatch.mjs";
 import { checkRequestBudget } from "./request-budget.mjs";
 
 const { values } = parseArgs({
@@ -37,6 +40,8 @@ const { values } = parseArgs({
     "only-model-cutover": { type: "boolean" },
     "only-connector-write-set": { type: "boolean" },
     "only-request-budget": { type: "boolean" },
+    "only-item-documents": { type: "boolean" },
+    "only-item-unread": { type: "boolean" },
   },
 });
 
@@ -1111,6 +1116,34 @@ async function runSuite(stack, playwright) {
       await context.close();
       return;
     }
+    if (values["only-item-unread"]) {
+      await checkItemUnread(
+        stack,
+        page,
+        assistant,
+        process.env.WEB_E2E_SCREENSHOTS,
+      );
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
+    if (values["only-item-documents"]) {
+      await checkItemDocuments(
+        stack,
+        page,
+        assistant,
+        process.env.WEB_E2E_SCREENSHOTS,
+      );
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
     if (values["only-connector-write-set"]) {
       await checkConnectorWriteSet(
         stack,
@@ -1204,6 +1237,19 @@ async function runSuite(stack, playwright) {
       assistant,
       process.env.WEB_E2E_SCREENSHOTS,
     );
+    await checkItemDocuments(
+      stack,
+      page,
+      assistant,
+      process.env.WEB_E2E_SCREENSHOTS,
+    );
+    await checkItemUnread(
+      stack,
+      page,
+      assistant,
+      process.env.WEB_E2E_SCREENSHOTS,
+    );
+    await checkItemDispatch(stack, page, assistant);
     await checkUnreadWorkspaceChats(stack, page, assistant);
     await checkConnectorWriteSet(
       stack,

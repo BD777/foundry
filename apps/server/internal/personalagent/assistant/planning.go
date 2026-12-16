@@ -187,6 +187,12 @@ func validateItemDeliverables(outcome *string, deliverables []store.PersonalAgen
 	return nil
 }
 
+// ValidateRefs checks references outside a plan (a needs_you card's) by the
+// rules of a deliverable's.
+func ValidateRefs(field string, refs []store.PersonalAgentItemDeliverableRef) error {
+	return validateDeliverableRefs(field, refs)
+}
+
 func validateDeliverableRefs(field string, refs []store.PersonalAgentItemDeliverableRef) error {
 	if len(refs) > 8 {
 		return invalid("%s holds at most 8 references", field)
@@ -201,6 +207,9 @@ func validateDeliverableRefs(field string, refs []store.PersonalAgentItemDeliver
 		}
 		if utf8.RuneCountInString(strings.TrimSpace(ref.Label)) > 80 {
 			return invalid("%s.label must be at most 80 characters", refField)
+		}
+		if len(strings.TrimSpace(ref.WorkspaceID)) > 200 {
+			return invalid("%s.workspaceId must be at most 200 characters", refField)
 		}
 	}
 	return nil

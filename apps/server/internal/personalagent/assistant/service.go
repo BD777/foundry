@@ -280,6 +280,13 @@ type Service struct {
 	origin          string
 	fileTimeout     time.Duration
 
+	// OwnerWaitLimit bounds how long a dispatched step waits on a session
+	// that holds its item (existing_owner_conflict, existing_owner_busy)
+	// before it fails; DispatchStallNoticeAfter is how long a step waits
+	// before its item's conversation is told. Zero: the defaults.
+	OwnerWaitLimit           time.Duration
+	DispatchStallNoticeAfter time.Duration
+
 	// ConnectorReplay sends an accepted connector write through Foundry and
 	// reports a factual detail (a created message id, say); nil when no
 	// connector gateway is wired (DEV-265).

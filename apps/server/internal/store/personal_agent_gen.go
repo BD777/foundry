@@ -533,13 +533,19 @@ type PersonalAgentItem struct {
 	Touches []string `json:"touches,omitempty"`
 
 	// HolderSessionID The session that claimed the item and follows it now; absent when none has. A new claim replaces the holder.
-	HolderSessionID string                                  `json:"holderSessionId,omitempty"`
-	ArchivedAt      string                                  `json:"archivedAt,omitempty"`
-	RemindedAt      string                                  `json:"remindedAt,omitempty"`
-	CreatedAt       string                                  `json:"createdAt"`
-	UpdatedAt       string                                  `json:"updatedAt"`
-	ClosedAt        string                                  `json:"closedAt,omitempty"`
-	Helpers         jsonempty.List[PersonalAgentItemHelper] `json:"helpers"`
+	HolderSessionID string `json:"holderSessionId,omitempty"`
+
+	// AnswerAt When the item's own conversation last ended a turn with an answer (RFC 3339); absent when it never has.
+	AnswerAt string `json:"answerAt,omitempty"`
+
+	// AnswerUnread The person has not looked at the item's conversation since that answer. State, not a judgement of the answer's content.
+	AnswerUnread bool                                    `json:"answerUnread,omitempty"`
+	ArchivedAt   string                                  `json:"archivedAt,omitempty"`
+	RemindedAt   string                                  `json:"remindedAt,omitempty"`
+	CreatedAt    string                                  `json:"createdAt"`
+	UpdatedAt    string                                  `json:"updatedAt"`
+	ClosedAt     string                                  `json:"closedAt,omitempty"`
+	Helpers      jsonempty.List[PersonalAgentItemHelper] `json:"helpers"`
 
 	// NeedsYou What waits on the person for this open item (Needs you), newest first: the open entries the person handles whose session is one of the item's helpers, or the session that holds it and no other open item. Derived when the list or the item is read, never stored; absent when nothing waits or on other replies.
 	NeedsYou []PersonalAgentItemNeedsYou `json:"needsYou,omitempty"`
@@ -650,6 +656,9 @@ type PersonalAgentItemDeliverableRef struct {
 
 	// Label A short name to show instead of ref, at most 80 characters.
 	Label string `json:"label,omitempty"`
+
+	// WorkspaceID For a file: the workspace its path is relative to. Read items carry it on every file reference: one written without it is resolved from the deliverable's session references, then the item's home and helper workspaces.
+	WorkspaceID string `json:"workspaceId,omitempty"`
 }
 
 // PersonalAgentItemDeliverableRefKind defines model for PersonalAgentItemDeliverableRef.Kind.

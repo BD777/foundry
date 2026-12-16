@@ -381,12 +381,19 @@ export const personalAgent = {
     hideDetails: "Hide details",
     resultAvailable: "Result available",
 
+    dispatchRow: {
+      title: "Step {{step}}",
+      waited: "Waited {{minutes}} min · attempt {{attempts}}",
+      conflict: "Open the blocking conversation",
+      cancel: "Cancel step",
+      retry: "Retry step",
+    },
     cancelPending: "Cancel unsent step",
     reasons: {
       worker_update_required:
         "The loaded worker needs an update; this request stays saved.",
       existing_owner_busy:
-        "The existing owner is still working. This follow-up stays saved.",
+        "The target conversation is still working; it takes the step once idle, and the step fails if the wait runs too long.",
       owner_configuration_differs:
         "The owner uses different execution settings. Review the account or explicitly choose a clean continuation.",
       execution_configuration_unavailable:
@@ -396,9 +403,9 @@ export const personalAgent = {
       assistant_paused: "The assistant is paused.",
       dependency_pending: "A prerequisite is not complete yet.",
       existing_owner_conflict:
-        "More than one owner is linked. Clarify which one should continue.",
+        "Another conversation executing this item is still running: the step is sent once it ends, or continue that conversation directly.",
       owner_permission_required:
-        "Control of the existing owner is unavailable.",
+        "The target conversation is gone or cannot be controlled, so the step cannot be sent.",
       dispatch_unavailable:
         "The request could not be delivered. Inspect the saved receipt before retrying.",
       execution_completed_requires_evidence:
@@ -409,6 +416,7 @@ export const personalAgent = {
       intent_changed: "The saved intent changed before this step could run.",
       owner_input_changed_requires_evidence:
         "The owner has moved to another input. Verify the earlier result in its history.",
+      cancelled_before_dispatch: "Cancelled before it was sent.",
       execution_policy_limit:
         "Execution is waiting for your policy or usage limit.",
     },
@@ -601,6 +609,7 @@ export const personalAgent = {
     },
   },
   items: {
+    unreadReply: "New reply",
     title: "Items",
     tabs: {
       review: "Review",
@@ -716,6 +725,10 @@ export const personalAgent = {
       awaitingAction: "Waiting for you",
       notStartedStatus: "Not started",
       inProgress: "In progress",
+      dispatching: "Sending step",
+      dispatchStalled: "Step held up",
+      dispatchFailed: "Step failed",
+      notRunning: "Not running",
       holderRunning: "Running",
       holderIdle: "Idle",
       followingSession: "Following session",
@@ -744,6 +757,8 @@ export const personalAgent = {
       changeHome: "Change workspace",
       whenBoth: "{{when}} ({{at}})",
       sessions: "Sessions",
+      file: "Document",
+      fileMissing: "Open a document from the item to read it here.",
       deliverables: "Deliverables",
       activity: "Activity history",
       context: "Background & request",

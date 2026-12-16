@@ -14,6 +14,7 @@ import { CompactTime } from "../../components/ui/compact-time";
 import {
   deliverableCount,
   groupByDay,
+  hasUnreadReply,
   itemMark,
   type ItemDayGroup,
 } from "./items-model";
@@ -21,6 +22,7 @@ import {
   ItemLead,
   originLabel,
   stateLabel,
+  UnreadReplyMark,
   whenLabel,
   workspaceLabel,
 } from "./items-marks";
@@ -158,6 +160,7 @@ function ItemListRow({
   const origin = item.origin?.kind === "channel" ? originLabel(item, t) : "";
   const mark = itemMark(item);
   const waiting = mark.kind === "assistant" && mark.state === "asking";
+  const unread = hasUnreadReply(item);
   const count = deliverableCount(item);
   const meta = [
     count ? t("items.deliverables.listCount", count) : "",
@@ -184,7 +187,14 @@ function ItemListRow({
       >
         <ContextRowCopy
           detail={
-            waiting ? (
+            unread ? (
+              <span className="flex min-w-0 items-center gap-1">
+                <UnreadReplyMark />
+                <span className="truncate">
+                  · {[stateLabel(item, t), meta].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+            ) : waiting ? (
               <span className="flex min-w-0 items-center gap-1">
                 <span className="flex-none text-warning-text">
                   {stateLabel(item, t)}

@@ -343,15 +343,17 @@ export const personalAgent: Translation<typeof en> = {
     cancelPending: "取消尚未发送的步骤",
     reasons: {
       worker_update_required: "实际执行组件需要更新，请求仍已保存。",
-      existing_owner_busy: "已有负责对话仍在工作，本次接续请求会保留。",
+      existing_owner_busy:
+        "目标对话仍在工作，空闲后会接手；等待超过上限会转为失败。",
       owner_configuration_differs:
         "负责对话使用不同执行设置，请检查账号，或明确选择干净上下文接续。",
       execution_configuration_unavailable: "所选执行账号或位置暂不可用。",
       device_offline: "目标电脑离线，请求仍已保存。",
       assistant_paused: "助理已暂停。",
       dependency_pending: "前置事项尚未完成。",
-      existing_owner_conflict: "存在多个负责对话，请先明确接续哪一个。",
-      owner_permission_required: "当前无法控制已有负责对话。",
+      existing_owner_conflict:
+        "这个事项的另一个执行对话仍在运行：等它结束后才会派发，也可以直接接续那个对话。",
+      owner_permission_required: "目标对话不存在或无权控制，无法派发。",
       dispatch_unavailable: "请求未能送达，重试前需检查已有回执。",
       execution_completed_requires_evidence: "执行已结束，产物仍需核验。",
       execution_failed: "执行失败，可在执行对话中查看依据。",
@@ -360,6 +362,14 @@ export const personalAgent: Translation<typeof en> = {
       owner_input_changed_requires_evidence:
         "负责对话已进入另一条输入，请从历史中核验此前结果。",
       execution_policy_limit: "执行正在等待你的策略或用量限制允许。",
+      cancelled_before_dispatch: "派发前已取消。",
+    },
+    dispatchRow: {
+      title: "派发步骤 {{step}}",
+      waited: "已等待 {{minutes}} 分钟 · 第 {{attempts}} 次尝试",
+      conflict: "查看占用的对话",
+      cancel: "取消派发",
+      retry: "重试派发",
     },
     record: "只记录",
     execute: "已授权执行",
@@ -546,6 +556,7 @@ export const personalAgent: Translation<typeof en> = {
     },
   },
   items: {
+    unreadReply: "新回复",
     title: "事项",
     tabs: {
       review: "回顾",
@@ -652,6 +663,10 @@ export const personalAgent: Translation<typeof en> = {
       awaitingAction: "等你操作",
       notStartedStatus: "未开始",
       inProgress: "进行中",
+      dispatching: "派发中",
+      dispatchStalled: "派发受阻",
+      dispatchFailed: "派发失败",
+      notRunning: "未在运行",
       holderRunning: "运行中",
       holderIdle: "待命",
       followingSession: "跟进会话",
@@ -680,6 +695,8 @@ export const personalAgent: Translation<typeof en> = {
       changeHome: "换个地方",
       whenBoth: "{{when}}（{{at}}）",
       sessions: "会话",
+      file: "文档",
+      fileMissing: "从事项里点开一份文档，就会在这里显示。",
       deliverables: "交付",
       activity: "操作历史",
       context: "背景与原话",

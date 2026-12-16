@@ -3856,6 +3856,8 @@ interface components {
       ref: string;
       /** @description A short name to show instead of ref, at most 80 characters. */
       label?: string;
+      /** @description For a file: the workspace its path is relative to. Read items carry it on every file reference: one written without it is resolved from the deliverable's session references, then the item's home and helper workspaces. */
+      workspaceId?: string;
     };
     /** @description The assistant's explainable routing decision for an item. */
     PersonalAgentItemRouteDecision: {
@@ -3909,6 +3911,10 @@ interface components {
       touches?: string[];
       /** @description The session that claimed the item and follows it now; absent when none has. A new claim replaces the holder. */
       holderSessionId?: string;
+      /** @description When the item's own conversation last ended a turn with an answer (RFC 3339); absent when it never has. */
+      readonly answerAt?: string;
+      /** @description The person has not looked at the item's conversation since that answer. State, not a judgement of the answer's content. */
+      readonly answerUnread?: boolean;
       archivedAt?: string;
       remindedAt?: string;
       createdAt: string;
@@ -5078,6 +5084,8 @@ interface components {
         | "channel";
       /** @description The session that sent it (session, child_report). */
       sessionId?: string;
+      /** @description A child report: the input of the child's turn it reports, whose final answer the report carries. */
+      inputId?: string;
       /** @description The sender's title at send time (child_report), for its source row. */
       title?: string;
       /** @description A child report's turn status (completed, failed, canceled). */

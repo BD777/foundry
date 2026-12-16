@@ -64,6 +64,16 @@ func (s *Store) setupPersonalAgentList(ctx context.Context) error {
 			detail_json TEXT NOT NULL DEFAULT '{}'
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_pa_item_events_item ON pa_item_events (assistant_id, item_id, at)`,
+		// The item conversation's unread marker (DEV-419): its newest answer
+		// and the person's last look at the conversation, as the home
+		// conversation keeps them on assistants (DEV-278).
+		`CREATE TABLE IF NOT EXISTS pa_item_answers (
+			assistant_id TEXT NOT NULL,
+			item_id TEXT NOT NULL,
+			answer_at TEXT NOT NULL DEFAULT '',
+			seen_at TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (assistant_id, item_id)
+		)`,
 	}
 	statements = append(statements, itemSignalSchema...)
 	for _, statement := range statements {
@@ -90,10 +100,14 @@ func (s *Store) migratePersonalAgentItems(ctx context.Context) error {
 				return fmt.Errorf("migrate sqlite personal agent items: backfill owner: %w", err)
 			}
 		}
+		// progressed_at: the last save by the assistant or the person
+		// (DEV-419); Foundry's bookkeeping (claims, releases, rehoming a
+		// deleted workspace's items) never moves it.
 		for _, column := range []struct{ name, definition string }{
 			{"summary", `TEXT NOT NULL DEFAULT ''`},
 			{"origin_json", `TEXT NOT NULL DEFAULT ''`},
 			{"archived_at", `TEXT NOT NULL DEFAULT ''`},
+			{"progressed_at", `TEXT NOT NULL DEFAULT ''`},
 		} {
 			if _, err := tx.addColumnIfMissing(ctx, "pa_items", column.name, column.definition); err != nil {
 				return err
@@ -393,10 +407,10 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 			return err
 		}
 		if _, err := tx.conn().ExecContext(ctx, `UPDATE pa_items SET text = ?, when_text = ?, at = ?, remind = ?, status = ?, quote = ?,
-			updated_at = ?, closed_at = ?, reminded_at = ?, revision = ?, plan_json = ?, intent_revision = ?, owner = ?, summary = ?, archived_at = ?,
+			updated_at = ?, progressed_at = ?, closed_at = ?, reminded_at = ?, revision = ?, plan_json = ?, intent_revision = ?, owner = ?, summary = ?, archived_at = ?,
 			home_workspace_id = ?
 			WHERE assistant_id = ? AND id = ?`,
-			item.Text, item.When, item.At, item.Remind, item.Status, item.Quote, item.UpdatedAt, item.ClosedAt,
+			item.Text, item.When, item.At, item.Remind, item.Status, item.Quote, item.UpdatedAt, item.UpdatedAt, item.ClosedAt,
 			item.RemindedAt, item.Revision, plan, item.IntentRevision, item.Owner, item.Summary, item.ArchivedAt,
 			item.HomeWorkspaceID, item.AssistantID, item.ID); err != nil {
 			return fmt.Errorf("save personal agent item: %w", err)

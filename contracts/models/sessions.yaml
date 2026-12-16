@@ -1087,6 +1087,11 @@ components:
         sessionId:
           description: The session that sent it (session, child_report).
           type: string
+        inputId:
+          description: >-
+            A child report: the input of the child's turn it reports, whose
+            final answer the report carries.
+          type: string
         title:
           description: "The sender's title at send time (child_report), for its source row."
           type: string

@@ -101,6 +101,6 @@ func (s *Service) readVerifierItem(ctx context.Context, scope Scope) (listPage, 
 	})
 	return listPage{
 		Now:   time.Now().In(s.PersonLocation(ctx, scope.Agent)).Format("2006-01-02 15:04 MST"),
-		Total: 1, Items: []listItemView{listItemViewOf(item, helpers)}, Operations: []store.PersonalAgentOperation{},
+		Total: 1, Items: []listItemView{listItemViewOf(item, helpers, s.isAssistantWorkspace(ctx))}, Operations: []store.PersonalAgentOperation{},
 	}, nil
 }

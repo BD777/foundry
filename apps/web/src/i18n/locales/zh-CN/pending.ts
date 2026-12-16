@@ -7,6 +7,7 @@ export const pending: Translation<typeof en> = {
     intro:
       "所有等你的事都在这一个列表里：你的对话、助理交出去的工作、你的账号和设备。",
     unreadChats: "未读会话",
+    unreadReplies: "未读回复",
     unreadChatsCount: "未读会话 {{count}}",
     loadingUnread: "正在读取未读会话…",
     unreadFailed: "无法读取未读会话。",

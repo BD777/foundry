@@ -81,6 +81,25 @@ test("one file is minted a link and handed to the browser's download manager", a
   assert.match(toastText().join("|"), /Downloading a\.txt/);
 });
 
+test("a workspace file is minted a link by its workspace path", async (t) => {
+  const { act, calls, saved, downloads } = await setup(t, (method, url) =>
+    method === "POST" &&
+    url.pathname === "/api/workspace-files/download-link" &&
+    url.searchParams.get("workspaceId") === "w1" &&
+    url.searchParams.get("path") === "第十届/资料.md"
+      ? json(link("资料.md"))
+      : json({}, 404),
+  );
+  downloads.downloadWorkspaceFile({
+    path: "第十届/资料.md",
+    workspaceId: "w1",
+  });
+  await toastShown(act, '.fdy-toast[data-tone="success"]');
+  assert.deepEqual(calls, ["POST /api/workspace-files/download-link"]);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].download, "资料.md");
+});
+
 test("a folder is zipped on the device with counts, then handed over as a link and kept for the download", async (t) => {
   let polls = 0;
   const { act, calls, saved, downloads } = await setup(t, (method, url) => {

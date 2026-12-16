@@ -8,9 +8,11 @@ import {
   Bot,
   ChevronLeft,
   Clock,
+  Download,
   ExternalLink,
   FileDiff,
   FileText,
+  FolderArchive,
   FolderClosed,
   Monitor,
   Repeat,
@@ -54,6 +56,10 @@ import {
 import { DeviceFileDetail } from "./chat-device-file";
 import { FileReadFeedback } from "../../../components/workspace/file-read-feedback";
 import { requestDeviceFile } from "../../../components/workspace/device-file-request";
+import {
+  downloadWorkspaceFile,
+  downloadWorkspaceFolder,
+} from "../context/chat-tree-downloads";
 import { i18n } from "../../../i18n";
 import { LoadingState } from "../../../components/ui/loading";
 
@@ -435,6 +441,35 @@ export function ChatDetailPanel({
             ) : null
           ) : (
             <WorkspaceDirectoryBrowser
+              actions={(entry) => {
+                const workspaceId = selection.workspaceId;
+                if (!workspaceId || unopenableLink(entry)) return [];
+                return entry.isDirectory
+                  ? [
+                      {
+                        icon: <FolderArchive aria-hidden="true" size={14} />,
+                        key: "download-zip",
+                        label: t("contextCard.tree.downloadZip"),
+                        onSelect: () =>
+                          downloadWorkspaceFolder({
+                            path: entry.path,
+                            workspaceId,
+                          }),
+                      },
+                    ]
+                  : [
+                      {
+                        icon: <Download aria-hidden="true" size={14} />,
+                        key: "download",
+                        label: t("contextCard.tree.download"),
+                        onSelect: () =>
+                          downloadWorkspaceFile({
+                            path: entry.path,
+                            workspaceId,
+                          }),
+                      },
+                    ];
+              }}
               onSelectFile={(selected) => setBrowsedFile(selected)}
               rootPath={
                 selection.kind === "source"

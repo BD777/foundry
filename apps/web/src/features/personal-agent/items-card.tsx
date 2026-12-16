@@ -28,9 +28,11 @@ import {
   helperStatusLabel,
   ItemLead,
   stateLabel,
+  UnreadReplyMark,
 } from "./items-marks";
 import {
   deliverableCount,
+  hasUnreadReply,
   itemConclusionHeadline,
   itemMark,
   linkedSessionIds,
@@ -265,7 +267,19 @@ function ItemRow({
         onClick={() => onOpen(item.id)}
         title={item.text}
       >
-        <ContextRowCopy detail={detailLine(item, t)} title={item.text} />
+        <ContextRowCopy
+          detail={
+            hasUnreadReply(item) ? (
+              <span className="flex min-w-0 items-center gap-1">
+                <UnreadReplyMark />
+                <span className="truncate">· {detailLine(item, t)}</span>
+              </span>
+            ) : (
+              detailLine(item, t)
+            )
+          }
+          title={item.text}
+        />
         <ChevronRight
           aria-hidden="true"
           className="flex-none text-ink-faint"

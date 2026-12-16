@@ -342,10 +342,30 @@ func (s *Server) dispatchItemForMCP(call mcpCall) (string, error) {
 				Effort: snapshot.Effort, Reason: snapshot.SelectionReason}
 		}
 	}
+	state, started, note := dispatchDelivery(op)
 	return encodeJSON(struct {
 		store.PersonalAgentOperation
-		Helper helperPreview `json:"helper"`
-	}{op, preview})
+		Helper         helperPreview `json:"helper"`
+		DeliveryState  string        `json:"deliveryState"`
+		SessionStarted bool          `json:"sessionStarted"`
+		DeliveryNote   string        `json:"deliveryNote,omitempty"`
+	}{op, preview, state, started, note})
+}
+
+// dispatchDelivery says how far a captured step got: queued (no session
+// yet), waiting (no session yet, for a named reason), started (a session took
+// it) or its settled status (failed, cancelled, review).
+func dispatchDelivery(op store.PersonalAgentOperation) (string, bool, string) {
+	switch {
+	case op.SessionID != "":
+		return "started", true, ""
+	case op.Status == "pending" || op.Status == "dispatching":
+		return "queued", false, "Queued for background delivery; no helper session has started yet. If it stalls or fails, this item's conversation is told."
+	case op.Status == "waiting":
+		return "waiting", false, "Waiting (" + op.Reason + "); no helper session has started yet. If it keeps waiting or fails, this item's conversation is told."
+	default:
+		return op.Status, false, ""
+	}
 }
 
 // helperPreview reports the captured account, model, effort and reason.

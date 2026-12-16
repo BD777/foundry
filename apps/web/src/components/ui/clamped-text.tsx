@@ -25,6 +25,8 @@ const clampClass = {
   4: "line-clamp-4",
   5: "line-clamp-5",
   6: "line-clamp-6",
+  8: "line-clamp-8",
+  12: "line-clamp-12",
 } as const;
 
 export type ClampLines = keyof typeof clampClass;

@@ -191,7 +191,15 @@ const idleItemSignalKey = "item_idle:"
 
 // Check the session too: it can have accepted its next input before its
 // helper status is updated by the session observers.
+// itemProgressEventKinds are the item events that move its work: Foundry's
+// own bookkeeping (a claim, a release, a rehoming) moves nothing.
+const itemProgressEventKinds = `('helper_started', 'helper_ended', 'status_changed', 'summary_updated', 'deliverables_updated',
+	'deliverable_accepted', 'deliverable_confirmed', 'needs_you_opened', 'needs_you_answered', 'decided', 'edited')`
+
+// An item in review has been handed to the person to look at: it waits on
+// them, not on its follower.
 var idleItemSQL = `i.owner = 'assistant' AND i.status = 'open' AND i.archived_at = '' AND i.text <> ''
+	AND NOT (json_type(i.plan_json) = 'object' AND json_extract(i.plan_json, '$.progress') = 'review')
 	AND NOT EXISTS (
 		SELECT 1 FROM pa_tasks t LEFT JOIN agent_sessions a ON a.id = t.session_id
 		WHERE t.assistant_id = i.assistant_id AND t.item_id = i.id
@@ -213,7 +221,7 @@ func (s *Store) ListIdlePersonalAgentItems(ctx context.Context, ref store.Person
 	}
 	rows, err := s.reader().QueryContext(ctx, `SELECT i.assistant_id, i.id, i.user_id, i.text, i.updated_at,
 		COALESCE((SELECT MAX(e.at) FROM pa_item_events e WHERE e.assistant_id = i.assistant_id AND e.item_id = i.id
-			AND e.kind IN ('helper_started', 'helper_ended', 'status_changed', 'summary_updated', 'needs_you_opened', 'needs_you_answered', 'decided')), i.created_at)
+			AND e.kind IN `+itemProgressEventKinds+`), i.created_at)
 		FROM pa_items i WHERE `+condition+` AND `+idleItemSQL+` ORDER BY i.updated_at, i.id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list idle personal agent items: %w", err)
@@ -228,6 +236,28 @@ func (s *Store) ListIdlePersonalAgentItems(ctx context.Context, ref store.Person
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func (s *Store) LatestPersonalAgentItemProgress(ctx context.Context, assistantID, itemID string) (time.Time, error) {
+	var at, progressed sql.NullString
+	err := s.reader().QueryRowContext(ctx, `SELECT
+		(SELECT MAX(at) FROM pa_item_events WHERE assistant_id = ?1 AND item_id = ?2 AND kind IN `+itemProgressEventKinds+`),
+		(SELECT progressed_at FROM pa_items WHERE assistant_id = ?1 AND id = ?2)`,
+		assistantID, itemID).Scan(&at, &progressed)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read item progress: %w", err)
+	}
+	// A save that changes only the plan (progress, next action, what it waits
+	// for) records no event; progressed_at holds it.
+	var latest time.Time
+	for _, value := range []sql.NullString{at, progressed} {
+		if value.Valid && value.String != "" {
+			if parsed := parseStoredTime(value.String); parsed.After(latest) {
+				latest = parsed
+			}
+		}
+	}
+	return latest, nil
 }
 
 func (s *Store) QueuePersonalAgentItemSignal(ctx context.Context, signal store.PersonalAgentItemSignal) (bool, error) {

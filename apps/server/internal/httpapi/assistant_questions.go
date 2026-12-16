@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -108,6 +109,10 @@ func (s *Server) askNeedsYou(call mcpCall, scope assistant.Scope) (string, error
 		}
 		workspaceID = helper.WorkspaceID
 	}
+	refs, err := parseAskRefs(call.args["refs"])
+	if err != nil {
+		return "", &statusError{http.StatusBadRequest, err}
+	}
 	if itemID != "" {
 		item, err := s.store.GetPersonalAgentItem(ctx, scope.Agent.ID, itemID)
 		if err != nil || item.Status != store.PersonalAgentItemOpen || item.ArchivedAt != "" {
@@ -116,22 +121,108 @@ func (s *Server) askNeedsYou(call mcpCall, scope assistant.Scope) (string, error
 		if item.HomeWorkspaceID != "" {
 			workspaceID = item.HomeWorkspaceID
 		}
+		helpers, err := s.store.ListPersonalAgentItemHelpers(ctx, scope.Agent.ID, item.ID)
+		if err != nil {
+			return "", err
+		}
+		item.Plan = store.ItemFileRefWorkspaces(item, helpers, assistantWorkspaceOf(ctx, s.store))
+		if len(refs) == 0 {
+			refs = itemDeliveredRefs(item.Plan)
+		}
 	}
+	refs = store.PlaceFileRefs(refs, workspaceID)
 	data, err := json.Marshal(questions)
+	if err != nil {
+		return "", err
+	}
+	refsData, err := json.Marshal(refs)
 	if err != nil {
 		return "", err
 	}
 	title := pendingTitle(questions[0].Title)
 	item, _, err := s.recordPendingItem(ctx, store.PendingItem{
 		UserID: scope.Agent.UserID, AssistantID: scope.Agent.ID, WorkspaceID: workspaceID, SessionID: session.ID,
-		Source: store.PendingSourceAssistantQuestion, Key: flow.Key("assistant_question", scope.Agent.UserID, session.ID, itemID, helperID, background, string(data)),
-		Title: title, Excerpt: questions[0].Title, Context: background, Questions: questions, Handler: store.PendingHandlerPerson,
-		WaitItemID: itemID, AnswerSessionID: helperID,
+		Source: store.PendingSourceAssistantQuestion, Key: flow.Key("assistant_question", scope.Agent.UserID, session.ID, itemID, helperID, background, string(data), string(refsData)),
+		Title: title, Excerpt: questions[0].Title, Context: background, Questions: questions, Refs: refs, Handler: store.PendingHandlerPerson,
+		AskedInputID: cmp.Or(scope.Turn.ID, session.Input.ID),
+		WaitItemID:   itemID, AnswerSessionID: helperID,
 	})
 	if err != nil {
 		return "", err
 	}
-	return encodeJSON(map[string]any{"asked": s.needsYouLineOf(ctx, item)})
+	return encodeJSON(map[string]any{"asked": s.needsYouLineOf(ctx, item), "refs": refs})
+}
+
+// assistantWorkspaceOf reports whether a workspace is a person's assistant
+// workspace.
+func assistantWorkspaceOf(ctx context.Context, backend Backend) func(string) bool {
+	return func(id string) bool {
+		workspace, err := backend.GetWorkspace(ctx, id)
+		return err == nil && workspace.Kind == store.WorkspaceKindPersonalAgent
+	}
+}
+
+// askRefLimit is how many documents one card points to.
+const askRefLimit = 8
+
+func parseAskRefs(raw json.RawMessage) ([]store.PersonalAgentItemDeliverableRef, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var refs []store.PersonalAgentItemDeliverableRef
+	if err := json.Unmarshal(raw, &refs); err != nil {
+		return nil, fmt.Errorf("refs is a list of {kind, ref, label?, workspaceId?}")
+	}
+	for i := range refs {
+		refs[i].Ref, refs[i].Label, refs[i].WorkspaceID = strings.TrimSpace(refs[i].Ref), strings.TrimSpace(refs[i].Label), strings.TrimSpace(refs[i].WorkspaceID)
+		if refs[i].Kind != store.PersonalAgentItemDeliverableRefKindFile {
+			// Only a file is placed in a workspace; on another kind it says nothing.
+			refs[i].WorkspaceID = ""
+		}
+	}
+	if err := assistant.ValidateRefs("refs", refs); err != nil {
+		return nil, err
+	}
+	return dedupeRefs(refs), nil
+}
+
+// itemDeliveredRefs are the documents an item's delivered deliverables
+// produced (files, pull requests, links), in the order the person reads
+// them. Sessions are left out: the item page lists its helpers already.
+func itemDeliveredRefs(plan *store.PersonalAgentItemPlan) []store.PersonalAgentItemDeliverableRef {
+	if plan == nil {
+		return nil
+	}
+	var refs []store.PersonalAgentItemDeliverableRef
+	for _, d := range plan.Deliverables {
+		if d.State != store.PersonalAgentItemDeliverableStateDelivered {
+			continue
+		}
+		for _, ref := range d.Refs {
+			if ref.Kind != store.PersonalAgentItemDeliverableRefKindSession {
+				refs = append(refs, ref)
+			}
+		}
+	}
+	refs = dedupeRefs(refs)
+	if len(refs) > askRefLimit {
+		refs = refs[:askRefLimit]
+	}
+	return refs
+}
+
+func dedupeRefs(refs []store.PersonalAgentItemDeliverableRef) []store.PersonalAgentItemDeliverableRef {
+	seen := map[string]bool{}
+	out := refs[:0:0]
+	for _, ref := range refs {
+		key := string(ref.Kind) + "\x00" + ref.WorkspaceID + "\x00" + ref.Ref
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, ref)
+	}
+	return out
 }
 
 // assistantQuestionOp is hand_over or resolve on an item the assistant asked

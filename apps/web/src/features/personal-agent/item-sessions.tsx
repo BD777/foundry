@@ -1,12 +1,21 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, Bot, Clock } from "lucide-react";
+import { AlertCircle, Bot, Clock, Send } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   AgentSession,
   PersonalAgentItem,
   PersonalAgentItemHelper,
+  PersonalAgentOperationSummary,
 } from "@bd777/foundry-protocol";
-import { getAgentSessionSummary } from "../../api";
+import {
+  cancelPendingPersonalAgentOperation,
+  getAgentSessionSummary,
+  retryFailedPersonalAgentOperation,
+} from "../../api";
+import { Button } from "../../components/ui/button";
+import { ButtonRow } from "../../components/ui/button-row";
+import { FieldHint } from "../../components/ui/field";
+import { serverErrorText } from "../../lib/errors";
 import { compactModelLabel } from "../../components/agent-runtime/agent-runtime-labels";
 import { CompactTime } from "../../components/ui/compact-time";
 import {
@@ -17,10 +26,15 @@ import {
 } from "../../components/ui/context-card";
 import { effortLabel } from "../../lib/agent-effort";
 import { cn } from "../../lib/cn";
-import { chatHref, openAppHref } from "../../lib/in-app-navigation";
+import {
+  chatHref,
+  navigateToChat,
+  openAppHref,
+} from "../../lib/in-app-navigation";
 import { clockTime, fullWhen } from "../../lib/time-format";
 import type { OpenTrackedChat } from "./item-deliverable-presentation";
 import { AssistantMark, ClosedMark, helperStatusLabel } from "./items-marks";
+import { operationReasonKey, operationWaitMinutes } from "./items-model";
 
 export function itemSessions(
   item: PersonalAgentItem,
@@ -44,13 +58,29 @@ export function ItemSessions({
   helpers,
   holderSessionId,
   onOpenTrackedChat,
+  dispatch,
+  assistantId,
+  onChanged,
 }: {
   helpers: PersonalAgentItem["helpers"];
   holderSessionId?: string;
   onOpenTrackedChat?: OpenTrackedChat;
+  /** The item's step no session took yet (itemDispatch), shown first. */
+  dispatch?: PersonalAgentOperationSummary;
+  assistantId?: string;
+  /** After cancelling or retrying the step: the item and its runs read again. */
+  onChanged?: () => Promise<void>;
 }) {
   return (
     <ContextList className="gap-0">
+      {dispatch ? (
+        <ItemDispatchRow
+          assistantId={assistantId}
+          dispatch={dispatch}
+          key={dispatch.id}
+          onChanged={onChanged}
+        />
+      ) : null}
       {helpers.map((helper) => (
         <ItemSessionRow
           following={helper.sessionId === holderSessionId}
@@ -201,6 +231,145 @@ function ItemSessionRow({
     >
       {content}
     </ContextLinkRow>
+  );
+}
+
+/**
+ * A dispatched step no session took yet: being sent, held up (with its
+ * reason, wait and the conversation it waits on) or failed; the person can
+ * cancel a step not sent yet or retry a failed one.
+ */
+function ItemDispatchRow({
+  assistantId,
+  dispatch,
+  onChanged,
+}: {
+  assistantId?: string;
+  dispatch: PersonalAgentOperationSummary;
+  onChanged?: () => Promise<void>;
+}) {
+  const { t } = useTranslation("personalAgent");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const failed = dispatch.status === "failed";
+  const held = dispatch.status === "waiting";
+  const cancellable = dispatch.status === "pending" || held;
+  const reasonKey = operationReasonKey(dispatch.reason);
+  const reason = dispatch.reason
+    ? reasonKey
+      ? t(`planning.reasons.${reasonKey}` as never)
+      : dispatch.reason
+    : "";
+  const minutes = operationWaitMinutes(dispatch);
+  const waited =
+    held && minutes !== undefined && dispatch.attempts
+      ? t("planning.dispatchRow.waited", {
+          minutes,
+          attempts: dispatch.attempts,
+        })
+      : "";
+  const state = t(`planning.operation.${dispatch.status}` as never);
+  const act = (change: () => Promise<unknown>) => {
+    setBusy(true);
+    setError("");
+    void change()
+      .then(
+        () => onChanged?.(),
+        (e: unknown) => {
+          setError(serverErrorText(e));
+          // A refused change (say, a revision the server moved on from)
+          // reads the step again, so pressing once more acts on its latest.
+          return onChanged?.();
+        },
+      )
+      .catch((e: unknown) => setError(serverErrorText(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="grid min-w-0 gap-1 py-1" data-operation={dispatch.id}>
+      <ContextStaticRow
+        className="min-h-7 gap-1.5 px-0 py-0.5"
+        title={[dispatch.stepKey, state, reason].filter(Boolean).join(" · ")}
+      >
+        <ContextRowIcon bare tone={failed ? "error" : held ? "warn" : "muted"}>
+          {failed ? (
+            <AlertCircle size={15} aria-hidden="true" />
+          ) : held ? (
+            <Clock size={15} aria-hidden="true" />
+          ) : (
+            <Send size={15} aria-hidden="true" />
+          )}
+        </ContextRowIcon>
+        <span className="min-w-0 truncate text-sm text-ink">
+          {t("planning.dispatchRow.title", { step: dispatch.stepKey })}
+        </span>
+        <span className="ms-auto shrink-0 text-xs whitespace-nowrap text-ink-faint">
+          {[state, waited].filter(Boolean).join(" · ")}
+        </span>
+      </ContextStaticRow>
+      {reason ? (
+        <FieldHint className="mt-0 ps-5.5" tone={failed ? "error" : "muted"}>
+          {reason}
+        </FieldHint>
+      ) : null}
+      {dispatch.conflictSessionId || cancellable || failed ? (
+        <ButtonRow className="ps-5.5">
+          {dispatch.conflictSessionId ? (
+            <Button
+              size="compact"
+              variant="link"
+              onClick={() =>
+                navigateToChat(
+                  dispatch.conflictSessionId!,
+                  dispatch.workspaceId,
+                )
+              }
+            >
+              {t("planning.dispatchRow.conflict")}
+            </Button>
+          ) : null}
+          {cancellable ? (
+            <Button
+              busy={busy}
+              size="compact"
+              onClick={() =>
+                act(() =>
+                  cancelPendingPersonalAgentOperation(
+                    assistantId,
+                    dispatch.id,
+                    dispatch.revision,
+                  ),
+                )
+              }
+            >
+              {t("planning.dispatchRow.cancel")}
+            </Button>
+          ) : null}
+          {failed ? (
+            <Button
+              busy={busy}
+              size="compact"
+              onClick={() =>
+                act(() =>
+                  retryFailedPersonalAgentOperation(
+                    assistantId,
+                    dispatch.id,
+                    dispatch.revision,
+                  ),
+                )
+              }
+            >
+              {t("planning.dispatchRow.retry")}
+            </Button>
+          ) : null}
+        </ButtonRow>
+      ) : null}
+      {error ? (
+        <FieldHint className="mt-0 ps-5.5" role="alert" tone="error">
+          {error}
+        </FieldHint>
+      ) : null}
+    </div>
   );
 }
 

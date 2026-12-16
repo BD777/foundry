@@ -3,6 +3,7 @@ import type {
   ItemWaitQuestion,
   ItemWaitSelection,
   PendingQuestionDetails,
+  PersonalAgentItemDeliverableRef,
   PendingSessionReference,
 } from "@bd777/foundry-protocol";
 import { request, sharedGetJSON, type RequestOptions } from "./http";
@@ -150,6 +151,17 @@ export interface PendingItem extends PendingSessionReference {
   title: string;
   excerpt: string;
   context?: string;
+  /**
+   * What a question card points to for reading first: the assistant's own
+   * references, or the delivered documents of the card's item. File
+   * references carry their workspace.
+   */
+  refs?: PersonalAgentItemDeliverableRef[];
+  /**
+   * An assistant's question (assistant_question): the input of the turn that
+   * asked it. With sessionId it reads that turn's reply (DEV-419).
+   */
+  askedInputId?: string;
   questions?: AgentQuestion[];
   /** Headers collected from legacy per-question rows by pendingCards. */
   questionSetHeaders?: (string | undefined)[];

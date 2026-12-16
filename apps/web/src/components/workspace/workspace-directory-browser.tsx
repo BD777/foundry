@@ -17,6 +17,8 @@ import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { TextInput } from "../ui/field";
 import { fileIconForName } from "../ui/file-tree";
+import { FileTreeRowFrame } from "../ui/file-tree-rows";
+import type { RowMenuItem } from "../ui/row-menu";
 import { formatBytes } from "../../lib/format";
 import { Skeleton, Spinner } from "../ui/loading";
 import { cn } from "../../lib/cn";
@@ -40,6 +42,11 @@ export interface WorkspaceDirectoryBrowserProps {
   startPath?: string;
   onSelectFile: (file: WorkspaceTreeSelection) => void;
   selectedPath?: string;
+  /**
+   * What a file or folder offers besides opening: the items of its context
+   * menu (right click, long press, Shift+F10) and of its "…" button.
+   */
+  actions?: (entry: WorkspaceTreeEntry) => Array<Omit<RowMenuItem, "confirm">>;
 }
 
 /** Left padding by tree depth: 8px, then 16px per level (clamped at 10). */
@@ -57,8 +64,9 @@ const treeIndent = [
   "pl-42",
 ];
 
+// The row's frame (FileTreeRowFrame) draws its hover, focus and selected fill.
 const treeRow =
-  "flex h-7 w-full justify-start gap-1.5 rounded-none py-0 pr-3 text-left text-xs font-[450] text-ink select-none hover:bg-control-ghost-hover active:scale-100 data-[selected=true]:bg-selection data-[selected=true]:font-semibold";
+  "flex h-7 w-full min-w-0 justify-start gap-1.5 rounded-sm py-0 pr-3 text-left text-xs font-[450] text-ink select-none data-[selected=true]:font-semibold pointer-coarse:pr-8 max-[480px]:pr-8";
 
 const centeredMessage =
   "flex min-h-40 flex-col items-center justify-center gap-2.5 p-6 text-center text-sm text-ink-muted";
@@ -114,6 +122,7 @@ function linkTitle(
 }
 
 interface TreeNodeProps {
+  actions?: WorkspaceDirectoryBrowserProps["actions"];
   depth: number;
   entry: WorkspaceTreeEntry;
   expandedPaths: Set<string>;
@@ -126,6 +135,7 @@ interface TreeNodeProps {
 }
 
 function TreeNode({
+  actions,
   depth,
   entry,
   expandedPaths,
@@ -137,6 +147,7 @@ function TreeNode({
   selectedPath,
 }: TreeNodeProps) {
   const { t } = useTranslation("chat");
+  const { t: tUi } = useTranslation("ui");
   const isDir = entry.isDirectory;
   const isExpanded = isDir && expandedPaths.has(entry.path);
   const isLoading = isDir && loadingPaths.has(entry.path);
@@ -180,87 +191,103 @@ function TreeNode({
   }
 
   const depthClamped = Math.min(depth, 10);
+  const items = actions?.(entry) ?? [];
+  const rowActions = items.length
+    ? { items, label: tUi("fileTree.rowActions", { name: entry.name }) }
+    : undefined;
 
   return (
     <div className="flex flex-col">
-      {isDir ? (
-        <Button
-          aria-expanded={isExpanded}
-          className={cn(treeRow, treeIndent[depthClamped])}
-          data-depth={depthClamped}
-          data-expanded={isExpanded ? "true" : "false"}
-          data-selected={isSelected ? "true" : "false"}
-          onClick={() => onToggleFolder(entry.path)}
-          title={linkTitle(entry, t)}
-          variant="ghost"
-        >
-          <span
-            className="inline-flex size-3.5 flex-none items-center justify-center text-ink-muted"
-            aria-hidden="true"
+      <FileTreeRowFrame actions={rowActions} selected={isSelected}>
+        {isDir ? (
+          <Button
+            aria-expanded={isExpanded}
+            className={cn(treeRow, treeIndent[depthClamped])}
+            data-depth={depthClamped}
+            data-expanded={isExpanded ? "true" : "false"}
+            data-kind="folder"
+            data-selected={isSelected ? "true" : "false"}
+            onClick={() => onToggleFolder(entry.path)}
+            title={linkTitle(entry, t)}
+            variant="bare"
           >
-            {isLoading ? (
-              <Spinner size={13} />
-            ) : isExpanded ? (
-              <ChevronDown size={14} />
-            ) : (
-              <ChevronRight size={14} />
-            )}
-          </span>
-          <span
-            className="inline-flex size-4 flex-none items-center justify-center text-warning-text"
-            aria-hidden="true"
-          >
-            {isExpanded ? <FolderOpen size={15} /> : <Folder size={15} />}
-          </span>
-          <span className="min-w-0 flex-1 truncate">
-            <HighlightMatch query={filterQuery} text={entry.name} />
-          </span>
-          <LinkMark entry={entry} />
-        </Button>
-      ) : (
-        <Button
-          aria-pressed={isSelected}
-          className={cn(treeRow, treeIndent[depthClamped])}
-          data-depth={depthClamped}
-          data-selected={isSelected ? "true" : "false"}
-          onClick={() =>
-            onSelectFile({
-              name: entry.name,
-              path: entry.path,
-              link: entry.link,
-              readOnly: entry.readOnly,
-            })
-          }
-          title={linkTitle(entry, t)}
-          variant="ghost"
-        >
-          <span className="size-3.5 flex-none" aria-hidden="true" />
-          <span
-            className="inline-flex size-4 flex-none items-center justify-center text-ink-muted"
-            aria-hidden="true"
-          >
-            {unopenableLink(entry) ? (
-              <Link2Off size={15} />
-            ) : (
-              fileIconForName(entry.name)
-            )}
-          </span>
-          <span className="min-w-0 flex-1 truncate">
-            <HighlightMatch query={filterQuery} text={entry.name} />
-          </span>
-          <LinkMark entry={entry} />
-          {entry.size !== undefined ? (
-            <span className="ml-auto text-2xs font-normal text-ink-faint">
-              {formatSize(entry.size)}
+            <span
+              className="inline-flex size-3.5 flex-none items-center justify-center text-ink-muted"
+              aria-hidden="true"
+            >
+              {isLoading ? (
+                <Spinner size={13} />
+              ) : isExpanded ? (
+                <ChevronDown size={14} />
+              ) : (
+                <ChevronRight size={14} />
+              )}
             </span>
-          ) : null}
-        </Button>
-      )}
+            <span
+              className="inline-flex size-4 flex-none items-center justify-center text-warning-text"
+              aria-hidden="true"
+            >
+              {isExpanded ? <FolderOpen size={15} /> : <Folder size={15} />}
+            </span>
+            <span className="min-w-0 flex-1 truncate">
+              <HighlightMatch query={filterQuery} text={entry.name} />
+            </span>
+            <LinkMark entry={entry} />
+          </Button>
+        ) : (
+          <Button
+            aria-pressed={isSelected}
+            className={cn(treeRow, treeIndent[depthClamped])}
+            data-depth={depthClamped}
+            data-kind="file"
+            data-selected={isSelected ? "true" : "false"}
+            onClick={() =>
+              onSelectFile({
+                name: entry.name,
+                path: entry.path,
+                link: entry.link,
+                readOnly: entry.readOnly,
+              })
+            }
+            title={linkTitle(entry, t)}
+            variant="bare"
+          >
+            <span className="size-3.5 flex-none" aria-hidden="true" />
+            <span
+              className="inline-flex size-4 flex-none items-center justify-center text-ink-muted"
+              aria-hidden="true"
+            >
+              {unopenableLink(entry) ? (
+                <Link2Off size={15} />
+              ) : (
+                fileIconForName(entry.name)
+              )}
+            </span>
+            <span className="min-w-0 flex-1 truncate">
+              <HighlightMatch query={filterQuery} text={entry.name} />
+            </span>
+            <LinkMark entry={entry} />
+            {entry.size !== undefined ? (
+              <span
+                className={cn(
+                  "ml-auto text-2xs font-normal text-ink-faint",
+                  // The row's "…" floats over this end on a fine pointer.
+                  rowActions &&
+                    "pointer-fine:min-[481px]:group-hover/row:invisible pointer-fine:min-[481px]:group-focus-within/row:invisible pointer-fine:min-[481px]:group-data-[selected=true]/row:invisible",
+                )}
+              >
+                {formatSize(entry.size)}
+              </span>
+            ) : null}
+          </Button>
+        )}
+      </FileTreeRowFrame>
 
       {isDir && (isExpanded || filterQuery.trim() !== "") ? (
         <div>
           {matchingChildren.map((child) => (
             <TreeNode
+              actions={actions}
               depth={depth + 1}
               entry={child}
               expandedPaths={expandedPaths}
@@ -290,6 +317,7 @@ function TreeNode({
 }
 
 export function WorkspaceDirectoryBrowser({
+  actions,
   onSelectFile,
   rootPath,
   selectedPath,
@@ -483,6 +511,7 @@ export function WorkspaceDirectoryBrowser({
           >
             {filteredRootEntries.map((entry) => (
               <TreeNode
+                actions={actions}
                 depth={0}
                 entry={entry}
                 expandedPaths={expandedPaths}

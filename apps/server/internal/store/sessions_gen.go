@@ -397,6 +397,9 @@ type AgentSessionInputSource struct {
 	// SessionID The session that sent it (session, child_report).
 	SessionID string `json:"sessionId,omitempty"`
 
+	// InputID A child report: the input of the child's turn it reports, whose final answer the report carries.
+	InputID string `json:"inputId,omitempty"`
+
 	// Title The sender's title at send time (child_report), for its source row.
 	Title string `json:"title,omitempty"`
 

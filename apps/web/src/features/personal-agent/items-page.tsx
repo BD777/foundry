@@ -387,16 +387,25 @@ export function AssistantItemsPage({
               ])}
               onBack={backToList}
               onOpenTrackedChat={openTrackedChat}
-              renderPanel={(tab, onTab, onClose, insideDialog) => (
+              renderPanel={(
+                tab,
+                onTab,
+                onClose,
+                insideDialog,
+                file,
+                onDismiss,
+              ) => (
                 <ItemDetailPane
                   assistantId={selectedDetail.assistantId}
                   detail={selectedDetail}
+                  file={file}
                   insideDialog={insideDialog}
                   items={visibleItems.filter(
                     (entry) => entry.status === "open",
                   )}
                   onChanged={reloadAll}
                   onClose={onClose}
+                  onDismiss={onDismiss}
                   onOpenTrackedChat={openTrackedChat}
                   onTab={onTab}
                   operations={operations.value ?? []}
@@ -432,6 +441,7 @@ export function AssistantItemsPage({
                   }
                   workspaces={workspaces}
                   workspacesLoaded={workspacesLoaded}
+                  operations={operations.value ?? []}
                 />
               )}
             </ItemConversation>

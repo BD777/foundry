@@ -881,7 +881,7 @@ func (s *Service) ReadList(ctx context.Context, scope Scope, args map[string]jso
 				visible = append(visible, helper)
 			}
 		}
-		items = append(items, listItemViewOf(item, visible))
+		items = append(items, listItemViewOf(item, visible, s.isAssistantWorkspace(ctx)))
 	}
 	return listPage{Now: time.Now().In(location).Format("2006-01-02 15:04 MST"), Total: page.Total, Offset: page.Offset,
 		NextOffset: page.NextOffset, Items: items, Operations: operations}, nil
@@ -900,13 +900,13 @@ func closedSinceOf(value string, location *time.Location) (time.Time, error) {
 }
 
 // listItemViewOf is an item as read_list shows it, with its helpers.
-func listItemViewOf(item store.PersonalAgentListItem, helpers []store.PersonalAgentTask) listItemView {
+func listItemViewOf(item store.PersonalAgentListItem, helpers []store.PersonalAgentTask, isAssistantWorkspace func(string) bool) listItemView {
 	view := listItemView{ID: item.ID, Revision: item.Revision, Text: item.Text, When: item.When, At: item.At, Owner: item.Owner, Status: item.Status,
 		Home: item.HomeWorkspaceID, Touches: store.ItemTouches(item.HomeWorkspaceID, helpers), Holder: item.HolderSessionID,
 		Summary: item.Summary, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt, ClosedAt: item.ClosedAt, ArchivedAt: item.ArchivedAt}
-	if item.Plan != nil {
-		view.Outcome = item.Plan.Outcome
-		for _, d := range item.Plan.Deliverables {
+	if plan := store.ItemFileRefWorkspaces(item, helpers, isAssistantWorkspace); plan != nil {
+		view.Outcome = plan.Outcome
+		for _, d := range plan.Deliverables {
 			view.Deliverables = append(view.Deliverables, listDeliverableView{d, store.DeliverableHelpersEndedSince(d, item.CreatedAt, helpers)})
 		}
 	}
@@ -1641,4 +1641,13 @@ func (s *Service) unansweredItemWaits(ctx context.Context, item store.PersonalAg
 		open += max(openLegacy, 1)
 	}
 	return open, nil
+}
+
+// isAssistantWorkspace reports whether a workspace is a person's assistant
+// workspace (store.ItemFileRefWorkspaces does not place helpers' files there).
+func (s *Service) isAssistantWorkspace(ctx context.Context) func(string) bool {
+	return func(id string) bool {
+		workspace, err := s.store.GetWorkspace(ctx, id)
+		return err == nil && workspace.Kind == store.WorkspaceKindPersonalAgent
+	}
 }

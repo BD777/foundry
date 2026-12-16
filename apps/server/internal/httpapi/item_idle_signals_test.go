@@ -78,7 +78,7 @@ func TestItemIdleSignalFollowsLastHelperReportOnce(t *testing.T) {
 		facts[0].RequestedDelivery != store.DeliveryTurnEnd {
 		t.Fatalf("last helper report or fact missing, repeated or out of order: reports=%v facts=%v", reports, facts)
 	}
-	for _, field := range []string{item.ID, item.Text, "No helper running.", "Unanswered person requests: 1.", "Last recorded progress:", "completion evidence", "\nFollowing: this session."} {
+	for _, field := range []string{item.ID, item.Text, "No helper running.", "Unanswered person requests: 1.", "Last recorded progress:", "\nFollowing: this session."} {
 		if !strings.Contains(facts[0].Prompt, field) {
 			t.Errorf("fact lacks %q: %s", field, facts[0].Prompt)
 		}

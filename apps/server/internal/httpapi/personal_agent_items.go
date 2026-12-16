@@ -255,12 +255,49 @@ func (s *Server) writePersonalAgentItemPage(w http.ResponseWriter, r *http.Reque
 		view.NeedsYou = needsYou[item.ID]
 		items = append(items, view)
 	}
+	timer.mark("itemAnswers")
+	if err := s.withItemAnswers(ctx, agent.ID, items); err != nil {
+		writeResult(w, nil, err)
+		return
+	}
 	list := store.PersonalAgentItemList{Items: items, Total: page.Total, Offset: page.Offset}
 	if page.NextOffset > 0 {
 		next := page.NextOffset
 		list.NextOffset = &next
 	}
 	writeResult(w, list, nil)
+}
+
+// withItemAnswers sets each item's conversation unread marker (DEV-419).
+func (s *Server) withItemAnswers(ctx context.Context, assistantID string, items []store.PersonalAgentItem) error {
+	ids := make([]string, len(items))
+	for i, item := range items {
+		ids[i] = item.ID
+	}
+	answers, err := s.store.PersonalAgentItemAnswers(ctx, assistantID, ids)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		answer := answers[items[i].ID]
+		items[i].AnswerAt, items[i].AnswerUnread = answer.AnswerAt, answer.Unread
+	}
+	return nil
+}
+
+// handleMarkPersonalAgentItemSeen: the person is looking at the item's own
+// conversation now, so every answer it holds is seen (DEV-419).
+func (s *Server) handleMarkPersonalAgentItemSeen(w http.ResponseWriter, r *http.Request) {
+	agent, ok := s.personalAgentOfItem(w, r)
+	if !ok {
+		return
+	}
+	if _, err := s.store.GetPersonalAgentItem(r.Context(), agent.ID, r.PathValue("id")); err != nil {
+		writeResult(w, nil, err)
+		return
+	}
+	state, err := s.assistant.MarkItemSeen(r.Context(), agent, r.PathValue("id"))
+	writeResult(w, state, err)
 }
 
 // handleGetPersonalAgentItem answers one item with its helpers and its
@@ -287,6 +324,12 @@ func (s *Server) handleGetPersonalAgentItem(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	view.NeedsYou = needsYou[item.ID]
+	views := []store.PersonalAgentItem{view}
+	if err := s.withItemAnswers(ctx, agent.ID, views); err != nil {
+		writeResult(w, nil, err)
+		return
+	}
+	view = views[0]
 	events, err := s.store.ListPersonalAgentItemEvents(ctx, agent.ID, item.ID)
 	if err != nil {
 		writeResult(w, nil, err)
@@ -715,6 +758,22 @@ func (s *Server) readItemHelperFacts(ctx context.Context, helpers map[string][]s
 	return facts, nil
 }
 
+// isAssistantWorkspace reports whether a workspace is a person's assistant
+// workspace, reading each one once for the page.
+func (facts itemHelperFacts) isAssistantWorkspace(ctx context.Context) func(string) bool {
+	return func(id string) bool {
+		workspace, known := facts.workspaces[id]
+		if !known {
+			read, err := facts.store.GetWorkspace(ctx, id)
+			if err != nil {
+				return false
+			}
+			facts.workspaces[id], workspace = read, read
+		}
+		return workspace.Kind == store.WorkspaceKindPersonalAgent
+	}
+}
+
 // itemView maps a store item and its helper tasks to the contract's
 // PersonalAgentItem.
 func (facts itemHelperFacts) itemView(ctx context.Context, item store.PersonalAgentListItem, tasks []store.PersonalAgentTask) (store.PersonalAgentItem, error) {
@@ -753,7 +812,7 @@ func (facts itemHelperFacts) itemView(ctx context.Context, item store.PersonalAg
 		Origin:          item.Origin,
 		SourceSessionID: item.SourceSessionID,
 		SourceInputID:   item.SourceInputID,
-		Plan:            item.Plan,
+		Plan:            store.ItemFileRefWorkspaces(item, tasks, facts.isAssistantWorkspace(ctx)),
 		HomeWorkspaceID: item.HomeWorkspaceID,
 		Touches:         store.ItemTouches(item.HomeWorkspaceID, visibleTasks),
 		HolderSessionID: item.HolderSessionID,

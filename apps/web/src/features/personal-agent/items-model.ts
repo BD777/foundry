@@ -1,6 +1,7 @@
 import type {
   PersonalAgentItem,
   PersonalAgentItemHelper,
+  PersonalAgentOperationSummary,
   PersonalAgentItemReport,
   PersonalAgentItemReportKind,
 } from "@bd777/foundry-protocol";
@@ -42,6 +43,8 @@ export function itemMark(item: PersonalAgentItem): ItemMark {
   if (queued) return { kind: "assistant", state: "queued", helper: queued };
   return { kind: "assistant", state: "idle" };
 }
+
+export { hasUnreadReply } from "../../lib/item-replies";
 
 /** Local midnight at the start of `now`'s day. */
 export function startOfLocalDay(now = new Date()): Date {
@@ -324,4 +327,92 @@ export function deliverableCount(item: PersonalAgentItem) {
     delivered: rows.filter(({ state }) => state === "delivered").length,
     total: rows.filter(({ state }) => state !== "dropped").length,
   };
+}
+
+/**
+ * The step dispatched for an item that no session took yet: its latest
+ * operation while it is still being sent or waits, or when it failed before
+ * any session started.
+ */
+export function itemDispatch(
+  item: PersonalAgentItem,
+  operations: PersonalAgentOperationSummary[],
+): PersonalAgentOperationSummary | undefined {
+  if (item.status !== "open") return undefined;
+  const latest = operations
+    .filter((op) => op.itemId === item.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  if (!latest || latest.sessionId) return undefined;
+  return ["pending", "dispatching", "waiting", "failed"].includes(latest.status)
+    ? latest
+    : undefined;
+}
+
+/** What actually runs for an open item: a helper, a step being sent, a stalled or failed step, or nothing. */
+export type ItemRunState =
+  | "running"
+  | "queued"
+  | "dispatching"
+  | "stalled"
+  | "dispatchFailed"
+  | "notRunning";
+
+export function itemRunState(
+  item: PersonalAgentItem,
+  operations: PersonalAgentOperationSummary[],
+): ItemRunState {
+  if (item.helpers.some((helper) => helper.status === "running"))
+    return "running";
+  if (item.helpers.some((helper) => helper.status === "queued"))
+    return "queued";
+  switch (itemDispatch(item, operations)?.status) {
+    case "pending":
+    case "dispatching":
+      return "dispatching";
+    case "waiting":
+      return "stalled";
+    case "failed":
+      return "dispatchFailed";
+    default:
+      return "notRunning";
+  }
+}
+
+/** Operation reasons with their own text under `planning.reasons`. */
+const operationReasons = [
+  "existing_owner_busy",
+  "worker_update_required",
+  "owner_configuration_differs",
+  "execution_configuration_unavailable",
+  "device_offline",
+  "assistant_paused",
+  "dependency_pending",
+  "existing_owner_conflict",
+  "owner_permission_required",
+  "dispatch_unavailable",
+  "execution_completed_requires_evidence",
+  "execution_failed",
+  "execution_cancelled",
+  "intent_changed",
+  "owner_input_changed_requires_evidence",
+  "execution_policy_limit",
+  "cancelled_before_dispatch",
+];
+
+/** The `planning.reasons` key of an operation reason; undefined when it has none (show the code). */
+export function operationReasonKey(reason?: string): string | undefined {
+  const code = reason?.split(":")[0] ?? "";
+  return operationReasons.includes(code) ? code : undefined;
+}
+
+/** Whole minutes an operation has waited for its current reason, at `now`. */
+export function operationWaitMinutes(
+  op: Pick<PersonalAgentOperationSummary, "waitingSince">,
+  now = new Date(),
+): number | undefined {
+  if (!op.waitingSince) return undefined;
+  const since = Date.parse(op.waitingSince);
+  return Number.isNaN(since)
+    ? undefined
+    : Math.max(0, Math.floor((now.getTime() - since) / 60_000));
 }

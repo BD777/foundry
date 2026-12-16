@@ -1,3 +1,5 @@
+import { DocumentRefs } from "../../components/workspace/document-refs";
+import { TurnReplyLink } from "../../components/conversation/turn-reply-link";
 import { Quote } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -88,6 +90,24 @@ export function PendingQuestionContent({
       {background}
     </QuestionBackground>
   ) : null;
+  const refs =
+    item.refs?.length || (item.askedInputId && item.sessionId) ? (
+      <>
+        {item.refs?.length ? (
+          <DocumentRefs
+            className={structured ? "mx-3 sm:mx-4" : undefined}
+            refs={item.refs}
+          />
+        ) : null}
+        {item.askedInputId && item.sessionId ? (
+          <TurnReplyLink
+            className={structured ? "mx-3 sm:mx-4" : undefined}
+            inputId={item.askedInputId}
+            sessionId={item.sessionId}
+          />
+        ) : null}
+      </>
+    ) : null;
   return (
     <div
       className={
@@ -136,8 +156,10 @@ export function PendingQuestionContent({
         </div>
       ) : null}
       {structured ? details : null}
+      {structured ? refs : null}
       {children}
       {structured ? null : details}
+      {structured ? null : refs}
       {item.origin || meta ? (
         <div
           className={

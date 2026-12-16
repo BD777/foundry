@@ -605,6 +605,7 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/workspace-files", s.handleListWorkspaceFiles, workspaceRole(viewer, queryWorkspace())),
 		fn("GET /api/workspace-files/read", s.handleReadWorkspaceFile, workspaceRole(viewer, queryWorkspace())),
 		fn("GET /api/workspace-files/download", s.handleDownloadWorkspaceFile, workspaceRole(viewer, queryWorkspace())),
+		fn("POST /api/workspace-files/download-link", s.handleMintWorkspaceFileDownloadLink, workspaceRole(viewer, queryWorkspace())),
 		fn("GET /api/workspace-files/tree", s.handleListWorkspaceTree, workspaceRole(viewer, queryWorkspace())),
 		fn("POST /api/workspace-files/archives", s.handleStartWorkspaceArchive, workspaceRole(viewer, queryWorkspace())),
 		fn("GET /api/workspace-files/archives/{archiveId}", s.handleWorkspaceArchiveStatus, workspaceRole(viewer, queryWorkspace())),
@@ -698,6 +699,7 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/personal-agent/knowledge/vaults", s.handleKnowledgeVaults, personOnly()),
 		fn("POST /api/personal-agent/knowledge/vaults", s.handleCreateKnowledgeVault, personOnly()),
 		fn("POST /api/personal-agent/operations/{operation}/cancel-pending", s.handleCancelPendingDispatch, personOnly()),
+		fn("POST /api/personal-agent/operations/{operation}/retry", s.handleRetryFailedDispatch, personOnly()),
 		fn("GET /api/personal-agent/operations", s.handlePersonalAgentOperations, personOnly()),
 		fn("GET /api/personal-agent/run-controls", s.handleAssistantRunControls, personOnly()),
 		fn("POST /api/personal-agent/run-controls/{control}/stop", s.handleStopAssistantRun, personOnly()),
@@ -735,6 +737,7 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/personal-agent/items/report", s.handleReportPersonalAgentItems, personOnly()),
 		fn("GET /api/personal-agent/items/{id}", s.handleGetPersonalAgentItem, personOnly()),
 		fn("PUT /api/personal-agent/items/{id}", s.handleEditPersonalAgentItem, personOnly()),
+		fn("POST /api/personal-agent/items/{id}/seen", s.handleMarkPersonalAgentItemSeen, personOnly()),
 		fn("POST /api/personal-agent/items/{id}/deliverables/accept", s.handlePersonalAgentDeliverableAction("accept"), personOnly()),
 		fn("POST /api/personal-agent/items/{id}/deliverables/reject", s.handlePersonalAgentDeliverableAction("reject"), personOnly()),
 		fn("DELETE /api/personal-agent/items/{id}", s.handleDeletePersonalAgentItem, personOnly()),
@@ -800,6 +803,7 @@ func (s *Server) routeTable() []route {
 		fn("PUT /api/agent-sessions/{id}/item-tracking", s.handleTrackSessionItem, personOnly()),
 		fn("DELETE /api/agent-sessions/{id}/item-tracking", s.handleUntrackSessionItem, personOnly()),
 		fn("GET /api/agent-sessions/{id}/link", s.handleGetSessionLink, workspaceRole(viewer, sessionWorkspace("id"))),
+		fn("GET /api/agent-sessions/{id}/answer", s.handleGetAgentSessionAnswer, workspaceRole(viewer, sessionWorkspace("id"))),
 		// Per-session viewer checks happen in the handler, one id at a time.
 		fn("GET /api/agent-sessions/links", s.handleGetSessionLinks, signedIn()),
 		// A session starting over in a new native session reads its own conversation here.

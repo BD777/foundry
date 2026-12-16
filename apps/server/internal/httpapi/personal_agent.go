@@ -534,6 +534,23 @@ func (s *Server) handleCancelPendingDispatch(w http.ResponseWriter, r *http.Requ
 	writeResult(w, op, e)
 }
 
+// handleRetryFailedDispatch captures a failed step again as a new step of the
+// same intent (assistant.RetryOperation).
+func (s *Server) handleRetryFailedDispatch(w http.ResponseWriter, r *http.Request) {
+	agent, ok := s.personalAgentOf(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision int64 `json:"revision"`
+	}
+	if !decodeJSONRequest(w, r, &input) {
+		return
+	}
+	op, err := s.assistant.RetryOperation(r.Context(), agent, r.PathValue("operation"), input.Revision)
+	writeResultWithStatus(w, http.StatusAccepted, operationListItem{PersonalAgentOperation: op}, err)
+}
+
 func (s *Server) handleMaintenanceList(w http.ResponseWriter, r *http.Request) {
 	agent, ok := s.personalAgentOf(w, r)
 	if !ok {

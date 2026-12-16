@@ -168,6 +168,7 @@ func (s *Store) SavePersonalAgentOperation(ctx context.Context, op store.Persona
 			return store.ErrIdempotencyConflict
 		}
 		old.SnapshotID, old.AdmissionRefusal = op.SnapshotID, op.AdmissionRefusal
+		old.ConflictSessionID, old.WaitingSince, old.Attempts, old.NoticedReason = op.ConflictSessionID, op.WaitingSince, op.Attempts, op.NoticedReason
 		old.Revision++
 		old.UpdatedAt = paNow()
 		raw, err := json.Marshal(old)

@@ -375,6 +375,22 @@ export function createArchiveDownloadLink(
   );
 }
 
+/** A workspace file's download link; the path is relative to the workspace. */
+export function createWorkspaceFileDownloadLink(
+  input: { workspaceId: string; path: string },
+  options: RequestOptions = {},
+): Promise<DownloadLink> {
+  const params = new URLSearchParams({
+    path: input.path,
+    workspaceId: input.workspaceId,
+  });
+  return request(
+    "POST",
+    `/api/workspace-files/download-link?${params}`,
+    options,
+  );
+}
+
 /** A session's file's download link, read through the session's ledger. */
 export function createSessionFileDownloadLink(
   input: { sessionId: string; path: string },

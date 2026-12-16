@@ -32,13 +32,15 @@ function ItemDetail(props) {
       onBack() {},
       refreshItem: noop,
       workspaces: props.workspaces,
-      renderPanel: (tab, onTab, onClose, insideDialog) =>
+      renderPanel: (tab, onTab, onClose, insideDialog, file, onDismiss) =>
         createElement(ItemDetailPane, {
           ...props,
           tab,
           onTab,
           onClose,
+          onDismiss,
           insideDialog,
+          file,
         }),
     },
     (_, onOpenPanel) => createElement(ItemSidebar, { ...props, onOpenPanel }),
@@ -1416,6 +1418,145 @@ test("a selected item opens its conversation with the full title available", asy
     "archived chat is read-only",
   );
   await archivedPage.unmount();
+});
+
+test("a document opened from a tab goes back to that tab; closing the details leaves no tab behind", async () => {
+  const assistantId = "asst_docs";
+  const now = new Date().toISOString();
+  const selected = item("docs", {
+    owner: "assistant",
+    text: "梳理 Hive 方案",
+    plan: {
+      mode: "execute",
+      progress: "review",
+      deliverables: [
+        {
+          id: "d1",
+          text: "梳理报告",
+          doneWhen: "- 写完",
+          state: "delivered",
+          deliveredAt: now,
+          conclusion: "结论见报告。",
+          refs: [
+            {
+              kind: "file",
+              ref: "recon/SUMMARY.md",
+              label: "最终梳理报告",
+              workspaceId: "ws_home",
+            },
+          ],
+        },
+      ],
+    },
+  });
+  window.localStorage.removeItem("foundry:items:details-column-open");
+  answer = (method, url) => {
+    if (method !== "GET") return undefined;
+    if (url.pathname === "/api/personal-agent/items")
+      return { items: [selected], total: 1, offset: 0 };
+    if (url.pathname.endsWith("/items/docs"))
+      return { assistantId, item: selected, events: [] };
+    if (url.pathname === `/api/assistants/${assistantId}`)
+      return {
+        agent: {
+          id: assistantId,
+          workspaceId: "ws_items",
+          settings: { timezone: "UTC" },
+        },
+      };
+    if (url.pathname === `/api/assistants/${assistantId}/composer-skills`)
+      return { workspaceId: "ws_items", native: [], projects: [] };
+    if (url.pathname === "/api/workspace-files/read")
+      return {
+        workspaceId: "ws_home",
+        path: "recon/SUMMARY.md",
+        content: "# 报告\n\n正文",
+        truncated: false,
+      };
+    return [];
+  };
+  window.happyDOM.setViewport({ width: 1500 });
+  const page = await mount(AssistantItemsPage, {
+    selectedItemId: "docs",
+    onSelectItem() {},
+    onOpenAssistant() {},
+    workspaces,
+  });
+  const settle = () =>
+    act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  await settle();
+  // The reading pane is the section that holds the Back button.
+  const pane = () =>
+    page.container
+      .querySelector('button[aria-label="Back to item details"]')
+      ?.closest("section");
+  const paneButton = (label) =>
+    [...(pane()?.querySelectorAll("button") ?? [])].find(
+      (button) => button.getAttribute("aria-label") === label,
+    );
+  const details = () =>
+    [...page.container.querySelectorAll("header button")].find(
+      (button) => button.textContent === "Details",
+    );
+  // The sidebar mounts again when the details column is shown again.
+  const sidebarRow = () =>
+    [...page.container.querySelectorAll("aside button")].find((button) =>
+      /梳理报告/.test(button.textContent),
+    );
+  const openDocFromTab = async () => {
+    const row = sidebarRow();
+    assert.ok(row, "the sidebar lists the deliverable");
+    await act(async () => row.click());
+    assert.equal(pane()?.getAttribute("aria-label"), "Deliverables");
+    const doc = paneButton("Open 最终梳理报告");
+    assert.ok(doc, "the deliverables tab links the document");
+    await act(async () => doc.click());
+    await settle();
+    assert.equal(pane()?.getAttribute("aria-label"), "最终梳理报告");
+  };
+  try {
+    // Back returns to the tab the document came from.
+    await openDocFromTab();
+    await act(async () => paneButton("Back to item details").click());
+    assert.equal(pane()?.getAttribute("aria-label"), "Deliverables");
+    await act(async () => paneButton("Close reading pane").click());
+    assert.equal(pane(), undefined);
+
+    // Closing the pane from the document leaves no tab behind.
+    await openDocFromTab();
+    await act(async () => paneButton("Close reading pane").click());
+    assert.equal(pane(), undefined, "the close button returns to the sidebar");
+    await act(async () => details().click());
+    await act(async () => details().click());
+    assert.equal(pane(), undefined, "and the details reopen on the sidebar");
+
+    // Hiding and showing the details from a document opens the sidebar.
+    await openDocFromTab();
+    await act(async () => details().click());
+    await act(async () => details().click());
+    assert.equal(pane(), undefined, "the details reopen on the sidebar");
+
+    // A second document opened while one shows replaces it, and Back still
+    // returns to the tab the first one came from.
+    await openDocFromTab();
+    const another = [...page.container.querySelectorAll("aside button")].find(
+      (button) => button.getAttribute("aria-label") === "Open 最终梳理报告",
+    );
+    assert.ok(another, "the sidebar keeps its document chip");
+    await act(async () => another.click());
+    await settle();
+    assert.equal(pane()?.getAttribute("aria-label"), "最终梳理报告");
+    await act(async () => paneButton("Back to item details").click());
+    assert.equal(
+      pane()?.getAttribute("aria-label"),
+      "Deliverables",
+      "Back returns to the first document's tab",
+    );
+    await act(async () => paneButton("Close reading pane").click());
+  } finally {
+    await page.unmount();
+    window.localStorage.removeItem("foundry:items:details-column-open");
+  }
 });
 
 test("item sheets start closed and never change the saved column preference", async () => {

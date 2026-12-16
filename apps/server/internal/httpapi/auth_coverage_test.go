@@ -198,6 +198,7 @@ func TestAccountsCannotReachEachOthersResources(t *testing.T) {
 		{http.MethodGet, "/api/workspace-files/archives/arc_x?workspaceId=ws_alice", ""},
 		{http.MethodDelete, "/api/workspace-files/archives/arc_x?workspaceId=ws_alice", ""},
 		{http.MethodPost, "/api/workspace-files/archives/arc_x/download-link?workspaceId=ws_alice", ""},
+		{http.MethodPost, "/api/workspace-files/download-link?workspaceId=ws_alice&path=README.md", ""},
 		{http.MethodGet, "/api/devices/dev_alice/files?path=%2Fetc%2Fhosts", ""},
 		{http.MethodGet, "/api/devices/dev_alice/files/download?path=%2Fetc%2Fhosts", ""},
 		{http.MethodPut, "/api/devices/dev_alice/outside-files", `{"enabled":false}`},

@@ -23,6 +23,7 @@ import type {
   PersonalAgentItem,
   PersonalAgentItemDetail,
   PersonalAgentItemStatus,
+  PersonalAgentOperationSummary,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
 import { capturePersonalAgentInbox } from "../../api";
@@ -44,10 +45,18 @@ import { serverErrorText } from "../../lib/errors";
 import { compactWhen, fullWhen } from "../../lib/time-format";
 import { HomeChooser, WorkspaceName } from "./items-home";
 import { whenLabel } from "./items-marks";
-import { DeliverableRow } from "./item-deliverable-presentation";
+import {
+  DeliverableDocuments,
+  DeliverableRow,
+} from "./item-deliverable-presentation";
 import type { ItemDetailTab } from "./items-detail-pane";
 import { ItemSessions, itemSessions } from "./item-sessions";
-import { deliverableCount, itemMark } from "./items-model";
+import {
+  deliverableCount,
+  itemDispatch,
+  itemMark,
+  itemRunState,
+} from "./items-model";
 import { personalItemActions } from "./use-personal-items";
 
 export interface ItemDetailProps {
@@ -64,6 +73,8 @@ export interface ItemDetailProps {
   onChanged: () => Promise<void>;
   /** After the person deleted it: the selection clears. */
   onDeleted: () => void;
+  /** The assistant's runs: what is sent, held up or failed for this item. */
+  operations?: PersonalAgentOperationSummary[];
 }
 
 export function ItemDetail({
@@ -77,6 +88,7 @@ export function ItemDetail({
   onOpenAssistant,
   onChanged,
   onDeleted,
+  operations = [],
 }: ItemDetailProps) {
   const { t, i18n } = useTranslation("personalAgent");
   const [pending, setPending] = useState(false);
@@ -99,6 +111,8 @@ export function ItemDetail({
       : plan?.waitingFor;
   const nextAction = open ? plan?.nextAction : undefined;
   const mark = itemMark(item);
+  const runState = itemRunState(item, operations);
+  const dispatch = itemDispatch(item, operations);
   const notStarted =
     open &&
     mark.kind === "assistant" &&
@@ -122,6 +136,21 @@ export function ItemDetail({
     (mark.kind === "assistant" &&
       mark.state === "asking" &&
       !item.needsYou?.length);
+  // What runs now, never "in progress" on the plan's word alone.
+  const workLabel =
+    runState === "stalled"
+      ? t("items.detail.dispatchStalled")
+      : runState === "dispatchFailed"
+        ? t("items.detail.dispatchFailed")
+        : runState === "dispatching"
+          ? t("items.detail.dispatching")
+          : plan?.progress === "waiting"
+            ? t("planning.progress.waiting")
+            : runState === "running" || runState === "queued"
+              ? t("items.detail.inProgress")
+              : plan?.progress === "review" || plan?.progress === "ready"
+                ? t(`planning.progress.${plan.progress}`)
+                : t("items.detail.notRunning");
   const stateLabel = !open
     ? t(`items.status.${item.status}`)
     : awaitingDecision
@@ -130,9 +159,7 @@ export function ItemDetail({
         ? t("items.detail.awaitingAction")
         : notStarted
           ? t("items.detail.notStartedStatus")
-          : plan?.progress === "waiting"
-            ? t("planning.progress.waiting")
-            : t("items.detail.inProgress");
+          : workLabel;
   const deliverables = plan?.deliverables ?? [];
   const count = deliverableCount(item);
   const workspaceId =
@@ -434,11 +461,13 @@ export function ItemDetail({
         {deliverables.length ? (
           <ContextList className="gap-0.5">
             {deliverables.map((value) => (
-              <DeliverableRow
-                key={value.id}
-                value={value}
-                onOpen={openTab("deliverables")}
-              />
+              <div className="grid min-w-0 gap-1" key={value.id}>
+                <DeliverableRow
+                  value={value}
+                  onOpen={openTab("deliverables")}
+                />
+                <DeliverableDocuments value={value} />
+              </div>
             ))}
           </ContextList>
         ) : (
@@ -483,7 +512,7 @@ export function ItemDetail({
           ) : null}
         </ContextSection>
       ) : null}
-      {helpers.length ? (
+      {helpers.length || dispatch ? (
         <ContextSection className="grid min-w-0 gap-2 border-b border-line px-3 py-3">
           <ContextHeading
             compact
@@ -503,6 +532,9 @@ export function ItemDetail({
             helpers={inlineHelpers}
             holderSessionId={open ? item.holderSessionId : undefined}
             onOpenTrackedChat={onOpenTrackedChat}
+            dispatch={dispatch}
+            assistantId={assistantId}
+            onChanged={onChanged}
           />
         </ContextSection>
       ) : null}

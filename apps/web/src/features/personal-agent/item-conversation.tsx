@@ -26,6 +26,12 @@ import { serverErrorText } from "../../lib/errors";
 import { assistantOverview, useLive, useLiveRefresh } from "../../live";
 import { AssistantConversation } from "./assistant-conversation";
 import { useAssistantConversation } from "./use-assistant-conversation";
+import { useItemAnswerSeen } from "./use-item-answer-seen";
+import {
+  fileTargetName,
+  WorkspaceFileOpenerProvider,
+  type WorkspaceFileTarget,
+} from "../../components/workspace/workspace-file-preview";
 
 interface ItemConversationProps {
   assistantId?: string;
@@ -47,6 +53,8 @@ interface ItemConversationProps {
     onTab: (tab: ItemDetailTab) => void,
     onClose: () => void,
     insideDialog: boolean,
+    file: WorkspaceFileTarget | undefined,
+    onDismiss: () => void,
   ) => ReactNode;
 }
 
@@ -144,11 +152,24 @@ export function ItemConversation({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sourceMessage, setSourceMessage] = useState("");
   const [tab, setTab] = useState<ItemDetailTab>();
+  const [file, setFile] = useState<WorkspaceFileTarget>();
   const readingOpen = tab !== undefined;
   const drawerBack = useRef<HTMLButtonElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const panelOpener = useRef<HTMLElement | null>(null);
-  const closePanel = () => setTab(undefined);
+  // A document opened from another tab (a deliverable's evidence) closes
+  // back to that tab.
+  const [fileReturn, setFileReturn] = useState<ItemDetailTab>();
+  const closePanel = () => {
+    setTab(tab === "file" ? fileReturn : undefined);
+    setFileReturn(undefined);
+  };
+  // Closing the details, or leaving them for a message, leaves no tab
+  // behind: they open again on the sidebar.
+  const dismissPanel = () => {
+    setTab(undefined);
+    setFileReturn(undefined);
+  };
   const openPanel = (tab: ItemDetailTab, trigger: HTMLElement) => {
     panelOpener.current = trigger;
     setTab(tab);
@@ -171,23 +192,36 @@ export function ItemConversation({
     )
       return false;
     setSheetOpen(false);
-    closePanel();
+    dismissPanel();
     setSourceMessage(messageId);
     return true;
   }, openPanel);
   const open = inline ? columnOpen : sheetOpen;
+  // A document opens in the details panel, which opens for it when closed.
+  const openFile = (target: WorkspaceFileTarget, trigger: HTMLElement) => {
+    setFile(target);
+    if (tab === "file") {
+      // A document opened from the one on show replaces it: Back still
+      // returns where the first one was opened from, focus to its opener.
+      return;
+    }
+    setFileReturn(tab);
+    openPanel("file", trigger);
+    if (inline) setColumnOpen(true);
+    else setSheetOpen(true);
+  };
   const [turnOutlineHost, setTurnOutlineHost] = useState<HTMLDivElement | null>(
     null,
   );
 
   useEffect(() => {
     setSheetOpen(false);
-    setTab(undefined);
+    dismissPanel();
     panelOpener.current = null;
   }, [inline]);
 
   const toggleDetails = () => {
-    if (open) closePanel();
+    if (open) dismissPanel();
     if (inline) {
       setColumnOpen(!columnOpen);
       window.localStorage.setItem(detailsPreferenceKey, String(!columnOpen));
@@ -199,151 +233,173 @@ export function ItemConversation({
   const detailsLabel = t("items.detail.label");
   const unavailable =
     !assistantId || (load && !agent) || conversation.state === "failed";
+  useItemAnswerSeen(item, !unavailable && Boolean(agent));
   const error = load?.error ?? conversation.error;
 
   const showInline = Boolean(!unavailable && inline && open);
 
   return (
-    <ChatDetailSplitPane
-      detail={
-        showInline && tab
-          ? renderPanel(tab, setTab, closePanel, false)
-          : undefined
-      }
-      detailLabel={detailsLabel}
-      detailSize="reading"
-    >
-      <section
-        aria-label={t("items.chat.label")}
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
+    <WorkspaceFileOpenerProvider open={openFile}>
+      <ChatDetailSplitPane
+        detail={
+          showInline && tab
+            ? renderPanel(tab, setTab, closePanel, false, file, dismissPanel)
+            : undefined
+        }
+        detailLabel={detailsLabel}
+        detailSize="reading"
       >
-        <ItemPaneHeader onBack={onBack} title={item.text}>
-          <div className="contents" ref={setTurnOutlineHost} />
-          {!unavailable ? (
-            <Button
-              aria-controls={open && (!inline || !tab) ? detailsId : undefined}
-              aria-expanded={open}
-              aria-haspopup={inline ? undefined : "dialog"}
-              className="flex-none"
-              onClick={toggleDetails}
-              ref={toggle}
-              size="sm"
-              variant={open ? "secondary" : "ghost"}
-            >
-              <PanelRight aria-hidden="true" size={16} />
-              {detailsLabel}
-            </Button>
-          ) : null}
-        </ItemPaneHeader>
-        {unavailable ? (
-          <div className="grid min-h-0 min-w-0 content-start gap-4 overflow-y-auto px-4 py-3">
-            <Alert
-              title={
-                error
-                  ? t("conversation.loadFailed")
-                  : t("items.chat.assistantRequired")
-              }
-              tone={error ? "error" : "warning"}
-            >
-              {error ? (
-                <>
-                  <p>{error}</p>
-                  <Button
-                    onClick={() => {
-                      if (agent) {
-                        void conversation.retry();
-                      } else {
-                        void refreshOverview().catch(() => undefined);
-                      }
-                    }}
-                    size="sm"
-                  >
-                    {t("retry")}
-                  </Button>
-                </>
-              ) : null}
-            </Alert>
-            <div hidden={Boolean(tab)}>{details}</div>
-            {tab ? renderPanel(tab, setTab, closePanel, false) : null}
-          </div>
-        ) : agent ? (
-          <AssistantConversation
-            agent={agent}
-            conversation={conversation}
-            devices={devices}
-            focusMessageId={sourceMessage}
-            homeMessage={homeMessage}
-            onMessageFocused={() => setSourceMessage("")}
-            onOpenTrackedChat={onOpenTrackedChat}
-            itemId={item.id}
-            knownItems={[item]}
-            notify={notify}
-            readOnly={Boolean(item.archivedAt)}
-            turnOutlineHost={turnOutlineHost}
-            workspaces={workspaces}
-          />
-        ) : (
-          <div className="p-4">
-            <Skeleton label={t("loading")} rows={3} />
-          </div>
-        )}
-      </section>
-      {showInline ? (
-        <aside
-          aria-label={detailsLabel}
-          className={
-            tab
-              ? "hidden"
-              : "min-h-0 w-[340px] min-w-0 overflow-y-auto border-s border-line"
-          }
-          id={detailsId}
+        <section
+          aria-label={t("items.chat.label")}
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
         >
-          {details}
-        </aside>
-      ) : null}
-      {!unavailable && !inline && sheetOpen ? (
-        <Dialog
-          bodyClassName={
-            tab
-              ? "flex min-h-0 flex-1 flex-col overflow-hidden p-0 max-[700px]:p-0"
-              : "p-0 max-[700px]:p-0"
-          }
-          contentId={detailsId}
-          description={tab ? item.text : undefined}
-          headerLeading={
-            tab ? (
+          <ItemPaneHeader onBack={onBack} title={item.text}>
+            <div className="contents" ref={setTurnOutlineHost} />
+            {!unavailable ? (
               <Button
-                aria-label={t("items.detail.backToSidebar")}
-                onClick={closePanel}
-                ref={drawerBack}
-                size="icon"
-                variant="ghost"
+                aria-controls={
+                  open && (!inline || !tab) ? detailsId : undefined
+                }
+                aria-expanded={open}
+                aria-haspopup={inline ? undefined : "dialog"}
+                className="flex-none"
+                onClick={toggleDetails}
+                ref={toggle}
+                size="sm"
+                variant={open ? "secondary" : "ghost"}
               >
-                <ChevronLeft aria-hidden="true" size={18} />
+                <PanelRight aria-hidden="true" size={16} />
+                {detailsLabel}
               </Button>
-            ) : null
-          }
-          onClose={() => {
-            if (tab) closePanel();
-            else setSheetOpen(false);
-          }}
-          onEscapeKeyDown={(event) => {
-            if (
-              event.target instanceof Element &&
-              event.target.closest("[data-item-inline-form]")
-            ) {
-              event.preventDefault();
+            ) : null}
+          </ItemPaneHeader>
+          {unavailable ? (
+            <div className="grid min-h-0 min-w-0 content-start gap-4 overflow-y-auto px-4 py-3">
+              <Alert
+                title={
+                  error
+                    ? t("conversation.loadFailed")
+                    : t("items.chat.assistantRequired")
+                }
+                tone={error ? "error" : "warning"}
+              >
+                {error ? (
+                  <>
+                    <p>{error}</p>
+                    <Button
+                      onClick={() => {
+                        if (agent) {
+                          void conversation.retry();
+                        } else {
+                          void refreshOverview().catch(() => undefined);
+                        }
+                      }}
+                      size="sm"
+                    >
+                      {t("retry")}
+                    </Button>
+                  </>
+                ) : null}
+              </Alert>
+              <div hidden={Boolean(tab)}>{details}</div>
+              {tab
+                ? renderPanel(
+                    tab,
+                    setTab,
+                    closePanel,
+                    false,
+                    file,
+                    dismissPanel,
+                  )
+                : null}
+            </div>
+          ) : agent ? (
+            <AssistantConversation
+              agent={agent}
+              conversation={conversation}
+              devices={devices}
+              focusMessageId={sourceMessage}
+              homeMessage={homeMessage}
+              onMessageFocused={() => setSourceMessage("")}
+              onOpenTrackedChat={onOpenTrackedChat}
+              itemId={item.id}
+              knownItems={[item]}
+              notify={notify}
+              readOnly={Boolean(item.archivedAt)}
+              turnOutlineHost={turnOutlineHost}
+              workspaces={workspaces}
+            />
+          ) : (
+            <div className="p-4">
+              <Skeleton label={t("loading")} rows={3} />
+            </div>
+          )}
+        </section>
+        {showInline ? (
+          <aside
+            aria-label={detailsLabel}
+            className={
+              tab
+                ? "hidden"
+                : "min-h-0 w-[340px] min-w-0 overflow-y-auto border-s border-line"
             }
-          }}
-          returnFocusTo={toggle.current}
-          side="right"
-          title={tab ? itemDetailLabel(tab, t) : detailsLabel}
-        >
-          <div hidden={Boolean(tab)}>{details}</div>
-          {tab ? renderPanel(tab, setTab, closePanel, true) : null}
-        </Dialog>
-      ) : null}
-    </ChatDetailSplitPane>
+            id={detailsId}
+          >
+            {details}
+          </aside>
+        ) : null}
+        {!unavailable && !inline && sheetOpen ? (
+          <Dialog
+            bodyClassName={
+              tab
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden p-0 max-[700px]:p-0"
+                : "p-0 max-[700px]:p-0"
+            }
+            contentId={detailsId}
+            description={tab ? item.text : undefined}
+            headerLeading={
+              tab ? (
+                <Button
+                  aria-label={t("items.detail.backToSidebar")}
+                  onClick={closePanel}
+                  ref={drawerBack}
+                  size="icon"
+                  variant="ghost"
+                >
+                  <ChevronLeft aria-hidden="true" size={18} />
+                </Button>
+              ) : null
+            }
+            onClose={() => {
+              if (tab) closePanel();
+              else setSheetOpen(false);
+            }}
+            onEscapeKeyDown={(event) => {
+              if (
+                event.target instanceof Element &&
+                event.target.closest("[data-item-inline-form]")
+              ) {
+                event.preventDefault();
+              }
+            }}
+            returnFocusTo={toggle.current}
+            side="right"
+            title={
+              tab === "file" && file
+                ? fileTargetName(file)
+                : tab
+                  ? itemDetailLabel(tab, t)
+                  : detailsLabel
+            }
+          >
+            <div hidden={Boolean(tab)}>{details}</div>
+            {tab
+              ? renderPanel(tab, setTab, closePanel, true, file, dismissPanel)
+              : null}
+          </Dialog>
+        ) : null}
+      </ChatDetailSplitPane>
+    </WorkspaceFileOpenerProvider>
   );
 }
 

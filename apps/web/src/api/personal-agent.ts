@@ -488,6 +488,26 @@ export function reviewPersonalAgentDeliverable(
 }
 
 /** The review of changes to items in a date range. */
+/** Whether an item's conversation holds an answer the person has not seen. */
+export interface PersonalAgentItemAnswerState {
+  answerAt?: string;
+  answerUnread: boolean;
+}
+
+/**
+ * The person is looking at the item's conversation now: its answers are
+ * seen; one recorded after this stays unseen until they look again.
+ */
+export function markPersonalAgentItemSeen(
+  assistantId: string | undefined,
+  itemId: string,
+): Promise<PersonalAgentItemAnswerState> {
+  return request(
+    "POST",
+    `${personalAgentApiBase(assistantId)}/items/${id(itemId)}/seen`,
+  );
+}
+
 export function getPersonalAgentItemReport(
   assistantId: string | undefined,
   from: string,
@@ -610,6 +630,19 @@ export function cancelPendingPersonalAgentOperation(
   return request(
     "POST",
     `${personalAgentApiBase(assistantId)}/operations/${id(idValue)}/cancel-pending`,
+    { body: { revision } },
+  );
+}
+
+/** Captures a failed step again as a new step of the same intent. */
+export function retryFailedPersonalAgentOperation(
+  assistantId: string | undefined,
+  idValue: string,
+  revision: number,
+): Promise<import("@bd777/foundry-protocol").PersonalAgentOperationSummary> {
+  return request(
+    "POST",
+    `${personalAgentApiBase(assistantId)}/operations/${id(idValue)}/retry`,
     { body: { revision } },
   );
 }

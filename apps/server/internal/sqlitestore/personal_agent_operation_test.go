@@ -158,3 +158,31 @@ func TestPendingDispatchCancellationDoesNotClaimAnAcceptedInputStopped(t *testin
 		t.Fatalf("unaccepted intent not safely cancelled %+v %v", cancelled, err)
 	}
 }
+
+// A step's wait facts (DEV-420) live in its payload and survive each save,
+// including the claim that does not set them itself.
+func TestPersonalAgentOperationKeepsItsWaitFacts(t *testing.T) {
+	t.Parallel()
+	db, ctx := newTestStore(t), context.Background()
+	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "p", AssistantID: "asst_p", Text: "Revise the guide", HomeWorkspaceID: "ws", Plan: &store.PersonalAgentItemPlan{Mode: "execute"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, err := db.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{ID: "op", UserID: "p", AssistantID: "asst_p", ItemID: item.ID, IntentRevision: item.IntentRevision, StepKey: "revise", WorkspaceID: "ws", SourceSessionID: "parent", InputID: "input", Prompt: "Revise", RequestHash: "hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	op.Status, op.Reason = "waiting", "existing_owner_conflict"
+	op.ConflictSessionID, op.WaitingSince, op.Attempts, op.NoticedReason = "sess_old", "2026-12-15T07:02:47Z", 3, "stalled:existing_owner_conflict"
+	if op, err = db.SavePersonalAgentOperation(ctx, op); err != nil {
+		t.Fatal(err)
+	}
+	op.Status = "dispatching"
+	if _, err = db.SavePersonalAgentOperation(ctx, op); err != nil {
+		t.Fatal(err)
+	}
+	read, err := db.GetPersonalAgentOperation(ctx, "asst_p", "op")
+	if err != nil || read.ConflictSessionID != "sess_old" || read.WaitingSince != "2026-12-15T07:02:47Z" || read.Attempts != 3 || read.NoticedReason != "stalled:existing_owner_conflict" {
+		t.Fatalf("wait facts = %+v %v", read, err)
+	}
+}

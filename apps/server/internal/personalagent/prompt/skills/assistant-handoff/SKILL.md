@@ -68,7 +68,11 @@ specific to the person's assistant.
   and what happens without a reply.
 - `needs_you ask` puts up to four structured questions on a card. Replies go to
   this conversation by default, to the item's follower with `itemId`, or to the
-  specified helper with `sessionId` when its request was prose.
+  specified helper with `sessionId` when its request was prose. The person
+  often sees the card on its own, without the helper's output or the project's
+  files; the card links to your reply of the same turn. What they need to
+  choose belongs in that reply or the card's context, or in files, PRs or
+  links that already exist, attached as `refs`.
 - Group symptoms of the same cause on one card. The item stays yours until you
   hand it over or resolve it. In a channel, reply briefly that you handed it over.
 - `needs_you list` shows open requests, including questions in the person's own chats.

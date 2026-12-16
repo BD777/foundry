@@ -1954,7 +1954,7 @@ test("a question shows the assistant’s hand-over note in its background previe
   const block = host.querySelector(".fdy-pending-question-background");
   assert.ok(block, "the hand-over is background");
   assert.equal(block.textContent, note);
-  assert.ok(block.classList.contains("line-clamp-2"));
+  assert.ok(block.classList.contains("line-clamp-12"));
   await act(async () => root.unmount());
   host.remove();
 });
@@ -3356,11 +3356,11 @@ test("an assistant question set sends one complete ordered answer", async () => 
     assert.equal(background.parentElement, prose.parentElement);
     assert.ok(background.parentElement.classList.contains("bg-panel-soft"));
     assert.equal(background.getAttribute("aria-expanded"), "false");
-    assert.ok(prose.classList.contains("line-clamp-2"));
+    assert.ok(prose.classList.contains("line-clamp-12"));
     assert.equal(prose.querySelectorAll("li").length, 2);
     await act(async () => background.click());
     assert.equal(background.getAttribute("aria-expanded"), "true");
-    assert.ok(!prose.classList.contains("line-clamp-2"));
+    assert.ok(!prose.classList.contains("line-clamp-12"));
     await act(async () => background.click());
     assert.equal(background.getAttribute("aria-expanded"), "false");
     assert.ok(optionButton(host, "PPE")?.checked);

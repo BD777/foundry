@@ -2968,7 +2968,16 @@
         },
         "context": {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 2000,
+          "description": "ask: the card's background. The person often sees the card alone, without the helper's output or the project's files; it links to your reply of this turn."
+        },
+        "refs": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "ask: existing files, PRs or links to read before choosing, {kind, ref, label?, workspaceId?}. With itemId and no refs, the card shows the item's delivered ones.",
+          "items": {
+            "type": "object"
+          }
         },
         "note": {
           "type": "string",

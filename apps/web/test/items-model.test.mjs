@@ -263,3 +263,117 @@ test("the review is Markdown built from counts and the items under each report g
   assert.match(markdown, /- \*\*deploy llm-gateway\*\* \(You;/);
   assert.doesNotMatch(markdown, /## Not doing it/);
 });
+
+function operation(status, fields = {}) {
+  return {
+    id: `paop_${status}`,
+    itemId: "a",
+    intentRevision: 1,
+    stepKey: "revise-guide",
+    workspaceId: "ws_a",
+    sourceSessionId: "sess_holder",
+    inputId: `input_${status}`,
+    status,
+    revision: 3,
+    createdAt: "2026-12-15T07:02:41Z",
+    updatedAt: "2026-12-15T07:02:47Z",
+    ...fields,
+  };
+}
+
+test("an item's run state comes from its helpers, then its unsent step, never the plan alone", () => {
+  const working = item("a", {
+    owner: "assistant",
+    plan: { mode: "execute", progress: "working" },
+  });
+  assert.equal(model.itemRunState(working, []), "notRunning");
+  assert.equal(
+    model.itemRunState(working, [operation("review", { sessionId: "s" })]),
+    "notRunning",
+  );
+  assert.equal(
+    model.itemRunState(working, [operation("pending")]),
+    "dispatching",
+  );
+  assert.equal(
+    model.itemRunState(working, [operation("dispatching")]),
+    "dispatching",
+  );
+  assert.equal(
+    model.itemRunState(working, [
+      operation("waiting", {
+        reason: "existing_owner_conflict",
+        conflictSessionId: "sess_old",
+      }),
+    ]),
+    "stalled",
+  );
+  assert.equal(
+    model.itemRunState(working, [
+      operation("failed", { reason: "existing_owner_busy" }),
+    ]),
+    "dispatchFailed",
+  );
+  // A step a session took is that session's to report.
+  assert.equal(
+    model.itemRunState(working, [
+      operation("failed", { reason: "execution_failed", sessionId: "s" }),
+    ]),
+    "notRunning",
+  );
+  // Another item's step is not this one's.
+  assert.equal(
+    model.itemRunState(working, [operation("waiting", { itemId: "b" })]),
+    "notRunning",
+  );
+  const helped = { ...working, helpers: [helper("running")] };
+  assert.equal(model.itemRunState(helped, [operation("waiting")]), "running");
+  assert.equal(
+    model.itemRunState({ ...working, helpers: [helper("queued")] }, []),
+    "queued",
+  );
+});
+
+test("the item's dispatch row shows its latest unsent step only while the item is open", () => {
+  const open = item("a", { owner: "assistant" });
+  const older = operation("failed", {
+    id: "paop_old",
+    createdAt: "2026-12-15T06:25:28Z",
+  });
+  const latest = operation("waiting", { id: "paop_new" });
+  assert.equal(model.itemDispatch(open, [older, latest])?.id, "paop_new");
+  assert.equal(model.itemDispatch(open, [older])?.id, "paop_old");
+  assert.equal(
+    model.itemDispatch(open, [older, operation("cancelled")]),
+    undefined,
+  );
+  assert.equal(
+    model.itemDispatch({ ...open, status: "done" }, [latest]),
+    undefined,
+  );
+});
+
+test("operation reasons map to their texts and keep unknown codes", () => {
+  assert.equal(
+    model.operationReasonKey("existing_owner_conflict"),
+    "existing_owner_conflict",
+  );
+  assert.equal(
+    model.operationReasonKey("dependency_pending: pai_1"),
+    "dependency_pending",
+  );
+  assert.equal(
+    model.operationReasonKey("cancelled_before_dispatch"),
+    "cancelled_before_dispatch",
+  );
+  assert.equal(model.operationReasonKey("quota_exhausted"), undefined);
+  assert.equal(model.operationReasonKey(undefined), undefined);
+  assert.equal(
+    model.operationWaitMinutes(
+      { waitingSince: "2026-12-15T07:02:47Z" },
+      new Date("2026-12-15T07:12:59Z"),
+    ),
+    10,
+  );
+  assert.equal(model.operationWaitMinutes({}), undefined);
+});

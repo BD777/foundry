@@ -157,8 +157,10 @@ function rowButtonProps({
  * the context-menu key open the context menu; the "…" button opens the same
  * items. The "…" floats over the row's end on hover, focus and selection and
  * stays shown on touch and narrow screens, where the row keeps its room.
+ * The row's button carries `data-kind`: it takes the focus back when the
+ * menu closes.
  */
-function RowFrame({
+export function FileTreeRowFrame({
   actions,
   children,
   selected,
@@ -235,7 +237,7 @@ export function FileTreeFolderRow({
   open: boolean;
 }) {
   return (
-    <RowFrame actions={actions} selected={false}>
+    <FileTreeRowFrame actions={actions} selected={false}>
       <Button
         {...rowButtonProps(focus)}
         aria-expanded={open}
@@ -262,7 +264,7 @@ export function FileTreeFolderRow({
           {node.fileCount}
         </span>
       </Button>
-    </RowFrame>
+    </FileTreeRowFrame>
   );
 }
 
@@ -285,7 +287,7 @@ export function FileTreeFileRow({
   const item = node.item;
   const { stem, extension } = splitFileName(node.name);
   return (
-    <RowFrame actions={actions} selected={selected}>
+    <FileTreeRowFrame actions={actions} selected={selected}>
       <Button
         {...rowButtonProps(focus)}
         aria-pressed={selected}
@@ -341,6 +343,6 @@ export function FileTreeFileRow({
           </span>
         ) : null}
       </Button>
-    </RowFrame>
+    </FileTreeRowFrame>
   );
 }

@@ -26,8 +26,9 @@ const downloadLinkPath = "/api/downloads/"
 var downloadLinkTTL = 5 * time.Minute
 
 const (
-	downloadKindArchive = "archive"
-	downloadKindSession = "session"
+	downloadKindArchive   = "archive"
+	downloadKindSession   = "session"
+	downloadKindWorkspace = "workspace"
 )
 
 type downloadLink struct {
@@ -102,6 +103,9 @@ func (s *Server) linkedStream(workspace store.WorkspaceProjection, link download
 			value, err := callDevice[wsFileReadPayload](ctx, c, wsReadFileType, wsReadFilePayload{WorkspaceID: workspace.ID, Path: path, ArchiveID: link.archiveID, Download: &request})
 			return value.DownloadChunk, err
 		}
+	case downloadKindWorkspace:
+		stream.name = link.path
+		stream.read = workspaceFileReader(workspace)
 	default:
 		stream.name = link.path
 		stream.read = sessionFileReader(workspace, session, allowOutside)
@@ -170,6 +174,27 @@ func (s *Server) handleMintSessionFileDownloadLink(w http.ResponseWriter, r *htt
 		return s.requireWorkspace(w, r, session.WorkspaceID, store.WorkspaceRoleMember)
 	}
 	s.mintDownloadLink(w, r, workspace, link, session, allowOutside)
+}
+
+// handleMintWorkspaceFileDownloadLink: a workspace file's single-use link, for
+// the folder browser. The device refuses paths outside the workspace.
+func (s *Server) handleMintWorkspaceFileDownloadLink(w http.ResponseWriter, r *http.Request) {
+	userID, ok := mintUser(w, r)
+	if !ok {
+		return
+	}
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		writeError(w, http.StatusBadRequest, "file path is required")
+		return
+	}
+	workspace, err := s.store.GetWorkspace(r.Context(), strings.TrimSpace(r.URL.Query().Get("workspaceId")))
+	if err != nil {
+		writeResult(w, nil, err)
+		return
+	}
+	link := downloadLink{userID: userID, workspaceID: workspace.ID, kind: downloadKindWorkspace, path: path, name: filepath.Base(path)}
+	s.mintDownloadLink(w, r, workspace, link, store.AgentSession{}, func() bool { return true })
 }
 
 func (s *Server) mintDownloadLink(w http.ResponseWriter, r *http.Request, workspace store.WorkspaceProjection, link downloadLink, session store.AgentSession, allowOutside func() bool) {
