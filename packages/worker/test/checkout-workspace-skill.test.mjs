@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   existsSync,
   readdirSync,
 } from "node:fs";
@@ -61,7 +62,7 @@ test("checkout rejects unsafe destinations and removes incomplete copies", (t) =
   symlinkSync(outside, join(root, ".agents"), "dir");
   assert.throws(() => writeCheckedOutSkill(root, "sample", files, ref));
   assert.deepEqual(readdirSync(outside), []);
-  rmSync(join(root, ".agents"));
+  unlinkSync(join(root, ".agents"));
   assert.throws(() =>
     writeCheckedOutSkill(
       root,

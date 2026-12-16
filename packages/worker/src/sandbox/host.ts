@@ -59,9 +59,11 @@ export function commandReadRoots(command: string): string[] {
  * Issues' candidates and evidence, and every parallel stack's state. No
  * sandboxed process may read it, whatever else it is allowed to see.
  */
-export function governanceStatePaths(): string[] {
+export function governanceStatePaths({
+  missing = false,
+}: { missing?: boolean } = {}): string[] {
   return [defaultStateRoot, stackStateParent, foundryStateRoot()]
-    .filter(existsSync)
+    .filter((path) => missing || existsSync(path))
     .map(canonical)
     .filter((path, index, all) => all.indexOf(path) === index);
 }
@@ -80,9 +82,15 @@ export function userSecretPaths(): string[] {
     .map(canonical);
 }
 
-/** Everything a sandboxed process without the user's files may not read. */
-export function protectedHostPaths(): string[] {
-  return [...governanceStatePaths(), ...userSecretPaths()];
+/**
+ * Everything a sandboxed process without the user's files may not read.
+ * missing: also the governance roots not made yet (a stack started later);
+ * a path rule (Seatbelt) can deny those, a mount (bubblewrap) cannot.
+ */
+export function protectedHostPaths(
+  options: { missing?: boolean } = {},
+): string[] {
+  return [...governanceStatePaths(options), ...userSecretPaths()];
 }
 
 /** The runtime's server data (database, secret key); never readable. */

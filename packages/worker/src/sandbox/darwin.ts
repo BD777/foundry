@@ -71,7 +71,10 @@ export function seatbeltWritableTreePolicy(
   command: string,
 ): string {
   const hidden = profile.userFiles === "hidden";
-  const deniedReads = hidden ? protectedHostPaths() : governanceStatePaths();
+  // Seatbelt matches paths: a stack made after the profile is denied too.
+  const deniedReads = hidden
+    ? protectedHostPaths({ missing: true })
+    : governanceStatePaths({ missing: true });
   const runtime = runtimeRoot();
   const systemRoots = writableTreeSystemRoots().map(canonical);
   for (const program of [command, ...profile.executables])

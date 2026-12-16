@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -94,11 +93,14 @@ setInterval(() => {}, 1000);
   return path;
 }
 
-async function startWorker(script, role, agent, out, stateRoot) {
+async function startWorker(t, script, role, agent, out, stateRoot) {
   const worker = spawn(process.execPath, [script, dist, role, agent, out], {
     env: { ...process.env, FOUNDRY_STATE_ROOT: stateRoot },
     stdio: ["ignore", "pipe", "inherit"],
   });
+  // A failed assertion must not leave the worker holding the test process
+  // open (its stdout pipe keeps the runner waiting forever).
+  t.after(() => worker.kill("SIGKILL"));
   const lines = createInterface({ input: worker.stdout });
   await new Promise((ready, failed) => {
     lines.on("line", (line) => line === "ready" && ready());
@@ -107,8 +109,13 @@ async function startWorker(script, role, agent, out, stateRoot) {
   return worker;
 }
 
+/** The pids a fake agent wrote, once it has written them whole. */
 function pids(path) {
-  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return undefined;
+  }
 }
 
 function scratch() {
@@ -131,6 +138,7 @@ test("a worker told to stop stops its agents and what they started", async (t) =
   const { dir, stateRoot, registry } = scratch();
   const agent = fakeAgent(dir);
   const worker = await startWorker(
+    t,
     fakeWorker(dir),
     "start",
     agent,
@@ -168,7 +176,7 @@ test("a killed worker's agents are stopped: Codex's at once, the rest by the nex
   const { dir, stateRoot, registry } = scratch();
   const agent = fakeAgent(dir);
   const script = fakeWorker(dir);
-  const first = await startWorker(script, "start", agent, dir, stateRoot);
+  const first = await startWorker(t, script, "start", agent, dir, stateRoot);
   await waitFor("both agents", () =>
     Boolean(pids(join(dir, "claude.json")) && pids(join(dir, "codex.json"))),
   );
@@ -198,8 +206,7 @@ test("a killed worker's agents are stopped: Codex's at once, the rest by the nex
   } else
     assert.ok(running(claude.agent) && running(claude.tool), "left running");
 
-  const next = await startWorker(script, "reap", agent, dir, stateRoot);
-  t.after(() => next.kill("SIGKILL"));
+  await startWorker(t, script, "reap", agent, dir, stateRoot);
   assert.ok(
     !running(claude.agent) && !running(claude.tool),
     "the next worker stopped them before it was ready",

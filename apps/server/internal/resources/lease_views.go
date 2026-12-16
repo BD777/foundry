@@ -145,13 +145,13 @@ func (l *Leases) overlay(ctx context.Context, instances []store.ResourceInstance
 		slices.SortStableFunc(leases, func(a, b store.ResourceLease) int {
 			return boolOrder(a.Mode == store.LeaseShared) - boolOrder(b.Mode == store.LeaseShared)
 		})
-		exclusive, inUse := false, 0
+		exclusive, active := false, map[string]bool{}
 		for index := range leases {
 			lease := &leases[index]
 			instance.Holders = append(instance.Holders, *holderOf(lease, workspaceOf(lease.HolderSessionID)))
 			if lease.Mode == store.LeaseShared {
 				if lease.State == store.LeaseActive {
-					inUse++
+					active[lease.HolderSessionID] = true
 				}
 			} else {
 				exclusive = true
@@ -160,7 +160,7 @@ func (l *Leases) overlay(ctx context.Context, instances []store.ResourceInstance
 		if len(instance.Holders) > 0 {
 			instance.Holder = &instance.Holders[0]
 		}
-		capacity := 1
+		inUse, capacity := len(active), 1
 		if spec, ok := Spec(instance.Type); ok && spec.Shared {
 			capacity = l.capacity(state, instance.ID)
 			instance.Slots = &store.ResourceSlots{Capacity: capacity, InUse: inUse, Auto: state.computeSlots[instance.Source.ID] == 0}

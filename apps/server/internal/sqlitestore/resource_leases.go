@@ -11,10 +11,11 @@ import (
 )
 
 // Leases, waits, fences and the operation audit (store.ResourceLeaseStore).
-// Package resources decides; one partial unique index still refuses a
-// second live lease of one session on an instance, whatever a bug decides.
-// (Shared leases put several sessions on one instance; until DEV-219 the
-// index refused any second live lease, idx_resource_leases_live.)
+// Package resources decides. (Shared leases put several sessions on one
+// instance; until DEV-219 an index refused any second live lease,
+// idx_resource_leases_live. Separate shared leases put several leases of one
+// session on one instance; until DEVTOOL-21 an index refused that,
+// idx_resource_leases_live_session.)
 func (s *Store) setupResourceLeases(ctx context.Context) error {
 	statements := []string{
 		`CREATE TABLE IF NOT EXISTS resource_leases (
@@ -104,7 +105,10 @@ func (s *Store) setupResourceLeases(ctx context.Context) error {
 			}
 		}
 	}
-	_, err := s.conn().ExecContext(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_resource_leases_live_session
+	if _, err := s.conn().ExecContext(ctx, `DROP INDEX IF EXISTS idx_resource_leases_live_session`); err != nil {
+		return fmt.Errorf("migrate sqlite resource leases: %w", err)
+	}
+	_, err := s.conn().ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_resource_leases_live_holder
 		ON resource_leases (resource_id, holder_session_id) WHERE state IN ('active', 'parked')`)
 	if err != nil {
 		return fmt.Errorf("migrate sqlite resource leases: %w", err)

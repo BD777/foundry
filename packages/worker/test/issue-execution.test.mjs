@@ -31,6 +31,9 @@ import {
 // session's messages and is steered and canceled by its session id.
 
 const sandboxed = { skip: !sandboxAvailable("writable_tree"), timeout: 30_000 };
+// A sandboxed agent's start (Seatbelt, a Codex app-server) took over 15 s on
+// a Mac running the Worker suite beside Go and Web tests (check-changed).
+const startDeadlineMs = 45_000;
 
 test("mock runs reuse one Issue environment and archive each attempt outside source", async (t) => {
   const workspace = await fixture(t);
@@ -124,7 +127,7 @@ test("a cancel that reaches an execution before it starts reports a canceled res
 for (const runtime of ["claude", "codex"]) {
   test(
     `a running ${runtime} execution is steered and canceled through its session`,
-    sandboxed,
+    { ...sandboxed, timeout: 2 * startDeadlineMs + 30_000 },
     async (t) => {
       const workspace = await fixture(t);
       useFakeRuntime(t, workspace, runtime);
@@ -361,7 +364,7 @@ async function execute(workspace, issue, options) {
 
 /** Steers as the server does, once the running session takes input. */
 async function steerWhenRunning(session, message) {
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + startDeadlineMs;
   for (;;) {
     try {
       return await steerActiveSessionOnce(
@@ -379,7 +382,7 @@ async function steerWhenRunning(session, message) {
 
 /** Until the agent's own process reported (it runs, and can be stopped). */
 async function untilRunning(run) {
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + startDeadlineMs;
   while (
     !run.sent.some(
       (message) => message.payload.event?.label === "Loaded workspace",

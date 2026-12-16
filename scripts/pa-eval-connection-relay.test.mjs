@@ -6,8 +6,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   hostConnectorProfile,
+  relaySocketPath,
   startConnectionRelay,
 } from "./pa-eval-connection-relay.mjs";
+
+// A run folder whose socket path fits every platform's limit: a compute
+// lease's TMPDIR is too deep for macOS's 104 bytes (DEVTOOL-20).
+const shortTemp = (prefix) =>
+  mkdtempSync(join(process.platform === "win32" ? tmpdir() : "/tmp", prefix));
 
 const helperSource = `
 const lines = require("node:readline").createInterface({ input: process.stdin });
@@ -27,7 +33,7 @@ lines.on("close", () => {
 `;
 
 test("the shim relays one request and the helper ends with its stdin", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "relay-test-"));
+  const dir = shortTemp("relay-test-");
   let relay;
   try {
     const helper = join(dir, "helper.cjs");
@@ -164,4 +170,10 @@ test("helper slots are shared and a dead owner's slot is taken back", async () =
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a run folder too deep for a unix socket is refused by name", () => {
+  const deep = join("/tmp", "d".repeat(120));
+  assert.throws(() => relaySocketPath(deep), /unix socket path limit/);
+  assert.equal(relaySocketPath("/tmp/run"), "/tmp/run/relay.sock");
 });

@@ -632,6 +632,7 @@ const NATIVE_SANDBOX_TESTS = new Set([
   "issue-environments.test.mjs",
   "issue-execution.test.mjs",
   "issue-preview.test.mjs",
+  "read-only-workspace-session.test.mjs",
   "resource-pool.test.mjs",
   "sandbox.test.mjs",
   "session-runtime.test.mjs",

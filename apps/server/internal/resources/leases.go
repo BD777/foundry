@@ -168,6 +168,12 @@ type AcquireRequest struct {
 	// Mode: shared or exclusive; empty takes each type's default (compute
 	// shared, computer_use exclusive).
 	Mode string
+	// Separate: a session that already holds a shared lease on the one
+	// instance named gets another shared lease of its own beside it, not
+	// the one it holds. Each command a session hands a lease to
+	// (acquire_resource forCommands, run by parallel subagents) then holds
+	// and releases its own, so one ending never stops the others.
+	Separate bool
 }
 
 // Leases decides leases over the inventory of a Service.

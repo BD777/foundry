@@ -113,8 +113,10 @@ export function processIdentity(pid: number): ProcessIdentity | undefined {
       timeout: 5000,
     }).stdout?.trim() ?? "";
   const startTime = ps("lstart");
+  // An exited child not yet reaped (a zombie) has ended, as on Linux above.
+  if (!startTime || ps("stat").includes("Z")) return undefined;
   const command = ps("command");
-  return startTime && command ? { startTime, command } : undefined;
+  return command ? { startTime, command } : undefined;
 }
 
 /**

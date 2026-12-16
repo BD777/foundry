@@ -280,9 +280,29 @@ func TestLeaseCommandTokenActsOnItsLeaseOnly(t *testing.T) {
 		t.Fatalf("forCommands on a screen = %v", content)
 	}
 
+	// A parallel command (another subagent) gets a lease of its own, which
+	// outlives the first one's release.
+	content, isError = mcpContentCall(t, f.handler, session, "acquire_resource", map[string]any{"type": "compute", "deviceId": "dev_alice", "forCommands": true})
+	var parallel struct {
+		Lease        resources.View `json:"lease"`
+		CommandToken string         `json:"commandToken"`
+	}
+	_ = json.Unmarshal([]byte(content[0]["text"].(string)), &parallel)
+	if isError || parallel.Lease.ID == "" || parallel.Lease.ID == acquired.Lease.ID || parallel.CommandToken == "" {
+		t.Fatalf("a parallel command's acquire = %v", content)
+	}
+
 	// Releasing ends it; so does the lease ending any other way.
 	if content, isError := mcpContentCall(t, f.handler, command, "release_resource", map[string]any{"leaseId": acquired.Lease.ID}); isError {
 		t.Fatalf("release through the command token = %v", content)
+	}
+	if content, isError := mcpContentCall(t, f.handler, parallel.CommandToken, "operate_resource", map[string]any{
+		"leaseId": parallel.Lease.ID, "op": "run", "args": map[string]any{"command": "true"},
+	}); isError {
+		t.Fatalf("the parallel command after the first released = %v", content)
+	}
+	if content, isError := mcpContentCall(t, f.handler, parallel.CommandToken, "release_resource", map[string]any{"leaseId": parallel.Lease.ID}); isError {
+		t.Fatalf("release the parallel lease = %v", content)
 	}
 	if content, isError := mcpContentCall(t, f.handler, command, "operate_resource", map[string]any{
 		"leaseId": acquired.Lease.ID, "op": "run", "args": map[string]any{"command": "true"},
