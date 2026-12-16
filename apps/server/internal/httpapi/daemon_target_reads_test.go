@@ -6,8 +6,6 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
-
-	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
 // targetReads counts the session reads authorizing a device's messages.
@@ -17,9 +15,9 @@ type targetReads struct {
 	reads  atomic.Int32
 }
 
-func (s *targetReads) GetAgentSessionSummary(_ context.Context, id string) (store.AgentSession, error) {
+func (s *targetReads) AgentSessionDeviceID(_ context.Context, _ string) (string, error) {
 	s.reads.Add(1)
-	return store.AgentSession{ID: id, DeviceID: s.device}, nil
+	return s.device, nil
 }
 
 // A device streaming one session's events, or replaying its outbox after a

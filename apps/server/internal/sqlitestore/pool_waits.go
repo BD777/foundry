@@ -80,10 +80,13 @@ const poolUseSample = 16
 // poolUses counts, while the pools are contended, who takes their
 // connections: the store method and the code outside the store that called
 // it, for one in poolUseSample of them. It counts only from the look after
-// one that found waits, so a calm server pays one atomic load per query.
+// one that found waits, so a calm server pays two atomic operations per
+// query.
 type poolUses struct {
-	on    atomic.Bool
-	seen  atomic.Uint64
+	on   atomic.Bool
+	seen atomic.Uint64
+	// taken counts every use of each pool, contended or not (PoolUseCounts).
+	taken [2]atomic.Uint64
 	mu    sync.Mutex
 	sites [2]map[string]int
 }
@@ -95,13 +98,28 @@ func newPoolUses() *poolUses {
 // note counts the caller of the store method that takes a connection of
 // pool, while counting is on.
 func (u *poolUses) note(pool int) {
-	if u == nil || !u.on.Load() || u.seen.Add(1)%poolUseSample != 0 {
+	if u == nil {
+		return
+	}
+	u.taken[pool].Add(1)
+	if !u.on.Load() || u.seen.Add(1)%poolUseSample != 0 {
 		return
 	}
 	site := poolUseSite()
 	u.mu.Lock()
 	u.sites[pool][site]++
 	u.mu.Unlock()
+}
+
+// PoolUseCounts is how many times the writer and the read pool were asked
+// for a connection since the store opened: a statement or transaction each,
+// a read the request's memo (store.ReadMemo) answered included. Tests
+// measure a request's database cost with it.
+func (s *Store) PoolUseCounts() (writer, read uint64) {
+	if s.poolUses == nil {
+		return 0, 0
+	}
+	return s.poolUses.taken[writerPool].Load(), s.poolUses.taken[readPool].Load()
 }
 
 // take returns what was counted since the last look, as text for the log

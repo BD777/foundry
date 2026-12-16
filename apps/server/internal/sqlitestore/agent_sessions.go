@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
@@ -284,6 +285,56 @@ func (s *Store) GetAgentSessionSummary(ctx context.Context, id string) (store.Ag
 		err = s.attachArchiveSession(ctx, &value)
 	}
 	return value, err
+}
+
+// GetAgentSessionSummaries answers GetAgentSessionSummary for each id at
+// once, by id; a session that is not there or was deleted is left out. It
+// costs one read of the sessions and, per workspace they are in, one of
+// their archive markers and one of their native targets, however many ids a
+// list names: a read per row filled the read pool (pending items).
+func (s *Store) GetAgentSessionSummaries(ctx context.Context, ids []string) (map[string]store.AgentSession, error) {
+	found := make(map[string]store.AgentSession, len(ids))
+	if len(ids) == 0 {
+		return found, nil
+	}
+	listed, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := listJSON[store.AgentSession](ctx, s.reader(), `SELECT `+agentSessionSlimSQL+` FROM agent_sessions WHERE id IN (SELECT value FROM json_each(?)) AND `+visibleAgentSessionSQL, string(listed))
+	if err != nil {
+		return nil, err
+	}
+	batch := s.newArchiveInfoBatch()
+	byWorkspace := map[string][]store.AgentSession{}
+	for _, session := range sessions {
+		byWorkspace[session.WorkspaceID] = append(byWorkspace[session.WorkspaceID], session)
+	}
+	for workspaceID, inWorkspace := range byWorkspace {
+		if err := batch.preload(ctx, workspaceID, inWorkspace); err != nil {
+			return nil, err
+		}
+	}
+	for _, session := range sessions {
+		archive, err := batch.info(ctx, session.WorkspaceID, session.ID, session.Provider, session.NativeSessionID)
+		if err != nil {
+			return nil, err
+		}
+		session.SetArchive(archive)
+		found[session.ID] = session
+	}
+	return found, nil
+}
+
+// AgentSessionDeviceID is the device a session runs on, read alone: a
+// check of who may report on the session needs nothing else of it.
+func (s *Store) AgentSessionDeviceID(ctx context.Context, id string) (string, error) {
+	var deviceID string
+	err := s.reader().QueryRowContext(ctx, `SELECT device_id FROM agent_sessions WHERE id = ? AND `+visibleAgentSessionSQL, id).Scan(&deviceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", store.ErrNotFound
+	}
+	return deviceID, err
 }
 
 func (s *Store) CreateAgentSession(ctx context.Context, input store.CreateAgentSessionInput) (store.AgentSession, error) {

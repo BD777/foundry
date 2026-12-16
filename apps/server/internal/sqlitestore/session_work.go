@@ -53,6 +53,18 @@ func (s *Store) SessionWorkSources(ctx context.Context, id string) ([]store.Agen
 	return listJSON[store.AgentSession](ctx, s.reader(), `SELECT json_remove(payload_json,'$.events','$.response') FROM agent_sessions WHERE id=?`, id)
 }
 
+// SessionWorkSourcesOf is SessionWorkSources of many roots in one read.
+func (s *Store) SessionWorkSourcesOf(ctx context.Context, ids []string) ([]store.AgentSession, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	listed, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	return listJSON[store.AgentSession](ctx, s.reader(), `SELECT json_remove(payload_json,'$.events','$.response') FROM agent_sessions WHERE id IN (SELECT value FROM json_each(?))`, string(listed))
+}
+
 func (s *Store) ListSessionWork(ctx context.Context, threadID, deviceID string) (store.SessionWorkList, error) {
 	return s.listSessionWork(ctx, threadID, deviceID, true)
 }

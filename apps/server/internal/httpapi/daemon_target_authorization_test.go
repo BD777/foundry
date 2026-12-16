@@ -17,9 +17,9 @@ type targetAuthorizationStore struct {
 	readID  string
 }
 
-func (s *targetAuthorizationStore) GetAgentSessionSummary(_ context.Context, id string) (store.AgentSession, error) {
+func (s *targetAuthorizationStore) AgentSessionDeviceID(_ context.Context, id string) (string, error) {
 	s.readID = id
-	return s.session, s.err
+	return s.session.DeviceID, s.err
 }
 
 func TestDaemonTargetAuthorizationPreservesReadFailure(t *testing.T) {

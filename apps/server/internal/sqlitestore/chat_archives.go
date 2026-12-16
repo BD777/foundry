@@ -158,6 +158,69 @@ func (b *archiveInfoBatch) load(ctx context.Context, ws string) error {
 	return nil
 }
 
+// preload reads what info needs of ws for these sessions only: their
+// archive markers and the native targets naming them or their native
+// threads, rather than every one the workspace has (load).
+func (b *archiveInfoBatch) preload(ctx context.Context, ws string, sessions []store.AgentSession) error {
+	if _, ok := b.archives[ws]; ok {
+		return nil
+	}
+	keys := make([]string, 0, 2*len(sessions))
+	ids := make([]string, 0, len(sessions))
+	natives := make([]string, 0, len(sessions))
+	for _, session := range sessions {
+		keys = append(keys, "id:"+session.ID, "native:"+session.Provider+":"+session.NativeSessionID)
+		ids = append(ids, session.ID)
+		natives = append(natives, session.Provider+":"+session.NativeSessionID)
+	}
+	keysJSON, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	idsJSON, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	nativesJSON, err := json.Marshal(natives)
+	if err != nil {
+		return err
+	}
+	archives := map[string]store.ChatArchive{}
+	err = scanRows(ctx, b.s.reader(), `SELECT archive_key,archived_at,archived_by_user,archived_by_session,batch_id FROM chat_archives WHERE workspace_id=? AND archive_key IN (SELECT value FROM json_each(?))`, func(rows *sql.Rows) error {
+		var key string
+		var a store.ChatArchive
+		if err := rows.Scan(&key, &a.ArchivedAt, &a.ArchivedByUser, &a.ArchivedBySession, &a.ArchiveBatchID); err != nil {
+			return err
+		}
+		archives[key] = a
+		return nil
+	}, ws, string(keysJSON))
+	if err != nil {
+		return err
+	}
+	targets := []archiveTargetRow{}
+	err = scanRows(ctx, b.s.reader(), `SELECT session_id,provider,native_id,payload_json FROM native_archive_targets WHERE rowid IN (
+	SELECT rowid FROM native_archive_targets WHERE workspace_id=?1 AND session_id IN (SELECT value FROM json_each(?2))
+	UNION SELECT rowid FROM native_archive_targets WHERE workspace_id=?1 AND provider||':'||native_id IN (SELECT value FROM json_each(?3)))
+	ORDER BY provider,native_id,device_id`, func(rows *sql.Rows) error {
+		var row archiveTargetRow
+		var raw string
+		if err := rows.Scan(&row.sessionID, &row.provider, &row.nativeID, &raw); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(raw), &row.target); err != nil {
+			return err
+		}
+		targets = append(targets, row)
+		return nil
+	}, ws, string(idsJSON), string(nativesJSON))
+	if err != nil {
+		return err
+	}
+	b.archives[ws], b.targets[ws] = archives, newArchiveTargetIndex(targets)
+	return nil
+}
+
 // info matches archiveInfo: the earliest marker of the item's id or native
 // alias, and its native targets with their labels.
 func (b *archiveInfoBatch) info(ctx context.Context, ws, id, provider, native string) (store.ChatArchive, error) {

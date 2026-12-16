@@ -317,12 +317,14 @@ func (c *daemonConnection) authorizeTarget(ctx context.Context, envelope wsEnvel
 	if c.targets.confirmed(sessionID, time.Now()) {
 		return nil
 	}
-	session, err := c.hub.store.GetAgentSessionSummary(ctx, sessionID)
+	// Only the session's device is needed: a whole session read costs its
+	// archive lookups too.
+	owner, err := c.hub.store.AgentSessionDeviceID(ctx, sessionID)
 	if err != nil {
 		return fmt.Errorf("authorize session %q input %q from device %q: %w", sessionID, probe.InputID, deviceID, err)
 	}
-	if session.DeviceID != deviceID {
-		return fmt.Errorf("%w: session %q input %q belongs to %q, actor %q", errForeignTarget, sessionID, probe.InputID, session.DeviceID, deviceID)
+	if owner != deviceID {
+		return fmt.Errorf("%w: session %q input %q belongs to %q, actor %q", errForeignTarget, sessionID, probe.InputID, owner, deviceID)
 	}
 	c.targets.confirm(sessionID, time.Now())
 	return nil

@@ -105,6 +105,9 @@ type Sessions interface {
 // (possibly closing).
 type Connection interface {
 	HasCapability(capability string) bool
+	// RunsSession reports whether the device says it runs the session now
+	// (its hello and heartbeats, its session starts and ends).
+	RunsSession(sessionID string) bool
 }
 
 // Devices is what the assistant reaches on the person's devices and knows
@@ -328,6 +331,9 @@ type Service struct {
 	// throttle them (maintenance.go).
 	lastUpkeepSweep  time.Time
 	lastUpkeepNotice time.Time
+	// runControls paces the reconcile of controls still waiting
+	// (run_control.go).
+	runControls runControlPacing
 }
 
 // New is the assistant over st, telling events what it changes of sessions.

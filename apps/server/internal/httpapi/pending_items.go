@@ -610,11 +610,25 @@ func (s *Server) scanPending(ctx context.Context, user string) (pendingScan, err
 
 // pendingEntries are the scan's items once each whose session is still
 // there and not archived. Both the list and the counts are made of them.
+// Their sessions are read together: one read per item filled the read pool
+// on every poll of the counts.
 func (s *Server) pendingEntries(ctx context.Context, scan pendingScan) ([]pendingEntry, error) {
-	sessions := map[string]*store.AgentSession{}
+	listed := scan.listed()
+	ids := make([]string, 0, len(listed))
+	wanted := map[string]bool{}
+	for _, item := range listed {
+		if item.SessionID != "" && !wanted[item.SessionID] {
+			wanted[item.SessionID] = true
+			ids = append(ids, item.SessionID)
+		}
+	}
+	sessions, err := s.store.GetAgentSessionSummaries(ctx, ids)
+	if err != nil {
+		return nil, errors.New("read pending item sessions")
+	}
 	seen := map[string]bool{}
 	var entries []pendingEntry
-	for _, item := range scan.listed() {
+	for _, item := range listed {
 		if seen[item.ID] {
 			continue
 		}
@@ -623,21 +637,11 @@ func (s *Server) pendingEntries(ctx context.Context, scan pendingScan) ([]pendin
 			entries = append(entries, pendingEntry{item: item})
 			continue
 		}
-		session, known := sessions[item.SessionID]
-		if !known {
-			found, err := s.store.GetAgentSessionSummary(ctx, item.SessionID)
-			switch {
-			case err == nil:
-				session = &found
-			case !errors.Is(err, store.ErrNotFound):
-				return nil, errors.New("read pending item session")
-			}
-			sessions[item.SessionID] = session
-		}
-		if session == nil || session.ArchivedAt != "" {
+		session, found := sessions[item.SessionID]
+		if !found || session.ArchivedAt != "" {
 			continue
 		}
-		entries = append(entries, pendingEntry{item: item, session: session})
+		entries = append(entries, pendingEntry{item: item, session: &session})
 	}
 	return entries, nil
 }

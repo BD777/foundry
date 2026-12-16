@@ -256,6 +256,11 @@ type Store interface {
 	ListAgentSessionChildren(ctx context.Context, workspaceID string, parentID string) ([]AgentSession, error)
 	GetAgentSession(ctx context.Context, id string) (AgentSession, error)
 	GetAgentSessionSummary(ctx context.Context, id string) (AgentSession, error)
+	// GetAgentSessionSummaries is GetAgentSessionSummary of many ids in a
+	// few reads, by id; sessions not found are left out.
+	GetAgentSessionSummaries(ctx context.Context, ids []string) (map[string]AgentSession, error)
+	// AgentSessionDeviceID is the device the session runs on, read alone.
+	AgentSessionDeviceID(ctx context.Context, id string) (string, error)
 	CreateAgentSession(ctx context.Context, input CreateAgentSessionInput) (AgentSession, error)
 	// SendAgentSessionInput queues an idle session's next input.
 	SendAgentSessionInput(ctx context.Context, sessionID string, input SendAgentSessionInput) (AgentSession, error)

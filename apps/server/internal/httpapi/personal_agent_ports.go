@@ -144,6 +144,10 @@ func (c deviceConnectionCapabilities) HasCapability(capability string) bool {
 	return c.connection.hasCapability(capability)
 }
 
+func (c deviceConnectionCapabilities) RunsSession(sessionID string) bool {
+	return c.connection.hasActiveSession(sessionID)
+}
+
 func (d assistantDevices) Label(ctx context.Context, deviceID string) string {
 	return d.s.deviceLabel(ctx, deviceID)
 }

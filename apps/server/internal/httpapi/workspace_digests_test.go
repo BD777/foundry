@@ -29,6 +29,10 @@ type digestDaemon struct {
 	// heldReads, when set, holds the answers to file reads (holdReads).
 	heldReads    atomic.Pointer[readHold]
 	ignoreCancel atomic.Bool
+	// cancelPending answers a cancel as a Worker without a run of the
+	// input does: pending, not stopped. cancels counts the cancels.
+	cancelPending atomic.Bool
+	cancels       atomic.Int32
 	// closing: the test is ending and closes the socket.
 	closing        atomic.Bool
 	t              *testing.T
@@ -195,12 +199,17 @@ func connectDigestDaemonReporting(t *testing.T, live *httptest.Server, connector
 					return
 				}
 			case wsCancelSessionType:
+				daemon.cancels.Add(1)
 				if daemon.ignoreCancel.Load() {
 					continue
 				}
 				var cancel wsCancelSessionPayload
 				_ = json.Unmarshal(envelope.Payload, &cancel)
-				if !answer(envelope.ID, wsSessionCanceledType, map[string]any{"sessionId": cancel.SessionID, "inputId": cancel.InputID, "stopped": true}) {
+				reply := map[string]any{"sessionId": cancel.SessionID, "inputId": cancel.InputID, "stopped": true}
+				if daemon.cancelPending.Load() {
+					reply = map[string]any{"sessionId": cancel.SessionID, "inputId": cancel.InputID, "pending": true}
+				}
+				if !answer(envelope.ID, wsSessionCanceledType, reply) {
 					return
 				}
 			case wsRunSessionType:
