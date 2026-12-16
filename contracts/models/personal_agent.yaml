@@ -623,6 +623,12 @@ components:
           type: string
         messageId:
           type: string
+        fromItemId:
+          description: >-
+            The item whose own conversation started this one, at the
+            person's request there; absent for an item started anywhere
+            else.
+          type: string
     PersonalAgentItemEventActor:
       description: >-
         Who caused the change an event records. session is a session the
@@ -662,6 +668,9 @@ components:
         - deliverable_rejected
         - dispatch_cancelled
         - dispatch_failed
+        - steered
+        - spawned_item
+        - spawned_from
       x-go-type: string
     PersonalAgentItemEventDetail:
       description: >-
@@ -674,10 +683,16 @@ components:
         words it rests on (quote) and the decided event it replaces
         (supersedes); dispatch_cancelled and dispatch_failed the step
         (title, its stepKey), why (reason) and the session it reached, if
-        any (sessionId).
+        any (sessionId); steered the person's words the assistant's main
+        conversation passed on with its instruction (quote) and that
+        conversation (sessionId); spawned_item the item this item's
+        conversation started (relatedItemId, title) and spawned_from the
+        item whose conversation started this one (relatedItemId, title).
       type: object
       additionalProperties: false
       properties:
+        relatedItemId:
+          type: string
         decision:
           type: string
         quote:

@@ -912,6 +912,10 @@ export const personalAgent: Translation<typeof en> = {
       dispatchCancelled: "派发未启动即被取消：{{title}}",
       dispatchFailed: "派发启动失败：{{title}}",
       decided: "决定：{{decision}}",
+      steered: "助理主页转来一条指示",
+      steeredWith: "助理主页转来你的原话：「{{words}}」",
+      spawnedItem: "开出了事项<item>{{title}}</item>",
+      spawnedFrom: "从事项<item>{{title}}</item>开出",
     },
     review: {
       title: "事项回顾",

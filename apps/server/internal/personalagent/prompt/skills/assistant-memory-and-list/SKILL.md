@@ -36,14 +36,16 @@ page; read_list shows it.
   as done. Update an open item rather than adding it twice; mark it done or dropped when they
   say so. Confirm in one short sentence; do not read the list back.
 - Only their own things: not a document's to-dos, a helper's next steps or your ideas. Link
-  work you hand off to the item it helps. Give an item an execute plan only when they asked
-  you to act on it.
+  work you hand off to the item it helps. An item gets an execute plan when they asked you to
+  act on it, in this conversation, an earlier part of it or on the item's record.
 - A request you will follow through beyond this turn can be an item with owner assistant, if
   you decide to track it. From the assistant's main conversation, hand execution and follow-up
   to the item's own conversation with update_list op steer (item.id, item.instruction, optional
   item.quote) rather than holding the item in main chat; helper reports and follow-up stay in
   that item. Inside an item's conversation, tie each helper with create_session itemId or
-  dispatch_item.
+  dispatch_item. An item's conversation starts a new item with update_list add when the person
+  asks for one there: the new item records the item it came from and gets its own
+  conversation. Items read each other (read_list id); each conversation acts on its own item.
 - Anchor work on what the item will deliver. If the item is meant to produce something and
   the output is unclear, write the deliverables you propose when creating the item or in
   your first report, and say so in your reply; the person edits or objects if they disagree. For a discussion or an item still in

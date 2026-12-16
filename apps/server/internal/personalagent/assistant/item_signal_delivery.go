@@ -135,10 +135,12 @@ func (s *Service) SendWaitingItemSignals(ctx context.Context, target SignalTarge
 	return target.SessionID
 }
 
-// itemFactNotice: a fact Foundry states about the item itself (its attention
-// or its idle work), which says who follows the item now.
+// itemFactNotice: a fact Foundry states about the item itself (its attention,
+// its idle work, or the item it was started from), which says who follows
+// the item now.
 func itemFactNotice(source *store.AgentSessionInputSource) bool {
-	return source != nil && (source.NoticeKind == ItemAttentionNoticeKind || source.NoticeKind == ItemIdleNoticeKind)
+	return source != nil && (source.NoticeKind == ItemAttentionNoticeKind || source.NoticeKind == ItemIdleNoticeKind ||
+		source.NoticeKind == ItemCreatedFromNoticeKind)
 }
 
 // itemSignalValid reports whether a waiting signal still holds: a linked

@@ -34,6 +34,7 @@ import { checkItemUnread } from "./item-unread.mjs";
 import { checkItemSidebar } from "./item-sidebar.mjs";
 import { checkItemDispatch } from "./item-dispatch.mjs";
 import { checkItemActivity } from "./item-activity.mjs";
+import { checkItemSpawn } from "./item-spawn.mjs";
 import { checkItemSwitch } from "./item-switch.mjs";
 import { checkRequestBudget } from "./request-budget.mjs";
 
@@ -50,6 +51,7 @@ const { values } = parseArgs({
     "only-request-budget": { type: "boolean" },
     "only-item-documents": { type: "boolean" },
     "only-item-unread": { type: "boolean" },
+    "only-item-spawn": { type: "boolean" },
     "only-item-switch": { type: "boolean" },
     "only-item-activity": { type: "boolean" },
   },
@@ -1152,6 +1154,20 @@ async function runSuite(stack, playwright) {
       await context.close();
       return;
     }
+    if (values["only-item-spawn"]) {
+      await checkItemSpawn(
+        stack,
+        page,
+        assistant,
+        process.env.WEB_E2E_SCREENSHOTS,
+      );
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
     if (values["only-item-unread"]) {
       await checkItemUnread(
         stack,
@@ -1287,6 +1303,12 @@ async function runSuite(stack, playwright) {
     );
     await checkItemDispatch(stack, page, assistant);
     await checkItemActivity(
+      stack,
+      page,
+      assistant,
+      process.env.WEB_E2E_SCREENSHOTS,
+    );
+    await checkItemSpawn(
       stack,
       page,
       assistant,

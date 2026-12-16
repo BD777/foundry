@@ -2555,7 +2555,7 @@
         },
         "personQuote": {
           "type": "string",
-          "description": "The person's own words, from one of their messages in your conversation, that this message passes on (an approval or a decision of theirs). Foundry finds them there as update_list checks a quote and adds them to the message as a checked fact: whose words, when they were written and a link to your conversation. Words not found refuse the call. At most 500 characters; mark words left out with …."
+          "description": "The person's own words, from one of their messages in your conversation (earlier parts included) or your item's record, that this message passes on (an approval or a decision of theirs). Foundry finds them there as update_list checks a quote and adds them to the message as a checked fact: whose words, when they were written and a link to your conversation. Words not found refuse the call. At most 500 characters; mark words left out with …."
         },
         "modelChoiceReason": {
           "type": "string",
@@ -2604,11 +2604,12 @@
     "description": "Update one item by id and revision. Add, decide and text/timing edits need a verbatim person quote. Closing unfinished deliverables needs item.reason; without deliverables use plan.evidence. Use op verify from a different session than the deliverer. Only the person accepts or rejects. Steer instructs the item conversation.",
     "summary": "Captures the person’s items and records their progress, status, ownership and reminders.",
     "limits": [
+      "A quote is the person's words in this conversation, its earlier parts or the item's record (its quote, decisions, answers, steers). An item's conversation can add a new item at the person's request; the new item gets its own conversation, and the two read each other (read_list id) while each conversation acts only on its own item.",
       "One item per call; text at most 200 characters, when at most 60, summary at most 1500. Status reason at most 300, decision at most 500, steer instruction at most 4000. Intent key supports retries; supersedes names an earlier decision. Task id comes from list_tasks; empty home moves to the inbox. Use needs_you to ask the person.",
       "A reminder needs a time still to come and goes out once, unless the assistant is stopped.",
       "The person ticks, edits and deletes items on the assistant's home page.",
       "The person's assistant keeps its whole list, and moves a home only to a project its permissions include; a session the person started in a workspace keeps only the items homed there and needs no assistant permissions, and taskId is the assistant's alone. A standalone verifier started with itemId may use only verify on that item.",
-      "A deliverable is in effect once written; there is no confirmation step. Edits preserve ids. Revising the text or doneWhen of an existing deliverable, or dropping it, needs changeReason (kept in the timeline with the before and after); an existing deliverable is dropped, not removed. doneWhen: short checkable criteria, one per line (\"- \" optional), at most 500 characters. Delivering needs refs or a conclusion."
+      "A deliverable is in effect once written; there is no confirmation step. Edits preserve ids. Revising the text or doneWhen of an existing deliverable, or dropping it, needs changeReason (kept in the timeline with the before and after); an existing deliverable is dropped, not removed. doneWhen: short checkable criteria, one per line (\"- \" optional), at most 500 characters. Delivering needs refs or a conclusion; delivering or closing done checks that each ref resolves (the file exists in its workspace, the session exists, the PR or URL is well-formed)."
     ],
     "inputSchema": {
       "type": "object",
@@ -2819,7 +2820,7 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: read the person's items, status, summary, deliverables, helpers"
     },
-    "description": "Read the person's items paged (newest updated first; limit 1-50, default 20; offset=nextOffset). Each item includes revision, text, when, owner, status, summary, quote, homeWorkspaceId, touches, holderSessionId, helpers, outcome and deliverables when set. Deliverables include creation provenance, results, verification freshness, person acceptance or rejection, update time and helper endings since that update. Filter by status, owner, from/to (RFC 3339), closedSince, includeArchived, workspaceId. Also returns now, total and pending operations.",
+    "description": "Read the person's items paged (newest updated first; limit 1-50, default 20; offset=nextOffset). Each item includes revision, text, when, owner, status, summary, quote, homeWorkspaceId, touches, holderSessionId, helpers, outcome and deliverables when set. Deliverables include creation provenance, results, verification freshness, person acceptance or rejection, update time and helper endings since that update. Filter by status, owner, from/to (RFC 3339), closedSince, includeArchived, workspaceId; id reads one item with its decisions and linked items. Also returns now, total and pending operations.",
     "summary": "Reads the person's items a page at a time: their words, times, status, summary, home, holder, helpers and expected outputs.",
     "limits": [
       "Only the list of the assistant's own person.",
@@ -2858,6 +2859,10 @@
         "workspaceId": {
           "type": "string",
           "description": "Only items whose home is this workspace or that touch it."
+        },
+        "id": {
+          "type": "string",
+          "description": "Read this one item (any item of the person's, archived too); other filters do not apply."
         },
         "limit": {
           "type": "integer",

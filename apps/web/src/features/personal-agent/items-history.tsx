@@ -4,6 +4,10 @@ import type {
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
 import type { TFunction } from "i18next";
+import { Trans } from "react-i18next";
+import { AppLink } from "../../components/ui/app-link";
+import { buttonVariants } from "../../components/ui/button";
+import { itemHref } from "../../lib/in-app-navigation";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import {
   sessionStatusLabel,
@@ -287,5 +291,54 @@ export function itemEventLabel(
       return t("items.event.dispatchCancelled", { title });
     case "dispatch_failed":
       return t("items.event.dispatchFailed", { title });
+    case "steered":
+      return !compact && detail.quote
+        ? t("items.event.steeredWith", { words: detail.quote })
+        : t("items.event.steered");
+    case "spawned_item":
+    case "spawned_from":
+      return (
+        <LinkedItemLabel
+          i18nKey={
+            event.kind === "spawned_item"
+              ? "items.event.spawnedItem"
+              : "items.event.spawnedFrom"
+          }
+          itemId={detail.relatedItemId}
+          title={detail.title || detail.relatedItemId || ""}
+        />
+      );
   }
+}
+
+/**
+ * An event naming another item (one this item's conversation started, or
+ * the one it came from), with a link to it.
+ */
+function LinkedItemLabel({
+  i18nKey,
+  itemId,
+  title,
+}: {
+  i18nKey: "items.event.spawnedItem" | "items.event.spawnedFrom";
+  itemId?: string;
+  title: string;
+}) {
+  return (
+    <Trans
+      components={{
+        item: itemId ? (
+          <AppLink
+            className={buttonVariants({ size: "inline", variant: "link" })}
+            href={itemHref(itemId)}
+          />
+        ) : (
+          <span />
+        ),
+      }}
+      i18nKey={i18nKey}
+      ns="personalAgent"
+      values={{ title }}
+    />
+  );
 }

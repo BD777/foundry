@@ -275,6 +275,7 @@ export const conversation: Translation<typeof en> = {
     notices: {
       item_idle: "暂无帮手在处理",
       item_handover: "已转交另一段对话跟进",
+      created_from_item: "从这个事项开出",
       supervision: "帮手状态已更新",
       helper_quiet: "帮手暂未汇报进展",
       helper_stuck: "帮手遇到阻塞",

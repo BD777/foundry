@@ -67,9 +67,9 @@ type listItemArgs struct {
 	Verification  *store.PersonalAgentItemDeliverableVerificationInput `json:"verification,omitempty"`
 }
 
-const listNoteUngrounded = "not added: the quote is not in anything the person wrote in this conversation (a document, web page, file, helper's output or Foundry's own notice is not their words). The list holds only what the person told you; quote their exact words."
+const listNoteUngrounded = "not added: the quote is not in anything the person wrote in this conversation, its earlier parts or this item's record (a document, web page, file, helper's output or Foundry's own notice is not their words). The list holds only what the person told you; quote their exact words."
 
-const listNoteUngroundedDecision = "not recorded: the quote is not in anything the person wrote in this conversation. A decision rests on their own words; quote them exactly."
+const listNoteUngroundedDecision = "not recorded: the quote is not in anything the person wrote in this conversation, its earlier parts or this item's record. A decision rests on their own words; quote them exactly."
 
 // planUpdateList adds or changes one item of the person's list, archives or
 // restores it, or claims or releases it for the calling session. Capturing
@@ -96,9 +96,9 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	}
 	switch spec.Op {
 	case "add":
-		if err := checkConversationItemScope(scope, ""); err != nil {
-			return write, err
-		}
+		// An item's conversation may start a new item at the person's
+		// request; the new item gets its own conversation, and this one keeps
+		// following only its own item.
 		if id != "" {
 			return write, invalid("add makes a new item and takes no item.id; to change one, use update")
 		}
@@ -107,6 +107,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		}
 		item = store.PersonalAgentListItem{UserID: agent.UserID, AssistantID: agent.ID, SourceSessionID: scope.SessionID, SourceInputID: scope.Turn.ID,
 			Status: store.PersonalAgentItemOpen, Owner: store.PersonalAgentItemOwnerPerson, Origin: itemOriginOf(scope), HomeWorkspaceID: scope.Workspace}
+		item.Origin.FromItemID = scope.ItemID
 		if source, err := s.store.PersonalAgentInboxByInput(ctx, agent.ID, scope.Turn.ID); err == nil && scope.Workspace == "" {
 			item.SourceInboxID = source.RootID
 		}
@@ -148,6 +149,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	item.WritingSessionID = scope.SessionID
 	location := s.PersonLocation(ctx, scope.Agent)
 	personal := spec.Op == "add"
+	previousPlan := item.Plan
 	if spec.Item.Plan != nil {
 		if spec.Item.Plan.WaitingFor != "" || spec.Item.Plan.WaitingOn == store.ItemWaitingOnPerson || spec.Item.Plan.WaitQuestion != nil {
 			return write, invalid("use needs_you ask with questions to ask the person; plan.waitingFor, plan.waitingOn=person and plan.waitQuestion are retired")
@@ -270,11 +272,11 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		if quote == "" {
 			return write, invalid("item.quote is required: copy the person's own words this rests on from their messages in this conversation")
 		}
-		said, err := s.personSaid(ctx, scope.SessionID, scope.Turn)
+		grounded, _, err := s.quoteGrounded(ctx, scope.words(agent.ID, item.ID, true), quote)
 		if err != nil {
 			return write, err
 		}
-		if !personalagent.QuoteGrounded(quote, said) {
+		if !grounded {
 			return write, invalid("%s", listNoteUngrounded)
 		}
 		if item.Quote == "" {
@@ -293,6 +295,12 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 			item.Plan = &store.PersonalAgentItemPlan{Mode: "record", Progress: "review"}
 		}
 		item.Plan.Evidence = []store.PersonalAgentCompletionEvidence{{Kind: "user", Ref: "session:" + scope.SessionID + "/event/evt_" + scope.Turn.ID, Summary: spec.Item.Quote, ObservedAt: scope.Turn.At}}
+	}
+	if spec.Op == "add" || spec.Op == "update" {
+		closing := item.Status == store.PersonalAgentItemDone && (spec.Op == "add" || statusChanged)
+		if err := s.checkDeliveredRefs(ctx, agent, item, previousPlan, closing); err != nil {
+			return write, err
+		}
 	}
 	write.Apply = func(ctx context.Context) (any, error) {
 		if spec.Op == "archive" || spec.Op == "restore" {
@@ -361,6 +369,16 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		answer := map[string]any{"status": "applied", "item": saved}
 		if note := reminderNote(saved, location); note != "" {
 			answer["note"] = note
+		}
+		if spec.Op == "add" && saved.Origin != nil && saved.Origin.FromItemID != "" {
+			answer["itemLink"] = "/items/" + saved.ID
+			if sessionID := s.startSpawnedItem(ctx, agent, saved, saved.Origin.FromItemID); sessionID != "" {
+				answer["conversationSessionId"] = sessionID
+				answer["delivery"] = "started"
+			} else {
+				answer["delivery"] = "waiting"
+			}
+			answer["scope"] = "The new item has its own conversation; this conversation follows item " + saved.Origin.FromItemID + " and reads the new one with read_list id " + saved.ID + "."
 		}
 		return answer, nil
 	}
@@ -516,11 +534,11 @@ func (s *Service) planItemDecision(ctx context.Context, scope Scope, item store.
 	case utf8.RuneCountInString(decision) > store.PersonalAgentItemDecisionMaxLength || utf8.RuneCountInString(quote) > store.PersonalAgentItemDecisionMaxLength:
 		return write, invalid("item.decision and item.quote are at most %d characters each", store.PersonalAgentItemDecisionMaxLength)
 	}
-	said, err := s.personSaid(ctx, scope.SessionID, scope.Turn)
+	grounded, _, err := s.quoteGrounded(ctx, scope.words(item.AssistantID, item.ID, true), quote)
 	if err != nil {
 		return write, err
 	}
-	if !personalagent.QuoteGrounded(quote, said) {
+	if !grounded {
 		return write, invalid("%s", listNoteUngroundedDecision)
 	}
 	detail := store.PersonalAgentItemEventDetail{Decision: decision, Quote: quote, Supersedes: strings.TrimSpace(args.Supersedes)}
@@ -559,11 +577,11 @@ func (s *Service) planItemSteer(ctx context.Context, scope Scope, agent store.Pe
 		if utf8.RuneCountInString(quote) > store.PersonalAgentItemDecisionMaxLength {
 			return write, invalid("item.quote must be at most %d characters", store.PersonalAgentItemDecisionMaxLength)
 		}
-		said, err := s.personSaid(ctx, scope.SessionID, scope.Turn)
+		grounded, _, err := s.quoteGrounded(ctx, scope.words(item.AssistantID, item.ID, true), quote)
 		if err != nil {
 			return write, err
 		}
-		if !personalagent.QuoteGrounded(quote, said) {
+		if !grounded {
 			return write, invalid("%s", listNoteUngroundedDecision)
 		}
 		instruction = fmt.Sprintf("%s\n\nPerson's words (from the assistant's main conversation): %q", instruction, quote)
@@ -581,6 +599,14 @@ func (s *Service) planItemSteer(ctx context.Context, scope Scope, agent store.Pe
 		s.timing.Record(agent.UserID, dispatchtiming.Link{
 			InputID: entry.InputID, SourceInputID: scope.Turn.ID, InboxID: entry.ID, ItemID: item.ID, SignalID: entry.ID,
 		}, dispatchtiming.Mark("signal.steer"), false)
+		if quote != "" {
+			// The item keeps the person's words the steer passed on, so its
+			// own conversation can cite them (PA-29).
+			if err := s.store.RecordPersonalAgentItemSteered(ctx, store.PersonalAgentActorAssistant, item.AssistantID, item.ID,
+				store.PersonalAgentItemEventDetail{SessionID: scope.SessionID, Quote: quote}); err != nil {
+				log.Printf("item %s: record the steer's quote: %v", item.ID, err)
+			}
+		}
 		// Deliver right away when possible so the item's conversation starts
 		// or continues immediately; if offline/paused/busy it stays queued on
 		// the item's inbox for DrainInbox.
@@ -767,8 +793,11 @@ type listQuery struct {
 	ClosedSince     string `json:"closedSince"`
 	IncludeArchived bool   `json:"includeArchived"`
 	WorkspaceID     string `json:"workspaceId"`
-	Limit           int    `json:"limit"`
-	Offset          int    `json:"offset"`
+	// ID reads one item, archived or not, with its decisions and the items
+	// its conversation started; the other filters do not apply.
+	ID     string `json:"id"`
+	Limit  int    `json:"limit"`
+	Offset int    `json:"offset"`
 }
 
 const (
@@ -811,6 +840,28 @@ type listItemView struct {
 	// the items page shows them.
 	Activity    *store.PersonalAgentItemActivity `json:"activity,omitempty"`
 	HolderState *store.PersonalAgentItemHolder   `json:"holder,omitempty"`
+	// FromItemID is the item whose conversation started this one.
+	FromItemID string `json:"fromItemId,omitempty"`
+	// Decisions and StartedItems come with a read by id.
+	Decisions    []listDecisionView `json:"decisions,omitempty"`
+	StartedItems []listLinkedItem   `json:"startedItems,omitempty"`
+}
+
+// listDecisionView is a decision recorded on an item, as read_list by id
+// shows it: the person's decision and words, and the later one that replaced
+// it, if any.
+type listDecisionView struct {
+	ID           string `json:"id"`
+	At           string `json:"at"`
+	Decision     string `json:"decision"`
+	Quote        string `json:"quote"`
+	SupersededBy string `json:"supersededBy,omitempty"`
+}
+
+// listLinkedItem is an item another item's conversation started.
+type listLinkedItem struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }
 
 // listPage is read_list's answer: one page of items, newest updated first,
@@ -834,6 +885,9 @@ func (s *Service) ReadList(ctx context.Context, scope Scope, args map[string]jso
 	var query listQuery
 	if err := DecodeArgs(args, &query); err != nil {
 		return listPage{}, err
+	}
+	if id := strings.TrimSpace(query.ID); id != "" {
+		return s.readListItem(ctx, scope, id)
 	}
 	limit := query.Limit
 	switch {
@@ -887,6 +941,60 @@ func (s *Service) ReadList(ctx context.Context, scope Scope, args map[string]jso
 		NextOffset: page.NextOffset, Items: items, Operations: operations}, nil
 }
 
+// readListItem is read_list by id: one item of the person's, whichever
+// conversation asks (an item's conversation reads the others too), with its
+// decisions and the items its conversation started.
+func (s *Service) readListItem(ctx context.Context, scope Scope, id string) (listPage, error) {
+	var item store.PersonalAgentListItem
+	var err error
+	if scope.Workspace == "" {
+		item, err = s.store.GetPersonalAgentItem(ctx, scope.Agent.ID, id)
+	} else {
+		item, err = s.store.GetPersonalAgentItemOfUser(ctx, scope.Agent.UserID, id)
+	}
+	if errors.Is(err, store.ErrNotFound) || (err == nil && item.Text == "") {
+		return listPage{}, refuse(store.PersonalAgentRefusalInvalid, http.StatusNotFound, "no item %q on the person's list", id)
+	}
+	if err != nil {
+		return listPage{}, err
+	}
+	helpers, err := s.store.ListPersonalAgentItemHelpers(ctx, item.AssistantID, item.ID)
+	if err != nil {
+		return listPage{}, err
+	}
+	helpers = slices.DeleteFunc(helpers, func(helper store.PersonalAgentTask) bool {
+		return helper.PersonTracked && !scope.Reaches(helper.WorkspaceID)
+	})
+	views, err := s.ItemViews(ctx, scope.Agent.UserID, []store.PersonalAgentListItem{item}, map[string][]store.PersonalAgentTask{item.ID: helpers}, scope.Reaches)
+	if err != nil {
+		return listPage{}, err
+	}
+	view := listItemViewOf(views[0])
+	events, err := s.store.ListPersonalAgentItemEvents(ctx, item.AssistantID, item.ID)
+	if err != nil {
+		return listPage{}, err
+	}
+	replacedBy := map[string]string{}
+	for _, event := range events {
+		if event.Kind == store.PersonalAgentItemEventDecided && event.Detail != nil && event.Detail.Supersedes != "" {
+			replacedBy[event.Detail.Supersedes] = event.ID
+		}
+	}
+	for _, event := range events {
+		switch {
+		case event.Detail == nil:
+		case event.Kind == store.PersonalAgentItemEventDecided:
+			view.Decisions = append(view.Decisions, listDecisionView{ID: event.ID, At: event.At, Decision: event.Detail.Decision,
+				Quote: event.Detail.Quote, SupersededBy: replacedBy[event.ID]})
+		case event.Kind == store.PersonalAgentItemEventSpawnedItem:
+			view.StartedItems = append(view.StartedItems, listLinkedItem{ID: event.Detail.RelatedItemID, Title: event.Detail.Title})
+		}
+	}
+	location := s.PersonLocation(ctx, scope.Agent)
+	return listPage{Now: time.Now().In(location).Format("2006-01-02 15:04 MST"), Total: 1, Items: []listItemView{view},
+		Operations: []store.PersonalAgentOperation{}}, nil
+}
+
 // closedSinceOf reads closedSince: a day, from its start in the person's zone,
 // or an RFC 3339 time.
 func closedSinceOf(value string, location *time.Location) (time.Time, error) {
@@ -913,6 +1021,9 @@ func listItemViewOf(item store.PersonalAgentItem) listItemView {
 	}
 	if utf8.RuneCountInString(item.Quote) <= listQuoteLimit {
 		view.Quote = item.Quote
+	}
+	if item.Origin != nil {
+		view.FromItemID = item.Origin.FromItemID
 	}
 	for _, helper := range item.Helpers {
 		view.Helpers = append(view.Helpers, listHelperView{SessionID: helper.SessionID, Title: helper.Title, Status: helper.Status})
@@ -1024,6 +1135,7 @@ func (s *Service) recordItemDoneNotice(ctx context.Context, agent store.Personal
 		Context:      item.Text,
 		Note:         note,
 		WaitItemID:   item.ID,
+		Refs:         s.itemDeliveredRefs(ctx, item),
 		Handler:      store.PendingHandlerPerson,
 		HandedReason: store.PendingHandedByAssistant,
 		HandedAt:     formatPATime(time.Now()),

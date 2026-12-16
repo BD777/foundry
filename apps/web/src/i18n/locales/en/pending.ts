@@ -136,6 +136,7 @@ export const pending = {
     showContext: "Show context",
     hideContext: "Hide context",
     showMore: "Show all",
+    deliveredRefs: "Delivered",
     showLess: "Show less",
     options: "Options",
     recommended: "Recommended",

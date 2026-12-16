@@ -135,6 +135,7 @@ export const pending: Translation<typeof en> = {
     showContext: "显示上下文",
     hideContext: "收起上下文",
     showMore: "显示全部",
+    deliveredRefs: "交付物",
     showLess: "收起",
     options: "选项",
     recommended: "推荐",

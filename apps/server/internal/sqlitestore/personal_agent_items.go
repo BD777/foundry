@@ -218,6 +218,17 @@ func (s *Store) RecordPersonalAgentItemNeedsYouEvent(ctx context.Context, actor,
 	return s.recordItemEvent(ctx, item, paNow(), actor, kind, detail)
 }
 
+// RecordPersonalAgentItemSteered records that the assistant's main
+// conversation sent the item's conversation an instruction, with the
+// person's words it passed on.
+func (s *Store) RecordPersonalAgentItemSteered(ctx context.Context, actor, assistantID, itemID string, detail store.PersonalAgentItemEventDetail) error {
+	item, err := s.GetPersonalAgentItem(ctx, assistantID, itemID)
+	if err != nil {
+		return err
+	}
+	return s.recordItemEvent(ctx, item, paNow(), actor, store.PersonalAgentItemEventSteered, detail)
+}
+
 // setItemArchived archives a closed item that no helper of it runs for, or
 // restores it, and records the change for actor.
 func (s *Store) setItemArchived(ctx context.Context, actor string, item store.PersonalAgentListItem, archived bool, now string) error {

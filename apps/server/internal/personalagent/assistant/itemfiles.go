@@ -503,6 +503,9 @@ func itemEventLine(event store.PersonalAgentItemEvent, location *time.Location) 
 			parts = append(parts, from+to)
 		}
 	}
+	if detail.RelatedItemID != "" {
+		parts = append(parts, detail.RelatedItemID)
+	}
 	if title := itemFileLine(detail.Title); title != "" {
 		parts = append(parts, title)
 	}
@@ -518,7 +521,8 @@ func itemEventLine(event store.PersonalAgentItemEvent, location *time.Location) 
 	if decision := itemFileLine(detail.Decision); decision != "" {
 		parts = append(parts, decision)
 	}
-	if quote := itemFileLine(detail.Quote); quote != "" && (event.Kind == store.PersonalAgentItemEventNeedsYouAnswered || event.Kind == store.PersonalAgentItemEventDeliverableRejected) {
+	if quote := itemFileLine(detail.Quote); quote != "" && (event.Kind == store.PersonalAgentItemEventNeedsYouAnswered || event.Kind == store.PersonalAgentItemEventDeliverableRejected ||
+		event.Kind == store.PersonalAgentItemEventSteered) {
 		parts = append(parts, "「"+quote+"」")
 	}
 	if len(parts) > 0 {

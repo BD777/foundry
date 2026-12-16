@@ -3647,6 +3647,8 @@ interface components {
       /** @description The assistant conversation that received the message. */
       sessionId?: string;
       messageId?: string;
+      /** @description The item whose own conversation started this one, at the person's request there; absent for an item started anywhere else. */
+      fromItemId?: string;
     };
     /**
      * @description Who caused the change an event records. session is a session the person started in a workspace, changing an item whose home is there.
@@ -3681,9 +3683,13 @@ interface components {
       | "deliverable_accepted"
       | "deliverable_rejected"
       | "dispatch_cancelled"
-      | "dispatch_failed";
-    /** @description The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId). */
+      | "dispatch_failed"
+      | "steered"
+      | "spawned_item"
+      | "spawned_from";
+    /** @description The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title). */
     PersonalAgentItemEventDetail: {
+      relatedItemId?: string;
       decision?: string;
       quote?: string;
       supersedes?: string;

@@ -95,6 +95,16 @@ const (
 	// sessionId, the session it reached, if any).
 	PersonalAgentItemEventDispatchCancelled = "dispatch_cancelled"
 	PersonalAgentItemEventDispatchFailed    = "dispatch_failed"
+	// Steered: the assistant's main conversation sent the item's
+	// conversation an instruction (detail sessionId, that conversation;
+	// quote, the person's words it passed on).
+	PersonalAgentItemEventSteered = "steered"
+	// SpawnedItem: this item's conversation started another item at the
+	// person's request (detail relatedItemId and title, the new item;
+	// sessionId, the conversation). SpawnedFrom: the other side, on the new
+	// item (relatedItemId and title, the item it came from).
+	PersonalAgentItemEventSpawnedItem = "spawned_item"
+	PersonalAgentItemEventSpawnedFrom = "spawned_from"
 )
 
 // Views of the items page: open, finished (done or dropped) and archived; all
@@ -402,6 +412,12 @@ type PersonalAgentListStore interface {
 	// on the person or that they answered it: kind needs_you_opened or
 	// needs_you_answered, with its detail.
 	RecordPersonalAgentItemNeedsYouEvent(ctx context.Context, actor, assistantID, itemID, kind string, detail PersonalAgentItemEventDetail) error
+	// RecordPersonalAgentItemSteered records that the assistant's main
+	// conversation steered the item (op steer), with detail sessionId and
+	// quote.
+	RecordPersonalAgentItemSteered(ctx context.Context, actor, assistantID, itemID string, detail PersonalAgentItemEventDetail) error
+	// PersonalAgentItemsHeldBy lists the person's items sessionID holds.
+	PersonalAgentItemsHeldBy(ctx context.Context, userID, sessionID string) ([]PersonalAgentListItem, error)
 	ListPersonalAgentItemPage(ctx context.Context, assistantID string, filter PersonalAgentItemFilter) (PersonalAgentItemPage, error)
 	// ReportPersonalAgentItems reviews [from, to), both RFC 3339 instants.
 	ReportPersonalAgentItems(ctx context.Context, assistantID, from, to string) (PersonalAgentItemRangeReport, error)

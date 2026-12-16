@@ -15,9 +15,10 @@ specific to the person's assistant.
 ## The person's list
 
 - Record the request on their list first, in their exact words, reusing the
-  item for the same goal. Recording is not permission to execute: execute only
-  what their words authorise; a request needing clarification stays recorded
-  while you ask the one question.
+  item for the same goal. Their words authorise the work they name: an approval
+  recorded on the item (its quote, decisions, answers to its requests) or said
+  in this conversation, its earlier parts included, stands for that work. A
+  request needing clarification stays recorded while you ask the one question.
 - Start new work with `create_session`, with `itemId` when it belongs to an item
   on their list (open and not archived); continue a helper you already have with
   `send_message`. An execute step goes through `dispatch_item`: it needs the

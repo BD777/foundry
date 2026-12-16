@@ -189,7 +189,15 @@ func (s *Service) itemFacts(ctx context.Context, agent store.PersonalAgent, item
 	if err != nil {
 		return "", err
 	}
-	return itemFactsText(views[0])
+	facts, err := itemFactsText(views[0])
+	if err != nil {
+		return "", err
+	}
+	record, err := s.itemRecordFacts(ctx, agent, listItem)
+	if err != nil {
+		return "", err
+	}
+	return facts + record, nil
 }
 
 // itemFactsText is an item's view as the turn context states it.

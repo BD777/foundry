@@ -39,6 +39,8 @@ type digestDaemon struct {
 	instructions   map[string]string
 	filesMu        sync.Mutex
 	files          map[string]string
+	// missing are paths the device answers as not there, read or listed.
+	missing sync.Map
 }
 
 // readHold holds a digestDaemon's file reads: seen closes at the first
@@ -138,6 +140,9 @@ func connectDigestDaemonReporting(t *testing.T, live *httptest.Server, connector
 					content = instruction
 				}
 				reply := map[string]any{"workspaceId": read.WorkspaceID, "path": read.Path, "content": content}
+				if _, gone := daemon.missing.Load(read.Path); gone {
+					reply = map[string]any{"workspaceId": read.WorkspaceID, "path": read.Path, "error": "ENOENT: no such file or directory"}
+				}
 				if hold := daemon.heldReads.Load(); hold != nil {
 					hold.once.Do(func() { close(hold.seen) })
 					go func(id string) {
@@ -154,6 +159,14 @@ func connectDigestDaemonReporting(t *testing.T, live *httptest.Server, connector
 			case wsListWorkspaceTreeType:
 				var request wsListWorkspaceTreePayload
 				_ = json.Unmarshal(envelope.Payload, &request)
+				if _, gone := daemon.missing.Load(request.Path); gone {
+					if !answer(envelope.ID, wsWorkspaceTreeListedType, wsWorkspaceTreeListedPayload{
+						WorkspaceID: request.WorkspaceID, Path: request.Path, wsReplyError: wsReplyError{Error: "ENOENT: no such file or directory"},
+					}) {
+						return
+					}
+					continue
+				}
 				if !answer(envelope.ID, wsWorkspaceTreeListedType, wsWorkspaceTreeListedPayload{
 					WorkspaceID: request.WorkspaceID, Path: request.Path, Entries: daemon.tree(request.WorkspaceID, request.Path),
 				}) {

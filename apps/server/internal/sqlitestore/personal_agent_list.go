@@ -325,6 +325,9 @@ func (s *Store) addPersonalAgentItem(ctx context.Context, actor string, item sto
 	if err := s.recordItemEvent(ctx, item, now, actor, store.PersonalAgentItemEventCreated, store.PersonalAgentItemEventDetail{}); err != nil {
 		return item, err
 	}
+	if err := s.recordItemSpawned(ctx, item, actor, now); err != nil {
+		return item, err
+	}
 	if err := s.recordDeliverableChanges(ctx, item, actor, now, nil, changes, nil); err != nil {
 		return item, err
 	}
@@ -333,6 +336,37 @@ func (s *Store) addPersonalAgentItem(ctx context.Context, actor string, item sto
 	}
 	item.WritingSessionID = ""
 	return item, nil
+}
+
+// recordItemSpawned links an item another item's conversation started
+// (origin.fromItemId) with that item: spawned_from on the new item,
+// spawned_item on the one it came from, both naming the other. The item it
+// came from is on the same assistant's list.
+func (s *Store) recordItemSpawned(ctx context.Context, item store.PersonalAgentListItem, actor, now string) error {
+	if item.Origin == nil || item.Origin.FromItemID == "" {
+		return nil
+	}
+	parent, err := s.GetPersonalAgentItem(ctx, item.AssistantID, item.Origin.FromItemID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && parent.Text == "") {
+		return fmt.Errorf("%w: origin.fromItemId %q is no item on this list", store.ErrPersonalAgentItemInvalid, item.Origin.FromItemID)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.recordItemEvent(ctx, item, now, actor, store.PersonalAgentItemEventSpawnedFrom,
+		store.PersonalAgentItemEventDetail{RelatedItemID: parent.ID, Title: parent.Text, SessionID: item.Origin.SessionID}); err != nil {
+		return err
+	}
+	return s.recordItemEvent(ctx, parent, now, actor, store.PersonalAgentItemEventSpawnedItem,
+		store.PersonalAgentItemEventDetail{RelatedItemID: item.ID, Title: item.Text, SessionID: item.Origin.SessionID})
+}
+
+// PersonalAgentItemsHeldBy lists the person's items whose holder is sessionID.
+func (s *Store) PersonalAgentItemsHeldBy(ctx context.Context, userID, sessionID string) ([]store.PersonalAgentListItem, error) {
+	if sessionID == "" {
+		return []store.PersonalAgentListItem{}, nil
+	}
+	return s.queryItems(ctx, `user_id = ? AND holder_session_id = ? AND text <> '' ORDER BY rowid`, userID, sessionID)
 }
 
 // SavePersonalAgentItem stores the item's fields. Closing stamps ClosedAt

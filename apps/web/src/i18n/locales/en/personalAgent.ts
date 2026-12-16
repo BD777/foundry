@@ -990,6 +990,10 @@ export const personalAgent = {
       dispatchCancelled: "Step not started, cancelled: {{title}}",
       dispatchFailed: "Step failed to start: {{title}}",
       decided: "Decided: {{decision}}",
+      steered: "The Assistant home passed on an instruction",
+      steeredWith: "The Assistant home passed on your words: “{{words}}”",
+      spawnedItem: "Started item <item>{{title}}</item>",
+      spawnedFrom: "Started from <item>{{title}}</item>",
     },
     review: {
       title: "Review",

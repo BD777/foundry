@@ -284,6 +284,7 @@ export const conversation = {
     notices: {
       item_idle: "No active helper",
       item_handover: "Follow-up moved to another conversation",
+      created_from_item: "Started from item",
       supervision: "Helper status updated",
       helper_quiet: "No recent progress from helper",
       helper_stuck: "Helper is stuck",
