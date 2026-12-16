@@ -1534,7 +1534,7 @@ export const personalAgent: Translation<typeof en> = {
           open: "打开<console>飞书开发者后台中的应用 {{app}} <icon/></console>（App ID <code>{{appId}}</code>）。",
           mode: "进入<b>「事件与回调」</b>→<b>「回调配置」</b>，订阅方式选择<b>「使用长连接接收回调」</b>并保存。无需填写 URL、Token 或加密密钥；保存时飞书会检查长连接，Foundry 已保持这条连接。",
           callback:
-            "点<b>「添加回调」</b>，添加<b>「卡片回传交互」</b>（<code>card.action.trigger</code>）。",
+            "点<b>「添加回调」</b>，添加卡片回传交互回调（<code>card.action.trigger</code>）。",
           publish: "创建并发布一个新的应用版本，可能需要企业管理员审核。",
         },
         check:

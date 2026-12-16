@@ -37,6 +37,7 @@ import (
 type Backend interface {
 	store.ComposerSkillStore
 	store.Store
+	store.AgentSessionBatchStore
 	store.AccountStore
 	store.SessionConnectorGrantStore
 	store.OwnershipStore

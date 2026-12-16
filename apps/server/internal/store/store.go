@@ -256,11 +256,6 @@ type Store interface {
 	ListAgentSessionChildren(ctx context.Context, workspaceID string, parentID string) ([]AgentSession, error)
 	GetAgentSession(ctx context.Context, id string) (AgentSession, error)
 	GetAgentSessionSummary(ctx context.Context, id string) (AgentSession, error)
-	// GetAgentSessionSummaries is GetAgentSessionSummary of many ids in a
-	// few reads, by id; sessions not found are left out.
-	GetAgentSessionSummaries(ctx context.Context, ids []string) (map[string]AgentSession, error)
-	// AgentSessionDeviceID is the device the session runs on, read alone.
-	AgentSessionDeviceID(ctx context.Context, id string) (string, error)
 	CreateAgentSession(ctx context.Context, input CreateAgentSessionInput) (AgentSession, error)
 	// SendAgentSessionInput queues an idle session's next input.
 	SendAgentSessionInput(ctx context.Context, sessionID string, input SendAgentSessionInput) (AgentSession, error)
@@ -290,4 +285,14 @@ type Store interface {
 	CompleteIssue(ctx context.Context, issueID string, input CompleteIssueInput) (Issue, error)
 
 	FeishuBotStore
+}
+
+// AgentSessionBatchStore reads sessions cheaply for hot paths (CHAT-37):
+// many summaries at once, or only a session's device.
+type AgentSessionBatchStore interface {
+	// GetAgentSessionSummaries is GetAgentSessionSummary of many ids in a
+	// few reads, by id; sessions not found are left out.
+	GetAgentSessionSummaries(ctx context.Context, ids []string) (map[string]AgentSession, error)
+	// AgentSessionDeviceID is the device the session runs on, read alone.
+	AgentSessionDeviceID(ctx context.Context, id string) (string, error)
 }
