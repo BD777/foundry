@@ -205,6 +205,11 @@ function buildProfile(scratchRoot, extraDenies = []) {
     `(allow file-write* (literal "/dev/null") (subpath ${q(canonical(scratchRoot))}))`,
     ";; Last-match backstop for real state/credential homes (symlink escape).",
     `(deny file-write* ${denies.map((p) => `(subpath ${q(p)})`).join(" ")})`,
+    ";; macOS refuses a sandboxed process the exec of a setuid binary (EPERM).",
+    ";; The Worker reads process start times (runtime lease owners, agent",
+    ";; process records) with the setuid /bin/ps, which only reads; it runs",
+    ";; outside the profile, everything else stays inside.",
+    '(allow process-exec (literal "/bin/ps") (with no-sandbox))',
     "",
   ];
   return lines.join("\n");

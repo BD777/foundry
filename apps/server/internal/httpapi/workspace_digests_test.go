@@ -523,6 +523,38 @@ func waitForDigest(t *testing.T, f digestFixture, done func(store.WorkspaceDiges
 	}
 }
 
+// Two dispatchers may list the same due summary; the one that starts it
+// second still holds the record as listed (unclaimed). Its start resumes
+// the same session and must leave that running summary claimed, not fail
+// it after its device already took it (DEVTOOL-14).
+func TestAStaleDueRecordLeavesTheRunningSummaryClaimed(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	f.digest(t)
+	if err := f.db.ScheduleWorkspaceDigestSummary(ctx, f.aliceID, "ws_budget", "2000-01-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	service := f.server.workspaceDigests()
+	due, err := service.Due(ctx, 0, digestDueBatch)
+	if err != nil || len(due) != 1 {
+		t.Fatalf("due = %+v, %v", due, err)
+	}
+	if err := f.server.startDigestSummary(ctx, service, due[0]); err != nil {
+		t.Fatal(err)
+	}
+	run := f.daemon.nextRun()
+	if err := f.server.startDigestSummary(ctx, service, due[0]); err != nil {
+		t.Fatal(err)
+	}
+	if record, err := f.db.WorkspaceDigestForSummarySession(ctx, run.Session.ID); err != nil || record.Digest.WorkspaceID != "ws_budget" {
+		t.Fatalf("the running summary lost its claim: %+v, %v", record, err)
+	}
+	if stored, err := f.db.GetAgentSession(ctx, run.Session.ID); err != nil || !store.IsActiveSessionStatus(stored.Status) {
+		t.Fatalf("the running summary was ended: %s %q, %v", stored.Status, stored.Error, err)
+	}
+}
+
 // §3's triggers update the right fields: a rename at once and without a
 // new summary; a session's end and an Issue's change mark it dirty, due
 // after the debounce; losing access deletes it.

@@ -247,7 +247,14 @@ func TestSetupPrimesEveryProjectAFewAtATime(t *testing.T) {
 		}
 		record, err := f.db.WorkspaceDigestForSummarySession(ctx, run.Session.ID)
 		if err != nil {
-			t.Fatal(err)
+			stored, getErr := f.db.GetAgentSession(ctx, run.Session.ID)
+			records, _ := f.db.ListWorkspaceDigests(ctx, f.aliceID)
+			claims := []string{}
+			for _, r := range records {
+				claims = append(claims, r.Digest.WorkspaceID+"="+r.SummarySessionID)
+			}
+			t.Fatalf("run %s (source %q, input %s, dispatch %s; stored status %q error %q, %v) has no digest: %v; summarized %d; claims %v",
+				run.Session.ID, run.Session.Source, run.Session.Input.ID, run.Session.DispatchID, stored.Status, stored.Error, getErr, err, len(summarized), claims)
 		}
 		summarized[record.Digest.WorkspaceID] = true
 		f.daemon.complete(run.Session, `{"l0":"A project","summary":"A project.","routeWhen":[],"notWhen":[]}`)

@@ -424,6 +424,15 @@ export async function codexDescendants(
   home: string,
   id: string,
 ): Promise<string[]> {
+  const { descendants, activeIds } = await codexDescendantStates(home, id);
+  return descendants.filter((child) => activeIds.has(child));
+}
+
+/** Every descendant of id in the rollouts, active or archived, and which are active. */
+async function codexDescendantStates(
+  home: string,
+  id: string,
+): Promise<{ descendants: string[]; activeIds: Set<string> }> {
   const parents = new Map<string, string>();
   const activeIds = new Set<string>();
   const pending = [
@@ -485,7 +494,7 @@ export async function codexDescendants(
         changed = true;
       }
   }
-  return [...descendants].filter((child) => activeIds.has(child)).sort();
+  return { descendants: [...descendants].sort(), activeIds };
 }
 
 async function codexArchived(
@@ -554,6 +563,16 @@ export async function archiveCodexThread(
       });
     }
     onDescendants?.(manifest?.activeDescendantIds ?? []);
+    // Codex 0.177 unarchives every descendant with the thread, including
+    // those archived before Foundry archived it; they stay archived.
+    let archivedBefore: string[] = [];
+    if (desired === "active" && archived && manifest) {
+      const recorded = new Set(manifest.activeDescendantIds);
+      const { descendants, activeIds } = await codexDescendantStates(home, id);
+      archivedBefore = descendants.filter(
+        (child) => !activeIds.has(child) && !recorded.has(child),
+      );
+    }
     if (archived !== (desired === "archived")) {
       await codexHistoryRequest(
         client,
@@ -563,6 +582,19 @@ export async function archiveCodexThread(
       );
       if ((await codexArchived(home, id)) !== (desired === "archived"))
         throw new Error("Codex archive did not confirm the desired state");
+    }
+    for (const child of archivedBefore) {
+      if ((await codexArchived(home, child)) !== false) continue;
+      await codexHistoryRequest(
+        client,
+        { threadId: child },
+        env,
+        "thread/archive",
+      );
+      if ((await codexArchived(home, child)) !== true)
+        throw new Error(
+          `Codex descendant ${child} archived before was not kept archived`,
+        );
     }
     if (desired === "active" && manifest) {
       for (const child of manifest.activeDescendantIds) {

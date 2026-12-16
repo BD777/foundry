@@ -596,7 +596,8 @@ type WorkspaceDigestStore interface {
 	// never, unless it changes.
 	ScheduleWorkspaceDigestSummary(ctx context.Context, userID, workspaceID, dueAt string) error
 	// ClaimWorkspaceDigestSummary marks sessionID the summary session of a
-	// digest none runs for, given its ContentRev rev; false when one runs.
+	// digest none runs for, given its ContentRev rev; false when another
+	// runs. The running session claims again with its pending rev kept.
 	ClaimWorkspaceDigestSummary(ctx context.Context, userID, workspaceID, sessionID, rev string) (bool, error)
 	// WorkspaceDigestForSummarySession is the digest sessionID summarizes,
 	// ErrNotFound for none.
