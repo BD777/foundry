@@ -647,5 +647,6 @@ func TestAskingItemsOfHomeAndChannelChatsAreNoticed(t *testing.T) {
 // settledByReply reports whether a reply envelope was taken as an answer to the
 // notice, the question the inbound path asks.
 func settledByReply(s *Server, ctx context.Context, notice store.PersonNotice, envelope store.MessageEnvelope) bool {
-	return s.settleNoticeReply(ctx, notice, envelope.Text, envelope.MessageID) != noticeNotSettled
+	settled, _ := s.settleNoticeReply(ctx, notice, envelope.Text, envelope.MessageID)
+	return settled != noticeNotSettled
 }
