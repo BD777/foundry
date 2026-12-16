@@ -29,6 +29,7 @@ import {
 import { runtimeCapabilities } from "../../components/agent-runtime/runtime-registry";
 import { deviceAwaitedBy } from "../../lib/device-wait";
 import { isSessionLive } from "../../lib/session-status";
+import { sessionStatus } from "./item-activity";
 import {
   toolHandoffs,
   type TurnHandoff,
@@ -578,14 +579,8 @@ export function answerableProposal(
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
 }
 
-const activeTaskStatuses = new Set<PersonalAgentTask["status"]>([
-  "queued",
-  "running",
-  "asking",
-]);
-
-export function isTaskActive(task: PersonalAgentTask): boolean {
-  return activeTaskStatuses.has(task.status);
+function isTaskActive(task: PersonalAgentTask): boolean {
+  return sessionStatus(task.status).active;
 }
 
 const dayMs = 24 * 60 * 60 * 1000;

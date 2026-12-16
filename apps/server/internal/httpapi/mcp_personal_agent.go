@@ -360,9 +360,9 @@ func dispatchDelivery(op store.PersonalAgentOperation) (string, bool, string) {
 	case op.SessionID != "":
 		return "started", true, ""
 	case op.Status == "pending" || op.Status == "dispatching":
-		return "queued", false, "Queued for background delivery; no helper session has started yet. If it stalls or fails, this item's conversation is told."
+		return "queued", false, "Registered only: no helper session has started yet, and nothing runs until Foundry delivers it in the background. A change to the item's text, time, status, home workspace or mode before then cancels it; plan progress and nextAction do not. If it stalls, fails or is cancelled, the conversation following this item is told."
 	case op.Status == "waiting":
-		return "waiting", false, "Waiting (" + op.Reason + "); no helper session has started yet. If it keeps waiting or fails, this item's conversation is told."
+		return "waiting", false, "Registered and waiting (" + op.Reason + "): no helper session has started yet. If it keeps waiting, fails or is cancelled, the conversation following this item is told."
 	default:
 		return op.Status, false, ""
 	}

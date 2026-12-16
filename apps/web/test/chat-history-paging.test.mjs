@@ -3,8 +3,8 @@ import test from "node:test";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { Window } from "happy-dom";
-import { useChatTranscript } from "../src/features/chat/thread/use-chat-transcript.ts";
-import { createTranscriptLoader } from "../src/features/chat/thread/chat-transcript-loader.ts";
+import { useChatTranscript } from "../src/components/conversation/use-transcript.ts";
+import { createTranscriptLoader } from "../src/components/conversation/transcript-loader.ts";
 import { chatMessagesForThread } from "../src/features/chat/thread/chat-model.ts";
 import { mergeLoadedAgentSession } from "../src/lib/agent-session-events.ts";
 

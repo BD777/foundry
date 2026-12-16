@@ -201,6 +201,19 @@ export function getAgentSessionEventsAfter(
   });
 }
 
+/** A session with its newest `eventsLimit` events, as a thread read has it. */
+export function getAgentSessionWindow(
+  sessionId: string,
+  options: RequestOptions & { eventsLimit: number },
+): Promise<WindowedAgentSession> {
+  const params = new URLSearchParams({
+    eventsLimit: String(options.eventsLimit),
+  });
+  return request("GET", `${sessionPath(sessionId)}?${params.toString()}`, {
+    signal: options.signal,
+  });
+}
+
 /** A page of a session's events older than `before` (a cursor from a load). */
 export function getAgentSessionEventsBefore(
   sessionId: string,

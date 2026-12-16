@@ -1,11 +1,13 @@
 import type {
   AgentSession,
   AssistantHomeUnread,
+  ConversationBreak,
   MessageChannelList,
   PersonalAgentInboxEntry,
   PersonalAgentOperationSummary,
   PersonalAgentItem,
   PersonalAgentItemDetail,
+  ItemSessionModelHistory,
   PersonalAgentItemList,
   PersonalAgentOverview,
   PersonalAgentProposal,
@@ -16,6 +18,7 @@ import {
   getAssistantHomeUnread,
   getPersonalAgent,
   getPersonalAgentItem,
+  listConversationBreaks,
   listItemConversationSessions,
   listMessageChannels,
   listPersonalAgentInbox,
@@ -110,20 +113,51 @@ function sessionLifecycle<T, P>(
  */
 function itemsChangedBy<T, P>(
   itemsOf: (data: T | undefined) => readonly PersonalAgentItem[],
+  withItems: (
+    data: T,
+    update: (item: PersonalAgentItem) => PersonalAgentItem,
+  ) => T,
 ): LiveChangedBy<T, P> {
   return {
     // A row also derives what waits on the person (a pending item) and its
-    // helper tasks: the server announces those writes as well.
-    account_data_changed: ({ resources }) =>
-      resources.includes("assistantItems") || resources.includes("pendingItems")
-        ? "read"
-        : undefined,
+    // helper tasks: the server announces those writes as well. The person
+    // seeing an item's answers changes only that item's unread mark, which
+    // the event carries: nothing is read for it.
+    account_data_changed: ({ resources, itemIds }) => {
+      if (
+        resources.includes("assistantItems") ||
+        resources.includes("pendingItems")
+      )
+        return "read";
+      if (!resources.includes("assistantItemSeen") || !itemIds?.length)
+        return undefined;
+      const seen = new Set(itemIds);
+      return {
+        apply: (current: T) =>
+          withItems(current, (item) =>
+            seen.has(item.id) ? itemSeen(item) : item,
+          ),
+      };
+    },
     ...sessionLifecycle<T, P>(
       (session, _, current) =>
         isHelperSession(session) ||
         itemSessions(itemsOf(current)).has(session.id),
     ),
   };
+}
+
+/** The item once the person saw its answers: none is unread. */
+export function itemSeen(item: PersonalAgentItem): PersonalAgentItem {
+  return item.answerUnread ? { ...item, answerUnread: false } : item;
+}
+
+/** A page of items with `update` applied to each. */
+export function withListItems(
+  list: PersonalAgentItemList,
+  update: (item: PersonalAgentItem) => PersonalAgentItem,
+): PersonalAgentItemList {
+  return { ...list, items: list.items.map(update) };
 }
 
 /** How many items one page of the paged list asks for. */
@@ -184,7 +218,7 @@ export const assistantItems = defineLiveResource<
   scope: "account",
   read: ({ assistantId, query }, signal) =>
     readAssistantItems(assistantId, query, signal),
-  changedBy: itemsChangedBy((list) => list?.items ?? []),
+  changedBy: itemsChangedBy((list) => list?.items ?? [], withListItems),
   readDelayMs: assistantReadDelayMs,
 });
 
@@ -213,6 +247,7 @@ export const assistantItemPages = defineLiveResource<
   },
   changedBy: itemsChangedBy(
     (pages) => pages?.flatMap((page) => page.items) ?? [],
+    (pages, update) => pages.map((page) => withListItems(page, update)),
   ),
   readDelayMs: assistantReadDelayMs,
 });
@@ -230,11 +265,32 @@ export const assistantItemDetail = defineLiveResource<
   scope: "account",
   read: ({ assistantId, itemId }) => getPersonalAgentItem(assistantId, itemId),
   changedBy: {
-    ...itemsChangedBy<PersonalAgentItemDetail, unknown>((detail) =>
-      detail ? [detail.item] : [],
+    ...itemsChangedBy<PersonalAgentItemDetail, unknown>(
+      (detail) => (detail ? [detail.item] : []),
+      (detail, update) => ({ ...detail, item: update(detail.item) }),
     ),
     agent_session_event: ({ sessionId }, _, detail) =>
       detail && itemSessions([detail.item]).has(sessionId) ? "read" : undefined,
+  },
+  readDelayMs: assistantReadDelayMs,
+});
+
+/**
+ * The model history of an item's helpers (which model each ran on, and
+ * when it changed): read when the panel showing it opens, and again when
+ * the item changes.
+ */
+export const assistantItemModelHistory = defineLiveResource<
+  ItemSessionModelHistory[],
+  { assistantId?: string; itemId: string }
+>({
+  name: "assistantItemModelHistory",
+  scope: "account",
+  read: async ({ assistantId, itemId }) =>
+    (await getPersonalAgentItem(assistantId, itemId, "all")).modelHistory ?? [],
+  changedBy: {
+    account_data_changed: ({ resources }) =>
+      resources.includes("assistantItems") ? "read" : undefined,
   },
   readDelayMs: assistantReadDelayMs,
 });
@@ -340,6 +396,28 @@ export const assistantInbox = defineLiveResource<
       payload.resources.includes("assistantInbox") ? "read" : undefined,
   },
   fallback: { failedPollMs: failedReadRetryMs },
+});
+
+/**
+ * Where the assistant's conversations went on in a fresh context, and why
+ * (DEV-336): kept per assistant for every conversation shown (home and
+ * items), read again when one of its sessions starts or ends (a session
+ * takes up the break asked for before it).
+ */
+export const assistantConversationBreaks = defineLiveResource<
+  ConversationBreak[],
+  { assistantId?: string }
+>({
+  name: "assistantConversationBreaks",
+  scope: "account",
+  read: ({ assistantId }) => listConversationBreaks(assistantId),
+  changedBy: {
+    agent_session_created: (session) =>
+      isAssistantSession(session) ? "read" : undefined,
+    agent_session_completed: (session) =>
+      isAssistantSession(session) ? "read" : undefined,
+  },
+  readDelayMs: assistantReadDelayMs,
 });
 
 /** The assistant's runs, as lists show them. */

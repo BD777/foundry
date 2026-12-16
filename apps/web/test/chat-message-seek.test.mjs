@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 register("./bundler-resolve.mjs", import.meta.url);
 
 const { createTranscriptLoader } =
-  await import("../src/features/chat/thread/chat-transcript-loader.ts");
+  await import("../src/components/conversation/transcript-loader.ts");
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 const page = (id, eventsBefore, events = []) => ({

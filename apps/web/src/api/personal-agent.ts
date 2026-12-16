@@ -62,6 +62,7 @@ import {
   type RequestOptions,
 } from "./http";
 import { apiBaseUrl } from "../lib/api-base-url";
+import type { WindowedAgentSession } from "./sessions";
 
 // The Personal Agent ("assistant", docs/personal-agent.md §10–§11). Every
 // call here is the signed-in person's own: the server refuses session tokens
@@ -262,6 +263,33 @@ export function listItemConversationSessions(
   );
 }
 
+/**
+ * An item's conversation as GET …/items/{id}/thread answers it: its newest
+ * sessions, oldest first, whose newest events together fill `eventsLimit`
+ * (only the oldest of them may continue further back, from its
+ * eventsBefore), and the summaries of the sessions before those.
+ */
+export interface ItemConversationThread {
+  sessions: WindowedAgentSession[];
+  earlier: AgentSession[];
+}
+
+export function getItemConversationThread(
+  assistantId: string | undefined,
+  itemId: string,
+  options: RequestOptions & { eventsLimit?: number } = {},
+): Promise<ItemConversationThread> {
+  const params = new URLSearchParams();
+  if (options.eventsLimit)
+    params.set("eventsLimit", String(options.eventsLimit));
+  const query = params.size ? `?${params.toString()}` : "";
+  return request(
+    "GET",
+    `${personalAgentApiBase(assistantId)}/items/${id(itemId)}/thread${query}`,
+    { signal: options.signal },
+  );
+}
+
 function itemConversationQuery(itemId: string | undefined): string {
   return itemId ? `?${new URLSearchParams({ itemId })}` : "";
 }
@@ -441,14 +469,19 @@ export function listPersonalAgentItems(
 export function getPersonalAgentItem(
   assistantId: string | undefined,
   itemId: string,
-  history?: { sessionId: string; offset: number },
+  history?: { sessionId: string; offset: number } | "all",
 ): Promise<PersonalAgentItemDetail> {
-  const query = history
-    ? `?${new URLSearchParams({
-        modelHistorySessionId: history.sessionId,
-        modelHistoryOffset: String(history.offset),
-      })}`
-    : "";
+  // The helpers' model history comes only when asked for: every helper
+  // costs the server reads (the panel showing it asks when it opens).
+  const query =
+    history === "all"
+      ? `?${new URLSearchParams({ modelHistory: "1" })}`
+      : history
+        ? `?${new URLSearchParams({
+            modelHistorySessionId: history.sessionId,
+            modelHistoryOffset: String(history.offset),
+          })}`
+        : "";
   return request(
     "GET",
     `${personalAgentApiBase(assistantId)}/items/${id(itemId)}${query}`,

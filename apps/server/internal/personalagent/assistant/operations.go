@@ -208,16 +208,22 @@ func (s *Service) DeliverOperation(ctx context.Context, op store.PersonalAgentOp
 		case status == "delivered":
 			op.LeaseUntil = now.Add(10 * time.Second).UTC().Format(time.RFC3339Nano)
 		}
-		// A step that failed before any session took it has no helper to
-		// report it: its conversation is told once.
-		if op.Status == "failed" && session == "" && op.NoticedReason != "failed:"+op.Reason {
-			op.NoticedReason, notify = "failed:"+op.Reason, true
+		// A step that failed or was cancelled before any session took it has
+		// no helper to report it: its conversation is told once. A step of
+		// an assistant-owned item is that item's attention, which the item
+		// watch tells.
+		if (op.Status == "failed" || op.Status == "cancelled") && session == "" && !s.itemEscalates(ctx, op.AssistantID, op.ItemID) &&
+			op.NoticedReason != op.Status+":"+op.Reason {
+			op.NoticedReason, notify = op.Status+":"+op.Reason, true
 		}
 		receiptCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if saved, e := s.store.SavePersonalAgentOperation(receiptCtx, op); e == nil {
 			op = saved
 			s.timeOperation(op, timedReason("operation."+op.Status, reason), false)
+			if op.ItemID != "" {
+				s.watch.ItemsChanged(store.PersonalAgentItemRef{AssistantID: op.AssistantID, ItemID: op.ItemID})
+			}
 			if session != "" {
 				s.linkOperation(receiptCtx, saved, session)
 			}

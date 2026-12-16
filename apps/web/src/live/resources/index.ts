@@ -14,10 +14,12 @@ export * from "./skills";
 export * from "./workspaces";
 export * from "./issues";
 export {
+  assistantConversationBreaks,
   assistantConversationIndex,
   assistantHomeUnread,
   assistantInbox,
   assistantItemDetail,
+  assistantItemModelHistory,
   assistantItemPages,
   assistantItems,
   assistantItemsPageSize,
@@ -29,6 +31,8 @@ export {
   readAssistantItemsPage,
   ConversationMembershipError,
   failedReadRetryMs,
+  itemSeen,
+  withListItems,
   type AssistantConversationIndex,
   type AssistantItemsParams,
   type AssistantWork,

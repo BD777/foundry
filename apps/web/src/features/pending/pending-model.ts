@@ -138,6 +138,7 @@ export function groupPendingItems(
     // does what the assistant's own conversation asks about an item.
     const waitingItem =
       item.source === "item_wait" ||
+      item.source === "item_attention" ||
       Boolean(!assistantOwn && item.conversationAssistant && item.itemId);
     // The rest of the assistant's own conversation groups under the
     // assistant too: the conversation's title is only its first message.
@@ -226,7 +227,11 @@ export function pendingReplyRoute(
 ): PendingReplyRoute {
   if (item.source === "issue_question" && item.issueId && item.eventId)
     return "issue";
-  if (item.source === "assistant_question" || item.source === "item_wait")
+  if (
+    item.source === "assistant_question" ||
+    item.source === "item_wait" ||
+    item.source === "item_attention"
+  )
     return "answer";
   if (item.sessionId) return "chat";
   return "none";
@@ -248,7 +253,7 @@ export function pendingReplyHintKey(
     case "issue":
       return "item.issueReplyHint";
     case "answer":
-      return item.source === "item_wait"
+      return item.source === "item_wait" || item.source === "item_attention"
         ? "item.itemReplyHint"
         : "item.assistantReplyHint";
     default:
@@ -517,6 +522,7 @@ export function pendingCanReply(
 ): boolean {
   return (
     item.source === "item_wait" ||
+    item.source === "item_attention" ||
     Boolean(item.sessionId || (item.issueId && item.eventId))
   );
 }

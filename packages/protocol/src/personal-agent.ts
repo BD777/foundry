@@ -440,11 +440,12 @@ export interface PersonalAgentRuleChange {
 
 /**
  * "queued": its session waits for its device (or for the project's writing
- * session to finish); "asking": its turn ended on a question still waiting
- * for an answer.
+ * session to finish); "blocked": its session waits on an approval or a
+ * question asked while its turn runs; "asking": its turn ended on a question
+ * still waiting for an answer.
  */
 export type PersonalAgentTaskStatus =
-  "queued" | "running" | "asking" | "done" | "failed" | "cancelled";
+  "queued" | "running" | "blocked" | "asking" | "done" | "failed" | "cancelled";
 
 /** Work the assistant handed off and follows up (table pa_tasks). */
 export interface PersonalAgentTask {

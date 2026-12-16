@@ -1,15 +1,14 @@
-import { useEffect, useState } from "react";
-import { AlertCircle, Bot, Clock, Send } from "lucide-react";
+import { useState } from "react";
+import { AlertCircle, Clock, Send } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
-  AgentSession,
   PersonalAgentItem,
   PersonalAgentItemHelper,
+  PersonalAgentItemHolder,
   PersonalAgentOperationSummary,
 } from "@bd777/foundry-protocol";
 import {
   cancelPendingPersonalAgentOperation,
-  getAgentSessionSummary,
   retryFailedPersonalAgentOperation,
 } from "../../api";
 import { Button } from "../../components/ui/button";
@@ -33,8 +32,13 @@ import {
 } from "../../lib/in-app-navigation";
 import { clockTime, fullWhen } from "../../lib/time-format";
 import type { OpenTrackedChat } from "./item-deliverable-presentation";
-import { AssistantMark, ClosedMark, helperStatusLabel } from "./items-marks";
-import { operationReasonKey, operationWaitMinutes } from "./items-model";
+import {
+  holderStatus,
+  operationReasonKey,
+  operationWaitMinutes,
+  sessionStatus,
+} from "./item-activity";
+import { ActivityMark } from "./items-marks";
 
 export function itemSessions(
   item: PersonalAgentItem,
@@ -54,8 +58,18 @@ export function itemSessions(
   ];
 }
 
+/** Since when the item's activity is its holder's (a run, a failure). */
+export function holderSince(item: PersonalAgentItem): string | undefined {
+  const activity = item.activity;
+  return activity?.sessionId && activity.sessionId === item.holderSessionId
+    ? activity.since
+    : undefined;
+}
+
 export function ItemSessions({
   helpers,
+  holder,
+  holderSince,
   holderSessionId,
   onOpenTrackedChat,
   dispatch,
@@ -63,9 +77,13 @@ export function ItemSessions({
   onChanged,
 }: {
   helpers: PersonalAgentItem["helpers"];
+  /** The holder's session as the item read it (status, model). */
+  holder?: PersonalAgentItemHolder;
+  /** Since when the item's activity holds, for the holder's row. */
+  holderSince?: string;
   holderSessionId?: string;
   onOpenTrackedChat?: OpenTrackedChat;
-  /** The item's step no session took yet (itemDispatch), shown first. */
+  /** The step the item's activity speaks of (activityOperation), shown first. */
   dispatch?: PersonalAgentOperationSummary;
   assistantId?: string;
   /** After cancelling or retrying the step: the item and its runs read again. */
@@ -85,6 +103,8 @@ export function ItemSessions({
         <ItemSessionRow
           following={helper.sessionId === holderSessionId}
           helper={helper}
+          holder={holder?.sessionId === helper.sessionId ? holder : undefined}
+          holderSince={holderSince}
           key={helper.sessionId}
           onOpenTrackedChat={onOpenTrackedChat}
         />
@@ -96,78 +116,50 @@ export function ItemSessions({
 function ItemSessionRow({
   following,
   helper,
+  holder,
+  holderSince,
   onOpenTrackedChat,
 }: {
   following: boolean;
   helper: PersonalAgentItemHelper;
+  holder?: PersonalAgentItemHolder;
+  holderSince?: string;
   onOpenTrackedChat?: OpenTrackedChat;
 }) {
   const { t } = useTranslation("personalAgent");
   const { sessionId } = helper;
-  const [session, setSession] = useState<AgentSession>();
-  useEffect(() => {
-    const controller = new AbortController();
-    void getAgentSessionSummary(sessionId, { signal: controller.signal }).then(
-      (result) => {
-        if (!controller.signal.aborted) setSession(result);
-      },
-      () => {},
-    );
-    return () => controller.abort();
-  }, [sessionId]);
-
-  const sessionTitle = session?.title || helper.title;
+  // What the row says comes with the item (its helpers, its holder): the
+  // item is read again when one of those sessions starts or ends.
+  const sessionTitle = helper.title;
   const title = following
     ? t("items.detail.followingSession")
-    : helper.title || sessionTitle || t("items.helper.unnamed");
-  const sessionState = session?.status;
+    : helper.title || t("items.helper.unnamed");
+  // One status table for every row (item-activity.ts); the holder's row
+  // reads the holder as the item gives it, a failed last turn included.
   const status =
-    helper.status ||
-    (sessionState === "completed"
-      ? "done"
-      : sessionState === "canceled"
-        ? "cancelled"
-        : sessionState) ||
-    "";
-  const effort =
-    session?.claudeEffort ??
-    session?.codexReasoningEffort ??
-    session?.antigravityEffort;
+    following && holder
+      ? holderStatus(holder)
+      : sessionStatus(helper.status || holder?.status);
+  const statusText = status.labelKey
+    ? t(status.labelKey as never)
+    : helper.status || holder?.status || "";
+  const modelId = helper.model || holder?.model;
+  const effort = helper.effort || holder?.effort;
   const model = [
-    session?.model ? compactModelLabel(undefined, session.model) : "",
+    modelId ? compactModelLabel(undefined, modelId) : "",
     effort ? effortLabel(effort) : "",
   ]
     .filter(Boolean)
     .join(" ");
-  const meta = [
-    following
-      ? t(
-          (sessionState ?? helper.status) === "running"
-            ? "items.detail.holderRunning"
-            : "items.detail.holderIdle",
-        )
-      : helperStatusLabel(status, t),
-    model,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const time =
-    (following ? session?.activityAt : helper.endedAt) ??
-    helper.startedAt ??
-    session?.activityAt;
+  const meta = [statusText, model].filter(Boolean).join(" · ");
+  const time = (following ? holderSince : helper.endedAt) ?? helper.startedAt;
   const holderTime = following ? clockTime(time) : "";
   const exactTime = fullWhen(time);
-  const workspaceId = helper.workspaceId || session?.workspaceId;
+  const workspaceId = helper.workspaceId;
   const className = "min-h-7 gap-1.5 px-0 py-0.5";
   const content = (
     <>
-      {following ? (
-        <ContextRowIcon bare>
-          <Bot size={15} aria-hidden="true" className="text-info-text" />
-        </ContextRowIcon>
-      ) : (
-        <HelperMark status={status} />
-      )}
+      <ActivityMark bare mark={status.mark} tone={status.tone} />
       <span className="min-w-0 truncate text-sm text-ink">{title}</span>
       {meta || time ? (
         <span
@@ -176,7 +168,9 @@ function ItemSessionRow({
             following
               ? "shrink-0 whitespace-nowrap"
               : "min-w-0 max-w-3/5 truncate",
+            status.kind === "failed" && "text-error-text",
           )}
+          data-session-status={status.kind}
         >
           {meta}
           {meta && (following ? holderTime : time) ? " · " : null}
@@ -196,13 +190,8 @@ function ItemSessionRow({
   const tooltip = [following ? sessionTitle || title : title, meta, exactTime]
     .filter(Boolean)
     .join(" · ");
-  if (!workspaceId && following && !helper.status)
-    return (
-      <ContextStaticRow className={className} title={tooltip}>
-        {content}
-      </ContextStaticRow>
-    );
-
+  // A holder that is no helper names no workspace: the chat route finds
+  // its session wherever it runs.
   const href = chatHref(sessionId, workspaceId);
   const opensTracked = helper.personTracked && onOpenTrackedChat;
   return (
@@ -236,8 +225,8 @@ function ItemSessionRow({
 
 /**
  * A dispatched step no session took yet: being sent, held up (with its
- * reason, wait and the conversation it waits on) or failed; the person can
- * cancel a step not sent yet or retry a failed one.
+ * reason, wait and the conversation it waits on), failed or cancelled; the
+ * person can cancel a step not sent yet or retry a failed one.
  */
 function ItemDispatchRow({
   assistantId,
@@ -251,13 +240,15 @@ function ItemDispatchRow({
   const { t } = useTranslation("personalAgent");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const failed = dispatch.status === "failed";
+  const failed = dispatch.status === "failed" || dispatch.status === "unknown";
+  const retryable = dispatch.status === "failed";
+  const cancelled = dispatch.status === "cancelled";
   const held = dispatch.status === "waiting";
   const cancellable = dispatch.status === "pending" || held;
   const reasonKey = operationReasonKey(dispatch.reason);
   const reason = dispatch.reason
     ? reasonKey
-      ? t(`planning.reasons.${reasonKey}` as never)
+      ? t(reasonKey as never)
       : dispatch.reason
     : "";
   const minutes = operationWaitMinutes(dispatch);
@@ -291,8 +282,11 @@ function ItemDispatchRow({
         className="min-h-7 gap-1.5 px-0 py-0.5"
         title={[dispatch.stepKey, state, reason].filter(Boolean).join(" · ")}
       >
-        <ContextRowIcon bare tone={failed ? "error" : held ? "warn" : "muted"}>
-          {failed ? (
+        <ContextRowIcon
+          bare
+          tone={failed ? "error" : held || cancelled ? "warn" : "muted"}
+        >
+          {failed || cancelled ? (
             <AlertCircle size={15} aria-hidden="true" />
           ) : held ? (
             <Clock size={15} aria-hidden="true" />
@@ -312,7 +306,7 @@ function ItemDispatchRow({
           {reason}
         </FieldHint>
       ) : null}
-      {dispatch.conflictSessionId || cancellable || failed ? (
+      {dispatch.conflictSessionId || cancellable || retryable ? (
         <ButtonRow className="ps-5.5">
           {dispatch.conflictSessionId ? (
             <Button
@@ -345,7 +339,7 @@ function ItemDispatchRow({
               {t("planning.dispatchRow.cancel")}
             </Button>
           ) : null}
-          {failed ? (
+          {retryable ? (
             <Button
               busy={busy}
               size="compact"
@@ -371,28 +365,4 @@ function ItemDispatchRow({
       ) : null}
     </div>
   );
-}
-
-function HelperMark({ status }: { status: string }) {
-  switch (status) {
-    case "done":
-    case "cancelled":
-      return <ClosedMark bare done={status === "done"} />;
-    case "asking":
-    case "queued":
-    case "running":
-      return <AssistantMark bare state={status} />;
-    case "failed":
-      return (
-        <ContextRowIcon bare tone="error">
-          <AlertCircle size={15} aria-hidden="true" />
-        </ContextRowIcon>
-      );
-    default:
-      return (
-        <ContextRowIcon bare tone="muted">
-          <Clock size={15} aria-hidden="true" />
-        </ContextRowIcon>
-      );
-  }
 }

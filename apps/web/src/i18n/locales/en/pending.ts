@@ -59,6 +59,7 @@ export const pending = {
     reminder: "Reminder",
     digest: "Daily digest",
     item_done: "Item finished",
+    item_attention: "An item needs a look",
   },
   state: {
     open: "Open",

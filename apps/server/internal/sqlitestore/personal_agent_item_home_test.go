@@ -35,6 +35,7 @@ func TestPersonalAgentItemHomeMigratesFromThePlan(t *testing.T) {
 	}
 	for _, statement := range []string{
 		`DROP INDEX idx_pa_items_home`,
+		`DROP INDEX IF EXISTS idx_pa_items_holder_session`,
 		`ALTER TABLE pa_items DROP COLUMN home_workspace_id`,
 		`ALTER TABLE pa_items DROP COLUMN holder_session_id`,
 	} {

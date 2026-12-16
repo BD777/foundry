@@ -3696,3 +3696,53 @@ test("a single write is titled by what it does and keeps its outcome after the a
     undefined,
   );
 });
+
+test("an item in trouble is answered from its card like an item wait: warning tone, its reason, a reply to whoever follows the item", async () => {
+  assert.equal(pendingReplyRoute({ source: "item_attention" }), "answer");
+  assert.equal(
+    pendingReplyRoute({ source: "item_attention", sessionId: "sess_holder" }),
+    "answer",
+  );
+  assert.equal(
+    pendingReplyHintKey({ source: "item_attention", sessionId: "sess_holder" }),
+    "item.itemReplyHint",
+  );
+  const { host, root, calls } = await render({
+    open: 1,
+    bySession: {},
+    items: [
+      item({
+        source: "item_attention",
+        rule: "holder_failed",
+        sessionId: "sess_holder",
+        itemId: "pai_1",
+        itemText: "Grade the essays",
+        title: "Grade the essays",
+        context: "Grade the essays",
+        excerpt:
+          "The conversation following this item failed its last turn. A new item conversation was started for it, and it is still not back on track.",
+      }),
+    ],
+  });
+  try {
+    const card = host.querySelector('[data-source="item_attention"]');
+    assert.ok(card, "the card");
+    assert.ok(card.querySelector(".fdy-icon-box-warn"), "warning tone");
+    assert.match(card.textContent, /An item needs a look · Run failed/);
+    assert.match(card.textContent, /A new item conversation was started/);
+    await act(async () => buttonNamed(card, "Reply").click());
+    assert.match(card.textContent, /session following this item/);
+    await typeInto(card.querySelector("textarea"), "Use the older model.");
+    await act(async () => sendButton(card).click());
+    const answer = calls.find((call) => call.path.endsWith("/pnd_1/answer"));
+    assert.deepEqual(answer?.body, { text: "Use the older model." });
+    assert.equal(
+      calls.some((call) => call.path.includes("/queue")),
+      false,
+      "the reply is not a chat message to the failed holder",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

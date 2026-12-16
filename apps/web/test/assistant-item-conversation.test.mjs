@@ -71,9 +71,15 @@ async function eventually(assertion) {
   }
 }
 
-// What a test leaves held in the live store is dropped: the next test reads
-// anew, and no held entry keeps the process alive.
-afterEach(async () => (await import("../src/live/index.ts")).liveStore.clear());
+// What a test leaves held in the live store (and the item conversations the
+// tab keeps) is dropped: the next test reads anew, and no held entry keeps
+// the process alive.
+afterEach(async () => {
+  (await import("../src/live/index.ts")).liveStore.clear();
+  (
+    await import("../src/features/personal-agent/item-threads.ts")
+  ).clearItemThreads();
+});
 
 test("home and item scope stay isolated on initial fetch, live events, rollover, resync and inbox actions", async () => {
   const stored = new Map(
@@ -114,7 +120,17 @@ test("home and item scope stay isolated on initial fetch, live events, rollover,
         status,
         headers: { "Content-Type": "application/json" },
       });
-    calls.push({ method, path: url.pathname, scope, body });
+    calls.push({ method, path: url.pathname, scope, body, url });
+    // An item's conversation is read by the item: its sessions with their
+    // latest events, never through the assistant's session list.
+    const thread = /\/items\/([^/]+)\/thread$/.exec(url.pathname);
+    if (thread)
+      return json({
+        sessions: (scoped[decodeURIComponent(thread[1])] ?? [])
+          .filter((id) => stored.has(id))
+          .map((id) => stored.get(id)),
+        earlier: [],
+      });
     if (url.pathname === "/api/agent-sessions")
       return json([...stored.values()]);
     if (url.pathname.endsWith("/item-conversation-sessions"))
@@ -190,6 +206,25 @@ test("home and item scope stay isolated on initial fetch, live events, rollover,
     );
     assert.equal(home.breaks.length, 0);
     assert.equal(item.breaks.length, 0);
+    const threadReads = calls.filter(({ path }) => path.endsWith("/thread"));
+    assert.ok(threadReads.length >= 1);
+    for (const { path, url } of threadReads)
+      assert.deepEqual(
+        [path, url.searchParams.get("eventsLimit")],
+        [`/api/assistants/${assistantId}/items/${itemId}/thread`, "200"],
+        "the item's conversation is read by the item, windowed",
+      );
+    assert.ok(
+      !calls.some(
+        ({ path, scope }) =>
+          path.endsWith("/item-conversation-sessions") && scope === itemId,
+      ),
+      "no session list to item ids waterfall",
+    );
+    assert.ok(
+      !calls.some(({ path }) => path === "/api/agent-sessions/item_a"),
+      "no full transcript read",
+    );
     assert.deepEqual(
       calls
         .filter(({ path }) => path.startsWith("/api/agent-sessions/"))
@@ -229,8 +264,9 @@ test("home and item scope stay isolated on initial fetch, live events, rollover,
     await eventually(() => assert.ok(prompts(item).includes("Next item turn")));
     assert.ok(!prompts(home).includes("Next item turn"));
 
-    // A novel id in the assistant's workspace gives neither view permission
-    // to display it while the server's membership snapshot is unavailable.
+    // A novel id in the assistant's workspace gives the home no permission
+    // to display it while the server's membership snapshot is unavailable;
+    // the item's conversation, read by the item, is not touched by it.
     failMembership = true;
     const nextOther = session("item_b_2", 7, "running");
     stored.set(nextOther.id, nextOther);
@@ -238,10 +274,11 @@ test("home and item scope stay isolated on initial fetch, live events, rollover,
     await act(() => emit("agent_session_created", nextOther));
     await eventually(() => {
       assert.equal(home.state, "failed");
-      assert.equal(item.state, "failed");
       assert.ok(!prompts(home).some((text) => text.startsWith("Prompt ")));
-      assert.ok(!prompts(item).some((text) => text.startsWith("Prompt ")));
     });
+    assert.equal(item.state, "ready");
+    assert.ok(prompts(item).includes("Prompt item_a"));
+    assert.ok(!prompts(item).includes("Prompt item_b_2"));
 
     failMembership = false;
     const nextOwn = session("item_a_2", 8, "running");
@@ -308,6 +345,183 @@ test("home and item scope stay isolated on initial fetch, live events, rollover,
         1,
       );
     });
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("going back to an item shows its held conversation and reads no transcript again", async () => {
+  const windowed = (id, offset, text) => {
+    const entry = session(id, offset);
+    entry.events = [
+      {
+        id: `${id}_answer`,
+        sessionId: id,
+        at: entry.startedAt,
+        label: "Assistant response",
+        level: "info",
+        detail: text,
+        message: {
+          id: `${id}_msg`,
+          kind: "assistant",
+          text,
+          at: entry.startedAt,
+        },
+      },
+    ];
+    entry.eventsAfter = `${id}_cursor`;
+    return entry;
+  };
+  const threads = {
+    item_A: { sessions: [windowed("a1", 1, "Answer A")], earlier: [] },
+    item_B: { sessions: [windowed("b1", 2, "Answer B")], earlier: [] },
+  };
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input), "https://foundry.example");
+    const method = init.method ?? "GET";
+    calls.push(`${method} ${url.pathname}${url.search}`);
+    const json = (value) =>
+      new Response(JSON.stringify(value), {
+        headers: { "Content-Type": "application/json" },
+      });
+    const thread = /\/items\/([^/]+)\/thread$/.exec(url.pathname);
+    if (thread) return json(threads[thread[1]]);
+    const after = url.searchParams.get("eventsAfter");
+    if (after)
+      return json({
+        ...session(url.pathname.split("/").at(-1), 0),
+        events: [],
+        eventsAfter: after,
+      });
+    if (url.pathname.endsWith("/inbox")) return json([]);
+    if (url.pathname.endsWith("/conversation-breaks")) return json([]);
+    throw new Error(`Unexpected ${method} ${url}`);
+  };
+  let item;
+  function Shown({ itemId: shown }) {
+    item = useAssistantConversation(assistantId, workspaceId, [], shown);
+    return null;
+  }
+  const root = createRoot(window.document.createElement("div"));
+  const show = (id) =>
+    act(() => root.render(createElement(Shown, { key: id, itemId: id })));
+  const answers = () =>
+    item.lines.filter((line) => line.role === "assistant").map((l) => l.text);
+  const threadReads = (id) =>
+    calls.filter((call) => call.includes(`/items/${id}/thread`)).length;
+  try {
+    await show("item_A");
+    await act(async () => {
+      source.onopen?.();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    await eventually(() => assert.deepEqual(answers(), ["Answer A"]));
+    await show("item_B");
+    await eventually(() => assert.deepEqual(answers(), ["Answer B"]));
+    // A live event of A while B shows keeps A's held conversation current.
+    await act(() =>
+      emit("agent_session_event", {
+        id: "a1_more",
+        sessionId: "a1",
+        at: new Date(base + 50).toISOString(),
+        label: "Assistant response",
+        level: "info",
+        detail: "Later A",
+        message: {
+          id: "a1_more_msg",
+          kind: "assistant",
+          text: "Later A",
+          at: new Date(base + 50).toISOString(),
+        },
+      }),
+    );
+    const before = calls.length;
+    await show("item_A");
+    // Shown at once, from what the tab holds.
+    assert.equal(item.state, "ready");
+    assert.deepEqual(answers(), ["Answer A", "Later A"]);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+    assert.ok(threadReads("item_A") >= 1);
+    assert.ok(
+      !calls
+        .slice(before)
+        .some(
+          (call) =>
+            call.includes("/thread") || call.includes("/agent-sessions/"),
+        ),
+      "no transcript request when going back",
+    );
+  } finally {
+    await act(() => root.unmount());
+  }
+});
+
+test("an item's older messages come by page, then by earlier session", async () => {
+  const older = session("old", 1);
+  const latest = session("new", 2);
+  latest.eventsBefore = "new_before";
+  latest.eventsAfter = "new_after";
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input), "https://foundry.example");
+    calls.push(`${url.pathname}${url.search}`);
+    const json = (value) =>
+      new Response(JSON.stringify(value), {
+        headers: { "Content-Type": "application/json" },
+      });
+    if (url.pathname.endsWith("/thread"))
+      return json({
+        sessions: [latest],
+        earlier: [{ ...older, events: undefined }],
+      });
+    if (url.pathname === "/api/agent-sessions/new")
+      return json({
+        ...latest,
+        eventsBefore: undefined,
+        eventsAfter: undefined,
+      });
+    if (url.pathname === "/api/agent-sessions/old")
+      return json({ ...older, eventsAfter: "old_after" });
+    if (url.pathname.endsWith("/inbox")) return json([]);
+    if (url.pathname.endsWith("/conversation-breaks")) return json([]);
+    throw new Error(`Unexpected ${url}`);
+  };
+  let item;
+  function Shown() {
+    item = useAssistantConversation(assistantId, workspaceId, [], "item_P");
+    return null;
+  }
+  const root = createRoot(window.document.createElement("div"));
+  try {
+    await act(() => root.render(createElement(Shown)));
+    await act(async () => {
+      source.onopen?.();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    await eventually(() => {
+      assert.equal(item.state, "ready");
+      assert.equal(item.itemHistory.moreEarlier, true);
+      assert.deepEqual(Object.keys(item.itemHistory.state.earlier), ["new"]);
+      assert.deepEqual(item.shownSessionIds, ["new"]);
+    });
+    // The newest session's older page first: no gap inside it.
+    await act(() => item.itemHistory.loadEarlier());
+    await eventually(() =>
+      assert.deepEqual(Object.keys(item.itemHistory.state.earlier), []),
+    );
+    assert.ok(
+      calls.includes(
+        "/api/agent-sessions/new?eventsBefore=new_before&eventsLimit=200",
+      ),
+    );
+    // Then the session before it, with its latest window.
+    await act(() => item.itemHistory.loadEarlier());
+    await eventually(() => {
+      assert.deepEqual(item.shownSessionIds, ["old", "new"]);
+      assert.equal(item.itemHistory.moreEarlier, false);
+    });
+    assert.ok(calls.includes("/api/agent-sessions/old?eventsLimit=200"));
   } finally {
     await act(() => root.unmount());
   }

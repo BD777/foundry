@@ -3,6 +3,7 @@ package sqlitestore
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -80,6 +81,23 @@ func TestMessageChannelReadPagesAndOrigins(t *testing.T) {
 	if err != nil || origin.Conversation.Name != "Ops" || origin.Segment != 0 || !origin.SessionNew || origin.NewReason != "first" ||
 		origin.LastSender.Name != "李四" || origin.LastAt != "2026-11-16T06:00:02Z" || origin.ChannelID != channel.ID {
 		t.Fatalf("session origin = %+v, %v", origin, err)
+	}
+	// Read at once, each session's origin is the one read alone (DEV-422).
+	origins, err := db.MessageChannelSessionOrigins(ctx, []string{"s1", "s2", "s3", "s_none"})
+	if err != nil || len(origins) != 3 {
+		t.Fatalf("origins = %+v, %v", origins, err)
+	}
+	for _, id := range []string{"s1", "s2", "s3"} {
+		alone, err := db.MessageChannelSessionOrigin(ctx, id)
+		if err != nil || !reflect.DeepEqual(origins[id], alone) {
+			t.Fatalf("origin of %s at once = %+v, alone %+v (%v)", id, origins[id], alone, err)
+		}
+	}
+	if err := db.RecordMessageChannelSession(ctx, store.MessageChannelSession{SessionID: "s1", ChannelID: channel.ID, AssistantID: "asst_1", SessionKey: "c:a"}); err != nil {
+		t.Fatal(err)
+	}
+	if assistants, err := db.MessageChannelSessionAssistants(ctx, []string{"s1", "s2"}); err != nil || !reflect.DeepEqual(assistants, map[string]string{"s1": "asst_1"}) {
+		t.Fatalf("channel session assistants = %v, %v", assistants, err)
 	}
 	inbox, err := db.MessageChannelInboxDeliveries(ctx, channel.AssistantID, "i1")
 	if err != nil || len(inbox) != 2 || inbox[0].ID != "r1" || inbox[1].ID != "r2" {

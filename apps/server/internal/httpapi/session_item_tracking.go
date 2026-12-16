@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/foundry-dev/foundry/apps/server/internal/permission"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/google/uuid"
@@ -46,19 +45,11 @@ func (s *Server) trackableChat(r *http.Request) (store.AgentSession, error) {
 }
 
 func (s *Server) assistantCanFollowChat(ctx context.Context, agent store.PersonalAgent, session store.AgentSession) (bool, error) {
-	if agent.UserID != session.CreatedByUserID {
-		return false, nil
-	}
-	return s.assistantCanFollowWorkspace(ctx, agent, session.WorkspaceID, "")
+	return s.assistant.CanFollowChat(ctx, agent, session)
 }
 
 func (s *Server) assistantCanFollowWorkspace(ctx context.Context, agent store.PersonalAgent, workspaceID, minimumRole string) (bool, error) {
-	roles, err := s.store.WorkspaceRolesForUser(ctx, agent.UserID)
-	if err != nil || roles[workspaceID] == "" || (minimumRole != "" && !store.WorkspaceRoleAtLeast(roles[workspaceID], minimumRole)) {
-		return false, err
-	}
-	pkg, err := s.store.GetPermissionPackage(ctx, agent.UserID, agent.PermissionPackageID)
-	return err == nil && (permission.Access{Applicable: true, Agent: agent, Package: pkg}).WorkspaceAllowed(workspaceID), err
+	return s.assistant.CanFollowWorkspace(ctx, agent, workspaceID, minimumRole)
 }
 
 // An explicit target in Assistant home has the same scope as the composer catalog.
@@ -209,29 +200,4 @@ func (s *Server) reportTrackedChatTurn(ctx context.Context, session store.AgentS
 	if _, err := s.store.QueuePersonalAgentItemSignal(ctx, signal); err != nil {
 		log.Printf("session %s: queue tracked chat turn: %v", session.ID, err)
 	}
-}
-
-func (s *Server) trackedChatSignalAllowed(ctx context.Context, signal store.PersonalAgentItemSignal) (bool, error) {
-	session, err := s.store.GetAgentSessionSummary(ctx, signal.Source.SessionID)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	ref, err := s.store.PersonalAgentSessionTracking(ctx, session.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if ref.ItemID != signal.ItemID || ref.AssistantID != signal.AssistantID {
-		return false, nil
-	}
-	agent, err := s.store.GetAssistant(ctx, signal.AssistantID)
-	if err != nil {
-		return false, err
-	}
-	return s.assistantCanFollowChat(ctx, agent, session)
 }

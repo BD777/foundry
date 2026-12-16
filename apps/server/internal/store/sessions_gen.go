@@ -198,7 +198,7 @@ type AgentSession struct {
 	// WorkspaceAccess `workspaceAccess` read: the session's workspace is read-only for its agent and every command it runs, kept so by the worker's sandbox (a message channel's session, DEV-203); its temporary files go to a scratch directory outside the workspace. Absent: the session writes its workspace as usual.
 	WorkspaceAccess string `json:"workspaceAccess,omitempty"`
 
-	// ChannelOrigin `channelOrigin` describes the message channel turn the session belongs to (DEV-234): its channel, source conversation, segment and latest message. Set only on a message channel's sessions.
+	// ChannelOrigin The channel turn a session belongs to, for the session list (DEV-234): enough to mark the row and group its chat by source conversation.
 	ChannelOrigin *MessageChannelOriginSummary `json:"channelOrigin,omitempty"`
 
 	// ParentSessionID `parentSessionId` records orchestration lineage: the agent session that created this one. Empty for human/browser chats. It is a record for display and limits, never a source of permission.

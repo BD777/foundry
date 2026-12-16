@@ -394,6 +394,16 @@ func (s *Server) handleAnswerPendingItem(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
+	case store.PendingSourceItemAttention:
+		if input.Selection != nil || len(input.QuestionSelections) != 0 {
+			writeError(w, http.StatusBadRequest, "an item's attention takes a reply in words")
+			return
+		}
+		answered, err = s.answerItemAttention(ctx, item, input)
+		if errors.Is(err, errItemAttentionGone) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 	default:
 		writeError(w, http.StatusConflict, "answer this item in its conversation")
 		return

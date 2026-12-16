@@ -87,7 +87,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       wait !== null ? foundry.env.FOUNDRY_MCP_READY_FILE : undefined;
     if (expectReady) {
       const marker = expectReady;
-      setTimeout(() => writeFileSync(marker, ""), wait);
+      // The bridge's marker; "mcp-ready" stands in for what it learned.
+      const content = existsSync("mcp-ready")
+        ? readFileSync("mcp-ready", "utf8")
+        : "";
+      setTimeout(() => writeFileSync(marker, content), wait);
     }
     if (method !== "session/new") assert.equal(params.sessionId, sessionId);
     reply(id, {
@@ -456,6 +460,7 @@ for await (const line of createInterface({ input: process.stdin })) {
             update: {
               sessionUpdate: "tool_call_update",
               toolCallId,
+              ...(chunk.rawInput ? { rawInput: chunk.rawInput } : {}),
               status: "completed",
             },
           },

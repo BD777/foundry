@@ -169,7 +169,7 @@ test("a failed step offers a retry, and a step being sent offers nothing to pres
   await sending.unmount();
 });
 
-test("the item's header says what runs: never in progress on the plan's word alone", async () => {
+test("the item's header says what the server's activity says, never the plan's word alone", async () => {
   const props = (operations, fields) => ({
     assistantId: "asst_1",
     detail: { assistantId: "asst_1", item: item(fields), events: [] },
@@ -181,20 +181,33 @@ test("the item's header says what runs: never in progress on the plan's word alo
     onDeleted: () => {},
     operations,
   });
-  const idle = await mount(ItemDetail, props([]));
-  assert.match(idle.container.textContent, /Not running/);
-  assert.doesNotMatch(idle.container.textContent, /In progress/);
+  const header = (view) =>
+    view.container.querySelector("header [data-activity]");
+  const idle = await mount(
+    ItemDetail,
+    props([], { activity: { tier: "quiet", reason: "paused" } }),
+  );
+  assert.equal(header(idle).textContent, "Paused");
+  assert.doesNotMatch(idle.container.textContent, /In progress|Working/);
   await idle.unmount();
   const held = await mount(
     ItemDetail,
-    props([operation("waiting", { reason: "existing_owner_conflict" })]),
+    props([operation("waiting", { reason: "existing_owner_conflict" })], {
+      activity: { tier: "running", reason: "dispatching" },
+    }),
   );
-  assert.match(held.container.textContent, /Step held up/);
+  assert.equal(header(held).textContent, "Sending a step");
   assert.match(held.container.textContent, /Step revise-guide/);
   await held.unmount();
+  // An operation the activity does not speak of is not shown.
   const running = await mount(
     ItemDetail,
-    props([], {
+    props([operation("failed", { reason: "existing_owner_busy" })], {
+      activity: {
+        tier: "running",
+        reason: "helper_running",
+        sessionId: "sess_h",
+      },
       helpers: [
         {
           sessionId: "sess_h",
@@ -205,8 +218,80 @@ test("the item's header says what runs: never in progress on the plan's word alo
       ],
     }),
   );
-  assert.match(running.container.textContent, /In progress/);
+  assert.equal(header(running).textContent, "Helper working");
+  assert.ok(header(running).querySelector("[data-running]"));
+  assert.doesNotMatch(running.container.textContent, /Step revise-guide/);
   await running.unmount();
+});
+
+test("a step cancelled before it ran needs a look: the header explains, the row shows the cancel and its reason", async () => {
+  const view = await mount(ItemDetail, {
+    assistantId: "asst_1",
+    detail: {
+      assistantId: "asst_1",
+      item: item({
+        activity: { tier: "attention", reason: "dispatch_cancelled" },
+      }),
+      events: [],
+    },
+    onOpenPanel: () => {},
+    onOpenAssistant: () => {},
+    workspaces: [],
+    workspacesLoaded: true,
+    onChanged: async () => {},
+    onDeleted: () => {},
+    operations: [operation("cancelled", { reason: "intent_changed" })],
+  });
+  try {
+    const attention = view.container.querySelector(
+      '[data-attention="dispatch_cancelled"]',
+    );
+    assert.ok(attention, "the attention notice shows");
+    assert.match(attention.textContent, /Step cancelled/);
+    assert.match(attention.textContent, /cancelled before it ran/);
+    assert.ok(button(attention, "Ask the assistant to continue"));
+    const row = view.container.querySelector('[data-operation="paop_1"]');
+    assert.match(row.textContent, /Step revise-guide/);
+    assert.match(row.textContent, /Cancelled/);
+    assert.equal(button(row, "Retry step"), undefined);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a failed step's notice retries it through the operation retry", async () => {
+  calls.length = 0;
+  const view = await mount(ItemDetail, {
+    assistantId: "asst_1",
+    detail: {
+      assistantId: "asst_1",
+      item: item({
+        activity: { tier: "attention", reason: "dispatch_failed" },
+      }),
+      events: [],
+    },
+    onOpenPanel: () => {},
+    onOpenAssistant: () => {},
+    workspaces: [],
+    workspacesLoaded: true,
+    onChanged: async () => {},
+    onDeleted: () => {},
+    operations: [operation("failed", { reason: "existing_owner_busy" })],
+  });
+  try {
+    const attention = view.container.querySelector(
+      '[data-attention="dispatch_failed"]',
+    );
+    assert.match(attention.textContent, /Step didn't start/);
+    await act(async () => button(attention, "Retry step").click());
+    assert.deepEqual(calls.at(-1), {
+      method: "POST",
+      path: "/api/assistants/asst_1/operations/paop_1/retry",
+      body: { revision: 7 },
+    });
+  } finally {
+    await view.unmount();
+  }
 });
 
 test("a refused cancel shows why and reads the step again, so the next press acts on its latest revision", async () => {

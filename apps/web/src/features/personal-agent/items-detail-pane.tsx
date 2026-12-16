@@ -27,9 +27,10 @@ import {
 import { ItemHistory } from "./items-history";
 import { ItemModelHistory } from "./item-model-history";
 import { WorkspaceName } from "./items-home";
-import { ItemSessions, itemSessions } from "./item-sessions";
+import { holderSince, ItemSessions, itemSessions } from "./item-sessions";
 import { originLabel } from "./items-marks";
-import { itemDispatch, shortWhen } from "./items-model";
+import { activityOperation } from "./item-activity";
+import { shortWhen } from "./items-model";
 import { ItemPlan } from "./person-list-plan";
 import {
   fileTargetName,
@@ -278,7 +279,6 @@ export function ItemDetailPane({
                 key={item.id}
                 assistantId={assistantId}
                 itemId={item.id}
-                histories={detail.modelHistory}
                 helpers={item.helpers}
               />
               {!item.plan && !decisions.length && !editable ? (
@@ -313,11 +313,13 @@ export function ItemDetailPane({
           {tab === "sessions" ? (
             <ItemSessions
               helpers={itemSessions(item)}
+              holder={item.holder}
+              holderSince={holderSince(item)}
               holderSessionId={
                 item.status === "open" ? item.holderSessionId : undefined
               }
               onOpenTrackedChat={onOpenTrackedChat}
-              dispatch={itemDispatch(item, operations)}
+              dispatch={activityOperation(item, operations)}
               assistantId={assistantId}
               onChanged={onChanged}
             />

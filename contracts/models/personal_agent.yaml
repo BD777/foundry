@@ -660,6 +660,8 @@ components:
         - deliverable_verified
         - deliverable_accepted
         - deliverable_rejected
+        - dispatch_cancelled
+        - dispatch_failed
       x-go-type: string
     PersonalAgentItemEventDetail:
       description: >-
@@ -670,7 +672,9 @@ components:
         (sessionId); rehomed the home before and after (from, to; empty is
         the assistant's inbox); decided the person's decision (decision), the
         words it rests on (quote) and the decided event it replaces
-        (supersedes).
+        (supersedes); dispatch_cancelled and dispatch_failed the step
+        (title, its stepKey), why (reason) and the session it reached, if
+        any (sessionId).
       type: object
       additionalProperties: false
       properties:
@@ -775,7 +779,10 @@ components:
         workspaceId:
           type: string
         status:
-          description: queued, running, asking, done, failed or cancelled.
+          description: >-
+            queued, running, blocked (its session waits on an approval or a
+            question asked while its turn runs), asking, done, failed or
+            cancelled.
           type: string
         readOnly:
           type: boolean
@@ -789,6 +796,15 @@ components:
         archived:
           description: The helper's session is archived.
           type: boolean
+        model:
+          description: Its session's model, when known.
+          type: string
+        effort:
+          description: >-
+            Its session's chosen effort for its runtime (claudeEffort,
+            codexReasoningEffort or antigravityEffort); absent for the
+            runtime's default.
+          type: string
     ItemWaitQuestion:
       type: object
       description: Legacy choices from item waits already stored.
@@ -1201,6 +1217,9 @@ components:
       properties:
         id:
           type: string
+        assistantId:
+          description: The assistant whose ledger holds the item.
+          type: string
         intentRevision:
           type: integer
         revision:
@@ -1283,6 +1302,12 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PersonalAgentItemHelper"
+        activity:
+          $ref: "#/components/schemas/PersonalAgentItemActivity"
+          x-go-type-skip-optional-pointer: false
+        holder:
+          $ref: "#/components/schemas/PersonalAgentItemHolder"
+          x-go-type-skip-optional-pointer: false
         needsYou:
           description: >-
             What waits on the person for this open item (Needs you), newest
@@ -1293,6 +1318,73 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PersonalAgentItemNeedsYou"
+    PersonalAgentItemActivityTier:
+      description: >-
+        How much the item asks of the person now: you (it waits on them),
+        attention (something went wrong and nobody is on it), running (work
+        is underway) or quiet.
+      type: string
+      enum:
+        - you
+        - attention
+        - running
+        - quiet
+      x-go-type: string
+    PersonalAgentItemActivity:
+      description: >-
+        What is happening on the item now, derived by Foundry from its holder,
+        helpers, latest dispatch and requests when the item is read; never
+        stored.
+      type: object
+      required:
+        - tier
+        - reason
+      additionalProperties: false
+      properties:
+        tier:
+          $ref: "#/components/schemas/PersonalAgentItemActivityTier"
+        reason:
+          description: >-
+            Why, as a code: request, unread_answer, helper_stuck,
+            holder_running, helper_running, dispatching,
+            assistant_answering, holder_failed, helper_failed,
+            dispatch_failed, dispatch_cancelled, device_offline,
+            claimed_working_idle, waiting_external, not_started, in_review,
+            paused, person_owned or closed.
+          type: string
+        since:
+          description: When the reason began (RFC 3339), when known.
+          type: string
+        sessionId:
+          description: The session the reason is about, if one.
+          type: string
+        deviceId:
+          description: The computer the reason waits on, if one.
+          type: string
+    PersonalAgentItemHolder:
+      description: The session that holds the item, as it stands now.
+      type: object
+      required:
+        - sessionId
+        - status
+      additionalProperties: false
+      properties:
+        sessionId:
+          type: string
+        status:
+          description: Its session's status (queued, running, blocked, completed, failed or canceled).
+          type: string
+        model:
+          type: string
+        effort:
+          description: >-
+            Its session's chosen effort for its runtime (claudeEffort,
+            codexReasoningEffort or antigravityEffort); absent for the
+            runtime's default.
+          type: string
+        lastTurnFailed:
+          description: Its latest turn failed.
+          type: boolean
     PersonalAgentItemNeedsYou:
       description: >-
         One Needs you entry stuck on an item: what it asks, in its source's
@@ -1381,6 +1473,32 @@ components:
         homeMessage:
           $ref: "#/components/schemas/PersonalAgentItemHomeMessage"
           x-go-type-skip-optional-pointer: false
+    PersonalAgentItemThread:
+      description: >-
+        GET /api/personal-agent/items/{id}/thread: the item's own
+        conversation with the assistant as its page first shows it. Query
+        eventsLimit (default 200, at most 1000) is the budget of events of
+        the whole read. sessions are the newest conversation sessions, oldest
+        first, each with its newest events and, as GET
+        /api/agent-session-threads/{id} returns them, eventsBefore (only the
+        oldest one may have older events, paged through GET
+        /api/agent-sessions/{id}?eventsBefore=), eventsAfter and panel.
+        earlier are the sessions before those, oldest first, as list
+        summaries without events.
+      type: object
+      required:
+        - sessions
+        - earlier
+      additionalProperties: false
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: ./sessions.yaml#/components/schemas/AgentSession
+        earlier:
+          type: array
+          items:
+            $ref: ./sessions.yaml#/components/schemas/AgentSession
     PersonalAgentItemHomeMessage:
       description: >-
         The person's message on the Assistant home the item came from: the

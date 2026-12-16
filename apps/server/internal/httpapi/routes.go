@@ -737,6 +737,7 @@ func (s *Server) routeTable() []route {
 		fn("GET /api/personal-agent/items/report", s.handleReportPersonalAgentItems, personOnly()),
 		fn("GET /api/personal-agent/items/{id}", s.handleGetPersonalAgentItem, personOnly()),
 		fn("PUT /api/personal-agent/items/{id}", s.handleEditPersonalAgentItem, personOnly()),
+		fn("GET /api/personal-agent/items/{id}/thread", s.handleGetPersonalAgentItemThread, personOnly()),
 		fn("POST /api/personal-agent/items/{id}/seen", s.handleMarkPersonalAgentItemSeen, personOnly()),
 		fn("POST /api/personal-agent/items/{id}/deliverables/accept", s.handlePersonalAgentDeliverableAction("accept"), personOnly()),
 		fn("POST /api/personal-agent/items/{id}/deliverables/reject", s.handlePersonalAgentDeliverableAction("reject"), personOnly()),

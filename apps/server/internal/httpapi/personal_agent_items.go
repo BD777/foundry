@@ -139,6 +139,7 @@ func (s *Server) observeItemChanges() {
 	if source, ok := s.store.(store.PersonalAgentItemChangeSource); ok {
 		source.ObservePersonalAgentItemChanges(func(change store.PersonalAgentItemChange) {
 			s.assistant.ItemChanged(change)
+			s.assistant.ItemWatch().ItemsChanged(store.PersonalAgentItemRef{AssistantID: change.AssistantID, ItemID: change.ItemID})
 			// Every change, including one to an item with no home of its own
 			// (an inbox item): its waits are kept here, never when read.
 			s.itemChangedForWaits(change)
@@ -232,12 +233,6 @@ func (s *Server) writePersonalAgentItemPage(w http.ResponseWriter, r *http.Reque
 	if userID == "" {
 		userID = agent.UserID
 	}
-	timer.mark("needsYouByItem")
-	needsYou, err := s.needsYouByItem(ctx, userID)
-	if err != nil {
-		writeResult(w, nil, err)
-		return
-	}
 	timer.mark("readItemHelperFacts")
 	facts, err := s.readItemHelperFacts(ctx, page.Helpers)
 	if err != nil {
@@ -252,11 +247,10 @@ func (s *Server) writePersonalAgentItemPage(w http.ResponseWriter, r *http.Reque
 			writeResult(w, nil, err)
 			return
 		}
-		view.NeedsYou = needsYou[item.ID]
 		items = append(items, view)
 	}
-	timer.mark("itemAnswers")
-	if err := s.withItemAnswers(ctx, agent.ID, items); err != nil {
+	timer.mark("itemRuntimes")
+	if err := s.withItemRuntimes(ctx, userID, page.Items, page.Helpers, items); err != nil {
 		writeResult(w, nil, err)
 		return
 	}
@@ -268,19 +262,19 @@ func (s *Server) writePersonalAgentItemPage(w http.ResponseWriter, r *http.Reque
 	writeResult(w, list, nil)
 }
 
-// withItemAnswers sets each item's conversation unread marker (DEV-419).
-func (s *Server) withItemAnswers(ctx context.Context, assistantID string, items []store.PersonalAgentItem) error {
-	ids := make([]string, len(items))
-	for i, item := range items {
-		ids[i] = item.ID
-	}
-	answers, err := s.store.PersonalAgentItemAnswers(ctx, assistantID, ids)
+// withItemRuntimes sets what Foundry derives for each item when read
+// (assistant.ItemRuntimes, the one assembly read_list shows too): its
+// activity, holder, Needs you entries and unread marker (DEV-419, DEV-422).
+func (s *Server) withItemRuntimes(ctx context.Context, userID string, items []store.PersonalAgentListItem, helpers map[string][]store.PersonalAgentTask, views []store.PersonalAgentItem) error {
+	runtimes, err := s.assistant.ItemRuntimes(ctx, userID, items, helpers, time.Now())
 	if err != nil {
 		return err
 	}
-	for i := range items {
-		answer := answers[items[i].ID]
-		items[i].AnswerAt, items[i].AnswerUnread = answer.AnswerAt, answer.Unread
+	for i := range views {
+		runtime := runtimes[views[i].ID]
+		activity := runtime.Activity
+		views[i].Activity, views[i].Holder, views[i].NeedsYou = &activity, runtime.Holder, runtime.NeedsYou
+		views[i].AnswerAt, views[i].AnswerUnread = runtime.Answer.AnswerAt, runtime.Answer.Unread
 	}
 	return nil
 }
@@ -313,19 +307,23 @@ func (s *Server) handleGetPersonalAgentItem(w http.ResponseWriter, r *http.Reque
 		writeResult(w, nil, err)
 		return
 	}
-	view, err := s.personalAgentItemWithHelpers(ctx, agent.ID, item)
+	helpers, err := s.store.ListPersonalAgentItemHelpers(ctx, agent.ID, item.ID)
 	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
-	needsYou, err := s.needsYouByItem(ctx, agent.UserID)
+	facts, err := s.readItemHelperFacts(ctx, map[string][]store.PersonalAgentTask{item.ID: helpers})
 	if err != nil {
 		writeResult(w, nil, err)
 		return
 	}
-	view.NeedsYou = needsYou[item.ID]
+	view, err := facts.itemView(ctx, item, helpers)
+	if err != nil {
+		writeResult(w, nil, err)
+		return
+	}
 	views := []store.PersonalAgentItem{view}
-	if err := s.withItemAnswers(ctx, agent.ID, views); err != nil {
+	if err := s.withItemRuntimes(ctx, agent.UserID, []store.PersonalAgentListItem{item}, map[string][]store.PersonalAgentTask{item.ID: helpers}, views); err != nil {
 		writeResult(w, nil, err)
 		return
 	}
@@ -335,10 +333,15 @@ func (s *Server) handleGetPersonalAgentItem(w http.ResponseWriter, r *http.Reque
 		writeResult(w, nil, err)
 		return
 	}
-	history, err := s.itemModelHistory(r, view)
-	if err != nil {
-		writeResult(w, nil, err)
-		return
+	// Model history costs reads per helper: only the tab that shows it asks
+	// (?modelHistory=1, or a page of one helper's).
+	var history []store.ItemSessionModelHistory
+	if query := r.URL.Query(); query.Get("modelHistory") == "1" || query.Get("modelHistorySessionId") != "" {
+		history, err = s.itemModelHistory(r, view)
+		if err != nil {
+			writeResult(w, nil, err)
+			return
+		}
 	}
 	homeMessage, err := s.itemHomeMessage(ctx, agent.ID, item)
 	if err != nil {
@@ -799,6 +802,7 @@ func (facts itemHelperFacts) itemView(ctx context.Context, item store.PersonalAg
 	}
 	return store.PersonalAgentItem{
 		ID:              item.ID,
+		AssistantID:     item.AssistantID,
 		IntentRevision:  int(item.IntentRevision),
 		Revision:        int(item.Revision),
 		Owner:           item.Owner,
@@ -843,6 +847,7 @@ func (facts itemHelperFacts) helperView(task store.PersonalAgentTask) store.Pers
 	}
 	if session, ok := facts.sessions[task.SessionID]; ok && task.SessionID != "" {
 		helper.Archived = session.ArchivedAt != ""
+		helper.Model, helper.Effort = session.Model, session.Effort
 		if task.PersonTracked {
 			helper.StartedAt = session.StartedAt
 		}

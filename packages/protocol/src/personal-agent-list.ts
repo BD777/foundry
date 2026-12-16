@@ -13,6 +13,8 @@ import type {
 export type {
   PersonalAgentCompletionEvidence,
   PersonalAgentItem,
+  PersonalAgentItemActivity,
+  PersonalAgentItemActivityTier,
   PersonalAgentItemDetail,
   ItemSessionModelHistory,
   SessionModelBindingFacts,
@@ -23,7 +25,9 @@ export type {
   PersonalAgentItemEventDetail,
   PersonalAgentItemEventKind,
   PersonalAgentItemHelper,
+  PersonalAgentItemHolder,
   PersonalAgentItemList,
+  PersonalAgentItemThread,
   PersonalAgentItemOrigin,
   PersonalAgentItemOriginKind,
   PersonalAgentItemOwner,

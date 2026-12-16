@@ -126,9 +126,10 @@ func (s *Service) stallNoticeAfter() time.Duration {
 	return cmp.Or(s.DispatchStallNoticeAfter, defaultDispatchStallNoticeAfter)
 }
 
-// noticeOperation tells whoever follows the step's item (ItemSignalTarget)
-// that the step stalls or failed before a session took it; with no one
-// following, the notice waits on the item for the next one.
+// noticeOperation tells the conversation that dispatched the step, while it
+// follows the item, else whoever follows the item (ItemSignalTarget), that
+// the step stalls, failed or was cancelled before a session took it; with no
+// one following, the notice waits on the item for the next one.
 func (s *Service) noticeOperation(ctx context.Context, op store.PersonalAgentOperation) {
 	agent, err := s.store.GetAssistant(ctx, op.AssistantID)
 	if err != nil {
@@ -141,9 +142,12 @@ func (s *Service) noticeOperation(ctx context.Context, op store.PersonalAgentOpe
 	language := personalagent.LanguageOf(agent.Settings, s.AccountLocale(ctx, agent.UserID))
 	text := operationNoticeText(language, op, time.Now())
 	notice := store.AgentSessionNotice{Kind: store.NoticeKindDispatchStalled, Title: op.StepKey, SessionID: op.ConflictSessionID, WorkspaceID: op.WorkspaceID, ItemID: op.ItemID}
-	target := s.ItemSignalTarget(ctx, store.PersonalAgentItemRef{AssistantID: op.AssistantID, ItemID: op.ItemID})
-	if target.SessionID != "" && s.tell(ctx, target.SessionID, store.NoticeKindDispatchStalled, text, notice) {
-		log.Printf("personal agent operation %s: told %s of %s", op.ID, target.SessionID, op.NoticedReason)
+	target := s.CurrentPart(ctx, op.SourceSessionID)
+	if !s.liveItemFollower(ctx, op.AssistantID, target, "") {
+		target = s.ItemSignalTarget(ctx, store.PersonalAgentItemRef{AssistantID: op.AssistantID, ItemID: op.ItemID}).SessionID
+	}
+	if target != "" && s.tell(ctx, target, store.NoticeKindDispatchStalled, text, notice) {
+		log.Printf("personal agent operation %s: told %s of %s", op.ID, target, op.NoticedReason)
 		return
 	}
 	s.queueNotice(ctx, SignalTarget{AssistantID: op.AssistantID, ItemID: op.ItemID}, op.SourceSessionID, store.NoticeKindDispatchStalled, text, "operation:"+op.ID, notice)
@@ -155,9 +159,12 @@ var operationNoticeTexts = map[string][2]string{
 		"The dispatched step %q (item %s, %s) has no session yet: waiting %d minutes over %d attempts, reason %s. %sFoundry keeps retrying it."},
 	"failed": {"派发步骤 %q（条目 %s，%s）失败了，没有会话接手：原因 %s。%s它不会再自动重试；需要时用新的 stepKey 再次 dispatch_item。",
 		"The dispatched step %q (item %s, %s) failed before any session took it: reason %s. %sIt is not retried; dispatch_item again with a new stepKey when needed."},
-	"conflict": {"会话 %s 仍在执行这个条目：等它结束，或用 send_message 直接接续它。", "Session %s still runs this item: wait for it to end, or continue it with send_message. "},
-	"busy":     {"目标会话 %s 正在运行：等它空闲后才会接手。", "The target session %s is running; it takes the step once idle. "},
-	"session":  {"相关会话：%s。", "Session: %s. "},
+	"cancelled": {"派发步骤 %q（条目 %s，%s）在会话接手前被取消：原因 %s。%s它不会再自动重试；需要时用新的 stepKey 再次 dispatch_item。",
+		"The dispatched step %q (item %s, %s) was cancelled before any session took it: reason %s. %sIt is not retried; dispatch_item again with a new stepKey when needed."},
+	"intentChanged": {"派发之后，条目的文字、时间、状态、归属工作区或模式变了，这一步按旧意图登记，不再执行。", "The item's text, time, status, home workspace or mode changed after the step was dispatched, so it no longer runs under the old intent. "},
+	"conflict":      {"会话 %s 仍在执行这个条目：等它结束，或用 send_message 直接接续它。", "Session %s still runs this item: wait for it to end, or continue it with send_message. "},
+	"busy":          {"目标会话 %s 正在运行：等它空闲后才会接手。", "The target session %s is running; it takes the step once idle. "},
+	"session":       {"相关会话：%s。", "Session: %s. "},
 }
 
 func operationNoticeText(language string, op store.PersonalAgentOperation, now time.Time) string {
@@ -172,9 +179,14 @@ func operationNoticeText(language string, op store.PersonalAgentOperation, now t
 		advice = say("busy", op.ConflictSessionID)
 	case op.ConflictSessionID != "":
 		advice = say("session", op.ConflictSessionID)
+	case op.Reason == "intent_changed":
+		advice = say("intentChanged")
 	}
-	if op.Status == "failed" {
+	switch op.Status {
+	case "failed":
 		return say("failed", op.StepKey, op.ItemID, op.ID, op.Reason, advice)
+	case "cancelled":
+		return say("cancelled", op.StepKey, op.ItemID, op.ID, op.Reason, advice)
 	}
 	minutes := 0
 	if since, ok := parsePATime(op.WaitingSince); ok {

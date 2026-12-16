@@ -25,8 +25,12 @@ import (
 // notify field, so nothing here names a connector.
 
 // personNotifyKinds are the notice kinds a sink may receive. A new kind is
-// added here and in the Web setting together.
+// added here and in the Web setting together. noticeKindAttention (an item
+// still in attention, DEV-422) is not one yet: its card waits for the
+// person's approval.
 var personNotifyKinds = []string{"question", "approval", "hand_over", "ask"}
+
+const noticeKindAttention = "attention"
 
 // Reasons a self-chat discovery did not fill the notice chat. The Web maps
 // each to its own copy.

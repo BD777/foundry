@@ -95,6 +95,10 @@ func TestAssistantOneWayItemSteeringAndIsolatedSignals(t *testing.T) {
 	// must NEVER wake Home; instead it starts the item's own conversation and
 	// hands off HolderSessionID away from Home.
 	legacy := addConversationItem(t, f, agent, f.aliceID, "助理路由准确率", store.PersonalAgentItemOwnerAssistant)
+	legacy.Plan = &store.PersonalAgentItemPlan{Mode: "execute", Progress: "working"}
+	if legacy, err = f.db.SavePersonalAgentItem(ctx, store.PersonalAgentActorAssistant, legacy); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := f.db.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, agent.ID, legacy.ID, home.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +106,9 @@ func TestAssistantOneWayItemSteeringAndIsolatedSignals(t *testing.T) {
 	if target.SessionID != "" || !target.NeedsItemConversation || target.PreviousHolderID != home.ID || target.PreviousHolderState != "home" {
 		t.Fatalf("legacy home-held signal target = %+v, want NeedsItemConversation replacing home %s", target, home.ID)
 	}
-	f.server.sweepIdleItems(ctx, time.Now().Add(48*time.Hour))
+	watch := f.server.assistant.ItemWatch()
+	watch.Now = func() time.Time { return time.Now().Add(48 * time.Hour) }
+	watch.Sweep(ctx)
 	legacyRun := f.daemon.nextChatRun()
 	if legacyRun.Session.ID == home.ID {
 		t.Fatalf("idle signal for legacy item woke Assistant Home %s", home.ID)
@@ -110,8 +116,8 @@ func TestAssistantOneWayItemSteeringAndIsolatedSignals(t *testing.T) {
 	if legacyRun.Session.WorkspaceAccess != store.SessionWorkspaceAccessRead {
 		t.Fatalf("bootstrapped item conversation workspace access = %q, want read", legacyRun.Session.WorkspaceAccess)
 	}
-	if legacyRun.Session.Input.InputSource == nil || legacyRun.Session.Input.InputSource.NoticeKind != itemIdleNoticeKind {
-		t.Fatalf("bootstrapped idle inputSource = %+v, want %s", legacyRun.Session.Input.InputSource, itemIdleNoticeKind)
+	if legacyRun.Session.Input.InputSource == nil || legacyRun.Session.Input.InputSource.NoticeKind != assistant.ItemAttentionNoticeKind {
+		t.Fatalf("bootstrapped inputSource = %+v, want %s", legacyRun.Session.Input.InputSource, assistant.ItemAttentionNoticeKind)
 	}
 	f.daemon.complete(legacyRun.Session, "已检查并在事项内跟进。")
 	waitForStatus(t, f.db, legacyRun.Session.ID, "completed")
@@ -129,6 +135,9 @@ func TestAssistantOneWayItemSteeringAndIsolatedSignals(t *testing.T) {
 	}
 	if facts := idleFacts(t, f.server, home.ID); len(facts) != 0 {
 		t.Fatalf("Home received idle facts: %+v", facts)
+	}
+	if facts := noticeFacts(t, f.server, home.ID, assistant.ItemAttentionNoticeKind); len(facts) != 0 {
+		t.Fatalf("Home received attention facts: %+v", facts)
 	}
 }
 

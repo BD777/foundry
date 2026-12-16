@@ -22,7 +22,8 @@ import (
 // link) reports to whoever follows the item, in this order:
 //
 //  1. the item's holder (its own item conversation or a workspace session),
-//     while live (not archived, not canceled, never the assistant's home);
+//     while live (not archived, canceled or failed, never the assistant's
+//     home);
 //  2. the non-home conversation following its task (if live);
 //  3. the non-home follower session the signal's own rule names (if live);
 //  4. the item's own latest item conversation (if live);
@@ -209,7 +210,9 @@ func (s *Service) liveFollower(ctx context.Context, sessionID, self string) bool
 }
 
 // liveItemFollower is liveFollower for an item signal: the assistant's home
-// conversation is never a valid item follower (DEV-357).
+// conversation is never a valid item follower (DEV-357), nor one whose last
+// turn failed: its model may fail the same way again, so the item's signals
+// start a new item conversation on the current coordinator instead (DEV-422).
 func (s *Service) liveItemFollower(ctx context.Context, assistantID, sessionID, self string) bool {
 	if sessionID == "" || sessionID == self {
 		return false
@@ -218,7 +221,7 @@ func (s *Service) liveItemFollower(ctx context.Context, assistantID, sessionID, 
 	if err != nil {
 		return false
 	}
-	if session.ArchivedAt != "" || session.Status == "canceled" ||
+	if session.ArchivedAt != "" || session.Status == "canceled" || session.Status == "failed" ||
 		(session.Role != "" && session.Role != store.AgentSessionRolePersonalAgent) {
 		return false
 	}

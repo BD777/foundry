@@ -1,50 +1,13 @@
 import type {
   PersonalAgentItem,
-  PersonalAgentItemHelper,
-  PersonalAgentOperationSummary,
+  PersonalAgentItemDeliverable,
   PersonalAgentItemReport,
   PersonalAgentItemReportKind,
 } from "@bd777/foundry-protocol";
 
-// 「事项」 as the side card and the items page read it. Everything here is
-// derived from stored facts (owner, status, helpers, times); nothing decides
-// what an item means.
-
-/** The state shown by the item's lead and status text. */
-export type ItemMark =
-  | { kind: "person" }
-  | { kind: "closed"; state: "done" | "dropped" }
-  | {
-      kind: "assistant";
-      state: "asking";
-      count: number;
-      helper?: PersonalAgentItemHelper;
-    }
-  | {
-      kind: "assistant";
-      state: "running" | "queued";
-      helper: PersonalAgentItemHelper;
-    }
-  | { kind: "assistant"; state: "idle" };
-
-export function itemMark(item: PersonalAgentItem): ItemMark {
-  if (item.status !== "open") return { kind: "closed", state: item.status };
-  if (item.owner === "person") return { kind: "person" };
-  const asking = item.helpers.filter((helper) => helper.status === "asking");
-  // The Needs you entries can already include the helpers' questions.
-  const count =
-    item.needsYou?.filter((entry) => entry.source !== "notice").length ??
-    asking.length;
-  if (count > 0)
-    return { kind: "assistant", state: "asking", count, helper: asking[0] };
-  const running = item.helpers.find((helper) => helper.status === "running");
-  if (running) return { kind: "assistant", state: "running", helper: running };
-  const queued = item.helpers.find((helper) => helper.status === "queued");
-  if (queued) return { kind: "assistant", state: "queued", helper: queued };
-  return { kind: "assistant", state: "idle" };
-}
-
-export { hasUnreadReply } from "../../lib/item-replies";
+// 「事项」 as the side card and the items page read it: dates, ranges,
+// headlines and counts of stored facts. What is happening on an item is its
+// activity (item-activity.ts), never derived here.
 
 /** Local midnight at the start of `now`'s day. */
 export function startOfLocalDay(now = new Date()): Date {
@@ -320,99 +283,18 @@ export function itemsFilterQuery(filter: string): {
   return filter === inboxFilter ? { inbox: true } : { workspace: filter };
 }
 
+/** A delivered deliverable the person has not accepted yet. */
+export function awaitsAcceptance(value: PersonalAgentItemDeliverable): boolean {
+  return value.state === "delivered" && !value.acceptedAt;
+}
+
 export function deliverableCount(item: PersonalAgentItem) {
   const rows = item.plan?.deliverables;
   if (!rows?.length) return undefined;
   return {
     delivered: rows.filter(({ state }) => state === "delivered").length,
     total: rows.filter(({ state }) => state !== "dropped").length,
+    /** Waiting for the person's acceptance: secondary text, never a request. */
+    awaiting: item.archivedAt ? 0 : rows.filter(awaitsAcceptance).length,
   };
-}
-
-/**
- * The step dispatched for an item that no session took yet: its latest
- * operation while it is still being sent or waits, or when it failed before
- * any session started.
- */
-export function itemDispatch(
-  item: PersonalAgentItem,
-  operations: PersonalAgentOperationSummary[],
-): PersonalAgentOperationSummary | undefined {
-  if (item.status !== "open") return undefined;
-  const latest = operations
-    .filter((op) => op.itemId === item.id)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  if (!latest || latest.sessionId) return undefined;
-  return ["pending", "dispatching", "waiting", "failed"].includes(latest.status)
-    ? latest
-    : undefined;
-}
-
-/** What actually runs for an open item: a helper, a step being sent, a stalled or failed step, or nothing. */
-export type ItemRunState =
-  | "running"
-  | "queued"
-  | "dispatching"
-  | "stalled"
-  | "dispatchFailed"
-  | "notRunning";
-
-export function itemRunState(
-  item: PersonalAgentItem,
-  operations: PersonalAgentOperationSummary[],
-): ItemRunState {
-  if (item.helpers.some((helper) => helper.status === "running"))
-    return "running";
-  if (item.helpers.some((helper) => helper.status === "queued"))
-    return "queued";
-  switch (itemDispatch(item, operations)?.status) {
-    case "pending":
-    case "dispatching":
-      return "dispatching";
-    case "waiting":
-      return "stalled";
-    case "failed":
-      return "dispatchFailed";
-    default:
-      return "notRunning";
-  }
-}
-
-/** Operation reasons with their own text under `planning.reasons`. */
-const operationReasons = [
-  "existing_owner_busy",
-  "worker_update_required",
-  "owner_configuration_differs",
-  "execution_configuration_unavailable",
-  "device_offline",
-  "assistant_paused",
-  "dependency_pending",
-  "existing_owner_conflict",
-  "owner_permission_required",
-  "dispatch_unavailable",
-  "execution_completed_requires_evidence",
-  "execution_failed",
-  "execution_cancelled",
-  "intent_changed",
-  "owner_input_changed_requires_evidence",
-  "execution_policy_limit",
-  "cancelled_before_dispatch",
-];
-
-/** The `planning.reasons` key of an operation reason; undefined when it has none (show the code). */
-export function operationReasonKey(reason?: string): string | undefined {
-  const code = reason?.split(":")[0] ?? "";
-  return operationReasons.includes(code) ? code : undefined;
-}
-
-/** Whole minutes an operation has waited for its current reason, at `now`. */
-export function operationWaitMinutes(
-  op: Pick<PersonalAgentOperationSummary, "waitingSince">,
-  now = new Date(),
-): number | undefined {
-  if (!op.waitingSince) return undefined;
-  const since = Date.parse(op.waitingSince);
-  return Number.isNaN(since)
-    ? undefined
-    : Math.max(0, Math.floor((now.getTime() - since) / 60_000));
 }

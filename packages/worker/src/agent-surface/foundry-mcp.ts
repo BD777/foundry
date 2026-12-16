@@ -47,6 +47,13 @@ export async function runMcpServer(
         message.params.arguments ?? {},
       );
     const started = Date.now();
+    // The client sees a compact surface (core tools + foundry_tools); the
+    // runner judging whether a turn can be repeated needs every tool's
+    // annotation, so the marker carries the full catalog's read-only names.
+    const readOnlyTools =
+      readyFile && message.method === "tools/list"
+        ? readOnlyToolNames(client)
+        : undefined;
     let reply: unknown;
     try {
       reply = await client.mcp(message);
@@ -86,6 +93,7 @@ export async function runMcpServer(
           token: { at: tokenStarted, durationMs: tokenFinished - tokenStarted },
           initialized,
           catalog: { at: started, durationMs: Date.now() - started },
+          readOnlyTools: await readOnlyTools,
         }),
         { mode: 0o600, fsync: false, hardenParent: false, createParent: false },
       ).catch(() => undefined);
@@ -111,5 +119,34 @@ export async function runMcpServer(
       }
       await forward(message);
     }
+  }
+}
+
+/** Names of the tools whose definition carries MCP's readOnlyHint, from the
+ * caller's full catalog; undefined when the catalog cannot be read. */
+async function readOnlyToolNames(
+  client: FoundryClient,
+): Promise<string[] | undefined> {
+  try {
+    const reply = (await client.mcp(
+      { jsonrpc: "2.0", id: "foundry-read-only-tools", method: "tools/list" },
+      { surface: "full" },
+    )) as {
+      result?: {
+        tools?: Array<{
+          name?: unknown;
+          annotations?: { readOnlyHint?: unknown };
+        }>;
+      };
+    } | null;
+    const tools = reply?.result?.tools;
+    if (!Array.isArray(tools)) return undefined;
+    return tools.flatMap((tool) =>
+      typeof tool?.name === "string" && tool.annotations?.readOnlyHint === true
+        ? [tool.name]
+        : [],
+    );
+  } catch {
+    return undefined;
   }
 }

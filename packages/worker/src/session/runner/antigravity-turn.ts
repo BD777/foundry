@@ -163,26 +163,28 @@ async function configureFoundryMcp(
     : undefined;
   // agy 1.5.25 imposes a separate 10 s preload deadline on ACP mcpServers.
   // Native config avoids that deadline and preserves agy's default tool-call timeout.
-  await writePrivateJSONAtomicAsync(join(geminiDir, configPath), {
-    ...config,
-    mcpServers: {
-      ...config.mcpServers,
-      foundry: {
-        command: process.execPath,
-        args: [
-          fileURLToPath(new URL("../../foundry-cli.js", import.meta.url)),
-          "mcp",
-        ],
-        env: {
-          FOUNDRY_SERVER_URL: serverURL,
-          FOUNDRY_WORKSPACE_ID,
-          FOUNDRY_SESSION_ID: session.id,
-          FOUNDRY_MCP_SESSION_TOKEN_URL: tokenURL,
-          FOUNDRY_MCP_READY_FILE: readyFile,
-        },
+  const mcpServers = {
+    ...config.mcpServers,
+    foundry: {
+      command: process.execPath,
+      args: [
+        fileURLToPath(new URL("../../foundry-cli.js", import.meta.url)),
+        "mcp",
+      ],
+      env: {
+        FOUNDRY_SERVER_URL: serverURL,
+        FOUNDRY_WORKSPACE_ID,
+        FOUNDRY_SESSION_ID: session.id,
+        FOUNDRY_MCP_SESSION_TOKEN_URL: tokenURL,
+        FOUNDRY_MCP_READY_FILE: readyFile,
       },
     },
+  };
+  await writePrivateJSONAtomicAsync(join(geminiDir, configPath), {
+    ...config,
+    mcpServers,
   });
+  return Object.keys(mcpServers);
 }
 
 async function waitForFoundryMcp(
@@ -274,14 +276,82 @@ function quotaPool(model: string | undefined): string {
  * safe after a provider failure. */
 const readOnlyToolKinds = new Set(["read", "search", "think"]);
 
+function rawInputField(input: Record<string, unknown>, names: string[]) {
+  for (const name of names) if (input[name] !== undefined) return input[name];
+}
+
+/** Whether a tool call is a Foundry MCP call to a tool annotated read-only
+ * (`readOnlyTools`, from the bridge's catalog). agy reports an MCP call as
+ * `MCP Tool <name>` with `call_mcp_tool` arguments (server, tool, arguments);
+ * without a server name the call is Foundry's only when Foundry is the one
+ * MCP server configured for the turn. `foundry_tools` only searches, or calls
+ * the tool it names. */
+function readOnlyFoundryMcpCall(
+  title: string | undefined,
+  rawInput: unknown,
+  readOnlyTools: ReadonlySet<string>,
+  mcpServers: readonly string[],
+): boolean {
+  const input =
+    rawInput && typeof rawInput === "object" && !Array.isArray(rawInput)
+      ? (rawInput as Record<string, unknown>)
+      : {};
+  const titled = /^MCP Tool (\S+)$/.exec(title?.trim() ?? "")?.[1];
+  const tool = rawInputField(input, ["ToolName", "toolName", "tool_name"]);
+  const name = typeof tool === "string" ? tool : titled;
+  if (!name) return false;
+  const server = rawInputField(input, [
+    "ServerName",
+    "serverName",
+    "server_name",
+  ]);
+  if (
+    typeof server === "string"
+      ? server !== "foundry"
+      : mcpServers.length !== 1 || mcpServers[0] !== "foundry"
+  )
+    return false;
+  if (name !== "foundry_tools") return readOnlyTools.has(name);
+  let args =
+    rawInputField(input, ["Arguments", "arguments", "args"]) ??
+    (typeof tool === "string" ? undefined : input);
+  if (typeof args === "string") {
+    try {
+      args = JSON.parse(args);
+    } catch {
+      return false;
+    }
+  }
+  if (!args || typeof args !== "object") return false;
+  const meta = args as { op?: unknown; name?: unknown };
+  return (
+    meta.op === "search" ||
+    (meta.op === "call" &&
+      typeof meta.name === "string" &&
+      readOnlyTools.has(meta.name))
+  );
+}
+
+type RetryClass = "auth" | "transient" | "invalidArgument";
+
+const retryLimits: Record<RetryClass, number> = {
+  auth: 1,
+  transient: 2,
+  invalidArgument: 1,
+};
+
+/** `streamedOutput`: the model had already streamed text or tool calls in
+ * this attempt before the warning arrived. */
 function terminalFailure(
   text: string,
   profile: string,
   model?: string,
-): { reason: string; retry?: "auth" | "transient" } | undefined {
+  streamedOutput = false,
+): { reason: string; retry?: RetryClass } | undefined {
   const end = text.trimEnd();
   const lineStart = end.lastIndexOf("\n") + 1;
   const native = end.slice(lineStart).trim();
+  streamedOutput ||= end.slice(0, lineStart).trim() !== "";
   const warning = /^⚠\uFE0F?\s*/.test(native);
   if (
     /^(?:⚠\uFE0F?\s*)?User location is not supported\.?$/i.test(native) ||
@@ -320,13 +390,26 @@ function terminalFailure(
     code === 404 ||
     /\bNOT_FOUND\b/.test(native) ||
     network;
+  // The Code Assist backend has also ended a stream it had been serving for
+  // thousands of tokens with INVALID_ARGUMENT (400) (gemini-4-neon,
+  // 2026-12-15). The request had been accepted, so that one is retried once;
+  // a 400 before any output stays a failure.
+  const rejectedMidStream =
+    streamedOutput && code === 400 && /\bINVALID_ARGUMENT\b/.test(native);
   return {
     reason:
       "Antigravity " +
       (auth ? "auth" : transient ? "transient service error" : "API error") +
       ": " +
       native,
-    retry: code === 401 ? "auth" : transient ? "transient" : undefined,
+    retry:
+      code === 401
+        ? "auth"
+        : transient
+          ? "transient"
+          : rejectedMidStream
+            ? "invalidArgument"
+            : undefined,
   };
 }
 
@@ -721,11 +804,20 @@ export async function runAntigravityWorkspaceSession(
     const bypass = permission === "bypassPermissions";
     if (bypass) invocation.args.push("--dangerously-skip-permissions");
     // Set once the turn may have changed something outside the conversation
-    // (a tool that is not a read or search, or a question to the person), so
-    // re-sending the prompt after a provider failure could repeat it.
+    // (a question to the person), so re-sending the prompt after a provider
+    // failure could repeat it. Tool calls that may change something are
+    // judged per call in `unsafeTools`, as their details arrive.
     let unsafeToRepeat = false;
+    const unsafeTools = new Set<string>();
     const toolKinds = new Map<string, string>();
+    // From the Foundry MCP bridge's catalog and this turn's MCP config.
+    let foundryReadOnlyTools = new Set<string>();
+    let mcpServerNames: string[] = [];
     let terminalText = "";
+    // Whether this attempt streamed model output, and whether it had when
+    // the last native warning started.
+    let attemptOutput = false;
+    let outputBeforeWarning = false;
     const openClient = () =>
       new AcpClient(invocation, cwd, {
         acceptUpdate: () => prompting,
@@ -737,7 +829,10 @@ export async function runAntigravityWorkspaceSession(
             kind === "agent_thought_chunk"
           ) {
             if (firstTokenAt === undefined) firstTokenAt = Date.now();
-            if (update.content?.type !== "text") return;
+            if (update.content?.type !== "text") {
+              attemptOutput = true;
+              return;
+            }
             if (streamKind !== kind) {
               streamKind = kind;
               streamText = "";
@@ -750,11 +845,14 @@ export async function runAntigravityWorkspaceSession(
                 /^\s*(?:⚠|User location is not supported)/i.test(
                   update.content.text,
                 )
-              )
+              ) {
                 terminalText = "";
+                outputBeforeWarning = attemptOutput;
+              }
               terminalText += update.content.text;
               response = streamText;
             }
+            attemptOutput = true;
             await emit(
               sessionEventLabels.responseStream,
               streamText,
@@ -768,10 +866,22 @@ export async function runAntigravityWorkspaceSession(
               },
             );
           } else if (kind === "tool_call" || kind === "tool_call_update") {
+            attemptOutput = true;
             if (typeof update.kind === "string")
               toolKinds.set(update.toolCallId, update.kind);
-            if (!readOnlyToolKinds.has(toolKinds.get(update.toolCallId) ?? ""))
-              unsafeToRepeat = true;
+            if (update.rawInput !== undefined)
+              toolRawInputs.set(update.toolCallId, update.rawInput);
+            if (
+              readOnlyToolKinds.has(toolKinds.get(update.toolCallId) ?? "") ||
+              readOnlyFoundryMcpCall(
+                update.title ?? tools.get(update.toolCallId)?.title,
+                toolRawInputs.get(update.toolCallId),
+                foundryReadOnlyTools,
+                mcpServerNames,
+              )
+            )
+              unsafeTools.delete(update.toolCallId);
+            else unsafeTools.add(update.toolCallId);
             streamKind = "";
             const status =
               update.status === "completed" || update.status === "failed"
@@ -786,9 +896,6 @@ export async function runAntigravityWorkspaceSession(
               flushToolInterval(now);
             }
             const previous = tools.get(update.toolCallId);
-            if (update.rawInput !== undefined) {
-              toolRawInputs.set(update.toolCallId, update.rawInput);
-            }
             const { displayText, resultText } = extractAcpToolText(update);
             const message: TranscriptMessage = {
               id: update.toolCallId,
@@ -1031,7 +1138,7 @@ export async function runAntigravityWorkspaceSession(
         const marker = join(geminiDir, `foundry-mcp-${randomUUID()}.ready`);
         try {
           mcpTokenSource = await serveFoundryMcpToken(mcpToken);
-          await configureFoundryMcp(
+          mcpServerNames = await configureFoundryMcp(
             session,
             geminiDir,
             join(antigravityHome(resolvedProfileId), ".gemini"),
@@ -1159,7 +1266,11 @@ export async function runAntigravityWorkspaceSession(
       },
     });
     await emitSetup();
-    const retries = { auth: 0, transient: 0 };
+    const retries: Record<RetryClass, number> = {
+      auth: 0,
+      transient: 0,
+      invalidArgument: 0,
+    };
     let prompt: Awaited<ReturnType<typeof promptBlocks>> | undefined;
     let baselineStepIndex = -1;
     let lastAcpResult: Record<string, unknown> = {};
@@ -1195,52 +1306,62 @@ export async function runAntigravityWorkspaceSession(
             ? await waitForFoundryMcp(readyFile, mcpDeadline, cancel.signal)
             : false;
           trace?.mark("native.mcp_wait", {}, mcpStart);
-          if (ready && trace && readyFile) {
+          let marker: Record<string, unknown> | undefined;
+          if (ready && readyFile) {
             try {
-              const data = JSON.parse(
-                await readFile(readyFile, "utf8"),
-              ) as Record<
-                string,
-                { at: number; durationMs: number } | undefined
-              >;
-              const stages = [
-                ["token", "native.mcp_token"],
-                ["initialized", "native.mcp_initialize"],
-                ["catalog", "native.mcp_catalog"],
-              ] as const;
-              for (const [stage, phase] of stages) {
-                const point = data[stage];
-                if (
-                  point &&
-                  Number.isFinite(point.at) &&
-                  Number.isFinite(point.durationMs) &&
-                  point.at >= (acpStarted ?? 0) &&
-                  point.at <= Date.now() &&
-                  point.durationMs >= 0
-                ) {
-                  trace.mark(
-                    phase,
-                    { durationMs: point.durationMs },
-                    undefined,
-                    point.at,
-                  );
-                }
-              }
-              if (
-                acpStarted !== undefined &&
-                data.token &&
-                data.token.at >= acpStarted &&
-                data.token.at <= Date.now()
-              )
-                trace.mark(
-                  "native.mcp_bridge_start",
-                  { durationMs: data.token.at - acpStarted },
-                  undefined,
-                  acpStarted,
-                );
+              marker = JSON.parse(await readFile(readyFile, "utf8"));
             } catch {
-              // An older CLI or a marker still being written has no sub-spans.
+              // An older CLI or a marker still being written has no details.
             }
+          }
+          const listed = marker?.readOnlyTools;
+          foundryReadOnlyTools = new Set(
+            Array.isArray(listed)
+              ? listed.filter(
+                  (name): name is string => typeof name === "string",
+                )
+              : [],
+          );
+          if (marker && trace) {
+            const data = marker as Record<
+              string,
+              { at: number; durationMs: number } | undefined
+            >;
+            const stages = [
+              ["token", "native.mcp_token"],
+              ["initialized", "native.mcp_initialize"],
+              ["catalog", "native.mcp_catalog"],
+            ] as const;
+            for (const [stage, phase] of stages) {
+              const point = data[stage];
+              if (
+                point &&
+                Number.isFinite(point.at) &&
+                Number.isFinite(point.durationMs) &&
+                point.at >= (acpStarted ?? 0) &&
+                point.at <= Date.now() &&
+                point.durationMs >= 0
+              ) {
+                trace.mark(
+                  phase,
+                  { durationMs: point.durationMs },
+                  undefined,
+                  point.at,
+                );
+              }
+            }
+            if (
+              acpStarted !== undefined &&
+              data.token &&
+              data.token.at >= acpStarted &&
+              data.token.at <= Date.now()
+            )
+              trace.mark(
+                "native.mcp_bridge_start",
+                { durationMs: data.token.at - acpStarted },
+                undefined,
+                acpStarted,
+              );
           }
           mcpTokenSource?.close();
           if (!ready && !mcpRetried) {
@@ -1396,7 +1517,9 @@ export async function runAntigravityWorkspaceSession(
           streamKind = "";
           response = "";
           terminalText = "";
+          attemptOutput = outputBeforeWarning = false;
           unsafeToRepeat = false;
+          unsafeTools.clear();
           continue;
         }
         throw error;
@@ -1418,7 +1541,9 @@ export async function runAntigravityWorkspaceSession(
         streamKind = "";
         response = "";
         terminalText = "";
+        attemptOutput = outputBeforeWarning = false;
         unsafeToRepeat = false;
+        unsafeTools.clear();
         continue;
       }
       if (result.stopReason === "cancelled")
@@ -1427,17 +1552,18 @@ export async function runAntigravityWorkspaceSession(
         terminalText,
         profile.label || resolvedProfileId,
         session.model || profile.model,
+        outputBeforeWarning,
       );
       if (!failure) break;
       const retry = failure.retry;
       if (!retry || !sessionCapabilities?.resume)
         throw new Error(failure.reason);
-      if (unsafeToRepeat)
+      if (unsafeToRepeat || unsafeTools.size > 0)
         throw new Error(
           failure.reason +
             " Not retried automatically: this turn had already run tools that can change things. Send the message again to continue.",
         );
-      if (retries[retry] >= (retry === "auth" ? 1 : 2))
+      if (retries[retry] >= retryLimits[retry])
         throw new Error(
           failure.reason +
             ` (still failing after ${retries[retry]} automatic ${retries[retry] === 1 ? "retry" : "retries"})`,
@@ -1447,7 +1573,7 @@ export async function runAntigravityWorkspaceSession(
       // streamed may appear again below.
       await emit(
         processLabels.modelRetry,
-        `${failure.reason} Retrying the turn (${retries[retry]} of ${retry === "auth" ? 1 : 2}).`,
+        `${failure.reason} Retrying the turn (${retries[retry]} of ${retryLimits[retry]}).`,
         "warning",
         undefined,
         {
@@ -1463,6 +1589,7 @@ export async function runAntigravityWorkspaceSession(
       streamKind = "";
       response = "";
       terminalText = "";
+      attemptOutput = outputBeforeWarning = false;
     }
     const turnEndedAt = Date.now();
     const afterTranscript = await readAntigravityTranscript(

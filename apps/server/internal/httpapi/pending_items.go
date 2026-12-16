@@ -472,7 +472,7 @@ type pendingItemView struct {
 	// entry's time, which the item (recorded later) does not carry (DEV-254).
 	MessageAt string `json:"messageAt,omitempty"`
 	// ItemID, ItemAssistantID and ItemText name the open item the entry is
-	// stuck on (readPendingLinks), when its session works on one.
+	// stuck on (assistant.ReadPendingLinks), when its session works on one.
 	ItemID          string `json:"itemId,omitempty"`
 	ItemAssistantID string `json:"itemAssistantId,omitempty"`
 	ItemText        string `json:"itemText,omitempty"`
@@ -761,7 +761,7 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 			shownItems = append(shownItems, entry.item)
 		}
 	}
-	links, err := s.readPendingLinks(ctx, user, shownItems)
+	links, err := s.assistant.ReadPendingLinks(ctx, user, shownItems)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "read the items pending items are stuck on")
 		return
@@ -782,10 +782,10 @@ func (s *Server) handleListPendingItems(w http.ResponseWriter, r *http.Request) 
 			index := item.QuestionIndex()
 			view.QuestionIndex = &index
 		}
-		link, waitText := links.resolve(item)
+		link, waitText := links.Resolve(item)
 		view.ItemID, view.ItemAssistantID, view.ItemText = link.ItemID, link.AssistantID, link.Text
 		view.ItemWaitText = waitText
-		if found, ok := links.inbox[item.ID]; ok {
+		if found, ok := links.InboxEntry(item.ID); ok {
 			view.MessageAt = found.CreatedAt
 		}
 		if session := entry.session; session != nil {

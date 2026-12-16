@@ -76,7 +76,20 @@ const (
 	// (DEV-415). Surfaces in Needs you with its conclusion and item link so
 	// autonomous completion never vanishes silently into a collapsed fold.
 	PendingSourceItemDone = "item_done"
+	// PendingSourceItemAttention: an item that needed attention, whose
+	// follower was told and that still needs it after the follower's turn
+	// (DEV-422, personalagent/item.Escalate). One entry per episode, keyed
+	// (item, reason, since); it resolves itself once the item settles. It
+	// names its item (WaitItemID) but is not a request of the item's own: the
+	// item's activity stays attention while it is open.
+	PendingSourceItemAttention = "item_attention"
 )
+
+// ItemAttentionPendingKey is the Needs you key of one attention episode of
+// an item.
+func ItemAttentionPendingKey(itemID, reason, since string) string {
+	return "item_attention:" + itemID + ":" + reason + ":" + since
+}
 
 // ItemDonePendingKey is the Needs you key of an item's completion notice.
 func ItemDonePendingKey(itemID string) string { return "item_done:" + itemID }

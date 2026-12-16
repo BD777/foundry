@@ -24,10 +24,8 @@ import {
   DeliverableForm,
   DeliverableRejection,
 } from "./item-deliverable-editor";
-import {
-  awaitsAcceptance,
-  type OpenTrackedChat,
-} from "./item-deliverable-presentation";
+import type { OpenTrackedChat } from "./item-deliverable-presentation";
+import { awaitsAcceptance } from "./items-model";
 import type { DeliverableChange } from "./item-deliverable-changes";
 
 const newDeliverable: PersonalAgentItemDeliverable = {

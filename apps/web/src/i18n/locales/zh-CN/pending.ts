@@ -59,6 +59,7 @@ export const pending: Translation<typeof en> = {
     reminder: "到点提醒",
     digest: "每日小结",
     item_done: "事项已完成",
+    item_attention: "事项需要你看一下",
   },
   state: {
     open: "未处理",

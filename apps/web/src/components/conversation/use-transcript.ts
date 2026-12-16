@@ -7,23 +7,24 @@ import {
   getAgentSessionEventsThrough,
   getAgentSessionThread,
   type WindowedAgentSession,
-} from "../../../api";
+} from "../../api";
 import {
   foundryStreamEpoch,
   foundryStreamOpened,
   isFoundryStreamOpen,
   onStreamLifecycle,
-} from "../../../stream";
+} from "../../stream";
 import {
   agentSessionBehindActivity,
   agentSessionLacksDetails,
-} from "../../../lib/agent-session-events";
+} from "../../lib/agent-session-events";
 import {
   createTranscriptLoader,
   transcriptWindowEvents,
   type TranscriptLoadState,
+  type TranscriptLoaderMemory,
   type TranscriptLoaderTransport,
-} from "./chat-transcript-loader";
+} from "./transcript-loader";
 
 export interface ChatTranscript {
   state: TranscriptLoadState;
@@ -35,10 +36,47 @@ export interface ChatTranscript {
    * the chat holds no more.
    */
   seekMessage: (messageId: string) => void;
+  /** Shows sessions read apart (see createTranscriptLoader's include). */
+  include: (sessions: WindowedAgentSession[]) => void;
 }
 
 /** Sessions whose transcript this tab loaded at least once. */
 const loadedSessions = new Set<string>();
+
+/**
+ * Reads a conversation's sessions as a chat does: its recent window by
+ * `loadRecent`, then each session's older pages, the way back to a message
+ * and the events after a cursor from the session itself.
+ */
+export function sessionTranscriptTransport(
+  loadRecent: TranscriptLoaderTransport["loadRecent"],
+): TranscriptLoaderTransport {
+  return {
+    loadRecent,
+    loadEarlier: (sessionId, before, signal) =>
+      getAgentSessionEventsBefore(sessionId, before, {
+        eventsLimit: transcriptWindowEvents,
+        signal,
+      }),
+    // A compaction's row is named after its event (transcript-adapters).
+    loadThrough: (sessionId, before, through, signal) =>
+      getAgentSessionEventsThrough(
+        sessionId,
+        before,
+        through.replace(/:compaction$/, ""),
+        { eventsLimit: transcriptWindowEvents, signal },
+      ).catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 404) return undefined;
+        throw error;
+      }),
+    // A repair costs at most a window: more than that reloads it.
+    loadAfter: (sessionId, after, signal) =>
+      getAgentSessionEventsAfter(sessionId, after, {
+        eventsLimit: transcriptWindowEvents,
+        signal,
+      }),
+  };
+}
 
 /**
  * Keeps the selected chat's transcript loaded: a recent window first (once
@@ -55,12 +93,19 @@ export function useChatTranscript({
   threadId,
   workspaceId,
   transport,
+  memory,
 }: {
   onLoaded: (sessions: AgentSession[]) => void;
   sessions: readonly AgentSession[];
   threadId?: string;
   workspaceId: string;
   transport?: TranscriptLoaderTransport;
+  /**
+   * Conversations whose sessions the caller keeps after leaving them: going
+   * back to one reads nothing unless the stream resynced meanwhile (see
+   * TranscriptLoaderOptions.memory).
+   */
+  memory?: TranscriptLoaderMemory;
 }): ChatTranscript {
   const [streamOpen, setStreamOpen] = useState(isFoundryStreamOpen);
   const [state, setState] = useState<TranscriptLoadState>({
@@ -76,36 +121,15 @@ export function useChatTranscript({
   const loaderRef =
     useRef<ReturnType<typeof createTranscriptLoader>>(undefined);
   loaderRef.current ??= createTranscriptLoader({
-    transport: transport ?? {
-      loadRecent: (id, options) =>
+    transport:
+      transport ??
+      sessionTranscriptTransport((id, options) =>
         getAgentSessionThread(id, latest.current.workspaceId, {
           ...options,
           eventsLimit: transcriptWindowEvents,
         }),
-      loadEarlier: (sessionId, before, signal) =>
-        getAgentSessionEventsBefore(sessionId, before, {
-          eventsLimit: transcriptWindowEvents,
-          signal,
-        }),
-      // A compaction's row is named after its event (transcript-adapters).
-      loadThrough: (sessionId, before, through, signal) =>
-        getAgentSessionEventsThrough(
-          sessionId,
-          before,
-          through.replace(/:compaction$/, ""),
-          { eventsLimit: transcriptWindowEvents, signal },
-        ).catch((error: unknown) => {
-          if (error instanceof ApiError && error.status === 404)
-            return undefined;
-          throw error;
-        }),
-      // A repair costs at most a window: more than that reloads it.
-      loadAfter: (sessionId, after, signal) =>
-        getAgentSessionEventsAfter(sessionId, after, {
-          eventsLimit: transcriptWindowEvents,
-          signal,
-        }),
-    },
+      ),
+    memory,
     onLoaded: (loaded: WindowedAgentSession[]) => {
       loaded.forEach((session) => loadedSessions.add(session.id));
       latest.current.onLoaded(loaded);
@@ -120,11 +144,13 @@ export function useChatTranscript({
 
   useEffect(() => {
     if (!selection) return;
-    loader.select(selection.split("\n")[1]);
     // Selection resets the loader, including its paging cursors. Even a
-    // cached transcript must restore those before older history is reachable.
-    loader.request("missing");
-    return () => loader.select(undefined);
+    // cached transcript must restore those before older history is
+    // reachable, unless the loader remembers them: then only a resync since
+    // the visit it remembers asks for the events after them.
+    if (loader.select(selection.split("\n")[1])) loader.request("resync");
+    else loader.request("missing");
+    return () => void loader.select(undefined);
   }, [loader, selection]);
 
   const missing = sessions.some(
@@ -167,5 +193,9 @@ export function useChatTranscript({
     (messageId: string) => loader.seekMessage(messageId),
     [loader, state],
   );
-  return { state, retry, loadEarlier, seekMessage };
+  const include = useCallback(
+    (sessions: WindowedAgentSession[]) => loader.include(sessions),
+    [loader],
+  );
+  return { state, retry, loadEarlier, seekMessage, include };
 }

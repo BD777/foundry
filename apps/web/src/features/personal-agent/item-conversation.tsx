@@ -39,6 +39,8 @@ interface ItemConversationProps {
   /** The Assistant home message the item came from, when it did. */
   homeMessage?: PersonalAgentItemDetail["homeMessage"];
   item: PersonalAgentItem;
+  /** The person saw the item's answers: shown at once, before the server says so. */
+  onAnswerSeen?: (itemId: string) => void;
   onBack: () => void;
   onOpenTrackedChat?: (sessionId: string, trigger: HTMLElement) => void;
   refreshItem: () => Promise<void>;
@@ -86,6 +88,7 @@ export function ItemConversation({
   devices,
   homeMessage,
   item,
+  onAnswerSeen,
   onBack,
   onOpenTrackedChat,
   refreshItem,
@@ -109,7 +112,9 @@ export function ItemConversation({
         ? { error: serverErrorText(overview.error) }
         : undefined;
   const conversation = useAssistantConversation(
-    agent?.id,
+    // The item names its assistant: its conversation is read beside the
+    // assistant's own read, not after it.
+    agent?.id ?? assistantId,
     agent?.workspaceId ?? "",
     agent?.formerWorkspaceIds,
     item.id,
@@ -233,7 +238,7 @@ export function ItemConversation({
   const detailsLabel = t("items.detail.label");
   const unavailable =
     !assistantId || (load && !agent) || conversation.state === "failed";
-  useItemAnswerSeen(item, !unavailable && Boolean(agent));
+  useItemAnswerSeen(item, !unavailable && Boolean(agent), onAnswerSeen);
   const error = load?.error ?? conversation.error;
 
   const showInline = Boolean(!unavailable && inline && open);

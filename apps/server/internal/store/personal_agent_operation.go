@@ -64,6 +64,9 @@ type PersonalAgentOperationStore interface {
 	CapturePersonalAgentOperation(context.Context, PersonalAgentOperation) (PersonalAgentOperation, error)
 	GetPersonalAgentOperation(context.Context, string, string) (PersonalAgentOperation, error)
 	ListPersonalAgentOperations(context.Context, string) ([]PersonalAgentOperation, error)
+	// LatestPersonalAgentOperations is the latest step of each of a
+	// person's items among the ids, by item id.
+	LatestPersonalAgentOperations(ctx context.Context, userID string, itemIDs []string) (map[string]PersonalAgentOperation, error)
 	DuePersonalAgentOperations(context.Context, string, int) ([]PersonalAgentOperation, error)
 	SavePersonalAgentOperation(context.Context, PersonalAgentOperation) (PersonalAgentOperation, error)
 }

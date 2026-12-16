@@ -52,14 +52,15 @@ export interface AssistantItemsPageProps {
   assistantId?: string;
   /** The item whose conversation is open; the URL names it. */
   selectedItemId?: string;
-  needsYouByItem?: ReadonlyMap<
-    string,
-    NonNullable<PersonalAgentItem["needsYou"]>
-  >;
   renderNeedsYou?: (
     item: PersonalAgentItem,
     onChanged: () => Promise<void>,
     openSource: (sessionId: string, messageId: string) => boolean,
+  ) => ReactNode;
+  /** The reply to an item's item_attention entry, in its attention notice. */
+  renderAttentionReply?: (
+    item: PersonalAgentItem,
+    onChanged: () => Promise<void>,
   ) => ReactNode;
   sidebarCollapsed?: boolean;
   devices?: DeviceProjection[];
@@ -90,8 +91,8 @@ export function AssistantItemsPage({
   devices = [],
   sidebarCollapsed = false,
   selectedItemId,
-  needsYouByItem,
   renderNeedsYou,
+  renderAttentionReply,
   onSelectItem,
   onOpenTrackedChat,
   onOpenAssistant,
@@ -237,15 +238,22 @@ export function AssistantItemsPage({
       : undefined;
   const reviewItems =
     review.value?.groups.flatMap((group) => group.items) ?? [];
-  const withNeedsYou = (item: PersonalAgentItem): PersonalAgentItem =>
-    needsYouByItem
-      ? { ...item, needsYou: needsYouByItem.get(item.id) ?? [] }
-      : item;
-  const listItems = needsYouByItem ? list.items.map(withNeedsYou) : list.items;
-  const visibleItems = reviewing ? reviewItems.map(withNeedsYou) : listItems;
-  const selectedDetail = detail.value && {
-    ...detail.value,
-    item: withNeedsYou(detail.value.item),
+  const listItems = list.items;
+  const visibleItems = reviewing ? reviewItems : listItems;
+  // The row the person picked shows the item at once (its words, state and
+  // summary); its timeline and conversation load beside it.
+  const row = selectedItemId
+    ? visibleItems.find((item) => item.id === selectedItemId)
+    : undefined;
+  const rowAssistant = row?.assistantId ?? assistantId;
+  const selectedDetail =
+    detail.value ??
+    (row && rowAssistant
+      ? { assistantId: rowAssistant, item: row, events: [] }
+      : undefined);
+  const markSeen = (itemId: string) => {
+    list.markSeen(itemId);
+    detail.markSeen();
   };
   const rowProps = {
     busyId: completion.busyId,
@@ -381,10 +389,8 @@ export function AssistantItemsPage({
               devices={devices}
               homeMessage={selectedDetail.homeMessage}
               item={selectedDetail.item}
-              key={JSON.stringify([
-                selectedDetail.assistantId ?? "",
-                selectedItemId,
-              ])}
+              key={selectedItemId}
+              onAnswerSeen={markSeen}
               onBack={backToList}
               onOpenTrackedChat={openTrackedChat}
               renderPanel={(
@@ -439,6 +445,10 @@ export function AssistantItemsPage({
                         )
                       : undefined
                   }
+                  attentionReply={renderAttentionReply?.(
+                    selectedDetail.item,
+                    reloadAll,
+                  )}
                   workspaces={workspaces}
                   workspacesLoaded={workspacesLoaded}
                   operations={operations.value ?? []}
@@ -447,7 +457,7 @@ export function AssistantItemsPage({
             </ItemConversation>
           ) : (
             <>
-              <ItemPaneHeader onBack={backToList} />
+              <ItemPaneHeader onBack={backToList} title={row?.text} />
               <div className="p-4">
                 {detail.error ? (
                   <Alert title={t("items.detail.loadFailed")} tone="error">

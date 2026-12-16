@@ -247,3 +247,42 @@ func TestDeviceDataChangesNameWhoSeesThem(t *testing.T) {
 		t.Fatalf("outsider got %v", got)
 	}
 }
+
+// Items the person looked at go out as assistantItemSeen naming them, a
+// burst of looks as one with every item, never as a change of the list
+// (DEV-422).
+func TestItemSeenChangesNameTheirItems(t *testing.T) {
+	interval := liveChangeInterval
+	liveChangeInterval = 150 * time.Millisecond
+	defer func() { liveChangeInterval = interval }()
+	stream := newBrowserStream()
+	accounts := newAccountChanges(stream)
+	alice := subscribeReachForTest(stream, personReachForTest("usr_alice", "ws_a"))
+	payloads := func(events []streamedForTest) []browserevent.AccountDataChangedPayload {
+		t.Helper()
+		var out []browserevent.AccountDataChangedPayload
+		for _, event := range events {
+			if event.kind != browserevent.AccountDataChanged {
+				continue
+			}
+			var payload browserevent.AccountDataChangedPayload
+			if err := json.Unmarshal(event.payload, &payload); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, payload)
+		}
+		return out
+	}
+	accounts.seen("usr_alice", "pai_b")
+	accounts.seen("usr_alice", "pai_c")
+	accounts.seen("usr_alice", "pai_a", "pai_c")
+	first := payloads(drainForTest(t, alice))
+	if !reflect.DeepEqual(first, []browserevent.AccountDataChangedPayload{{Resources: []store.AccountData{store.AccountDataAssistantItemSeen}, ItemIDs: []string{"pai_b"}}}) {
+		t.Fatalf("first look = %+v", first)
+	}
+	time.Sleep(300 * time.Millisecond)
+	trailing := payloads(drainForTest(t, alice))
+	if !reflect.DeepEqual(trailing, []browserevent.AccountDataChangedPayload{{Resources: []store.AccountData{store.AccountDataAssistantItemSeen}, ItemIDs: []string{"pai_a", "pai_c"}}}) {
+		t.Fatalf("end of the looks = %+v", trailing)
+	}
+}

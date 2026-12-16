@@ -60,7 +60,13 @@ export type PendingSource =
   /** The assistant's daily digest of open items and work (DEV-357). */
   | "digest"
   /** An item the assistant or a session marked done (DEV-415). */
-  | "item_done";
+  | "item_done"
+  /**
+   * An item still in trouble after its follower was told (DEV-422; its rule
+   * is the activity reason): the person may reply, and the reply goes to
+   * whoever follows the item, as an item_wait answer does.
+   */
+  | "item_attention";
 
 /**
  * Who handles an open item (docs/assistant-orchestration.md §h): the person

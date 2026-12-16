@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"strings"
 
@@ -18,22 +19,37 @@ import (
 // in, personal_agent for the person's conversations with their assistant.
 // Only what is shown carries it; everything else reads the stored role.
 func (s *Server) presentSession(ctx context.Context, session store.AgentSession) store.AgentSession {
-	session.Role = s.assistant.SessionRole(ctx, session)
-	// A channel session's list row names its source conversation (DEV-234).
-	if session.WorkspaceAccess == store.SessionWorkspaceAccessRead {
-		if channels, ok := s.store.(store.MessageChannelStore); ok {
-			if origin, err := channels.MessageChannelSessionOrigin(ctx, session.ID); err == nil {
-				session.ChannelOrigin = &origin
-			}
-		}
-	}
-	return session
+	return s.presentSessions(ctx, []store.AgentSession{session})[0]
 }
 
-// presentSessions presents each of sessions.
+// presentSessions presents each of sessions, with a fixed number of reads
+// however many there are (DEV-422): their roles at once, and the source
+// conversation a channel session's list row names (DEV-234) in one read.
 func (s *Server) presentSessions(ctx context.Context, sessions []store.AgentSession) []store.AgentSession {
+	roles := s.assistant.SessionRoles(ctx, sessions)
+	var channelSessions []string
 	for index := range sessions {
-		sessions[index] = s.presentSession(ctx, sessions[index])
+		sessions[index].Role = roles[index]
+		if sessions[index].WorkspaceAccess == store.SessionWorkspaceAccessRead {
+			channelSessions = append(channelSessions, sessions[index].ID)
+		}
+	}
+	if len(channelSessions) == 0 {
+		return sessions
+	}
+	channels, ok := s.store.(store.MessageChannelStore)
+	if !ok {
+		return sessions
+	}
+	origins, err := channels.MessageChannelSessionOrigins(ctx, channelSessions)
+	if err != nil {
+		log.Printf("read channel origins of %d sessions: %v", len(channelSessions), err)
+		return sessions
+	}
+	for index := range sessions {
+		if origin, found := origins[sessions[index].ID]; found && sessions[index].WorkspaceAccess == store.SessionWorkspaceAccessRead {
+			sessions[index].ChannelOrigin = &origin
+		}
 	}
 	return sessions
 }

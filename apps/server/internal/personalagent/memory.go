@@ -45,6 +45,16 @@ func ItemAnswerFrame(itemID, waitingFor, answer string, indexes []int, labels []
 	return Notice(frame) + AnswerSeparator + strings.TrimSpace(answer)
 }
 
+// ItemAttentionReplyFrame is the person's reply to an item's attention entry
+// in Needs you (DEV-422), as the session following the item reads it: a
+// Foundry line naming the item, the attention reason and what the person was
+// shown, then the person's own words (PersonWords takes them).
+func ItemAttentionReplyFrame(itemID, reason, shown, words string) string {
+	frame := fmt.Sprintf("the person replied in Needs you about item %s, which needs attention (%s); they were shown: %q.",
+		itemID, strings.TrimSpace(reason), strings.Join(strings.Fields(shown), " "))
+	return Notice(frame) + AnswerSeparator + strings.TrimSpace(words)
+}
+
 // RelaySource is the structured source of a notice that relays the
 // person's words (question_answer, decision_note): viewers show the question
 // and the words from it, never from the frame, which is written for the model.

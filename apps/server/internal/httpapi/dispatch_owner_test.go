@@ -219,6 +219,8 @@ func TestBusyOwnerWaitIsBoundedAndToldOnce(t *testing.T) {
 		failedOp.LeaseUntil != "" || failedOp.NoticedReason != "failed:existing_owner_busy" {
 		t.Fatalf("bounded wait did not fail: %+v", failedOp)
 	}
+	// A step of the person's own item is no item attention: the dispatching
+	// conversation is told.
 	if final := signals(); len(final) != 1 || final[0].ID == told[0].ID || !strings.Contains(final[0].Prompt, "dispatch_item") {
 		t.Fatalf("failure notice = %+v", final)
 	}

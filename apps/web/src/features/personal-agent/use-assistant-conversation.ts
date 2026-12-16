@@ -11,10 +11,10 @@ import {
   cancelAgentSession,
   capturePersonalAgentInbox,
   getAgentSession,
-  listConversationBreaks,
   startNewConversation,
 } from "../../api";
 import {
+  assistantConversationBreaks,
   assistantConversationIndex,
   assistantInbox,
   ConversationMembershipError,
@@ -45,6 +45,7 @@ import {
 } from "./assistant-model";
 import { channelSessionIds, isChannelInboxEntry } from "./channel-model";
 import { assistantSessionEventTypes } from "./assistant-session-events";
+import { useItemConversationSessions } from "./use-item-conversation";
 
 /** What a new conversation runs on; absent: its computer offers nothing. */
 export type AssistantRuntime = NonNullable<ReturnType<typeof assistantRuntime>>;
@@ -58,6 +59,7 @@ const shownSessions = 3;
 export { failedReadRetryMs } from "../../live";
 
 const noInbox: PersonalAgentInboxEntry[] = [];
+const noBreaks: ConversationBreak[] = [];
 
 interface PendingLine {
   clientId: string;
@@ -128,7 +130,9 @@ function conversationSessions(
  * assistant's own project and in the ones it lived in before it moved
  * (formerWorkspaceIds). Which sessions those are, and the person's inbox,
  * live/ keeps current (assistantConversationIndex, assistantInbox); the
- * parts shown are read in full and then followed on the stream. A
+ * parts shown are read in full and then followed on the stream. An item's
+ * conversation (itemId) is read as a chat's instead, by the item
+ * (useItemConversationSessions): its index and full reads are not used. A
  * message continues the latest session of the current project; after a
  * quiet spell, or one that ended badly, it starts a new one there (§7). The
  * server makes the person's sessions there the assistant's (role
@@ -149,7 +153,7 @@ export function useAssistantConversation(
   const indexParams = { assistantId, workspaceIds, itemId, includeArchived };
   const indexKey = assistantConversationIndex.key(indexParams);
   const indexRead = useLive(assistantConversationIndex, indexParams, {
-    enabled: Boolean(workspaceId),
+    enabled: Boolean(workspaceId) && !itemId,
   });
   const markIndex = useLiveMutation(assistantConversationIndex, indexParams);
   const refreshEntry = useLiveRefresh(assistantConversationIndex, indexParams);
@@ -168,6 +172,13 @@ export function useAssistantConversation(
   const setInbox = useLiveMutation(assistantInbox, inboxParams);
   const refreshInbox = useLiveRefresh(assistantInbox, inboxParams);
   const inbox = inboxRead.data ?? noInbox;
+  // Read by the item, not the assistant's project: it starts as soon as
+  // the item's assistant is known. An item no assistant holds has none.
+  const itemThread = useItemConversationSessions({
+    assistantId,
+    itemId: assistantId && itemId ? itemId : "",
+    inbox,
+  });
   // The conversation is read with the inbox, as one read: until the inbox
   // answers, its failure shows as the conversation's.
   const inboxLoaded = inboxRead.data !== undefined;
@@ -194,14 +205,13 @@ export function useAssistantConversation(
   const [error, setError] = useState("");
   const [pending, setPending] = useState<PendingLine[]>([]);
   // Where the conversation went on in a fresh context, and why (DEV-336).
-  const [breaks, setBreaks] = useState<ConversationBreak[]>([]);
-  const readBreaks = useCallback(
-    () =>
-      listConversationBreaks(assistantId).then(setBreaks, () => {
-        // Unreadable breaks leave the dividers without their reasons.
-      }),
-    [assistantId],
-  );
+  // Unreadable breaks leave the dividers without their reasons.
+  const breaksParams = { assistantId };
+  const breaks =
+    useLive(assistantConversationBreaks, breaksParams, {
+      enabled: Boolean(workspaceId),
+    }).data ?? noBreaks;
+  const setBreaks = useLiveMutation(assistantConversationBreaks, breaksParams);
   // How many parts the home shows; "earlier" raises it.
   const [shown, setShown] = useState(shownSessions);
   const shownRef = useRef(shown);
@@ -263,7 +273,6 @@ export function useAssistantConversation(
     membership.current = { classified: new Set(), scoped: new Set() };
     membershipTaken.current = false;
     setPending([]);
-    setBreaks([]);
     loadingEvents.current = new Map();
     readInFull.current = new Set();
     streamedAt.current.clear();
@@ -284,7 +293,6 @@ export function useAssistantConversation(
     membershipTaken.current = true;
     setConversationIds(scopedIds);
     setKnownSessions(index.listed);
-    void readBreaks();
     const recent = recentAssistantSessions(scoped, shownRef.current);
     const events = new Map(
       recent.map(({ id }) => [id, loadingEvents.current.get(id) ?? []]),
@@ -324,7 +332,7 @@ export function useAssistantConversation(
           markIndex((held) => ({ ...held!, detailFailed: true }));
       },
     );
-  }, [indexKey, index, inboxLoaded, itemId, readBreaks, markIndex]);
+  }, [indexKey, index, inboxLoaded, itemId, markIndex]);
 
   // A failed read of the index shows until it is read again by itself.
   // Without the indexes no session may be shown as this conversation's.
@@ -388,7 +396,6 @@ export function useAssistantConversation(
           !loadingEvents.current.has(session.id)
         )
           return;
-        if (type === "agent_session_completed") void readBreaks();
         upsert(session);
       }),
     );
@@ -409,7 +416,7 @@ export function useAssistantConversation(
       }),
     );
     return () => stops.forEach((stop) => stop());
-  }, [workspaceId, workspaceIds, readBreaks, upsert]);
+  }, [workspaceId, workspaceIds, upsert]);
 
   const ownInbox = useMemo(
     () => inbox.filter((entry) => !isChannelInboxEntry(entry)),
@@ -465,15 +472,32 @@ export function useAssistantConversation(
     }
   }, [sessions]);
 
+  // An item's conversation is its sessions as read: what the thread read
+  // returned and the earlier parts the person asked for, each its latest
+  // window first.
+  const itemSessionIds = useMemo<ReadonlySet<string>>(
+    () =>
+      new Set([
+        ...itemThread.sessions.map((session) => session.id),
+        ...itemThread.earlier.map((session) => session.id),
+      ]),
+    [itemThread.sessions, itemThread.earlier],
+  );
+  const shownIds = itemId ? itemSessionIds : conversationIds;
   const ordered = useMemo(
     () =>
-      recentAssistantSessions(
-        [...sessions.values()].filter((session) =>
-          conversationIds.has(session.id),
-        ),
-        shown,
-      ),
-    [sessions, shown, conversationIds],
+      itemId
+        ? recentAssistantSessions(
+            [...itemThread.sessions],
+            Number.MAX_SAFE_INTEGER,
+          )
+        : recentAssistantSessions(
+            [...sessions.values()].filter((session) =>
+              conversationIds.has(session.id),
+            ),
+            shown,
+          ),
+    [itemId, itemThread.sessions, sessions, shown, conversationIds],
   );
   const shownInputs = useMemo(() => sentInputs(ordered), [ordered]);
   // A message the conversation shows is no longer pending: kept, it would
@@ -534,11 +558,23 @@ export function useAssistantConversation(
     () =>
       breaks.filter(
         (entry) =>
-          conversationIds.has(entry.sessionId) &&
-          (!entry.nextSessionId || conversationIds.has(entry.nextSessionId)),
+          shownIds.has(entry.sessionId) &&
+          (!entry.nextSessionId || shownIds.has(entry.nextSessionId)),
       ),
-    [breaks, conversationIds],
+    [breaks, shownIds],
   );
+  const itemKnownSessions = useMemo(
+    () => [...itemThread.sessions, ...itemThread.earlier],
+    [itemThread.sessions, itemThread.earlier],
+  );
+  // An item's conversation shows what it holds at once (a visit before
+  // read it); a first read that fails says so until a retry succeeds.
+  const itemState: typeof state =
+    itemThread.sessions.length > 0 || (itemThread.loaded && !itemThread.error)
+      ? "ready"
+      : itemThread.error
+        ? "failed"
+        : "loading";
   // A break asked for on the latest part and not yet taken by a message.
   const pendingBreak = latest
     ? conversationBreaks.find(
@@ -547,14 +583,17 @@ export function useAssistantConversation(
     : undefined;
 
   return {
-    sessionIds: conversationIds,
+    sessionIds: shownIds,
     /** The sessions the page shows now, oldest first. */
     shownSessionIds: ordered.map((session) => session.id),
-    state,
-    error,
+    state: itemId ? itemState : state,
+    error: itemId ? itemThread.error || error : error,
     lines,
-    /** Every session of the assistant's projects, for handoff rows. */
-    knownSessions,
+    /**
+     * Every session of the assistant's projects (an item's: its own), for
+     * handoff rows.
+     */
+    knownSessions: itemId ? itemKnownSessions : knownSessions,
     /** The person's saved messages, to match a stopped turn's input. */
     inbox: ownInbox,
     waitingInbox,
@@ -567,21 +606,38 @@ export function useAssistantConversation(
     breaks: conversationBreaks,
     /** The fresh context the next message starts, when one is asked for. */
     pendingBreak,
-    /** How many earlier parts the page does not show yet. */
-    earlierCount: earlier.length,
+    /** How many earlier parts the page does not show yet (home only). */
+    earlierCount: itemId ? 0 : earlier.length,
     /** Shows the next earlier parts; their transcripts load in full. */
     showEarlier,
+    /**
+     * An item's transcript loading as a chat's is (its history row), and
+     * the way to its older messages; undefined on the home.
+     */
+    itemHistory: itemId
+      ? {
+          state: itemThread.history,
+          moreEarlier: itemThread.moreEarlier,
+          loadEarlier: itemThread.loadEarlier,
+          retry: itemThread.retry,
+        }
+      : undefined,
     /** The person's new topic: the next message starts a fresh context. */
     async newTopic(): Promise<void> {
       if (itemId) return;
       const requested = await startNewConversation(assistantId);
-      setBreaks((current) => [
+      setBreaks((current = []) => [
         requested,
         ...current.filter((entry) => entry.sessionId !== requested.sessionId),
       ]);
     },
     /** Reads the conversation again; resolves once it is read. */
-    retry: retryReads,
+    retry: itemId
+      ? async () => {
+          itemThread.retry();
+          await retryReads();
+        }
+      : retryReads,
     async send(
       text: string,
       clientId: string,
@@ -643,7 +699,10 @@ export function useAssistantConversation(
     },
     /** Stops the reply being written, not the work it handed off. */
     async stopReply(): Promise<void> {
-      if (latest) upsert(await cancelAgentSession(latest.id));
+      if (!latest) return;
+      const stopped = await cancelAgentSession(latest.id);
+      if (itemId) itemThread.upsert(stopped);
+      else upsert(stopped);
     },
   };
 }

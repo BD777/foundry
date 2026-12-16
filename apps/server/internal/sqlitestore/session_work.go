@@ -1018,11 +1018,18 @@ func workCoverageShownAlike(before, after map[string]string, now time.Time) bool
 	return maps.Equal(shown(before), shown(after))
 }
 
+// sessionWorkKindSQL is the work's kind. It must match the
+// session_work_device_kind index text (deferredMigrations) for SQLite to
+// use it.
+const sessionWorkKindSQL = `json_extract(payload_json,'$.kind')`
+
 // sessionsShowingDeviceWorkSQL: the device's sessions that list a schedule
 // or an agent of it (their list reads the coverage of their own device).
+// SaveWorkCoverage runs it while holding the writer: both branches must stay
+// lookups in session_work_device_kind, not a walk over the device's rows.
 const sessionsShowingDeviceWorkSQL = `SELECT workspace_id, id FROM agent_sessions WHERE device_id = ?1 AND id IN (
- SELECT thread_id FROM session_work WHERE device_id = ?1 AND json_extract(payload_json,'$.kind') IN ('schedule','agent')
- UNION SELECT session_id FROM session_work WHERE device_id = ?1 AND json_extract(payload_json,'$.kind') IN ('schedule','agent'))
+ SELECT thread_id FROM session_work WHERE device_id = ?1 AND ` + sessionWorkKindSQL + ` IN ('schedule','agent')
+ UNION SELECT session_id FROM session_work WHERE device_id = ?1 AND ` + sessionWorkKindSQL + ` IN ('schedule','agent'))
  ORDER BY id`
 
 func (s *Store) SessionsShowingDeviceWork(ctx context.Context, deviceID string) ([]store.WorkSessionReference, error) {

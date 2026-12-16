@@ -103,7 +103,7 @@ func (s *Server) relayChildQuestion(ctx context.Context, event store.AgentSessio
 		}}},
 	}
 	if target.Queued() {
-		s.queueItemSignal(ctx, target, item, "")
+		s.assistant.QueueItemSignal(ctx, target, item, "")
 		return
 	}
 	s.admitChildSignal(ctx, child, target, item)

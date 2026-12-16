@@ -34,9 +34,6 @@ type PersonalAgentItemSignal struct {
 	// replace this one: an alert repeated while it waits is one signal.
 	MergeKey  string
 	CreatedAt time.Time
-	// ItemUpdatedAt is set for an idle-item fact. The queue checks that the
-	// item is still idle at this update and keeps one fact per update.
-	ItemUpdatedAt string
 }
 
 // PersonalAgentItemRef names an item: the assistant whose list holds it and
@@ -51,16 +48,6 @@ type PersonalAgentItemSignalHandoff struct {
 	PersonalAgentItemRef
 	PreviousHolderID  string
 	AllowLivePrevious bool
-}
-
-// IdlePersonalAgentItem is an open assistant-owned item with no live helper
-// and no idle fact recorded for its current update.
-type IdlePersonalAgentItem struct {
-	PersonalAgentItemRef
-	UserID         string
-	Text           string
-	UpdatedAt      string
-	LastProgressAt string
 }
 
 // PersonalAgentItemSignalStore keeps the items the helpers of sessions other
@@ -90,9 +77,6 @@ type PersonalAgentItemSignalStore interface {
 	// the assistant's tasks on it (pa_tasks.item_id) and the helpers linked to
 	// it (pa_item_helpers), a session once.
 	ListPersonalAgentItemHelpers(ctx context.Context, assistantID, itemID string) ([]PersonalAgentTask, error)
-	// ListIdlePersonalAgentItems takes either an item ref to check after a
-	// helper ends, or an empty ref and a cutoff for the idle sweep.
-	ListIdlePersonalAgentItems(ctx context.Context, ref PersonalAgentItemRef, cutoff time.Time) ([]IdlePersonalAgentItem, error)
 	// MarkPersonalAgentItemAnswer keeps the newest answer time of an
 	// item's own conversation; MarkPersonalAgentItemSeen moves the person's
 	// last look at it to that answer; PersonalAgentItemAnswers reads both

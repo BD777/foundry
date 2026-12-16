@@ -6,6 +6,7 @@ import (
 
 	"github.com/foundry-dev/foundry/apps/server/internal/browserevent"
 	"github.com/foundry-dev/foundry/apps/server/internal/eventstream"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant/itemwatch"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -29,17 +30,27 @@ var liveChangeInterval = time.Second
 // observeLiveChanges announces what the store tells of.
 func (s *Server) observeLiveChanges() {
 	if source, ok := s.store.(store.LiveChangeSource); ok {
-		source.ObserveLiveChanges(liveChangeObserver{accounts: s.accountChanges, sessionWork: s.sessionWorkChanges})
+		source.ObserveLiveChanges(liveChangeObserver{accounts: s.accountChanges, sessionWork: s.sessionWorkChanges, items: s.assistant.ItemWatch()})
 	}
 }
 
 type liveChangeObserver struct {
 	accounts    *accountChanges
 	sessionWork *sessionWorkChanges
+	// items is the item escalator: a person's Needs you entries settle the
+	// attention of their items.
+	items *itemwatch.Watcher
 }
 
 func (o liveChangeObserver) AccountDataChanged(userID, workspaceID string, data ...store.AccountData) {
 	o.accounts.changed(userID, workspaceID, data...)
+	if o.items != nil && slices.Contains(data, store.AccountDataPendingItems) {
+		o.items.UserChanged(userID)
+	}
+}
+
+func (o liveChangeObserver) AssistantItemsSeen(userID string, itemIDs ...string) {
+	o.accounts.seen(userID, itemIDs...)
 }
 
 func (o liveChangeObserver) SessionWorkChanged(workspaceID, sessionID string) {
@@ -50,17 +61,24 @@ func (o liveChangeObserver) SessionWorkChanged(workspaceID, sessionID string) {
 // person and workspace.
 type accountChanges struct {
 	stream   eventstream.Publisher
-	throttle *eventstream.Throttle[accountChangeKey, []store.AccountData]
+	throttle *eventstream.Throttle[accountChangeKey, accountChange]
 }
 
 type accountChangeKey struct{ userID, workspaceID string }
 
+// accountChange is what one announcement names: the data that changed and,
+// for assistantItemSeen, the items whose answers the person saw.
+type accountChange struct {
+	data  []store.AccountData
+	items []string
+}
+
 func newAccountChanges(stream eventstream.Publisher) *accountChanges {
 	changes := &accountChanges{stream: stream}
-	changes.throttle = eventstream.NewThrottle(eventstream.ThrottleOptions[accountChangeKey, []store.AccountData]{
+	changes.throttle = eventstream.NewThrottle(eventstream.ThrottleOptions[accountChangeKey, accountChange]{
 		Window:  func() time.Duration { return liveChangeInterval },
 		Leading: true,
-		Merge:   accountDataWith,
+		Merge:   accountChangeWith,
 		Emit:    changes.publish,
 	})
 	return changes
@@ -72,16 +90,40 @@ func (a *accountChanges) changed(userID, workspaceID string, data ...store.Accou
 	if userID == "" || len(data) == 0 {
 		return
 	}
-	a.throttle.Add(accountChangeKey{userID, workspaceID}, accountDataWith(nil, data))
+	a.throttle.Add(accountChangeKey{userID, workspaceID}, accountChange{data: accountDataWith(nil, data)})
 }
 
-func (a *accountChanges) publish(key accountChangeKey, data []store.AccountData) {
+// seen announces that the person saw the answers of these items: readers
+// clear their unread marks without reading the list again (DEV-422).
+func (a *accountChanges) seen(userID string, itemIDs ...string) {
+	if userID == "" || len(itemIDs) == 0 {
+		return
+	}
+	a.throttle.Add(accountChangeKey{userID, ""}, accountChange{data: []store.AccountData{store.AccountDataAssistantItemSeen}, items: idsWith(nil, itemIDs)})
+}
+
+func (a *accountChanges) publish(key accountChangeKey, change accountChange) {
 	accountDataChangedEvent.Publish(a.stream, eventstream.Route{Account: key.userID},
-		browserevent.AccountDataChangedPayload{Resources: data, WorkspaceID: key.workspaceID})
+		browserevent.AccountDataChangedPayload{Resources: change.data, WorkspaceID: key.workspaceID, ItemIDs: change.items})
+}
+
+// accountChangeWith is what both announcements name.
+func accountChangeWith(waiting, next accountChange) accountChange {
+	return accountChange{data: accountDataWith(waiting.data, next.data), items: idsWith(waiting.items, next.items)}
 }
 
 // accountDataWith is the data both name, sorted, each once.
 func accountDataWith(waiting, next []store.AccountData) []store.AccountData {
+	merged := append(slices.Clone(waiting), next...)
+	slices.Sort(merged)
+	return slices.Compact(merged)
+}
+
+// idsWith is the ids both name, sorted, each once; nil for none.
+func idsWith(waiting, next []string) []string {
+	if len(waiting)+len(next) == 0 {
+		return nil
+	}
 	merged := append(slices.Clone(waiting), next...)
 	slices.Sort(merged)
 	return slices.Compact(merged)

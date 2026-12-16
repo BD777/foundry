@@ -75,6 +75,7 @@ test("a home message names each item that came from it, not the open one", () =>
       item("pai_4", "No source message", undefined, undefined),
     ],
     "pai_open",
+    (key) => key,
   );
   assert.deepEqual(
     byMessage.get("sess_home:in_1").map((row) => [row.kind, row.itemId]),

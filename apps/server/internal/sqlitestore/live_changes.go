@@ -26,7 +26,13 @@ func (s *Store) ObserveLiveChanges(observer store.LiveChangeObserver) {
 // a person makes one announcement, not a burst.
 type liveChanges struct {
 	accounts []accountChange
+	seen     []itemsSeen
 	sessions []sessionWorkChange
+}
+
+type itemsSeen struct {
+	userID  string
+	itemIDs []string
 }
 
 type accountChange struct {
@@ -62,6 +68,9 @@ func (c *liveChanges) tell(observer store.LiveChangeObserver) {
 	for _, change := range c.accounts {
 		observer.AccountDataChanged(change.userID, change.workspaceID, change.data...)
 	}
+	for _, seen := range c.seen {
+		observer.AssistantItemsSeen(seen.userID, seen.itemIDs...)
+	}
 	for _, change := range c.sessions {
 		observer.SessionWorkChanged(change.workspaceID, change.sessionID)
 	}
@@ -90,6 +99,17 @@ func (s *Store) accountDataChanged(userID, workspaceID string, data store.Accoun
 		return
 	}
 	s.onCommit(func(changes *liveChanges) { changes.account(userID, workspaceID, data) })
+}
+
+// itemsSeen tells the observer, once the write commits, that the person
+// saw the answers of these items.
+func (s *Store) itemsSeen(userID string, itemIDs ...string) {
+	if userID == "" || len(itemIDs) == 0 {
+		return
+	}
+	s.onCommit(func(changes *liveChanges) {
+		changes.seen = append(changes.seen, itemsSeen{userID: userID, itemIDs: itemIDs})
+	})
 }
 
 // sessionWorkChanged tells the observer, once the write commits, that the

@@ -125,8 +125,9 @@ const (
 	// NoticeKindDecisionNote: the person's reply to an approval that did not
 	// decide it, delivered as more information (DEV-294).
 	NoticeKindDecisionNote = "decision_note"
-	// NoticeKindDispatchStalled: an item's dispatched step waits too long or
-	// failed before any session took it (the contract's "operation" notice).
+	// NoticeKindDispatchStalled: an item's dispatched step waits too long,
+	// failed or was cancelled before any session took it (the contract's
+	// "operation" notice).
 	NoticeKindDispatchStalled = "operation"
 )
 

@@ -19,20 +19,23 @@ import (
 
 // noticeTexts are the card's words, [Chinese, English] (noticeText).
 var noticeTexts = map[string][2]string{
-	"kindQuestion": {"需要你决定", "Needs your decision"},
-	"kindApproval": {"需要你批准", "Needs your approval"},
-	"kindAsk":      {"助理问你", "Your assistant asks"},
-	"kindHandOver": {"交给你处理", "Handed to you"},
-	"context":      {"背景", "Context"},
-	"command":      {"要做的事", "What it will do"},
-	"chosen":       {"已处理：你选了 %s", "Done: you chose %s"},
-	"replied":      {"已处理：%s", "Done: %s"},
-	"closed":       {"已在别处处理", "Handled elsewhere"},
-	"noted":        {"已记为补充说明：%s。还没有决定，仍可点按钮决定。", "Noted: %s. Not decided yet; the buttons still work."},
-	"unsettled":    {"没能记下这次回答，请再点一次，或在 Foundry 中处理。", "Couldn't record that answer. Press again or handle it in Foundry."},
-	"placeholder":  {"补充说明", "Add a note"},
-	"send":         {"发送", "Send"},
-	"open":         {"在 Foundry 打开", "Open in Foundry"},
+	"kindQuestion":  {"需要你决定", "Needs your decision"},
+	"kindApproval":  {"需要你批准", "Needs your approval"},
+	"kindAsk":       {"助理问你", "Your assistant asks"},
+	"kindHandOver":  {"交给你处理", "Handed to you"},
+	"kindAttention": {"事项需要你看一下", "An item needs a look"},
+	"context":       {"背景", "Context"},
+	"situation":     {"情况", "What happened"},
+	"command":       {"要做的事", "What it will do"},
+	"chosen":        {"已处理：你选了 %s", "Done: you chose %s"},
+	"replied":       {"已处理：%s", "Done: %s"},
+	"closed":        {"已在别处处理", "Handled elsewhere"},
+	"noted":         {"已记为补充说明：%s。还没有决定，仍可点按钮决定。", "Noted: %s. Not decided yet; the buttons still work."},
+	"unsettled":     {"没能记下这次回答，请再点一次，或在 Foundry 中处理。", "Couldn't record that answer. Press again or handle it in Foundry."},
+	"placeholder":   {"补充说明", "Add a note"},
+	"send":          {"发送", "Send"},
+	"open":          {"在 Foundry 打开", "Open in Foundry"},
+	"openItem":      {"打开事项", "Open the item"},
 }
 
 // noticeContextLines and noticeContextRunes bound the context an item adds:
@@ -104,9 +107,15 @@ func BuildNoticeCard(notice store.PersonNotice, facts NoticeFacts, view NoticeVi
 			markdownElement("**" + title + "**\n\n" + say("closed")),
 		})
 	}
+	contextKey, openKey := "context", "open"
+	if notice.Kind == "attention" {
+		// An item's attention (DEV-422): what happened to it and what was
+		// tried already; its button opens the item itself.
+		contextKey, openKey = "situation", "openItem"
+	}
 	body := "**" + title + "**"
 	if context := firstLines(facts.Context, noticeContextLines); context != "" {
-		body += "\n\n" + say("context") + "：\n" + textcut.Excerpt(context, noticeContextRunes)
+		body += "\n\n" + say(contextKey) + "：\n" + textcut.Excerpt(context, noticeContextRunes)
 	}
 	if facts.Command != "" {
 		body += "\n\n" + say("command") + "：\n" + fencedCode(textcut.Excerpt(facts.Command, noticeCommandRunes))
@@ -122,7 +131,7 @@ func BuildNoticeCard(notice store.PersonNotice, facts NoticeFacts, view NoticeVi
 		elements = append(elements, noticeActions(notice, language)...)
 	}
 	if notice.Link != "" {
-		elements = append(elements, openButtonRow(say("open"), notice.Link))
+		elements = append(elements, openButtonRow(say(openKey), notice.Link))
 	}
 	return buildNoticeCardJSON(strings.Join(header, " · "), noticeTemplate(notice.Kind), elements)
 }
@@ -208,6 +217,8 @@ func noticeKindKey(kind string) string {
 		return "kindAsk"
 	case "hand_over":
 		return "kindHandOver"
+	case "attention":
+		return "kindAttention"
 	default:
 		return "kindQuestion"
 	}
@@ -221,6 +232,8 @@ func noticeTemplate(kind string) string {
 		return "turquoise"
 	case "hand_over":
 		return "purple"
+	case "attention":
+		return "red"
 	default:
 		return "blue"
 	}

@@ -176,13 +176,11 @@ func (s *Server) handleGetAgentSessionThread(w http.ResponseWriter, r *http.Requ
 		writeResult(w, items, err)
 		return
 	}
-	items = s.sessionService.ReconcileAll(r.Context(), items)
-	items, err = s.withWaitingChildCounts(r.Context(), items)
+	items, err = s.presentedRecords(r.Context(), items)
 	if err != nil {
 		writeResult(w, items, err)
 		return
 	}
-	items = s.presentSessions(r.Context(), items)
 	if !windowed {
 		writeResult(w, items, nil)
 		return
@@ -198,6 +196,17 @@ func (s *Server) handleGetAgentSessionThread(w http.ResponseWriter, r *http.Requ
 		pages = append(pages, page)
 	}
 	writeResult(w, pages, nil)
+}
+
+// presentedRecords are session records as a transcript read shows them:
+// reconciled, with their waiting child counts, presented.
+func (s *Server) presentedRecords(ctx context.Context, items []store.AgentSession) ([]store.AgentSession, error) {
+	items = s.sessionService.ReconcileAll(ctx, items)
+	items, err := s.withWaitingChildCounts(ctx, items)
+	if err != nil {
+		return items, err
+	}
+	return s.presentSessions(ctx, items), nil
 }
 
 // issueExecutionsShown is how many of an Issue's latest executions its
@@ -231,13 +240,11 @@ func (s *Server) handleListIssueExecutions(w http.ResponseWriter, r *http.Reques
 		writeResult(w, nil, err)
 		return
 	}
-	items = s.sessionService.ReconcileAll(r.Context(), items)
-	items, err = s.withWaitingChildCounts(r.Context(), items)
+	items, err = s.presentedRecords(r.Context(), items)
 	if err != nil {
 		writeResult(w, items, err)
 		return
 	}
-	items = s.presentSessions(r.Context(), items)
 	pages := make([]windowedAgentSession, 0, len(items))
 	for _, item := range items {
 		page, err := windowSessionEvents(r.Context(), s.store, item, window)

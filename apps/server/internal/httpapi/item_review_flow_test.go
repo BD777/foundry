@@ -9,65 +9,53 @@ import (
 	"testing"
 	"time"
 
-	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
-// A helper's end puts an idle fact next to its report. Once the follower
-// records what the report brought, the fact is old news: it must not start a
-// second turn that reads "no helper running" and closes the item.
-func TestItemIdleFactSettlesOnceFollowerRecordsProgress(t *testing.T) {
+// An attention fact held for the follower is old news once the item left
+// attention: the follower recorded that the item now waits on someone else.
+// It must not start a turn that reads a stale "nothing is running".
+func TestItemAttentionFactSettlesOnceFollowerRecordsProgress(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 	item := addItem(t, f, agent, "Research the item page", store.PersonalAgentItemOwnerAssistant)
-	holder := f.startSession(t, "ws_alice", "", "follow the research")
+	item.Plan = &store.PersonalAgentItemPlan{Mode: "execute", Progress: "working", NextAction: "Compare the two layouts"}
+	item, err := f.server.store.SavePersonalAgentItem(ctx, store.PersonalAgentActorAssistant, item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := endedSession(t, f, "follow the research")
 	if _, _, err := f.server.store.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorSession, agent.ID, item.ID, holder.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.server.store.StartAgentSession(ctx, holder.ID); err != nil {
-		t.Fatal(err)
-	}
-	helper, _ := itemHelper(t, f, agent, item.ID, "research helper", false)
-	ended := completeIdleItemHelper(t, f.server, helper)
-	childReportReactions{f.server}.SessionChanged(ctx, sessions.Completed, ended)
-	facts := idleFacts(t, f.server, holder.ID)
+	watchAt(f.server, 3*time.Minute).Look(ctx, []store.PersonalAgentItemRef{{AssistantID: agent.ID, ItemID: item.ID}})
+	facts := noticeFacts(t, f.server, holder.ID, assistant.ItemAttentionNoticeKind)
 	if len(facts) != 1 {
-		t.Fatalf("helper end queued %d idle facts, want 1", len(facts))
+		t.Fatalf("attention facts = %d, want 1", len(facts))
 	}
-	for _, field := range []string{"No helper running.", "Last recorded progress:"} {
-		if !strings.Contains(facts[0].Prompt, field) {
-			t.Errorf("fact lacks %q: %s", field, facts[0].Prompt)
-		}
-	}
-	for _, leading := range []string{"marks an item done", "dropped with a reason", "Tools, where available"} {
+	for _, leading := range []string{"marks an item done", "dropped with a reason", "Tools, where available", "you should"} {
 		if strings.Contains(facts[0].Prompt, leading) {
 			t.Errorf("fact steers the follower with %q: %s", leading, facts[0].Prompt)
 		}
 	}
 
-	// The follower's turn on the report records the result and the next step.
-	time.Sleep(2 * time.Millisecond)
+	// The follower records that the item now waits on the person's review:
+	// a plan-only save.
 	current, err := f.server.store.GetPersonalAgentItem(ctx, agent.ID, item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	current.Summary = "Research delivered; waiting for the person's review before building."
-	current.Plan = &store.PersonalAgentItemPlan{Mode: "execute", Progress: "working", NextAction: "Build after the person reviews"}
+	current.Plan = &store.PersonalAgentItemPlan{Mode: "execute", Progress: "waiting", WaitingFor: "the person's review", NextAction: "Build after the review"}
 	if _, err := f.server.store.SavePersonalAgentItem(ctx, store.PersonalAgentActorAssistant, current); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.server.store.CompleteAgentSession(ctx, holder.ID, "Here is the research.", "native-holder"); err != nil {
 		t.Fatal(err)
 	}
 	f.server.sessionService.PumpInbox(ctx)
 	got, found, err := f.server.store.SessionInboxItem(ctx, holder.ID, facts[0].InputID)
-	if err != nil || !found {
-		t.Fatalf("read the fact: found=%v err=%v", found, err)
-	}
-	if got.State != store.InboxConsumed || got.Reason != "item_progressed" {
-		t.Fatalf("fact after recorded progress = %s/%q, want consumed/item_progressed", got.State, got.Reason)
+	if err != nil || !found || got.State != store.InboxConsumed || got.Reason != "item_left_attention" {
+		t.Fatalf("fact after the item left attention = %+v (found %v, err %v), want consumed/item_left_attention", got, found, err)
 	}
 	after, err := f.server.store.GetAgentSession(ctx, holder.ID)
 	if err != nil {
@@ -79,8 +67,8 @@ func TestItemIdleFactSettlesOnceFollowerRecordsProgress(t *testing.T) {
 }
 
 // An item handed to the person for review waits on them: neither a helper's
-// end nor the sweep gives its follower an idle fact.
-func TestItemIdleFactSkipsItemInReview(t *testing.T) {
+// end nor the item watch's sweep gives its follower a fact.
+func TestItemFactSkipsItemInReview(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
@@ -95,31 +83,22 @@ func TestItemIdleFactSkipsItemInReview(t *testing.T) {
 	if _, _, err := f.server.store.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorSession, agent.ID, item.ID, holder.ID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.server.store.CompleteAgentSession(ctx, holder.ID, "Handed the design over.", "native-"+holder.ID); err != nil {
+		t.Fatal(err)
+	}
 	helper, _ := itemHelper(t, f, agent, item.ID, "verifier", false)
 	completeIdleItemHelper(t, f.server, helper)
-	f.server.sweepIdleItems(ctx, time.Now().Add(48*time.Hour))
-	f.server.pumpItemSignals(ctx)
-	if facts := idleFacts(t, f.server, holder.ID); len(facts) != 0 {
-		t.Fatalf("an item in review got idle facts: %v", facts)
+	watch := watchAt(f.server, 48*time.Hour)
+	watch.Flush(ctx)
+	watch.Sweep(ctx)
+	f.server.assistant.PumpItemSignals(ctx)
+	for _, kind := range []string{assistant.ItemIdleNoticeKind, assistant.ItemAttentionNoticeKind} {
+		if facts := noticeFacts(t, f.server, holder.ID, kind); len(facts) != 0 {
+			t.Fatalf("an item in review got %s facts: %v", kind, facts)
+		}
 	}
 	if waiting, err := f.server.store.WaitingPersonalAgentItemSignals(ctx, agent.ID, item.ID); err != nil || len(waiting) != 0 {
-		t.Fatalf("an item in review kept idle signals: %v (%v)", waiting, err)
-	}
-}
-
-func TestItemIdleFactStatesThePlan(t *testing.T) {
-	t.Parallel()
-	fact := itemIdleFact(store.IdlePersonalAgentItem{
-		PersonalAgentItemRef: store.PersonalAgentItemRef{ItemID: "pai_x"}, Text: "Ship it", LastProgressAt: "2026-12-14T09:04:15Z",
-	}, &store.PersonalAgentItemPlan{Progress: "working", NextAction: "Implement after review", Deliverables: []store.PersonalAgentItemDeliverable{
-		{ID: "d1", State: store.PersonalAgentItemDeliverableStateDelivered},
-		{ID: "d2", State: store.PersonalAgentItemDeliverableStateDelivered, AcceptedAt: "2026-12-14T09:00:00Z"},
-		{ID: "d3", State: store.PersonalAgentItemDeliverableStatePlanned},
-	}}, 0)
-	for _, want := range []string{"Progress: working.", "Next action: Implement after review", "Deliverables: 1 planned, 2 delivered (1 accepted by the person).", "Last recorded progress: 2026-12-14T09:04:15Z."} {
-		if !strings.Contains(fact, want) {
-			t.Errorf("fact lacks %q:\n%s", want, fact)
-		}
+		t.Fatalf("an item in review kept facts: %v (%v)", waiting, err)
 	}
 }
 
@@ -275,47 +254,6 @@ func TestNeedsYouAskWithoutDocumentsAddsNone(t *testing.T) {
 		if card.WaitItemID == item.ID && len(card.Refs) != 0 {
 			t.Fatalf("card refs = %+v, want none", card.Refs)
 		}
-	}
-}
-
-// Saving only the plan (progress, next action) moves the item as surely as
-// a summary does: the fact taken before it is old news.
-func TestItemIdleFactSettlesOnPlanOnlySave(t *testing.T) {
-	t.Parallel()
-	f := newAssistantFixture(t)
-	ctx := context.Background()
-	agent := defaultAssistantOf(t, f.server, f.aliceID)
-	item := addItem(t, f, agent, "Wait for the review", store.PersonalAgentItemOwnerAssistant)
-	holder := f.startSession(t, "ws_alice", "", "follow the review")
-	if _, _, err := f.server.store.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorSession, agent.ID, item.ID, holder.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.server.store.StartAgentSession(ctx, holder.ID); err != nil {
-		t.Fatal(err)
-	}
-	helper, _ := itemHelper(t, f, agent, item.ID, "review helper", false)
-	ended := completeIdleItemHelper(t, f.server, helper)
-	childReportReactions{f.server}.SessionChanged(ctx, sessions.Completed, ended)
-	facts := idleFacts(t, f.server, holder.ID)
-	if len(facts) != 1 {
-		t.Fatalf("idle facts = %d, want 1", len(facts))
-	}
-	time.Sleep(2 * time.Millisecond)
-	current, err := f.server.store.GetPersonalAgentItem(ctx, agent.ID, item.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	current.Plan = &store.PersonalAgentItemPlan{Mode: "execute", Progress: "waiting", NextAction: "Build once the person has read the comparison"}
-	if _, err := f.server.store.SavePersonalAgentItem(ctx, store.PersonalAgentActorAssistant, current); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.server.store.CompleteAgentSession(ctx, holder.ID, "Here it is.", "native-holder"); err != nil {
-		t.Fatal(err)
-	}
-	f.server.sessionService.PumpInbox(ctx)
-	got, found, err := f.server.store.SessionInboxItem(ctx, holder.ID, facts[0].InputID)
-	if err != nil || !found || got.State != store.InboxConsumed || got.Reason != "item_progressed" {
-		t.Fatalf("fact after a plan-only save = %+v (found %v, err %v), want consumed/item_progressed", got, found, err)
 	}
 }
 

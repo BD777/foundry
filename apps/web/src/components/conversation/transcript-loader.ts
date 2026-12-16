@@ -2,7 +2,7 @@ import type {
   CaughtUpAgentSession,
   TranscriptLoadProgress,
   WindowedAgentSession,
-} from "../../../api";
+} from "../../api";
 
 /** How many recent events of each session the first load asks for. */
 export const transcriptWindowEvents = 200;
@@ -68,8 +68,30 @@ export interface TranscriptLoaderTransport {
   ) => Promise<CaughtUpAgentSession>;
 }
 
+/**
+ * What a loader keeps of a conversation it left (see
+ * TranscriptLoaderOptions.memory): where older pages continue and where each
+ * session catches up from, as of the stream epoch it was loaded at.
+ */
+export interface TranscriptMemory {
+  earlier: Readonly<Record<string, string>>;
+  cursors: ReadonlyMap<string, string | undefined>;
+  loadEpoch: number;
+  lastLoadedAt: number;
+}
+
+/** The conversations a loader remembers, by thread id. */
+export type TranscriptLoaderMemory = Map<string, TranscriptMemory>;
+
 export interface TranscriptLoaderOptions {
   transport: TranscriptLoaderTransport;
+  /**
+   * Conversations shown before, whose sessions the caller still holds:
+   * selecting one again restores its paging and catch-up cursors instead of
+   * reading its window again (select answers true). Without it every
+   * selection starts over.
+   */
+  memory?: TranscriptLoaderMemory;
   /** Merges loaded sessions into what is shown (append-only). */
   onLoaded: (sessions: WindowedAgentSession[]) => void;
   onState: (state: TranscriptLoadState) => void;
@@ -141,6 +163,17 @@ export function createTranscriptLoader(options: TranscriptLoaderOptions) {
   function publish(next: Partial<TranscriptLoadState>) {
     state = { ...state, ...next };
     options.onState(state);
+  }
+  /** Notes what the conversation shown has loaded, for selecting it again. */
+  function remember() {
+    if (!options.memory || !state.threadId || !Number.isFinite(lastLoadedAt))
+      return;
+    options.memory.set(state.threadId, {
+      earlier: state.earlier,
+      cursors: new Map(cursors),
+      loadEpoch: Number.isFinite(loadEpoch) ? loadEpoch : 0,
+      lastLoadedAt,
+    });
   }
   function stopTimers() {
     if (slowTimer !== undefined) clearTimer(slowTimer);
@@ -244,6 +277,7 @@ export function createTranscriptLoader(options: TranscriptLoaderOptions) {
           progress: undefined,
           earlier,
         });
+        remember();
         if (sessions.length > 0) options.onLoaded(sessions);
         if (again) start(threadId, true);
       },
@@ -291,6 +325,7 @@ export function createTranscriptLoader(options: TranscriptLoaderOptions) {
           earlier[sessionId] = session.eventsBefore;
         else delete earlier[sessionId];
         publish({ loadingEarlier: false, earlier });
+        remember();
         options.onLoaded([session]);
         return false;
       },
@@ -348,9 +383,12 @@ export function createTranscriptLoader(options: TranscriptLoaderOptions) {
   }
 
   return {
-    /** The chat shown; changing it is the only thing that drops a load. */
-    select(threadId: string | undefined) {
-      if (threadId === state.threadId) return;
+    /**
+     * The chat shown; changing it is the only thing that drops a load.
+     * Answers whether `memory` restored what an earlier visit loaded.
+     */
+    select(threadId: string | undefined): boolean {
+      if (threadId === state.threadId) return false;
       controller?.abort();
       earlierController?.abort();
       controller = earlierController = undefined;
@@ -363,7 +401,32 @@ export function createTranscriptLoader(options: TranscriptLoaderOptions) {
       cursors = new Map();
       sought = { messageId: "", without: new Set() };
       state = idle(threadId);
+      const kept = threadId ? options.memory?.get(threadId) : undefined;
+      if (kept) {
+        state = { ...state, earlier: kept.earlier };
+        cursors = new Map(kept.cursors);
+        loadEpoch = kept.loadEpoch;
+        lastLoadedAt = kept.lastLoadedAt;
+        begun = true;
+      }
       options.onState(state);
+      return kept !== undefined;
+    },
+    /**
+     * Adds sessions the caller read apart (an earlier part of the
+     * conversation, each with its newest window): shown as a load's, and
+     * paged back and caught up like the sessions the load returned.
+     */
+    include(sessions: WindowedAgentSession[]) {
+      if (!state.threadId || sessions.length === 0) return;
+      const earlier = { ...state.earlier };
+      for (const session of sessions) {
+        if (session.eventsBefore) earlier[session.id] = session.eventsBefore;
+        cursors.set(session.id, session.eventsAfter);
+      }
+      publish({ earlier });
+      remember();
+      options.onLoaded(sessions);
     },
     request(reason: TranscriptLoadReason) {
       const threadId = state.threadId;

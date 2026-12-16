@@ -139,7 +139,7 @@ function HandoffRow({ handoff }: { handoff: TurnHandoffView }) {
     );
   }
   if (handoff.kind === "tracked_item" && handoff.itemId) {
-    const status = statusLabel(handoff.status, t);
+    const status = handoff.statusText ?? statusLabel(handoff.status, t);
     return (
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">

@@ -130,3 +130,19 @@ func TestPendingItemLinksIncludeReminderAndNoticeWithoutCountingNotice(t *testin
 		t.Fatalf("global counts: requests %d, notices %d", list.Open, list.NoticeOpen)
 	}
 }
+
+// needsYouByItem is what the person's open items list as waiting on them, by
+// item id (assistant.ItemRequests' NeedsYou), for the tests.
+func (s *Server) needsYouByItem(ctx context.Context, userID string) (map[string][]store.PersonalAgentItemNeedsYou, error) {
+	requests, err := s.assistant.ItemRequests(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	byItem := make(map[string][]store.PersonalAgentItemNeedsYou, len(requests))
+	for id, request := range requests {
+		if len(request.NeedsYou) > 0 {
+			byItem[id] = request.NeedsYou
+		}
+	}
+	return byItem, nil
+}

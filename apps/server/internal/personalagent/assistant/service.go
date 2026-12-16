@@ -40,6 +40,7 @@ import (
 
 	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant/itemwatch"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/knowledge"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/run"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
@@ -75,6 +76,8 @@ type Store interface {
 	store.PersonalAgentRuntimeStore
 	store.PersonalAgentRunControlStore
 	store.PersonalAgentOperationStore
+	store.HelperSessionStore
+	store.PendingLinkStore
 	store.PersonalAgentMaintenanceStore
 	store.PersonalAgentContextPatchStore
 	store.WorkspaceDigestStore
@@ -94,6 +97,8 @@ type Sessions interface {
 	CreateAndDispatch(ctx context.Context, input store.CreateAgentSessionInput, opts sessions.StartOptions) (store.AgentSession, error)
 	DispatchOrFail(ctx context.Context, session store.AgentSession, failure func(error) string) (store.AgentSession, error)
 	WaitsForDevice(session store.AgentSession) bool
+	// WakeInbox tries held inbox messages again soon.
+	WakeInbox()
 }
 
 // Connection is a device's registered connection as the hub holds it
@@ -157,6 +162,9 @@ type Channel interface {
 	// chat when their settings pair one (DEV-278); it reports whether it
 	// did.
 	TellPerson(ctx context.Context, agent store.PersonalAgent, note, sessionURL string) (bool, error)
+	// NoticeAboutItem queues the person's notice of a Needs you entry that
+	// just opened, as the person's notice settings say (DEV-294).
+	NoticeAboutItem(ctx context.Context, item store.PendingItem)
 }
 
 // Accounts are the accounts a workspace offers.
@@ -238,11 +246,6 @@ type Ports struct {
 	// archive took (cascaded: its archived events, oldest first), recording
 	// each for recordAs; a session the person archived since stays archived.
 	RestoreItemSessions func(ctx context.Context, recordAs, assistantID, itemID string, cascaded []store.PersonalAgentItemEvent) error
-	// ItemClaimed hears that a session claimed an item, so the signals
-	// waiting on it go out (signals.go). Optional.
-	ItemClaimed func(assistantID, itemID string)
-	// SweepIdleItems looks for items due for an idle fact. Optional.
-	SweepIdleItems func(ctx context.Context, now time.Time)
 }
 
 // ChannelTarget is where a message channel's turn runs (DEV-203): the
@@ -306,8 +309,9 @@ type Service struct {
 	// archiveItemSessions and restoreItemSessions are the item ports (Ports).
 	archiveItemSessions func(ctx context.Context, recordAs, assistantID, itemID string, sessionIDs []string) error
 	restoreItemSessions func(ctx context.Context, recordAs, assistantID, itemID string, cascaded []store.PersonalAgentItemEvent) error
-	itemClaimed         func(assistantID, itemID string)
-	sweepIdleItems      func(ctx context.Context, now time.Time)
+
+	// watch is the item escalator (item_escalation.go).
+	watch *itemwatch.Watcher
 
 	// notices gathers the events of the assistant's tasks for its
 	// conversations (supervision.go).
@@ -328,7 +332,7 @@ type Service struct {
 
 // New is the assistant over st, telling events what it changes of sessions.
 func New(st Store, events sessions.ChangeNotifier, ports Ports) *Service {
-	return &Service{
+	s := &Service{
 		timing: ports.Timing,
 		store:  st, events: events, sessions: ports.Sessions, devices: ports.Devices, channel: ports.Channel,
 		workspaces: ports.Workspaces, accounts: ports.Accounts, digests: ports.Digests, server: ports.Server,
@@ -336,10 +340,10 @@ func New(st Store, events sessions.ChangeNotifier, ports Ports) *Service {
 		origin: ports.Origin, fileTimeout: ports.FileTimeout,
 		messageChannels: ports.MessageChannels, channelTarget: ports.ChannelTarget, channelOf: ports.ChannelOf,
 		archiveItemSessions: ports.ArchiveItemSessions, restoreItemSessions: ports.RestoreItemSessions,
-		itemClaimed:    ports.ItemClaimed,
-		sweepIdleItems: ports.SweepIdleItems,
-		inboxKick:      make(chan struct{}, 1),
+		inboxKick: make(chan struct{}, 1),
 	}
+	s.watch = itemwatch.New(st, itemLooks{s}, itemEscalations{s})
+	return s
 }
 
 // Job is background work the server runs for the assistant: Run every
@@ -371,7 +375,7 @@ func (s *Service) Jobs() []Job {
 // follows the tasks it handed off, records its inbox's answers and keeps
 // its runs' controls.
 func (s *Service) Observers() []sessions.ChangeObserver {
-	return []sessions.ChangeObserver{taskReactions{s}, inboxReactions{s}, runControlReactions{s}}
+	return []sessions.ChangeObserver{taskReactions{s}, inboxReactions{s}, runControlReactions{s}, itemWatchReactions{s}}
 }
 
 func invalid(format string, args ...any) error { return personalagent.Invalid(format, args...) }

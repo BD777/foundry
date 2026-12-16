@@ -383,6 +383,8 @@ var deviceReferences = []deviceReference{
 	{"pa_tasks", "", `conversation_session_id IN (` + deviceSessions + `)`},
 	{"pa_item_helpers", "", `session_id IN (` + deviceSessions + `)`},
 	{"pa_item_signals", "", `sender_session_id IN (` + deviceSessions + `)`},
+	// An escalation told a follower that is gone: its turn will not come.
+	{"pa_item_escalations", `follower_session_id = ''`, `follower_session_id IN (` + deviceSessions + `)`},
 	// Leases its sessions hold on other devices' resources end with them.
 	{"resource_leases", "", `holder_device_id = ?1 OR holder_session_id IN (` + deviceSessions + `)`},
 	// A tunnel in another workspace that reached a service on the device.

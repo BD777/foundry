@@ -7,7 +7,7 @@ import type {
   PersonalAgentOperationSummary,
 } from "@bd777/foundry-protocol";
 import { cancelPendingPersonalAgentOperation } from "../../api";
-import { operationReasonKey } from "./items-model";
+import { latestItemOperation, operationReasonKey } from "./item-activity";
 import { Button } from "../../components/ui/button";
 import { ClampedText } from "../../components/ui/clamped-text";
 import { Subheading } from "../../components/ui/subheading";
@@ -59,8 +59,7 @@ export function ItemPlan({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const plan = item.plan;
-  const runs = operations.filter((op) => op.itemId === item.id);
-  const latest = runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const latest = latestItemOperation(item.id, operations);
   // A run whose result was checked: the item is done, or the plan records
   // evidence from the run's session observed after the run was dispatched.
   const latestChecked =
@@ -92,7 +91,7 @@ export function ItemPlan({
       : value;
   function operationReason(value: string) {
     const key = operationReasonKey(value);
-    return key ? t(`planning.reasons.${key}` as never) : value;
+    return key ? t(key as never) : value;
   }
   async function save() {
     if (!draft || !onSave) return;

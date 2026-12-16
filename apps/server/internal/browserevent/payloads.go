@@ -84,6 +84,9 @@ type ResourcesChangedPayload struct {
 type AccountDataChangedPayload struct {
 	Resources   []store.AccountData `json:"resources"`
 	WorkspaceID string              `json:"workspaceId,omitempty"`
+	// ItemIDs are the items an assistantItemSeen change names: the person
+	// saw their answers.
+	ItemIDs []string `json:"itemIds,omitempty"`
 }
 
 // SessionWorkChangedPayload tells a workspace's viewers that the work a

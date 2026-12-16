@@ -90,6 +90,11 @@ const (
 	// (detail needsYouId and quote, their own words).
 	PersonalAgentItemEventNeedsYouOpened   = "needs_you_opened"
 	PersonalAgentItemEventNeedsYouAnswered = "needs_you_answered"
+	// DispatchCancelled / DispatchFailed: a dispatched step of the item
+	// stopped before it was done (detail title, its stepKey; reason; and
+	// sessionId, the session it reached, if any).
+	PersonalAgentItemEventDispatchCancelled = "dispatch_cancelled"
+	PersonalAgentItemEventDispatchFailed    = "dispatch_failed"
 )
 
 // Views of the items page: open, finished (done or dropped) and archived; all
@@ -351,6 +356,7 @@ type PersonalAgentArchivedItem struct {
 // mark. Every call is scoped to one assistant (assistantID) but the due scans.
 type PersonalAgentListStore interface {
 	PersonalAgentItemSignalStore
+	PersonalAgentItemEscalationStore
 	// ListPersonalAgentItems lists the person's open items and those
 	// closed since closedSince ("" for none), oldest first.
 	ListPersonalAgentItems(ctx context.Context, assistantID, closedSince string) ([]PersonalAgentListItem, error)

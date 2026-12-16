@@ -13,6 +13,11 @@
 //   3. chat-roundtrip: real composer submission -> SSE streamed reply -> second
 //      turn resumes native session and displays recalled codeword in DOM.
 //
+//   item-activity: needs-you pinned first; list, header, Sessions and footer
+//      agree while the holder runs (scripts/e2e/item-activity.mjs)
+//   item-switch: going back to an item reads no transcript and shows in
+//      under 150 ms; a first visit paints from the row, one windowed read
+//      (scripts/e2e/item-switch.mjs)
 //   4. request-budget (opt-in, --only-request-budget): idle Chats / Pending / Assistant pages stay inside
 //      request and byte budgets on a heavy seeded workspace (scripts/e2e/request-budget.mjs)
 //
@@ -27,6 +32,8 @@ import { checkItemDocuments } from "./item-documents.mjs";
 import { checkItemUnread } from "./item-unread.mjs";
 import { checkItemSidebar } from "./item-sidebar.mjs";
 import { checkItemDispatch } from "./item-dispatch.mjs";
+import { checkItemActivity } from "./item-activity.mjs";
+import { checkItemSwitch } from "./item-switch.mjs";
 import { checkRequestBudget } from "./request-budget.mjs";
 
 const { values } = parseArgs({
@@ -42,6 +49,8 @@ const { values } = parseArgs({
     "only-request-budget": { type: "boolean" },
     "only-item-documents": { type: "boolean" },
     "only-item-unread": { type: "boolean" },
+    "only-item-switch": { type: "boolean" },
+    "only-item-activity": { type: "boolean" },
   },
 });
 
@@ -545,7 +554,9 @@ async function checkUnreadWorkspaceChats(stack, page, assistant) {
       page.goto(`${stack.base}/pending`, { waitUntil: "domcontentloaded" }),
     ]);
     const list = await response.json();
-    await page.getByText(`Unread chats ${list.total}`, { exact: true }).click();
+    // The count also includes items' unread replies (DEV-419) that earlier
+    // cases leave behind, so only its form is checked here.
+    await page.getByText(/^Unread chats \d+$/).click();
     return {
       region: page.getByRole("region", { name: "Unread chats", exact: true }),
       list,
@@ -1116,6 +1127,30 @@ async function runSuite(stack, playwright) {
       await context.close();
       return;
     }
+    if (values["only-item-switch"]) {
+      await checkItemSwitch(stack, page, assistant);
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
+    if (values["only-item-activity"]) {
+      await checkItemDispatch(stack, page, assistant);
+      await checkItemActivity(
+        stack,
+        page,
+        assistant,
+        process.env.WEB_E2E_SCREENSHOTS,
+      );
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
     if (values["only-item-unread"]) {
       await checkItemUnread(
         stack,
@@ -1250,6 +1285,13 @@ async function runSuite(stack, playwright) {
       process.env.WEB_E2E_SCREENSHOTS,
     );
     await checkItemDispatch(stack, page, assistant);
+    await checkItemActivity(
+      stack,
+      page,
+      assistant,
+      process.env.WEB_E2E_SCREENSHOTS,
+    );
+    await checkItemSwitch(stack, page, assistant);
     await checkUnreadWorkspaceChats(stack, page, assistant);
     await checkConnectorWriteSet(
       stack,

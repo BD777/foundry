@@ -61,7 +61,9 @@ function item(id, fields = {}) {
   };
 }
 const question = { id: "pnd_q", source: "assistant_question", state: "open" };
-const notice = { id: "pnd_n", source: "notice", state: "open" };
+// The Server decides when a request stands for the answer (activity).
+const request = { tier: "you", reason: "request" };
+const running = { tier: "running", reason: "holder_running" };
 
 async function mount(component, props) {
   liveStore.clear();
@@ -89,17 +91,23 @@ function setVisible(visible) {
   window.document.dispatchEvent(new window.Event("visibilitychange"));
 }
 
-test("a reply counts as unread only while no Needs you request stands for it", () => {
+test("a reply counts as unread, running or not, while no request stands for it", () => {
   assert.equal(hasUnreadReply(item("a", { answerUnread: true })), true);
   assert.equal(hasUnreadReply(item("b", { answerUnread: false })), false);
   assert.equal(
-    hasUnreadReply(item("c", { answerUnread: true, needsYou: [question] })),
+    hasUnreadReply(
+      item("c", {
+        answerUnread: true,
+        needsYou: [question],
+        activity: request,
+      }),
+    ),
     false,
   );
   assert.equal(
-    hasUnreadReply(item("d", { answerUnread: true, needsYou: [notice] })),
+    hasUnreadReply(item("d", { answerUnread: true, activity: running })),
     true,
-    "a done notice is not a request",
+    "work running on the item does not hide its unread reply",
   );
   assert.equal(
     hasUnreadReply(item("e", { answerUnread: true, archivedAt: now })),
@@ -114,6 +122,7 @@ test("item rows mark a new reply, and the card's own request instead of it", asy
       text: "asked plan",
       answerUnread: true,
       needsYou: [question],
+      activity: request,
     }),
     item("3", { text: "seen plan", answerUnread: false }),
   ];
@@ -174,6 +183,7 @@ test("the Needs you page lists unread replies no request covers, newest first", 
               text: "asked reply",
               answerUnread: true,
               needsYou: [question],
+              activity: request,
             }),
             item("read", { text: "read reply", answerUnread: false }),
           ],

@@ -6,7 +6,11 @@ import type {
   SessionModelBindingFacts,
   SessionModelSwitch,
 } from "@bd777/foundry-protocol";
-import { readAssistantItem } from "../../live";
+import {
+  assistantItemModelHistory,
+  readAssistantItem,
+  useLive,
+} from "../../live";
 import { Alert } from "../../components/ui/alert";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { AppLink } from "../../components/ui/app-link";
@@ -91,18 +95,25 @@ function SwitchEntry({ entry }: { entry: SessionModelSwitch }) {
   );
 }
 
+/**
+ * Which model each of the item's helpers ran on: read when the panel
+ * showing it opens, not with the item (every helper costs the server reads).
+ */
 export function ItemModelHistory({
   assistantId,
   itemId,
-  histories,
   helpers,
 }: {
   assistantId?: string;
   itemId: string;
-  histories?: ItemSessionModelHistory[];
   helpers: PersonalAgentItem["helpers"];
 }) {
   const { t } = useTranslation("personalAgent");
+  const histories = useLive(
+    assistantItemModelHistory,
+    { assistantId, itemId },
+    { enabled: helpers.length > 0 },
+  ).data;
   if (!histories?.length) return null;
   return (
     <section className="grid min-w-0 gap-3">

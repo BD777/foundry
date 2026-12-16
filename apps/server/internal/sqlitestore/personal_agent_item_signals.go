@@ -187,56 +187,10 @@ func (s *Store) PersonalAgentItemOfHelper(ctx context.Context, sessionID string)
 	return ref, nil
 }
 
-const idleItemSignalKey = "item_idle:"
-
-// Check the session too: it can have accepted its next input before its
-// helper status is updated by the session observers.
 // itemProgressEventKinds are the item events that move its work: Foundry's
 // own bookkeeping (a claim, a release, a rehoming) moves nothing.
 const itemProgressEventKinds = `('helper_started', 'helper_ended', 'status_changed', 'summary_updated', 'deliverables_updated',
 	'deliverable_accepted', 'deliverable_confirmed', 'needs_you_opened', 'needs_you_answered', 'decided', 'edited')`
-
-// An item in review has been handed to the person to look at: it waits on
-// them, not on its follower.
-var idleItemSQL = `i.owner = 'assistant' AND i.status = 'open' AND i.archived_at = '' AND i.text <> ''
-	AND NOT (json_type(i.plan_json) = 'object' AND json_extract(i.plan_json, '$.progress') = 'review')
-	AND NOT EXISTS (
-		SELECT 1 FROM pa_tasks t LEFT JOIN agent_sessions a ON a.id = t.session_id
-		WHERE t.assistant_id = i.assistant_id AND t.item_id = i.id
-			AND (t.status IN ('queued', 'running', 'asking') OR a.status IN ` + store.ActiveSessionStatusesSQL + `)
-		UNION ALL
-		SELECT 1 FROM pa_item_helpers h LEFT JOIN agent_sessions a ON a.id = h.session_id
-		WHERE h.assistant_id = i.assistant_id AND h.item_id = i.id
-			AND (h.status IN ('queued', 'running', 'asking') OR a.status IN ` + store.ActiveSessionStatusesSQL + `)
-	)
-	AND NOT EXISTS (
-		SELECT 1 FROM pa_item_signals n WHERE n.assistant_id = i.assistant_id AND n.item_id = i.id
-			AND n.merge_key = '` + idleItemSignalKey + `' || i.updated_at
-	)`
-
-func (s *Store) ListIdlePersonalAgentItems(ctx context.Context, ref store.PersonalAgentItemRef, cutoff time.Time) ([]store.IdlePersonalAgentItem, error) {
-	condition, args := "i.updated_at <= ?", []any{formatTime(cutoff)}
-	if ref.ItemID != "" {
-		condition, args = "i.assistant_id = ? AND i.id = ?", []any{ref.AssistantID, ref.ItemID}
-	}
-	rows, err := s.reader().QueryContext(ctx, `SELECT i.assistant_id, i.id, i.user_id, i.text, i.updated_at,
-		COALESCE((SELECT MAX(e.at) FROM pa_item_events e WHERE e.assistant_id = i.assistant_id AND e.item_id = i.id
-			AND e.kind IN `+itemProgressEventKinds+`), i.created_at)
-		FROM pa_items i WHERE `+condition+` AND `+idleItemSQL+` ORDER BY i.updated_at, i.id`, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list idle personal agent items: %w", err)
-	}
-	defer rows.Close()
-	var items []store.IdlePersonalAgentItem
-	for rows.Next() {
-		var item store.IdlePersonalAgentItem
-		if err := rows.Scan(&item.AssistantID, &item.ItemID, &item.UserID, &item.Text, &item.UpdatedAt, &item.LastProgressAt); err != nil {
-			return nil, fmt.Errorf("read idle personal agent item: %w", err)
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
-}
 
 func (s *Store) LatestPersonalAgentItemProgress(ctx context.Context, assistantID, itemID string) (time.Time, error) {
 	var at, progressed sql.NullString
@@ -277,26 +231,15 @@ func (s *Store) QueuePersonalAgentItemSignal(ctx context.Context, signal store.P
 	}
 	created := false
 	err := s.withTx(ctx, func(tx *Store) error {
-		var eligible string
-		if signal.ItemUpdatedAt != "" {
-			// The eligibility snapshot can change while the server counts
-			// requests or another observer queues this fact. Recheck at insert.
-			signal.MergeKey = idleItemSignalKey + signal.ItemUpdatedAt
-			eligible = ` WHERE EXISTS (SELECT 1 FROM pa_items i WHERE i.assistant_id = ? AND i.id = ?
-				AND i.updated_at = ? AND ` + idleItemSQL + `)`
-		} else if signal.MergeKey != "" {
+		if signal.MergeKey != "" {
 			if _, err := tx.conn().ExecContext(ctx, `DELETE FROM pa_item_signals WHERE assistant_id = ? AND item_id = ? AND merge_key = ? AND sent_at = '' AND id <> ?`,
 				signal.AssistantID, signal.ItemID, signal.MergeKey, signal.ID); err != nil {
 				return fmt.Errorf("merge item signal: %w", err)
 			}
 		}
-		args := []any{signal.ID, signal.AssistantID, signal.ItemID, signal.SenderSessionID, signal.Prompt, signal.Delivery,
-			source, signal.MergeKey, formatTime(signal.CreatedAt)}
-		if eligible != "" {
-			args = append(args, signal.AssistantID, signal.ItemID, signal.ItemUpdatedAt)
-		}
 		result, err := tx.conn().ExecContext(ctx, `INSERT INTO pa_item_signals (id, assistant_id, item_id, sender_session_id, prompt, delivery, source_json, merge_key, created_at)
-			SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?`+eligible+` ON CONFLICT (id) DO NOTHING`, args...)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+			signal.ID, signal.AssistantID, signal.ItemID, signal.SenderSessionID, signal.Prompt, signal.Delivery, source, signal.MergeKey, formatTime(signal.CreatedAt))
 		if err != nil {
 			return fmt.Errorf("queue item signal: %w", err)
 		}
@@ -440,12 +383,6 @@ func (s *Store) handoffItemSignal(ctx context.Context, handoff store.PersonalAge
 	if err != nil {
 		return err
 	}
-	saved, _, err := s.ClaimPersonalAgentItemConversation(ctx, item.AssistantID, item.ID, recipientID, handoff.PreviousHolderID)
-	if err != nil {
-		return err
-	}
-	// A routing change alone does not rearm the idle fact for this item update.
-	_, err = s.conn().ExecContext(ctx, `UPDATE pa_item_signals SET merge_key = ? WHERE assistant_id = ? AND item_id = ? AND merge_key = ?`,
-		idleItemSignalKey+saved.UpdatedAt, item.AssistantID, item.ID, idleItemSignalKey+item.UpdatedAt)
+	_, _, err = s.ClaimPersonalAgentItemConversation(ctx, item.AssistantID, item.ID, recipientID, handoff.PreviousHolderID)
 	return err
 }

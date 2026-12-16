@@ -2,10 +2,19 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import {
   Check,
+  Circle,
+  CircleAlert,
+  CircleDashed,
   CircleHelp,
   CirclePause,
+  Clock,
+  Eye,
   LoaderCircle,
+  MessageSquareText,
   Minus,
+  TriangleAlert,
+  WifiOff,
+  type LucideIcon,
 } from "lucide-react";
 import type {
   PersonalAgentItem,
@@ -14,7 +23,13 @@ import type {
 import { ContextRowIcon } from "../../components/ui/context-card";
 import { Checkbox } from "../../components/ui/field";
 import { Tooltip } from "../../components/ui/tooltip";
-import { itemMark, shortWhen, type ItemMark } from "./items-model";
+import {
+  itemActivity,
+  sessionStatus,
+  type ActivityMarkKind,
+  type ActivityTone,
+} from "./item-activity";
+import { shortWhen } from "./items-model";
 
 /** Who has the item, in the person's words. */
 export function ownerLabel(
@@ -76,29 +91,17 @@ export function workspaceLabel(
   return loaded ? t("items.home.removed") : "";
 }
 
-/** A helper's status in words; a status the Web does not know is shown as the server names it. */
-export function helperStatusLabel(
+/**
+ * A helper's or a session's status in words, from the one status table
+ * (item-activity.ts); a status the Web does not know is shown as the server
+ * names it.
+ */
+export function sessionStatusLabel(
   status: string,
   t: TFunction<"personalAgent">,
 ): string {
-  switch (status) {
-    case "queued":
-      return t("items.helper.status.queued");
-    case "running":
-      return t("items.helper.status.running");
-    case "asking":
-      return t("items.helper.status.asking");
-    case "blocked":
-      return t("items.helper.status.blocked");
-    case "done":
-      return t("items.helper.status.done");
-    case "failed":
-      return t("items.helper.status.failed");
-    case "cancelled":
-      return t("items.helper.status.cancelled");
-    default:
-      return status;
-  }
+  const view = sessionStatus(status);
+  return view.labelKey ? t(view.labelKey as never) : status;
 }
 
 /** An item's status word, for the timeline's status changes. */
@@ -118,27 +121,21 @@ export function itemStatusLabel(
   }
 }
 
-/** The localized label for the same derived state as the row icon. */
-export function stateLabel(
-  item: PersonalAgentItem,
+/** The item's activity in words: the same state its mark shows. */
+export function activityLabel(
+  item: Parameters<typeof itemActivity>[0],
   t: TFunction<"personalAgent">,
 ): string {
-  return markLabel(itemMark(item), t);
+  return t(itemActivity(item).labelKey as never);
 }
 
-function markLabel(mark: ItemMark, t: TFunction<"personalAgent">): string {
-  if (mark.kind === "person") return t("items.detail.yourTodo");
-  if (mark.kind === "closed") return itemStatusLabel(mark.state, t);
-  switch (mark.state) {
-    case "asking":
-      return t("items.needsYou.count", { count: mark.count });
-    case "running":
-      return t("items.detail.assistantWorking");
-    case "queued":
-      return t("items.helper.status.queued");
-    case "idle":
-      return t("items.detail.assistantIdle");
-  }
+/** The colour of an activity's words beside its mark; quiet words stay muted. */
+export function activityTextClass(tone: ActivityTone): string {
+  return tone === "error"
+    ? "text-error-text"
+    : tone === "warn"
+      ? "text-warning-text"
+      : "";
 }
 
 /** "New reply": the item's conversation holds an answer not yet seen. */
@@ -155,60 +152,58 @@ export function UnreadReplyMark() {
   );
 }
 
-/** A question for waiting, a spinner for active or queued work, or a pause for idle. */
-export function AssistantMark({
-  state,
+const markIcons: Record<Exclude<ActivityMarkKind, "running">, LucideIcon> = {
+  question: CircleHelp,
+  reply: MessageSquareText,
+  failed: CircleAlert,
+  warning: TriangleAlert,
+  offline: WifiOff,
+  waiting: Clock,
+  notStarted: CircleDashed,
+  review: Eye,
+  paused: CirclePause,
+  todo: Circle,
+  done: Check,
+  dropped: Minus,
+};
+
+/**
+ * The mark of an activity or a session status (item-activity.ts): a spinner
+ * while work runs, a question when it waits on the person, an alert when it
+ * went wrong, a tick or a dash once it ended.
+ */
+export function ActivityMark({
   bare = false,
+  mark,
+  tone,
 }: {
   bare?: boolean;
-  state: Extract<ItemMark, { kind: "assistant" }>["state"];
+  mark: ActivityMarkKind;
+  tone: ActivityTone;
 }) {
-  if (state === "asking")
+  if (mark === "running")
     return (
-      <ContextRowIcon bare={bare} tone="warn">
-        <CircleHelp aria-hidden="true" size={15} />
-      </ContextRowIcon>
-    );
-  if (state === "running" || state === "queued")
-    return (
-      <ContextRowIcon bare={bare} tone="neutral">
+      <ContextRowIcon bare={bare} tone={tone}>
         <LoaderCircle
           aria-hidden="true"
           className="animate-spin-slow motion-reduce:animate-none"
+          data-running="true"
           size={15}
         />
       </ContextRowIcon>
     );
+  const Icon = markIcons[mark];
   return (
-    <ContextRowIcon bare={bare} tone="muted">
-      <CirclePause aria-hidden="true" size={15} />
-    </ContextRowIcon>
-  );
-}
-
-/** A closed item's mark: done is a tick, dropped a dash. */
-export function ClosedMark({
-  done,
-  bare = false,
-}: {
-  done: boolean;
-  bare?: boolean;
-}) {
-  return done ? (
-    <ContextRowIcon bare={bare} tone="green">
-      <Check aria-hidden="true" size={15} />
-    </ContextRowIcon>
-  ) : (
-    <ContextRowIcon bare={bare} tone="muted">
-      <Minus aria-hidden="true" size={15} />
+    <ContextRowIcon bare={bare} tone={tone}>
+      <Icon aria-hidden="true" size={15} />
     </ContextRowIcon>
   );
 }
 
 /**
  * The lead of an item row, the same width on every row: a checkbox for an
- * open item the person owns (tick = done), the assistant's state for one
- * it owns, and a tick or dash once it is closed.
+ * open item the person owns (tick = done), otherwise the mark of its
+ * activity.
  */
 export function ItemLead({
   busy = false,
@@ -220,10 +215,10 @@ export function ItemLead({
   onTick?: (item: PersonalAgentItem) => void;
 }) {
   const { t } = useTranslation("personalAgent");
-  const mark = itemMark(item);
-  const label = markLabel(mark, t);
+  const view = itemActivity(item);
+  const label = t(view.labelKey as never);
   const leadClass = "flex w-7 flex-none justify-center";
-  if (mark.kind === "person") {
+  if (item.owner === "person" && item.status === "open" && !item.archivedAt) {
     return (
       <Tooltip content={label}>
         <span className={leadClass}>
@@ -240,12 +235,13 @@ export function ItemLead({
   }
   return (
     <Tooltip content={label}>
-      <span aria-label={label} className={leadClass} role="img">
-        {mark.kind === "closed" ? (
-          <ClosedMark done={mark.state === "done"} />
-        ) : (
-          <AssistantMark state={mark.state} />
-        )}
+      <span
+        aria-label={label}
+        className={leadClass}
+        data-activity={view.reason ?? view.tier}
+        role="img"
+      >
+        <ActivityMark mark={view.mark} tone={view.tone} />
       </span>
     </Tooltip>
   );

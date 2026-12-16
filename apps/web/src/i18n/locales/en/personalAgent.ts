@@ -609,6 +609,57 @@ export const personalAgent = {
     },
   },
   items: {
+    activity: {
+      needsYou: "Needs you",
+      awaitingAcceptance: "{{count}} to accept",
+      retryMessage: "Retry the failed message",
+      tier: {
+        you: "Needs you",
+        attention: "Needs a look",
+        running: "Running",
+        quiet: "Nothing to do",
+      },
+      label: {
+        request: "Waiting for you",
+        unread_answer: "Replied",
+        holder_failed: "Run failed",
+        helper_failed: "Helper failed",
+        helper_stuck: "Helper stuck",
+        dispatch_failed: "Step didn't start",
+        dispatch_cancelled: "Step cancelled",
+        device_offline: "Computer offline",
+        claimed_working_idle: "Stalled",
+        holder_running: "Working",
+        helper_running: "Helper working",
+        dispatching: "Sending a step",
+        assistant_answering: "Assistant answering",
+        waiting_external: "Waiting on others",
+        not_started: "Not started",
+        in_review: "In review",
+        paused: "Paused",
+        person_owned: "Your to-do",
+      },
+      explain: {
+        request:
+          "The assistant needs your answer or approval before it can go on.",
+        unread_answer:
+          "The assistant answered in this item's conversation and you haven't read it yet.",
+        holder_failed:
+          "The conversation following this item stopped with an error, and nothing is running now. Retry the failed message, or ask the assistant to continue.",
+        helper_failed:
+          "A helper session ended without success, and nothing has picked the work up since.",
+        helper_stuck:
+          "A helper has run past your time limit in its current turn.",
+        dispatch_failed:
+          "A step the assistant sent could not start. Retry it, or ask the assistant to continue.",
+        dispatch_cancelled:
+          "A step the assistant sent was cancelled before it ran, and nothing replaced it.",
+        device_offline:
+          "The work waits for a computer that is not connected; it starts once that computer is back online.",
+        claimed_working_idle:
+          "The item says work is in progress, but nothing has run since the last turn ended.",
+      },
+    },
     unreadReply: "New reply",
     title: "Items",
     tabs: {
@@ -656,8 +707,10 @@ export const personalAgent = {
         running: "In progress",
         blocked: "Blocked",
         asking: "Has a question for you",
+        idle: "Idle",
         done: "Done",
         failed: "Didn't work out",
+        lastTurnFailed: "Last turn failed",
         cancelled: "Stopped",
       },
     },
@@ -692,7 +745,6 @@ export const personalAgent = {
       sourceTitle: "Source conversation",
       sourceDescription:
         "This conversation is linked to the request in your item.",
-      count: "Waiting on you: {{count}}",
       open: "View in Needs you",
       loadFailed: "Could not load what needs you",
       review: "Review",
@@ -721,16 +773,6 @@ export const personalAgent = {
         "You sent this from the Assistant home · <when>{{time}}</when> — <home>open there</home>",
     },
     detail: {
-      awaitingDecision: "Needs decision",
-      awaitingAction: "Waiting for you",
-      notStartedStatus: "Not started",
-      inProgress: "In progress",
-      dispatching: "Sending step",
-      dispatchStalled: "Step held up",
-      dispatchFailed: "Step failed",
-      notRunning: "Not running",
-      holderRunning: "Running",
-      holderIdle: "Idle",
       followingSession: "Following session",
       sidebarContext: "Background",
       sidebarHistory: "History",
@@ -747,10 +789,6 @@ export const personalAgent = {
       closePane: "Close reading pane",
       label: "Details",
       back: "Back to items",
-      yourTodo: "Your to-do",
-      assistantWorking: "Assistant working",
-      assistantIdle: "Assistant's · nothing running",
-      following: "Following",
       now: "Now",
       next: "Next",
       waitingFor: "Waiting for",
@@ -950,6 +988,8 @@ export const personalAgent = {
       claimedReplaced: "Another chat took it over",
       released: "The chat stopped following it",
       rehomed: "Workspace: {{from}} → {{to}}",
+      dispatchCancelled: "Step not started, cancelled: {{title}}",
+      dispatchFailed: "Step failed to start: {{title}}",
       decided: "Decided: {{decision}}",
     },
     review: {

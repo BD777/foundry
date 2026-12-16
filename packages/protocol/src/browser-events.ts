@@ -232,7 +232,8 @@ export type AccountDataResource =
   | "assistantUnread"
   | "assistantInbox"
   | "assistantOperations"
-  | "assistantItems";
+  | "assistantItems"
+  | "assistantItemSeen";
 
 /**
  * Data of the person changed (`resources` names it): readers of it read it
@@ -243,6 +244,11 @@ export type AccountDataResource =
 export interface AccountDataChangedPayload {
   resources: AccountDataResource[];
   workspaceId?: string;
+  /**
+   * With assistantItemSeen: the items whose answers the person saw (their
+   * unread marks clear; nothing else about them changed).
+   */
+  itemIds?: string[];
 }
 
 /**

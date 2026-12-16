@@ -50,7 +50,14 @@ func (s *Store) MarkPersonalAgentItemAnswer(ctx context.Context, assistantID, it
 // MarkPersonalAgentItemSeen moves the person's last look at an item's
 // conversation to its newest answer (DEV-419). The update reads the answer
 // time in the same statement, so an answer recorded after it stays unseen.
+// An item with nothing unread is answered from the read pool: looking at it
+// never waits for the writer (DEV-422). A mark tells only that the item was
+// seen, not that the person's items changed.
 func (s *Store) MarkPersonalAgentItemSeen(ctx context.Context, assistantID, itemID string) (store.PersonalAgentItemAnswer, error) {
+	answers, err := s.PersonalAgentItemAnswers(ctx, assistantID, []string{itemID})
+	if err != nil || !answers[itemID].Unread {
+		return answers[itemID], err
+	}
 	result, err := s.conn().ExecContext(ctx, `UPDATE pa_item_answers SET seen_at = answer_at
 		WHERE assistant_id = ? AND item_id = ? AND seen_at <> answer_at`, assistantID, itemID)
 	if err != nil {
@@ -59,10 +66,10 @@ func (s *Store) MarkPersonalAgentItemSeen(ctx context.Context, assistantID, item
 	if changed, _ := result.RowsAffected(); changed > 0 {
 		var owner string
 		if err := s.reader().QueryRowContext(ctx, `SELECT user_id FROM pa_items WHERE assistant_id = ? AND id = ?`, assistantID, itemID).Scan(&owner); err == nil {
-			s.accountDataChanged(owner, "", store.AccountDataAssistantItems)
+			s.itemsSeen(owner, itemID)
 		}
 	}
-	answers, err := s.PersonalAgentItemAnswers(ctx, assistantID, []string{itemID})
+	answers, err = s.PersonalAgentItemAnswers(ctx, assistantID, []string{itemID})
 	return answers[itemID], err
 }
 

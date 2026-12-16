@@ -22,19 +22,19 @@ import { navigateToChat } from "../../lib/in-app-navigation";
 import { CompactTime } from "../../components/ui/compact-time";
 import { useItemCompletion } from "./item-completion";
 import { visibleTasks } from "./assistant-model";
+import { hasUnreadReply } from "../../lib/item-replies";
+import { activityHelper, itemActivity, sessionStatus } from "./item-activity";
 import {
-  AssistantMark,
-  ClosedMark,
-  helperStatusLabel,
+  activityLabel,
+  ActivityMark,
+  activityTextClass,
   ItemLead,
-  stateLabel,
+  sessionStatusLabel,
   UnreadReplyMark,
 } from "./items-marks";
 import {
   deliverableCount,
-  hasUnreadReply,
   itemConclusionHeadline,
-  itemMark,
   linkedSessionIds,
 } from "./items-model";
 
@@ -195,45 +195,49 @@ export function ItemsCard({
   );
 }
 
-/** The row's second line: who has the item and what is going on, in words. */
+/** The row's second line: what is going on (its activity), in words. */
 function detailLine(
   item: PersonalAgentItem,
   t: TFunction<"personalAgent">,
+  unread: boolean,
 ): ReactNode {
-  const mark = itemMark(item);
-  const status = stateLabel(item, t);
+  const activity = itemActivity(item);
+  // The unread mark already says what an unread answer is.
+  const status =
+    unread && activity.reason === "unread_answer"
+      ? ""
+      : t(activity.labelKey as never);
   const count = deliverableCount(item);
-  const progress = count ? t("items.deliverables.listCount", count) : "";
-  const origin = item.origin;
-  if (origin?.kind === "channel" && origin.requester)
-    return [
-      status,
-      progress,
-      t("items.card.fromChannel", {
-        source: origin.name || origin.source || "",
-        requester: origin.requester,
-      }),
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  if (mark.kind === "person")
-    return [status, progress, item.when].filter(Boolean).join(" · ");
   const helper =
-    mark.kind === "assistant" && mark.state !== "idle"
-      ? mark.helper
+    activity.tier === "running" || activity.tier === "attention"
+      ? activityHelper(item)
       : undefined;
+  const origin = item.origin;
+  const rest = [
+    helper ? helper.title || helper.project || t("items.helper.unnamed") : "",
+    count?.awaiting
+      ? t("items.activity.awaitingAcceptance", { count: count.awaiting })
+      : "",
+    count ? t("items.deliverables.listCount", count) : "",
+    origin?.kind === "channel" && origin.requester
+      ? t("items.card.fromChannel", {
+          source: origin.name || origin.source || "",
+          requester: origin.requester,
+        })
+      : item.owner === "person"
+        ? (item.when ?? "")
+        : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <>
-      {[
-        status,
-        progress,
-        helper
-          ? helper.title || helper.project || t("items.helper.unnamed")
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-      {item.updatedAt ? (
+      {status ? (
+        <span className={activityTextClass(activity.tone)}>{status}</span>
+      ) : null}
+      {status && rest ? " · " : null}
+      {rest}
+      {item.updatedAt && item.owner !== "person" ? (
         <>
           {" · "}
           <CompactTime at={item.updatedAt} />
@@ -255,6 +259,7 @@ function ItemRow({
   onTick: (item: PersonalAgentItem) => void;
 }) {
   const { t } = useTranslation("personalAgent");
+  const unread = hasUnreadReply(item);
   return (
     <div className="flex min-w-0 items-center gap-1">
       <ItemLead
@@ -269,13 +274,15 @@ function ItemRow({
       >
         <ContextRowCopy
           detail={
-            hasUnreadReply(item) ? (
+            unread ? (
               <span className="flex min-w-0 items-center gap-1">
                 <UnreadReplyMark />
-                <span className="truncate">· {detailLine(item, t)}</span>
+                <span className="truncate">
+                  · {detailLine(item, t, unread)}
+                </span>
               </span>
             ) : (
-              detailLine(item, t)
+              detailLine(item, t, unread)
             )
           }
           title={item.text}
@@ -311,7 +318,7 @@ function ClosedRow({
         <ContextRowCopy
           detail={
             <>
-              {stateLabel(item, t)}
+              {activityLabel(item, t)}
               {count ? ` · ${t("items.deliverables.listCount", count)}` : ""}
               {item.closedAt ? (
                 <>
@@ -350,30 +357,15 @@ function TaskRow({
     projectName ? t("items.card.taskWhere", { project: projectName }) : "",
     task.waitingFor
       ? t("items.card.waitingForComputer", { computer: task.waitingFor })
-      : helperStatusLabel(task.status, t),
+      : sessionStatusLabel(task.status, t),
   ]
     .filter(Boolean)
     .join(" · ");
-  const ended =
-    task.status === "done" ||
-    task.status === "failed" ||
-    task.status === "cancelled";
+  const status = sessionStatus(task.status);
   return (
     <div className="flex min-w-0 items-center gap-1">
       <span className="flex w-7 flex-none justify-center">
-        {ended ? (
-          <ClosedMark done={task.status === "done"} />
-        ) : (
-          <AssistantMark
-            state={
-              task.status === "asking" ||
-              task.status === "running" ||
-              task.status === "queued"
-                ? task.status
-                : "idle"
-            }
-          />
-        )}
+        <ActivityMark mark={status.mark} tone={status.tone} />
       </span>
       <ContextRow
         className="min-w-0 flex-1"

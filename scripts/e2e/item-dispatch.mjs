@@ -3,8 +3,9 @@ import { DatabaseSync } from "node:sqlite";
 
 /**
  * DEV-420: an item whose dispatched step is held up behind another
- * conversation says so instead of "In progress", names the reason, its wait
- * and the conversation it waits on, and the person cancels the step.
+ * conversation says a step is being sent (DEV-422: its activity) instead of
+ * "In progress"; the step's row names the reason, its wait and the
+ * conversation it waits on, and the person cancels the step.
  * Called by the hermetic web suite with its disposable server and signed-in page.
  */
 export async function checkItemDispatch(stack, page, assistant) {
@@ -96,8 +97,8 @@ async function checkDispatchRow(stack, page, assistant, itemId, operationId) {
   const listPath = `/api/assistants/${assistant.id}/operations?view=list`;
   try {
     await article
-      .getByText("Step held up", { exact: true })
-      .first()
+      .locator('header [data-activity="dispatching"]')
+      .getByText("Sending a step", { exact: true })
       .waitFor({ timeout: 15_000 });
   } catch (error) {
     // Say what the page and the server showed instead.
@@ -135,5 +136,12 @@ async function checkDispatchRow(stack, page, assistant, itemId, operationId) {
   await article
     .getByText("Step revise-guide")
     .waitFor({ state: "detached", timeout: 10_000 });
-  await article.getByText("Not running", { exact: true }).first().waitFor();
+  // The person withdrew the step: nothing is sent and nothing went wrong.
+  const status = article.locator("header [data-activity]");
+  await status.getByText(/^(Paused|Stalled)$/).waitFor({ timeout: 10_000 });
+  assert.equal(
+    await page.locator('[data-attention="dispatch_cancelled"]').count(),
+    0,
+    "a step the person cancelled needs no look",
+  );
 }

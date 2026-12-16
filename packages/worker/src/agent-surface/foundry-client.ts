@@ -123,9 +123,15 @@ export class FoundryClient {
   /**
    * Forwards one MCP JSON-RPC message to the server's tool surface and returns
    * its reply, or undefined for a notification the server accepted.
+   * `surface: "full"` asks tools/list for every tool this caller may call,
+   * not the compact progressive-disclosure surface.
    */
-  async mcp(message: unknown): Promise<unknown> {
+  async mcp(
+    message: unknown,
+    options: { surface?: "full" } = {},
+  ): Promise<unknown> {
     const url = new URL("/api/mcp", this.config.serverURL);
+    if (options.surface) url.searchParams.set("surface", options.surface);
     let response: { status: number; text: string };
     try {
       response = await postJSON(

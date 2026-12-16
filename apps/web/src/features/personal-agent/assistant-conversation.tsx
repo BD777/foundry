@@ -15,6 +15,7 @@ import type {
 } from "@bd777/foundry-protocol";
 import { ApiError } from "../../api";
 import { Conversation } from "../../components/conversation/conversation";
+import { ChatTranscriptHistory } from "../../components/conversation/transcript-history";
 import { conversationStoragePrefixes } from "../../components/conversation/conversation-storage";
 import { useChatAttachments } from "../../components/conversation/use-chat-attachments";
 import type { ChatMessageItem } from "../../components/conversation/conversation-types";
@@ -43,7 +44,8 @@ import {
   withoutRetiredUpkeepTurns,
 } from "./assistant-model";
 import { contextStartOf } from "./conversation-breaks";
-import { itemConclusionHeadline, itemMark } from "./items-model";
+import { itemConclusionHeadline } from "./items-model";
+import { activityLabel } from "./items-marks";
 import { ProposalCard } from "./proposal-card";
 import type { useAssistantConversation } from "./use-assistant-conversation";
 import {
@@ -100,6 +102,7 @@ const noMessages: ChatMessageItem[] = [];
 export function trackedItemsByMessage(
   items: readonly PersonalAgentItem[],
   openItemId: string | undefined,
+  t: TFunction<"personalAgent">,
 ): Map<string, TurnHandoffView[]> {
   const byMessage = new Map<string, TurnHandoffView[]>();
   for (const item of items) {
@@ -107,15 +110,8 @@ export function trackedItemsByMessage(
       continue;
     const key = `${item.sourceSessionId}:${item.sourceInputId}`;
     if (byMessage.get(key)?.some((row) => row.itemId === item.id)) continue;
-    const mark = item.status
-      ? itemMark({ ...item, helpers: item.helpers ?? [] })
-      : undefined;
-    const status =
-      mark?.kind === "closed"
-        ? mark.state
-        : mark?.kind === "assistant" && mark.state !== "idle"
-          ? mark.state
-          : undefined;
+    // The same words the item's row and header show (item-activity.ts).
+    const statusText = item.status ? activityLabel(item, t) : undefined;
     const itemSummary =
       item.status === "done"
         ? itemConclusionHeadline(item) || undefined
@@ -127,7 +123,7 @@ export function trackedItemsByMessage(
         kind: "tracked_item",
         itemId: item.id,
         itemTitle: item.text,
-        ...(status ? { status } : {}),
+        ...(statusText ? { statusText } : {}),
         ...(itemSummary ? { itemSummary } : {}),
       },
     ]);
@@ -363,7 +359,7 @@ export function AssistantConversation({
     );
     const items: ChatMessageItem[] = [];
     if (itemId && homeMessage) items.push(homeSourceRow(agent.id, homeMessage));
-    const trackedItems = trackedItemsByMessage(knownItems, itemId);
+    const trackedItems = trackedItemsByMessage(knownItems, itemId, t);
     const visibleLines = withoutRetiredUpkeepTurns(conversation.lines);
     // Where each later part of the conversation began, and why (DEV-336).
     const breakBefore = new Map(
@@ -560,7 +556,7 @@ export function AssistantConversation({
           {t("retry")}
         </Button>
       </Alert>
-    ) : onlySource ? (
+    ) : onlySource && !conversation.itemHistory?.moreEarlier ? (
       <>
         <EmptyState
           body={t(itemId ? "items.chat.emptyBody" : "conversation.emptyBody")}
@@ -577,6 +573,13 @@ export function AssistantConversation({
           </p>
         ) : null}
       </>
+    ) : conversation.itemHistory ? (
+      <ChatTranscriptHistory
+        moreEarlier={conversation.itemHistory.moreEarlier}
+        onLoadEarlier={conversation.itemHistory.loadEarlier}
+        onRetry={conversation.itemHistory.retry}
+        state={conversation.itemHistory.state}
+      />
     ) : undefined;
   // In the transcript's column, as wide as its messages.
   const history = historyNotice ? (
@@ -612,6 +615,7 @@ export function AssistantConversation({
       disabled={Boolean(itemId && conversation.state !== "ready")}
       focusMessageId={focusMessageId}
       history={history}
+      onReachHistoryStart={conversation.itemHistory?.loadEarlier}
       onMessageFocused={onMessageFocused}
       onAttachmentsAdd={(files) => void attachments.add(files)}
       onAttachmentsRestore={attachments.restore}

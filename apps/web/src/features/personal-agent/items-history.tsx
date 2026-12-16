@@ -6,7 +6,7 @@ import type {
 import type { TFunction } from "i18next";
 import { fullWhen, relativeWhen } from "../../lib/time-format";
 import {
-  helperStatusLabel,
+  sessionStatusLabel,
   itemStatusLabel,
   workspaceLabel,
 } from "./items-marks";
@@ -228,7 +228,7 @@ export function itemEventLabel(
     case "helper_ended":
       return t("items.event.helperEnded", {
         title,
-        status: helperStatusLabel(detail.to ?? "done", t),
+        status: sessionStatusLabel(detail.to ?? "done", t),
       });
     case "needs_you_opened":
       return !compact && detail.title
@@ -283,5 +283,9 @@ export function itemEventLabel(
           workspaceLabel(detail.to, workspaces, t, workspacesLoaded) ||
           t("loading"),
       });
+    case "dispatch_cancelled":
+      return t("items.event.dispatchCancelled", { title });
+    case "dispatch_failed":
+      return t("items.event.dispatchFailed", { title });
   }
 }

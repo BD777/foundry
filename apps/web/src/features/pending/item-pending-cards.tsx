@@ -1,5 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, CircleHelp } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  CornerDownLeft,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PersonalAgentItem } from "@bd777/foundry-protocol";
 import type { PendingItem } from "../../api";
@@ -28,7 +34,8 @@ import {
   pendingTitle,
   type PendingCardEntry,
 } from "./pending-model";
-import type { PendingDrafts } from "./use-pending-draft";
+import { usePendingDraft, type PendingDrafts } from "./use-pending-draft";
+import { PendingReply } from "./pending-reply";
 import type { PendingItems } from "./use-pending-items";
 
 function requestKind(item: PendingItem) {
@@ -36,6 +43,25 @@ function requestKind(item: PendingItem) {
   if (pendingDecisionQuestion(item) || item.waitQuestion?.choices.length)
     return "questions";
   return "actions";
+}
+
+/**
+ * The open entry of an item in trouble (item_attention) that its own page
+ * shows in the item's attention notice instead of among its requests: one
+ * place says what went wrong. Undefined when the item is not in attention
+ * (the entry then shows as a request like any other).
+ */
+function attentionEntry(
+  item: PersonalAgentItem,
+  entries: readonly PendingItem[] | undefined,
+): PendingItem | undefined {
+  if (item.activity?.tier !== "attention") return undefined;
+  return entries?.find(
+    (entry) =>
+      entry.itemId === item.id &&
+      entry.source === "item_attention" &&
+      pendingRequest(entry),
+  );
 }
 
 export function ItemPendingCards({
@@ -69,7 +95,12 @@ export function ItemPendingCards({
         entry.source !== "item_done" &&
         pendingRequest(entry),
     ) ?? [];
-  const cards = pendingCards(entries);
+  // The item's attention notice carries its item_attention entry.
+  const shownInNotice = attentionEntry(item, entries);
+  const requests = shownInNotice
+    ? entries.filter((entry) => entry !== shownInNotice)
+    : entries;
+  const cards = pendingCards(requests);
   const selected = cards.find(({ item }) => item.id === selection?.id);
   const showingList = Boolean(selection?.fromList && !selected && cards.length);
 
@@ -78,7 +109,15 @@ export function ItemPendingCards({
     else if (selection?.fromList) back.current?.focus();
   }, [selection, showingList]);
 
-  const loading = !pending.list && Boolean(item.needsYou?.length);
+  const loading =
+    !pending.list &&
+    Boolean(
+      item.needsYou?.some(
+        (entry) =>
+          entry.source !== "item_attention" ||
+          item.activity?.tier !== "attention",
+      ),
+    );
   if (!cards.length && !loading) return null;
 
   function after<Args extends unknown[], Result>(
@@ -120,7 +159,7 @@ export function ItemPendingCards({
     : t("items.needsYou.waiting", { count: cards.length });
   const counts = { questions: 0, approvals: 0, actions: 0 };
   let oldest: string | undefined;
-  for (const entry of entries) {
+  for (const entry of requests) {
     counts[requestKind(entry)] += entry.questions?.length || 1;
     if (!oldest || entry.createdAt < oldest) oldest = entry.createdAt;
   }
@@ -289,5 +328,144 @@ export function ItemPendingCards({
         ) : null}
       </Dialog>
     </ContextSection>
+  );
+}
+
+/**
+ * On an item in trouble's own page (DEV-422), the person's reply to its
+ * attention entry, inside the item's attention notice: their words go to
+ * whoever follows the item (or start its own conversation when its holder
+ * failed), through the entry's answer route; "not needed" dismisses it.
+ */
+export function ItemAttentionReply({
+  drafts,
+  item,
+  onChanged,
+  pending,
+}: {
+  drafts: PendingDrafts;
+  item: PersonalAgentItem;
+  onChanged: () => Promise<void>;
+  pending: PendingItems;
+}) {
+  const entry = attentionEntry(item, pending.list?.items);
+  return entry ? (
+    <AttentionReply
+      drafts={drafts}
+      entry={entry}
+      key={entry.id}
+      onChanged={onChanged}
+      pending={pending}
+    />
+  ) : null;
+}
+
+function AttentionReply({
+  drafts,
+  entry,
+  onChanged,
+  pending,
+}: {
+  drafts: PendingDrafts;
+  entry: PendingItem;
+  onChanged: () => Promise<void>;
+  pending: PendingItems;
+}) {
+  const { t } = useTranslation("pending");
+  const [replying, setReplying] = usePendingDraft(
+    drafts,
+    entry.id,
+    "replying",
+    false,
+  );
+  const [draft, setDraft] = usePendingDraft(drafts, entry.id, "text", "");
+  const [busy, setBusy] = useState<"" | "send" | "state">("");
+  const [error, setError] = useState("");
+  const act = async (
+    kind: "send" | "state",
+    change: () => Promise<void>,
+    failedKey: "item.sendFailed" | "item.changeFailed",
+  ) => {
+    setBusy(kind);
+    setError("");
+    try {
+      await change();
+      void onChanged();
+      return true;
+    } catch (reason) {
+      setError(
+        t(failedKey, {
+          error: reason instanceof Error ? reason.message : String(reason),
+        }),
+      );
+      return false;
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <>
+      {replying ? null : (
+        <Button
+          disabled={Boolean(busy)}
+          onClick={() => setReplying(true)}
+          size="compact"
+          variant="secondary"
+        >
+          <CornerDownLeft aria-hidden="true" size={14} />
+          {t("item.questionReply")}
+        </Button>
+      )}
+      <Button
+        busy={busy === "state"}
+        disabled={Boolean(busy)}
+        onClick={() =>
+          void act(
+            "state",
+            () => pending.changeState(entry, "dismissed"),
+            "item.changeFailed",
+          )
+        }
+        size="compact"
+        variant="ghost"
+      >
+        <X aria-hidden="true" size={14} />
+        {t("item.notNeeded")}
+      </Button>
+      {replying ? (
+        <div className="basis-full">
+          <PendingReply
+            compact
+            draft={draft}
+            drafts={drafts}
+            item={entry}
+            onCancel={() => setReplying(false)}
+            onDraftChange={setDraft}
+            onSend={async (text) => {
+              const sent = await act(
+                "send",
+                () => pending.reply(entry, text),
+                "item.sendFailed",
+              );
+              if (sent) {
+                setDraft("");
+                setReplying(false);
+              }
+              return sent;
+            }}
+            sending={busy === "send"}
+            title={t("source.item_attention")}
+          />
+        </div>
+      ) : null}
+      {error ? (
+        <Alert
+          className="basis-full"
+          size="compact"
+          title={error}
+          tone="error"
+        />
+      ) : null}
+    </>
   );
 }

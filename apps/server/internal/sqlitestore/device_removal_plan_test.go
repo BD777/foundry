@@ -86,22 +86,29 @@ func TestDeferredIndexesAreBuiltAsDeclared(t *testing.T) {
 		if step.table == "" {
 			continue
 		}
-		var table string
-		if err := db.db.QueryRow(`SELECT tbl_name FROM sqlite_master WHERE type = 'index' AND name = ?`, step.name).Scan(&table); err != nil {
+		var table, statement string
+		if err := db.db.QueryRow(`SELECT tbl_name, sql FROM sqlite_master WHERE type = 'index' AND name = ?`, step.name).Scan(&table, &statement); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
 		var columns []string
+		expression := false
 		if err := scanRows(context.Background(), db.db, `SELECT name FROM pragma_index_info(?) ORDER BY seqno`, func(rows *sql.Rows) error {
-			var column string
+			var column sql.NullString
 			if err := rows.Scan(&column); err != nil {
 				return err
 			}
-			columns = append(columns, column)
+			expression = expression || !column.Valid
+			columns = append(columns, column.String)
 			return nil
 		}, step.name); err != nil {
 			t.Fatal(err)
 		}
-		if table != step.table || strings.Join(columns, ", ") != step.columns {
+		// An expression column has no name: compare the stored statement.
+		compact := func(text string) string { return strings.Join(strings.Fields(text), "") }
+		if expression && compact(statement) != compact("CREATE INDEX "+step.name+" ON "+step.table+" ("+step.columns+")") {
+			t.Fatalf("%s is %q, declared on %s (%s)", step.name, statement, step.table, step.columns)
+		}
+		if !expression && (table != step.table || strings.Join(columns, ", ") != step.columns) {
 			t.Fatalf("%s is on %s (%s), declared on %s (%s)", step.name, table, strings.Join(columns, ", "), step.table, step.columns)
 		}
 	}

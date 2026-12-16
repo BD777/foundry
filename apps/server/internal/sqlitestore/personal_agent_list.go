@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
+	paitem "github.com/foundry-dev/foundry/apps/server/internal/personalagent/item"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -76,6 +76,7 @@ func (s *Store) setupPersonalAgentList(ctx context.Context) error {
 		)`,
 	}
 	statements = append(statements, itemSignalSchema...)
+	statements = append(statements, itemEscalationSchema...)
 	for _, statement := range statements {
 		if _, err := s.conn().ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("migrate sqlite personal agent list: %w", err)
@@ -356,7 +357,7 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 		}
 		item.Revision = previous.Revision + 1
 		item.IntentRevision = previous.IntentRevision
-		if !sameItemIntent(previous, item) {
+		if !paitem.SameIntent(previous, item) {
 			item.IntentRevision++
 		}
 		item.SourceInputID, item.CaptureKey, item.CaptureHash = previous.SourceInputID, previous.CaptureKey, previous.CaptureHash
@@ -648,28 +649,4 @@ func encodeItemOrigin(origin *store.PersonalAgentItemOrigin) (string, error) {
 // sqlPlaceholders is "?, ?, …" for n values.
 func sqlPlaceholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
-}
-
-// Operational progress and references do not mint a new authorization identity.
-func sameItemIntent(a, b store.PersonalAgentListItem) bool {
-	normalize := func(i store.PersonalAgentListItem) any {
-		var mode, workspace, action string
-		var dependencies []string
-		clarify := false
-		workspace = i.HomeWorkspaceID
-		if i.Plan != nil {
-			mode = i.Plan.Mode
-			action = i.Plan.NextAction
-			dependencies = i.Plan.Dependencies
-			if i.Plan.Route != nil {
-				clarify = i.Plan.Route.NeedsClarification || i.Plan.Route.Kind == "clarify"
-			}
-		}
-		return struct {
-			Text, When, Status, Mode, Workspace, Action string
-			Dependencies                                []string
-			Clarify                                     bool
-		}{i.Text, i.When, i.Status, mode, workspace, action, dependencies, clarify}
-	}
-	return reflect.DeepEqual(normalize(a), normalize(b))
 }

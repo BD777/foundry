@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -77,7 +78,7 @@ func TestItemDoneRecordsNeedsYouNoticeForAssistantNotPerson(t *testing.T) {
 
 	// item_done is counted in Needs you (waitsOnPerson) but is not a blocking
 	// open-item request in needsYouByItem.
-	if !waitsOnPerson(doneCard) {
+	if !assistant.WaitsOnPerson(doneCard) {
 		t.Fatal("item_done card should count in Needs you")
 	}
 	byItem, err := f.server.needsYouByItem(ctx, f.aliceID)
@@ -89,11 +90,11 @@ func TestItemDoneRecordsNeedsYouNoticeForAssistantNotPerson(t *testing.T) {
 	}
 
 	// Pending API resolves itemId / itemText from WaitItemID even when closed.
-	links, err := f.server.readPendingLinks(ctx, f.aliceID, []store.PendingItem{doneCard})
+	links, err := f.server.assistant.ReadPendingLinks(ctx, f.aliceID, []store.PendingItem{doneCard})
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, _ := links.resolve(doneCard)
+	link, _ := links.Resolve(doneCard)
 	if link.ItemID != item.ID || link.Text != item.Text {
 		t.Fatalf("resolved item_done link = %+v, want %s", link, item.ID)
 	}
@@ -291,7 +292,7 @@ func TestStaleItemIdleInboxSettledWhenItemClosedOrHelperActive(t *testing.T) {
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 
 	// 1. Item closed while item_idle sits held in the follower's inbox:
-	// staleInboxItem marks it consumed ("item_closed") instead of starting a turn.
+	// assistant.StaleItemNotice marks it consumed ("item_closed") instead of starting a turn.
 	item := addItem(t, f, agent, "Check Limen auth", store.PersonalAgentItemOwnerAssistant)
 	follower := f.startSession(t, "ws_alice", "", "follow limen auth")
 	if _, err := f.server.store.StartAgentSession(ctx, follower.ID); err != nil {
@@ -308,7 +309,7 @@ func TestStaleItemIdleInboxSettledWhenItemClosedOrHelperActive(t *testing.T) {
 		RequestedDelivery: store.DeliveryTurnEnd,
 		InputSource: &store.AgentSessionInputSource{
 			Kind:       "foundry_notice",
-			NoticeKind: itemIdleNoticeKind,
+			NoticeKind: assistant.ItemIdleNoticeKind,
 			Notices:    []store.AgentSessionNotice{{Kind: "item_idle", ItemID: item.ID, Title: item.Text}},
 		},
 	}
@@ -350,7 +351,7 @@ func TestStaleItemIdleInboxSettledWhenItemClosedOrHelperActive(t *testing.T) {
 		Delivery:        store.DeliveryTurnEnd,
 		Source: &store.AgentSessionInputSource{
 			Kind:       "foundry_notice",
-			NoticeKind: itemIdleNoticeKind,
+			NoticeKind: assistant.ItemIdleNoticeKind,
 			Notices:    []store.AgentSessionNotice{{Kind: "item_idle", ItemID: item.ID, Title: item.Text}},
 		},
 	})
@@ -359,7 +360,7 @@ func TestStaleItemIdleInboxSettledWhenItemClosedOrHelperActive(t *testing.T) {
 	}
 	target := f.server.assistant.ItemSignalTarget(ctx, store.PersonalAgentItemRef{AssistantID: agent.ID, ItemID: item.ID})
 	target.SessionID = follower.ID
-	f.server.sendWaitingItemSignals(ctx, target)
+	f.server.assistant.SendWaitingItemSignals(ctx, target)
 	waiting, err := f.server.store.WaitingPersonalAgentItemSignals(ctx, agent.ID, item.ID)
 	if err != nil || len(waiting) != 0 {
 		t.Fatalf("waiting signals after closed discard = %+v (err=%v), want empty", waiting, err)
@@ -368,7 +369,7 @@ func TestStaleItemIdleInboxSettledWhenItemClosedOrHelperActive(t *testing.T) {
 		t.Fatal("closed item's waiting idle signal should not be delivered to inbox")
 	}
 
-	// 3. Open item with a newly active helper settles its held item_idle as "helper_active".
+	// 3. Open item with a newly active helper settles its held item_idle as "item_running".
 	activeItem := addItem(t, f, agent, "Continue rollout", store.PersonalAgentItemOwnerAssistant)
 	activeFollower := f.startSession(t, "ws_alice", "", "follow rollout")
 	if _, err := f.server.store.StartAgentSession(ctx, activeFollower.ID); err != nil {
@@ -389,7 +390,7 @@ func TestStaleItemIdleInboxSettledWhenItemClosedOrHelperActive(t *testing.T) {
 		RequestedDelivery: store.DeliveryTurnEnd,
 		InputSource: &store.AgentSessionInputSource{
 			Kind:       "foundry_notice",
-			NoticeKind: itemIdleNoticeKind,
+			NoticeKind: assistant.ItemIdleNoticeKind,
 			Notices:    []store.AgentSessionNotice{{Kind: "item_idle", ItemID: activeItem.ID, Title: activeItem.Text}},
 		},
 	}
@@ -401,12 +402,12 @@ func TestStaleItemIdleInboxSettledWhenItemClosedOrHelperActive(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("read active-helper settled inbox item: found=%v err=%v", found, err)
 	}
-	if gotActive.State != store.InboxConsumed || gotActive.Reason != "helper_active" {
-		t.Fatalf("active helper stale item_idle = state %s reason %q, want consumed/helper_active", gotActive.State, gotActive.Reason)
+	if gotActive.State != store.InboxConsumed || gotActive.Reason != "item_running" {
+		t.Fatalf("active helper stale item_idle = state %s reason %q, want consumed/item_running", gotActive.State, gotActive.Reason)
 	}
 
 	// 4. Open item where the follower subsequently opened a Needs you question
-	// settles its earlier held item_idle as "waiting_on_person".
+	// settles its earlier held item_idle as "item_you".
 	questionItem := addItem(t, f, agent, "Clarify rollout target", store.PersonalAgentItemOwnerAssistant)
 	questionFollower := f.startSession(t, "ws_alice", "", "follow question item")
 	if _, err := f.server.store.StartAgentSession(ctx, questionFollower.ID); err != nil {
@@ -423,7 +424,7 @@ func TestStaleItemIdleInboxSettledWhenItemClosedOrHelperActive(t *testing.T) {
 		RequestedDelivery: store.DeliveryTurnEnd,
 		InputSource: &store.AgentSessionInputSource{
 			Kind:       "foundry_notice",
-			NoticeKind: itemIdleNoticeKind,
+			NoticeKind: assistant.ItemIdleNoticeKind,
 			Notices:    []store.AgentSessionNotice{{Kind: "item_idle", ItemID: questionItem.ID, Title: questionItem.Text}},
 		},
 	}
@@ -451,7 +452,7 @@ func TestStaleItemIdleInboxSettledWhenItemClosedOrHelperActive(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("read question-settled inbox item: found=%v err=%v", found, err)
 	}
-	if gotQuestion.State != store.InboxConsumed || gotQuestion.Reason != "waiting_on_person" {
-		t.Fatalf("post-question stale item_idle = state %s reason %q, want consumed/waiting_on_person", gotQuestion.State, gotQuestion.Reason)
+	if gotQuestion.State != store.InboxConsumed || gotQuestion.Reason != "item_you" {
+		t.Fatalf("post-question stale item_idle = state %s reason %q, want consumed/item_you", gotQuestion.State, gotQuestion.Reason)
 	}
 }

@@ -405,13 +405,20 @@ type PersonalAgentRuleChange struct {
 
 // Task statuses.
 const (
-	PersonalAgentTaskQueued    = "queued"
-	PersonalAgentTaskRunning   = "running"
-	PersonalAgentTaskAsking    = "asking"
+	PersonalAgentTaskQueued  = "queued"
+	PersonalAgentTaskRunning = "running"
+	PersonalAgentTaskAsking  = "asking"
+	// PersonalAgentTaskBlocked: its session waits on an approval or a
+	// question asked while its turn runs (not its model service retrying,
+	// which stays running).
+	PersonalAgentTaskBlocked   = "blocked"
 	PersonalAgentTaskDone      = "done"
 	PersonalAgentTaskFailed    = "failed"
 	PersonalAgentTaskCancelled = "cancelled"
 )
+
+// PersonalAgentTaskUnfinished are the statuses of a helper still at work.
+var PersonalAgentTaskUnfinished = []string{PersonalAgentTaskQueued, PersonalAgentTaskRunning, PersonalAgentTaskBlocked, PersonalAgentTaskAsking}
 
 // PersonalAgentTaskStatusOf is a helper's status from its session's.
 func PersonalAgentTaskStatusOf(sessionStatus string) string {
@@ -422,6 +429,8 @@ func PersonalAgentTaskStatusOf(sessionStatus string) string {
 		return PersonalAgentTaskFailed
 	case "canceled":
 		return PersonalAgentTaskCancelled
+	case "blocked":
+		return PersonalAgentTaskBlocked
 	default:
 		return PersonalAgentTaskRunning
 	}

@@ -14,6 +14,7 @@ import {
   fileRefTarget,
 } from "../../components/workspace/document-refs";
 import { WorkspaceFileButton } from "../../components/workspace/workspace-file-preview";
+import { awaitsAcceptance } from "./items-model";
 
 export type OpenTrackedChat = (id: string, trigger: HTMLElement) => void;
 
@@ -121,10 +122,6 @@ export function ItemReference({
       {label}
     </span>
   );
-}
-
-export function awaitsAcceptance(value: PersonalAgentItemDeliverable) {
-  return value.state === "delivered" && !value.acceptedAt;
 }
 
 export function missingStandard(value: PersonalAgentItemDeliverable) {

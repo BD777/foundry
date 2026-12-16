@@ -162,6 +162,7 @@ func (s *Store) SavePersonalAgentOperation(ctx context.Context, op store.Persona
 		if old.SessionID != "" && op.SessionID != old.SessionID {
 			return store.ErrIdempotencyConflict
 		}
+		settled := old.Status != op.Status && (op.Status == "cancelled" || op.Status == "failed")
 		// Immutable instruction fields are never replaced by a worker's stale copy.
 		old.Status, old.Reason, old.SessionID, old.LeaseUntil = op.Status, op.Reason, op.SessionID, op.LeaseUntil
 		if old.SnapshotID != "" && old.SnapshotID != op.SnapshotID {
@@ -179,11 +180,56 @@ func (s *Store) SavePersonalAgentOperation(ctx context.Context, op store.Persona
 		if err != nil {
 			return err
 		}
+		if settled {
+			if err := tx.recordOperationSettled(ctx, old); err != nil {
+				return err
+			}
+		}
 		result = old
 		tx.accountDataChanged(old.UserID, "", store.AccountDataAssistantOperations)
 		return nil
 	})
 	return result, err
+}
+
+// recordOperationSettled puts a step that was cancelled or failed on its
+// item's timeline, as Foundry, so the item shows why its work stopped.
+func (s *Store) recordOperationSettled(ctx context.Context, op store.PersonalAgentOperation) error {
+	item, err := s.GetPersonalAgentItem(ctx, op.AssistantID, op.ItemID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && item.Text == "") {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	kind := store.PersonalAgentItemEventDispatchFailed
+	if op.Status == "cancelled" {
+		kind = store.PersonalAgentItemEventDispatchCancelled
+	}
+	return s.recordItemEvent(ctx, item, op.UpdatedAt, store.PersonalAgentActorFoundry, kind,
+		store.PersonalAgentItemEventDetail{Title: op.StepKey, Reason: op.Reason, SessionID: op.SessionID})
+}
+
+// LatestPersonalAgentOperations is the latest captured step of each of the
+// person's items among itemIDs, read at once.
+func (s *Store) LatestPersonalAgentOperations(ctx context.Context, userID string, itemIDs []string) (map[string]store.PersonalAgentOperation, error) {
+	latest := map[string]store.PersonalAgentOperation{}
+	for start := 0; start < len(itemIDs); start += helperSessionBatch {
+		batch := itemIDs[start:min(start+helperSessionBatch, len(itemIDs))]
+		args := []any{userID}
+		for _, id := range batch {
+			args = append(args, id)
+		}
+		ops, err := s.queryPAOperations(ctx, `user_id=? AND item_id IN (`+sqlPlaceholders(len(batch))+`) AND NOT EXISTS (SELECT 1 FROM pa_operations n
+			WHERE n.user_id=pa_operations.user_id AND n.item_id=pa_operations.item_id AND (n.created_at>pa_operations.created_at OR (n.created_at=pa_operations.created_at AND n.id>pa_operations.id)))`, args...)
+		if err != nil {
+			return nil, fmt.Errorf("read latest item operations: %w", err)
+		}
+		for _, op := range ops {
+			latest[op.ItemID] = op
+		}
+	}
+	return latest, nil
 }
 func (s *Store) queryPAOperations(ctx context.Context, where string, args ...any) ([]store.PersonalAgentOperation, error) {
 	rows, err := s.reader().QueryContext(ctx, `SELECT `+paOperationColumns+` FROM pa_operations WHERE `+where, args...)

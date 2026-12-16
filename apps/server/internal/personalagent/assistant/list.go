@@ -488,9 +488,7 @@ func (s *Service) planItemClaim(scope Scope, op string, item store.PersonalAgent
 		}
 		// The signals that waited on the item for a session to follow it
 		// go to this one.
-		if s.itemClaimed != nil {
-			s.itemClaimed(item.AssistantID, item.ID)
-		}
+		s.ClaimedItem(ctx, store.PersonalAgentItemRef{AssistantID: item.AssistantID, ItemID: item.ID})
 		switch {
 		case item.HolderSessionID == scope.SessionID:
 			return map[string]any{"status": "unchanged", "item": saved, "note": "this session already holds the item"}, nil
@@ -809,6 +807,10 @@ type listItemView struct {
 	ClosedAt     string                `json:"closedAt,omitempty"`
 	ArchivedAt   string                `json:"archivedAt,omitempty"`
 	Helpers      []listHelperView      `json:"helpers,omitempty"`
+	// Activity and HolderState are ItemRuntimes', as the items page shows
+	// them.
+	Activity    *store.PersonalAgentItemActivity `json:"activity,omitempty"`
+	HolderState *store.PersonalAgentItemHolder   `json:"holder,omitempty"`
 }
 
 // listPage is read_list's answer: one page of items, newest updated first,
@@ -873,15 +875,22 @@ func (s *Service) ReadList(ctx context.Context, scope Scope, args map[string]jso
 			return listPage{}, err
 		}
 	}
-	items := make([]listItemView, 0, len(page.Items))
+	visible := make(map[string][]store.PersonalAgentTask, len(page.Items))
 	for _, item := range page.Items {
-		var visible []store.PersonalAgentTask
 		for _, helper := range page.Helpers[item.ID] {
 			if !helper.PersonTracked || scope.Reaches(helper.WorkspaceID) {
-				visible = append(visible, helper)
+				visible[item.ID] = append(visible[item.ID], helper)
 			}
 		}
-		items = append(items, listItemViewOf(item, visible, s.isAssistantWorkspace(ctx)))
+	}
+	runtimes, err := s.ItemRuntimes(ctx, scope.Agent.UserID, page.Items, visible, time.Now())
+	if err != nil {
+		return listPage{}, err
+	}
+	items := make([]listItemView, 0, len(page.Items))
+	for _, item := range page.Items {
+		runtime := runtimes[item.ID]
+		items = append(items, listItemViewOf(item, visible[item.ID], s.isAssistantWorkspace(ctx), &runtime))
 	}
 	return listPage{Now: time.Now().In(location).Format("2006-01-02 15:04 MST"), Total: page.Total, Offset: page.Offset,
 		NextOffset: page.NextOffset, Items: items, Operations: operations}, nil
@@ -899,8 +908,9 @@ func closedSinceOf(value string, location *time.Location) (time.Time, error) {
 	return time.Time{}, &personalagent.Refusal{Status: http.StatusBadRequest, Err: errors.New("closedSince is a date (2026-10-13) or a time (RFC 3339)")}
 }
 
-// listItemViewOf is an item as read_list shows it, with its helpers.
-func listItemViewOf(item store.PersonalAgentListItem, helpers []store.PersonalAgentTask, isAssistantWorkspace func(string) bool) listItemView {
+// listItemViewOf is an item as read_list shows it, with its helpers and, when
+// known, its runtime (ItemRuntimes).
+func listItemViewOf(item store.PersonalAgentListItem, helpers []store.PersonalAgentTask, isAssistantWorkspace func(string) bool, runtime *ItemRuntime) listItemView {
 	view := listItemView{ID: item.ID, Revision: item.Revision, Text: item.Text, When: item.When, At: item.At, Owner: item.Owner, Status: item.Status,
 		Home: item.HomeWorkspaceID, Touches: store.ItemTouches(item.HomeWorkspaceID, helpers), Holder: item.HolderSessionID,
 		Summary: item.Summary, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt, ClosedAt: item.ClosedAt, ArchivedAt: item.ArchivedAt}
@@ -915,6 +925,10 @@ func listItemViewOf(item store.PersonalAgentListItem, helpers []store.PersonalAg
 	}
 	for _, task := range helpers {
 		view.Helpers = append(view.Helpers, listHelperView{SessionID: task.SessionID, Title: task.Title, Status: task.Status})
+	}
+	if runtime != nil {
+		activity := runtime.Activity
+		view.Activity, view.HolderState = &activity, runtime.Holder
 	}
 	return view
 }
@@ -1353,7 +1367,7 @@ var reminderInterval = time.Minute
 const itemArchiveAfter = 7 * 24 * time.Hour
 
 // sendDueReminders sends the reminders and daily digests that are
-// due now, archives the items closed long enough ago, and checks idle items.
+// due now and archives the items closed long enough ago.
 func (s *Service) sendDueReminders(ctx context.Context) {
 	now := time.Now()
 	if err := s.SendReminders(ctx, now); err != nil && ctx.Err() == nil {
@@ -1364,9 +1378,6 @@ func (s *Service) sendDueReminders(ctx context.Context) {
 	}
 	if err := s.archiveFinishedItems(ctx, now); err != nil && ctx.Err() == nil {
 		log.Printf("personal agent items: archive finished: %v", err)
-	}
-	if s.sweepIdleItems != nil && ctx.Err() == nil {
-		s.sweepIdleItems(ctx, now)
 	}
 }
 
@@ -1534,7 +1545,7 @@ func (s *Service) DigestFacts(ctx context.Context, agent store.PersonalAgent, no
 	}
 	for _, task := range tasks {
 		switch {
-		case task.Status == store.PersonalAgentTaskQueued || task.Status == store.PersonalAgentTaskRunning || task.Status == store.PersonalAgentTaskAsking:
+		case slices.Contains(store.PersonalAgentTaskUnfinished, task.Status):
 			running = append(running, task.Title)
 		case task.EndedAt >= dayAgo:
 			ended = append(ended, task.Title+" ("+task.Status+")")
@@ -1603,44 +1614,51 @@ func (s *Service) MoveHelper(ctx context.Context, scope Scope, sessionID, itemID
 }
 
 // unansweredItemWaits is how many requests on the person an item would leave
-// unanswered if it were saved as it is: its plan still waits on the person for
-// something they have not answered (no item_wait entry answered by them with
-// that key). A plan that no longer waits on them withdraws the request.
+// unanswered if it were saved as it is: the item's own open requests
+// (ItemRequests), and its plan still waiting on the person for something they
+// have not answered (no item_wait entry answered by them with that key). A
+// plan that no longer waits on them withdraws the request.
 func (s *Service) unansweredItemWaits(ctx context.Context, item store.PersonalAgentListItem) (int, error) {
-	asked := item
-	asked.Status, asked.ArchivedAt = store.PersonalAgentItemOpen, ""
-	legacy := store.ItemWaitsOnPerson(asked)
-	key := ""
-	if legacy {
-		key = store.ItemWaitKey(item.ID, item.Plan)
-	}
-	entries, err := s.store.ListPendingItems(ctx, item.UserID, []string{store.PendingOpen, store.PendingDone}, "", 500)
+	requests, err := s.ItemRequests(ctx, item.UserID)
 	if err != nil {
 		return 0, err
 	}
 	open, openLegacy := 0, 0
-	for _, entry := range entries {
-		if entry.WaitItemID != item.ID {
-			continue
-		}
+	for _, entry := range requests[item.ID].NeedsYou {
 		switch entry.Source {
 		case store.PendingSourceAssistantQuestion:
-			if entry.State == store.PendingOpen && store.PendingHandledBy(entry) == store.PendingHandlerPerson {
-				open++
-			}
+			open++
 		case store.PendingSourceItemWait:
-			if entry.Key == key && entry.State == store.PendingDone && entry.Outcome == store.PendingOutcomePersonAnswered {
-				legacy = false
-			}
-			if entry.State == store.PendingOpen {
-				openLegacy++
-			}
+			openLegacy++
 		}
 	}
-	if legacy {
-		open += max(openLegacy, 1)
+	asked := item
+	asked.Status, asked.ArchivedAt = store.PersonalAgentItemOpen, ""
+	if store.ItemWaitsOnPerson(asked) {
+		answered, err := s.itemWaitAnswered(ctx, item.UserID, item.ID, store.ItemWaitKey(item.ID, item.Plan))
+		if err != nil {
+			return 0, err
+		}
+		if !answered {
+			open += max(openLegacy, 1)
+		}
 	}
 	return open, nil
+}
+
+// itemWaitAnswered reports whether the person answered the item's wait with
+// key.
+func (s *Service) itemWaitAnswered(ctx context.Context, userID, itemID, key string) (bool, error) {
+	entries, err := s.store.ListPendingItems(ctx, userID, []string{store.PendingDone}, "", 500)
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		if entry.WaitItemID == itemID && entry.Source == store.PendingSourceItemWait && entry.Key == key && entry.Outcome == store.PendingOutcomePersonAnswered {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // isAssistantWorkspace reports whether a workspace is a person's assistant

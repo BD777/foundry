@@ -20,6 +20,9 @@ const (
 	AccountDataAssistantOperations AccountData = "assistantOperations"
 	// AccountDataAssistantItems: the person's assistant items.
 	AccountDataAssistantItems AccountData = "assistantItems"
+	// AccountDataAssistantItemSeen: the person saw the answers of the items
+	// the change names (itemIds); nothing else about them changed.
+	AccountDataAssistantItemSeen AccountData = "assistantItemSeen"
 )
 
 // LiveChangeObserver is told of committed writes to data browsers keep
@@ -30,6 +33,9 @@ type LiveChangeObserver interface {
 	// AccountDataChanged: data of the account changed; workspaceID is the
 	// workspace it concerns, "" for none.
 	AccountDataChanged(userID, workspaceID string, data ...AccountData)
+	// AssistantItemsSeen: the person saw the answers of these items
+	// (AccountDataAssistantItemSeen).
+	AssistantItemsSeen(userID string, itemIDs ...string)
 	// SessionWorkChanged: the work a session lists (GET
 	// /api/agent-sessions/{id}/work) changed.
 	SessionWorkChanged(workspaceID, sessionID string)

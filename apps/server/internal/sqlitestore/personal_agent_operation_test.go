@@ -186,3 +186,77 @@ func TestPersonalAgentOperationKeepsItsWaitFacts(t *testing.T) {
 		t.Fatalf("wait facts = %+v %v", read, err)
 	}
 }
+
+// pai_814489d6: the assistant dispatched a step, then in the same turn moved
+// the plan's next action on. Only the person's fields change the intent: the
+// step still claims; a text change cancels it, and the item's timeline says so.
+func TestDispatchSurvivesAPlanUpdateButNotAnIntentChange(t *testing.T) {
+	t.Parallel()
+	db, ctx := newTestStore(t), context.Background()
+	item, err := db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{UserID: "p", AssistantID: "asst_p", Text: "Load the tables", HomeWorkspaceID: "ws",
+		Plan: &store.PersonalAgentItemPlan{Mode: "execute", Progress: "ready", NextAction: "dispatch the loader"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capture := func(id string) store.PersonalAgentOperation {
+		t.Helper()
+		op, err := db.CapturePersonalAgentOperation(ctx, store.PersonalAgentOperation{ID: id, UserID: "p", AssistantID: "asst_p", ItemID: item.ID, IntentRevision: item.IntentRevision,
+			StepKey: id, WorkspaceID: "ws", SourceSessionID: "parent", InputID: "input-" + id, Prompt: "Load", RequestHash: "hash"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return op
+	}
+	op := capture("load")
+	item.Plan.NextAction, item.Plan.Progress = "wait for the loader", "working"
+	if item, err = db.SavePersonalAgentItem(ctx, store.PersonalAgentActorAssistant, item); err != nil || item.IntentRevision != op.IntentRevision {
+		t.Fatalf("a next-action edit minted intent %d (step %d): %v", item.IntentRevision, op.IntentRevision, err)
+	}
+	op.Status = "dispatching"
+	claimed, err := db.SavePersonalAgentOperation(ctx, op)
+	if err != nil {
+		t.Fatalf("the step no longer claims after a next-action edit: %v", err)
+	}
+	claimed.Status = "delivered"
+	claimed.SessionID = "sess_loader"
+	delivered, err := db.SavePersonalAgentOperation(ctx, claimed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered.Status = "review"
+	if _, err = db.SavePersonalAgentOperation(ctx, delivered); err != nil {
+		t.Fatal(err)
+	}
+
+	next := capture("next")
+	item.Text = "Load other tables"
+	if item, err = db.SavePersonalAgentItem(ctx, store.PersonalAgentActorAssistant, item); err != nil || item.IntentRevision == next.IntentRevision {
+		t.Fatalf("a text change kept intent %d: %v", item.IntentRevision, err)
+	}
+	next.Status = "dispatching"
+	if _, err = db.SavePersonalAgentOperation(ctx, next); !errors.Is(err, store.ErrPersonalAgentRevision) {
+		t.Fatalf("stale intent claimed: %v", err)
+	}
+	next.Status, next.Reason = "cancelled", "intent_changed"
+	if _, err = db.SavePersonalAgentOperation(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	events, err := db.ListPersonalAgentItemEvents(ctx, "asst_p", item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cancelled []store.PersonalAgentItemEvent
+	for _, event := range events {
+		if event.Kind == store.PersonalAgentItemEventDispatchCancelled {
+			cancelled = append(cancelled, event)
+		}
+	}
+	if len(cancelled) != 1 || cancelled[0].Actor != store.PersonalAgentActorFoundry || cancelled[0].Detail == nil ||
+		cancelled[0].Detail.Title != "next" || cancelled[0].Detail.Reason != "intent_changed" {
+		t.Fatalf("dispatch_cancelled events = %+v", cancelled)
+	}
+	latest, err := db.LatestPersonalAgentOperations(ctx, "p", []string{item.ID, "pai_none"})
+	if err != nil || len(latest) != 1 || latest[item.ID].ID != next.ID {
+		t.Fatalf("latest operations = %+v, %v", latest, err)
+	}
+}
