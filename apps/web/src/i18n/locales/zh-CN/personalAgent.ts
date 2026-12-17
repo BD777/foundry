@@ -669,6 +669,21 @@ export const personalAgent: Translation<typeof en> = {
       custom: "自定义",
     },
     search: { label: "搜索事项", placeholder: "搜索" },
+    view: {
+      label: "视图选项",
+      groupBy: "分组",
+      byDate: "按日期",
+      byWorkspace: "按工作区",
+      onlyStarred: "只看星标",
+    },
+    star: {
+      starred: "星标",
+      star: "星标",
+      unstar: "取消星标",
+      failed: "星标没有改成",
+      noneTitle: "还没有星标事项",
+      noneBody: "在事项的菜单里（右键，或长按）点「星标」，它就会留在这里。",
+    },
     page: {
       selectTitle: "没有打开的事项",
       selectBody: "选择一个事项打开对话。",

@@ -1,4 +1,5 @@
 import { useItemCompletion } from "./item-completion";
+import { SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -9,6 +10,16 @@ import type {
 } from "@bd777/foundry-protocol";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../../components/ui/dropdown-menu";
 import { TextInput } from "../../components/ui/field";
 import { EmptyState } from "../../components/ui/empty-state";
 import { SelectMenu } from "../../components/ui/select-menu";
@@ -38,6 +49,7 @@ import { homeOptions } from "./items-home";
 import { ItemsList } from "./items-list";
 import { workspaceLabel } from "./items-marks";
 import { ItemsReview } from "./items-review";
+import { useItemsView, type ItemsView } from "./items-view";
 import {
   personalItemActions,
   usePagedPersonalItems,
@@ -118,6 +130,11 @@ export function AssistantItemsPage({
   const query = useDebounced(search.trim(), 250);
   const reviewing = tab === "review";
   const [tickError, setTickError] = useState("");
+  const [starError, setStarError] = useState("");
+  // The view (group by, only starred) applies to the open items.
+  const [view, setView] = useItemsView();
+  const openTab = tab === "open";
+  const onlyStarred = openTab && view.onlyStarred;
 
   const bounds =
     range === "custom" ? customRange(customFrom, customTo) : rangeFor(range);
@@ -129,6 +146,13 @@ export function AssistantItemsPage({
           view: tab,
           ...itemsFilterQuery(workspaceFilter),
           q: query || undefined,
+          // The starred items come first so the pinned group is whole
+          // however many pages are shown.
+          ...(onlyStarred
+            ? { starred: true }
+            : openTab
+              ? { starredFirst: true }
+              : {}),
         },
   );
   const detail = usePersonalItemDetail(assistantId, selectedItemId);
@@ -145,6 +169,16 @@ export function AssistantItemsPage({
   const reloadList = reviewing ? review.reload : list.reload;
   const reloadAll = async () => {
     await Promise.all([reloadList(), detail.reload()]);
+  };
+
+  const star = async (item: PersonalAgentItem, starred: boolean) => {
+    setStarError("");
+    try {
+      await personalItemActions.setStarred(assistantId, item, starred);
+      await reloadAll();
+    } catch (error) {
+      setStarError(serverErrorText(error));
+    }
   };
 
   const completion = useItemCompletion(async (item, reason) => {
@@ -267,6 +301,8 @@ export function AssistantItemsPage({
   const rowProps = {
     busyId: completion.busyId,
     onOpen: onSelectItem,
+    onStar: (item: PersonalAgentItem, starred: boolean) =>
+      void star(item, starred),
     onTick: completion.request,
     selectedItemId,
     workspaces,
@@ -320,6 +356,9 @@ export function AssistantItemsPage({
                 type="search"
                 value={search}
               />
+              {openTab ? (
+                <ItemsViewMenu onChange={setView} view={view} />
+              ) : null}
             </div>
           )}
         </header>
@@ -331,6 +370,11 @@ export function AssistantItemsPage({
               tone="error"
             >
               {list.error}
+            </Alert>
+          ) : null}
+          {starError ? (
+            <Alert className="mb-3" title={t("items.star.failed")} tone="error">
+              {starError}
             </Alert>
           ) : null}
           {tickError ? (
@@ -360,10 +404,16 @@ export function AssistantItemsPage({
             <>
               <ItemsList
                 {...rowProps}
+                emptyStarred={onlyStarred && !workspaceFilter && !query}
+                groupBy={openTab ? view.groupBy : "date"}
                 items={listItems}
                 narrowed={
-                  tab !== "open" || Boolean(workspaceFilter) || Boolean(query)
+                  tab !== "open" ||
+                  Boolean(workspaceFilter) ||
+                  Boolean(query) ||
+                  onlyStarred
                 }
+                pinStarred={openTab && !onlyStarred}
               />
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 {list.hasMore ? (
@@ -486,6 +536,66 @@ export function AssistantItemsPage({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * The open items' view, behind one icon button beside the search: group the
+ * rest by date or by workspace, and show only the starred items. The button
+ * is filled while the view is not the default one.
+ */
+function ItemsViewMenu({
+  view,
+  onChange,
+}: {
+  view: ItemsView;
+  onChange: (next: ItemsView) => void;
+}) {
+  const { t } = useTranslation("personalAgent");
+  const changed = view.groupBy !== "date" || view.onlyStarred;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          aria-label={t("items.view.label")}
+          className="flex-none"
+          data-changed={changed || undefined}
+          size="icon"
+          title={t("items.view.label")}
+          variant={changed ? "secondary" : "ghost"}
+        >
+          <SlidersHorizontal aria-hidden="true" size={16} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label={t("items.view.label")}>
+        <DropdownMenuLabel>{t("items.view.groupBy")}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          onValueChange={(groupBy) =>
+            onChange({
+              ...view,
+              groupBy: groupBy === "workspace" ? "workspace" : "date",
+            })
+          }
+          value={view.groupBy}
+        >
+          <DropdownMenuRadioItem value="date">
+            {t("items.view.byDate")}
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="workspace">
+            {t("items.view.byWorkspace")}
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem
+          checked={view.onlyStarred}
+          onCheckedChange={(checked) =>
+            onChange({ ...view, onlyStarred: checked === true })
+          }
+        >
+          {t("items.view.onlyStarred")}
+        </DropdownMenuCheckboxItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

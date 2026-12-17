@@ -109,6 +109,9 @@ func (s *Store) migratePersonalAgentItems(ctx context.Context) error {
 			{"origin_json", `TEXT NOT NULL DEFAULT ''`},
 			{"archived_at", `TEXT NOT NULL DEFAULT ''`},
 			{"progressed_at", `TEXT NOT NULL DEFAULT ''`},
+			// starred_at: the person's star (when they set it); only
+			// SetPersonalAgentItemStarred writes it.
+			{"starred_at", `TEXT NOT NULL DEFAULT ''`},
 		} {
 			if _, err := tx.addColumnIfMissing(ctx, "pa_items", column.name, column.definition); err != nil {
 				return err
@@ -175,7 +178,7 @@ func (s *Store) addColumnIfMissing(ctx context.Context, table, column, definitio
 	return true, nil
 }
 
-const itemColumns = `id, user_id, assistant_id, text, when_text, at, remind, status, quote, source_session_id, created_at, updated_at, closed_at, reminded_at, revision, source_input_id, capture_key, capture_hash, plan_json, source_inbox_id, intent_revision, owner, summary, origin_json, archived_at, home_workspace_id, holder_session_id`
+const itemColumns = `id, user_id, assistant_id, text, when_text, at, remind, status, quote, source_session_id, created_at, updated_at, closed_at, reminded_at, revision, source_input_id, capture_key, capture_hash, plan_json, source_inbox_id, intent_revision, owner, summary, origin_json, archived_at, home_workspace_id, holder_session_id, starred_at`
 
 func scanItem(row interface{ Scan(...any) error }, extraColumns ...any) (store.PersonalAgentListItem, error) {
 	var item store.PersonalAgentListItem
@@ -183,7 +186,7 @@ func scanItem(row interface{ Scan(...any) error }, extraColumns ...any) (store.P
 	columns := []any{&item.ID, &item.UserID, &item.AssistantID, &item.Text, &item.When, &item.At, &item.Remind, &item.Status, &item.Quote,
 		&item.SourceSessionID, &item.CreatedAt, &item.UpdatedAt, &item.ClosedAt, &item.RemindedAt,
 		&item.Revision, &item.SourceInputID, &item.CaptureKey, &item.CaptureHash, &plan, &item.SourceInboxID, &item.IntentRevision,
-		&item.Owner, &item.Summary, &origin, &item.ArchivedAt, &item.HomeWorkspaceID, &item.HolderSessionID}
+		&item.Owner, &item.Summary, &origin, &item.ArchivedAt, &item.HomeWorkspaceID, &item.HolderSessionID, &item.StarredAt}
 	err := row.Scan(append(columns, extraColumns...)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, store.ErrNotFound
@@ -191,6 +194,7 @@ func scanItem(row interface{ Scan(...any) error }, extraColumns ...any) (store.P
 	if err != nil {
 		return item, err
 	}
+	item.Starred = item.StarredAt != ""
 	if err := json.Unmarshal([]byte(plan), &item.Plan); err != nil {
 		return item, fmt.Errorf("read personal agent item plan: %w", err)
 	}
@@ -311,11 +315,13 @@ func (s *Store) addPersonalAgentItem(ctx context.Context, actor string, item sto
 	if err != nil {
 		return item, err
 	}
-	_, err = s.conn().ExecContext(ctx, `INSERT INTO pa_items (`+itemColumns+`) VALUES (`+sqlPlaceholders(27)+`)`,
+	// A new item is never starred: only the person's mark sets it.
+	item.Starred, item.StarredAt = false, ""
+	_, err = s.conn().ExecContext(ctx, `INSERT INTO pa_items (`+itemColumns+`) VALUES (`+sqlPlaceholders(28)+`)`,
 		item.ID, item.UserID, item.AssistantID, item.Text, item.When, item.At, item.Remind, item.Status, item.Quote,
 		item.SourceSessionID, item.CreatedAt, item.UpdatedAt, item.ClosedAt, item.RemindedAt,
 		item.Revision, item.SourceInputID, item.CaptureKey, item.CaptureHash, plan, item.SourceInboxID, item.IntentRevision,
-		item.Owner, item.Summary, origin, item.ArchivedAt, item.HomeWorkspaceID, item.HolderSessionID)
+		item.Owner, item.Summary, origin, item.ArchivedAt, item.HomeWorkspaceID, item.HolderSessionID, item.StarredAt)
 	if err != nil {
 		return item, fmt.Errorf("add personal agent item: %w", err)
 	}
@@ -399,6 +405,7 @@ func (s *Store) SavePersonalAgentItem(ctx context.Context, actor string, item st
 		item.Owner = cmp.Or(item.Owner, previous.Owner)
 		item.Origin, item.ArchivedAt = previous.Origin, previous.ArchivedAt
 		item.HolderSessionID = previous.HolderSessionID
+		item.Starred, item.StarredAt = previous.Starred, previous.StarredAt
 		if item.HomeWorkspaceID, err = tx.itemHome(ctx, item.AssistantID, item.HomeWorkspaceID); err != nil {
 			return err
 		}
@@ -574,7 +581,7 @@ func (s *Store) DeletePersonalAgentItem(ctx context.Context, assistantID, id str
 		if item.CaptureKey != "" {
 			// Keep only the identity fence. A replay after a person's delete
 			// must not resurrect the original words or launch the work again.
-			_, err = tx.conn().ExecContext(ctx, `UPDATE pa_items SET text='',quote='',when_text='',at='',remind=0,summary='',origin_json='',plan_json='null',home_workspace_id='',holder_session_id='',status='dropped',revision=revision+1,closed_at=?,updated_at=? WHERE assistant_id=? AND id=?`, paNow(), paNow(), assistantID, id)
+			_, err = tx.conn().ExecContext(ctx, `UPDATE pa_items SET text='',quote='',when_text='',at='',remind=0,summary='',origin_json='',plan_json='null',home_workspace_id='',holder_session_id='',starred_at='',status='dropped',revision=revision+1,closed_at=?,updated_at=? WHERE assistant_id=? AND id=?`, paNow(), paNow(), assistantID, id)
 		} else {
 			_, err = tx.conn().ExecContext(ctx, `DELETE FROM pa_items WHERE assistant_id=? AND id=?`, assistantID, id)
 		}

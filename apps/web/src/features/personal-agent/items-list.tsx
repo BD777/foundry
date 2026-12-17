@@ -1,3 +1,4 @@
+import { Star, StarOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   PersonalAgentItem,
@@ -8,16 +9,34 @@ import {
   ContextRow,
   ContextRowCopy,
 } from "../../components/ui/context-card";
+import {
+  ContextMenu,
+  ContextMenuPortal,
+  ContextMenuTrigger,
+} from "../../components/ui/context-menu";
+import { openContextMenuFromKeyboard } from "../../components/ui/context-menu-keyboard";
 import { EmptyState } from "../../components/ui/empty-state";
+import {
+  ContextMenuEntry,
+  ContextMenuSurface,
+} from "../../components/ui/row-menu-parts";
 import { Subheading } from "../../components/ui/subheading";
 import { CompactTime } from "../../components/ui/compact-time";
 import { hasUnreadReply } from "../../lib/item-replies";
 import { activityHelper, itemActivity, splitByActivity } from "./item-activity";
-import { deliverableCount, groupByDay, type ItemDayGroup } from "./items-model";
+import {
+  deliverableCount,
+  groupByDay,
+  groupByWorkspace,
+  splitByStar,
+  type ItemDayGroup,
+  type ItemsGroupBy,
+} from "./items-model";
 import {
   activityTextClass,
   ItemLead,
   originLabel,
+  StarMark,
   UnreadReplyMark,
   whenLabel,
   workspaceLabel,
@@ -36,28 +55,91 @@ export interface ItemsListProps {
   busyId: string;
   onOpen: (itemId: string) => void;
   onTick: (item: PersonalAgentItem) => void;
+  /** Stars or unstars an item from its row's menu; no menu without it. */
+  onStar?: (item: PersonalAgentItem, starred: boolean) => void;
+}
+
+/** A section of the list: its key, heading and pinned kind, if pinned. */
+interface ItemListGroup {
+  key: string;
+  heading: string;
+  items: PersonalAgentItem[];
+  pinned?: "needs-you" | "starred";
 }
 
 /**
  * The list: what needs the person (its turn, or something went wrong) pinned
- * first under 「需要你」, then one group per day of last update, newest day
- * first, flat rows.
+ * first under 「需要你」, then (with `pinStarred`) the starred items under
+ * 「星标」, then the rest by day of last update, newest day first, or by home
+ * workspace, the most recently updated first; flat rows.
  */
 export function ItemsList({
   items,
-  workspaces,
-  workspacesLoaded = true,
-  selectedItemId,
   narrowed = false,
-  busyId,
-  onOpen,
-  onTick,
-}: ItemsListProps) {
+  groupBy = "date",
+  pinStarred = false,
+  emptyStarred = false,
+  ...rowProps
+}: ItemsListProps & {
+  groupBy?: ItemsGroupBy;
+  /** The starred items get their own group under 「需要你」. */
+  pinStarred?: boolean;
+  /** The list shows only starred items: an empty one says how to star. */
+  emptyStarred?: boolean;
+}) {
   const { t, i18n } = useTranslation("personalAgent");
-  const { needsYou, rest } = splitByActivity(items);
-  const groups = groupByDay(rest);
-  if (groups.length === 0 && needsYou.length === 0)
-    return (
+  const { needsYou, rest: notNeedingYou } = splitByActivity(items);
+  const { starred, rest } = pinStarred
+    ? splitByStar(notNeedingYou)
+    : { starred: [], rest: notNeedingYou };
+  const groups: ItemListGroup[] = [
+    ...(needsYou.length
+      ? [
+          {
+            key: "needs-you",
+            heading: t("items.activity.needsYou"),
+            items: needsYou,
+            pinned: "needs-you" as const,
+          },
+        ]
+      : []),
+    ...(starred.length
+      ? [
+          {
+            key: "starred",
+            heading: t("items.star.starred"),
+            items: starred,
+            pinned: "starred" as const,
+          },
+        ]
+      : []),
+    ...(groupBy === "workspace"
+      ? groupByWorkspace(rest).map((group) => ({
+          key: `workspace:${group.workspaceId}`,
+          heading:
+            workspaceLabel(
+              group.workspaceId,
+              rowProps.workspaces,
+              t,
+              rowProps.workspacesLoaded,
+            ) || t("loading"),
+          items: group.items,
+        }))
+      : groupByDay(rest).map((group) => ({
+          key: group.key,
+          heading: dayLabel(group, t, i18n.language),
+          items: group.items,
+        }))),
+  ];
+  if (groups.length === 0)
+    return emptyStarred ? (
+      <EmptyState
+        body={t("items.star.noneBody")}
+        role="status"
+        size="pane"
+        title={t("items.star.noneTitle")}
+      />
+    ) : (
       <EmptyState
         body={t(narrowed ? "items.list.noMatchesBody" : "items.list.emptyBody")}
         role="status"
@@ -66,38 +148,17 @@ export function ItemsList({
       />
     );
   return (
-    <div className="grid gap-4">
-      {needsYou.length ? (
+    <div className="grid gap-4" data-items-list="">
+      {groups.map((group) => (
         <ItemListSection
-          busyId={busyId}
-          heading={t("items.activity.needsYou")}
-          items={needsYou}
-          label={t("items.activity.needsYou")}
-          onOpen={onOpen}
-          onTick={onTick}
-          pinned
-          selectedItemId={selectedItemId}
-          workspaces={workspaces}
-          workspacesLoaded={workspacesLoaded}
+          {...rowProps}
+          heading={group.heading}
+          items={group.items}
+          key={group.key}
+          label={group.heading}
+          pinned={group.pinned}
         />
-      ) : null}
-      {groups.map((group) => {
-        const label = dayLabel(group, t, i18n.language);
-        return (
-          <ItemListSection
-            busyId={busyId}
-            heading={label}
-            items={group.items}
-            key={group.key}
-            label={label}
-            onOpen={onOpen}
-            onTick={onTick}
-            selectedItemId={selectedItemId}
-            workspaces={workspaces}
-            workspacesLoaded={workspacesLoaded}
-          />
-        );
-      })}
+      ))}
     </div>
   );
 }
@@ -108,22 +169,23 @@ export function ItemListSection({
   items,
   label,
   onOpen,
+  onStar,
   onTick,
-  pinned = false,
+  pinned,
   selectedItemId,
   workspaces,
   workspacesLoaded = true,
 }: Omit<ItemsListProps, "narrowed"> & {
   heading: string;
   label: string;
-  /** The 「需要你」 group, above the days. */
-  pinned?: boolean;
+  /** A group pinned above the rest: 「需要你」, or the starred items. */
+  pinned?: "needs-you" | "starred";
 }) {
   return (
     <section
       aria-label={label}
       className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5"
-      data-pinned={pinned ? "needs-you" : undefined}
+      data-pinned={pinned}
     >
       <Subheading size="caption">{heading}</Subheading>
       {items.length > 0 ? (
@@ -134,6 +196,7 @@ export function ItemListSection({
               item={item}
               key={item.id}
               onOpen={onOpen}
+              onStar={onStar}
               onTick={onTick}
               selected={item.id === selectedItemId}
               workspaces={workspaces}
@@ -164,6 +227,7 @@ function ItemListRow({
   busy,
   item,
   onOpen,
+  onStar,
   onTick,
   selected,
   workspaces,
@@ -172,6 +236,7 @@ function ItemListRow({
   busy: boolean;
   item: PersonalAgentItem;
   onOpen: (itemId: string) => void;
+  onStar?: (item: PersonalAgentItem, starred: boolean) => void;
   onTick: (item: PersonalAgentItem) => void;
   selected: boolean;
   workspaces: WorkspaceProjection[];
@@ -206,12 +271,13 @@ function ItemListRow({
   ]
     .filter(Boolean)
     .join(" · ");
-  return (
+  const row = (
     <div className="flex min-w-0 items-center gap-1">
       <ItemLead busy={busy} item={item} onTick={onTick} />
       <ContextRow
         className="min-w-0 flex-1"
         onClick={() => onOpen(item.id)}
+        onKeyDown={onStar ? openContextMenuFromKeyboard : undefined}
         selected={selected}
         title={item.text}
       >
@@ -238,11 +304,36 @@ function ItemListRow({
           }
           title={item.text}
         />
+        {item.starred ? <StarMark /> : null}
         <CompactTime
           at={item.updatedAt}
           className="flex-none text-2xs leading-tight text-ink-faint"
         />
       </ContextRow>
     </div>
+  );
+  if (!onStar) return row;
+  // Right click, a long press on touch, or the keyboard's menu key: the
+  // row's actions (more join the star here).
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+      <ContextMenuPortal>
+        <ContextMenuSurface aria-label={item.text}>
+          <ContextMenuEntry
+            icon={
+              item.starred ? (
+                <StarOff aria-hidden="true" size={15} />
+              ) : (
+                <Star aria-hidden="true" size={15} />
+              )
+            }
+            onSelect={() => onStar(item, !item.starred)}
+          >
+            {item.starred ? t("items.star.unstar") : t("items.star.star")}
+          </ContextMenuEntry>
+        </ContextMenuSurface>
+      </ContextMenuPortal>
+    </ContextMenu>
   );
 }

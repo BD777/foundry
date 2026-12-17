@@ -12,6 +12,7 @@ import {
   LoaderCircle,
   MessageSquareText,
   Minus,
+  Star,
   TriangleAlert,
   WifiOff,
   type LucideIcon,
@@ -139,6 +140,21 @@ export function activityTextClass(tone: ActivityTone): string {
 }
 
 /** "New reply": the item's conversation holds an answer not yet seen. */
+/** The person's star on an item: a small filled star with its name. */
+export function StarMark() {
+  const { t } = useTranslation("personalAgent");
+  return (
+    <span
+      aria-label={t("items.star.starred")}
+      className="inline-flex flex-none items-center text-orange"
+      data-starred="true"
+      role="img"
+    >
+      <Star aria-hidden="true" className="fill-current" size={12} />
+    </span>
+  );
+}
+
 export function UnreadReplyMark() {
   const { t } = useTranslation("personalAgent");
   return (

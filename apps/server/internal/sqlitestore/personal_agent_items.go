@@ -162,6 +162,39 @@ func (s *Store) SetPersonalAgentItemArchived(ctx context.Context, actor, assista
 	return sessions, err
 }
 
+// SetPersonalAgentItemStarred stars or unstars an item: the person's mark,
+// kept apart from the item's content. It changes no updatedAt, revision or
+// timeline, so the list keeps its order and an assistant's write in flight
+// keeps its revision; starring a starred item keeps when it was starred.
+func (s *Store) SetPersonalAgentItemStarred(ctx context.Context, assistantID, id string, starred bool) (store.PersonalAgentListItem, error) {
+	var saved store.PersonalAgentListItem
+	err := s.withTx(ctx, func(tx *Store) error {
+		item, err := tx.GetPersonalAgentItem(ctx, assistantID, id)
+		if err != nil {
+			return err
+		}
+		if item.Text == "" {
+			return store.ErrNotFound
+		}
+		if item.Starred != starred {
+			item.StarredAt = ""
+			if starred {
+				item.StarredAt = paNow()
+			}
+			item.Starred = starred
+			if _, err := tx.conn().ExecContext(ctx, `UPDATE pa_items SET starred_at = ? WHERE assistant_id = ? AND id = ?`,
+				item.StarredAt, assistantID, id); err != nil {
+				return fmt.Errorf("star personal agent item: %w", err)
+			}
+			// Lists re-read: a starred item may move into another place.
+			tx.itemDataChanged(item.UserID, store.AccountDataAssistantItems, false, item.ID)
+		}
+		saved = item
+		return nil
+	})
+	return saved, err
+}
+
 // SavePersonalAgentItemArchive saves an item as SavePersonalAgentItem does
 // and archives or restores it as SetPersonalAgentItemArchived does, in one
 // transaction. An archive the item cannot take is refused before the save
@@ -620,6 +653,9 @@ func (s *Store) ListPersonalAgentItemPage(ctx context.Context, assistantID strin
 		}
 		where = append(where, "home_workspace_id = ''")
 	}
+	if filter.Starred {
+		where = append(where, "starred_at <> ''")
+	}
 	archivedView := false
 	if filter.ClosedSince != "" {
 		if _, err := parseInstant("closedSince", filter.ClosedSince); err != nil {
@@ -694,7 +730,11 @@ func (s *Store) ListPersonalAgentItemPage(ctx context.Context, assistantID strin
 	case limit > store.PersonalAgentItemPageMax:
 		limit = store.PersonalAgentItemPageMax
 	}
-	items, err := s.queryItems(ctx, condition+` ORDER BY julianday(updated_at) DESC, rowid DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+	order := `julianday(updated_at) DESC, rowid DESC`
+	if filter.StarredFirst {
+		order = `starred_at = '', ` + order
+	}
+	items, err := s.queryItems(ctx, condition+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		return store.PersonalAgentItemPage{}, err
 	}

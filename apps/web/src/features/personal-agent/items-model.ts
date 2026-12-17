@@ -173,6 +173,54 @@ export function groupByDay(
   return [...groups.values()].sort((a, b) => b.day.getTime() - a.day.getTime());
 }
 
+/** How the items list groups what is not pinned: by day, or by home workspace. */
+export type ItemsGroupBy = "date" | "workspace";
+
+export interface ItemWorkspaceGroup {
+  /** The home workspace; "" for the assistant's inbox (no home). */
+  workspaceId: string;
+  items: PersonalAgentItem[];
+}
+
+/**
+ * Items grouped by their home workspace, the inbox ("") for those without
+ * one; the group with the most recent update first, each keeping the order
+ * the server gave.
+ */
+export function groupByWorkspace(
+  items: PersonalAgentItem[],
+): ItemWorkspaceGroup[] {
+  const groups = new Map<string, ItemWorkspaceGroup & { latest: number }>();
+  for (const item of items) {
+    const workspaceId = item.homeWorkspaceId ?? "";
+    const updated = Date.parse(item.updatedAt);
+    let group = groups.get(workspaceId);
+    if (!group) {
+      group = { workspaceId, items: [], latest: Number.NEGATIVE_INFINITY };
+      groups.set(workspaceId, group);
+    }
+    group.items.push(item);
+    if (Number.isFinite(updated))
+      group.latest = Math.max(group.latest, updated);
+  }
+  return [...groups.values()]
+    .sort((a, b) => b.latest - a.latest)
+    .map(({ workspaceId, items: grouped }) => ({
+      workspaceId,
+      items: grouped,
+    }));
+}
+
+/** Items split by the person's star, each part in the order given. */
+export function splitByStar<T extends Pick<PersonalAgentItem, "starred">>(
+  items: readonly T[],
+): { starred: T[]; rest: T[] } {
+  const starred: T[] = [];
+  const rest: T[] = [];
+  for (const item of items) (item.starred ? starred : rest).push(item);
+  return { starred, rest };
+}
+
 /** The first non-empty line of a summary, without Markdown list or heading marks. */
 export function summaryHeadline(summary: string | undefined): string {
   for (const line of (summary ?? "").split(/\r?\n/)) {

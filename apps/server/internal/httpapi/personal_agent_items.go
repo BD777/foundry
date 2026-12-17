@@ -29,7 +29,7 @@ const (
 )
 
 // personalAgentItemFilter reads the items page's query: view, owner, from,
-// to, workspace or inbox, q, limit and offset. Out-of-range values answer 400.
+// to, workspace or inbox, q, starred, starredFirst, limit and offset. Out-of-range values answer 400.
 func personalAgentItemFilter(w http.ResponseWriter, r *http.Request) (store.PersonalAgentItemFilter, bool) {
 	query := r.URL.Query()
 	filter := store.PersonalAgentItemFilter{View: store.PersonalAgentItemViewOpen, Query: strings.TrimSpace(query.Get("q")), Limit: personalAgentItemDefaultLimit,
@@ -62,6 +62,16 @@ func personalAgentItemFilter(w http.ResponseWriter, r *http.Request) (store.Pers
 			return filter, false
 		}
 		filter.Inbox = inbox
+	}
+	for name, target := range map[string]*bool{"starred": &filter.Starred, "starredFirst": &filter.StarredFirst} {
+		if value := strings.TrimSpace(query.Get(name)); value != "" {
+			parsed, err := strconv.ParseBool(value)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, name+" must be true or false")
+				return filter, false
+			}
+			*target = parsed
+		}
 	}
 	from, ok := personalAgentItemInstant(w, query, "from")
 	if !ok {
@@ -428,7 +438,8 @@ func (s *Server) handleReportPersonalAgentItems(w http.ResponseWriter, r *http.R
 
 // handleEditPersonalAgentItem is the person's own edit
 // (PUT /api/personal-agent/items/{id}): the fields the body names and, when it
-// names archived, the archive or restore that goes with them. A request the
+// names archived, the archive or restore that goes with them, and when it
+// names starred, the person's star. A request the
 // store refuses writes nothing: an archive of an open item is 409, a stale
 // revision 409, a dependency cycle 400.
 func (s *Server) handleEditPersonalAgentItem(w http.ResponseWriter, r *http.Request) {
@@ -460,9 +471,18 @@ func (s *Server) handleEditPersonalAgentItem(w http.ResponseWriter, r *http.Requ
 			fields.LegacyDeliverables = input.Plan.Acceptance != nil
 		}
 	}
-	if err := s.editPersonalAgentItem(ctx, agent, id, fields, input.Archived); err != nil {
-		writeResult(w, nil, err)
-		return
+	// A star alone is the person's mark, not an edit: no revision, no save.
+	if fields != (store.PersonalAgentListItemInput{}) || input.Archived != nil {
+		if err := s.editPersonalAgentItem(ctx, agent, id, fields, input.Archived); err != nil {
+			writeResult(w, nil, err)
+			return
+		}
+	}
+	if input.Starred != nil {
+		if _, err := s.store.SetPersonalAgentItemStarred(ctx, agent.ID, id, *input.Starred); err != nil {
+			writeResult(w, nil, err)
+			return
+		}
 	}
 	item, err := s.store.GetPersonalAgentItem(ctx, agent.ID, id)
 	if err != nil {
