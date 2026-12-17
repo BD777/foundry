@@ -432,6 +432,10 @@ export interface PersonalAgentItemsQuery {
   inbox?: boolean;
   /** Case-insensitive search in the item's words and summary. */
   q?: string;
+  /** Only the items the person starred. */
+  starred?: boolean;
+  /** The starred items first, each part newest updated first. */
+  starredFirst?: boolean;
   /** Default 50, at most 200. */
   limit?: number;
   offset?: number;

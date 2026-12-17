@@ -188,6 +188,11 @@ type PersonalAgentListItem struct {
 	ClosedAt string `json:"closedAt,omitempty"`
 	// ArchivedAt is when it was archived; empty while it is not.
 	ArchivedAt string `json:"archivedAt,omitempty"`
+	// Starred is the person's mark to keep the item in sight, read from
+	// StarredAt; StarredAt is when they set it, empty while it is not set.
+	// SetPersonalAgentItemStarred alone changes it.
+	Starred   bool   `json:"starred,omitempty"`
+	StarredAt string `json:"starredAt,omitempty"`
 	// RemindedAt is when the reminder for At went out.
 	RemindedAt string `json:"remindedAt,omitempty"`
 }
@@ -321,9 +326,13 @@ type PersonalAgentItemFilter struct {
 	WorkspaceID string
 	// Inbox keeps the items without a home workspace: those the assistant
 	// looks after in its own home. It excludes WorkspaceID.
-	Inbox  bool
-	Limit  int
-	Offset int
+	Inbox bool
+	// Starred keeps only the starred items; StarredFirst lists the starred
+	// items before the others, each part newest updated first.
+	Starred      bool
+	StarredFirst bool
+	Limit        int
+	Offset       int
 	// ClosedSince, when set, replaces View: the open items and those closed at
 	// or after it, the list the older /list route answered (closed_at, not
 	// updatedAt). Status and Owner still narrow it; archived items are left out
@@ -405,6 +414,9 @@ type PersonalAgentListStore interface {
 	// runs, or restores it, recording it for actor. It returns the sessions
 	// of the item's helpers, which archive and restore with it.
 	SetPersonalAgentItemArchived(ctx context.Context, actor, assistantID, id string, archived bool) ([]string, error)
+	// SetPersonalAgentItemStarred stars or unstars an item, the person's
+	// mark; it leaves updatedAt, the revision and the timeline as they are.
+	SetPersonalAgentItemStarred(ctx context.Context, assistantID, id string, starred bool) (PersonalAgentListItem, error)
 	// SavePersonalAgentItemArchive saves an item as SavePersonalAgentItem
 	// does and archives or restores it as SetPersonalAgentItemArchived does,
 	// in one transaction: a refusal of either writes nothing. It returns the

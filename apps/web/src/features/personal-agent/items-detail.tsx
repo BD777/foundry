@@ -16,6 +16,8 @@ import {
   Package,
   Pencil,
   Sparkles,
+  Star,
+  StarOff,
   Trash2,
   User,
 } from "lucide-react";
@@ -225,6 +227,25 @@ export function ItemDetail({
           <RowMenu
             disabled={pending || completion.busyId === item.id}
             items={[
+              {
+                key: "star",
+                label: item.starred
+                  ? t("items.star.unstar")
+                  : t("items.star.star"),
+                icon: item.starred ? (
+                  <StarOff aria-hidden="true" size={15} />
+                ) : (
+                  <Star aria-hidden="true" size={15} />
+                ),
+                onSelect: () =>
+                  void run(() =>
+                    personalItemActions.setStarred(
+                      assistantId,
+                      item,
+                      !item.starred,
+                    ),
+                  ),
+              },
               ...statusMenuItems(
                 item,
                 t,

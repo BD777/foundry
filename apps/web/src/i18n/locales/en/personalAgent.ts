@@ -736,6 +736,22 @@ export const personalAgent = {
       custom: "Custom",
     },
     search: { label: "Search items", placeholder: "Search" },
+    view: {
+      label: "View options",
+      groupBy: "Group by",
+      byDate: "Date",
+      byWorkspace: "Workspace",
+      onlyStarred: "Only starred",
+    },
+    star: {
+      starred: "Starred",
+      star: "Star",
+      unstar: "Unstar",
+      failed: "Couldn't change the star",
+      noneTitle: "No starred items",
+      noneBody:
+        "Star an item from its menu (right-click, or press and hold) to keep it in sight here.",
+    },
     page: {
       selectTitle: "No item open",
       selectBody: "Choose an item to open its conversation.",

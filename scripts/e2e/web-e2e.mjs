@@ -15,6 +15,9 @@
 //
 //   item-activity: needs-you pinned first; list, header, Sessions and footer
 //      agree while the holder runs (scripts/e2e/item-activity.mjs)
+//   item-star: starred items pinned under Needs you, the row's context menu
+//      (right click, long press), group by workspace and only starred,
+//      remembered per device (scripts/e2e/item-star.mjs)
 //   item-switch: going back to an item reads no transcript and shows in
 //      under 150 ms; a first visit paints from the row, one windowed read;
 //      the Assistant home likewise (one windowed read of a 90-part home,
@@ -36,6 +39,7 @@ import { checkItemDispatch } from "./item-dispatch.mjs";
 import { checkItemActivity } from "./item-activity.mjs";
 import { checkItemSpawn } from "./item-spawn.mjs";
 import { checkItemSwitch } from "./item-switch.mjs";
+import { checkItemStar } from "./item-star.mjs";
 import { checkRequestBudget } from "./request-budget.mjs";
 
 const { values } = parseArgs({
@@ -54,6 +58,7 @@ const { values } = parseArgs({
     "only-item-spawn": { type: "boolean" },
     "only-item-switch": { type: "boolean" },
     "only-item-activity": { type: "boolean" },
+    "only-item-star": { type: "boolean" },
   },
 });
 
@@ -1139,6 +1144,21 @@ async function runSuite(stack, playwright) {
       await context.close();
       return;
     }
+    if (values["only-item-star"]) {
+      await checkItemStar(
+        stack,
+        page,
+        browser,
+        assistant,
+        process.env.WEB_E2E_SCREENSHOTS,
+      );
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
     if (values["only-item-activity"]) {
       await checkItemDispatch(stack, page, assistant);
       await checkItemActivity(
@@ -1315,6 +1335,13 @@ async function runSuite(stack, playwright) {
       process.env.WEB_E2E_SCREENSHOTS,
     );
     await checkItemSwitch(stack, page, assistant);
+    await checkItemStar(
+      stack,
+      page,
+      browser,
+      assistant,
+      process.env.WEB_E2E_SCREENSHOTS,
+    );
     await checkUnreadWorkspaceChats(stack, page, assistant);
     await checkConnectorWriteSet(
       stack,

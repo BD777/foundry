@@ -3962,6 +3962,10 @@ interface components {
       /** @description The person has not looked at the item's conversation since that answer. State, not a judgement of the answer's content. */
       readonly answerUnread?: boolean;
       archivedAt?: string;
+      /** @description The person starred the item to keep it in sight: their own mark, set by them or by their assistant at their word. It never changes updatedAt, the revision or the timeline. */
+      starred?: boolean;
+      /** @description When the item was starred (RFC 3339); absent when it is not. */
+      starredAt?: string;
       remindedAt?: string;
       createdAt: string;
       updatedAt: string;
@@ -4059,7 +4063,7 @@ interface components {
       /** @description When the person sent it (RFC 3339). */
       sentAt: string;
     };
-    /** @description GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); limit (default 50, max 200) and offset. Newest-updated first. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report. */
+    /** @description GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); starred (true: only starred items); starredFirst (true: starred items first, each part newest-updated first); limit (default 50, max 200) and offset. Newest-updated first unless starredFirst. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report. */
     PersonalAgentItemList: {
       items: components["schemas"]["PersonalAgentItem"][];
       /** @description How many items match the filters. */
@@ -4084,7 +4088,7 @@ interface components {
       /** @description The person's edit of the whole deliverable list, validated as the assistant's; an empty list clears it. */
       deliverables?: components["schemas"]["PersonalAgentItemDeliverable"][];
     };
-    /** @description PUT /api/personal-agent/items/{id} (the older /api/personal-agent/list/{id} is the same route during the Web transition). The person's own edit of their item; absent fields stay. Changing when clears at and the reminder. archived true archives the item (only when closed and no helper runs; otherwise 409), false restores it. DELETE on the same path removes the item, as before. */
+    /** @description PUT /api/personal-agent/items/{id} (the older /api/personal-agent/list/{id} is the same route during the Web transition). The person's own edit of their item; absent fields stay. Changing when clears at and the reminder. archived true archives the item (only when closed and no helper runs; otherwise 409), false restores it. starred stars or unstars it. DELETE on the same path removes the item, as before. */
     PersonalAgentItemEditInput: {
       revision?: number;
       text?: string;
@@ -4094,6 +4098,8 @@ interface components {
       status?: components["schemas"]["PersonalAgentItemStatus"];
       owner?: components["schemas"]["PersonalAgentItemOwner"];
       archived?: boolean;
+      /** @description true stars the item, false unstars it; it needs no revision and changes nothing else (updatedAt and the revision stay). */
+      starred?: boolean;
       plan?: components["schemas"]["PersonalAgentItemPlanChoice"];
     };
     /** @enum {string} */

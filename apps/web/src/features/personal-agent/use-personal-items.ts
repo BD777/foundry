@@ -332,6 +332,14 @@ export const personalItemActions = {
       plan: { workspaceId },
     });
   },
+  /** Stars the item, the person's own mark, or unstars it; it needs no revision. */
+  setStarred(
+    assistantId: string | undefined,
+    item: PersonalAgentItem,
+    starred: boolean,
+  ): Promise<PersonalAgentItem> {
+    return updatePersonalAgentItem(assistantId, item.id, { starred });
+  },
   /** Archives a closed item, or brings it back; the server refuses an open one. */
   setArchived(
     assistantId: string | undefined,

@@ -111,7 +111,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		if source, err := s.store.PersonalAgentInboxByInput(ctx, agent.ID, scope.Turn.ID); err == nil && scope.Workspace == "" {
 			item.SourceInboxID = source.RootID
 		}
-	case "update", "archive", "restore", "claim", "release", "decide", "steer", "verify":
+	case "update", "archive", "restore", "claim", "release", "decide", "steer", "verify", "star", "unstar":
 		if spec.Op != "decide" && (spec.Item.Decision != "" || spec.Item.Supersedes != "") {
 			return write, invalid("item.decision and item.supersedes belong to op decide")
 		}
@@ -130,7 +130,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 			return write, &personalagent.Refusal{Status: http.StatusConflict, Err: store.ErrPersonalAgentRevision}
 		}
 	default:
-		return write, invalid("op must be add, update, archive, restore, claim, release, decide, steer or verify")
+		return write, invalid("op must be add, update, archive, restore, claim, release, decide, steer, verify, star or unstar")
 	}
 	switch spec.Op {
 	case "claim", "release":
@@ -141,6 +141,8 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		return s.planItemSteer(ctx, scope, agent, item, spec.Item, write)
 	case "verify":
 		return s.planDeliverableVerification(scope, item, spec.Item, recordAs, write)
+	case "star", "unstar":
+		return s.planItemStar(ctx, scope, spec.Op == "star", item, spec.Item, write)
 	}
 	if err := s.resolveItemHome(scope, spec, &item); err != nil {
 		return write, err
@@ -518,6 +520,36 @@ func (s *Service) planItemClaim(scope Scope, op string, item store.PersonalAgent
 	return write, nil
 }
 
+// planItemStar stars or unstars the item: the person's own mark, so it rests
+// on their words in this conversation (the quote, checked as every word about
+// the person is). It changes nothing else of the item: no revision, updatedAt
+// or timeline.
+func (s *Service) planItemStar(ctx context.Context, scope Scope, starred bool, item store.PersonalAgentListItem, args listItemArgs, write Write) (Write, error) {
+	write.WorkspaceID = item.HomeWorkspaceID
+	quote := strings.TrimSpace(args.Quote)
+	if quote == "" {
+		return write, invalid("item.quote is required: copy the person's own words asking to star or unstar the item from their messages in this conversation")
+	}
+	grounded, _, err := s.quoteGrounded(ctx, scope.words(item.AssistantID, item.ID, true), quote)
+	if err != nil {
+		return write, err
+	}
+	if !grounded {
+		return write, invalid("%s", listNoteUngrounded)
+	}
+	write.Apply = func(ctx context.Context) (any, error) {
+		if item.Starred == starred {
+			return map[string]any{"status": "unchanged", "item": item}, nil
+		}
+		saved, err := s.store.SetPersonalAgentItemStarred(ctx, item.AssistantID, item.ID, starred)
+		if err != nil {
+			return nil, itemRefusal(err)
+		}
+		return map[string]any{"status": "applied", "item": saved}, nil
+	}
+	return write, nil
+}
+
 // planItemDecision records the person's decision about the item: what they
 // decided, in their own words from this conversation (the quote, checked as
 // update_list checks every word about the person), and the earlier decision
@@ -793,6 +825,8 @@ type listQuery struct {
 	ClosedSince     string `json:"closedSince"`
 	IncludeArchived bool   `json:"includeArchived"`
 	WorkspaceID     string `json:"workspaceId"`
+	// Starred keeps only the items the person starred.
+	Starred bool `json:"starred"`
 	// ID reads one item, archived or not, with its decisions and the items
 	// its conversation started; the other filters do not apply.
 	ID     string `json:"id"`
@@ -835,7 +869,9 @@ type listItemView struct {
 	UpdatedAt    string                `json:"updatedAt"`
 	ClosedAt     string                `json:"closedAt,omitempty"`
 	ArchivedAt   string                `json:"archivedAt,omitempty"`
-	Helpers      []listHelperView      `json:"helpers,omitempty"`
+	// Starred is the person's star: the items they keep in sight.
+	Starred bool             `json:"starred,omitempty"`
+	Helpers []listHelperView `json:"helpers,omitempty"`
 	// Activity and HolderState are derived when read (ItemRuntimes), as
 	// the items page shows them.
 	Activity    *store.PersonalAgentItemActivity `json:"activity,omitempty"`
@@ -902,7 +938,7 @@ func (s *Service) ReadList(ctx context.Context, scope Scope, args map[string]jso
 	location := s.PersonLocation(ctx, scope.Agent)
 	filter := store.PersonalAgentItemFilter{View: store.PersonalAgentItemViewAll, Status: query.Status, Owner: query.Owner,
 		From: query.From, To: query.To, IncludeArchived: query.IncludeArchived, Limit: limit, Offset: query.Offset,
-		WorkspaceID: strings.TrimSpace(query.WorkspaceID)}
+		WorkspaceID: strings.TrimSpace(query.WorkspaceID), Starred: query.Starred}
 	assistantID := scope.Agent.ID
 	if scope.Workspace != "" {
 		// A workspace session reads the person's whole ledger, narrowed to
@@ -1012,7 +1048,7 @@ func listItemViewOf(item store.PersonalAgentItem) listItemView {
 	view := listItemView{ID: item.ID, Revision: int64(item.Revision), Text: item.Text, When: item.When, At: item.At, Owner: item.Owner, Status: item.Status,
 		Home: item.HomeWorkspaceID, Touches: item.Touches, Holder: item.HolderSessionID,
 		Summary: item.Summary, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt, ClosedAt: item.ClosedAt, ArchivedAt: item.ArchivedAt,
-		Activity: item.Activity, HolderState: item.Holder}
+		Starred: item.Starred, Activity: item.Activity, HolderState: item.Holder}
 	if plan := item.Plan; plan != nil {
 		view.Outcome = plan.Outcome
 		for _, d := range plan.Deliverables {

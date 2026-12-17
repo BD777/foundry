@@ -567,13 +567,19 @@ type PersonalAgentItem struct {
 	AnswerAt string `json:"answerAt,omitempty"`
 
 	// AnswerUnread The person has not looked at the item's conversation since that answer. State, not a judgement of the answer's content.
-	AnswerUnread bool                                    `json:"answerUnread,omitempty"`
-	ArchivedAt   string                                  `json:"archivedAt,omitempty"`
-	RemindedAt   string                                  `json:"remindedAt,omitempty"`
-	CreatedAt    string                                  `json:"createdAt"`
-	UpdatedAt    string                                  `json:"updatedAt"`
-	ClosedAt     string                                  `json:"closedAt,omitempty"`
-	Helpers      jsonempty.List[PersonalAgentItemHelper] `json:"helpers"`
+	AnswerUnread bool   `json:"answerUnread,omitempty"`
+	ArchivedAt   string `json:"archivedAt,omitempty"`
+
+	// Starred The person starred the item to keep it in sight: their own mark, set by them or by their assistant at their word. It never changes updatedAt, the revision or the timeline.
+	Starred bool `json:"starred,omitempty"`
+
+	// StarredAt When the item was starred (RFC 3339); absent when it is not.
+	StarredAt  string                                  `json:"starredAt,omitempty"`
+	RemindedAt string                                  `json:"remindedAt,omitempty"`
+	CreatedAt  string                                  `json:"createdAt"`
+	UpdatedAt  string                                  `json:"updatedAt"`
+	ClosedAt   string                                  `json:"closedAt,omitempty"`
+	Helpers    jsonempty.List[PersonalAgentItemHelper] `json:"helpers"`
 
 	// Activity What is happening on the item now, derived by Foundry from its holder, helpers, latest dispatch and requests when the item is read; never stored.
 	Activity *PersonalAgentItemActivity `json:"activity,omitempty"`
@@ -806,7 +812,7 @@ type PersonalAgentItemDetail struct {
 	HomeMessage *PersonalAgentItemHomeMessage `json:"homeMessage,omitempty"`
 }
 
-// PersonalAgentItemEditInput PUT /api/personal-agent/items/{id} (the older /api/personal-agent/list/{id} is the same route during the Web transition). The person's own edit of their item; absent fields stay. Changing when clears at and the reminder. archived true archives the item (only when closed and no helper runs; otherwise 409), false restores it. DELETE on the same path removes the item, as before.
+// PersonalAgentItemEditInput PUT /api/personal-agent/items/{id} (the older /api/personal-agent/list/{id} is the same route during the Web transition). The person's own edit of their item; absent fields stay. Changing when clears at and the reminder. archived true archives the item (only when closed and no helper runs; otherwise 409), false restores it. starred stars or unstars it. DELETE on the same path removes the item, as before.
 type PersonalAgentItemEditInput struct {
 	Revision int    `json:"revision,omitempty"`
 	Text     string `json:"text,omitempty"`
@@ -821,6 +827,9 @@ type PersonalAgentItemEditInput struct {
 	// Owner Who is to do the item (pa_items.owner).
 	Owner    PersonalAgentItemOwner `json:"owner,omitempty"`
 	Archived *bool                  `json:"archived,omitempty"`
+
+	// Starred true stars the item, false unstars it; it needs no revision and changes nothing else (updatedAt and the revision stay).
+	Starred *bool `json:"starred,omitempty"`
 
 	// Plan The person's choice of how an open item runs, sent as part of the edit. Only what the person can choose: the route, the project (workspaceId), the items it depends on, the outcome and the deliverables. Foundry merges it over the assistant's plan and keeps the rest (progress, next action, waiting, work refs, evidence). Absent fields stay. Dependencies are checked for cycles; a cycle is refused with 400.
 	Plan *PersonalAgentItemPlanChoice `json:"plan,omitempty"`
@@ -922,7 +931,7 @@ type PersonalAgentItemHomeMessage struct {
 	SentAt string `json:"sentAt"`
 }
 
-// PersonalAgentItemList GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); limit (default 50, max 200) and offset. Newest-updated first. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report.
+// PersonalAgentItemList GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); starred (true: only starred items); starredFirst (true: starred items first, each part newest-updated first); limit (default 50, max 200) and offset. Newest-updated first unless starredFirst. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report.
 type PersonalAgentItemList struct {
 	Items jsonempty.List[PersonalAgentItem] `json:"items"`
 

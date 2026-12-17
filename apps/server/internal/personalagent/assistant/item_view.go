@@ -137,6 +137,8 @@ func itemViewOf(item store.PersonalAgentListItem, tasks []store.PersonalAgentTas
 		Touches:         store.ItemTouches(item.HomeWorkspaceID, tasks),
 		HolderSessionID: item.HolderSessionID,
 		ArchivedAt:      item.ArchivedAt,
+		Starred:         item.Starred,
+		StarredAt:       item.StarredAt,
 		RemindedAt:      item.RemindedAt,
 		CreatedAt:       item.CreatedAt,
 		UpdatedAt:       item.UpdatedAt,
