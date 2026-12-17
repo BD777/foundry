@@ -2601,7 +2601,7 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: add or update the person's items, plans, done things"
     },
-    "description": "Update one item by id and revision. Add, decide and text/timing edits need a verbatim person quote. Closing unfinished deliverables needs item.reason; without deliverables use plan.evidence. Use op verify from a different session than the deliverer. Only the person accepts or rejects. Steer instructs the item conversation. Star/unstar marks an item the person asked to keep in sight (quote their words).",
+    "description": "Update one item (id, revision). Add, decide, star/unstar and text/timing edits need a verbatim person quote. Closing unfinished deliverables needs item.reason; with none, use plan.evidence. Use op verify from a session other than the deliverer. Only the person accepts or rejects. Steer instructs its conversation.",
     "summary": "Captures the person’s items and records their progress, status, ownership and reminders.",
     "limits": [
       "A quote is the person's words in this conversation, its earlier parts or the item's record (its quote, decisions, answers, steers). An item's conversation can add a new item at the person's request; the new item gets its own conversation, and the two read each other (read_list id) while each conversation acts only on its own item.",
