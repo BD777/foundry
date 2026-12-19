@@ -132,6 +132,9 @@ func (s *Server) mcpToolAvailability(ctx context.Context, actor Actor) func(name
 		}
 	}
 	role, verifier, inIssue := s.mcpCallerRole(ctx, actor)
+	if s.mcpCallerPrivate(ctx, actor) {
+		return privateMCPToolAvailability(role, inIssue)
+	}
 	itemVerifier := false
 	if verifier && !inIssue {
 		_, _, err := s.itemVerifierScope(ctx, actor)
@@ -166,6 +169,32 @@ func (s *Server) mcpCallerRole(ctx context.Context, actor Actor) (string, bool, 
 		}
 	}
 	return "", false, false
+}
+
+// mcpCallerPrivate reports whether the caller is a private chat's own
+// session (store.AgentSession.Private). A session that cannot be read is
+// taken for one: it gets the read-only tools, never all of them.
+func (s *Server) mcpCallerPrivate(ctx context.Context, actor Actor) bool {
+	if !actor.Agent() {
+		return false
+	}
+	if s.privateActor(actor) {
+		return true
+	}
+	session, err := s.store.GetAgentSessionSummary(ctx, actor.Identity.SessionID)
+	return err != nil || session.Private
+}
+
+// privateMCPToolAvailability is a private chat's tools: only those that change
+// nothing, less what a verifier is denied too, and no item tools. It writes
+// nothing anyone else could read.
+func privateMCPToolAvailability(role string, inIssue bool) func(name string) error {
+	return func(name string) error {
+		if workspaceItemMCPTools[name] || !readOnlyMCPTool(name) {
+			return &statusError{http.StatusForbidden, errors.New(name + " is not available in a private chat: it only reads")}
+		}
+		return mcpToolAllowedInScope(role, true, inIssue, name)
+	}
 }
 
 // mcpToolAllowed is the rule mcpToolAvailability applies to a session of

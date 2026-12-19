@@ -17,6 +17,7 @@ import {
   latestThreadSession,
 } from "../thread/chat-model";
 import { liveThreadSchedule } from "../context/chat-schedule-model";
+import { isPrivateThread } from "../session/private-chat";
 import {
   channelSessionMeta,
   channelSessionTitle,
@@ -184,6 +185,7 @@ export function useChatListItems({
       waitingChildCount: latest?.waitingChildCount ?? 0,
       foundrySessionId: latest?.id ?? thread.id,
       nativeSessionId: latest?.nativeSessionId,
+      private: isPrivateThread(thread.sessions) || undefined,
     };
   });
   // The server lists only native chats no Foundry session owns.

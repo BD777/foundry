@@ -1526,6 +1526,13 @@ components:
               type: string
               enum: [read]
               x-go-type: string
+            private:
+              description:
+                "`private` marks a privacy-mode chat its person started: it runs with workspaceAccess
+                read in the worker's sandbox, Foundry's write tools and connector writes are withheld,
+                no other session, summary, index or notice sees it, and the person's Done deletes it
+                for good on the Server and the device (session_purges). Absent: an ordinary session."
+              type: boolean
             channelOrigin:
               description:
                 "`channelOrigin` describes the message channel turn the session belongs to

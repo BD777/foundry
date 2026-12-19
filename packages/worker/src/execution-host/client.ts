@@ -666,6 +666,18 @@ export class ExecutionHostClient {
         (inputId === undefined || key === `${sessionId}/${inputId}`),
     );
   }
+  /**
+   * Drops the session's turns held for the new runner, unsent and
+   * unreported, and stops a delivery of it still retrying: its chat was
+   * deleted (session_purge). Returns how many were held.
+   */
+  dropHeld(sessionId: string): number {
+    this.turnRuns(sessionId);
+    const held = this.heldFor(sessionId);
+    for (const key of held) this.held.delete(key);
+    if (held.length) this.reportRunner();
+    return held.length;
+  }
   /** Held turns go to whichever runner serves now. */
   private flushHeld(): void {
     if (this.holding() || !this.held.size) return;

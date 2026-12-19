@@ -18,7 +18,12 @@ import (
 
 // onlyAgentRoutes refuses a session token any request that does not match a
 // route marked agent in routeTable, before the route (or the mux) answers.
-func onlyAgentRoutes(mux *http.ServeMux, agentRoutes map[string]bool) http.Handler {
+// privateReadPosts are the agent routes a POST only reads through.
+var privateReadPosts = map[string]bool{"POST /api/mcp": true, "POST /api/agent-profiles/models": true}
+
+// A private chat's own token reads and calls its MCP tools (which only
+// read, privateMCPToolAvailability); it writes through no other route.
+func onlyAgentRoutes(mux *http.ServeMux, agentRoutes map[string]bool, private func(Actor) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if actor := actorFromContext(r.Context()); actor.Agent() {
 			_, pattern := mux.Handler(r)
@@ -29,6 +34,10 @@ func onlyAgentRoutes(mux *http.ServeMux, agentRoutes map[string]bool) http.Handl
 			// A lease's command token only calls that lease's tools.
 			if actor.CommandLease() != "" && pattern != commandLeaseRoute {
 				writeForbidden(w, "a lease's command token only calls its lease's Foundry tools")
+				return
+			}
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !privateReadPosts[pattern] && private != nil && private(actor) {
+				writeForbidden(w, "a private chat only reads: it changes nothing through Foundry")
 				return
 			}
 		}
@@ -47,6 +56,9 @@ func requestedWorkspace(actor Actor, requested string) string {
 }
 
 func (s *Server) canReadSession(ctx context.Context, actor Actor, target store.AgentSession) bool {
+	if privateHiddenFrom(actor, target) {
+		return false
+	}
 	scope, err := s.contextScope(ctx, actor)
 	return err == nil && (scope.can(target.WorkspaceID, store.WorkspaceRoleViewer) || (actor.Agent() && scope.lineage[target.ID]))
 }
@@ -55,9 +67,18 @@ func (s *Server) canReadSession(ctx context.Context, actor Actor, target store.A
 // reaches Member; people steer and cancel their own sessions as members and
 // anyone's as maintainers.
 func (s *Server) canControlSession(ctx context.Context, actor Actor, target store.AgentSession) bool {
+	if privateHiddenFrom(actor, target) {
+		return false
+	}
 	scope, err := s.contextScope(ctx, actor)
 	if err != nil {
 		return false
+	}
+	// A private chat is controlled by its person, and by its own token for
+	// itself (privateHiddenFrom let only those through), never by a
+	// maintainer.
+	if target.Private {
+		return actor.Agent() || scope.can(target.WorkspaceID, store.WorkspaceRoleMember)
 	}
 	// An agent controls the sessions its person started in a workspace it
 	// reaches as a member, never more than that person could as a Member;

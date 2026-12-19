@@ -662,7 +662,7 @@ func (s *Service) liveWorkspace(ctx context.Context, workspace store.WorkspacePr
 	live := map[string]any{"deviceOnline": online}
 	running := []map[string]string{}
 	if summaries, err := s.store.ListAgentSessionSummaries(ctx, workspace.ID); err == nil {
-		for _, session := range summaries {
+		for _, session := range store.WithoutPrivate(summaries) {
 			if store.IsActiveSessionStatus(session.Status) {
 				running = append(running, map[string]string{"id": session.ID, "title": session.Title, "status": session.Status})
 			}

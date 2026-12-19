@@ -87,8 +87,16 @@ type daemonConnection struct {
 	probing         atomic.Bool
 	traffic         daemonTraffic
 	nativeArchiveMu sync.Mutex
-	claimMu         sync.Mutex
-	claimCursor     int
+	// sessionPurgeMu keeps one session_purge pass on the connection at a
+	// time (daemon_session_purge.go).
+	sessionPurgeMu sync.Mutex
+	// sessionPurgeRetrying: a backoff loop asks the device again for what
+	// it still owes (retrySessionPurgesLater); guarded by
+	// sessionPurgeRetryMu.
+	sessionPurgeRetryMu  sync.Mutex
+	sessionPurgeRetrying bool
+	claimMu              sync.Mutex
+	claimCursor          int
 	// claims and queued coalesce the claim passes and queued-session
 	// sends its registrations ask for (reconnect_work.go).
 	claims         coalesced

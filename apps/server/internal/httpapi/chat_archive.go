@@ -23,6 +23,12 @@ func (s *Server) authorizeArchive(ctx context.Context, actor Actor, input store.
 	if err != nil {
 		return nil, err
 	}
+	// A private chat is never archived: the person's Done deletes it.
+	for _, id := range ids {
+		if _, private := s.privateSessions.Owner(id); private {
+			return nil, &statusError{http.StatusConflict, errors.New("a private chat is not archived: use Done to delete it")}
+		}
+	}
 	if actor.Agent() {
 		for _, id := range ids {
 			if strings.HasPrefix(id, "native_") {

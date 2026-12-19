@@ -5,6 +5,7 @@ import { daemonRequestHeaders } from "../transport/server-http.js";
 import { serverFetch } from "../platform/server-link/server-proxy.js";
 import { AttachmentError } from "../workspace/workspace-attachments.js";
 import { readAttachmentPreviewChunk } from "../workspace/image-previews.js";
+import { privateAttachmentRoots } from "../session/private-session.js";
 import { gzipJSONInThread } from "./json-digest-thread.js";
 
 type Job = {
@@ -105,6 +106,7 @@ async function pump() {
             path: job.path,
             offset: 0,
             maxBytes: 20 * 1024 * 1024,
+            mirrors: () => privateAttachmentRoots(workspaceId),
           },
           variant,
         );

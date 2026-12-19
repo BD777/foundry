@@ -51,6 +51,12 @@ type ChatAttachment struct {
 	Kind     string `json:"kind"`
 }
 
+// ChatDoneResult The answer to a person's Done on a private chat (POST /api/chats/{id}/done). The Server has already deleted the session and everything it owns; `devicePending` says its device has not yet confirmed removing the session's local files (it is offline or the removal failed), which happens when the device next connects.
+type ChatDoneResult struct {
+	SessionID     string `json:"sessionId"`
+	DevicePending bool   `json:"devicePending"`
+}
+
 // ChatRecapMessage defines model for ChatRecapMessage.
 type ChatRecapMessage struct {
 	Role string `json:"role"`
@@ -150,6 +156,11 @@ type NativeArchiveTarget struct {
 	Error           string               `json:"error,omitempty"`
 	AttemptedAt     string               `json:"attemptedAt,omitempty"`
 	AppliedAt       string               `json:"appliedAt,omitempty"`
+}
+
+// SessionPurgeSummary How many of the caller's own deleted private sessions in a workspace still wait for their device to remove their local files (GET /api/workspaces/{id}/session-purges; any viewer of the workspace may ask and learns only of their own). Holds no title or content.
+type SessionPurgeSummary struct {
+	Pending int `json:"pending"`
 }
 
 // TranscriptMessage Display records retain native semantics independently of handoff prose.

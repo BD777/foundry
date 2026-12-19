@@ -4,6 +4,7 @@ import {
   CircleAlert,
   Clock,
   LoaderCircle,
+  Lock,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -143,6 +144,17 @@ export function ChatDeviceNote({
       }
       tone={onCancel ? "info" : "warning"}
     />
+  );
+}
+
+/** The line above the input of a new chat that will start private. */
+export function ChatPrivateNote() {
+  const { t } = useTranslation("chat");
+  return (
+    <p className="fdy-chat-private-note mb-1 flex max-w-full items-start gap-2 px-1 text-xs leading-normal text-ink-muted">
+      <Lock aria-hidden="true" className="mt-0.5 flex-none" size={14} />
+      <span className="min-w-0">{t("privateChat.note")}</span>
+    </p>
   );
 }
 

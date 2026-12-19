@@ -95,7 +95,7 @@ func (s *Server) handleGetSessionLinks(w http.ResponseWriter, r *http.Request) {
 			writeResult(w, nil, err)
 			return
 		}
-		if workspaceRefusal(scope, session.WorkspaceID, store.WorkspaceRoleViewer) != nil {
+		if workspaceRefusal(scope, session.WorkspaceID, store.WorkspaceRoleViewer) != nil || privateHiddenFrom(actorFromContext(r.Context()), session) {
 			result.Missing = append(result.Missing, id)
 			continue
 		}

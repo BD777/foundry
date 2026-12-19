@@ -94,6 +94,9 @@ type Policy interface {
 	// MovingWorkspace refuses work in a workspace moving to another device;
 	// what waits for it keeps waiting.
 	MovingWorkspace(ctx context.Context, workspaceID string) error
+	// PurgingSession refuses a message to a private chat its person's Done
+	// is deleting.
+	PurgingSession(sessionID string) error
 	// RequireVerifierDevice refuses a verifier its device cannot sandbox.
 	RequireVerifierDevice(ctx context.Context, input store.CreateAgentSessionInput) error
 	// AdmitAssistantSession is what a new session owes the person's

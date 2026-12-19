@@ -176,6 +176,13 @@ func withQuery(path, query string) string {
 	return path + "?" + query
 }
 
+// writerSecureDelete is the writer's PRAGMA secure_delete: FAST zeroes the
+// content a delete or an update frees inside a b-tree page whenever that
+// costs no extra I/O (SQLite overwrites only pages it writes anyway), so a
+// purged private chat (DEV-423) leaves no old copies in pages still in use.
+// A purge runs with ON (withSecureDeleteTx), which also clears freed pages.
+const writerSecureDelete = "FAST"
+
 // writerDSN configures the writer on every connection database/sql opens,
 // not once after Open: a reopened connection would otherwise run without a
 // busy timeout or foreign keys. _txlock=immediate begins each transaction
@@ -184,7 +191,7 @@ func withQuery(path, query string) string {
 // and then wrote would instead fail at once: SQLite does not run the busy
 // handler for a read-to-write upgrade (DEV-059).
 func writerDSN(path string) string {
-	return withQuery(path, fmt.Sprintf("_pragma=busy_timeout(%d)&_pragma=foreign_keys(1)&%s&_txlock=immediate", busyTimeoutMillis, durabilityPragmas))
+	return withQuery(path, fmt.Sprintf("_pragma=busy_timeout(%d)&_pragma=foreign_keys(1)&_pragma=secure_delete(%s)&%s&_txlock=immediate", busyTimeoutMillis, strings.ToLower(writerSecureDelete), durabilityPragmas))
 }
 
 // openReader opens the read pool. Its connections are query_only, so a

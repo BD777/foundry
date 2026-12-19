@@ -240,6 +240,28 @@ func (h *Hub) remember(event bufferedEvent) {
 	}
 }
 
+// Forget drops the kept messages match chooses from the replay ring, so
+// nothing replays them (a deleted private chat's). A stream resuming from
+// before a dropped first message is told to resync, as for an expired one.
+func (h *Hub) Forget(match func(route Route, frame []byte) bool) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	kept := h.ring[:0:0]
+	dropped := 0
+	for _, event := range h.ring {
+		if match(event.route, event.frame) {
+			h.ringBytes -= len(event.frame)
+			dropped++
+			continue
+		}
+		kept = append(kept, event)
+	}
+	if dropped > 0 {
+		h.ring = kept
+	}
+	return dropped
+}
+
 func eventFrame(epoch string, seq uint64, message []byte) []byte {
 	frame := make([]byte, 0, len(message)+len(epoch)+32)
 	frame = append(frame, "id: "...)

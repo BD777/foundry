@@ -1,6 +1,10 @@
 import { executionHostClient } from "../../execution-host/fleet.js";
 import { reportWorkerFailure } from "../../session/worker-failure.js";
 import {
+  purgedSessionRefusal,
+  wasPurged,
+} from "../../session/session-purge.js";
+import {
   daemonMessageTypes,
   type ProtocolEnvelope,
   type CancelSessionPayload,
@@ -101,6 +105,7 @@ function onSteerSession(envelope: ProtocolEnvelope, ctx: DaemonContext) {
     envelope,
     daemonMessageTypes.sessionSteered,
     async () => {
+      if (wasPurged(sessionId)) throw new Error(purgedSessionRefusal);
       const host = executionHostClient();
       if (host)
         await host.steer(
@@ -212,6 +217,16 @@ function onRunSession(envelope: ProtocolEnvelope, ctx: DaemonContext) {
     return;
   }
   const { session } = payload;
+  // A run sent before the chat's Done and delivered after its purge would
+  // recreate what the purge removed.
+  if (wasPurged(session.id)) {
+    reportWorkerFailure(
+      ctx.sessionTransport,
+      session,
+      new Error(purgedSessionRefusal),
+    );
+    return;
+  }
   const host = executionHostClient();
   if (host) {
     ctx.state.acceptedRun = true;

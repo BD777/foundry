@@ -17,6 +17,7 @@ import type {
   ObservedAccountUsage,
 } from "@bd777/foundry-protocol";
 import type { RuntimeKind } from "../../components/agent-runtime/runtime-mark";
+import type { ComposerPrivateMode } from "../../components/agent-runtime/agent-runtime-controls";
 import type { SlashSuggestion } from "../../components/ui/slash-menu";
 import type {
   ChatContextCardData,
@@ -57,6 +58,8 @@ export interface ChatListItem {
   waitingChildCount?: number;
   foundrySessionId: string;
   nativeSessionId?: string;
+  /** A private chat: a lock on its row, and Done instead of Archive. */
+  private?: boolean;
   renaming?: boolean;
   onRename: (title: string) => Promise<void>;
   onAutoRename: () => Promise<void>;
@@ -117,6 +120,18 @@ export interface ChatSurfaceProps {
     onUndo: () => Promise<void>;
   };
   onChatsDeleted?: (chatIds: string[]) => Promise<void>;
+  /** A new chat may start private (the composer's toggle). */
+  privateDraft?: ComposerPrivateMode;
+  /**
+   * The open chat is private: its header says so and, with `onDone`,
+   * offers to finish and delete it.
+   */
+  privateChat?: { onDone?: () => void };
+  /** Finishes and deletes a private chat from its row's menu. */
+  onFinishPrivateChat?: (
+    chat: ChatListItem,
+    returnFocusTo: HTMLElement | null,
+  ) => void;
   workspaceId: string;
   /** Why the caller may only read this workspace's chats. */
   readOnlyReason?: string;

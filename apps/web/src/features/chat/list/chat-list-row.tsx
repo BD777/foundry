@@ -5,6 +5,7 @@ import {
   GitBranch,
   Hourglass,
   LoaderCircle,
+  Lock,
   MessageSquareText,
   PauseCircle,
   Terminal,
@@ -26,13 +27,17 @@ export const ChatListRow = memo(function ChatListRow({
   chat,
   groupMenu,
   onArchive,
+  onFinishPrivate,
   readOnly = false,
 }: {
   chat: ChatListItem;
   groupMenu: ChatGroupMenuProps;
   readOnly?: boolean;
   onArchive?: (returnFocusTo: HTMLElement | null) => void;
+  /** A private chat's Done, in place of Archive. */
+  onFinishPrivate?: (returnFocusTo: HTMLElement | null) => void;
 }) {
+  const { t } = useTranslation("chat");
   const contextOrigin = useRef<HTMLElement | null>(null);
   const rename = useChatRename(chat.title, chat.onRename);
   return (
@@ -59,12 +64,23 @@ export const ChatListRow = memo(function ChatListRow({
                 </IconBox>
               )}
               <span className="flex min-w-0 flex-1 flex-col gap-px">
-                <strong
-                  className="block truncate text-xs leading-[1.3] font-semibold text-ink max-sidebar:leading-tight"
-                  title={chat.title}
-                >
-                  {chat.title}
-                </strong>
+                <span className="flex min-w-0 items-center gap-1">
+                  {chat.private ? (
+                    <span
+                      aria-label={t("privateChat.label")}
+                      className="fdy-chat-row-private inline-flex flex-none text-ink-faint"
+                      role="img"
+                    >
+                      <Lock size={11} />
+                    </span>
+                  ) : null}
+                  <strong
+                    className="block min-w-0 truncate text-xs leading-[1.3] font-semibold text-ink max-sidebar:leading-tight"
+                    title={chat.title}
+                  >
+                    {chat.title}
+                  </strong>
+                </span>
                 {chat.channelMeta ? (
                   <span className="flex items-center gap-[3px] overflow-hidden text-2xs leading-[1.3] font-medium text-ink-faint">
                     <MessageSquareText
@@ -110,6 +126,11 @@ export const ChatListRow = memo(function ChatListRow({
           chat={chat}
           onArchive={
             onArchive ? () => onArchive(contextOrigin.current) : undefined
+          }
+          onFinishPrivate={
+            onFinishPrivate
+              ? () => onFinishPrivate(contextOrigin.current)
+              : undefined
           }
           groupMenu={groupMenu}
           onRename={rename.begin}

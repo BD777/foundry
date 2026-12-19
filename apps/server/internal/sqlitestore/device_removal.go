@@ -464,6 +464,9 @@ var deviceOwnedRows = []deviceRows{
 	{"session_work_removed", "device_id"},
 	{"session_work_coverage", "device_id"},
 	{"deleted_workspaces", "device_id"},
+	// The removals a purged session still owes the device: it never comes
+	// back to make them.
+	{"session_purges", "device_id"},
 	{"workspaces", "device_id"},
 	{"device_identities", "device_id"},
 	{"devices", "id"},

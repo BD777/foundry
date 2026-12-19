@@ -285,6 +285,7 @@ type Store interface {
 	CompleteIssue(ctx context.Context, issueID string, input CompleteIssueInput) (Issue, error)
 
 	FeishuBotStore
+	SessionPurgeStore
 }
 
 // AgentSessionBatchStore reads sessions cheaply for hot paths (CHAT-37):

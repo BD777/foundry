@@ -82,7 +82,17 @@ func (p sessionPolicy) MovingWorkspace(ctx context.Context, workspaceID string) 
 	return movingWorkspace(ctx, p.s.store, workspaceID)
 }
 
+func (p sessionPolicy) PurgingSession(sessionID string) error {
+	if p.s.privateSessions.Purging(sessionID) {
+		return errSessionPurging
+	}
+	return nil
+}
+
 func (p sessionPolicy) RequireVerifierDevice(ctx context.Context, input store.CreateAgentSessionInput) error {
+	if err := p.s.requirePrivateDevice(ctx, input); err != nil {
+		return err
+	}
 	return p.s.requireVerifierDevice(ctx, input)
 }
 
@@ -115,6 +125,12 @@ func (p sessionPolicy) ApplyRunningMemberSwitch(ctx context.Context, session sto
 type sessionChats struct{ s *Server }
 
 func (c sessionChats) Created(session store.AgentSession, adoptedChatID string) {
+	// Known before its device reports anything, so every live message of a
+	// private chat goes to its person alone.
+	if session.Private {
+		c.s.privateSessions.Add(session.ID, session.CreatedByUserID)
+		c.s.privateSessions.AddFiles(session.ID, sessions.AttachmentPaths(session.Input.Attachments)...)
+	}
 	c.s.chats.sessionCreated(session, adoptedChatID)
 }
 

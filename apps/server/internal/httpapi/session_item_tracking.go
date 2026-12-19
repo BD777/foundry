@@ -30,7 +30,8 @@ func (s *Server) trackableChat(r *http.Request) (store.AgentSession, error) {
 	if err != nil {
 		return session, err
 	}
-	if session.CreatedByUserID != actor.AccountID() || session.ParentSessionID != "" || session.IssueID != "" ||
+	// A private chat is no assistant's to follow.
+	if session.Private || session.CreatedByUserID != actor.AccountID() || session.ParentSessionID != "" || session.IssueID != "" ||
 		session.Role != "" || session.Source != store.SessionSourceChat || session.ArchivedAt != "" {
 		return session, store.ErrNotFound
 	}

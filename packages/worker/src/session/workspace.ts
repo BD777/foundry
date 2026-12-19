@@ -14,7 +14,7 @@ import { delimiter, isAbsolute, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import type { AgentSession } from "@bd777/foundry-protocol";
+import type { AgentSession, ChatAttachment } from "@bd777/foundry-protocol";
 import { readAgentRuntimeSettings } from "../device/device.js";
 import {
   profileID,
@@ -58,6 +58,11 @@ export interface WorkspaceSandbox {
   signal?: AbortSignal;
   /** Orchestration credentials the agent may use inside the sandbox. */
   ambient?: SessionAmbientEnv;
+  /**
+   * Where the files the session is sent are kept for its agent: a private
+   * session moves them into its private directory (private-session.ts).
+   */
+  adoptAttachments?: (attachments: ChatAttachment[]) => ChatAttachment[];
 }
 
 export interface WorkspaceSessionRun {
@@ -194,7 +199,17 @@ async function runSandboxed(
   sandbox: WorkspaceSandbox,
   childEnv: NodeJS.ProcessEnv,
 ): Promise<AgentSessionRunResult> {
-  const { session } = run;
+  const adopt = sandbox.adoptAttachments;
+  const session =
+    adopt && run.session.input?.attachments?.length
+      ? {
+          ...run.session,
+          input: {
+            ...run.session.input,
+            attachments: adopt(run.session.input.attachments),
+          },
+        }
+      : run.session;
   const childProfile = { ...run.profile, env: { ...run.profile.env } };
   for (const key of nativeSourceKeys) delete childProfile.env[key];
   for (const key of [
@@ -277,7 +292,15 @@ async function runSandboxed(
     const steering = new PendingReplies<string>();
     const steerTarget: ActiveSessionSteerTarget = {
       provider: session.provider,
-      steer: (message, attachments, steerId, sentBySessionId, options) => {
+      steer: async (
+        message,
+        attachments,
+        steerId,
+        sentBySessionId,
+        options,
+      ) => {
+        const handed =
+          adopt && attachments?.length ? adopt(attachments) : attachments;
         const id = randomUUID();
         const acknowledged = steering.wait<void>(id, {
           timeout: {
@@ -290,7 +313,7 @@ async function runSandboxed(
         });
         try {
           child.stdin.write(
-            `${JSON.stringify({ type: "steer", id, message, attachments, steerId, sentBySessionId, options })}\n`,
+            `${JSON.stringify({ type: "steer", id, message, attachments: handed, steerId, sentBySessionId, options })}\n`,
           );
         } catch (error) {
           steering.reject(id, error as Error);

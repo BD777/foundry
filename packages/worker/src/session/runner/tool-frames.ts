@@ -17,6 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { privateAttachmentsEnv } from "../private-session.js";
 import {
   sessionToolFrameLimits,
   type SessionToolFrame,
@@ -382,10 +383,16 @@ export class SessionToolFrames {
 
   /** The frames stored for a result, in its order; failures are skipped. */
   store(result: ToolFrameResult): SessionToolFrame[] {
-    const directory = toolFramesDirectory(
+    const named = toolFramesDirectory(
       this.options.workspacePath,
       this.options.sessionId,
     );
+    // A private session keeps its frames in its private directory, under
+    // the names the workspace's frames have (private-session.ts).
+    const privateRoot = process.env[privateAttachmentsEnv]?.trim();
+    const directory = privateRoot
+      ? join(privateRoot, "frames", this.options.sessionId)
+      : named;
     const frames: SessionToolFrame[] = [];
     for (const candidate of result.candidates) {
       let data = candidate.data ?? readImageFile(candidate.file ?? "");
@@ -402,20 +409,17 @@ export class SessionToolFrames {
       if (!info) continue;
       const now = this.options.now?.() ?? Date.now();
       const id = `frm_${now.toString(36)}${randomBytes(5).toString("hex")}`;
-      const path = join(
-        directory,
-        `${String(now).padStart(15, "0")}-${id}.${info.extension}`,
-      );
+      const name = `${String(now).padStart(15, "0")}-${id}.${info.extension}`;
       try {
         mkdirSync(directory, { recursive: true });
-        writeFileSync(path, data, { mode: 0o600 });
+        writeFileSync(join(directory, name), data, { mode: 0o600 });
       } catch {
         continue;
       }
       frames.push({
         id,
         ...reference,
-        path,
+        path: join(named, name),
         mimeType: info.mimeType,
         bytes: data.length,
         ...(info.width && info.height

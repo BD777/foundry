@@ -5,6 +5,7 @@ import { PendingChatBar, useHeldOpenPendingItems } from "../features/pending";
 import { workspaceComposerSkills } from "../components/conversation/composer-slash";
 import {
   useRemovedChatSelection,
+  withoutSessions,
   withSessionDetails,
 } from "./loaded-foundry-data";
 import type { AppLocation } from "./use-app-location";
@@ -62,6 +63,12 @@ export function useChatView({
         type: "agent_session_created",
         payload: event.session,
       });
+      return;
+    }
+    if (event.type === "sessions.deleted") {
+      setData((shown) =>
+        withoutSessions(shown, event.workspaceId, event.sessionIds),
+      );
       return;
     }
     setData((shown) =>

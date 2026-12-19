@@ -127,6 +127,9 @@ export const daemonMessageTypes = {
   readNativeHistory: "read_native_history",
   nativeArchive: "native_archive",
   nativeArchiveResult: "native_archive_result",
+  /** Server asks: delete everything a deleted private session left on this device. */
+  sessionPurge: "session_purge",
+  sessionPurgeResult: "session_purge_result",
   readSessionUsage: "read_session_usage",
   readSessionFile: "read_session_file",
   sessionFileRead: "session_file_read",
@@ -1219,6 +1222,32 @@ export interface NativeArchivePayload {
 export interface NativeArchiveResultPayload {
   error?: string;
   items: NativeArchiveTarget[];
+}
+
+/**
+ * session_purge: the Server has deleted a private session; the worker stops
+ * any process it still runs and removes every file the session left on the
+ * device. Idempotent: a session already gone answers purged with nothing
+ * removed. The Server repeats it on every registration until it is answered.
+ */
+export interface SessionPurgePayload {
+  /**
+   * Files the session was handed that may still sit in the workspace's
+   * shared `.foundry/attachments` (never moved into its private folder),
+   * relative to that folder with `/` separators. The Worker removes only
+   * paths that stay inside it, following no link.
+   */
+  attachments?: string[];
+  sessionId: string;
+  workspaceId: string;
+}
+export interface SessionPurgeResultPayload {
+  error?: string;
+  sessionId: string;
+  /** True once nothing of the session remains on the device. */
+  purged: boolean;
+  /** How many paths were removed (no path names: they may hold the title). */
+  removed: number;
 }
 
 /** set_provider_proxy */

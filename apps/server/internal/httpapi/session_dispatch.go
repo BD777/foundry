@@ -38,6 +38,10 @@ func (h *DaemonHub) DispatchAgentSession(ctx context.Context, session store.Agen
 
 var errItemConversationWorkerUpdate = errors.New("item conversation requires an updated worker with read-only session support")
 
+// errPrivateSessionWorkerUpdate: the device's worker cannot keep a private
+// chat private (no private_sessions); it is not run there.
+var errPrivateSessionWorkerUpdate = errors.New("this device cannot run private chats: it needs Foundry's sandbox (bubblewrap on Linux, or macOS) and an up-to-date worker")
+
 // dispatchAgentSession sends the session's input to the device once,
 // whoever dispatches it. The session's dispatch lock covers the send and
 // the settlement of a refused one; what it tells the session's observers
@@ -167,6 +171,12 @@ func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.
 			}
 			assistantConversation = wsAssistantItemConversation
 		}
+	}
+	if session.Private && !c.hasCapability(store.DaemonCapabilityPrivateSessions) {
+		return wsRunSessionPayload{}, errPrivateSessionWorkerUpdate
+	}
+	if session.Private && c.hub.privateSessions.Purging(session.ID) {
+		return wsRunSessionPayload{}, errSessionPurging
 	}
 	if err := session.CheckSubscriptionChat(); err != nil {
 		return wsRunSessionPayload{}, err

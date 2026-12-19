@@ -7,6 +7,8 @@ const dragType = "application/x-foundry-chat";
 export function useChatListDrag(
   enabled: boolean,
   onMove: (chatId: string, target: ChatDropTarget) => void,
+  /** Whether the chat may be dropped there; default anywhere. */
+  canDrop: (chatId: string, target: ChatDropTarget) => boolean = () => true,
 ) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<string | undefined>(undefined);
@@ -59,11 +61,23 @@ export function useChatListDrag(
           !event.dataTransfer.types.includes(dragType)
         )
           return;
+        const viewport = viewportRef.current?.getBoundingClientRect();
+        speedRef.current = !viewport
+          ? 0
+          : event.clientY < viewport.top + 40
+            ? -10
+            : event.clientY > viewport.bottom - 40
+              ? 10
+              : 0;
         const next = chatDropTarget(
           chatDropSlots(event.currentTarget),
           event.clientY,
         );
         if (!next) return;
+        if (!canDrop(sourceRef.current, next)) {
+          setTarget(undefined);
+          return;
+        }
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
         setTarget((current) =>
@@ -73,14 +87,6 @@ export function useChatListDrag(
             ? current
             : next,
         );
-        const viewport = viewportRef.current?.getBoundingClientRect();
-        speedRef.current = !viewport
-          ? 0
-          : event.clientY < viewport.top + 40
-            ? -10
-            : event.clientY > viewport.bottom - 40
-              ? 10
-              : 0;
       },
       onDragLeave: (event: DragEvent<HTMLElement>) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null))
@@ -97,6 +103,7 @@ export function useChatListDrag(
           !enabled ||
           !id ||
           !destination ||
+          !canDrop(id, destination) ||
           event.dataTransfer.getData(dragType) !== id
         ) {
           end();

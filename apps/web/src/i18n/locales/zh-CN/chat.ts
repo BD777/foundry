@@ -578,6 +578,32 @@ export const chat: Translation<typeof en> = {
     start: "对话开始",
     messageMissing: "这条消息已不在此对话中，可能已被删除或压缩。",
   },
+  privateChat: {
+    unavailable: {
+      workerUpdate: "更新 {{device}} 的 Worker 后才能开始隐私对话。",
+      windows: "Windows 不支持隐私对话。",
+      sandboxNotReady:
+        "{{device}} 的沙箱未就绪：隐私对话需要 macOS，或安装了 bubblewrap 的 Linux。",
+      offline: "{{device}} 已离线：设备连接时才能开始隐私对话。",
+    },
+    noGroups: "隐私对话不能放入分组",
+    note: "隐私对话：工作区对它只读，其他 Agent、摘要和助理都看不到它，点「完成」后永久删除。",
+    label: "隐私对话",
+    done: "完成",
+    doneMenu: "完成并删除…",
+    confirmTitle: "结束并删除这个隐私对话？",
+    confirmBody:
+      "「{{title}}」及其全部内容将从服务器和设备上永久删除，无法恢复。",
+    confirmRunning: "它仍在运行，会先停止。",
+    confirm: "永久删除",
+    busy: "正在删除…",
+    failed: "无法删除隐私对话",
+    deleted: "隐私对话已删除",
+    deletedDevicePending:
+      "隐私对话已删除。设备重新连接后会删除它在设备上的文件。",
+    purgesPending_one: "{{count}} 个已删除的隐私对话等待设备删除本地文件",
+    purgesPending_other: "{{count}} 个已删除的隐私对话等待设备删除本地文件",
+  },
   onlyMine: {
     label: "只看我的对话",
     hidden_one: "只看我的对话 · 已隐藏 {{count}} 个回合",

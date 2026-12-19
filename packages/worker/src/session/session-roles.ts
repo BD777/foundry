@@ -16,6 +16,7 @@ import {
   type RunSessionPayload,
 } from "@bd777/foundry-protocol";
 import { codexDisabledFeatures } from "./read-only-policy.js";
+import { isPrivateSession } from "./private-session.js";
 
 /** The Foundry tools a clarification may call: reading other sessions. */
 export const clarificationFoundryTools = ["list_sessions", "read_context"];
@@ -51,13 +52,14 @@ export function isVerificationSession(
 
 /**
  * A session whose workspace is read-only (`workspaceAccess: "read"`, a
- * message channel's session): an ordinary chat of its role, run inside the
- * verifier's sandbox (read-only-workspace-session.ts).
+ * message channel's session, or a person's private chat): an ordinary chat
+ * of its role, run inside the verifier's sandbox
+ * (read-only-workspace-session.ts).
  */
 export function isReadOnlyWorkspaceSession(
-  session: Pick<AgentSession, "workspaceAccess">,
+  session: Pick<AgentSession, "workspaceAccess" | "private">,
 ): boolean {
-  return session.workspaceAccess === "read";
+  return session.workspaceAccess === "read" || isPrivateSession(session);
 }
 
 /** The server's run marker is local to execution, never a stored session field. */
@@ -67,7 +69,7 @@ type AssistantSession = Pick<AgentSession, "role" | "workspaceAccess"> &
 export function isPersonalAgentItemSession(session: AssistantSession): boolean {
   return (
     session.role === "personal_agent" &&
-    isReadOnlyWorkspaceSession(session) &&
+    session.workspaceAccess === "read" &&
     session.assistantConversation === "item"
   );
 }
@@ -82,7 +84,7 @@ export function isPersonalAgentChannelSession(
 ): boolean {
   return (
     session.role === "personal_agent" &&
-    isReadOnlyWorkspaceSession(session) &&
+    session.workspaceAccess === "read" &&
     !isPersonalAgentItemSession(session)
   );
 }

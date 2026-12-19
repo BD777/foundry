@@ -32,6 +32,7 @@ const (
 // validateParentSession resolves a create request's parent: it must be a
 // visible session in the same workspace, unless crossWorkspace allows an agent
 // to start work in another workspace its token reaches (the caller decides).
+// A private chat is never a parent: a child would read and write outside it.
 func (s *Store) validateParentSession(ctx context.Context, workspaceID, parentID string, crossWorkspace bool) (store.AgentSession, error) {
 	parentID = strings.TrimSpace(parentID)
 	if parentID == "" {
@@ -43,6 +44,9 @@ func (s *Store) validateParentSession(ctx context.Context, workspaceID, parentID
 			return store.AgentSession{}, store.ErrSessionParentNotFound
 		}
 		return store.AgentSession{}, err
+	}
+	if parent.Private {
+		return store.AgentSession{}, store.ErrSessionParentNotFound
 	}
 	if parent.WorkspaceID != workspaceID && !crossWorkspace {
 		return store.AgentSession{}, store.ErrSessionParentMismatch

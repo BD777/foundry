@@ -18,6 +18,7 @@ const {
   existsSync,
   mkdirSync,
   readFileSync,
+  writeFileSync,
 } = require("node:fs");
 const { homedir } = require("node:os");
 const { join } = require("node:path");
@@ -167,6 +168,17 @@ function answerFrom(past, text) {
         .map((path) => `\`${path}\``)
         .join(", ")}`,
     };
+  // Tries to write a file into its working directory, as an agent editing
+  // the workspace would; a read-only session's sandbox refuses it.
+  const write = /\[FOUNDRY_E2E_TRY_WRITE ([\w.-]+)\]/.exec(text);
+  if (write) {
+    try {
+      writeFileSync(join(process.cwd(), write[1]), "written\n");
+      return { text: "WRITE_OK" };
+    } catch {
+      return { text: "WRITE_DENIED" };
+    }
+  }
   const busy = /sleep (\d+)/.exec(text);
   if (busy) return { text: "DONE", delaySeconds: Number(busy[1]) };
   return { text: "OK" };

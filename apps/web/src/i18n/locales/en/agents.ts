@@ -89,6 +89,13 @@ export const agents = {
   },
   controls: {
     permissions: "Permissions",
+    readOnlyWorkspace: "Read-only",
+    readOnlyWorkspaceHint:
+      "This chat's workspace is read-only: its sandbox refuses every write, whatever the runtime's permission mode.",
+    privateMode: "Private",
+    privateOnHint:
+      "Private chat on: the workspace is read-only for it and Done deletes it for good. Click to start an ordinary chat.",
+    privateOffHint: "Start this chat in private mode",
     permissionsTrigger: "Permissions: {{label}}",
     claudePermission: "Claude Code permission",
     codexPermissions: "Codex permissions",

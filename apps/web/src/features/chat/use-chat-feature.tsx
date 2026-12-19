@@ -50,7 +50,6 @@ import {
 import {
   viewHandoff,
   type TurnHandoff,
-  type TurnHandoffLookups,
 } from "../../components/conversation/turn-handoffs";
 import { ChatSurface, type ChatSurfaceProps } from "./lazy-chat-surface";
 import {
@@ -86,6 +85,10 @@ import { workspaceDenial } from "../../lib/workspace-access";
 import { migrationPauseReason } from "../../components/workspace/workspace-migration";
 import { issuesEnabled } from "../../lib/feature-flags";
 import { deviceAwaitedBy } from "../../lib/device-wait";
+import { isSessionLive } from "../../lib/session-status";
+import { isPrivateThread, usePrivateDraft } from "./session/private-chat";
+import { usePrivateChatActions } from "./session/private-chat-done";
+import { chatHandoffLookups } from "./session/handoff-lookups";
 import {
   conversationStorageKey,
   conversationStoragePrefixes,
@@ -100,6 +103,8 @@ export type ChatFeatureEvent =
   | { source: string; type: "issue.draft.requested" }
   /** A session started, continued or stopped, as the server answered. */
   | { session: AgentSession; type: "session.answered" }
+  /** Sessions the server deleted for good (a private chat's Done). */
+  | { sessionIds: string[]; type: "sessions.deleted"; workspaceId: string }
   | {
       sessions: AgentSession[];
       type: "thread.details.loaded";
@@ -224,6 +229,8 @@ export function useChatFeature({
       ? ({ state: "loading" } as const)
       : selection.linked;
   const threadSessions = selectedThread?.sessions ?? noSessions;
+  // A private chat: no Assistant item and no Issue is made from it.
+  const openPrivate = isPrivateThread(threadSessions);
   const chatForTracking = threadSessions.at(-1);
   const transcript = useChatTranscript({
     onLoaded: (loaded) => {
@@ -399,6 +406,19 @@ export function useChatFeature({
       ),
   });
   const attachments = useChatAttachments({ notify, workspaceId });
+  // A new chat may start private when its device can sandbox one; never in
+  // an Assistant's workspace (the server refuses it there).
+  const privateDraft = usePrivateDraft(
+    !selectedChatId &&
+      !selectedThread &&
+      !selectedChat &&
+      !embedded &&
+      !workspace?.channelId &&
+      workspace?.kind !== "personal_agent" &&
+      !workspaceDenial(workspace, "member"),
+    devices.find((row) => row.id === (workspace?.deviceId ?? device?.id)) ??
+      device,
+  );
   const chatSend = useChatSend({
     attachments,
     composerChoices,
@@ -406,6 +426,8 @@ export function useChatFeature({
     emit,
     notify,
     outbox,
+    privateChat: Boolean(privateDraft.draft?.on),
+    onPrivateChatStarted: privateDraft.reset,
     selectedAgent,
     selectedChat,
     selectedChatId,
@@ -424,6 +446,7 @@ export function useChatFeature({
     chatSend.reset();
     attachments.reset();
     setChatDetail(undefined);
+    privateDraft.reset();
   }, [workspaceId]);
 
   useEffect(() => {
@@ -596,51 +619,8 @@ export function useChatFeature({
   // session is its parent's child with the call's title) and the project
   // list; a session held only as a link was named by useSessionLinks.
   const handoffOf = useCallback(
-    (handoff: TurnHandoff) => {
-      const sessionsById = new Map(
-        threads.flatMap((thread) =>
-          thread.sessions.map((session) => [session.id, session] as const),
-        ),
-      );
-      const lookups: TurnHandoffLookups = {
-        session: (sessionId) => {
-          const listed = sessionsById.get(sessionId);
-          const link = linkOf(sessionId);
-          if (!listed && !link) return undefined;
-          return {
-            title: link?.title ?? listed?.title,
-            workspaceId: listed?.workspaceId ?? link?.workspaceId,
-            status: listed?.status,
-          };
-        },
-        childSession: (parentId, title, workspaceId) => {
-          const child = [...sessionsById.values()]
-            .filter(
-              (session) =>
-                session.parentSessionId === parentId &&
-                session.title.trim() === title.trim() &&
-                (!workspaceId || session.workspaceId === workspaceId),
-            )
-            .sort(
-              (left, right) =>
-                Date.parse(left.startedAt ?? left.lastActivityAt ?? "") -
-                Date.parse(right.startedAt ?? right.lastActivityAt ?? ""),
-            )
-            .at(-1);
-          return child
-            ? {
-                sessionId: child.id,
-                title: child.title,
-                workspaceId: child.workspaceId,
-                status: child.status,
-              }
-            : undefined;
-        },
-        workspace: (workspaceId) =>
-          workspaces?.find((entry) => entry.id === workspaceId)?.name,
-      };
-      return viewHandoff(handoff, lookups);
-    },
+    (handoff: TurnHandoff) =>
+      viewHandoff(handoff, chatHandoffLookups(threads, linkOf, workspaces)),
     [linkOf, threads, workspaces],
   );
   const messages = useMemo(
@@ -648,9 +628,10 @@ export function useChatFeature({
       chatMessageItems(viewMessages, {
         agentActive,
         handoffOf,
-        onTurnIntoIssue: issuesEnabled
-          ? (source) => void emit({ source, type: "issue.draft.requested" })
-          : undefined,
+        onTurnIntoIssue:
+          issuesEnabled && !openPrivate
+            ? (source) => void emit({ source, type: "issue.draft.requested" })
+            : undefined,
         senderOf: (sessionId) => sessionLinkView(sessionId, linkOf(sessionId)),
         // A member stops the call a steered message waits behind through
         // its Claude task, as the side panel stops a background task.
@@ -666,6 +647,7 @@ export function useChatFeature({
       emit,
       handoffOf,
       linkOf,
+      openPrivate,
       viewMessages,
       workspace,
     ],
@@ -748,6 +730,34 @@ export function useChatFeature({
       });
     }
   };
+  // Deleted chats: their drafts go, and the open one is left for a new chat.
+  const forgetDeletedChats = async (ids: string[]) => {
+    ids.forEach((id) => {
+      const key = conversationStorageKey(
+        conversationStoragePrefixes.chat,
+        `${workspaceId}:${id}`,
+      );
+      if (key) forgetConversation(key);
+    });
+    if (selectionRef.current.workspaceId !== workspaceId) return;
+    if (ids.includes(selectionRef.current.selectedId)) {
+      chatSend.clearActiveSession();
+      setChatDetail(undefined);
+      await emit({ chatId: "", type: "chat.selected" });
+    }
+  };
+  const privateActions = usePrivateChatActions({
+    // Private chats are never archived: Done is their only end.
+    canFinish: !embedded && !workspaceDenial(workspace, "member"),
+    emit,
+    forget: forgetDeletedChats,
+    notify,
+    running: agentActive || threadSessions.some(isSessionLive),
+    selectedThread,
+    threads,
+    title: list.titles[selectedId]?.title || selectedThread?.title || "",
+    workspaceId,
+  });
   // Moving to another device: nothing starts there until it is switched over.
   const pausedReason = migrationPauseReason(workspace);
   const sidebarChats = useStableValue(
@@ -790,7 +800,8 @@ export function useChatFeature({
           chatForTracking?.source === "chat" &&
           !chatForTracking.parentSessionId &&
           !chatForTracking.issueId &&
-          !chatForTracking.role
+          !chatForTracking.role &&
+          !openPrivate
             ? {
                 sessionId: chatForTracking.id,
                 title: chatForTracking.title ?? "",
@@ -842,21 +853,10 @@ export function useChatFeature({
             ? { ...notices.thread, action: undefined }
             : notices.thread
         }
-        onChatsDeleted={async (ids) => {
-          ids.forEach((id) => {
-            const key = conversationStorageKey(
-              conversationStoragePrefixes.chat,
-              `${workspaceId}:${id}`,
-            );
-            if (key) forgetConversation(key);
-          });
-          if (selectionRef.current.workspaceId !== workspaceId) return;
-          if (ids.includes(selectionRef.current.selectedId)) {
-            chatSend.clearActiveSession();
-            setChatDetail(undefined);
-            await emit({ chatId: "", type: "chat.selected" });
-          }
-        }}
+        onChatsDeleted={forgetDeletedChats}
+        privateDraft={privateDraft.draft}
+        privateChat={privateActions.privateChat}
+        onFinishPrivateChat={privateActions.onFinishPrivateChat}
         workspaceId={workspaceId}
         agentActive={agentActive}
         agentActiveSessionId={activeSession?.id}
@@ -949,6 +949,7 @@ export function useChatFeature({
         onModelChange={(value) => updateOverride({ model: value })}
         onNewChat={() => {
           attachments.clear();
+          privateDraft.reset();
           void emit({ chatId: "", type: "chat.selected" });
         }}
         onResetControls={resetOverride}
@@ -990,6 +991,7 @@ export function useChatFeature({
         threadKey={conversationThreadKey}
       />
       {connectionSetups.dialog}
+      {privateActions.dialog}
     </>
   );
 }

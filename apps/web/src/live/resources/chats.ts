@@ -3,14 +3,17 @@ import type {
   AgentSession,
   ChatThread,
   SessionLink,
+  SessionPurgeSummary,
   SessionWorkList,
 } from "@bd777/foundry-protocol";
 import {
   getArchivedChatCount,
   getSessionLinks,
+  getSessionPurges,
   getSessionWorkPanel,
   isAbortError,
   isDatabaseBusy,
+  isNotFoundForCaller,
   listArchivedChats,
   listUnreadWorkspaceChats,
   listWorkspaceChatReads,
@@ -444,4 +447,38 @@ export const sessionLink = defineLiveResource<
   },
   fallback: { failedPollMs: 15_000 },
   releaseMs: 10 * 60_000,
+});
+
+/**
+ * How many deleted private chats of a workspace still wait for their device
+ * to remove their files. A Done and the device's confirmation change the
+ * workspace's data; a device coming back online removes them.
+ */
+export const sessionPurges = defineLiveResource<
+  SessionPurgeSummary,
+  { workspaceId: string }
+>({
+  name: "sessionPurges",
+  scope: "workspace",
+  key: ({ workspaceId }) => workspaceId,
+  // Nothing the caller may read there counts as nothing waiting: a refusal
+  // is not retried on the failed-read interval.
+  read: ({ workspaceId }, signal) =>
+    getSessionPurges(workspaceId, { signal }).catch((reason: unknown) => {
+      if (isNotFoundForCaller(reason)) return { pending: 0 };
+      throw reason;
+    }),
+  changedBy: {
+    foundry_data_changed: (payload, { workspaceId }) =>
+      payload.workspaceId === "" || payload.workspaceId === workspaceId
+        ? "read"
+        : undefined,
+    device_status_changed: (payload, { workspaceId }, data) =>
+      payload.workspaceId === workspaceId &&
+      payload.status === "connected" &&
+      (data?.pending ?? 0) > 0
+        ? "read"
+        : undefined,
+  },
+  fallback: { failedPollMs: 60_000 },
 });

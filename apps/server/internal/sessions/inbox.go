@@ -623,6 +623,8 @@ func LogInboxItem(what string, item store.SessionInboxItem) {
 // and wakes the pump when a session can take held ones.
 type inboxReactions struct{ s *Service }
 
+func (inboxReactions) ObservesPrivateSessions() {}
+
 func (r inboxReactions) SessionChanged(ctx context.Context, change Change, session store.AgentSession) {
 	if change == Started && session.Input.ID != "" {
 		r.s.markInboxTurnConsumed(ctx, session)

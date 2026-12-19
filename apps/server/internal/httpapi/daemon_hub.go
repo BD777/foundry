@@ -16,6 +16,7 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/dispatchtiming"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/resources"
+	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/foundry-dev/foundry/apps/server/internal/wirerecord"
 	"github.com/gorilla/websocket"
@@ -119,6 +120,12 @@ type DaemonHub struct {
 	connectorProgress connectorProgressBoard
 	// probeAfter and probeWindow override daemonProbeAfter/Window in tests.
 	probeAfter, probeWindow time.Duration
+	// privateSessions knows the private chats; one being deleted is not
+	// sent (handleChatDone).
+	privateSessions *sessions.PrivateSessions
+	// purgeRetryFirst and purgeRetryMax override sessionPurgeRetryFirst/Max
+	// in tests.
+	purgeRetryFirst, purgeRetryMax time.Duration
 	// runtimeStates and connectSpread keep a burst of reconnecting devices
 	// from writing what the store holds and from starting their follow-up
 	// work at once (device_reconnect_load.go).
@@ -373,6 +380,11 @@ func (c *daemonConnection) syncRegistration(registration store.DaemonRegistratio
 	if err := c.hub.sections.fill(registration.Device.ID, &registration); err != nil {
 		return err
 	}
+	// A device that registers again on its connection (an update of its
+	// capabilities) and now answers session_purge is asked for what it owes;
+	// a hello asks on its own (onHello).
+	registeredBefore, _ := c.registrationSnapshot()
+	answeredPurgesBefore := c.answersSessionPurge()
 	logWorkerStalls(registration)
 	c.hub.logWorkerConnections(registration)
 	c.hub.recordAccountIdentity(registration)
@@ -469,6 +481,9 @@ func (c *daemonConnection) syncRegistration(registration store.DaemonRegistratio
 				c.hub.onEvidenceConnected(ctx, registration.Workspace.ID)
 			})
 		})
+	}
+	if registeredBefore != "" && !answeredPurgesBefore && c.answersSessionPurge() {
+		c.hub.work.Go(func() { c.hub.reconcileSessionPurges(deviceID) })
 	}
 	return nil
 }

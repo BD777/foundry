@@ -313,6 +313,19 @@ export class WorkSupervisor {
       }
     this.save();
   }
+  /** A session deleted for good (a private chat's Done): its work goes. */
+  forgetSession(sessionId: string): number {
+    let forgotten = this.sessions.delete(sessionId) ? 1 : 0;
+    for (const [id, item] of this.items)
+      if (item.sessionId === sessionId || item.threadId === sessionId) {
+        this.items.delete(id);
+        this.pending.delete(id);
+        forgotten++;
+      }
+    if (this.stoppedThreads.delete(sessionId)) forgotten++;
+    if (forgotten > 0) this.save();
+    return forgotten;
+  }
   context(sessionId: string, quiet = false): string {
     const thread = this.sessions.get(sessionId)?.threadId || sessionId;
     const scope = new Set([sessionId, thread]);

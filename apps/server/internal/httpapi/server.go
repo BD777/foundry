@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"sync"
@@ -155,7 +156,10 @@ type Server struct {
 	projections      projectionCache
 	idempotencyLocks keylock.Locks
 	titles           *chatTitleService
-	hub              *DaemonHub
+	// privateSessions knows the private chats and their people
+	// (private_sessions.go).
+	privateSessions *sessions.PrivateSessions
+	hub             *DaemonHub
 	// deviceRemovals wakes the purge of removed devices (device_removal.go).
 	deviceRemovals deviceRemovals
 	// externalSetups: the last setup state devices answered (external_connection_setup.go).
@@ -307,6 +311,7 @@ type (
 		layoutChanged(workspaceID string, layout store.ChatLayout)
 		queueChanged(queue store.ChatQueue)
 		announceQueue(ctx context.Context, workspaceID, chatID string)
+		layoutStale(workspaceID string)
 	}
 	deviceNotifier interface {
 		changed(ctx context.Context, deviceID string) bool
@@ -329,16 +334,20 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	sessionEvents := sessions.NewEvents(stream)
 	issueEvents := issues.NewEvents(stream)
 	chats := newChatListEvents(stream, store, data)
+	chats.private = sessionEvents.Private
+	sessionWork := newSessionWorkChanges(stream)
+	sessionWork.private = sessionEvents.Private
 	server := &Server{
 		dispatchTiming:            dispatchtiming.New(8192),
 		stream:                    stream,
 		projections:               projectionCache{causes: stream.TakeRevisionCauses},
 		sessions:                  sessionEvents,
+		privateSessions:           sessionEvents.Private,
 		issues:                    issueEvents,
 		chats:                     chats,
 		dataChanges:               data,
 		accountChanges:            newAccountChanges(stream),
-		sessionWorkChanges:        newSessionWorkChanges(stream),
+		sessionWorkChanges:        sessionWork,
 		options:                   options,
 		usagePriceSource:          usagestats.DefaultPriceSourceURL,
 		startedAt:                 time.Now().UTC(),
@@ -409,6 +418,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.hub.responsibleFor = server.assistant.ResponsibleFor
 	server.hub.settleIssueSession = server.issueService.Settle
 	server.hub.awaitSessionStart = server.sessionService.AwaitStart
+	server.hub.privateSessions = sessionEvents.Private
 	server.hub.inboxConsumed = server.sessionService.ObserveInboxConsumed
 	server.hub.questionSettled = server.observeQuestionSettled
 	server.hub.retrySessionFailure = server.sessionRetries.Failed
@@ -488,6 +498,9 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	issueEvents.Observe(feishuReactions{server.feishu}, pendingReactions{server}, workspaceDigestReactions{server})
 	server.observeWorkspaceDigests()
 	server.trackDevicePresence()
+	if err := server.loadPrivateSessions(context.Background(), privateSessionLoadRetries); err != nil {
+		panic(fmt.Sprintf("load private sessions: %v: not serving, since private chats could not be kept private", err))
+	}
 	return server
 }
 
@@ -531,7 +544,7 @@ func (s *Server) Routes() http.Handler {
 	if s.options.WebDistDir != "" {
 		mux.Handle("GET /{path...}", s.serveWeb(s.options.WebDistDir))
 	}
-	return s.drain.track(s.withServicePreview(withSlowRequestLog(withCORS(s.options.AllowedOrigin, s.withAuthentication(withReadMemo(onlyAgentRoutes(mux, agentRoutes)))))))
+	return s.drain.track(s.withServicePreview(withSlowRequestLog(withCORS(s.options.AllowedOrigin, s.withAuthentication(withReadMemo(onlyAgentRoutes(mux, agentRoutes, s.privateActor)))))))
 }
 
 func (s *Server) handleOptions(w http.ResponseWriter, _ *http.Request) {

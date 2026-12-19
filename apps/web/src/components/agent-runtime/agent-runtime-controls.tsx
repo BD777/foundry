@@ -1,4 +1,11 @@
-import { ChevronDown, ShieldAlert, SlidersHorizontal, Zap } from "lucide-react";
+import {
+  ChevronDown,
+  Lock,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Zap,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type {
@@ -14,6 +21,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "../../lib/cn";
 import { Button } from "../ui/button";
 import { DropdownMenuPanel } from "../ui/row-menu-parts";
+import { Tooltip } from "../ui/tooltip";
 import { AgentAccessOptions } from "./agent-runtime-access-options";
 import {
   describeModelAndEffort,
@@ -36,8 +44,26 @@ const triggerClass =
 const popoverClass =
   "relative z-50 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto rounded-xl bg-panel text-ink shadow-floating";
 
+/**
+ * Whether the chat about to start is private: a toggle beside the
+ * permissions, disabled with the reason its device cannot run one.
+ */
+export interface ComposerPrivateMode {
+  on: boolean;
+  onChange: (on: boolean) => void;
+  disabledReason?: string;
+}
+
 export interface AgentRuntimeControlsProps {
   showPermissions?: boolean;
+  /** A new chat may start private; absent: no toggle. */
+  privateMode?: ComposerPrivateMode;
+  /**
+   * The workspace is read-only for this chat (a private one, or a new chat
+   * about to start private): its sandbox refuses every write whatever the
+   * runtime's permission mode, so the permissions show as one plain label.
+   */
+  readOnlyWorkspace?: boolean;
   disabled?: boolean;
   side?: "top" | "bottom";
   antigravityEffort?: string;
@@ -89,7 +115,9 @@ export function AgentRuntimeControls(props: AgentRuntimeControlsProps) {
 
   return (
     <>
-      {showPermissions ? (
+      {showPermissions && props.readOnlyWorkspace ? (
+        <ReadOnlyWorkspaceLabel />
+      ) : showPermissions ? (
         <AccessMenu
           controls={props}
           open={accessOpen}
@@ -98,6 +126,9 @@ export function AgentRuntimeControls(props: AgentRuntimeControlsProps) {
             if (open) setSettingsOpen(false);
           }}
         />
+      ) : null}
+      {props.privateMode ? (
+        <PrivateModeToggle disabled={disabled} mode={props.privateMode} />
       ) : null}
       <div className="min-w-1 flex-auto @max-[660px]/fdy-composer:min-w-0" />
       <SettingsMenu
@@ -182,6 +213,69 @@ function AccessMenu({ controls, open, onOpenChange }: MenuProps) {
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
     </div>
+  );
+}
+
+/** What stands for the permissions menu while the workspace is read-only. */
+function ReadOnlyWorkspaceLabel() {
+  const { t } = useTranslation("agents");
+  return (
+    <Tooltip content={t("controls.readOnlyWorkspaceHint")} variant="hint">
+      <span
+        className={cn(
+          triggerClass,
+          "fdy-chat-access-readonly inline-flex min-w-0 flex-initial text-ink-muted hover:bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--fdy-accent)",
+          "@max-[580px]/fdy-composer:flex-none @max-[580px]/fdy-composer:gap-0 @max-[580px]/fdy-composer:px-2.25",
+        )}
+        tabIndex={0}
+      >
+        <ShieldCheck aria-hidden="true" className="flex-none" size={16} />
+        <span className="min-w-0 truncate @max-[580px]/fdy-composer:hidden">
+          {t("controls.readOnlyWorkspace")}
+        </span>
+      </span>
+    </Tooltip>
+  );
+}
+
+/** The private-mode toggle: pressed while the new chat will start private. */
+function PrivateModeToggle({
+  disabled,
+  mode,
+}: {
+  disabled: boolean;
+  mode: ComposerPrivateMode;
+}) {
+  const { t } = useTranslation("agents");
+  // Unavailable while on (the device went offline): it can still be turned
+  // off, and says why the private chat cannot start.
+  const unavailable = Boolean(mode.disabledReason) && !mode.on;
+  const hint = mode.disabledReason
+    ? mode.disabledReason
+    : mode.on
+      ? t("controls.privateOnHint")
+      : t("controls.privateOffHint");
+  return (
+    <Button
+      aria-label={t("controls.privateMode")}
+      aria-pressed={mode.on}
+      className={cn(
+        triggerClass,
+        "fdy-chat-private-toggle min-w-0 flex-none text-ink-muted data-[active=true]:bg-control-ghost-hover data-[active=true]:text-ink",
+        "@max-[580px]/fdy-composer:gap-0 @max-[580px]/fdy-composer:px-2.25",
+      )}
+      data-active={mode.on ? "true" : "false"}
+      disabled={disabled || unavailable}
+      disabledReason={mode.disabledReason}
+      onClick={() => mode.onChange(!mode.on)}
+      title={unavailable ? undefined : hint}
+      variant="ghost"
+    >
+      <Lock aria-hidden="true" className="flex-none" size={15} />
+      <span className="min-w-0 truncate @max-[580px]/fdy-composer:hidden">
+        {t("controls.privateMode")}
+      </span>
+    </Button>
   );
 }
 
