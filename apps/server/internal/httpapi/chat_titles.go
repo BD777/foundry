@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -31,6 +32,8 @@ func writeCacheableResult(w http.ResponseWriter, r *http.Request, payload any, e
 func (s *Server) handleListChatTitles(w http.ResponseWriter, r *http.Request) {
 	workspaceID := requestedWorkspace(actorFromContext(r.Context()), r.URL.Query().Get("workspaceId"))
 	items, err := s.store.ListChatTitles(r.Context(), workspaceID)
+	viewer := privateViewer(actorFromContext(r.Context()))
+	items = slices.DeleteFunc(items, func(title store.ChatTitle) bool { return s.privateChatHiddenFor(viewer, title.ChatID) })
 	writeCacheableResult(w, r, items, err)
 }
 

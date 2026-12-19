@@ -25,6 +25,7 @@ import { chatComposer } from "./composer/chat-surface-composer";
 import { ChatSidebar } from "./list/chat-thread-view";
 import {
   ChatDeviceNote,
+  ChatPrivateNote,
   ChatReadOnlyNotice,
   ChatWorkCountNote,
   ChatWorkNote,
@@ -180,11 +181,13 @@ export function ChatSurface(props: ChatSurfaceProps) {
     onChatsDeleted,
     onNewChat,
     onArchive: props.onArchive,
+    onFinishPrivateChat: props.onFinishPrivateChat,
   });
   latestCallbacks.current = {
     onChatsDeleted,
     onNewChat,
     onArchive: props.onArchive,
+    onFinishPrivateChat: props.onFinishPrivateChat,
   };
   const handleNewChat = useCallback(() => {
     setDraftResetKey((value) => value + 1);
@@ -200,7 +203,41 @@ export function ChatSurface(props: ChatSurfaceProps) {
     (input) => latestCallbacks.current.onArchive?.(input) ?? Promise.resolve(),
     [],
   );
+  const handleFinishPrivateChat = useCallback<
+    NonNullable<ChatSurfaceProps["onFinishPrivateChat"]>
+  >(
+    (chat, returnFocusTo) =>
+      latestCallbacks.current.onFinishPrivateChat?.(chat, returnFocusTo),
+    [],
+  );
   const showList = () => setNarrowPane("list");
+  const runNotice = props.offlineDevice ? (
+    <>
+      <ChatDeviceNote
+        device={props.offlineDevice.label}
+        onCancel={
+          props.offlineDevice.waitingSessionId && props.onCancelActive
+            ? () =>
+                props.onCancelActive?.(props.offlineDevice?.waitingSessionId)
+            : undefined
+        }
+      />
+      {workNotice}
+    </>
+  ) : work.list && !continuing ? (
+    workNotice
+  ) : panel.backgroundNote || panel.schedule ? (
+    <>
+      <ChatWorkNote
+        backgroundNote={panel.backgroundNote}
+        onRevealBackgroundWork={panel.revealBackgroundWork}
+        onRevealTimers={panel.revealTimers}
+        schedule={panel.schedule}
+        wakes={props.scheduleWakes}
+      />
+      {workNotice}
+    </>
+  ) : undefined;
   const [onlyMine, setOnlyMine] = useOnlyMine();
   const [hiddenTurns, setHiddenTurns] = useState(0);
   return (
@@ -212,6 +249,9 @@ export function ChatSurface(props: ChatSurfaceProps) {
             onChatsDeleted={handleChatsDeleted}
             archiveCount={props.archiveCount}
             onArchive={props.onArchive ? handleArchive : undefined}
+            onFinishPrivateChat={
+              props.onFinishPrivateChat ? handleFinishPrivateChat : undefined
+            }
             key={workspaceId}
             workspaceId={workspaceId}
             chats={listChats}
@@ -244,6 +284,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               ) : undefined
             }
             goal={contextCard?.goal}
+            privateChat={props.privateChat}
             hiddenTurns={hiddenTurns}
             onlyMine={onlyMine}
             onOnlyMineChange={setOnlyMine}
@@ -308,36 +349,14 @@ export function ChatSurface(props: ChatSurfaceProps) {
               onAttachmentsRestore={props.onAttachmentsRestore}
               onImagePreview={setPreviewImage}
               notice={
-                props.offlineDevice ? (
+                props.privateDraft?.on ? (
                   <>
-                    <ChatDeviceNote
-                      device={props.offlineDevice.label}
-                      onCancel={
-                        props.offlineDevice.waitingSessionId &&
-                        props.onCancelActive
-                          ? () =>
-                              props.onCancelActive?.(
-                                props.offlineDevice?.waitingSessionId,
-                              )
-                          : undefined
-                      }
-                    />
-                    {workNotice}
+                    <ChatPrivateNote />
+                    {runNotice}
                   </>
-                ) : work.list && !continuing ? (
-                  workNotice
-                ) : panel.backgroundNote || panel.schedule ? (
-                  <>
-                    <ChatWorkNote
-                      backgroundNote={panel.backgroundNote}
-                      onRevealBackgroundWork={panel.revealBackgroundWork}
-                      onRevealTimers={panel.revealTimers}
-                      schedule={panel.schedule}
-                      wakes={props.scheduleWakes}
-                    />
-                    {workNotice}
-                  </>
-                ) : undefined
+                ) : (
+                  runNotice
+                )
               }
               readOnly={
                 props.archiveBanner ? (

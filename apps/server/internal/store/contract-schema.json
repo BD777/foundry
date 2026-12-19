@@ -256,6 +256,21 @@
       ],
       "unevaluatedProperties": false
     },
+    "ChatDoneResult": {
+      "description": "The answer to a person's Done on a private chat (POST /api/chats/{id}/done). The Server has already deleted the session and everything it owns; `devicePending` says its device has not yet confirmed removing the session's local files (it is offline or the removal failed), which happens when the device next connects.",
+      "type": "object",
+      "required": ["sessionId", "devicePending"],
+      "properties": {
+        "sessionId": { "type": "string" },
+        "devicePending": { "type": "boolean" }
+      }
+    },
+    "SessionPurgeSummary": {
+      "description": "How many of the caller's own deleted private sessions in a workspace still wait for their device to remove their local files (GET /api/workspaces/{id}/session-purges; any viewer of the workspace may ask and learns only of their own). Holds no title or content.",
+      "type": "object",
+      "required": ["pending"],
+      "properties": { "pending": { "type": "integer" } }
+    },
     "ChatArchive": {
       "description": "Archive state is separate from execution status and never deletes history.",
       "type": "object",
@@ -9979,6 +9994,10 @@
               "description": "`workspaceAccess` read: the session's workspace is read-only for its agent and every command it runs, kept so by the worker's sandbox (a message channel's session, DEV-203); its temporary files go to a scratch directory outside the workspace. Absent: the session writes its workspace as usual.",
               "type": "string",
               "enum": ["read"]
+            },
+            "private": {
+              "description": "`private` marks a privacy-mode chat its person started: it runs with workspaceAccess read in the worker's sandbox, Foundry's write tools and connector writes are withheld, no other session, summary, index or notice sees it, and the person's Done deletes it for good on the Server and the device (session_purges). Absent: an ordinary session.",
+              "type": "boolean"
             },
             "channelOrigin": {
               "description": "`channelOrigin` describes the message channel turn the session belongs to (DEV-234): its channel, source conversation, segment and latest message. Set only on a message channel's sessions.",

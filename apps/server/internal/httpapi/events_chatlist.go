@@ -10,6 +10,7 @@ import (
 
 	"github.com/foundry-dev/foundry/apps/server/internal/browserevent"
 	"github.com/foundry-dev/foundry/apps/server/internal/eventstream"
+	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -38,6 +39,8 @@ type chatListEvents struct {
 	// announcing orders chat_titles_changed: each reads the titles it
 	// carries and publishes them under it (see announcePickedTitles).
 	announcing sync.Mutex
+	// private sends a private chat's title and queue to its person only.
+	private *sessions.PrivateSessions
 }
 
 func newChatListEvents(stream eventstream.Publisher, db Backend, data *dataChanges) *chatListEvents {
@@ -175,7 +178,28 @@ func uniqueStrings(values []string) []string {
 // titlesChanged carries the entries of the changed chats as GET
 // /api/chat-titles lists them, and the changed chats it no longer lists.
 func (e *chatListEvents) titlesChanged(workspaceID string, titles []store.ChatTitle, removed []string) {
-	chatTitlesChangedEvent.Publish(e.stream, eventstream.Route{Workspace: workspaceID}, browserevent.ChatTitlesChangedPayload{WorkspaceID: workspaceID, Titles: titles, Removed: removed})
+	// A private chat's entry, or its removal, goes to its person alone, as
+	// GET /api/chat-titles lists it to them alone.
+	var shared []store.ChatTitle
+	for _, title := range titles {
+		if owner, private := e.private.Owner(title.ChatID); private {
+			chatTitlesChangedEvent.Publish(e.stream, eventstream.Route{Account: owner}, browserevent.ChatTitlesChangedPayload{WorkspaceID: workspaceID, Titles: []store.ChatTitle{title}})
+			continue
+		}
+		shared = append(shared, title)
+	}
+	var sharedRemoved []string
+	for _, chatID := range removed {
+		if owner, private := e.private.Owner(chatID); private {
+			chatTitlesChangedEvent.Publish(e.stream, eventstream.Route{Account: owner}, browserevent.ChatTitlesChangedPayload{WorkspaceID: workspaceID, Removed: []string{chatID}})
+			continue
+		}
+		sharedRemoved = append(sharedRemoved, chatID)
+	}
+	if len(titles)+len(removed) > 0 && len(shared)+len(sharedRemoved) == 0 {
+		return
+	}
+	chatTitlesChangedEvent.Publish(e.stream, eventstream.Route{Workspace: workspaceID}, browserevent.ChatTitlesChangedPayload{WorkspaceID: workspaceID, Titles: shared, Removed: sharedRemoved})
 }
 
 // titlesStale says the workspace's titles changed: they are read again.
@@ -262,7 +286,7 @@ func (e *chatListEvents) layoutStale(workspaceID string) {
 
 // queueChanged carries a chat's queue as it is now.
 func (e *chatListEvents) queueChanged(queue store.ChatQueue) {
-	chatQueueChangedEvent.Publish(e.stream, eventstream.Route{Workspace: queue.WorkspaceID}, queue)
+	chatQueueChangedEvent.Publish(e.stream, e.private.Route(queue.WorkspaceID, queue.ChatID), queue)
 }
 
 // announceQueue carries a chat's queue as it reads now.

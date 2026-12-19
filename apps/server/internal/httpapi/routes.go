@@ -183,6 +183,9 @@ func issueWorkspace(name string) workspaceResolver {
 func sessionWorkspace(name string) workspaceResolver {
 	return func(s *Server, r *http.Request) (string, error) {
 		session, err := s.store.GetAgentSessionSummary(r.Context(), r.PathValue(name))
+		if err == nil && privateHiddenFrom(actorFromContext(r.Context()), session) {
+			return "", store.ErrNotFound
+		}
 		if err == nil {
 			guardedRecordsFrom(r).session = session
 		}
@@ -746,6 +749,11 @@ func (s *Server) routeTable() []route {
 		agent(fn("POST /api/chats/archive", s.handleArchiveChats, inHandler())),
 		agent(fn("POST /api/chats/unarchive", s.handleUnarchiveChats, inHandler())),
 		agent(fn("POST /api/chats/{id}/native-archive/retry", s.handleRetryNativeArchive, inHandler())),
+		// A person's Done on their private chat deletes it for good, on the
+		// Server and then its device (daemon_session_purge.go); never an
+		// agent's. The handler checks the chat is the caller's own.
+		fn("POST /api/chats/{id}/done", s.handleChatDone, personOnly()),
+		fn("GET /api/workspaces/{id}/session-purges", s.handleSessionPurges, workspaceRole(viewer, pathWorkspace("id"))),
 		agent(fn("GET /api/chats", s.handleListChats, workspaceRole(viewer, queryWorkspace()))),
 		agent(fn("GET /api/chat-titles", s.handleListChatTitles, workspaceRole(viewer, queryWorkspace()))),
 		agent(fn("GET /api/chat-layout", s.handleGetChatLayout, workspaceRole(viewer, queryWorkspace()))),

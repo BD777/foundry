@@ -676,3 +676,21 @@ func TestACheckGrantLivesOnlyWhileItsCheckRunsOnItsOwnersDevice(t *testing.T) {
 		}
 	}
 }
+
+func TestAPrivateChatOnlyReadsThroughItsConnectors(t *testing.T) {
+	f := newFixture()
+	f.session.Private = true
+	f.need = Need{Level: "write", Write: true}
+	response := f.serve("tk_good")
+	if response.Body.String() != "refused "+ReasonConnectorRead || f.outcome(t) != OutcomeRefused {
+		t.Fatalf("a private chat's write = %q, %+v", response.Body.String(), f.records)
+	}
+	if strings.Contains(strings.Join(f.steps, ","), "upstream") {
+		t.Fatal("a private chat's write reached upstream")
+	}
+	read := newFixture()
+	read.session.Private = true
+	if response := read.serve("tk_good"); response.Body.String() != "sent" {
+		t.Fatalf("a private chat's read = %q", response.Body.String())
+	}
+}

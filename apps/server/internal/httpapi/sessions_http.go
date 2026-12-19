@@ -40,6 +40,7 @@ func (s *Server) handleListAgentSessions(w http.ResponseWriter, r *http.Request)
 		items = slices.DeleteFunc(items, func(session store.AgentSession) bool { return session.IssueID != issueID })
 	}
 	if err == nil {
+		items = hidePrivateSessions(privateViewer(actorFromContext(r.Context())), items)
 		timer.mark("ReconcileAll")
 		items = summarizeAgentSessionsForList(s.sessionService.ReconcileAll(r.Context(), items))
 		timer.mark("withWaitingChildCounts")

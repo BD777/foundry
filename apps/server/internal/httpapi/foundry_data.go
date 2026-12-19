@@ -178,7 +178,9 @@ func (s *Server) handleFoundryData(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	// The projection is per caller: the key carries the caller's reach, so a
 	// membership change never serves a stale view.
-	cacheKey := workspaceID + "|" + view.scope.fingerprint() + "|" + selection + "|" + sessionView
+	// It keeps the signed-in person's own private chats (hidePrivateSessions).
+	viewer := privateViewer(actor)
+	cacheKey := workspaceID + "|" + view.scope.fingerprint() + "|" + selection + "|" + sessionView + "|" + viewer
 	// A snapshot is served until an event bumps the revision or its short
 	// TTL passes, also while sessions run: every session status change
 	// publishes an event (or invalidates), and what a running session
@@ -189,7 +191,7 @@ func (s *Server) handleFoundryData(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, false, err
 		}
-		data.AgentSessions = sessionListView(data.AgentSessions, sessionView, false)
+		data.AgentSessions = sessionListView(hidePrivateSessions(viewer, data.AgentSessions), sessionView, false)
 		encoded, err := encodeFoundryData(data, want)
 		if err == nil && len(encoded) > largeProjectionBytes {
 			logProjectionSize(workspaceID, encoded)

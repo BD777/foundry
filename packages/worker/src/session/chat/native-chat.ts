@@ -141,6 +141,41 @@ function loadLogHeaders(): void {
   }
 }
 
+/**
+ * Forgets the headers of logs inside `directory` (a deleted session's), in
+ * memory and in the kept file, leaving every other kept header as it is.
+ * Returns how many were forgotten.
+ */
+export function forgetNativeLogHeadersUnder(directory: string): number {
+  let forgotten = 0;
+  for (const key of [...logFolders.keys()]) {
+    const log = key.slice(key.indexOf("\0") + 1);
+    if (!isInside(directory, log)) continue;
+    logFolders.delete(key);
+    looked.delete(key);
+    forgotten++;
+  }
+  const path = logHeadersFile();
+  let kept: { version?: number; headers?: unknown };
+  try {
+    kept = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return forgotten;
+  }
+  if (kept.version !== 2 || !Array.isArray(kept.headers)) return forgotten;
+  const headers = kept.headers.filter(
+    (item) =>
+      !(
+        Array.isArray(item) &&
+        typeof item[1] === "string" &&
+        isInside(directory, item[1])
+      ),
+  );
+  if (headers.length === kept.headers.length) return forgotten;
+  writePrivateJSONAtomic(path, { version: 2, headers });
+  return forgotten + kept.headers.length - headers.length;
+}
+
 function saveLogHeaders(): void {
   if (!logHeadersChanged) return;
   logHeadersChanged = false;

@@ -65,6 +65,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		s.setupSessionInputSenders,
 		s.setupSessionInbox,
 		s.setupSessionAlerts,
+		s.setupSessionPurges,
 		s.setupPendingItems,
 		s.setupPersonNotices,
 		// Before the orphan prune (RunMaintenance), so an issue number only

@@ -5,6 +5,7 @@ import { sessionWork } from "./session-work/supervisor.js";
 import { stopAllEvidenceHTTPServices } from "./issue/evidence/evidence-http-service.js";
 import { queueEventImagePreviews } from "./daemon/attachment-previews.js";
 import { registerNativeArchiveHandlers } from "./daemon/handlers/native-archive.js";
+import { registerSessionPurgeHandlers } from "./daemon/handlers/session-purge.js";
 import { startAgentUpdates } from "./harness/agent-runtime/updates.js";
 import {
   executionHostClient,
@@ -443,6 +444,7 @@ export function reconnectDelayMs(
 /** Every message type the server sends a daemon, and the daemon's answer. */
 export const daemonDispatch = new DaemonDispatch();
 registerNativeArchiveHandlers(daemonDispatch);
+registerSessionPurgeHandlers(daemonDispatch);
 registerConnectionHandlers(daemonDispatch);
 registerServiceTunnelHandlers(daemonDispatch);
 registerFileHandlers(daemonDispatch);

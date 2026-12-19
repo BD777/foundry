@@ -262,6 +262,34 @@ test("a held turn canceled before it started is reported, never run", async (t) 
   );
 });
 
+test("a held turn of a purged chat is dropped unsent and unreported", async (t) => {
+  const { runner, client, sent } = await setup(t);
+  runner.claims = [{ sessionId: "running", inputId: "r1" }];
+  await client.refresh();
+  await client.run("/tmp", payload("purged", "p1"));
+  await client.run("/tmp", payload("kept", "k1"));
+  assert.equal(client.runner().heldTurns, 2);
+  assert.equal(client.dropHeld("purged"), 1);
+  assert.equal(client.dropHeld("purged"), 0);
+  assert.equal(client.hasSession("purged"), false);
+  assert.equal(client.runner().heldTurns, 1);
+  runner.claims = [];
+  await client.refresh();
+  await until(() =>
+    runner.requests.some(
+      (r) => r.method === "run" && r.payload.session.id === "kept",
+    ),
+  );
+  await pause(50);
+  assert.equal(
+    runner.requests.filter(
+      (r) => r.method === "run" && r.payload.session.id === "purged",
+    ).length,
+    0,
+  );
+  assert.equal(sent.filter((e) => e.type === "session_completed").length, 0);
+});
+
 test("switch now stops exactly the reviewed turns, refuses an unreviewed one", async (t) => {
   const { runner, client, replaced } = await setup(t);
   runner.claims = [{ sessionId: "long", inputId: "l1" }];

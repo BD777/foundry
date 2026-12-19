@@ -210,6 +210,22 @@ export function withSessionDetails(
   };
 }
 
+/** Sessions the server deleted (a private chat's Done), gone from the data shown. */
+export function withoutSessions(
+  current: FoundryData,
+  workspaceId: string,
+  sessionIds: readonly string[],
+): FoundryData {
+  if (current.workspace.id !== workspaceId) return current;
+  const removed = new Set(sessionIds);
+  const agentSessions = current.agentSessions.filter(
+    (session) => !removed.has(session.id),
+  );
+  return agentSessions.length === current.agentSessions.length
+    ? current
+    : { ...current, agentSessions };
+}
+
 /**
  * Shows what an action's answer says changed as the stream event that
  * announces it will (`event`): applied to the data shown, and noted in the

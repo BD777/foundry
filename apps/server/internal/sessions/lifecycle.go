@@ -286,6 +286,9 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 	if session.ArchivedAt != "" {
 		return store.AgentSession{}, store.ErrSessionArchived
 	}
+	if err := s.policy.PurgingSession(session.ID); err != nil {
+		return store.AgentSession{}, &Refusal{http.StatusConflict, err}
+	}
 	if session, _, err = s.policy.Reconcile(underWork(ctx), session); err != nil {
 		return store.AgentSession{}, err
 	}

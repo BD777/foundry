@@ -2,6 +2,7 @@ package sqlitestore
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -12,6 +13,16 @@ const visibleAgentSessionSQL = `NOT EXISTS (SELECT 1 FROM chat_deletions d
 	WHERE d.workspace_id = agent_sessions.workspace_id AND d.deletion_key IN (
 		'id:' || agent_sessions.id,
 		'native:' || agent_sessions.provider || ':' || json_extract(agent_sessions.payload_json, '$.nativeSessionId')))`
+
+// notPrivateAgentSessionSQL keeps a person's private chats
+// (store.AgentSession.Private) out of what any other session, agent,
+// summary, index or notice reads.
+const notPrivateAgentSessionSQL = `COALESCE(json_extract(agent_sessions.payload_json, '$.private'), 0) = 0`
+
+// privateAgentSessionVisibleSQL also keeps the private chats of the person
+// its one argument names ("" names nobody): what that person's own lists
+// show.
+const privateAgentSessionVisibleSQL = `(` + notPrivateAgentSessionSQL + ` OR json_extract(agent_sessions.payload_json, '$.createdByUserId') = NULLIF(?, ''))`
 
 // visibleChatSQL reads the columns writeChat keeps equal to the payload's
 // workspaceId, provider and nativeSessionId (empty where the payload omits
@@ -59,10 +70,26 @@ func (s *Store) DeleteChatGroup(ctx context.Context, input store.DeleteChatGroup
 		if !found {
 			return store.ErrNotFound
 		}
+		members := []string{}
+		for _, position := range layout.Positions {
+			if position.GroupID == input.GroupID {
+				members = append(members, position.ChatID)
+			}
+		}
+		private, err := tx.privateChatIDs(ctx, input.WorkspaceID, members)
+		if err != nil {
+			return err
+		}
 		positions := []store.ChatPlacement{}
 		for _, position := range layout.Positions {
 			if position.GroupID != input.GroupID {
 				positions = append(positions, position)
+				continue
+			}
+			// A private chat is only ever deleted by its person's Done: it
+			// stays, out of the group.
+			if private[position.ChatID] {
+				positions = append(positions, store.ChatPlacement{ChatID: position.ChatID})
 				continue
 			}
 			if err := tx.softDeleteChat(ctx, input.WorkspaceID, position.ChatID); err != nil {
@@ -74,6 +101,28 @@ func (s *Store) DeleteChatGroup(ctx context.Context, input store.DeleteChatGroup
 		return err
 	})
 	return result, err
+}
+
+// privateChatIDs are the private chats (store.AgentSession.Private) among
+// ids in a workspace.
+func (s *Store) privateChatIDs(ctx context.Context, workspaceID string, ids []string) (map[string]bool, error) {
+	private := map[string]bool{}
+	if len(ids) == 0 {
+		return private, nil
+	}
+	listed, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	found, err := listStrings(ctx, s.conn(), `SELECT id FROM agent_sessions
+		WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?)) AND NOT `+notPrivateAgentSessionSQL, workspaceID, string(listed))
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range found {
+		private[id] = true
+	}
+	return private, nil
 }
 
 func (s *Store) softDeleteChat(ctx context.Context, workspaceID, chatID string) error {

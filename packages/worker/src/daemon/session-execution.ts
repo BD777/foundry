@@ -72,9 +72,12 @@ import { errorMessage } from "../platform/utils.js";
 
 // Chats run unsandboxed in the workspace itself; Issue-backed sessions run
 // where and how the Issue decides; a verifier, and a session whose workspace
-// is read-only, run in the workspace inside a sandbox that keeps it so. A
-// session in a message channel's lineage that is not read-only keeps its
-// workspace writable but the person's own files hidden (DEV-265).
+// is read-only, run in the workspace inside a sandbox that keeps it so; a
+// person's private chat is one of those, with their own files readable and
+// all its state in its private directory (read-only-workspace-session.ts),
+// never unsandboxed. A session in a message channel's lineage that is not
+// read-only keeps its workspace writable but the person's own files hidden
+// (DEV-265).
 export function sessionExecution(
   rootPath: string,
   session: AgentSession,

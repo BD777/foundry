@@ -53,6 +53,11 @@ var unownedOwnerColumns = map[string]string{
 	"model_admission_attempts.session_id": "historical billing attribution; the delete trigger releases its slot",
 	"model_admission_meters.session_id":   "historical request and spend facts",
 	"model_admission_signals.session_id":  "time-bounded health evidence for the serving account",
+
+	// A purged session's device removal is owed after the session is gone
+	// (session_purge.go); the device's removal deletes it (deviceOwnedRows).
+	"session_purges.session_id":   "the device's removal of a purged session, owed after it is gone",
+	"session_purges.workspace_id": "the device's removal of a purged session, owed after its workspace is gone",
 }
 
 // tableColumns lists every table with its columns.

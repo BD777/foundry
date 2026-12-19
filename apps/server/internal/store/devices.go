@@ -8,6 +8,17 @@ import "context"
 // Linux) is ready.
 const DaemonCapabilityVerificationSessions = "verification_sessions"
 
+// DaemonCapabilityPrivateSessions: the worker runs a person's private chat
+// (AgentSession.Private) in the read-only sandbox, keeps it out of its
+// native chat sync, and removes its local files on session_purge. Declared
+// only while that sandbox is ready.
+const DaemonCapabilityPrivateSessions = "private_sessions"
+
+// DaemonCapabilitySessionPurge: the worker answers session_purge (removes
+// what a purged session left on the device). Declared by every Worker that
+// has the handler, whether or not its sandbox runs private chats.
+const DaemonCapabilitySessionPurge = "session_purge"
+
 // DaemonCapabilityNativeSignIn: the worker signs Claude Code or Codex in to
 // its subscription through the CLI on the device (native_sign_in).
 const DaemonCapabilityNativeSignIn = "native_sign_in"

@@ -244,10 +244,11 @@ export class SessionTimers {
   }
 
   /** The session ended for good (archived, gone): nothing is delivered. */
-  forget(sessionId: string): void {
-    if (!this.sessions.delete(sessionId)) return;
+  forget(sessionId: string): boolean {
+    if (!this.sessions.delete(sessionId)) return false;
     this.save();
     this.changed();
+    return true;
   }
 
   private changed(): void {

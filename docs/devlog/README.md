@@ -1,5 +1,7 @@
 # Foundry Devlog
 
+2026-12-19 Protocol / Server / Worker / Web：[DEV-423 隐私模式 Chat：workspace 只读 + 手动 Done 后彻底删除](DEV-423-private-chat.md)（CHAT-40）。新建 chat 可开「隐私模式」：强制只读沙箱、Foundry 写工具与 connector 写被拒、其他会话 / 摘要 / 索引 / 助理 / 通知看不到；本人 Done 后 Server 一个事务硬删（secure_delete + WAL truncate），设备端经 `session_purges` 队列删除私有目录，离线时重连补删。批量检查与 hermetic（ci-worker-restart、web-e2e）全过；已部署 dev（Server `f004703c0936`、Web `9754356a8e1b9634`、Worker `.901`），e2e-alice 真实冒烟 Claude / Antigravity 通过（Codex 额度用尽），合成助理轮通过；待提交与本人验收。
+
 2026-12-15 Server / Web / Worker / Protocol：[DEV-422 事项活动状态、模块重整与切换性能](DEV-422-item-activity-and-modules.md)（设计稿，待本人确认）。两个助理事项停摆无人知晓（holder Gemini 400 失败；`dispatch_item` 被自身 `update_list` 以 `intent_changed` 取消）、三处状态打架、事项切换慢。方案：服务端唯一推导 `item.activity` 与升级器、领域规则从存储层/httpapi 收拢到 `personalagent/item`、事项对话复用 Chat 的窗口化 transcript 与共享缓存。Roadmap PA-25–PA-30、RT-5。
 
 2026-12-15 Server / Web：[DEV-421 dispatch_item 归属冲突静默卡住与 Item 页派发状态](DEV-421-dispatch-owner-conflict.md)。已结束的旧执行者挡住新派发、无限 10 s 重试且无人知晓；改为合法接管 / 同步拒绝运行中冲突 / 15 分钟上限转失败并通知发起会话，Item 页显示待处理派发与取消/重试。事项 `pai_0499…`，2026-12-16 交 DEV-422 Chat 收尾。

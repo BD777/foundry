@@ -100,6 +100,7 @@ var inboundHandlers = map[string]inboundHandler{
 	wsSubagentTranscriptReadType:       answer[wsSubagentTranscriptReadPayload],
 	wsNativeHistoryReadType:            answer[wsNativeHistoryReadPayload],
 	wsNativeArchiveResultType:          answer[wsNativeArchiveResultPayload],
+	wsSessionPurgeResultType:           answer[wsSessionPurgeResultPayload],
 	wsSessionFileReadType:              answer[wsSessionFileReadPayload],
 	wsSessionFileDiffReadType:          answer[wsSessionFileDiffReadPayload],
 	wsBackgroundTaskOutputReadType:     answer[wsBackgroundTaskOutputReadPayload],
@@ -261,6 +262,7 @@ func (c *daemonConnection) onHello(_ context.Context, envelope wsEnvelope) error
 	c.hub.work.Go(c.recoverOrphanedAgentSessions)
 	c.hub.afterConnectSpread(c.lifetime, deviceID, func() {
 		c.hub.work.Go(func() { c.hub.reconcileNativeArchives(deviceID) })
+		c.hub.work.Go(func() { c.hub.reconcileSessionPurges(deviceID) })
 	})
 	return nil
 }

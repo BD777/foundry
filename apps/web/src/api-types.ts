@@ -146,6 +146,11 @@ export interface CreateAgentSessionInput {
   parentSessionId?: string;
   model?: string;
   nativeSessionId?: string;
+  /**
+   * A private chat: the workspace is read-only for it, no other agent sees
+   * it, and the person's Done deletes it for good. New chats only.
+   */
+  private?: boolean;
   profileId?: string;
   profileTransitionNote?: string;
   prompt: string;
@@ -166,6 +171,7 @@ export type SendAgentSessionMessageInput = Omit<
   | "issueId"
   | "nativeSessionId"
   | "parentSessionId"
+  | "private"
   | "provider"
   | "source"
   | "workspaceId"

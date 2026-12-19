@@ -7,6 +7,7 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/browserevent"
 	"github.com/foundry-dev/foundry/apps/server/internal/eventstream"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant/itemwatch"
+	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
@@ -173,6 +174,8 @@ func idsWith(waiting, next []string) []string {
 type sessionWorkChanges struct {
 	stream   eventstream.Publisher
 	throttle *eventstream.Throttle[browserevent.SessionWorkChangedPayload, struct{}]
+	// private sends a private chat's changes to its person only.
+	private *sessions.PrivateSessions
 }
 
 func newSessionWorkChanges(stream eventstream.Publisher) *sessionWorkChanges {
@@ -182,7 +185,7 @@ func newSessionWorkChanges(stream eventstream.Publisher) *sessionWorkChanges {
 		Leading: true,
 		Merge:   func(struct{}, struct{}) struct{} { return struct{}{} },
 		Emit: func(change browserevent.SessionWorkChangedPayload, _ struct{}) {
-			sessionWorkChangedEvent.Publish(changes.stream, eventstream.Route{Workspace: change.WorkspaceID}, change)
+			sessionWorkChangedEvent.Publish(changes.stream, changes.private.Route(change.WorkspaceID, change.SessionID), change)
 		},
 	})
 	return changes

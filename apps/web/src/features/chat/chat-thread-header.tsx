@@ -1,4 +1,11 @@
-import { ChevronLeft, MessagesSquare, PanelRight, Target } from "lucide-react";
+import {
+  ChevronLeft,
+  CircleCheck,
+  Lock,
+  MessagesSquare,
+  PanelRight,
+  Target,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
@@ -13,6 +20,7 @@ import { WaitingChildrenStatus } from "./waiting-children-status";
 /**
  * The open chat's title, waiting children, narrow screens' way back to the
  * list, and the context panel toggle (`contextOpen` undefined: no panel).
+ * A private chat says so under its title and offers Done.
  */
 export function ChatThreadHeader({
   tracking,
@@ -24,6 +32,7 @@ export function ChatThreadHeader({
   onOnlyMineChange,
   onRevealWaitingChildren,
   onToggleContext,
+  privateChat,
   title,
   waitingChildCount,
 }: {
@@ -41,6 +50,7 @@ export function ChatThreadHeader({
   onBack?: () => void;
   onRevealWaitingChildren?: () => void;
   onToggleContext: () => void;
+  privateChat?: { onDone?: () => void };
   title: ReactNode;
   waitingChildCount?: number;
 }) {
@@ -58,13 +68,29 @@ export function ChatThreadHeader({
           {t("list.title")}
         </Button>
       ) : null}
-      <ChatThreadTitle title={title} />
+      <ChatThreadTitle
+        caption={
+          privateChat ? (
+            <span className="inline-flex items-center gap-1">
+              <Lock aria-hidden="true" size={10} />
+              {t("privateChat.label")}
+            </span>
+          ) : undefined
+        }
+        title={title}
+      />
       <WaitingChildrenStatus
         count={waitingChildCount ?? 0}
         onOpen={onRevealWaitingChildren}
       />
       <div className="inline-flex flex-none items-center gap-2">
         {tracking}
+        {privateChat?.onDone ? (
+          <Button onClick={privateChat.onDone} size="sm" variant="ghost">
+            <CircleCheck aria-hidden="true" size={14} />
+            {t("privateChat.done")}
+          </Button>
+        ) : null}
         {goal && contextOpen !== undefined ? (
           <Button
             aria-expanded={contextOpen}

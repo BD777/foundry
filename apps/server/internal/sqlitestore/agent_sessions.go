@@ -586,6 +586,7 @@ func (start sessionStart) record(id string, inputID string, now time.Time) store
 		ParentSessionID:           start.parent.ID,
 		IssueID:                   start.issueID,
 		WorkspaceAccess:           input.WorkspaceAccess,
+		Private:                   input.Private,
 		Model:                     strings.TrimSpace(input.Model),
 		WorkerGroupID:             strings.TrimSpace(input.WorkerGroupID),
 		DispatchID:                inputID,
