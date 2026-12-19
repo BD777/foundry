@@ -1,5 +1,7 @@
 # DEV-423 隐私模式 Chat：workspace 只读 + 手动 Done 后彻底删除
 
+状态：已部署 dev（Server `67a0ef4e3b45`、Web `af8018c90bccf3e9`、Worker `.1797684405`）；PR [#412](https://github.com/BD777/foundry/pull/412) 待合入；待本人验收。
+
 起因（2026-12-19，事项 `pai_337047add7f34dd382d0e9627fd5c69d`）：本人问 chat session 有没有 complete delete；若做隐私模式
 chat，workspace 对它只读，手动「Done」后彻底删除。阶段一调研、阶段二实现，五项取舍由编排会话按推荐拍板。
 
