@@ -378,6 +378,11 @@ test("the open private chat's Done leaves for a new chat, drops its session and 
     null,
     "an existing chat has no private toggle",
   );
+  assert.equal(
+    fetch.calls.filter((call) => call.path.endsWith("/chat-read-state")).length,
+    0,
+    "a private chat writes no shared chat-read-state",
+  );
   const done = [...header.querySelectorAll("button")].find(
     (button) => button.textContent.trim() === "Done",
   );

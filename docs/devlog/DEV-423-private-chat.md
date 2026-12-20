@@ -1,6 +1,6 @@
 # DEV-423 隐私模式 Chat：workspace 只读 + 手动 Done 后彻底删除
 
-状态：已部署 dev（Server `67a0ef4e3b45`、Web `af8018c90bccf3e9`、Worker `.1797684405`）；PR [#412](https://github.com/BD777/foundry/pull/412) 待合入；待本人验收。
+状态：已部署 dev（Server `03fadf44e9a1`、Web `53637142f37c831c`、Worker `.1797684405`）；PR [#412](https://github.com/BD777/foundry/pull/412) 待合入；待本人验收。
 
 起因（2026-12-19，事项 `pai_337047add7f34dd382d0e9627fd5c69d`）：本人问 chat session 有没有 complete delete；若做隐私模式
 chat，workspace 对它只读，手动「Done」后彻底删除。阶段一调研、阶段二实现，五项取舍由编排会话按推荐拍板。
@@ -126,6 +126,21 @@ chat，workspace 对它只读，手动「Done」后彻底删除。阶段一调�
 - e2e-alice 复测（DEV-148 合成设备更新到 `.1797684405`，声明 `private_sessions` 与 `session_purge`）：Claude（`limen_default`）
   与 Antigravity（`antigravity_local`）均 WRITE_DENIED、私有目录外 0 残留、Done 200 `devicePending:false`、GET 404、目录删除、
   Done 后 0 残留；Codex 账号额度用尽，Server 在创建时即答 429 `subscription_threshold`。合成助理轮回复 `PONG`。
+
+## 实测跟进修复（2026-12-20）
+
+- 隐私对话失败泄露进 `/pending` 与助理可见列表：`session_retries.go` 终态失败直接调 `pendingReactions.recordTurnFailure`
+  绕过了 `sessions.Events`，`pendingKept`/`pendingChat` 与 `sqlitestore.ListVisiblePendingItems` 未排除 `session.Private`。
+  改为三层防护：`pendingKept`/`pendingChat` 拒绝私密会话、`maintainPendingTurnFailures` 自动收敛历史私密失败项、
+  `ListVisiblePendingItems` 加 `notPrivateAgentSessionSQL`。
+- 打开隐私对话触发 `PUT /api/agent-sessions/<id>/chat-read-state` 404：Web `visibleWorkspaceChat` 与 `use-chat-list-items`
+  排除私密会话，与服务端 `ownWorkspaceChat` 一致。
+- 验证：`remote-check.sh --files`（10/10 PASS，含 `httpapi` 29 tests、`sqlitestore` 7 tests、Web `tsc` + 77 files + `audit:ui`）；
+  已部署 dev（Server `03fadf44e9a1`、Web `53637142f37c831c`）并用 `e2e-alice` 实测确认零泄露、零 404。
+- PR #412 CI 修复（`8a536835`）：① `docs/roadmap.md` Prettier 格式化（`lint`）；② `private-session.test.mjs` 环境变量断言正则
+  加 `$` 锚点，避免在 GitHub Actions Ubuntu 误匹配 `HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS`（`worker-1`）；③ `hermetic-stack.mjs`
+  把 fake `claude` 从 `<root>/bin/claude` 移到 `<root>/cli/bin/claude`，避免 `executableReadRoots` 取 `bin` 父目录 `<root>`
+  与 `FOUNDRY_STATE_ROOT`（`<root>/state`）重叠而被 bwrap 过滤（`e2e`）。三项仅涉测试/脚本/格式，未改运行时代码，不需重部署。
 
 ## 已知限制
 

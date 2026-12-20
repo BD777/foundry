@@ -228,3 +228,25 @@ func TestPrivateFileSessionNormalisesThePath(t *testing.T) {
 		}
 	}
 }
+
+// A failed private chat creates no Needs-you pending item, even when the
+// retry path calls recordTurnFailure directly (outside sessions.Events).
+func TestPrivateChatFailureCreatesNoPendingItem(t *testing.T) {
+	t.Parallel()
+	f := newAssistantFixture(t)
+	ctx := context.Background()
+	private := bobPrivateChat(t, f, "private secret prompt")
+	if f.server.pendingKept(ctx, private) {
+		t.Fatal("pendingKept accepted a private chat")
+	}
+	pendingReactions{f.server}.recordTurnFailure(ctx, private, "API Error: 422 gateway refused", "")
+	items, err := f.server.store.ListPendingItems(ctx, f.bob, []string{store.PendingOpen}, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if item.SessionID == private.ID {
+			t.Fatalf("failed private chat created pending item %+v", item)
+		}
+	}
+}

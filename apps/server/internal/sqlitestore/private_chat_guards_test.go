@@ -122,3 +122,38 @@ func TestPrivateChatStaysOutOfGroups(t *testing.T) {
 		t.Fatalf("the private chat after its group was archived: %+v", layout.Positions)
 	}
 }
+
+// ListVisiblePendingItems hides any pending item tied to a private chat.
+func TestPrivateChatPendingItemsAreHiddenFromVisibleList(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, shared := archiveFixture(t)
+	private := privateChatForTest(t, db, "private words")
+	for _, session := range []store.AgentSession{shared, private} {
+		if _, _, err := db.RecordPendingItem(ctx, store.PendingItem{
+			UserID:      "usr_owner",
+			WorkspaceID: "ws_archive",
+			SessionID:   session.ID,
+			Source:      store.PendingSourceTurnFailed,
+			Key:         "turn_failed:test:" + session.ID,
+			Title:       "failed " + session.ID,
+			Excerpt:     "detail",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	visible, err := db.ListVisiblePendingItems(ctx, "usr_owner", []string{store.PendingOpen}, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen []string
+	for _, item := range visible {
+		seen = append(seen, item.SessionID)
+	}
+	if !slices.Contains(seen, shared.ID) {
+		t.Fatalf("shared session missing from visible pending items: %v", seen)
+	}
+	if slices.Contains(seen, private.ID) {
+		t.Fatalf("private session leaked into visible pending items: %v", seen)
+	}
+}
