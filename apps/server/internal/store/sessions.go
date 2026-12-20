@@ -234,6 +234,9 @@ type CreateAgentSessionInput struct {
 	ChatID string `json:"chatId,omitempty"`
 	// Verification requests a read-only utility verifier session.
 	Verification bool `json:"verification,omitempty"`
+	// Private starts a person's private chat (AgentSession.Private): only a
+	// person may ask, and it runs with WorkspaceAccess read.
+	Private bool `json:"private,omitempty"`
 	// WorkspaceAccess read keeps the workspace read-only for the session
 	// (SessionWorkspaceAccessRead).
 	WorkspaceAccess string `json:"-"`
@@ -296,4 +299,17 @@ func (session AgentSession) CheckSubscriptionChat() error {
 		return ErrSubscriptionHistory
 	}
 	return nil
+}
+
+// WithoutPrivate drops people's private chats (AgentSession.Private) from
+// sessions something other than their person reads: an assistant, a
+// summary, an index.
+func WithoutPrivate(sessions []AgentSession) []AgentSession {
+	kept := sessions[:0:0]
+	for _, session := range sessions {
+		if !session.Private {
+			kept = append(kept, session)
+		}
+	}
+	return kept
 }

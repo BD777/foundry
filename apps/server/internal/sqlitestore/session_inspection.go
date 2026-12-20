@@ -40,8 +40,8 @@ func (s *Store) ListSessionPage(ctx context.Context, query store.SessionListQuer
 	var page store.SessionListPage
 	where := []string{`agent_sessions.workspace_id = ?`,
 		`COALESCE(json_extract(agent_sessions.payload_json, '$.source'), '') NOT IN ` + store.PromptOnlySessionSourcesSQL,
-		visibleAgentSessionSQL, archiveFilter(archivedSessionSQL, query.Archived)}
-	args := []any{strings.TrimSpace(query.WorkspaceID)}
+		visibleAgentSessionSQL, archiveFilter(archivedSessionSQL, query.Archived), privateAgentSessionVisibleSQL}
+	args := []any{strings.TrimSpace(query.WorkspaceID), strings.TrimSpace(query.PrivateViewer)}
 	if parent := strings.TrimSpace(query.ParentSessionID); parent != "" {
 		where = append(where, `agent_sessions.parent_session_id = ?`)
 		args = append(args, parent)

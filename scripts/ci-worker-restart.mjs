@@ -5,6 +5,11 @@
 //   - cancel-continue: cancel an active sleep turn, then continue with native context
 //   - worker-restart (C19): kill -9 Worker mid-input, restart, verify topology
 //     outcome (alive host completes DONE; dead host marks lost <= 60s), and resume.
+//   - private-offline-purge: a private chat cannot write its workspace and
+//     leaves no native transcript outside its private directory; Done while
+//     its Worker is offline deletes it on the Server at once and queues the
+//     device's part, which the restarted Worker carries out; afterwards no
+//     file of the stack (database and WAL included) holds the chat's words.
 //
 // Usage:
 //   node scripts/ci-worker-restart.mjs --server-binary <foundry-server> [--worker-cli <dist/cli.js>] [--cases worker-restart,multi-turn,cancel-continue] [--keep]
@@ -13,7 +18,19 @@ import {
   executionHosts,
   processAlive,
 } from "./lib/execution-host-topology.mjs";
-import { HermeticStack, check, sleep } from "./lib/hermetic-stack.mjs";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import {
+  ACTIVE_SESSION_STATUSES,
+  HermeticStack,
+  check,
+  sleep,
+  until,
+} from "./lib/hermetic-stack.mjs";
+import {
+  checkNoTraces,
+  privateSessionDirectories,
+} from "./lib/private-traces.mjs";
 
 const LOST_WITHIN_MS = 60_000;
 const HOST_SETTLE_MS = 2000;
@@ -124,10 +141,106 @@ async function workerRestart(stack, live) {
   return `${outcome}; the next message resumed with PEAR-4`;
 }
 
+async function privateOfflinePurge(stack) {
+  const [workspace] = await stack.ownerRequest("GET", "/api/workspaces");
+  const devices = await stack.ownerRequest("GET", "/api/devices");
+  const device = devices.find((item) => item.id === stack.deviceId);
+  check(
+    device?.capabilities?.includes("private_sessions"),
+    `the Worker does not offer private chats (capabilities: ${device?.capabilities}); it needs bubblewrap`,
+  );
+  const codeword = "VAULT-93";
+  const session = await stack.ownerRequest("POST", "/api/agent-sessions", {
+    workspaceId: workspace.id,
+    provider: "claude",
+    profileId: stack.profile,
+    prompt: `Remember codeword ${codeword}. [FOUNDRY_E2E_TRY_WRITE private-write.txt]`,
+    source: "chat",
+    private: true,
+  });
+  check(session.private === true, "the session was not created private");
+  check(
+    session.workspaceAccess === "read",
+    `a private session must be read-only, got ${session.workspaceAccess}`,
+  );
+  const settled = await until(
+    () => stack.ownerRequest("GET", `/api/agent-sessions/${session.id}`),
+    (item) => !ACTIVE_SESSION_STATUSES.has(item.status),
+    120_000,
+    `${session.id} did not settle`,
+    1000,
+  );
+  check(
+    settled.status === "completed" && settled.response === "WRITE_DENIED",
+    `the private turn: ${settled.status} ${settled.response ?? settled.error}`,
+  );
+  check(
+    !existsSync(join(stack.workspace, "private-write.txt")),
+    "the private session wrote into its workspace",
+  );
+  const directories = privateSessionDirectories(stack, session.id);
+  check(
+    directories.length === 1,
+    `expected one private directory, found ${directories.length}`,
+  );
+  // While it lives, only its private directory and the Server's database
+  // hold its words: no native transcript under ~/.claude, nothing in the
+  // workspace's .foundry.
+  checkNoTraces(stack, codeword, [directories[0], join(stack.database, "..")]);
+
+  await stack.killWorker();
+  const done = await stack.ownerRequest(
+    "POST",
+    `/api/chats/${session.id}/done`,
+    {},
+  );
+  check(
+    done.sessionId === session.id && done.devicePending === true,
+    `Done with the Worker offline: ${JSON.stringify(done)}`,
+  );
+  const gone = await stack
+    .ownerRequest("GET", `/api/agent-sessions/${session.id}`)
+    .then(
+      () => "still readable",
+      (error) => (/-> 404/.test(error.message) ? "" : error.message),
+    );
+  check(gone === "", `the deleted session: ${gone}`);
+  const pending = await stack.ownerRequest(
+    "GET",
+    `/api/workspaces/${workspace.id}/session-purges`,
+  );
+  check(pending.pending === 1, `pending purges: ${JSON.stringify(pending)}`);
+  check(
+    existsSync(directories[0]),
+    "the offline device's files vanished before it reconnected",
+  );
+
+  stack.startWorker();
+  await stack.waitWorkerOnline();
+  await until(
+    () =>
+      stack.ownerRequest(
+        "GET",
+        `/api/workspaces/${workspace.id}/session-purges`,
+      ),
+    (summary) => summary.pending === 0,
+    90_000,
+    "the reconnected Worker never confirmed the purge",
+    1000,
+  );
+  check(
+    !existsSync(directories[0]),
+    "the private directory survived the purge",
+  );
+  checkNoTraces(stack, codeword);
+  return `read-only (WRITE_DENIED), Done offline queued 1 purge, reconnect removed ${directories.length} directory and every trace of ${codeword}`;
+}
+
 const ALL_CASES = {
   "multi-turn": multiTurnResume,
   "cancel-continue": cancelAndContinue,
   "worker-restart": workerRestart,
+  "private-offline-purge": privateOfflinePurge,
 };
 
 async function main() {
@@ -136,7 +249,12 @@ async function main() {
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean)
-    : ["multi-turn", "cancel-continue", "worker-restart"];
+    : [
+        "multi-turn",
+        "cancel-continue",
+        "worker-restart",
+        "private-offline-purge",
+      ];
   for (const name of selected) {
     check(
       ALL_CASES[name],

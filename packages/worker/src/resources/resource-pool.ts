@@ -707,6 +707,33 @@ export async function sweepSessionScratchDirectories(
   return removed;
 }
 
+/**
+ * Removes a deleted session's scratch directories and their record now,
+ * whatever their age (a private chat's Done). Only directories this user
+ * owns that are named as scratch directories go; a link is never followed.
+ * Returns how many paths were removed.
+ */
+export function removeSessionScratch(sessionId: string): number {
+  const record = readScratchRecord(sessionId);
+  const known = scratchDirectories.get(sessionId)?.directory;
+  scratchDirectories.delete(sessionId);
+  let removed = 0;
+  for (const path of new Set(
+    [known, record?.directory, ...(record?.previousDirectories ?? [])].filter(
+      (path): path is string => Boolean(path),
+    ),
+  ))
+    if (scratchName.test(basename(path)) && isOwnDirectory(path)) {
+      rmSync(path, { recursive: true, force: true });
+      removed++;
+    }
+  if (existsSync(scratchRecordPath(sessionId))) {
+    rmSync(scratchRecordPath(sessionId), { force: true });
+    removed++;
+  }
+  return removed;
+}
+
 let scratchSweepTimer: NodeJS.Timeout | undefined;
 
 /**

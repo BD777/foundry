@@ -17,7 +17,7 @@ const ownWorkspaceChat = `
 	COALESCE(json_extract(agent_sessions.payload_json, '$.issueId'), '') = '' AND
 	COALESCE(json_extract(agent_sessions.payload_json, '$.role'), '') = '' AND
 	COALESCE(json_extract(agent_sessions.payload_json, '$.channelOrigin'), '') = '' AND
-	` + visibleAgentSessionSQL + ` AND NOT ` + archivedSessionSQL
+	` + visibleAgentSessionSQL + ` AND ` + notPrivateAgentSessionSQL + ` AND NOT ` + archivedSessionSQL
 
 const chatAnswerRevision = `COALESCE(json_extract(agent_sessions.payload_json, '$.answerRevision'), '')`
 

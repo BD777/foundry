@@ -58,6 +58,10 @@ func (s *Server) chatQueueChat(w http.ResponseWriter, r *http.Request, change bo
 			writeForbidden(w, "you cannot change the queue of this chat")
 			return "", "", false
 		}
+		if change && s.privateSessions.Purging(session.ID) {
+			writeError(w, http.StatusConflict, errSessionPurging.Error())
+			return "", "", false
+		}
 		return session.WorkspaceID, session.ID, true
 	}
 	if !errors.Is(err, store.ErrNotFound) {
@@ -505,7 +509,7 @@ func (s *Server) dispatchNextChatQueueItem(ctx context.Context, workspaceID, cha
 		}
 	}
 	session, found, active, err := s.store.ChatQueueSession(ctx, workspaceID, chatID)
-	if err != nil || active {
+	if err != nil || active || (found && s.privateSessions.Purging(session.ID)) {
 		return false
 	}
 	if !s.chatQueueDeviceConnected(ctx, workspaceID, session, found, next.RunSettings) {

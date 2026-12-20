@@ -17,6 +17,7 @@ import {
   latestThreadSession,
 } from "../thread/chat-model";
 import { liveThreadSchedule } from "../context/chat-schedule-model";
+import { isPrivateThread } from "../session/private-chat";
 import {
   channelSessionMeta,
   channelSessionTitle,
@@ -116,7 +117,9 @@ export function useChatListItems({
       ? agentSessionTerminalError(latest)
       : undefined;
     const answer = threadAnswerRevision(thread.sessions);
+    const privateChat = isPrivateThread(thread.sessions);
     const chat =
+      !privateChat &&
       latest?.source === "chat" &&
       viewerId &&
       latest.createdByUserId === viewerId &&
@@ -184,6 +187,7 @@ export function useChatListItems({
       waitingChildCount: latest?.waitingChildCount ?? 0,
       foundrySessionId: latest?.id ?? thread.id,
       nativeSessionId: latest?.nativeSessionId,
+      private: privateChat || undefined,
     };
   });
   // The server lists only native chats no Foundry session owns.

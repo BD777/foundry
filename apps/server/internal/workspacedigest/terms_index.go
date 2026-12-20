@@ -81,7 +81,7 @@ func (s *Service) termSources(src Source) []termSource {
 	sources := []termSource{}
 	seen := map[string]bool{}
 	for _, session := range src.Sessions {
-		if store.IsUtilitySessionSource(session.Source) || seen[session.ID] {
+		if store.IsUtilitySessionSource(session.Source) || session.Private || seen[session.ID] {
 			continue
 		}
 		seen[session.ID] = true

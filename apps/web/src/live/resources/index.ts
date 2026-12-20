@@ -56,6 +56,7 @@ export {
   mergeBackgroundOutput,
   readBackgroundOutput,
   sessionLink,
+  sessionPurges,
   sessionWork,
   unreadWorkspaceChats,
   unreadWorkspaceChatsPage,

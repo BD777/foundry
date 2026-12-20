@@ -49,6 +49,10 @@ export interface UseChatSendInput {
   emit: (event: ChatFeatureEvent) => Promise<void>;
   notify: (message: string, tone?: ToastTone) => Promise<void>;
   outbox: ChatOutbox;
+  /** A new chat starts private (the composer's toggle is on). */
+  privateChat?: boolean;
+  /** A private chat was started: the toggle goes off for the next one. */
+  onPrivateChatStarted?: () => void;
   selectedAgent?: AgentProjection;
   selectedChat?: ChatThread;
   selectedChatId: string;
@@ -70,6 +74,8 @@ export function useChatSend({
   emit,
   notify,
   outbox,
+  privateChat = false,
+  onPrivateChatStarted,
   selectedAgent,
   selectedChat,
   selectedChatId,
@@ -204,6 +210,8 @@ export function useChatSend({
         ? latestThreadSession(selectedThread)
         : undefined;
       const chatForSend = selectedThread ? undefined : selectedChat;
+      // Only a brand-new chat starts private, never an adopted native one.
+      const startsPrivate = privateChat && !continuedSession && !chatForSend;
       // One id for this message: its Idempotency-Key, its input id and its
       // outbox entry, which tells the composer once the transcript shows it.
       const clientId = options?.idempotencyKey ?? crypto.randomUUID();
@@ -239,6 +247,7 @@ export function useChatSend({
               {
                 ...message,
                 chatId: chatForSend?.id,
+                ...(startsPrivate ? { private: true } : {}),
                 source: "chat",
                 workspaceId,
               },
@@ -263,6 +272,7 @@ export function useChatSend({
       });
       setActiveSessionOverride(session);
       setRespondingSessionId(session.id);
+      if (startsPrivate) onPrivateChatStarted?.();
       // A new chat or an adopted native chat is now this session's thread;
       // its unsent draft, queued messages and runtime choice move with it.
       const sessionThreadKey = `${workspaceId}:${session.id}`;

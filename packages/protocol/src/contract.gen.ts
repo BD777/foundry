@@ -129,6 +129,15 @@ interface components {
         status?: components["schemas"]["RunStatus"];
         readonly: boolean;
       };
+    /** @description The answer to a person's Done on a private chat (POST /api/chats/{id}/done). The Server has already deleted the session and everything it owns; `devicePending` says its device has not yet confirmed removing the session's local files (it is offline or the removal failed), which happens when the device next connects. */
+    ChatDoneResult: {
+      sessionId: string;
+      devicePending: boolean;
+    };
+    /** @description How many of the caller's own deleted private sessions in a workspace still wait for their device to remove their local files (GET /api/workspaces/{id}/session-purges; any viewer of the workspace may ask and learns only of their own). Holds no title or content. */
+    SessionPurgeSummary: {
+      pending: number;
+    };
     /** @description Archive state is separate from execution status and never deletes history. */
     ChatArchive: {
       archivedByLabel?: string;
@@ -5372,6 +5381,8 @@ interface components {
        * @enum {string}
        */
       workspaceAccess?: "read";
+      /** @description `private` marks a privacy-mode chat its person started: it runs with workspaceAccess read in the worker's sandbox, Foundry's write tools and connector writes are withheld, no other session, summary, index or notice sees it, and the person's Done deletes it for good on the Server and the device (session_purges). Absent: an ordinary session. */
+      private?: boolean;
       /** @description `channelOrigin` describes the message channel turn the session belongs to (DEV-234): its channel, source conversation, segment and latest message. Set only on a message channel's sessions. */
       channelOrigin?: components["schemas"]["MessageChannelOriginSummary"];
       /** @description `parentSessionId` records orchestration lineage: the agent session that created this one. Empty for human/browser chats. It is a record for display and limits, never a source of permission. */
@@ -5921,6 +5932,8 @@ export type AssistantFileMove = components["schemas"]["AssistantFileMove"];
 export type AssistantInstructionsDefault =
   components["schemas"]["AssistantInstructionsDefault"];
 export type ChatThread = components["schemas"]["ChatThread"];
+export type ChatDoneResult = components["schemas"]["ChatDoneResult"];
+export type SessionPurgeSummary = components["schemas"]["SessionPurgeSummary"];
 export type ChatArchive = components["schemas"]["ChatArchive"];
 export type NativeArchiveItem = components["schemas"]["NativeArchiveItem"];
 export type NativeArchiveDesired =

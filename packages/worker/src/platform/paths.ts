@@ -84,3 +84,25 @@ export function samePath(a: string, b: string): boolean {
     return false;
   }
 }
+
+/**
+ * `realpathSync` of a path that may not exist: the nearest existing
+ * ancestor resolved, the missing steps appended. Other failures (no
+ * permission) propagate.
+ */
+export function realpathThroughMissing(target: string): string {
+  const missing: string[] = [];
+  let current = path.resolve(target);
+  for (;;) {
+    try {
+      return path.join(realpathSync(current), ...missing.reverse());
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const parent = path.dirname(current);
+      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current)
+        throw error;
+      missing.push(path.basename(current));
+      current = parent;
+    }
+  }
+}

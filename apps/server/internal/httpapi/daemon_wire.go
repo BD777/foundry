@@ -12,6 +12,8 @@ import (
 const (
 	wsNativeArchiveType            = "native_archive"
 	wsNativeArchiveResultType      = "native_archive_result"
+	wsSessionPurgeType             = "session_purge"
+	wsSessionPurgeResultType       = "session_purge_result"
 	wsServiceTunnelOpenType        = "service_tunnel_open"
 	wsContextPatchType             = "context_patch"
 	wsContextPatchedType           = "context_patched"

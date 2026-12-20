@@ -144,7 +144,9 @@ export class HermeticStack {
     this.workspace = join(this.root, "workspace");
     this.logs = join(this.root, "logs");
     this.database = join(this.root, "data", "foundry.db");
-    this.claudeBin = join(this.root, "bin", "claude");
+    // Keep the fake CLI under its own prefix beside `state` so the sandbox's
+    // executableReadRoots (dirname of `bin`) does not overlap FOUNDRY_STATE_ROOT.
+    this.claudeBin = join(this.root, "cli", "bin", "claude");
     this.password = randomBytes(18).toString("base64url");
     this.server = undefined;
     this.worker = undefined;
@@ -163,7 +165,7 @@ export class HermeticStack {
       this.workspace,
       this.logs,
       join(this.root, "data"),
-      join(this.root, "bin"),
+      join(this.root, "cli", "bin"),
     ]) {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
     }

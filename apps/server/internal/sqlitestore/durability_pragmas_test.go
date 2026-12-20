@@ -64,3 +64,31 @@ func TestDurabilityPragmasApplyToEveryConnection(t *testing.T) {
 		_ = conn.Close()
 	}
 }
+
+// DEV-423: the writer zeroes what deletes and updates free (secure_delete
+// FAST, 2), including a writer connection opened again after one was lost,
+// so a purged private chat leaves no old copies in pages still in use.
+func TestWriterRunsWithFastSecureDelete(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, err := Open(filepath.Join(t.TempDir(), "foundry.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	for _, label := range []string{"writer", "reopened writer"} {
+		conn, err := s.db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mode int64
+		if err := conn.QueryRowContext(ctx, `PRAGMA secure_delete`).Scan(&mode); err != nil {
+			t.Fatal(err)
+		}
+		if mode != 2 {
+			t.Fatalf("%s: secure_delete=%d, want 2 (FAST)", label, mode)
+		}
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		_ = conn.Close()
+	}
+}

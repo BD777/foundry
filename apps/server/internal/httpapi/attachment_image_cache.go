@@ -180,3 +180,21 @@ func (c *attachmentImageCache) beginOriginal() bool {
 	return true
 }
 func (c *attachmentImageCache) endOriginal() { c.mu.Lock(); defer c.mu.Unlock(); c.originals-- }
+
+// forget drops every cached image (and alias) whose requested path matches,
+// data included: a purged private chat's images leave memory at once.
+func (c *attachmentImageCache) forget(match func(path string) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for alias, key := range c.aliases {
+		path := alias[strings.LastIndex(alias, "\x00")+1:]
+		if !match(path) {
+			continue
+		}
+		delete(c.aliases, alias)
+		if image := c.entries[key]; image != nil {
+			c.bytes -= len(image.data)
+			delete(c.entries, key)
+		}
+	}
+}

@@ -90,6 +90,13 @@ export const agents: Translation<typeof en> = {
   },
   controls: {
     permissions: "权限",
+    readOnlyWorkspace: "只读",
+    readOnlyWorkspaceHint:
+      "这个对话的工作区是只读的：无论运行时的权限模式是什么，沙箱都会拒绝所有写入。",
+    privateMode: "隐私模式",
+    privateOnHint:
+      "已开启隐私模式：工作区对它只读，点「完成」后永久删除。点击改为普通对话。",
+    privateOffHint: "以隐私模式开始这个对话",
     permissionsTrigger: "权限：{{label}}",
     claudePermission: "Claude Code 权限",
     codexPermissions: "Codex 权限",

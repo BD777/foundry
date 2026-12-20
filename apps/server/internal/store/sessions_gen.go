@@ -198,6 +198,9 @@ type AgentSession struct {
 	// WorkspaceAccess `workspaceAccess` read: the session's workspace is read-only for its agent and every command it runs, kept so by the worker's sandbox (a message channel's session, DEV-203); its temporary files go to a scratch directory outside the workspace. Absent: the session writes its workspace as usual.
 	WorkspaceAccess string `json:"workspaceAccess,omitempty"`
 
+	// Private `private` marks a privacy-mode chat its person started: it runs with workspaceAccess read in the worker's sandbox, Foundry's write tools and connector writes are withheld, no other session, summary, index or notice sees it, and the person's Done deletes it for good on the Server and the device (session_purges). Absent: an ordinary session.
+	Private bool `json:"private,omitempty"`
+
 	// ChannelOrigin The channel turn a session belongs to, for the session list (DEV-234): enough to mark the row and group its chat by source conversation.
 	ChannelOrigin *MessageChannelOriginSummary `json:"channelOrigin,omitempty"`
 

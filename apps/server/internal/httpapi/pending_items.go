@@ -51,6 +51,9 @@ func (s *Server) pendingSession(ctx context.Context, sessionID string) (store.Ag
 // pendingKept reports whether items are kept for session: a chat the person
 // started, or a helper its assistant answers for.
 func (s *Server) pendingKept(ctx context.Context, session store.AgentSession) bool {
+	if session.Private {
+		return false
+	}
 	if pendingChat(session) {
 		return true
 	}
@@ -174,7 +177,7 @@ var pendingSettledByNextMessage = []string{store.PendingSourceTurnFailed, store.
 // pendingChat is a chat the person started and holds: not a session another
 // session started (orchestration, scheduled work), which reports to it.
 func pendingChat(session store.AgentSession) bool {
-	return session.CreatedByUserID != "" && session.Role == "" && session.ParentSessionID == "" &&
+	return !session.Private && session.CreatedByUserID != "" && session.Role == "" && session.ParentSessionID == "" &&
 		(session.Source == "" || session.Source == store.SessionSourceChat) && session.ArchivedAt == ""
 }
 

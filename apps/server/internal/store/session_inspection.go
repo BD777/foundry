@@ -33,6 +33,9 @@ type SessionListQuery struct {
 	// Cursor continues after the page that returned it as NextCursor.
 	Cursor string
 	Limit  int
+	// PrivateViewer is the person whose own private chats the list keeps;
+	// "" (any session token) keeps none (AgentSession.Private).
+	PrivateViewer string
 }
 
 // SessionListItem is a session as a list shows it. Title is the one the

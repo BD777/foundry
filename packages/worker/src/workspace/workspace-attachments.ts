@@ -18,16 +18,13 @@ import {
   fsyncSync,
   chmodSync,
 } from "node:fs";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-  sep,
-} from "node:path";
-import { isInside, within } from "../platform/paths.js";
+  insidePath,
+  isInside,
+  realpathThroughMissing,
+  within,
+} from "../platform/paths.js";
 
 /** A refusal the server maps to an HTTP status; `code` is part of the wire. */
 export class AttachmentError extends Error {
@@ -85,30 +82,36 @@ const imageSignatures: {
   },
 ];
 
-/**
- * `realpathSync` of a path that may not exist: the nearest existing
- * ancestor resolved, the missing steps appended. Other failures (no
- * permission) propagate.
- */
-export function realpathThroughMissing(path: string): string {
-  const missing: string[] = [];
-  let current = resolve(path);
-  for (;;) {
-    try {
-      return join(realpathSync(current), ...missing.reverse());
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      const parent = dirname(current);
-      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current)
-        throw error;
-      missing.push(basename(current));
-      current = parent;
-    }
-  }
+/** The workspace's shared attachments: uploads and sessions' tool frames. */
+export function workspaceAttachmentsRoot(workspacePath: string): string {
+  return resolve(workspacePath, ".foundry", "attachments");
 }
 
-function attachmentsRoot(workspacePath: string): string {
-  return resolve(workspacePath, ".foundry", "attachments");
+const attachmentsRoot = workspaceAttachmentsRoot;
+
+/**
+ * A file named by its path in the workspace's shared attachments, kept
+ * under the same relative name in one of `mirrors` instead (a private
+ * session's attachments, private-session.ts).
+ */
+export function mirroredAttachment(
+  workspacePath: string,
+  path: string,
+  mirrors: readonly string[],
+): string | undefined {
+  if (mirrors.length === 0) return undefined;
+  const rel = insidePath(
+    realpathThroughMissing(attachmentsRoot(workspacePath)),
+    realpathThroughMissing(path),
+  );
+  if (!rel) return undefined;
+  for (const mirror of mirrors) {
+    const candidate = resolve(mirror, rel);
+    if (!existsSync(candidate)) continue;
+    const real = realpathSync(candidate);
+    if (isInside(realpathSync(mirror), real)) return real;
+  }
+  return undefined;
 }
 
 /**
@@ -198,6 +201,8 @@ export function readAttachmentImageChunk(input: {
   offset: number;
   maxBytes: number;
   chunkBytes?: number;
+  /** Where a file missing from the shared attachments may be kept instead. */
+  mirrors?: () => readonly string[];
 }): {
   size: number;
   mimeType: string;
@@ -220,10 +225,14 @@ export function readAttachmentImageChunk(input: {
       "image is outside the workspace's attachments",
     );
   }
-  if (!existsSync(input.path)) {
+  const path = existsSync(input.path)
+    ? input.path
+    : input.mirrors &&
+      mirroredAttachment(input.workspacePath, input.path, input.mirrors());
+  if (!path) {
     throw new AttachmentError("not_found", "image not found");
   }
-  const target = realpathSync(input.path);
+  const target = realpathSync(path);
   if (!statSync(target).isFile()) {
     throw new AttachmentError("not_found", "image not found");
   }

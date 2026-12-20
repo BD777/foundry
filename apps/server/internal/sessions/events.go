@@ -115,6 +115,8 @@ type Events struct {
 	// panels gathers, by session, what changed its side panel, with the
 	// session's workspace (see PanelCoalesce).
 	panels *eventstream.Throttle[string, string]
+	// Private routes a private session's messages to its person only.
+	Private *PrivateSessions
 }
 
 // PanelCoalesce is how long what changes a session's side panel gathers
@@ -123,7 +125,7 @@ var PanelCoalesce = 500 * time.Millisecond
 
 // NewEvents tells sessions' viewers on stream.
 func NewEvents(stream eventstream.Publisher) *Events {
-	events := &Events{stream: stream}
+	events := &Events{stream: stream, Private: NewPrivateSessions()}
 	events.subagentEnds = eventstream.NewThrottle(eventstream.ThrottleOptions[string, string]{
 		Window: func() time.Duration { return SubagentEndCoalesce },
 		Merge:  func(workspaceID, _ string) string { return workspaceID },
@@ -192,10 +194,17 @@ func (e *Events) Changed(ctx context.Context, change Change, session store.Agent
 	if e.Presented != nil {
 		viewed = e.Presented(ctx, session)
 	}
-	change.Event().Publish(e.stream, eventstream.Route{Workspace: session.WorkspaceID}, viewed)
+	if session.Private {
+		e.Private.Add(session.ID, session.CreatedByUserID)
+		e.Private.AddFiles(session.ID, AttachmentPaths(session.Input.Attachments)...)
+	}
+	change.Event().Publish(e.stream, e.Private.Route(session.WorkspaceID, session.ID), viewed)
 	// Its status says whether it is busy and how its open work ended.
 	e.panels.Add(session.ID, session.WorkspaceID)
 	for _, observer := range e.observers.Changes {
+		if session.Private && !observesPrivate(observer) {
+			continue
+		}
 		observer.SessionChanged(ctx, change, session)
 	}
 }
@@ -209,11 +218,18 @@ func (e *Events) Recorded(ctx context.Context, workspaceID string, event store.A
 	// The live copy shows the time a later read returns: the store wrote it in
 	// its canonical width, which the caller's text may not have.
 	event.At = store.CanonicalTime(event.At)
-	sessionTranscriptEvent.Publish(e.stream, eventstream.Route{Workspace: workspaceID}, event)
+	if event.Message != nil && len(event.Message.Attachments) > 0 {
+		e.Private.AddFiles(event.SessionID, AttachmentPaths(event.Message.Attachments)...)
+	}
+	sessionTranscriptEvent.Publish(e.stream, e.Private.Route(workspaceID, event.SessionID), event)
 	if store.SessionStateKey(event) != "" {
 		e.panels.Add(event.SessionID, workspaceID)
 	}
+	_, private := e.Private.Owner(event.SessionID)
 	for _, observer := range e.observers.Events {
+		if private && !observesPrivate(observer) {
+			continue
+		}
 		observer.SessionEventRecorded(ctx, event)
 	}
 }
@@ -223,6 +239,9 @@ func (e *Events) Recorded(ctx context.Context, workspaceID string, event store.A
 // (Changed) when it was recorded, unless it had ended before.
 func (e *Events) EndReported(ctx context.Context, session store.AgentSession) {
 	for _, observer := range e.observers.Ends {
+		if session.Private && !observesPrivate(observer) {
+			continue
+		}
 		observer.SessionEndReported(ctx, session)
 	}
 }
@@ -276,13 +295,13 @@ func (e *Events) SubagentChanged(workspaceID string, event store.AgentSessionEve
 // the list shows it when it starts or, without one, that the list may have
 // changed: viewers holding it read it again.
 func (e *Events) subagentUpdated(workspaceID, sessionID string, subagent *store.AgentSubagentDigest) {
-	subagentUpdatedEvent.Publish(e.stream, eventstream.Route{Workspace: workspaceID}, browserevent.AgentSubagentUpdatedPayload{WorkspaceID: workspaceID, SessionID: sessionID, Subagent: subagent})
+	subagentUpdatedEvent.Publish(e.stream, e.Private.Route(workspaceID, sessionID), browserevent.AgentSubagentUpdatedPayload{WorkspaceID: workspaceID, SessionID: sessionID, Subagent: subagent})
 }
 
 // BackgroundTaskOutputChanged tells the session's viewers that a followed
 // log of one of its background tasks grew: readers read what was added.
 func (e *Events) BackgroundTaskOutputChanged(session store.AgentSession, taskID string) {
-	backgroundTaskOutputEvent.Publish(e.stream, eventstream.Route{Workspace: session.WorkspaceID}, browserevent.BackgroundTaskOutputChangedPayload{WorkspaceID: session.WorkspaceID, SessionID: session.ID, TaskID: taskID})
+	backgroundTaskOutputEvent.Publish(e.stream, e.Private.Route(session.WorkspaceID, session.ID), browserevent.BackgroundTaskOutputChangedPayload{WorkspaceID: session.WorkspaceID, SessionID: session.ID, TaskID: taskID})
 }
 
 // panelChanged tells the session's viewers its side panel as it is now.
@@ -294,7 +313,7 @@ func (e *Events) panelChanged(sessionID, workspaceID string) {
 	if err != nil {
 		return
 	}
-	sessionPanelEvent.Publish(e.stream, eventstream.Route{Workspace: workspaceID}, browserevent.AgentSessionPanelChangedPayload{WorkspaceID: workspaceID, SessionID: sessionID, Panel: panel})
+	sessionPanelEvent.Publish(e.stream, e.Private.Route(workspaceID, sessionID), browserevent.AgentSessionPanelChangedPayload{WorkspaceID: workspaceID, SessionID: sessionID, Panel: panel})
 }
 
 // startedSubagent is the list's entry for the subagent a start event names;

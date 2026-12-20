@@ -29,6 +29,8 @@ export function chatComposer(props: ChatSurfaceProps): ConversationComposer {
     runtimeControls: {
       // A verifier keeps its sandbox; a message cannot change it.
       showPermissions: !props.contextCard?.status?.verification,
+      privateMode: props.privateDraft,
+      readOnlyWorkspace: Boolean(props.privateChat || props.privateDraft?.on),
       selectedRuntime,
       antigravityEffort: props.antigravityEffort,
       antigravityPermissionMode: props.antigravityPermissionMode,

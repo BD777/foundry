@@ -1446,6 +1446,7 @@ func (s *Service) latestConversation(ctx context.Context, agent store.PersonalAg
 		return ""
 	}
 	sessions, err := s.store.ListAgentSessionSummaries(ctx, agent.WorkspaceID)
+	sessions = store.WithoutPrivate(sessions)
 	if err != nil {
 		log.Printf("personal agent %s: list conversations: %v", agent.UserID, err)
 		return ""

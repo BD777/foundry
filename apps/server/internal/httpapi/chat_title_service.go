@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -40,6 +42,11 @@ type chatTitleAnnouncer interface {
 
 func (s *chatTitleService) Start(ctx context.Context, workspaceID, chatID string, automatic bool) (store.AgentSession, error) {
 	sessions, err := s.store.ListAgentSessionThread(ctx, workspaceID, chatID)
+	// A private chat never goes to a naming session: its title stays the
+	// start of its prompt (store.AgentSession.Private).
+	if slices.ContainsFunc(sessions, func(session store.AgentSession) bool { return session.Private }) {
+		return store.AgentSession{}, &statusError{http.StatusConflict, errors.New("a private chat keeps the start of its first message as its title: Foundry does not name it")}
+	}
 	input := store.CreateAgentSessionInput{WorkspaceID: workspaceID, Source: store.SessionSourceNaming, CodexSandboxMode: "read-only", CodexApprovalPolicy: "never", ClaudePermissionMode: "dontAsk"}
 	messages := []chattitle.Message{}
 	profileID, deviceID := "", ""
@@ -178,7 +185,7 @@ func (s *chatTitleService) SessionCompleted(ctx context.Context, session store.A
 // failure keeps the deterministic placeholder name.
 func (s *chatTitleService) StartGroupName(ctx context.Context, workspaceID, groupID, parentSessionID string) {
 	thread, err := s.store.ListAgentSessionThread(ctx, workspaceID, parentSessionID)
-	if err != nil || len(thread) == 0 {
+	if err != nil || len(thread) == 0 || slices.ContainsFunc(thread, func(session store.AgentSession) bool { return session.Private }) {
 		return
 	}
 	latest := thread[len(thread)-1]

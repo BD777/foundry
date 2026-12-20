@@ -69,6 +69,7 @@ import {
   otherSessionScratchDirectories,
 } from "../../resources/resource-pool.js";
 import { readDeviceFile } from "../../session/files/device-files.js";
+import { privateAttachmentRoots } from "../../session/private-session.js";
 import {
   ArchiveError,
   cancelWorkspaceArchive,
@@ -201,6 +202,7 @@ function onAttachmentRead(envelope: ProtocolEnvelope, ctx: DaemonContext) {
                     offset: payload.offset,
                     maxBytes: payload.maxBytes,
                     chunkBytes: payload.chunkBytes,
+                    mirrors: () => privateAttachmentRoots(payload.workspaceId),
                   },
                   payload.variant,
                 )
@@ -210,6 +212,14 @@ function onAttachmentRead(envelope: ProtocolEnvelope, ctx: DaemonContext) {
                   offset: payload.offset,
                   maxBytes: payload.maxBytes,
                   chunkBytes: payload.chunkBytes,
+                  // A private session's attachments and frames are named by
+                  // their shared path but kept in its private directory.
+                  ...(payload.scope === "workspace"
+                    ? {}
+                    : {
+                        mirrors: () =>
+                          privateAttachmentRoots(payload.workspaceId),
+                      }),
                 }));
       return {
         size: chunk.size,
