@@ -248,6 +248,7 @@ export function useChatFeature({
   const visibleWorkspaceChat =
     active &&
     !archivedView &&
+    !openPrivate &&
     chatForTracking?.source === "chat" &&
     viewerId &&
     chatForTracking.createdByUserId === viewerId &&

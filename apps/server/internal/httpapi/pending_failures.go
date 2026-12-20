@@ -353,6 +353,11 @@ func (s *Server) maintainPendingTurnFailures(ctx context.Context) {
 	var kept []store.PendingItem
 	for _, item := range items {
 		session, sessionErr := s.store.GetAgentSessionSummary(ctx, item.SessionID)
+		// A private chat never surfaces in Needs you (store.AgentSession.Private).
+		if sessionErr == nil && session.Private {
+			s.resolveTurnFailure(ctx, item, "private_session")
+			continue
+		}
 		// A turn_failed item recorded before DEV-254 for a saved assistant
 		// message is the same event its message item now carries.
 		if sessionErr == nil && s.assistantInboxTurn(ctx, session) {

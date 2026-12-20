@@ -260,7 +260,7 @@ test("Codex, Claude and Antigravity of a private chat keep history, state and ho
     const env = prepared.childEnv;
     for (const [key, value] of Object.entries(env))
       if (
-        /^(HOME|TMPDIR|CODEX_HOME|CLAUDE_CONFIG_DIR|FOUNDRY_NATIVE_|FOUNDRY_EXECUTION_SESSION_ROOT)/.test(
+        /^(?:HOME|TMPDIR|CODEX_HOME|CLAUDE_CONFIG_DIR|FOUNDRY_EXECUTION_SESSION_ROOT)$|^FOUNDRY_NATIVE_/.test(
           key,
         ) &&
         value
