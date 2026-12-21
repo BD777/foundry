@@ -398,14 +398,16 @@ export function AssistantConversation({
         proposal.status === "pending" ||
         (firstAt !== "" && proposal.createdAt >= firstAt),
     );
-    // A report older than the loaded conversation shows once the earlier
+    // Reports take their places once the conversation is read, not ahead
+    // of it. One older than the loaded conversation shows once the earlier
     // history it belongs to is loaded; with none left, it leads.
     const moreEarlier = conversation.history.moreEarlier;
     const shownReports = reports.filter(
       (report) =>
-        !moreEarlier ||
-        firstAt === "" ||
-        Date.parse(report.at) >= Date.parse(firstAt),
+        conversation.state === "ready" &&
+        (!moreEarlier ||
+          firstAt === "" ||
+          Date.parse(report.at) >= Date.parse(firstAt)),
     );
     const timed: Array<
       { proposal: PersonalAgentProposal } | { report: ItemReportView }
@@ -600,6 +602,7 @@ export function AssistantConversation({
     return items;
   }, [
     conversation.lines,
+    conversation.state,
     conversation.history.moreEarlier,
     conversation.breaks,
     conversation.pendingBreak,
