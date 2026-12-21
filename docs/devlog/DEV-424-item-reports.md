@@ -131,6 +131,10 @@ Source 定义在 `store/pending_items.go`。
   5. 回复后显示「已回复」行；
   6. 事项对话里汇报不带署名、没有回复按钮，本人回复可见。
 - 这个用例发现了一个缺陷并已修好：事项对话在汇报之后才开始时，汇报被「早于已加载历史」的过滤藏掉了。
+- PR #413 的 CI（run 50837828697）中 `checkAssistantSlashSkills` 失败过一次：追踪对话收到的 prompt 是 `@workspace Check the synthetic figures…`。这是测试里的竞态，与本改动无关。
+  - 选择器插入 token 后，composer 在下一帧恢复光标；Playwright 的 `fill()` 则分两步：先选中，再插入。如果恢复光标那一帧恰好落在这两步之间，选区会被折叠，新文本就被追加到旧文本后面，composer 里变成 `@workspace @workspace …`，去掉一个提及后正好是 CI 收到的 prompt。
+  - 在 Mac 上让这一帧落在两步之间可以稳定复现，得到的就是这个文本。不加干预时，即使把 CPU 降速 4–8 倍，6 次也都没有复现。
+  - 修复：每次选择器插入之后先等一帧，再 `fill()`（`composerSettled`）；另外直接断言发出的 tracked-chat prompt。修复后整套 20 项在 Mac 上通过。
 
 ## 发布
 
