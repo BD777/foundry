@@ -8,18 +8,17 @@ import type { ItemReportView } from "./item-report-message";
 
 /**
  * Reports (PA-36): what an item's conversation told the person, from the
- * item's report events. Each also names the turn that made it, so the
- * conversation knows which of its fact turns spoke to the person.
+ * item's report events, each naming where it went and the turn that made it
+ * (session and input ids joined by a colon: the id of that turn's input line).
  */
 export function itemReportsOf(
   item: Pick<PersonalAgentItem, "id" | "text">,
   events: readonly PersonalAgentItemEvent[] | undefined,
-): { reports: ItemReportView[]; reportedTurns: Set<string> } {
+): ItemReportView[] {
   const reports: ItemReportView[] = [];
-  const reportedTurns = new Set<string>();
   for (const event of events ?? []) {
     if (event.kind !== "report" || !event.detail?.note) continue;
-    const { note, refs, sessionId, inputId } = event.detail;
+    const { note, refs, sessionId, inputId, deliveredTo } = event.detail;
     reports.push({
       id: event.id,
       itemId: item.id,
@@ -27,10 +26,11 @@ export function itemReportsOf(
       at: event.at,
       note,
       ...(refs?.length ? { refs } : {}),
+      ...(deliveredTo ? { deliveredTo } : {}),
+      ...(sessionId && inputId ? { turn: `${sessionId}:${inputId}` } : {}),
     });
-    if (sessionId && inputId) reportedTurns.add(`${sessionId}:${inputId}`);
   }
-  return { reports, reportedTurns };
+  return reports;
 }
 
 /** The home's reports as the conversation shows them. */
@@ -77,14 +77,13 @@ interface FoldableLine {
 
 /**
  * An item's conversation with its fact turns folded (PA-36): each run of
- * consecutive turns started by a Foundry fact that made no report becomes
- * one work log, the person's turns and the turns that reported stay as they
- * are. A turn still being written stays out of the fold. Decided from the
- * input's structured source and the report's recorded turn only.
+ * consecutive turns started by a Foundry fact becomes one work log; what
+ * such a turn reported stays outside it, as its only visible output. The
+ * person's turns stay as they are, and so does a turn still being written.
+ * Decided from the input's structured source only.
  */
 export function foldFactTurns<T extends FoldableLine>(
   lines: readonly T[],
-  reportedTurns: ReadonlySet<string>,
 ): Array<{ line: T } | { worklog: T[] }> {
   const turns: T[][] = [];
   for (const line of lines) {
@@ -98,7 +97,6 @@ export function foldFactTurns<T extends FoldableLine>(
     const folds =
       input.role === "person" &&
       isFactInput(input.inputSource) &&
-      !reportedTurns.has(input.id) &&
       !turn.some((line) => line.streaming) &&
       !input.startsConversation;
     if (folds) {
@@ -113,4 +111,18 @@ export function foldFactTurns<T extends FoldableLine>(
     for (const line of turn) out.push({ line });
   }
   return out;
+}
+
+/**
+ * The turns of an item's conversation the person started: their replies are
+ * shown, so a report such a turn made is already said there (PA-36).
+ */
+export function personTurns(lines: readonly FoldableLine[]): Set<string> {
+  return new Set(
+    lines
+      .filter(
+        (line) => line.role === "person" && !isFactInput(line.inputSource),
+      )
+      .map((line) => line.id),
+  );
 }

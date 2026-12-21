@@ -1,13 +1,19 @@
 // PA-36: reports reach the person where they asked; an item's conversation
-// folds the fact turns that made no report, from structured fields only.
+// folds its fact turns and marks the reports its person turns made, from
+// structured fields only.
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import test from "node:test";
 
 register("./bundler-resolve.mjs", import.meta.url);
 
-const { foldFactTurns, homeReportViews, isFactInput, itemReportsOf } =
-  await import("../src/features/personal-agent/item-reports.ts");
+const {
+  foldFactTurns,
+  homeReportViews,
+  isFactInput,
+  itemReportsOf,
+  personTurns,
+} = await import("../src/features/personal-agent/item-reports.ts");
 const { placeByTime } =
   await import("../src/features/personal-agent/assistant-model.ts");
 
@@ -28,7 +34,7 @@ test("facts are helper reports and Foundry notices, not the person's words", () 
   assert.equal(isFactInput(notice("decision_note")), false);
 });
 
-test("consecutive unreported fact turns fold into one work log", () => {
+test("consecutive fact turns fold into one work log; person turns stay", () => {
   const lines = [
     person("s:1"),
     answer("s:a1"),
@@ -36,48 +42,45 @@ test("consecutive unreported fact turns fold into one work log", () => {
     answer("s:a2"),
     person("s:3", notice("idle")),
     answer("s:a3"),
-    person("s:4", notice("idle")),
+    person("s:4", notice("question_answer")),
     answer("s:a4"),
     person("s:5", { kind: "child_report" }),
     answer("s:a5", { streaming: true }),
   ];
-  const folded = foldFactTurns(lines, new Set(["s:4"]));
   assert.deepEqual(
-    folded.map((unit) =>
+    foldFactTurns(lines).map((unit) =>
       "worklog" in unit ? unit.worklog.map((line) => line.id) : unit.line.id,
     ),
     [
       "s:1",
       "s:a1",
       ["s:2", "s:a2", "s:3", "s:a3"],
-      // The turn that reported stays, and so does one still being written.
+      // The person's words relayed by a notice, and a turn still written.
       "s:4",
       "s:a4",
       "s:5",
       "s:a5",
     ],
   );
+  assert.deepEqual([...personTurns(lines)], ["s:1", "s:4"]);
 });
 
 test("an item's report events become its reports and name their turns", () => {
-  const { reports, reportedTurns } = itemReportsOf(
-    { id: "pai_1", text: "Budget review" },
-    [
-      { id: "pie_0", kind: "created", at: "2026-12-21T09:00:00Z" },
-      {
-        id: "pie_1",
-        kind: "report",
-        at: "2026-12-21T10:00:00Z",
-        detail: {
-          note: "The draft is ready.",
-          refs: [{ kind: "url", ref: "https://example.invalid/d" }],
-          sessionId: "sess_1",
-          inputId: "in_1",
-          deliveredTo: "home",
-        },
+  const reports = itemReportsOf({ id: "pai_1", text: "Budget review" }, [
+    { id: "pie_0", kind: "created", at: "2026-12-21T09:00:00Z" },
+    {
+      id: "pie_1",
+      kind: "report",
+      at: "2026-12-21T10:00:00Z",
+      detail: {
+        note: "The draft is ready.",
+        refs: [{ kind: "url", ref: "https://example.invalid/d" }],
+        sessionId: "sess_1",
+        inputId: "in_1",
+        deliveredTo: "home",
       },
-    ],
-  );
+    },
+  ]);
   assert.deepEqual(reports, [
     {
       id: "pie_1",
@@ -86,9 +89,10 @@ test("an item's report events become its reports and name their turns", () => {
       at: "2026-12-21T10:00:00Z",
       note: "The draft is ready.",
       refs: [{ kind: "url", ref: "https://example.invalid/d" }],
+      deliveredTo: "home",
+      turn: "sess_1:in_1",
     },
   ]);
-  assert.deepEqual([...reportedTurns], ["sess_1:in_1"]);
   assert.deepEqual(
     homeReportViews([
       {

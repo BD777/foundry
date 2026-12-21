@@ -608,6 +608,9 @@ export const personalAgent = {
     },
   },
   report: {
+    reported: "Reported to you",
+    seeOnHome: "See it on the Assistant home",
+    sentToFeishu: "Sent to Feishu",
     from: "Report from",
     toPerson: "Report to you",
     openItem: "Open item: {{title}}",

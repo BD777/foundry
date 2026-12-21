@@ -555,6 +555,9 @@ export const personalAgent: Translation<typeof en> = {
     },
   },
   report: {
+    reported: "已汇报给你",
+    seeOnHome: "在助理首页查看",
+    sentToFeishu: "已发到飞书",
     from: "来自事项",
     toPerson: "给你的汇报",
     openItem: "打开事项：{{title}}",

@@ -171,7 +171,78 @@ export async function checkItemReports(stack, page, assistant, screenshots) {
     await page.screenshot({
       path: join(screenshots, "item-report-item.png"),
     });
+
+  // A report made in a turn the person started is said by that turn's shown
+  // reply: the item's conversation marks it, the text one click away.
+  let replyTurn;
+  for (let attempt = 0; attempt < 60 && !replyTurn; attempt += 1) {
+    const entries = await stack.ownerRequest(
+      "GET",
+      `/api/assistants/${assistant.id}/inbox?itemId=${itemId}&limit=20`,
+    );
+    const entry = (
+      Array.isArray(entries) ? entries : (entries.entries ?? [])
+    ).find((candidate) => String(candidate.text ?? "").includes("接受 B 家"));
+    if (entry?.sessionId && entry?.inputId) replyTurn = entry;
+    else await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.ok(replyTurn, "the reply ran as a turn of the item's conversation");
+  const markedId = "pie_web_e2e_report_marked";
+  const markedNote = "已按你的批复选定 B 家，合同草稿明天发你。";
+  const marked = new DatabaseSync(stack.database);
+  try {
+    marked.exec("PRAGMA busy_timeout=5000");
+    marked
+      .prepare(
+        `INSERT INTO pa_item_events (id, user_id, assistant_id, item_id, at, actor, kind, detail_json)
+         VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, ?, 'assistant', 'report', ?)`,
+      )
+      .run(
+        markedId,
+        assistant.id,
+        assistant.id,
+        itemId,
+        new Date().toISOString(),
+        JSON.stringify({
+          note: markedNote,
+          deliveredTo: "home",
+          sessionId: replyTurn.sessionId,
+          inputId: replyTurn.inputId,
+        }),
+      );
+  } finally {
+    marked.close();
+  }
+  await page.reload();
+  const marker = page.locator(
+    `[data-item-report="${markedId}"][data-report-compact]`,
+  );
+  await waitOrExplain(page, marker, "the marker of the person turn's report");
+  await marker
+    .getByRole("link", { name: "See it on the Assistant home" })
+    .waitFor();
+  assert.equal(
+    await marker.getByText(markedNote).count(),
+    0,
+    "the marker does not repeat the report",
+  );
+  const toggle = marker.getByRole("button", { name: "Reported to you" });
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  await toggle.press("Enter");
+  await marker.getByText(markedNote).waitFor();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(
+    await page
+      .locator(`[data-item-report="${reportId}"]:not([data-report-compact])`)
+      .count(),
+    1,
+    "a report no shown reply carries stays in full",
+  );
+  if (screenshots)
+    await page.screenshot({
+      path: join(screenshots, "item-report-item-marker.png"),
+    });
   console.log(
-    "✔ item-reports: a home report shows signed at 1280/390, its reply reaches the item's conversation quoting it, and the item shows the report",
+    "✔ item-reports: a home report shows signed at 1280/390, its reply reaches the item's conversation quoting it, the item shows the report, and a person turn's report is a marker that expands",
   );
 }

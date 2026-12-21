@@ -1,9 +1,16 @@
-import { ArrowRight, CornerDownRight, Reply } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  CornerDownRight,
+  Reply,
+} from "lucide-react";
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   PersonalAgentHomeReport,
   PersonalAgentItemDeliverableRef,
+  PersonalAgentItemReportDelivery,
 } from "@bd777/foundry-protocol";
 import { QuestionProse } from "../../components/conversation/question-fields";
 import { DocumentRefs } from "../../components/workspace/document-refs";
@@ -23,6 +30,10 @@ export interface ItemReportView {
   refs?: PersonalAgentItemDeliverableRef[];
   /** The person's replies to it, sent to the item's conversation. */
   replies?: PersonalAgentHomeReport["replies"];
+  /** Where Foundry delivered it. */
+  deliveredTo?: PersonalAgentItemReportDelivery;
+  /** The turn that made it: its session and input ids, joined by a colon. */
+  turn?: string;
 }
 
 /**
@@ -35,8 +46,17 @@ export function ItemReportMessage({
   report,
   onReply,
   signed = true,
+  compact = false,
+  homeHref,
 }: {
   report: ItemReportView;
+  /**
+   * Made in a turn whose reply is shown: a marker that says it reached the
+   * person, the report itself one click away.
+   */
+  compact?: boolean;
+  /** The Assistant home, where a report delivered there is read. */
+  homeHref?: string;
   /** Sends the person's reply to the item's conversation (the home only). */
   onReply?: (report: ItemReportView, text: string) => Promise<void>;
   /** Names the item it is from; its own conversation needs no signature. */
@@ -48,6 +68,8 @@ export function ItemReportMessage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const fieldId = useId();
+  const bodyId = useId();
+  const [expanded, setExpanded] = useState(false);
   const replies = report.replies ?? [];
 
   async function submit(event?: FormEvent) {
@@ -75,6 +97,70 @@ export function ItemReportMessage({
     }
   }
 
+  const body = (
+    <>
+      <QuestionProse
+        clamp={8}
+        moreLabel={t("report.showMore")}
+        size="sm"
+        tone="ink"
+      >
+        {report.note}
+      </QuestionProse>
+      {report.refs?.length ? (
+        <DocumentRefs label={t("report.refs")} refs={report.refs} />
+      ) : null}
+    </>
+  );
+
+  if (compact)
+    return (
+      <div
+        className="grid min-w-0 gap-2"
+        data-item-report={report.id}
+        data-report-compact=""
+      >
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs text-ink-muted">
+          <Button
+            aria-controls={bodyId}
+            aria-expanded={expanded}
+            className="text-ink-muted hover:text-ink"
+            onClick={() => setExpanded((open) => !open)}
+            size="inline"
+            variant="ghost"
+          >
+            {expanded ? (
+              <ChevronDown aria-hidden="true" size={12} />
+            ) : (
+              <ChevronRight aria-hidden="true" size={12} />
+            )}
+            {t("report.reported")}
+          </Button>
+          {report.deliveredTo === "home" && homeHref ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <AppLink
+                className="text-ink-muted underline-offset-2 hover:text-brand hover:underline"
+                href={homeHref}
+              >
+                {t("report.seeOnHome")}
+              </AppLink>
+            </>
+          ) : report.deliveredTo === "feishu" ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{t("report.sentToFeishu")}</span>
+            </>
+          ) : null}
+        </div>
+        {expanded ? (
+          <div className="grid min-w-0 gap-2" id={bodyId}>
+            {body}
+          </div>
+        ) : null}
+      </div>
+    );
+
   return (
     <div className="grid min-w-0 gap-2" data-item-report={report.id}>
       {signed ? (
@@ -98,17 +184,7 @@ export function ItemReportMessage({
           {t("report.toPerson")}
         </div>
       )}
-      <QuestionProse
-        clamp={8}
-        moreLabel={t("report.showMore")}
-        size="sm"
-        tone="ink"
-      >
-        {report.note}
-      </QuestionProse>
-      {report.refs?.length ? (
-        <DocumentRefs label={t("report.refs")} refs={report.refs} />
-      ) : null}
+      {body}
       {replies.length ? (
         <div
           className="flex min-w-0 items-start gap-1.5 text-xs text-ink-muted"

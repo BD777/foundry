@@ -126,10 +126,7 @@ export function ItemConversation({
     item.holderSessionId,
   );
 
-  const { reports, reportedTurns } = useMemo(
-    () => itemReportsOf(item, events),
-    [item, events],
-  );
+  const reports = useMemo(() => itemReportsOf(item, events), [item, events]);
 
   const inline = useInlineDetails(sidebarCollapsed);
   const [columnOpen, setColumnOpen] = useState(
@@ -317,7 +314,6 @@ export function ItemConversation({
               knownItems={[item]}
               notify={notify}
               readOnly={Boolean(item.archivedAt)}
-              reportedTurns={reportedTurns}
               reports={reports}
               turnOutlineHost={turnOutlineHost}
               workspaces={workspaces}

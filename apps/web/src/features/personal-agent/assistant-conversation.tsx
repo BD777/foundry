@@ -48,7 +48,8 @@ import { deliverableCount, itemConclusionHeadline } from "./items-model";
 import { activityLabel } from "./items-marks";
 import { ProposalCard } from "./proposal-card";
 import { ItemReportMessage, type ItemReportView } from "./item-report-message";
-import { foldFactTurns } from "./item-reports";
+import { foldFactTurns, personTurns } from "./item-reports";
+import { pathForAppRoute } from "../../lib/routes";
 import { ItemWorkLog } from "./item-work-log";
 import type { useAssistantConversation } from "./use-assistant-conversation";
 import {
@@ -97,7 +98,6 @@ type ProposalActions = {
 const noProposals: PersonalAgentProposal[] = [];
 const noMessages: ChatMessageItem[] = [];
 const noReports: ItemReportView[] = [];
-const noTurns: ReadonlySet<string> = new Set();
 
 /**
  * The items each of the person's messages started (DEV-414): an item records
@@ -227,7 +227,6 @@ export function AssistantConversation({
   onReplyToReport,
   proposalActions,
   readOnly,
-  reportedTurns = noTurns,
   reports = noReports,
   turnOutlineHost,
   workspaces,
@@ -258,8 +257,6 @@ export function AssistantConversation({
    * the home those delivered there, in an item's conversation its own.
    */
   reports?: ItemReportView[];
-  /** In an item's conversation: the turns (session:input) that reported. */
-  reportedTurns?: ReadonlySet<string>;
   /** On the home: sends a reply to a report into its item's conversation. */
   onReplyToReport?: (report: ItemReportView, text: string) => Promise<void>;
   /** Place the transcript outline in a host header. */
@@ -426,11 +423,13 @@ export function AssistantConversation({
         .filter((entry) => entry.nextSessionId)
         .map((entry) => [entry.nextSessionId!, entry]),
     );
-    // In an item's conversation, the turns Foundry facts started that told
-    // the person nothing fold into a work log (PA-36).
+    // In an item's conversation, the turns Foundry facts started fold into a
+    // work log; what they reported stays out of it in full. A report made in
+    // a turn the person started is said by its shown reply: a marker (PA-36).
+    const spokenTurns = itemId ? personTurns(visibleLines) : new Set<string>();
     const units = (
       itemId
-        ? foldFactTurns(visibleLines, reportedTurns)
+        ? foldFactTurns(visibleLines)
         : visibleLines.map((line) => ({ line }))
     ).map((unit) => ({
       unit,
@@ -448,6 +447,10 @@ export function AssistantConversation({
           copyText: report.note,
           text: (
             <ItemReportMessage
+              compact={Boolean(
+                itemId && report.turn && spokenTurns.has(report.turn),
+              )}
+              homeHref={pathForAppRoute({ view: "assistant", assistantId })}
               onReply={itemId ? undefined : onReplyToReport}
               report={report}
               signed={!itemId}
@@ -621,7 +624,6 @@ export function AssistantConversation({
     proposals,
     onAnswerProposal,
     reports,
-    reportedTurns,
     onReplyToReport,
     t,
   ]);
