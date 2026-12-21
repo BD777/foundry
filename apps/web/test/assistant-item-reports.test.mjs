@@ -26,8 +26,11 @@ const person = (id, inputSource, extra = {}) => ({
 });
 const answer = (id, extra = {}) => ({ id, role: "assistant", ...extra });
 
-test("facts are helper reports and Foundry notices, not the person's words", () => {
+test("facts are everything but the person and the notices relaying their words", () => {
   assert.equal(isFactInput(undefined), false);
+  assert.equal(isFactInput({ kind: "person" }), false);
+  assert.equal(isFactInput({ kind: "session" }), true);
+  assert.equal(isFactInput({ kind: "scheduled" }), true);
   assert.equal(isFactInput({ kind: "child_report" }), true);
   assert.equal(isFactInput(notice("idle")), true);
   assert.equal(isFactInput(notice("question_answer")), false);
@@ -36,6 +39,8 @@ test("facts are helper reports and Foundry notices, not the person's words", () 
 
 test("consecutive fact turns fold into one work log; person turns stay", () => {
   const lines = [
+    person("s:0", { kind: "session" }),
+    answer("s:a0"),
     person("s:1"),
     answer("s:a1"),
     person("s:2", { kind: "child_report" }),
@@ -52,6 +57,8 @@ test("consecutive fact turns fold into one work log; person turns stay", () => {
       "worklog" in unit ? unit.worklog.map((line) => line.id) : unit.line.id,
     ),
     [
+      // The main conversation's brief is a fact too.
+      ["s:0", "s:a0"],
       "s:1",
       "s:a1",
       ["s:2", "s:a2", "s:3", "s:a3"],

@@ -52,18 +52,18 @@ export function homeReportViews(
 const personWordsNotices = new Set(["question_answer", "decision_note"]);
 
 /**
- * Whether a turn's input is a Foundry fact rather than the person: a
- * helper's turn-end report or a Foundry notice (idle facts, a linked chat's
- * turns, operations), but not one that relays the person's own words.
+ * Whether a turn's input is a fact rather than the person: anything another
+ * session, a schedule, a channel or Foundry started (a brief or steer from
+ * the main conversation, a helper's report, a notice), except a notice that
+ * relays the person's own words. An input with no source is the person's.
  */
 export function isFactInput(
   source: AgentSessionInputSource | undefined,
 ): boolean {
-  if (!source) return false;
-  if (source.kind === "child_report") return true;
-  return (
+  if (!source || source.kind === "person") return false;
+  return !(
     source.kind === "foundry_notice" &&
-    !personWordsNotices.has(source.noticeKind ?? "")
+    personWordsNotices.has(source.noticeKind ?? "")
   );
 }
 
