@@ -96,6 +96,16 @@ async function assertNoHorizontalOverflow(page, label) {
   );
 }
 
+// A picker insertion puts the caret back on the next frame. fill() selects
+// the text and then inserts in a second step, so that pending caret restore
+// can land between them, collapse the selection and append the new text to
+// the old (CI run 50837828697 sent "@workspace @workspace …").
+async function composerSettled(page) {
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
+  );
+}
+
 async function checkAssistantSlashSkills(stack, page, assistant) {
   const workspaces = await stack.request("GET", "/api/workspaces");
   const workspace = workspaces.find(({ id }) => id !== assistant.workspaceId);
@@ -154,6 +164,7 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   await projectLabel.waitFor();
   const displayedReference = await projectLabel.textContent();
   await itemComposer.press("Enter");
+  await composerSettled(page);
   check(
     (await itemComposer.inputValue()) === `${displayedReference} `,
     "selecting a project skill should insert the displayed reference and a space",
@@ -178,6 +189,7 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   await assistantComposer.fill("/assistant-proj");
   await page.getByText("/assistant-projects", { exact: true }).waitFor();
   await assistantComposer.press("Tab");
+  await composerSettled(page);
   const selected = await assistantComposer.inputValue();
   check(
     selected === "/assistant-projects ",
@@ -191,6 +203,7 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   const workspaceOption = page.getByRole("option", { name: /^@/ }).first();
   await workspaceOption.waitFor();
   await assistantComposer.press("Enter");
+  await composerSettled(page);
   const workspaceToken = await assistantComposer.inputValue();
   check(
     workspaceToken.startsWith("@"),
@@ -280,6 +293,7 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   await assistantComposer.fill("@");
   await workspaceOption.waitFor();
   await assistantComposer.press("Enter");
+  await composerSettled(page);
   const task =
     (await assistantComposer.inputValue()) +
     "Compare the synthetic source totals.";
