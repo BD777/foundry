@@ -1,6 +1,6 @@
 # Foundry Devlog
 
-2026-12-21 Protocol / Server / Web / Prompt：[DEV-424 事项向本人提出处汇报](DEV-424-item-reports.md)（PA-36，含 PA-22）。新增 `update_list op=report`：汇报存为一条事项事件，按本人提出事项的地方送达（首页按时间显示并置未读；飞书单聊发 Bot 卡片；其余只在事项对话），不成为任何会话的输入。`needs_you op=tell` 移除，结项不再生成 `item_done` 卡，旧行仍可读、可关闭。首页事项卡改为实时卡片，按来源会话读取；汇报可直接回复，回复以引用形式进入事项对话；事项对话里未汇报的事实回合折叠。提示词 `2026-12-21.1`，总量变小。dev Server `27652f47f59349b5`、Web `d383bb55176f11a6` 已发布。封闭 E2E 与 e2e-alice 真实闭环通过，包括首页汇报、回复和二次汇报。待本人验收；飞书送达未做真机验证。
+2026-12-21 Protocol / Server / Web / Prompt：[DEV-424 事项向本人提出处汇报](DEV-424-item-reports.md)（PA-36，含 PA-22）。新增 `update_list op=report`：汇报存为一条事项事件，按本人提出事项的地方送达（首页按时间显示并置未读；飞书单聊发 Bot 卡片；其余只在事项对话），不成为任何会话的输入。`needs_you op=tell` 移除，结项不再生成 `item_done` 卡，旧行仍可读、可关闭。首页事项卡改为实时卡片，按来源会话读取；汇报可直接回复，回复以引用形式进入事项对话；事项对话里未汇报的事实回合折叠。提示词 `2026-12-21.1`，总量变小。事项对话里，本人发起那一轮的汇报显示为可展开的标记，避免同一结论出现两次。dev Server `27652f47f59349b5`、Web `2417b79a4962cbe8` 已发布。封闭 E2E 与 e2e-alice 真实闭环通过，包括首页汇报、回复和二次汇报。待本人验收；飞书送达未做真机验证。
 
 2026-12-15 Server / Web / Worker / Protocol：[DEV-422 事项活动状态、模块重整与切换性能](DEV-422-item-activity-and-modules.md)（设计稿，待本人确认）。两个助理事项停摆无人知晓（holder Gemini 400 失败；`dispatch_item` 被自身 `update_list` 以 `intent_changed` 取消）、三处状态打架、事项切换慢。方案：服务端唯一推导 `item.activity` 与升级器、领域规则从存储层/httpapi 收拢到 `personalagent/item`、事项对话复用 Chat 的窗口化 transcript 与共享缓存。Roadmap PA-25–PA-30、RT-5。
 
