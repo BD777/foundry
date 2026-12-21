@@ -38,7 +38,20 @@ import {
 import { serverErrorText } from "../../lib/errors";
 import type { ToastTone } from "../../components/ui/toast";
 import { channelChatsHref } from "../../lib/in-app-navigation";
-import { readAssistantChannels } from "../../live";
+import {
+  assistantHomeReports,
+  assistantItems,
+  readAssistantChannels,
+  useLive,
+} from "../../live";
+import { capturePersonalAgentInbox } from "../../api/personal-agent";
+import {
+  annotatedPromptText,
+  sentAnnotation,
+  type ConversationAnnotation,
+} from "../../components/conversation/annotations";
+import { homeReportViews } from "./item-reports";
+import { reportQuote, type ItemReportView } from "./item-report-message";
 import {
   answerableProposal,
   channelCommand,
@@ -154,13 +167,48 @@ function AssistantHomeReady({
     agent.formerWorkspaceIds,
   );
   const focus = useHomeMessageFocus(conversation);
-  // The items a handoff can name: the open ones and those updated today.
+  // The items a handoff can name: those the shown sessions started (read by
+  // message from the Server, PA-22), the open ones and those updated today.
+  const sourceSession = useMemo(
+    () => conversation.shownSessionIds.slice(-50),
+    [conversation.shownSessionIds],
+  );
+  const startedItems = useLive(
+    assistantItems,
+    { assistantId: agent.id, query: { sourceSession } },
+    { enabled: sourceSession.length > 0 },
+  );
   const knownItems = useMemo(
     () => [
+      ...(startedItems.data?.items ?? []),
       ...(assistant.openItems.value?.items ?? []),
       ...(assistant.todayItems.value?.items ?? []),
     ],
-    [assistant.openItems.value, assistant.todayItems.value],
+    [startedItems.data, assistant.openItems.value, assistant.todayItems.value],
+  );
+  // What items reported to the person here (PA-36); a reply goes to the
+  // item's conversation, quoting the report like a chat quote.
+  const homeReports = useLive(assistantHomeReports, { assistantId: agent.id });
+  const reports = useMemo(
+    () => homeReportViews(homeReports.data?.reports),
+    [homeReports.data],
+  );
+  const replyToReport = useCallback(
+    async (report: ItemReportView, text: string) => {
+      const annotation: ConversationAnnotation = {
+        id: crypto.randomUUID(),
+        sourceEventId: report.id,
+        selectedText: reportQuote(report.note),
+        messageAt: report.at,
+      };
+      await capturePersonalAgentInbox(agent.id, {
+        itemId: report.itemId,
+        messageId: crypto.randomUUID(),
+        text: annotatedPromptText(text, [annotation]),
+        annotations: [sentAnnotation(annotation)],
+      });
+    },
+    [agent.id],
   );
   // The channels this assistant reads: a quiet way into each channel
   // workspace's conversations (DEV-234).
@@ -457,6 +505,8 @@ function AssistantHomeReady({
           notify={notify}
           onMessageFocused={focus.onMessageFocused}
           onOpenStartedChat={onOpenStartedChat}
+          onReplyToReport={replyToReport}
+          reports={reports}
           proposalActions={{
             proposals: assistant.proposals,
             onAnswer: assistant.answer,

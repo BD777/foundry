@@ -3,6 +3,7 @@ import type {
   BrowserEventPayloads,
   AssistantHomeUnread,
   ConversationBreak,
+  PersonalAgentHomeReports,
   PersonalAgentInboxEntry,
   PersonalAgentOperationSummary,
   PersonalAgentItem,
@@ -18,6 +19,7 @@ import {
   getAssistantHomeUnread,
   getPersonalAgent,
   getPersonalAgentItem,
+  listAssistantHomeReports,
   listConversationBreaks,
   listPersonalAgentInbox,
   listPersonalAgentItems,
@@ -61,6 +63,38 @@ export const assistantHomeUnread = defineLiveResource<
 
 /** How long the events of one burst are gathered into one read. */
 const assistantReadDelayMs = 400;
+
+/** How many reports the home holds: the newest, shown by their time. */
+export const assistantHomeReportsLimit = 200;
+
+/**
+ * The reports items made that Foundry delivered to the home (PA-36). A new
+ * one marks the home unread (announced as assistantUnread); a reply quoting
+ * one is a message in its item's conversation (assistantInbox); an item's
+ * title is an item write (assistantItems).
+ */
+export const assistantHomeReports = defineLiveResource<
+  PersonalAgentHomeReports,
+  { assistantId: string }
+>({
+  name: "assistantHomeReports",
+  scope: "account",
+  read: ({ assistantId }, signal) =>
+    listAssistantHomeReports(
+      assistantId,
+      { limit: assistantHomeReportsLimit },
+      { signal },
+    ),
+  changedBy: {
+    account_data_changed: ({ resources }) =>
+      resources.includes("assistantUnread") ||
+      resources.includes("assistantInbox") ||
+      resources.includes("assistantItems")
+        ? "read"
+        : undefined,
+  },
+  readDelayMs: assistantReadDelayMs,
+});
 
 /**
  * A helper session of the assistant (it was started by another session): its

@@ -464,42 +464,43 @@ func TestNeedsYouStoppedAssistantKeepsItsItems(t *testing.T) {
 	}
 }
 
-// A session tells the person something that needs no decision (DEV-278):
-// one dismissable row in Needs you, the same note kept once, and no reply
-// to anything.
-func TestNeedsYouTellPutsOneDismissableNote(t *testing.T) {
+// News for the person is an item's report now (PA-36): needs_you has no
+// tell, and a note an older build put in Needs you stays listed, uncounted,
+// and dismissable.
+func TestNeedsYouLegacyNoteStaysDismissableAndTellIsGone(t *testing.T) {
 	t.Parallel()
 	f := newNeedsYouFixture(t)
 	const note = "The image did not make it into the thread."
-
-	text, failed := f.needsYou(t, map[string]any{"op": "tell", "note": note})
-	if failed || !strings.Contains(text, `"told"`) || !strings.Contains(text, note) {
+	if text, failed := f.needsYou(t, map[string]any{"op": "tell", "note": note}); !failed || !strings.Contains(text, "op is list, ask, answer, hand_over or resolve") {
 		t.Fatalf("tell = %s (failed %v)", text, failed)
 	}
-	list, _ := f.open(t)
-	if len(list.Items) != 1 {
-		t.Fatalf("items = %+v", list.Items)
+	if list, _ := f.open(t); len(list.Items) != 0 {
+		t.Fatalf("a refused tell recorded items: %+v", list.Items)
 	}
-	item := list.Items[0]
-	if item.Source != store.PendingSourceNotice || item.SessionID != f.conversation.ID ||
-		store.PendingHandledBy(item.PendingItem) != store.PendingHandlerPerson || item.Note != note {
-		t.Fatalf("notice = %+v", item)
+	agent, err := f.server.store.GetPersonalAgent(context.Background(), f.aliceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, _, err := f.db.RecordPendingItem(context.Background(), store.PendingItem{
+		UserID: f.aliceID, AssistantID: agent.ID, WorkspaceID: f.conversation.WorkspaceID, SessionID: f.conversation.ID,
+		Source: store.PendingSourceNotice, Key: "notice:legacy", Title: note, Excerpt: note,
+		Handler: store.PendingHandlerPerson, Note: note, HandedReason: store.PendingHandedByAssistant,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := f.open(t)
+	if len(list.Items) != 1 || list.Items[0].Source != store.PendingSourceNotice || list.Items[0].Note != note {
+		t.Fatalf("items = %+v", list.Items)
 	}
 	// A note asks for nothing: it is listed, not counted as a request.
 	if list.Open != 0 || list.NoticeOpen != 1 || list.AssistantOpen != 0 {
 		t.Fatalf("counts: open %d notes %d assistant %d", list.Open, list.NoticeOpen, list.AssistantOpen)
 	}
-	// The same note from the same conversation stays one open item.
-	if _, failed := f.needsYou(t, map[string]any{"op": "tell", "note": note}); failed {
-		t.Fatal("repeating a note failed")
-	}
-	if list, _ = f.open(t); len(list.Items) != 1 || list.Items[0].Occurrences != 1 {
-		t.Fatalf("repeat stacked: %+v", list.Items)
-	}
 
 	// The person dismisses it like any other item.
 	raw := strings.NewReader(`{"state":"dismissed"}`)
-	request := httptest.NewRequest(http.MethodPost, "/api/pending-items/"+item.ID+"/state", raw)
+	request := httptest.NewRequest(http.MethodPost, "/api/pending-items/"+legacy.ID+"/state", raw)
 	request.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
 	f.server.testActor = &Actor{Kind: ActorAccount, Account: &store.User{ID: f.aliceID}}
@@ -511,25 +512,9 @@ func TestNeedsYouTellPutsOneDismissableNote(t *testing.T) {
 	if _, open := f.open(t); len(open) != 0 {
 		t.Fatalf("dismissed notice still open: %+v", open)
 	}
-	stored, err := f.db.GetPendingItem(context.Background(), f.aliceID, item.ID)
+	stored, err := f.db.GetPendingItem(context.Background(), f.aliceID, legacy.ID)
 	if err != nil || stored.State != store.PendingDismissed || stored.Outcome != store.PendingOutcomePersonDismissedNotNeeded {
 		t.Fatalf("dismissed notice = %+v (%v)", stored, err)
-	}
-}
-
-// tell only takes a conversation of this assistant, and only a note.
-func TestNeedsYouTellRefusesOtherSessionsAndAnEmptyNote(t *testing.T) {
-	t.Parallel()
-	f := newNeedsYouFixture(t)
-	if text, failed := f.needsYou(t, map[string]any{"op": "tell", "note": ""}); !failed || !strings.Contains(text, "note") {
-		t.Fatalf("empty note = %s (failed %v)", text, failed)
-	}
-	// The helper is not the assistant's own conversation.
-	if text, failed := f.needsYou(t, map[string]any{"op": "tell", "sessionId": f.helper.ID, "note": "news"}); !failed {
-		t.Fatalf("tell from a helper = %s", text)
-	}
-	if list, _ := f.open(t); len(list.Items) != 0 {
-		t.Fatalf("refused tells recorded items: %+v", list.Items)
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
-	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/flow"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 	"github.com/foundry-dev/foundry/apps/server/internal/textcut"
 )
@@ -66,51 +64,11 @@ func (s *Server) needsYouForMCP(call mcpCall) (string, error) {
 		}
 	case "answer":
 		return s.answerNeedsYou(call, scope, itemID)
-	case "tell":
-		if note == "" || utf8.RuneCountInString(note) > needsYouNoteLimit {
-			return "", &statusError{http.StatusBadRequest, fmt.Errorf("tell needs a note for the person of 1 to %d characters", needsYouNoteLimit)}
-		}
-		if itemID != "" {
-			return "", &statusError{http.StatusBadRequest, fmt.Errorf("tell takes a sessionId, not an itemId")}
-		}
-		target := sessionID
-		if target == "" {
-			target = scope.SessionID
-		}
-		if target == "" {
-			return "", &statusError{http.StatusBadRequest, fmt.Errorf("tell needs the session with the news")}
-		}
-		session, err := s.store.GetAgentSessionSummary(ctx, target)
-		if err != nil {
-			return "", &statusError{http.StatusNotFound, fmt.Errorf("session %s not found", target)}
-		}
-		agent, ok := s.assistant.Conversation(ctx, session)
-		if !ok || agent.ID != scope.Agent.ID {
-			return "", &statusError{http.StatusForbidden, fmt.Errorf("only one of this assistant's own conversations can tell the person")}
-		}
-		item, changed, err := s.store.RecordPendingItem(ctx, store.PendingItem{
-			UserID: user, AssistantID: agent.ID, WorkspaceID: session.WorkspaceID, SessionID: session.ID,
-			Source: store.PendingSourceNotice, Key: flow.Key("notice", user, session.ID, note),
-			Title: pendingTitle(note), Excerpt: textcut.Excerpt(note, pendingExcerptLimit),
-			Handler: store.PendingHandlerPerson, Note: note,
-			HandedReason: store.PendingHandedByAssistant, HandedAt: formatPendingTime(time.Now()),
-		})
-		if err != nil {
-			return "", err
-		}
-		// One Feishu post per new note; a repeat of the same note only
-		// refreshes its open item.
-		if changed {
-			if _, err := s.assistant.TellPerson(ctx, agent, session, note); err != nil {
-				log.Printf("personal agent %s: tell the person: %v", agent.ID, err)
-			}
-		}
-		return encodeJSON(map[string]any{"told": s.needsYouLineOf(ctx, item)})
 	case "ask":
 		return s.askNeedsYou(call, scope)
 	case "resolve":
 	default:
-		return "", &statusError{http.StatusBadRequest, fmt.Errorf("op is list, ask, answer, hand_over, tell or resolve")}
+		return "", &statusError{http.StatusBadRequest, fmt.Errorf("op is list, ask, answer, hand_over or resolve")}
 	}
 	if itemID != "" && (op == "hand_over" || op == "resolve") {
 		if item, err := s.store.GetPendingItem(ctx, user, itemID); err == nil {

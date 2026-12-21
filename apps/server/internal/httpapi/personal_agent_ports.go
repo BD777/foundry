@@ -336,8 +336,8 @@ func (c assistantChannel) NoticeAboutItem(ctx context.Context, item store.Pendin
 	c.s.noticeAboutItem(ctx, item)
 }
 
-func (c assistantChannel) TellPerson(ctx context.Context, agent store.PersonalAgent, note, sessionURL string) (bool, error) {
-	return c.s.feishu.TellPerson(ctx, agent, note, sessionURL)
+func (c assistantChannel) TellPerson(ctx context.Context, agent store.PersonalAgent, title, note, link string) (bool, error) {
+	return c.s.feishu.TellPerson(ctx, agent, title, note, link)
 }
 
 // assistantAccounts is assistant.Accounts: runAccounts and the tools'

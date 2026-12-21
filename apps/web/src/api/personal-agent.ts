@@ -5,6 +5,7 @@ import type {
   AssistantFileRevert,
   AssistantFileWrite,
   AssistantHomeUnread,
+  PersonalAgentHomeReports,
   AssistantComposerSkills,
   ConversationBreak,
   AssistantInstructionsDefault,
@@ -141,6 +142,25 @@ export function getAssistantHomeUnread(
 ): Promise<AssistantHomeUnread> {
   return sharedGetJSON(
     `${personalAgentApiBase(assistantId)}/home-unread`,
+    options,
+  );
+}
+
+/**
+ * The reports items made that Foundry delivered to the home (PA-36), oldest
+ * first: those made at or after `since`, the newest `limit` of them.
+ */
+export function listAssistantHomeReports(
+  assistantId: string | undefined,
+  query: { since?: string; limit?: number } = {},
+  options: RequestOptions = {},
+): Promise<PersonalAgentHomeReports> {
+  const params = new URLSearchParams();
+  if (query.since) params.set("since", query.since);
+  if (query.limit) params.set("limit", String(query.limit));
+  const search = params.toString();
+  return sharedGetJSON(
+    `${personalAgentApiBase(assistantId)}/home-reports${search ? `?${search}` : ""}`,
     options,
   );
 }
@@ -436,6 +456,11 @@ export interface PersonalAgentItemsQuery {
   starred?: boolean;
   /** The starred items first, each part newest updated first. */
   starredFirst?: boolean;
+  /**
+   * The items whose source message is in one of these sessions (at most
+   * 50), in any view, archived included (PA-36).
+   */
+  sourceSession?: readonly string[];
   /** Default 50, at most 200. */
   limit?: number;
   offset?: number;
@@ -443,8 +468,13 @@ export interface PersonalAgentItemsQuery {
 
 function itemsQuery(query: PersonalAgentItemsQuery): string {
   const params = new URLSearchParams();
-  for (const [name, value] of Object.entries(query))
+  for (const [name, value] of Object.entries(query)) {
+    if (Array.isArray(value)) {
+      for (const each of value) params.append(name, String(each));
+      continue;
+    }
     if (value !== undefined && value !== "") params.set(name, String(value));
+  }
   const search = params.toString();
   return search ? `?${search}` : "";
 }

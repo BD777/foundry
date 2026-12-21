@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,14 +12,15 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
-func TestItemDoneRecordsNeedsYouNoticeForAssistantNotPerson(t *testing.T) {
+// An item's completion opens no Needs-you notice (PA-36): the item's last
+// report tells the person. A notice an older build opened still closes with
+// its item when the item reopens or is deleted.
+func TestItemDoneOpensNoNoticeAndLegacyNoticeStillResolves(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
 	agent := defaultAssistantOf(t, f.server, f.aliceID)
 
-	// Assistant marks an open item done: a Needs you completion card is created
-	// with the item's summary and survives settleClosedItemCards (DEV-396).
 	item := addItem(t, f, agent, "Verify Limen token mode", store.PersonalAgentItemOwnerAssistant)
 	holder := f.startSession(t, "ws_alice", "", "follow limen token verification")
 	helper := f.startSession(t, "ws_alice", holder.ID, "inspect limen auth")
@@ -37,251 +37,75 @@ func TestItemDoneRecordsNeedsYouNoticeForAssistantNotPerson(t *testing.T) {
 	if _, _, err := f.server.store.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorSession, agent.ID, item.ID, holder.ID); err != nil {
 		t.Fatal(err)
 	}
+	itemDoneCards := func(itemID string) []store.PendingItem {
+		t.Helper()
+		open, err := f.server.store.ListPendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cards []store.PendingItem
+		for _, card := range open {
+			if card.Source == store.PendingSourceItemDone && card.WaitItemID == itemID {
+				cards = append(cards, card)
+			}
+		}
+		return cards
+	}
 	current, err := f.server.store.GetPersonalAgentItem(ctx, agent.ID, item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	conclusion := "Limen only accepts setup-token; no separate 1-year license code is needed."
 	if _, answer, failed := f.updateItem(t, f.mint(t, holder.ID), "update", map[string]any{
-		"id":       item.ID,
-		"revision": current.Revision,
-		"status":   store.PersonalAgentItemDone,
-		"summary":  conclusion,
-		"plan": map[string]any{
-			"mode":     "execute",
-			"progress": "review",
-			"evidence": []map[string]any{{"kind": "session", "ref": helper.ID, "summary": conclusion, "observedAt": time.Now().UTC().Format(time.RFC3339)}},
-		},
+		"id": item.ID, "revision": current.Revision, "status": store.PersonalAgentItemDone, "summary": conclusion,
+		"plan": map[string]any{"mode": "execute", "progress": "review",
+			"evidence": []map[string]any{{"kind": "session", "ref": helper.ID, "summary": conclusion, "observedAt": time.Now().UTC().Format(time.RFC3339)}}},
 	}); failed {
 		t.Fatalf("assistant close item failed: %s", answer)
 	}
+	if cards := itemDoneCards(item.ID); len(cards) != 0 {
+		t.Fatalf("closing opened item_done cards: %+v", cards)
+	}
 
-	// DEV-396 closed-card settlement must keep the completion notice open.
-	f.server.settleClosedItemCards(ctx, agent.ID, []string{item.ID})
-
-	openCards, err := f.server.store.ListPendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", -1)
+	legacy, _, err := f.server.store.RecordPendingItem(ctx, store.PendingItem{
+		UserID: f.aliceID, AssistantID: agent.ID, WorkspaceID: agent.WorkspaceID, Source: store.PendingSourceItemDone,
+		Key: store.ItemDonePendingKey(item.ID), Title: item.Text, Note: conclusion, WaitItemID: item.ID,
+		Handler: store.PendingHandlerPerson, HandedReason: store.PendingHandedByAssistant,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var doneCard store.PendingItem
-	for _, card := range openCards {
-		if card.Source == store.PendingSourceItemDone && card.WaitItemID == item.ID {
-			doneCard = card
-		}
-	}
-	if doneCard.ID == "" {
-		t.Fatalf("expected open item_done pending card for %s, got %+v", item.ID, openCards)
-	}
-	if doneCard.Title != item.Text || doneCard.Note != conclusion || doneCard.Handler != store.PendingHandlerPerson {
-		t.Fatalf("unexpected item_done card: %+v", doneCard)
-	}
-
-	// item_done is counted in Needs you (waitsOnPerson) but is not a blocking
-	// open-item request in needsYouByItem.
-	if !assistant.WaitsOnPerson(doneCard) {
-		t.Fatal("item_done card should count in Needs you")
-	}
-	byItem, err := f.server.needsYouByItem(ctx, f.aliceID)
+	links, err := f.server.assistant.ReadPendingLinks(ctx, f.aliceID, []store.PendingItem{legacy})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(byItem[item.ID]) != 0 {
-		t.Fatalf("item_done card should not block needsYouByItem: %+v", byItem[item.ID])
+	if link, _ := links.Resolve(legacy); link.ItemID != item.ID || link.Text != item.Text {
+		t.Fatalf("resolved legacy item_done link = %+v, want %s", link, item.ID)
 	}
-
-	// Pending API resolves itemId / itemText from WaitItemID even when closed.
-	links, err := f.server.assistant.ReadPendingLinks(ctx, f.aliceID, []store.PendingItem{doneCard})
-	if err != nil {
-		t.Fatal(err)
-	}
-	link, _ := links.Resolve(doneCard)
-	if link.ItemID != item.ID || link.Text != item.Text {
-		t.Fatalf("resolved item_done link = %+v, want %s", link, item.ID)
-	}
-
-	// Reopening the item supersedes the completion card.
 	current, err = f.server.store.GetPersonalAgentItem(ctx, agent.ID, item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, answer, failed := f.updateItem(t, f.mint(t, holder.ID), "update", map[string]any{
-		"id":       item.ID,
-		"revision": current.Revision,
-		"status":   store.PersonalAgentItemOpen,
-		"reason":   "Need to check token copy workflow too",
+		"id": item.ID, "revision": current.Revision, "status": store.PersonalAgentItemOpen, "reason": "Need to check token copy workflow too",
 	}); failed {
 		t.Fatalf("reopen item failed: %s", answer)
 	}
-	reopenedCard, err := f.server.store.GetPendingItem(ctx, f.aliceID, doneCard.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reopenedCard.State != store.PendingSuperseded {
-		t.Fatalf("item_done state after reopen = %s, want superseded", reopenedCard.State)
+	if reopened, err := f.server.store.GetPendingItem(ctx, f.aliceID, legacy.ID); err != nil || reopened.State != store.PendingSuperseded {
+		t.Fatalf("legacy item_done after reopen = %+v (%v), want superseded", reopened, err)
 	}
 
-	// Closing again opens a fresh completion card (distinct ClosedAt -> EventID).
-	time.Sleep(2 * time.Millisecond)
-	current, err = f.server.store.GetPersonalAgentItem(ctx, agent.ID, item.ID)
+	second, _, err := f.server.store.RecordPendingItem(ctx, store.PendingItem{
+		UserID: f.aliceID, AssistantID: agent.ID, WorkspaceID: agent.WorkspaceID, Source: store.PendingSourceItemDone,
+		Key: store.ItemDonePendingKey(item.ID), EventID: "again", Title: item.Text, Note: conclusion, WaitItemID: item.ID,
+		Handler: store.PendingHandlerPerson, HandedReason: store.PendingHandedByAssistant,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondConclusion := "Verified copy steps as well."
-	if _, answer, failed := f.updateItem(t, f.mint(t, holder.ID), "update", map[string]any{
-		"id":       item.ID,
-		"revision": current.Revision,
-		"status":   store.PersonalAgentItemDone,
-		"summary":  secondConclusion,
-		"plan": map[string]any{
-			"mode":     "execute",
-			"progress": "review",
-			"evidence": []map[string]any{{"kind": "session", "ref": helper.ID, "summary": secondConclusion, "observedAt": time.Now().UTC().Format(time.RFC3339)}},
-		},
-	}); failed {
-		t.Fatalf("second close item failed: %s", answer)
-	}
-	openCards, err = f.server.store.ListPendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", -1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var secondDoneCard store.PendingItem
-	for _, card := range openCards {
-		if card.Source == store.PendingSourceItemDone && card.WaitItemID == item.ID {
-			secondDoneCard = card
-		}
-	}
-	if secondDoneCard.ID == "" || secondDoneCard.ID == doneCard.ID || secondDoneCard.Note != secondConclusion {
-		t.Fatalf("expected fresh item_done card after second close, got %+v", secondDoneCard)
-	}
-
-	// Deleting the item supersedes its open completion card.
 	expectStatus(t, doAuthCall(t, f.handler, f.as(f.alice, http.MethodDelete, "/api/personal-agent/items/"+item.ID, "")), http.StatusNoContent, "delete item")
-	afterDelete, err := f.server.store.GetPendingItem(ctx, f.aliceID, secondDoneCard.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if afterDelete.State != store.PendingSuperseded {
-		t.Fatalf("item_done state after delete = %s, want superseded", afterDelete.State)
-	}
-
-	// Dropping a done item or rejecting its deliverable also supersedes item_done.
-	dropItem := addItem(t, f, agent, "Evaluate Blinklet OCR", store.PersonalAgentItemOwnerAssistant)
-	dropItem.HomeWorkspaceID, dropItem.Revision = "ws_alice", 0
-	if _, err := f.server.store.SavePersonalAgentItem(ctx, store.PersonalAgentActorPerson, dropItem); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := f.server.store.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorSession, agent.ID, dropItem.ID, holder.ID); err != nil {
-		t.Fatal(err)
-	}
-	dropCurrent, err := f.server.store.GetPersonalAgentItem(ctx, agent.ID, dropItem.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, answer, failed := f.updateItem(t, f.mint(t, holder.ID), "update", map[string]any{
-		"id":       dropItem.ID,
-		"revision": dropCurrent.Revision,
-		"status":   store.PersonalAgentItemDone,
-		"summary":  "OCR benchmark finished.",
-		"plan": map[string]any{
-			"mode":     "execute",
-			"progress": "review",
-			"deliverables": []map[string]any{{
-				"id":         "d1",
-				"text":       "OCR benchmark report",
-				"doneWhen":   "4 tiers compared",
-				"state":      "delivered",
-				"conclusion": "Tier 2 wins on latency/accuracy.",
-			}},
-			"evidence": []map[string]any{{"kind": "session", "ref": helper.ID, "summary": "OCR benchmark finished.", "observedAt": time.Now().UTC().Format(time.RFC3339)}},
-		},
-	}); failed {
-		t.Fatalf("close dropItem failed: %s", answer)
-	}
-	openCards, err = f.server.store.ListPendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", -1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var dropDoneCard store.PendingItem
-	for _, card := range openCards {
-		if card.Source == store.PendingSourceItemDone && card.WaitItemID == dropItem.ID {
-			dropDoneCard = card
-		}
-	}
-	if dropDoneCard.ID == "" {
-		t.Fatalf("expected item_done card for dropItem, got %+v", openCards)
-	}
-	dropCurrent, err = f.server.store.GetPersonalAgentItem(ctx, agent.ID, dropItem.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expectStatus(t, doAuthCall(t, f.handler, f.as(f.alice, http.MethodPost, "/api/personal-agent/items/"+dropItem.ID+"/deliverables/reject",
-		fmt.Sprintf(`{"deliverableId":"d1","revision":%d,"text":"Need real receipt samples too"}`, dropCurrent.Revision))), http.StatusOK, "reject deliverable")
-	afterReject, err := f.server.store.GetPendingItem(ctx, f.aliceID, dropDoneCard.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if afterReject.State != store.PendingSuperseded || afterReject.ResolutionDetail != "deliverable_rejected" {
-		t.Fatalf("item_done after deliverable reject = %+v, want superseded/deliverable_rejected", afterReject)
-	}
-
-	time.Sleep(2 * time.Millisecond)
-	dropCurrent, err = f.server.store.GetPersonalAgentItem(ctx, agent.ID, dropItem.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Re-deliver and mark done, then mark dropped -> item_done superseded as item_dropped.
-	if _, answer, failed := f.updateItem(t, f.mint(t, holder.ID), "update", map[string]any{
-		"id":       dropItem.ID,
-		"revision": dropCurrent.Revision,
-		"status":   store.PersonalAgentItemOpen,
-		"reason":   "Reopen to re-deliver",
-	}); failed {
-		t.Fatalf("reopen dropItem: %s", answer)
-	}
-	dropCurrent, _ = f.server.store.GetPersonalAgentItem(ctx, agent.ID, dropItem.ID)
-	if _, answer, failed := f.updateItem(t, f.mint(t, holder.ID), "update", map[string]any{
-		"id":       dropItem.ID,
-		"revision": dropCurrent.Revision,
-		"status":   store.PersonalAgentItemDone,
-		"summary":  "OCR benchmark re-delivered.",
-		"plan": map[string]any{
-			"mode":     "execute",
-			"progress": "review",
-			"deliverables": []map[string]any{{
-				"id":           "d1",
-				"text":         "OCR benchmark report",
-				"doneWhen":     "4 tiers compared",
-				"state":        "delivered",
-				"conclusion":   "Included real receipt samples.",
-				"changeReason": "Added receipt samples",
-			}},
-			"evidence": []map[string]any{{"kind": "session", "ref": helper.ID, "summary": "OCR benchmark re-delivered.", "observedAt": time.Now().UTC().Format(time.RFC3339)}},
-		},
-	}); failed {
-		t.Fatalf("second close dropItem: %s", answer)
-	}
-	expectStatus(t, doAuthCall(t, f.handler, f.as(f.alice, http.MethodPut, "/api/personal-agent/items/"+dropItem.ID, `{"status":"dropped","reason":"No longer needed"}`)), http.StatusOK, "drop done item")
-	openCards, err = f.server.store.ListPendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", -1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, card := range openCards {
-		if card.Source == store.PendingSourceItemDone && card.WaitItemID == dropItem.ID {
-			t.Fatalf("dropped item kept open item_done card: %+v", card)
-		}
-	}
-
-	// Person ticking an item done via HTTP does NOT create a completion card.
-	personItem := addItem(t, f, agent, "Buy milk", store.PersonalAgentItemOwnerPerson)
-	expectStatus(t, doAuthCall(t, f.handler, f.as(f.alice, http.MethodPut, "/api/personal-agent/items/"+personItem.ID, `{"status":"done"}`)), http.StatusOK, "person close item")
-	openCards, err = f.server.store.ListPendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", -1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, card := range openCards {
-		if card.Source == store.PendingSourceItemDone && card.WaitItemID == personItem.ID {
-			t.Fatalf("person-closed item should not create item_done card: %+v", card)
-		}
+	if deleted, err := f.server.store.GetPendingItem(ctx, f.aliceID, second.ID); err != nil || deleted.State != store.PendingSuperseded {
+		t.Fatalf("legacy item_done after delete = %+v (%v), want superseded", deleted, err)
 	}
 }
 

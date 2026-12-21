@@ -15,6 +15,7 @@ export * from "./workspaces";
 export * from "./issues";
 export {
   assistantConversationBreaks,
+  assistantHomeReports,
   assistantHomeUnread,
   assistantInbox,
   assistantItemDetail,

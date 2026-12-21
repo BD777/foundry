@@ -671,6 +671,21 @@ components:
         - steered
         - spawned_item
         - spawned_from
+        - report
+      x-go-type: string
+    PersonalAgentItemReportDelivery:
+      description: >-
+        Where Foundry delivered an item's report, fixed when it was written
+        from the item's origin: home (the person asked on the Assistant home;
+        the report shows in that conversation, signed with the item), feishu
+        (they asked in the Feishu direct chat; it was posted there) or item
+        (anywhere else; it shows in the item's own conversation only). Every
+        report also shows in the item's own conversation.
+      type: string
+      enum:
+        - home
+        - feishu
+        - item
       x-go-type: string
     PersonalAgentItemEventDetail:
       description: >-
@@ -688,6 +703,9 @@ components:
         conversation (sessionId); spawned_item the item this item's
         conversation started (relatedItemId, title) and spawned_from the
         item whose conversation started this one (relatedItemId, title).
+        report is what the item's conversation told the person (note, refs),
+        the session and turn that wrote it (sessionId, inputId) and where it
+        went (deliveredTo).
       type: object
       additionalProperties: false
       properties:
@@ -723,6 +741,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PersonalAgentItemDeliverableChange"
+        note:
+          type: string
+        refs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentItemDeliverableRef"
+        inputId:
+          type: string
+        deliveredTo:
+          $ref: "#/components/schemas/PersonalAgentItemReportDelivery"
     PersonalAgentItemDeliverableChange:
       type: object
       required: [id, kind]
@@ -1630,6 +1658,63 @@ components:
         sentAt:
           description: When the person sent it (RFC 3339).
           type: string
+    PersonalAgentHomeReport:
+      description: >-
+        One report an item's conversation made to the person that Foundry
+        delivered to the Assistant home (its report event, deliveredTo home),
+        with the item it is signed with and the person's replies to it, each
+        a message in the item's own conversation that quotes it.
+      type: object
+      required: [id, itemId, itemTitle, at, note]
+      additionalProperties: false
+      properties:
+        id:
+          description: The report's item event id.
+          type: string
+        itemId:
+          type: string
+        itemTitle:
+          description: The item's text now.
+          type: string
+        at:
+          description: When the report was made (RFC 3339).
+          type: string
+        note:
+          type: string
+        refs:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentItemDeliverableRef"
+        sessionId:
+          description: The item conversation's session that made it.
+          type: string
+        replies:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentHomeReportReply"
+    PersonalAgentHomeReportReply:
+      description: A message of the person's that quotes the report, sent to the item's conversation.
+      type: object
+      required: [inboxId, at]
+      additionalProperties: false
+      properties:
+        inboxId:
+          type: string
+        at:
+          type: string
+    PersonalAgentHomeReports:
+      description: >-
+        GET /api/personal-agent/home-reports: the reports delivered to the
+        Assistant home, oldest first. Query since (RFC 3339: only those made at
+        or after it) and limit (default 50, at most 200: the newest that many).
+      type: object
+      required: [reports]
+      additionalProperties: false
+      properties:
+        reports:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalAgentHomeReport"
     PersonalAgentItemList:
       description: >-
         GET /api/personal-agent/items. Query: view (open | finished | archived;
@@ -1641,7 +1726,10 @@ components:
         it); inbox (true: the items without a home workspace, the assistant's
         inbox; not with workspace); q (case-insensitive substring of text and summary); starred
         (true: only starred items); starredFirst (true: starred items first,
-        each part newest-updated first); limit (default 50,
+        each part newest-updated first); sourceSession (repeatable, at most 50:
+        the items whose source message is in one of those sessions, in any
+        view, archived included, so a conversation names the items its
+        messages started); limit (default 50,
         max 200) and offset. Newest-updated first unless starredFirst. createdAt, closedAt and
         archivedAt come back on every item so the Web can show them. Items
         are the person's list only; the report is GET .../items/report.

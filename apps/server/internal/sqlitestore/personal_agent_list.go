@@ -64,6 +64,9 @@ func (s *Store) setupPersonalAgentList(ctx context.Context) error {
 			detail_json TEXT NOT NULL DEFAULT '{}'
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_pa_item_events_item ON pa_item_events (assistant_id, item_id, at)`,
+		// An assistant's reports (PA-36), read by the home.
+		`CREATE INDEX IF NOT EXISTS idx_pa_item_events_kind ON pa_item_events (assistant_id, kind)`,
+		`CREATE INDEX IF NOT EXISTS idx_pa_items_source_session ON pa_items (source_session_id)`,
 		// The item conversation's unread marker (DEV-419): its newest answer
 		// and the person's last look at the conversation, as the home
 		// conversation keeps them on assistants (DEV-278).

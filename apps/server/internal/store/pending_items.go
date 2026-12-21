@@ -50,10 +50,10 @@ const (
 	// session was granted waits for the person's answer (DEV-265). One item
 	// per proposal; answering it allows or refuses that exact request.
 	PendingSourceConnectorWrite = "connector_write"
-	// PendingSourceNotice: something the assistant's session tells the
-	// person that needs no decision or answer (DEV-278), e.g. a channel
-	// session saying a file did not make it into the thread. The person
-	// dismisses it; nothing reaches the helper.
+	// PendingSourceNotice: something the assistant's session told the
+	// person that needed no decision or answer (DEV-278, needs_you op tell).
+	// Retired by item reports (PA-36): no new rows; the written ones stay
+	// readable and the person dismisses them.
 	PendingSourceNotice = "notice"
 	// PendingSourceAssistantQuestion: a question the assistant asks the person
 	// itself (needs_you ask, DEV-293). It does not wait: the person's answer
@@ -73,8 +73,9 @@ const (
 	// home chat stream.
 	PendingSourceDigest = "digest"
 	// PendingSourceItemDone: an item the assistant or a session marked done
-	// (DEV-415). Surfaces in Needs you with its conclusion and item link so
-	// autonomous completion never vanishes silently into a collapsed fold.
+	// (DEV-415). Retired by item reports (PA-36): its conversation reports
+	// the result; the written rows stay readable and still resolve when the
+	// item reopens or is deleted.
 	PendingSourceItemDone = "item_done"
 	// PendingSourceItemAttention: an item that needed attention, whose
 	// follower was told and that still needs it after the follower's turn

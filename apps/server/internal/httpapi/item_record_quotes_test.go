@@ -145,7 +145,7 @@ func TestItemConversationCitesTheItemsRecord(t *testing.T) {
 }
 
 // PA-30: marking a deliverable delivered, and closing the item done, checks
-// that each reference resolves; the completion notice carries them.
+// that each reference resolves; the item's report carries them (PA-36).
 func TestDeliveredRefsMustResolve(t *testing.T) {
 	t.Parallel()
 	f := newDigestFixture(t)
@@ -195,18 +195,20 @@ func TestDeliveredRefsMustResolve(t *testing.T) {
 	if answer, failed := closeDone(); failed {
 		t.Fatalf("closing done: %s", answer)
 	}
-	pending, err := f.db.ListPendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", 100)
+	// The item's report carries the same refs, each file in its workspace.
+	answer, failed := tools.tool(t, token, "update_list", map[string]any{"op": "report", "item": map[string]any{
+		"id": item.ID, "note": "The appendix is in the handbook.", "refs": []map[string]any{good[0], good[2], good[0]}}})
+	if failed {
+		t.Fatalf("report: %s", answer)
+	}
+	events, err := f.db.ListPersonalAgentItemEvents(ctx, agent.ID, item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var done *store.PendingItem
-	for i := range pending {
-		if pending[i].Source == store.PendingSourceItemDone && pending[i].WaitItemID == item.ID {
-			done = &pending[i]
-		}
-	}
-	if done == nil || len(done.Refs) != 3 || done.Refs[0].Ref != "docs/handbook.md" || done.Refs[0].WorkspaceID != "ws_budget" {
-		t.Fatalf("item_done notice = %+v", done)
+	report := events[len(events)-1]
+	if report.Kind != store.PersonalAgentItemEventReport || report.Detail == nil || len(report.Detail.Refs) != 2 ||
+		report.Detail.Refs[0].WorkspaceID != "ws_budget" || report.Detail.SessionID != run.ID {
+		t.Fatalf("report event = %+v", report)
 	}
 }
 

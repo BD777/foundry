@@ -1,0 +1,139 @@
+package assistant
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/foundry-dev/foundry/apps/server/internal/store"
+)
+
+// Reports (PA-36): what an item's conversation tells the person. Foundry
+// stores each once, as the item's report event, and delivers it where the
+// person asked for the item: on the Assistant home it shows in that
+// conversation signed with the item, without being any home session's input;
+// from the Feishu direct chat it is posted there; anywhere else it stays in
+// the item's own conversation. Whether to report and what to say are the
+// item conversation's to decide.
+
+// planItemReport checks a report of the item scope follows.
+func (s *Service) planItemReport(scope Scope, agent store.PersonalAgent, item store.PersonalAgentListItem, args listItemArgs, write Write) (Write, error) {
+	write.WorkspaceID = item.HomeWorkspaceID
+	if scope.Workspace != "" || (scope.ItemID != item.ID && item.HolderSessionID != scope.SessionID) {
+		return write, refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden, "op report is for the conversation that follows item %q", item.ID)
+	}
+	note := strings.TrimSpace(args.Note)
+	if note == "" || utf8.RuneCountInString(note) > store.PersonalAgentItemReportNoteMaxLength {
+		return write, invalid("item.note is required: what the person should know, at most %d characters", store.PersonalAgentItemReportNoteMaxLength)
+	}
+	refs, err := NormalizeRefs("item.refs", args.Refs)
+	if err != nil {
+		return write, invalid("%s", err.Error())
+	}
+	refs = store.PlaceFileRefs(refs, item.HomeWorkspaceID)
+	write.Apply = func(ctx context.Context) (any, error) {
+		event, err := s.reportToPerson(ctx, agent, item, store.PersonalAgentItemEventDetail{
+			Note: note, Refs: refs, SessionID: scope.SessionID, InputID: scope.Turn.ID,
+		})
+		if err != nil {
+			return nil, itemRefusal(err)
+		}
+		return map[string]any{"status": "applied", "reportId": event.ID, "deliveredTo": event.Detail.DeliveredTo}, nil
+	}
+	return write, nil
+}
+
+// reportToPerson records the report and delivers it.
+func (s *Service) reportToPerson(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem, detail store.PersonalAgentItemEventDetail) (store.PersonalAgentItemEvent, error) {
+	detail.DeliveredTo = s.reportDelivery(ctx, agent, item)
+	event, err := s.store.RecordPersonalAgentItemReport(ctx, store.PersonalAgentActorAssistant, agent.ID, item.ID, detail)
+	if err != nil {
+		return event, err
+	}
+	if detail.DeliveredTo == store.PersonalAgentItemReportHome {
+		// The home's unread mark (DEV-278) counts the report as an answer.
+		if err := s.store.MarkAssistantHomeAnswer(ctx, agent.ID, event.At); err != nil {
+			log.Printf("personal agent %s: mark report %s unread at home: %v", agent.ID, event.ID, err)
+		}
+	}
+	// One Feishu post per report when the person pairs the direct chat:
+	// the chat the item came from, or the push a web report always had.
+	if agent.Settings.FeishuDirectChat && s.channel != nil {
+		if _, err := s.channel.TellPerson(ctx, agent, item.Text, detail.Note, s.ItemURL(item.ID)); err != nil {
+			log.Printf("personal agent %s: post report %s to Feishu: %v", agent.ID, event.ID, err)
+		}
+	}
+	return event, nil
+}
+
+// reportDelivery is where a report of item goes, from where the person
+// asked for it: its source message's inbox channel.
+func (s *Service) reportDelivery(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem) string {
+	if item.SourceInboxID == "" {
+		return store.PersonalAgentItemReportItem
+	}
+	entry, err := s.store.GetPersonalAgentInbox(ctx, agent.ID, item.SourceInboxID)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			log.Printf("personal agent %s: read the source of item %s: %v", agent.ID, item.ID, err)
+		}
+		return store.PersonalAgentItemReportItem
+	}
+	switch {
+	case entry.ItemID != "":
+		return store.PersonalAgentItemReportItem
+	case entry.Channel == HomeInboxChannel:
+		return store.PersonalAgentItemReportHome
+	case entry.Channel == FeishuInboxChannel:
+		return store.PersonalAgentItemReportFeishu
+	}
+	return store.PersonalAgentItemReportItem
+}
+
+// FeishuInboxChannel is the inbox channel of the person's messages in the
+// Feishu direct chat with the assistant.
+const FeishuInboxChannel = "feishu"
+
+// ItemURL is the item's page on the web, "" without a known origin.
+func (s *Service) ItemURL(itemID string) string {
+	origin := strings.TrimRight(s.origin, "/")
+	if origin == "" || itemID == "" {
+		return ""
+	}
+	return origin + "/items/" + url.PathEscape(itemID)
+}
+
+// HomeReports are the reports delivered to the Assistant home made at or
+// after since: the newest limit, oldest first.
+func (s *Service) HomeReports(ctx context.Context, agent store.PersonalAgent, since string, limit int) ([]store.PersonalAgentReport, error) {
+	return s.store.ListPersonalAgentReports(ctx, agent.ID, store.PersonalAgentItemReportHome, since, limit)
+}
+
+// NormalizeRefs trims refs, keeps a workspace only on a file ref, checks
+// them as deliverable refs are checked and drops repeats.
+func NormalizeRefs(field string, refs []store.PersonalAgentItemDeliverableRef) ([]store.PersonalAgentItemDeliverableRef, error) {
+	for i := range refs {
+		refs[i].Ref, refs[i].Label, refs[i].WorkspaceID = strings.TrimSpace(refs[i].Ref), strings.TrimSpace(refs[i].Label), strings.TrimSpace(refs[i].WorkspaceID)
+		if refs[i].Kind != store.PersonalAgentItemDeliverableRefKindFile {
+			refs[i].WorkspaceID = ""
+		}
+	}
+	if err := ValidateRefs(field, refs); err != nil {
+		return nil, err
+	}
+	out := refs[:0:0]
+	seen := map[string]bool{}
+	for _, ref := range refs {
+		key := string(ref.Kind) + "\x00" + ref.WorkspaceID + "\x00" + ref.Ref
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, ref)
+	}
+	return out, nil
+}

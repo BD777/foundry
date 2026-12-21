@@ -39,6 +39,7 @@ var assistantTexts = map[string][2]string{
 	"inboxInterrupted": {"处理未完成", "Processing interrupted"},
 	"inboxFull":        {"[查看完整回复](%s)", "[Read the full reply](%s)"},
 	"noticeTitle":      {"助理的话", "From your assistant"},
+	"openLink":         {"[打开查看](%s)", "[Open](%s)"},
 	"inboxReceived":    {"消息及附件引用已保存，无需重发。电脑或账号可用后处理；暂停期间只保存。", "Your message and attachment references are saved. No need to resend. Processing waits for the computer and account; paused work is only recorded."},
 	"inboxFailedTitle": {"未能保存消息", "Message not saved"},
 	"inboxFailed":      {"这次消息没有保存成功，请稍后重试或从助理页面查看。", "This message could not be saved. Try again later or check the assistant page."},
@@ -272,10 +273,11 @@ func (m *WSManager) assistantDirectChat(ctx context.Context, userID, assistantID
 }
 
 // TellPerson posts one note from the assistant to the person's direct chat
-// with it (DEV-278): the way a session tells the person something outside
-// its own conversation. The person's switch off, or no paired chat, posts
-// nothing and is not an error.
-func (m *WSManager) TellPerson(ctx context.Context, agent store.PersonalAgent, note, sessionURL string) (bool, error) {
+// with it (DEV-278): the way an item's conversation reports to the person
+// outside its own conversation (PA-36). The card is titled title (the
+// assistant's generic title when empty) and links to link. The person's
+// switch off, or no paired chat, posts nothing and is not an error.
+func (m *WSManager) TellPerson(ctx context.Context, agent store.PersonalAgent, title, note, link string) (bool, error) {
 	if !agent.Settings.FeishuDirectChat || strings.TrimSpace(note) == "" {
 		return false, nil
 	}
@@ -283,11 +285,15 @@ func (m *WSManager) TellPerson(ctx context.Context, agent store.PersonalAgent, n
 	if app == nil {
 		return false, nil
 	}
+	language := m.proposalLanguage(ctx, agent.ID, agent.UserID)
 	body := strings.TrimSpace(note)
-	if sessionURL != "" {
-		body += "\n\n" + sessionURL
+	if link != "" {
+		body += "\n\n" + fmt.Sprintf(assistantText(language, "openLink"), link)
 	}
-	card := BuildAssistantCard(assistantText(m.proposalLanguage(ctx, agent.ID, agent.UserID), "noticeTitle"), body, "turquoise")
+	if title = strings.TrimSpace(title); title == "" {
+		title = assistantText(language, "noticeTitle")
+	}
+	card := BuildAssistantCard(title, body, "turquoise")
 	if _, err := app.client.SendCard(ctx, chatID, card); err != nil {
 		return false, err
 	}

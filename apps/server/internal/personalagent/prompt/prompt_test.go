@@ -23,6 +23,7 @@ var update = flag.Bool("update", false, "rewrite testdata/*.golden from the outp
 // system.md alone; from that version it covers system.md and every skill.
 // Changing any instruction fails here until it gets a new Version and line.
 var promptVersions = map[string]string{
+	"2026-12-21.1": "d2749cd2af69e2bab7b084a5072e1b6b732824722aa0407ef2d8e5f54416d568", // PA-36: items report to the person (update_list op report); home records, routes and briefs, the item follows and reports; reminders and digests reach Needs you, not notices.
 	"2026-12-16.1": "16068a7855e21c40eeb40b075fae6981bd8885b70ff7accddfe6caaf7677891e", // DEV-422 B4: an approval on the item or earlier in the conversation stands (a fact, not a prohibition); an item's conversation can start a new item.
 	"2026-12-15.1": "5fd14b36dc2564787f3eda647b92862b0bed840fbee855b4b806f71b9a580a98", // DEV-419: the card links to the reply of the turn that asked (a fact, no step order).
 	"2026-12-14.2": "82b01cb22955ac2b876ad2965bf03f60e5da942ef878a4d10b5c40a8365fd570", // DEV-419 slim-down: length by information density; the card's visibility stated as a fact, no step order; idle facts state, nothing prescribed.

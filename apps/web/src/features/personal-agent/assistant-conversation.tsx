@@ -39,14 +39,17 @@ import type { ToastTone } from "../../components/ui/toast";
 import {
   assistantActivity,
   type AssistantLine,
-  placeProposals,
+  placeByTime,
   waitingReasonKey,
   withoutRetiredUpkeepTurns,
 } from "./assistant-model";
 import { contextStartOf } from "./conversation-breaks";
-import { itemConclusionHeadline } from "./items-model";
+import { deliverableCount, itemConclusionHeadline } from "./items-model";
 import { activityLabel } from "./items-marks";
 import { ProposalCard } from "./proposal-card";
+import { ItemReportMessage, type ItemReportView } from "./item-report-message";
+import { foldFactTurns } from "./item-reports";
+import { ItemWorkLog } from "./item-work-log";
 import type { useAssistantConversation } from "./use-assistant-conversation";
 import {
   AssistantDirectChat,
@@ -93,6 +96,8 @@ type ProposalActions = {
 
 const noProposals: PersonalAgentProposal[] = [];
 const noMessages: ChatMessageItem[] = [];
+const noReports: ItemReportView[] = [];
+const noTurns: ReadonlySet<string> = new Set();
 
 /**
  * The items each of the person's messages started (DEV-414): an item records
@@ -116,6 +121,12 @@ export function trackedItemsByMessage(
       item.status === "done"
         ? itemConclusionHeadline(item) || undefined
         : undefined;
+    // The item's own state, as a live card shows it (PA-36): the next step
+    // its conversation wrote, deliverables and what waits on the person.
+    const nextAction =
+      item.status === "open" ? item.plan?.nextAction?.trim() : undefined;
+    const deliverables = deliverableCount(item);
+    const waiting = item.needsYou?.length ?? 0;
     byMessage.set(key, [
       ...(byMessage.get(key) ?? []),
       {
@@ -125,6 +136,17 @@ export function trackedItemsByMessage(
         itemTitle: item.text,
         ...(statusText ? { statusText } : {}),
         ...(itemSummary ? { itemSummary } : {}),
+        ...(nextAction ? { itemProgress: nextAction } : {}),
+        ...(deliverables?.total
+          ? {
+              itemDeliverables: {
+                delivered: deliverables.delivered,
+                total: deliverables.total,
+              },
+            }
+          : {}),
+        ...(waiting ? { itemWaiting: waiting } : {}),
+        ...(item.activity?.tier ? { itemTier: item.activity.tier } : {}),
       },
     ]);
   }
@@ -202,8 +224,11 @@ export function AssistantConversation({
   notify,
   onOpenTrackedChat,
   onOpenStartedChat,
+  onReplyToReport,
   proposalActions,
   readOnly,
+  reportedTurns = noTurns,
+  reports = noReports,
   turnOutlineHost,
   workspaces,
 }: {
@@ -228,6 +253,15 @@ export function AssistantConversation({
   onOpenStartedChat?: OpenStartedChat;
   proposalActions?: ProposalActions;
   readOnly?: boolean;
+  /**
+   * The reports items made to the person (PA-36), placed by their time: on
+   * the home those delivered there, in an item's conversation its own.
+   */
+  reports?: ItemReportView[];
+  /** In an item's conversation: the turns (session:input) that reported. */
+  reportedTurns?: ReadonlySet<string>;
+  /** On the home: sends a reply to a report into its item's conversation. */
+  onReplyToReport?: (report: ItemReportView, text: string) => Promise<void>;
   /** Place the transcript outline in a host header. */
   turnOutlineHost?: HTMLElement | null;
   workspaces: WorkspaceProjection[];
@@ -364,6 +398,21 @@ export function AssistantConversation({
         proposal.status === "pending" ||
         (firstAt !== "" && proposal.createdAt >= firstAt),
     );
+    // A report older than the loaded conversation shows once the earlier
+    // history it belongs to is loaded; with none left, it leads.
+    const moreEarlier = conversation.history.moreEarlier;
+    const shownReports = reports.filter(
+      (report) =>
+        !moreEarlier ||
+        firstAt === "" ||
+        Date.parse(report.at) >= Date.parse(firstAt),
+    );
+    const timed: Array<
+      { proposal: PersonalAgentProposal } | { report: ItemReportView }
+    > = [
+      ...shown.map((proposal) => ({ proposal })),
+      ...shownReports.map((report) => ({ report })),
+    ];
     const items: ChatMessageItem[] = [];
     if (itemId && homeMessage)
       items.push(homeSourceRow(assistantId, homeMessage));
@@ -375,10 +424,39 @@ export function AssistantConversation({
         .filter((entry) => entry.nextSessionId)
         .map((entry) => [entry.nextSessionId!, entry]),
     );
-    for (const entry of placeProposals(visibleLines, shown)) {
-      if ("proposal" in entry) {
-        if (!onAnswerProposal) continue;
-        const { proposal } = entry;
+    // In an item's conversation, the turns Foundry facts started that told
+    // the person nothing fold into a work log (PA-36).
+    const units = (
+      itemId
+        ? foldFactTurns(visibleLines, reportedTurns)
+        : visibleLines.map((line) => ({ line }))
+    ).map((unit) => ({
+      unit,
+      at: "line" in unit ? unit.line.at : unit.worklog[0]?.at,
+    }));
+    for (const placed of placeByTime(units, timed, (entry) =>
+      "proposal" in entry ? entry.proposal.createdAt : entry.report.at,
+    )) {
+      if ("entry" in placed && "report" in placed.entry) {
+        const { report } = placed.entry;
+        items.push({
+          id: `report:${report.id}`,
+          role: "bot",
+          at: report.at,
+          copyText: report.note,
+          text: (
+            <ItemReportMessage
+              onReply={itemId ? undefined : onReplyToReport}
+              report={report}
+              signed={!itemId}
+            />
+          ),
+        });
+        continue;
+      }
+      if ("entry" in placed) {
+        if (!onAnswerProposal || !("proposal" in placed.entry)) continue;
+        const { proposal } = placed.entry;
         items.push({
           id: `proposal:${proposal.id}`,
           role: "bot",
@@ -392,7 +470,17 @@ export function AssistantConversation({
         });
         continue;
       }
-      const { line } = entry;
+      const { unit } = placed.line;
+      if ("worklog" in unit) {
+        items.push({
+          id: `worklog:${unit.worklog[0]!.id}`,
+          role: "bot",
+          at: unit.worklog.at(-1)?.at,
+          text: <ItemWorkLog lines={unit.worklog} />,
+        });
+        continue;
+      }
+      const { line } = unit;
       if (line.ended) {
         const ended = line.ended;
         const saved = ended.inputId
@@ -512,6 +600,7 @@ export function AssistantConversation({
     return items;
   }, [
     conversation.lines,
+    conversation.history.moreEarlier,
     conversation.breaks,
     conversation.pendingBreak,
     conversation.latestSession,
@@ -528,6 +617,9 @@ export function AssistantConversation({
     retrySaved,
     proposals,
     onAnswerProposal,
+    reports,
+    reportedTurns,
+    onReplyToReport,
     t,
   ]);
 

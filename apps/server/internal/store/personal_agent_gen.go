@@ -519,6 +519,36 @@ type PersonalAgentConversationThread struct {
 	Children []AgentSession                                `json:"children,omitempty"`
 }
 
+// PersonalAgentHomeReport One report an item's conversation made to the person that Foundry delivered to the Assistant home (its report event, deliveredTo home), with the item it is signed with and the person's replies to it, each a message in the item's own conversation that quotes it.
+type PersonalAgentHomeReport struct {
+	// ID The report's item event id.
+	ID     string `json:"id"`
+	ItemID string `json:"itemId"`
+
+	// ItemTitle The item's text now.
+	ItemTitle string `json:"itemTitle"`
+
+	// At When the report was made (RFC 3339).
+	At   string                            `json:"at"`
+	Note string                            `json:"note"`
+	Refs []PersonalAgentItemDeliverableRef `json:"refs,omitempty"`
+
+	// SessionID The item conversation's session that made it.
+	SessionID string                         `json:"sessionId,omitempty"`
+	Replies   []PersonalAgentHomeReportReply `json:"replies,omitempty"`
+}
+
+// PersonalAgentHomeReportReply A message of the person's that quotes the report, sent to the item's conversation.
+type PersonalAgentHomeReportReply struct {
+	InboxID string `json:"inboxId"`
+	At      string `json:"at"`
+}
+
+// PersonalAgentHomeReports GET /api/personal-agent/home-reports: the reports delivered to the Assistant home, oldest first. Query since (RFC 3339: only those made at or after it) and limit (default 50, at most 200: the newest that many).
+type PersonalAgentHomeReports struct {
+	Reports jsonempty.List[PersonalAgentHomeReport] `json:"reports"`
+}
+
 // PersonalAgentItem One thing someone wants done or plans, in their words, as the side card and the items page show it. The assistant's list owns the content; Foundry fills times, derived helper state and archive.
 type PersonalAgentItem struct {
 	ID string `json:"id"`
@@ -847,14 +877,14 @@ type PersonalAgentItemEvent struct {
 	// Kind The mechanical fact an event records.
 	Kind PersonalAgentItemEventKind `json:"kind"`
 
-	// Detail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title).
+	// Detail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title). report is what the item's conversation told the person (note, refs), the session and turn that wrote it (sessionId, inputId) and where it went (deliveredTo).
 	Detail *PersonalAgentItemEventDetail `json:"detail,omitempty"`
 }
 
 // PersonalAgentItemEventActor Who caused the change an event records. session is a session the person started in a workspace, changing an item whose home is there.
 type PersonalAgentItemEventActor = string
 
-// PersonalAgentItemEventDetail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title).
+// PersonalAgentItemEventDetail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title). report is what the item's conversation told the person (note, refs), the session and turn that wrote it (sessionId, inputId) and where it went (deliveredTo).
 type PersonalAgentItemEventDetail struct {
 	RelatedItemID      string                               `json:"relatedItemId,omitempty"`
 	Decision           string                               `json:"decision,omitempty"`
@@ -871,6 +901,12 @@ type PersonalAgentItemEventDetail struct {
 	Verdict            PersonalAgentItemDeliverableVerdict  `json:"verdict,omitempty"`
 	VerificationStale  bool                                 `json:"verificationStale,omitempty"`
 	DeliverableChanges []PersonalAgentItemDeliverableChange `json:"deliverableChanges,omitempty"`
+	Note               string                               `json:"note,omitempty"`
+	Refs               []PersonalAgentItemDeliverableRef    `json:"refs,omitempty"`
+	InputID            string                               `json:"inputId,omitempty"`
+
+	// DeliveredTo Where Foundry delivered an item's report, fixed when it was written from the item's origin: home (the person asked on the Assistant home; the report shows in that conversation, signed with the item), feishu (they asked in the Feishu direct chat; it was posted there) or item (anywhere else; it shows in the item's own conversation only). Every report also shows in the item's own conversation.
+	DeliveredTo PersonalAgentItemReportDelivery `json:"deliveredTo,omitempty"`
 }
 
 // PersonalAgentItemEventKind The mechanical fact an event records.
@@ -931,7 +967,7 @@ type PersonalAgentItemHomeMessage struct {
 	SentAt string `json:"sentAt"`
 }
 
-// PersonalAgentItemList GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); starred (true: only starred items); starredFirst (true: starred items first, each part newest-updated first); limit (default 50, max 200) and offset. Newest-updated first unless starredFirst. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report.
+// PersonalAgentItemList GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); starred (true: only starred items); starredFirst (true: starred items first, each part newest-updated first); sourceSession (repeatable, at most 50: the items whose source message is in one of those sessions, in any view, archived included, so a conversation names the items its messages started); limit (default 50, max 200) and offset. Newest-updated first unless starredFirst. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report.
 type PersonalAgentItemList struct {
 	Items jsonempty.List[PersonalAgentItem] `json:"items"`
 
@@ -1017,6 +1053,9 @@ type PersonalAgentItemReportCounts struct {
 	MovedForward int `json:"movedForward"`
 	Dropped      int `json:"dropped"`
 }
+
+// PersonalAgentItemReportDelivery Where Foundry delivered an item's report, fixed when it was written from the item's origin: home (the person asked on the Assistant home; the report shows in that conversation, signed with the item), feishu (they asked in the Feishu direct chat; it was posted there) or item (anywhere else; it shows in the item's own conversation only). Every report also shows in the item's own conversation.
+type PersonalAgentItemReportDelivery = string
 
 // PersonalAgentItemReportGroup defines model for PersonalAgentItemReportGroup.
 type PersonalAgentItemReportGroup struct {

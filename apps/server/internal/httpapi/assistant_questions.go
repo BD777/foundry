@@ -173,17 +173,7 @@ func parseAskRefs(raw json.RawMessage) ([]store.PersonalAgentItemDeliverableRef,
 	if err := json.Unmarshal(raw, &refs); err != nil {
 		return nil, fmt.Errorf("refs is a list of {kind, ref, label?, workspaceId?}")
 	}
-	for i := range refs {
-		refs[i].Ref, refs[i].Label, refs[i].WorkspaceID = strings.TrimSpace(refs[i].Ref), strings.TrimSpace(refs[i].Label), strings.TrimSpace(refs[i].WorkspaceID)
-		if refs[i].Kind != store.PersonalAgentItemDeliverableRefKindFile {
-			// Only a file is placed in a workspace; on another kind it says nothing.
-			refs[i].WorkspaceID = ""
-		}
-	}
-	if err := assistant.ValidateRefs("refs", refs); err != nil {
-		return nil, err
-	}
-	return dedupeRefs(refs), nil
+	return assistant.NormalizeRefs("refs", refs)
 }
 
 // itemDeliveredRefs are the documents an item's delivered deliverables

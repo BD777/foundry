@@ -257,35 +257,6 @@ func sessionRefID(ref string) string {
 	return ref
 }
 
-// maxDoneRefs bounds the references an item's completion notice shows, as
-// a question's.
-const maxDoneRefs = 8
-
-// itemDeliveredRefs are the references of the item's delivered
-// deliverables, each file one with its workspace, for its completion notice.
-func (s *Service) itemDeliveredRefs(ctx context.Context, item store.PersonalAgentListItem) []store.PersonalAgentItemDeliverableRef {
-	if item.Plan == nil {
-		return nil
-	}
-	helpers, err := s.store.ListPersonalAgentItemHelpers(ctx, item.AssistantID, item.ID)
-	if err != nil {
-		helpers = nil
-	}
-	plan := store.ItemFileRefWorkspaces(item, helpers, s.isAssistantWorkspace(ctx))
-	var refs []store.PersonalAgentItemDeliverableRef
-	for _, d := range plan.Deliverables {
-		if d.State != store.PersonalAgentItemDeliverableStateDelivered {
-			continue
-		}
-		for _, ref := range d.Refs {
-			if len(refs) < maxDoneRefs && !slices.Contains(refs, ref) {
-				refs = append(refs, ref)
-			}
-		}
-	}
-	return refs
-}
-
 // isAssistantWorkspace reports whether a workspace is an assistant's own, for
 // placing file refs that name none (store.ItemFileRefWorkspaces).
 func (s *Service) isAssistantWorkspace(ctx context.Context) func(string) bool {
