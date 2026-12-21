@@ -206,9 +206,21 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   await confirmation
     .getByRole("textbox", { name: "Item title" })
     .fill("Review synthetic workspace figures");
-  await confirmation
-    .getByRole("button", { name: "Start and track", exact: true })
-    .click();
+  const [startRequest] = await Promise.all([
+    page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname.endsWith("/tracked-chat"),
+    ),
+    confirmation
+      .getByRole("button", { name: "Start and track", exact: true })
+      .click(),
+  ]);
+  const startedPrompt = startRequest.postDataJSON()?.prompt;
+  check(
+    startedPrompt === directPrompt,
+    `the tracked chat should start with the prompt minus the mention; composer token ${JSON.stringify(workspaceToken)}, sent ${JSON.stringify(startedPrompt)}`,
+  );
   const openTrackedChat = page.getByRole("link", {
     name: "Open chat",
     exact: true,
