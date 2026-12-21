@@ -62,7 +62,11 @@ type listItemArgs struct {
 	Supersedes string `json:"supersedes,omitempty"`
 	// Instruction is op steer's: a downward instruction from the assistant's
 	// home conversation into the item's own conversation (DEV-357).
-	Instruction   string                                               `json:"instruction,omitempty"`
+	Instruction string `json:"instruction,omitempty"`
+	// Note and Refs are op report's: what the item's conversation tells the
+	// person (PA-36).
+	Note          string                                               `json:"note,omitempty"`
+	Refs          []store.PersonalAgentItemDeliverableRef              `json:"refs,omitempty"`
 	DeliverableID string                                               `json:"deliverableId,omitempty"`
 	Verification  *store.PersonalAgentItemDeliverableVerificationInput `json:"verification,omitempty"`
 }
@@ -111,12 +115,15 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		if source, err := s.store.PersonalAgentInboxByInput(ctx, agent.ID, scope.Turn.ID); err == nil && scope.Workspace == "" {
 			item.SourceInboxID = source.RootID
 		}
-	case "update", "archive", "restore", "claim", "release", "decide", "steer", "verify", "star", "unstar":
+	case "update", "archive", "restore", "claim", "release", "decide", "steer", "report", "verify", "star", "unstar":
 		if spec.Op != "decide" && (spec.Item.Decision != "" || spec.Item.Supersedes != "") {
 			return write, invalid("item.decision and item.supersedes belong to op decide")
 		}
 		if spec.Op != "steer" && spec.Item.Instruction != "" {
 			return write, invalid("item.instruction belongs to op steer")
+		}
+		if spec.Op != "report" && (spec.Item.Note != "" || len(spec.Item.Refs) > 0) {
+			return write, invalid("item.note and item.refs belong to op report")
 		}
 		if spec.Op != "update" && listItemChangesFields(spec.Item) {
 			return write, invalid("%s takes only item.id and revision; change the fields with update", spec.Op)
@@ -130,7 +137,7 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 			return write, &personalagent.Refusal{Status: http.StatusConflict, Err: store.ErrPersonalAgentRevision}
 		}
 	default:
-		return write, invalid("op must be add, update, archive, restore, claim, release, decide, steer, verify, star or unstar")
+		return write, invalid("op must be add, update, archive, restore, claim, release, decide, steer, report, verify, star or unstar")
 	}
 	switch spec.Op {
 	case "claim", "release":
@@ -139,6 +146,8 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		return s.planItemDecision(ctx, scope, item, spec.Item, recordAs, write)
 	case "steer":
 		return s.planItemSteer(ctx, scope, agent, item, spec.Item, write)
+	case "report":
+		return s.planItemReport(scope, agent, item, spec.Item, write)
 	case "verify":
 		return s.planDeliverableVerification(scope, item, spec.Item, recordAs, write)
 	case "star", "unstar":
@@ -1139,10 +1148,6 @@ func (s *Service) saveItem(ctx context.Context, agent store.PersonalAgent, item 
 		if previous.ArchivedAt == "" || previous.Status == store.PersonalAgentItemDone {
 			s.resolveItemDoneNotice(ctx, saved.ID, "item_archived")
 		}
-	case saved.Status == store.PersonalAgentItemDone:
-		if previous.Status != store.PersonalAgentItemDone && recordAs != store.PersonalAgentActorPerson {
-			s.recordItemDoneNotice(ctx, agent, saved)
-		}
 	case previous.Status == store.PersonalAgentItemDone && saved.Status == store.PersonalAgentItemDropped:
 		s.resolveItemDoneNotice(ctx, saved.ID, "item_dropped")
 	case previous.Status != store.PersonalAgentItemOpen && saved.Status == store.PersonalAgentItemOpen:
@@ -1151,35 +1156,9 @@ func (s *Service) saveItem(ctx context.Context, agent store.PersonalAgent, item 
 	return saved, nil
 }
 
-// recordItemDoneNotice surfaces an autonomous item completion in Needs you
-// (DEV-415) so the person sees the conclusion and can open or dismiss it
-// without the item ever injecting back into the assistant's home chat.
-func (s *Service) recordItemDoneNotice(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem) {
-	note := s.itemDoneNote(ctx, agent, item)
-	excerpt := clipRunes(note, 400)
-	key := store.ItemDonePendingKey(item.ID)
-	eventID := key + "@" + cmp.Or(item.ClosedAt, item.UpdatedAt)
-	if _, _, err := s.store.RecordPendingItem(ctx, store.PendingItem{
-		UserID:       agent.UserID,
-		AssistantID:  agent.ID,
-		WorkspaceID:  agent.WorkspaceID,
-		Source:       store.PendingSourceItemDone,
-		Key:          key,
-		EventID:      eventID,
-		Title:        item.Text,
-		Excerpt:      excerpt,
-		Context:      item.Text,
-		Note:         note,
-		WaitItemID:   item.ID,
-		Refs:         s.itemDeliveredRefs(ctx, item),
-		Handler:      store.PendingHandlerPerson,
-		HandedReason: store.PendingHandedByAssistant,
-		HandedAt:     formatPATime(time.Now()),
-	}); err != nil {
-		log.Printf("personal agent %s: record item done %s in needs you: %v", agent.ID, item.ID, err)
-	}
-}
-
+// resolveItemDoneNotice closes the Needs-you notice an item's completion
+// used to open (DEV-415); items no longer open one (PA-36: the item's last
+// report says it), but stored notices still close with their item.
 func (s *Service) resolveItemDoneNotice(ctx context.Context, itemID, detail string) {
 	if _, err := s.store.ResolvePendingItems(ctx, store.PendingResolution{
 		Key:              store.ItemDonePendingKey(itemID),
@@ -1191,40 +1170,6 @@ func (s *Service) resolveItemDoneNotice(ctx context.Context, itemID, detail stri
 	}); err != nil {
 		log.Printf("personal agent item %s: supersede done notice (%s): %v", itemID, detail, err)
 	}
-}
-
-func (s *Service) itemDoneNote(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem) string {
-	if summary := strings.TrimSpace(item.Summary); summary != "" {
-		return clipRunes(summary, 2000)
-	}
-	if item.Plan != nil {
-		for i := len(item.Plan.Deliverables) - 1; i >= 0; i-- {
-			d := item.Plan.Deliverables[i]
-			if d.State != store.PersonalAgentItemDeliverableStateDelivered {
-				continue
-			}
-			if conclusion := strings.TrimSpace(d.Conclusion); conclusion != "" {
-				return clipRunes(conclusion, 2000)
-			}
-			if text := strings.TrimSpace(d.Text); text != "" {
-				return clipRunes(text, 2000)
-			}
-		}
-		for i := len(item.Plan.Evidence) - 1; i >= 0; i-- {
-			if summary := strings.TrimSpace(item.Plan.Evidence[i].Summary); summary != "" {
-				return clipRunes(summary, 2000)
-			}
-		}
-	}
-	return s.sayList(ctx, agent, "itemDoneFallback")
-}
-
-func clipRunes(text string, limit int) string {
-	if limit <= 0 || utf8.RuneCountInString(text) <= limit {
-		return text
-	}
-	runes := []rune(text)
-	return strings.TrimSpace(string(runes[:limit-1])) + "…"
 }
 
 // cascadedSessionEvents are the archived events that name a helper session
@@ -1483,7 +1428,6 @@ var listNoticeTexts = map[string][2]string{
 	"tasksEnded":                 {"你交出去、过去一天结束的事：", "Work you handed off that ended in the last day:"},
 	"noWhen":                     {"没说", "not said"},
 	"when":                       {"（%s）", " (%s)"},
-	"itemDoneFallback":           {"已完成。", "Marked done."},
 }
 
 func (s *Service) sayList(ctx context.Context, agent store.PersonalAgent, key string, args ...any) string {

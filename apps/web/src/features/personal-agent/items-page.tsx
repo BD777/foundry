@@ -446,6 +446,7 @@ export function AssistantItemsPage({
             <ItemConversation
               assistantId={selectedDetail.assistantId}
               devices={devices}
+              events={selectedDetail.events}
               homeMessage={selectedDetail.homeMessage}
               item={selectedDetail.item}
               key={selectedItemId}

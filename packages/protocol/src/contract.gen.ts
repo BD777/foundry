@@ -3686,8 +3686,14 @@ interface components {
       | "dispatch_failed"
       | "steered"
       | "spawned_item"
-      | "spawned_from";
-    /** @description The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title). */
+      | "spawned_from"
+      | "report";
+    /**
+     * @description Where Foundry delivered an item's report, fixed when it was written from the item's origin: home (the person asked on the Assistant home; the report shows in that conversation, signed with the item), feishu (they asked in the Feishu direct chat; it was posted there) or item (anywhere else; it shows in the item's own conversation only). Every report also shows in the item's own conversation.
+     * @enum {string}
+     */
+    PersonalAgentItemReportDelivery: "home" | "feishu" | "item";
+    /** @description The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title). report is what the item's conversation told the person (note, refs), the session and turn that wrote it (sessionId, inputId) and where it went (deliveredTo). */
     PersonalAgentItemEventDetail: {
       relatedItemId?: string;
       decision?: string;
@@ -3704,6 +3710,10 @@ interface components {
       verdict?: components["schemas"]["PersonalAgentItemDeliverableVerdict"];
       verificationStale?: boolean;
       deliverableChanges?: components["schemas"]["PersonalAgentItemDeliverableChange"][];
+      note?: string;
+      refs?: components["schemas"]["PersonalAgentItemDeliverableRef"][];
+      inputId?: string;
+      deliveredTo?: components["schemas"]["PersonalAgentItemReportDelivery"];
     };
     PersonalAgentItemDeliverableChange: {
       id: string;
@@ -4063,7 +4073,31 @@ interface components {
       /** @description When the person sent it (RFC 3339). */
       sentAt: string;
     };
-    /** @description GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); starred (true: only starred items); starredFirst (true: starred items first, each part newest-updated first); limit (default 50, max 200) and offset. Newest-updated first unless starredFirst. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report. */
+    /** @description One report an item's conversation made to the person that Foundry delivered to the Assistant home (its report event, deliveredTo home), with the item it is signed with and the person's replies to it, each a message in the item's own conversation that quotes it. */
+    PersonalAgentHomeReport: {
+      /** @description The report's item event id. */
+      id: string;
+      itemId: string;
+      /** @description The item's text now. */
+      itemTitle: string;
+      /** @description When the report was made (RFC 3339). */
+      at: string;
+      note: string;
+      refs?: components["schemas"]["PersonalAgentItemDeliverableRef"][];
+      /** @description The item conversation's session that made it. */
+      sessionId?: string;
+      replies?: components["schemas"]["PersonalAgentHomeReportReply"][];
+    };
+    /** @description A message of the person's that quotes the report, sent to the item's conversation. */
+    PersonalAgentHomeReportReply: {
+      inboxId: string;
+      at: string;
+    };
+    /** @description GET /api/personal-agent/home-reports: the reports delivered to the Assistant home, oldest first. Query since (RFC 3339: only those made at or after it) and limit (default 50, at most 200: the newest that many). */
+    PersonalAgentHomeReports: {
+      reports: components["schemas"]["PersonalAgentHomeReport"][];
+    };
+    /** @description GET /api/personal-agent/items. Query: view (open | finished | archived; default open: open = status open and not archived, finished = done or dropped and not archived, archived = archivedAt set); owner (person | assistant); from and to (RFC 3339 instants, the range is [from, to), filtering updatedAt; the row shows when it last changed); workspace (a workspace id: the items whose home is it or that touch it); inbox (true: the items without a home workspace, the assistant's inbox; not with workspace); q (case-insensitive substring of text and summary); starred (true: only starred items); starredFirst (true: starred items first, each part newest-updated first); sourceSession (repeatable, at most 50: the items whose source message is in one of those sessions, in any view, archived included, so a conversation names the items its messages started); limit (default 50, max 200) and offset. Newest-updated first unless starredFirst. createdAt, closedAt and archivedAt come back on every item so the Web can show them. Items are the person's list only; the report is GET .../items/report. */
     PersonalAgentItemList: {
       items: components["schemas"]["PersonalAgentItem"][];
       /** @description How many items match the filters. */
@@ -6434,6 +6468,8 @@ export type PersonalAgentItemEventActor =
   components["schemas"]["PersonalAgentItemEventActor"];
 export type PersonalAgentItemEventKind =
   components["schemas"]["PersonalAgentItemEventKind"];
+export type PersonalAgentItemReportDelivery =
+  components["schemas"]["PersonalAgentItemReportDelivery"];
 export type PersonalAgentItemEventDetail =
   components["schemas"]["PersonalAgentItemEventDetail"];
 export type PersonalAgentItemDeliverableChange =
@@ -6492,6 +6528,12 @@ export type PersonalAgentThreadSessionRef =
   components["schemas"]["PersonalAgentThreadSessionRef"];
 export type PersonalAgentItemHomeMessage =
   components["schemas"]["PersonalAgentItemHomeMessage"];
+export type PersonalAgentHomeReport =
+  components["schemas"]["PersonalAgentHomeReport"];
+export type PersonalAgentHomeReportReply =
+  components["schemas"]["PersonalAgentHomeReportReply"];
+export type PersonalAgentHomeReports =
+  components["schemas"]["PersonalAgentHomeReports"];
 export type PersonalAgentItemList =
   components["schemas"]["PersonalAgentItemList"];
 export type PersonalAgentItemPlanChoice =

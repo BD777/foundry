@@ -34,6 +34,7 @@ import { HermeticStack, check, until } from "../lib/hermetic-stack.mjs";
 import { checkConnectorWriteSet } from "./connector-write-set.mjs";
 import { checkItemDocuments } from "./item-documents.mjs";
 import { checkItemUnread } from "./item-unread.mjs";
+import { checkItemReports } from "./item-reports.mjs";
 import { checkItemSidebar } from "./item-sidebar.mjs";
 import { checkItemDispatch } from "./item-dispatch.mjs";
 import { checkItemActivity } from "./item-activity.mjs";
@@ -55,6 +56,7 @@ const { values } = parseArgs({
     "only-request-budget": { type: "boolean" },
     "only-item-documents": { type: "boolean" },
     "only-item-unread": { type: "boolean" },
+    "only-item-reports": { type: "boolean" },
     "only-item-spawn": { type: "boolean" },
     "only-item-switch": { type: "boolean" },
     "only-item-activity": { type: "boolean" },
@@ -91,6 +93,16 @@ async function assertNoHorizontalOverflow(page, label) {
   check(
     metrics.scrollWidth <= metrics.clientWidth + 1,
     `${label}: horizontal overflow detected (scrollWidth=${metrics.scrollWidth} > clientWidth=${metrics.clientWidth})`,
+  );
+}
+
+// A picker insertion puts the caret back on the next frame. fill() selects
+// the text and then inserts in a second step, so that pending caret restore
+// can land between them, collapse the selection and append the new text to
+// the old (CI run 50837828697 sent "@workspace @workspace …").
+async function composerSettled(page) {
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
   );
 }
 
@@ -152,6 +164,7 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   await projectLabel.waitFor();
   const displayedReference = await projectLabel.textContent();
   await itemComposer.press("Enter");
+  await composerSettled(page);
   check(
     (await itemComposer.inputValue()) === `${displayedReference} `,
     "selecting a project skill should insert the displayed reference and a space",
@@ -176,6 +189,7 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   await assistantComposer.fill("/assistant-proj");
   await page.getByText("/assistant-projects", { exact: true }).waitFor();
   await assistantComposer.press("Tab");
+  await composerSettled(page);
   const selected = await assistantComposer.inputValue();
   check(
     selected === "/assistant-projects ",
@@ -189,6 +203,7 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   const workspaceOption = page.getByRole("option", { name: /^@/ }).first();
   await workspaceOption.waitFor();
   await assistantComposer.press("Enter");
+  await composerSettled(page);
   const workspaceToken = await assistantComposer.inputValue();
   check(
     workspaceToken.startsWith("@"),
@@ -204,9 +219,21 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   await confirmation
     .getByRole("textbox", { name: "Item title" })
     .fill("Review synthetic workspace figures");
-  await confirmation
-    .getByRole("button", { name: "Start and track", exact: true })
-    .click();
+  const [startRequest] = await Promise.all([
+    page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname.endsWith("/tracked-chat"),
+    ),
+    confirmation
+      .getByRole("button", { name: "Start and track", exact: true })
+      .click(),
+  ]);
+  const startedPrompt = startRequest.postDataJSON()?.prompt;
+  check(
+    startedPrompt === directPrompt,
+    `the tracked chat should start with the prompt minus the mention; composer token ${JSON.stringify(workspaceToken)}, sent ${JSON.stringify(startedPrompt)}`,
+  );
   const openTrackedChat = page.getByRole("link", {
     name: "Open chat",
     exact: true,
@@ -266,6 +293,7 @@ async function checkAssistantSlashSkills(stack, page, assistant) {
   await assistantComposer.fill("@");
   await workspaceOption.waitFor();
   await assistantComposer.press("Enter");
+  await composerSettled(page);
   const task =
     (await assistantComposer.inputValue()) +
     "Compare the synthetic source totals.";
@@ -1188,6 +1216,20 @@ async function runSuite(stack, playwright) {
       await context.close();
       return;
     }
+    if (values["only-item-reports"]) {
+      await checkItemReports(
+        stack,
+        page,
+        assistant,
+        process.env.WEB_E2E_SCREENSHOTS,
+      );
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
     if (values["only-item-unread"]) {
       await checkItemUnread(
         stack,
@@ -1316,6 +1358,12 @@ async function runSuite(stack, playwright) {
       process.env.WEB_E2E_SCREENSHOTS,
     );
     await checkItemUnread(
+      stack,
+      page,
+      assistant,
+      process.env.WEB_E2E_SCREENSHOTS,
+    );
+    await checkItemReports(
       stack,
       page,
       assistant,

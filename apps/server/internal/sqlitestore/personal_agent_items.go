@@ -262,6 +262,68 @@ func (s *Store) RecordPersonalAgentItemSteered(ctx context.Context, actor, assis
 	return s.recordItemEvent(ctx, item, paNow(), actor, store.PersonalAgentItemEventSteered, detail)
 }
 
+// RecordPersonalAgentItemReport records what the item's conversation told
+// the person.
+func (s *Store) RecordPersonalAgentItemReport(ctx context.Context, actor, assistantID, itemID string, detail store.PersonalAgentItemEventDetail) (store.PersonalAgentItemEvent, error) {
+	switch detail.DeliveredTo {
+	case store.PersonalAgentItemReportHome, store.PersonalAgentItemReportFeishu, store.PersonalAgentItemReportItem:
+	default:
+		return store.PersonalAgentItemEvent{}, fmt.Errorf("%w: report deliveredTo %q is not home, feishu or item", store.ErrPersonalAgentItemInvalid, detail.DeliveredTo)
+	}
+	if strings.TrimSpace(detail.Note) == "" {
+		return store.PersonalAgentItemEvent{}, fmt.Errorf("%w: a report needs a note", store.ErrPersonalAgentItemInvalid)
+	}
+	item, err := s.GetPersonalAgentItem(ctx, assistantID, itemID)
+	if err != nil {
+		return store.PersonalAgentItemEvent{}, err
+	}
+	at := paNow()
+	id, err := s.recordItemEventID(ctx, item, at, actor, store.PersonalAgentItemEventReport, detail)
+	if err != nil {
+		return store.PersonalAgentItemEvent{}, err
+	}
+	return store.PersonalAgentItemEvent{ID: id, ItemID: item.ID, At: at, Actor: actor, Kind: store.PersonalAgentItemEventReport, Detail: &detail}, nil
+}
+
+// ListPersonalAgentReports lists the assistant's reports delivered to
+// deliveredTo: the newest limit made at or after since, oldest first.
+func (s *Store) ListPersonalAgentReports(ctx context.Context, assistantID, deliveredTo, since string, limit int) ([]store.PersonalAgentReport, error) {
+	where := `e.assistant_id = ? AND e.kind = ? AND json_extract(e.detail_json, '$.deliveredTo') = ?`
+	args := []any{assistantID, store.PersonalAgentItemEventReport, deliveredTo}
+	if since != "" {
+		if _, err := parseInstant("since", since); err != nil {
+			return nil, err
+		}
+		where += ` AND julianday(e.at) >= julianday(?)`
+		args = append(args, since)
+	}
+	args = append(args, max(limit, 1))
+	rows, err := s.reader().QueryContext(ctx, `SELECT id, item_id, at, actor, kind, detail_json, text FROM (
+		SELECT e.id, e.item_id, e.at, e.actor, e.kind, e.detail_json, i.text, e.rowid AS seq FROM pa_item_events e
+		JOIN pa_items i ON i.assistant_id = e.assistant_id AND i.id = e.item_id
+		WHERE `+where+` ORDER BY julianday(e.at) DESC, e.rowid DESC LIMIT ?) ORDER BY julianday(at), seq`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list personal agent reports: %w", err)
+	}
+	defer rows.Close()
+	reports := []store.PersonalAgentReport{}
+	for rows.Next() {
+		var report store.PersonalAgentReport
+		var detailJSON string
+		event := &report.Event
+		if err := rows.Scan(&event.ID, &event.ItemID, &event.At, &event.Actor, &event.Kind, &detailJSON, &report.ItemTitle); err != nil {
+			return nil, fmt.Errorf("read personal agent report: %w", err)
+		}
+		var detail store.PersonalAgentItemEventDetail
+		if err := json.Unmarshal([]byte(detailJSON), &detail); err != nil {
+			return nil, fmt.Errorf("read personal agent report detail: %w", err)
+		}
+		event.Detail = &detail
+		reports = append(reports, report)
+	}
+	return reports, rows.Err()
+}
+
 // setItemArchived archives a closed item that no helper of it runs for, or
 // restores it, and records the change for actor.
 func (s *Store) setItemArchived(ctx context.Context, actor string, item store.PersonalAgentListItem, archived bool, now string) error {
@@ -655,6 +717,12 @@ func (s *Store) ListPersonalAgentItemPage(ctx context.Context, assistantID strin
 	}
 	if filter.Starred {
 		where = append(where, "starred_at <> ''")
+	}
+	if len(filter.SourceSessionIDs) > 0 {
+		where = append(where, "source_session_id IN ("+strings.TrimSuffix(strings.Repeat("?,", len(filter.SourceSessionIDs)), ",")+")")
+		for _, id := range filter.SourceSessionIDs {
+			args = append(args, id)
+		}
 	}
 	archivedView := false
 	if filter.ClosedSince != "" {

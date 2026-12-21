@@ -105,7 +105,26 @@ const (
 	// item (relatedItemId and title, the item it came from).
 	PersonalAgentItemEventSpawnedItem = "spawned_item"
 	PersonalAgentItemEventSpawnedFrom = "spawned_from"
+	// Report: the item's conversation told the person something (detail
+	// note, refs, sessionId and inputId of the turn, deliveredTo).
+	PersonalAgentItemEventReport = "report"
 )
+
+// Where a report went (detail deliveredTo), from the item's origin.
+const (
+	PersonalAgentItemReportHome   = "home"
+	PersonalAgentItemReportFeishu = "feishu"
+	PersonalAgentItemReportItem   = "item"
+)
+
+// PersonalAgentItemReportNoteMaxLength is the most characters a report says.
+const PersonalAgentItemReportNoteMaxLength = 1000
+
+// PersonalAgentReport is one report event with the text of its item.
+type PersonalAgentReport struct {
+	Event     PersonalAgentItemEvent
+	ItemTitle string
+}
 
 // Views of the items page: open, finished (done or dropped) and archived; all
 // (any status, archived ones left out unless IncludeArchived) is read_list's.
@@ -331,8 +350,11 @@ type PersonalAgentItemFilter struct {
 	// items before the others, each part newest updated first.
 	Starred      bool
 	StarredFirst bool
-	Limit        int
-	Offset       int
+	// SourceSessionIDs keeps the items whose source message is in one of
+	// those sessions.
+	SourceSessionIDs []string
+	Limit            int
+	Offset           int
 	// ClosedSince, when set, replaces View: the open items and those closed at
 	// or after it, the list the older /list route answered (closed_at, not
 	// updatedAt). Status and Owner still narrow it; archived items are left out
@@ -434,6 +456,13 @@ type PersonalAgentListStore interface {
 	// conversation steered the item (op steer), with detail sessionId and
 	// quote.
 	RecordPersonalAgentItemSteered(ctx context.Context, actor, assistantID, itemID string, detail PersonalAgentItemEventDetail) error
+	// RecordPersonalAgentItemReport records a report of the item's
+	// conversation to the person and answers the event.
+	RecordPersonalAgentItemReport(ctx context.Context, actor, assistantID, itemID string, detail PersonalAgentItemEventDetail) (PersonalAgentItemEvent, error)
+	// ListPersonalAgentReports lists the assistant's report events delivered
+	// to deliveredTo made at or after since (any when empty): the newest
+	// limit of them, oldest first, each with its item's text as Title.
+	ListPersonalAgentReports(ctx context.Context, assistantID, deliveredTo, since string, limit int) ([]PersonalAgentReport, error)
 	// PersonalAgentItemsHeldBy lists the person's items sessionID holds.
 	PersonalAgentItemsHeldBy(ctx context.Context, userID, sessionID string) ([]PersonalAgentListItem, error)
 	ListPersonalAgentItemPage(ctx context.Context, assistantID string, filter PersonalAgentItemFilter) (PersonalAgentItemPage, error)

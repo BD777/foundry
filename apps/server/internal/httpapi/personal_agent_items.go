@@ -26,10 +26,13 @@ import (
 const (
 	personalAgentItemDefaultLimit = 50
 	personalAgentItemMaxLimit     = 200
+	// personalAgentItemMaxSourceSessions bounds the conversations one read
+	// names.
+	personalAgentItemMaxSourceSessions = 50
 )
 
 // personalAgentItemFilter reads the items page's query: view, owner, from,
-// to, workspace or inbox, q, starred, starredFirst, limit and offset. Out-of-range values answer 400.
+// to, workspace or inbox, q, starred, starredFirst, sourceSession, limit and offset. Out-of-range values answer 400.
 func personalAgentItemFilter(w http.ResponseWriter, r *http.Request) (store.PersonalAgentItemFilter, bool) {
 	query := r.URL.Query()
 	filter := store.PersonalAgentItemFilter{View: store.PersonalAgentItemViewOpen, Query: strings.TrimSpace(query.Get("q")), Limit: personalAgentItemDefaultLimit,
@@ -72,6 +75,19 @@ func personalAgentItemFilter(w http.ResponseWriter, r *http.Request) (store.Pers
 			}
 			*target = parsed
 		}
+	}
+	// The items a conversation's messages started (PA-36), in any view.
+	if sessions := query["sourceSession"]; len(sessions) > 0 {
+		if len(sessions) > personalAgentItemMaxSourceSessions {
+			writeError(w, http.StatusBadRequest, "sourceSession is given at most 50 times")
+			return filter, false
+		}
+		for _, id := range sessions {
+			if id = strings.TrimSpace(id); id != "" && !slices.Contains(filter.SourceSessionIDs, id) {
+				filter.SourceSessionIDs = append(filter.SourceSessionIDs, id)
+			}
+		}
+		filter.View, filter.IncludeArchived = store.PersonalAgentItemViewAll, true
 	}
 	from, ok := personalAgentItemInstant(w, query, "from")
 	if !ok {

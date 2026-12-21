@@ -532,22 +532,36 @@ export function placeProposals<T extends { at?: string }>(
   lines: T[],
   proposals: PersonalAgentProposal[],
 ): Array<{ line: T } | { proposal: PersonalAgentProposal }> {
-  const ordered = [...proposals].sort(
-    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
+  return placeByTime(lines, proposals, (proposal) => proposal.createdAt).map(
+    (entry) => ("entry" in entry ? { proposal: entry.entry } : entry),
   );
-  const placed: Array<{ line: T } | { proposal: PersonalAgentProposal }> = [];
+}
+
+/**
+ * Lines with timed entries placed among them (proposals, an item's reports):
+ * each entry before the first line written after it, the rest at the end.
+ */
+export function placeByTime<T extends { at?: string }, E>(
+  lines: T[],
+  entries: readonly E[],
+  atOf: (entry: E) => string,
+): Array<{ line: T } | { entry: E }> {
+  const ordered = [...entries].sort(
+    (a, b) => Date.parse(atOf(a)) - Date.parse(atOf(b)),
+  );
+  const placed: Array<{ line: T } | { entry: E }> = [];
   let next = 0;
   for (const line of lines) {
     const at = Date.parse(line.at ?? "");
     while (
       next < ordered.length &&
       Number.isFinite(at) &&
-      Date.parse(ordered[next]!.createdAt) < at
+      Date.parse(atOf(ordered[next]!)) < at
     )
-      placed.push({ proposal: ordered[next++]! });
+      placed.push({ entry: ordered[next++]! });
     placed.push({ line });
   }
-  while (next < ordered.length) placed.push({ proposal: ordered[next++]! });
+  while (next < ordered.length) placed.push({ entry: ordered[next++]! });
   return placed;
 }
 

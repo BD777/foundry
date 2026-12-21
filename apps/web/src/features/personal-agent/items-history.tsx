@@ -296,6 +296,12 @@ export function itemEventLabel(
       return !compact && detail.quote
         ? t("items.event.steeredWith", { words: detail.quote })
         : t("items.event.steered");
+    case "report":
+      return detail.deliveredTo === "home"
+        ? t("items.event.reportedHome")
+        : detail.deliveredTo === "feishu"
+          ? t("items.event.reportedFeishu")
+          : t("items.event.reportedItem");
     case "spawned_item":
     case "spawned_from":
       return (

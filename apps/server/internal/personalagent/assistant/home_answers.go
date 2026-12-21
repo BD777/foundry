@@ -71,13 +71,3 @@ func (s *Service) MarkHomeSeen(ctx context.Context, agent store.PersonalAgent) e
 func (s *Service) HomeUnread(ctx context.Context, agent store.PersonalAgent) (store.AssistantHomeUnread, error) {
 	return s.store.AssistantHomeUnread(ctx, agent.ID)
 }
-
-// TellPerson posts one note from the assistant to the person's Feishu
-// direct chat, when their settings pair one (DEV-278). It reports whether
-// the note was posted; a missing pairing is not an error.
-func (s *Service) TellPerson(ctx context.Context, agent store.PersonalAgent, session store.AgentSession, note string) (bool, error) {
-	if !agent.Settings.FeishuDirectChat || strings.TrimSpace(note) == "" || s.channel == nil {
-		return false, nil
-	}
-	return s.channel.TellPerson(ctx, agent, note, s.SessionURL(session))
-}

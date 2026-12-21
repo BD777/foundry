@@ -2,6 +2,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -13,8 +14,10 @@ import type {
   PersonalAgent,
   PersonalAgentItem,
   PersonalAgentItemDetail,
+  PersonalAgentItemEvent,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
+import { itemReportsOf } from "./item-reports";
 import { ChatDetailSplitPane } from "../../components/conversation/chat-detail-split-pane";
 import { itemDetailLabel, type ItemDetailTab } from "./items-detail-pane";
 import { Alert } from "../../components/ui/alert";
@@ -35,6 +38,8 @@ import {
 interface ItemConversationProps {
   assistantId?: string;
   devices: DeviceProjection[];
+  /** The item's events: its reports show in its conversation (PA-36). */
+  events?: PersonalAgentItemEvent[];
   /** The Assistant home message the item came from, when it did. */
   homeMessage?: PersonalAgentItemDetail["homeMessage"];
   item: PersonalAgentItem;
@@ -84,6 +89,7 @@ async function notify(message: string, tone?: ToastTone) {
 export function ItemConversation({
   assistantId,
   devices,
+  events,
   homeMessage,
   item,
   onAnswerSeen,
@@ -119,6 +125,8 @@ export function ItemConversation({
     item.id,
     item.holderSessionId,
   );
+
+  const reports = useMemo(() => itemReportsOf(item, events), [item, events]);
 
   const inline = useInlineDetails(sidebarCollapsed);
   const [columnOpen, setColumnOpen] = useState(
@@ -306,6 +314,7 @@ export function ItemConversation({
               knownItems={[item]}
               notify={notify}
               readOnly={Boolean(item.archivedAt)}
+              reports={reports}
               turnOutlineHost={turnOutlineHost}
               workspaces={workspaces}
             />

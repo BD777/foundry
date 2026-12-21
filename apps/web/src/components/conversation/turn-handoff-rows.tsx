@@ -119,6 +119,67 @@ function TrackedItemLink({ handoff }: { handoff: TurnHandoffView }) {
   );
 }
 
+/**
+ * The live card of an item a message started (PA-36): its activity in the
+ * item's own words, the next step its conversation wrote, deliverables, what
+ * waits on the person, and its conclusion once done. A projection of the
+ * item's fields; it never asks a model.
+ */
+function TrackedItemCard({ handoff }: { handoff: TurnHandoffView }) {
+  const { t } = useTranslation("conversation");
+  const status = handoff.statusText ?? statusLabel(handoff.status, t);
+  const facts = [
+    handoff.itemDeliverables
+      ? t("handoff.deliverables", handoff.itemDeliverables)
+      : undefined,
+  ].filter(Boolean);
+  return (
+    <span
+      className="flex min-w-0 flex-1 flex-col gap-0.5"
+      data-tracked-item-card={handoff.itemTier ?? ""}
+    >
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+        <span className="flex-none">{t("handoff.trackedItem")}</span>
+        <TrackedItemLink handoff={handoff} />
+        {status ? (
+          <span
+            className={cn(
+              "flex-none",
+              handoff.itemTier === "attention"
+                ? "text-warning-text"
+                : "text-ink-faint",
+            )}
+          >
+            · {status}
+          </span>
+        ) : null}
+        {handoff.itemWaiting ? (
+          <span className="flex-none font-medium text-brand">
+            · {t("handoff.waitingOnYou", { count: handoff.itemWaiting })}
+          </span>
+        ) : null}
+        {facts.length ? (
+          <span className="flex-none text-ink-faint">
+            · {facts.join(" · ")}
+          </span>
+        ) : null}
+      </span>
+      {handoff.itemSummary ? (
+        <span className="line-clamp-2 text-ink-faint wrap-anywhere">
+          {handoff.itemSummary}
+        </span>
+      ) : handoff.itemProgress ? (
+        <span
+          className="line-clamp-2 text-ink-faint wrap-anywhere"
+          title={handoff.itemProgress}
+        >
+          {t("handoff.next", { next: handoff.itemProgress })}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** More items than this from one message fold under one summary row. */
 const trackedItemsShown = 2;
 
@@ -139,23 +200,7 @@ function HandoffRow({ handoff }: { handoff: TurnHandoffView }) {
     );
   }
   if (handoff.kind === "tracked_item" && handoff.itemId) {
-    const status = handoff.statusText ?? statusLabel(handoff.status, t);
-    return (
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-          <span className="flex-none">{t("handoff.trackedItem")}</span>
-          <TrackedItemLink handoff={handoff} />
-          {status ? (
-            <span className="flex-none text-ink-faint">· {status}</span>
-          ) : null}
-        </span>
-        {handoff.itemSummary ? (
-          <span className="line-clamp-2 text-ink-faint">
-            {handoff.itemSummary}
-          </span>
-        ) : null}
-      </span>
-    );
+    return <TrackedItemCard handoff={handoff} />;
   }
   if (handoff.kind === "steer_item") {
     const label = handoff.itemTitle ?? handoff.title ?? t("handoff.item");

@@ -452,14 +452,16 @@ async function checkHomeSwitch(stack, page, assistant, takeTraffic) {
   const nav = (id) => page.locator(`[data-nav-id="${id}"]`).first();
   const home = () => page.getByText("HOME-NEWEST").first();
   // A browser that never opened an assistant is shown the list first; the
-  // sidebar entry opens the one chosen there from then on.
+  // sidebar entry opens the one chosen there from then on. Under load the
+  // entry can mount the remembered home before falling back to the list
+  // (roadmap PA-39), so the home's read is counted from the entry on.
+  takeTraffic();
   await nav("assistant").click();
   const open = page.getByRole("button", {
     name: "Open Assistant",
     exact: true,
   });
   await waitOrExplain(page, open, "the assistant list's Open");
-  takeTraffic();
   const firstClick = Date.now();
   await open.click();
   await page.waitForURL(/\/assistants?\//);
@@ -485,7 +487,7 @@ async function checkHomeSwitch(stack, page, assistant, takeTraffic) {
   assert.deepEqual(
     threadReads.map((entry) => entry.path.replace(/^.*\/home-thread/, "")),
     ["?eventsLimit=200"],
-    "one windowed read of the home",
+    `one windowed read of the home; read ${JSON.stringify(first.map((entry) => entry.path))}`,
   );
   const wholeReads = first.filter(
     (entry) =>

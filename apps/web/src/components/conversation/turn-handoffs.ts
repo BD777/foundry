@@ -96,6 +96,14 @@ export interface TurnHandoffView {
   itemTitle?: string;
   /** Concise conclusion line for a finished tracked item (DEV-415). */
   itemSummary?: string;
+  /** An open tracked item's next step, as its conversation wrote it (PA-36). */
+  itemProgress?: string;
+  /** A tracked item's deliverables: delivered of those not dropped. */
+  itemDeliverables?: { delivered: number; total: number };
+  /** How many requests of the tracked item wait on the person. */
+  itemWaiting?: number;
+  /** How much the tracked item asks of the person now (its activity tier). */
+  itemTier?: string;
   delivery?: "interrupt" | "turn_end";
   status?: string;
   /**

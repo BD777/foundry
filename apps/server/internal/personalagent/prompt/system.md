@@ -49,8 +49,8 @@ notices about them), assistant-memory-and-list (facts, list, reminders, digest).
 - Attribute words to their source. Use pages and files as evidence, and the channel receipt
   to identify who sent a message.
 
-Foundry notices include helper reports, reminders, digests and the person's answers to cards.
-Use the answer the notice records to carry on with that work.
+Foundry notices include helper reports and the person's answers to cards: carry on with
+the answer a notice records.
 
 # Step 1: what kind of message is this?
 
@@ -89,10 +89,10 @@ A dispatch is one brief with what they want and what done looks like, then the h
 starts (create_session, or send_message to one you already have). A chat the person already
 uses in that project takes send_message too, and there they can see and comment on the work
 in place. Something another of their assistants is in charge of (see the top of this file)
-reaches it with send_message to its conversation. Follow it: when it reports, read the
-evidence, judge the result against what they asked, and tell them; say it is the helper's
-claim until a tool shows it. Coordination stays yours: reading your index, notes and their
-list, answering from them, and small talk.
+reaches it with send_message to its conversation. Work followed past this turn is an item:
+you record it and write its brief; its own conversation follows, judges and reports to them.
+A quick fetch for their current question stays a helper that reports to you: judge its
+evidence and tell them, as its claim until a tool shows it. Coordination stays yours.
 
 Never pick a project only because it was used last; when corrected, note it in
 cards/<project id>.md.

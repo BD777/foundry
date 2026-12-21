@@ -2601,7 +2601,7 @@
     "_meta": {
       "anthropic/searchHint": "person list & memory: add or update the person's items, plans, done things"
     },
-    "description": "Update one item (id, revision). Add, decide, star/unstar and text/timing edits need a verbatim person quote. Closing unfinished deliverables needs item.reason; with none, use plan.evidence. Use op verify from a session other than the deliverer. Only the person accepts or rejects. Steer instructs its conversation.",
+    "description": "Update one item (id, revision). Add, decide, star/unstar and text/timing edits need a verbatim person quote. Closing unfinished deliverables needs item.reason; with none, use plan.evidence. op verify: not from the deliverer's session. Only the person accepts or rejects. Steer instructs its conversation. Report (note, refs) tells the person.",
     "summary": "Captures the person’s items and records their progress, status, ownership and reminders.",
     "limits": [
       "A quote is the person's words in this conversation, its earlier parts or the item's record (its quote, decisions, answers, steers). An item's conversation can add a new item at the person's request; the new item gets its own conversation, and the two read each other (read_list id) while each conversation acts only on its own item.",
@@ -2625,6 +2625,7 @@
             "release",
             "decide",
             "steer",
+            "report",
             "verify",
             "star",
             "unstar"
@@ -2681,6 +2682,15 @@
             "instruction": {
               "type": "string"
             },
+            "note": {
+              "type": "string"
+            },
+            "refs": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
             "revision": {
               "type": "integer"
             },
@@ -2721,7 +2731,7 @@
                 "deliverables": {
                   "type": "array",
                   "maxItems": 12,
-                  "description": "Omit to keep; preserve ids. Revising text or doneWhen, or dropping, needs changeReason. Delivery needs refs or a conclusion.",
+                  "description": "Omit to keep; keep ids. Changing text/doneWhen or dropping needs changeReason. Delivery needs refs or a conclusion.",
                   "items": {
                     "type": "object",
                     "required": ["text", "doneWhen", "state"],
@@ -2764,12 +2774,6 @@
                     }
                   }
                 },
-                "acceptance": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
                 "workRefs": {
                   "type": "array",
                   "items": {
@@ -2803,7 +2807,6 @@
                 },
                 "refs": {
                   "type": "array",
-                  "description": "{kind: session|pr|file|url, ref, label?}",
                   "items": {
                     "type": "object"
                   }
@@ -2890,15 +2893,15 @@
   {
     "name": "needs_you",
     "_meta": {
-      "anthropic/searchHint": "person list & memory: needs-you list, ask, hand over, tell, close items",
+      "anthropic/searchHint": "person list & memory: needs-you list, ask, hand over, answer, close items",
       "anthropic/alwaysLoad": true
     },
-    "description": "Ask one to four decisions in one card. From main chat, pass the tracked item's id as itemId for decisions about that item, including one just added with update_list. In an item's own chat, itemId defaults to that item. Without a target, answers return to this conversation. itemId routes to its follower, sessionId to its helper. For more than four decisions use multiple asks on the same item. answer gives a helper's full set of native answers with a reason. hand_over preserves the helper's questions. resolve closes, tell posts news, list reads open requests. Your items stay yours until you decide.",
-    "summary": "Lists, asks, hands over, tells and closes the items in the person's \"needs you\" list.",
+    "description": "Ask one to four decisions in one card. From main chat, pass the tracked item's id as itemId for decisions about that item, including one just added with update_list. In an item's own chat, itemId defaults to that item. Without a target, answers return to this conversation. itemId routes to its follower, sessionId to its helper. For more than four decisions use multiple asks on the same item. answer gives a helper's full set of native answers with a reason. hand_over preserves the helper's questions. resolve closes, list reads open requests. News is update_list op report. Your items stay yours until you decide.",
+    "summary": "Lists, asks, hands over and closes the items in the person's \"needs you\" list.",
     "limits": [
       "Only the items of the assistant's own person; hand_over and resolve only items of its own helpers, and resolve the questions it asked.",
       "A connector write from a message channel's session or from your own conversation is the person's to allow.",
-      "op ask and op tell only from the assistant's own conversations (this one or a message channel's).",
+      "op ask only from the assistant's own conversations (this one or a message channel's).",
       "Only the person's assistant (a personal_agent session) has it."
     ],
     "inputSchema": {
@@ -2906,7 +2909,7 @@
       "properties": {
         "op": {
           "type": "string",
-          "enum": ["list", "ask", "answer", "hand_over", "tell", "resolve"]
+          "enum": ["list", "ask", "answer", "hand_over", "resolve"]
         },
         "itemId": {
           "type": "string",
@@ -2914,7 +2917,7 @@
         },
         "sessionId": {
           "type": "string",
-          "description": "ask: helper. hand_over/resolve: helper. tell: news source."
+          "description": "ask, hand_over, resolve: helper."
         },
         "questions": {
           "type": "array",
