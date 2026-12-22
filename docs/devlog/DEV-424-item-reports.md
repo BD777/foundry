@@ -77,6 +77,8 @@ Antigravity 每个工具的 schema 预算是 2800 字节：
 
 ## 现有 plain-notice 来源盘点（只盘点，不迁移）
 
+> 2026-12-22 更新：`digest`、`reminder`、`item_attention` 已按 PA-37 迁到对话里，见 [DEV-425](DEV-425-notices-in-conversation.md)。下表保留盘点时的原样。
+
 Source 定义在 `store/pending_items.go`。
 
 | Source                             | 现在是什么                       | 建议                                                                             |
@@ -199,7 +201,14 @@ Source 定义在 `store/pending_items.go`。
 
 ## 局限与观察
 
-- **飞书送达没做真机验证。** e2e-alice 没有配飞书单聊；按测试边界，不能未经同意往本人飞书发测试卡。卡片文字和链接由 Go 测试覆盖。
+- **飞书送达真机验证（PA-38，2026-12-22，本人同意「可以啊，自聊随便搞」）。**
+  - 最少侵入的做法：父会话用本人原话建了本人自己的待办「[测试] PA-38 飞书卡片送达验证」（`pai_c7744fc5…`），提醒定在 07:26:30 UTC。到点后 dev425 走真实的送达路径：
+    - 写出 Foundry 汇报 `pie_11ef986f…`（`actor=foundry`，`notice=reminder`，`deliveredTo=home`）；
+    - 同时发到本人飞书单聊，飞书发送接口返回消息 id `om_x100b7d962ca1ed34ddf22fac5e91942`（Server 日志 "report pie_11ef986f… posted to Feishu as om_x100b7d96…"）。
+  - 卡片链接是 `FOUNDRY_WEB_ORIGIN` 下的 `/items/pai_c7744fc5…`，返回 200，能打开应用。父会话确认看到了这张卡。
+  - 事项来源是 workspace 会话，不是首页。汇报到首页，是因为「Foundry 的通知不会只留在事项里」（见 DEV-425）。飞书推送不看来源。
+  - 验证后事项以 dropped 关闭，原因写明测试完成。没有用 done 关闭，因为结项会带汇报，本人会再收到一张卡。
+  - 情况 2（来源是飞书单聊的事项）需要以本人身份在飞书里发消息，没有做；它的送达路径（`deliveredTo=feishu`）由 Go 测试覆盖。没有改本人的登录或设置。
 - **一次语言偏差。** 三轮首页回复里有一轮用了英文（助理语言设置是 zh-CN），开头还带一句叙述「Per the skill, hand execution…」。重跑一次是中文且没有叙述，判断是模型波动，没有改提示词。
 - **标记不会定位到首页那条汇报。** 「在助理首页查看」打开首页，不会滚到对应汇报，因为首页的定位链接只认对话行。
 - **几个上限。** 首页汇报读最近 200 条；「已回复」行从每个事项最近 200 条收件箱里推出。早于首页已加载历史的汇报，要等更早的历史加载后才显示。

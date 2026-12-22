@@ -126,6 +126,14 @@ func Escalate(previous, current Activity, history Escalation, now time.Time) Act
 	return Action{}
 }
 
+// FoundrySpeaks says whether Foundry tells the person of an episode itself
+// (PA-37): its conversation cannot speak (its turn failed, its computer is
+// offline) or none was told of it. Otherwise the item's conversation, told
+// of it, reports to the person itself; the episode still counts as escalated.
+func FoundrySpeaks(reason string, followerTold bool) bool {
+	return !followerTold || reason == ReasonHolderFailed || reason == ReasonDeviceOffline
+}
+
 // signalsWithin counts the followers told within RepeatWindow of now.
 func (e Escalation) signalsWithin(now time.Time) int {
 	if e.SignalWindowStart.IsZero() || now.Sub(e.SignalWindowStart) >= RepeatWindow {

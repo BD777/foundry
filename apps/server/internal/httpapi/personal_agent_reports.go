@@ -54,7 +54,7 @@ func (s *Server) handleAssistantHomeReports(w http.ResponseWriter, r *http.Reque
 	read := map[string]bool{}
 	for _, report := range reports {
 		itemID := report.Event.ItemID
-		if read[itemID] {
+		if itemID == "" || read[itemID] {
 			continue
 		}
 		read[itemID] = true
@@ -74,9 +74,12 @@ func (s *Server) handleAssistantHomeReports(w http.ResponseWriter, r *http.Reque
 	for _, report := range reports {
 		event, detail := report.Event, report.Event.Detail
 		view := store.PersonalAgentHomeReport{ID: event.ID, ItemID: event.ItemID, ItemTitle: report.ItemTitle, At: event.At,
-			Replies: replies[event.ID]}
+			Replies: replies[event.ID], Author: store.PersonalAgentHomeReportAuthorItem}
+		if event.Actor == store.PersonalAgentActorFoundry {
+			view.Author = store.PersonalAgentHomeReportAuthorFoundry
+		}
 		if detail != nil {
-			view.Note, view.Refs, view.SessionID, view.InputID = detail.Note, detail.Refs, detail.SessionID, detail.InputID
+			view.Note, view.Refs, view.SessionID, view.InputID, view.Notice = detail.Note, detail.Refs, detail.SessionID, detail.InputID, detail.Notice
 		}
 		out.Reports = append(out.Reports, view)
 	}

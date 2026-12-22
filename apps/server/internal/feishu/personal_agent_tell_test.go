@@ -31,7 +31,7 @@ func TestTellPersonPostsOneNoteToThePairedDirectChat(t *testing.T) {
 	}
 	const note = "The image did not make it into the thread."
 	posted, err := f.manager.TellPerson(ctx, agent, "Fix the thread image", note, "https://example.invalid/items/pai_1")
-	if err != nil || !posted {
+	if err != nil || posted == "" {
 		t.Fatalf("TellPerson = %v, %v", posted, err)
 	}
 	sent := f.bot.sentCards()
@@ -44,7 +44,7 @@ func TestTellPersonPostsOneNoteToThePairedDirectChat(t *testing.T) {
 
 	agent.Settings.FeishuDirectChat = false
 	posted, err = f.manager.TellPerson(ctx, agent, "", "nothing to say", "")
-	if err != nil || posted {
+	if err != nil || posted != "" {
 		t.Fatalf("TellPerson with the chat off = %v, %v", posted, err)
 	}
 	if sent := f.bot.sentCards(); len(sent) != 0 {

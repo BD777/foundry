@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -273,11 +274,14 @@ func (s *Store) RecordPersonalAgentItemReport(ctx context.Context, actor, assist
 	if strings.TrimSpace(detail.Note) == "" {
 		return store.PersonalAgentItemEvent{}, fmt.Errorf("%w: a report needs a note", store.ErrPersonalAgentItemInvalid)
 	}
+	at := paNow()
+	if itemID == "" {
+		return s.recordAssistantReport(ctx, actor, assistantID, at, detail)
+	}
 	item, err := s.GetPersonalAgentItem(ctx, assistantID, itemID)
 	if err != nil {
 		return store.PersonalAgentItemEvent{}, err
 	}
-	at := paNow()
 	id, err := s.recordItemEventID(ctx, item, at, actor, store.PersonalAgentItemEventReport, detail)
 	if err != nil {
 		return store.PersonalAgentItemEvent{}, err
@@ -285,8 +289,34 @@ func (s *Store) RecordPersonalAgentItemReport(ctx context.Context, actor, assist
 	return store.PersonalAgentItemEvent{ID: id, ItemID: item.ID, At: at, Actor: actor, Kind: store.PersonalAgentItemEventReport, Detail: &detail}, nil
 }
 
+// recordAssistantReport records a report about no item (Foundry's daily
+// digest, PA-37): it is the assistant's, so no item changed.
+func (s *Store) recordAssistantReport(ctx context.Context, actor, assistantID, at string, detail store.PersonalAgentItemEventDetail) (store.PersonalAgentItemEvent, error) {
+	if actor != store.PersonalAgentActorFoundry || detail.Notice == "" {
+		return store.PersonalAgentItemEvent{}, fmt.Errorf("%w: only Foundry's notices report about no item", store.ErrPersonalAgentItemInvalid)
+	}
+	var userID string
+	if err := s.reader().QueryRowContext(ctx, `SELECT owner_user_id FROM assistants WHERE id = ?`, assistantID).Scan(&userID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.PersonalAgentItemEvent{}, store.ErrNotFound
+		}
+		return store.PersonalAgentItemEvent{}, fmt.Errorf("read assistant of report: %w", err)
+	}
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		return store.PersonalAgentItemEvent{}, fmt.Errorf("encode personal agent report: %w", err)
+	}
+	id := paID("pie")
+	if _, err := s.conn().ExecContext(ctx, `INSERT INTO pa_item_events (id, user_id, assistant_id, item_id, at, actor, kind, detail_json) VALUES (?, ?, ?, '', ?, ?, ?, ?)`,
+		id, userID, assistantID, at, actor, store.PersonalAgentItemEventReport, string(raw)); err != nil {
+		return store.PersonalAgentItemEvent{}, fmt.Errorf("record personal agent report: %w", err)
+	}
+	return store.PersonalAgentItemEvent{ID: id, At: at, Actor: actor, Kind: store.PersonalAgentItemEventReport, Detail: &detail}, nil
+}
+
 // ListPersonalAgentReports lists the assistant's reports delivered to
-// deliveredTo: the newest limit made at or after since, oldest first.
+// deliveredTo: the newest limit made at or after since, oldest first. A
+// report about no item (the daily digest) has an empty item and title.
 func (s *Store) ListPersonalAgentReports(ctx context.Context, assistantID, deliveredTo, since string, limit int) ([]store.PersonalAgentReport, error) {
 	where := `e.assistant_id = ? AND e.kind = ? AND json_extract(e.detail_json, '$.deliveredTo') = ?`
 	args := []any{assistantID, store.PersonalAgentItemEventReport, deliveredTo}
@@ -299,8 +329,8 @@ func (s *Store) ListPersonalAgentReports(ctx context.Context, assistantID, deliv
 	}
 	args = append(args, max(limit, 1))
 	rows, err := s.reader().QueryContext(ctx, `SELECT id, item_id, at, actor, kind, detail_json, text FROM (
-		SELECT e.id, e.item_id, e.at, e.actor, e.kind, e.detail_json, i.text, e.rowid AS seq FROM pa_item_events e
-		JOIN pa_items i ON i.assistant_id = e.assistant_id AND i.id = e.item_id
+		SELECT e.id, e.item_id, e.at, e.actor, e.kind, e.detail_json, COALESCE(i.text, '') AS text, e.rowid AS seq FROM pa_item_events e
+		LEFT JOIN pa_items i ON i.assistant_id = e.assistant_id AND i.id = e.item_id
 		WHERE `+where+` ORDER BY julianday(e.at) DESC, e.rowid DESC LIMIT ?) ORDER BY julianday(at), seq`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list personal agent reports: %w", err)

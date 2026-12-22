@@ -237,3 +237,50 @@ func TestClosingAnItemCarriesItsReport(t *testing.T) {
 		t.Fatalf("home reports = %+v", reports)
 	}
 }
+
+// PA-37: Foundry's own notices are reports it wrote. A reminder of an item
+// from nowhere in particular and the daily digest (about no item) reach the
+// home, marked as Foundry's; an item's own report is the item's.
+func TestFoundryNoticesReachTheHome(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	agent.Settings.Language = "en"
+	agent.Settings.DailyDigest, agent.Settings.DailyDigestTime = true, time.Now().UTC().Add(-time.Minute).Format("15:04")
+	if _, err := f.db.SavePersonalAgentSettings(ctx, agent.ID, agent.Settings); err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	reminded, err := f.db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{
+		AssistantID: agent.ID, UserID: f.aliceID, Text: "Call the plumber", When: "at noon", At: due, Remind: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.server.assistant.SendReminders(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.server.assistant.SendDigests(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	reports := homeReports(t, f, "")
+	if len(reports) != 2 {
+		t.Fatalf("home reports = %+v, want the reminder and the digest", reports)
+	}
+	reminder, digest := reports[0], reports[1]
+	if reminder.Author != store.PersonalAgentHomeReportAuthorFoundry || reminder.Notice != store.PersonalAgentReportNoticeReminder ||
+		reminder.ItemID != reminded.ID || reminder.ItemTitle != "Call the plumber" || !strings.Contains(reminder.Note, "at noon") {
+		t.Fatalf("reminder = %+v", reminder)
+	}
+	if digest.Author != store.PersonalAgentHomeReportAuthorFoundry || digest.Notice != store.PersonalAgentReportNoticeDigest ||
+		digest.ItemID != "" || digest.ItemTitle != "" || !strings.Contains(digest.Note, "Call the plumber") {
+		t.Fatalf("digest = %+v", digest)
+	}
+	if events := itemEventsOf(t, f, agent, reminded.ID, store.PersonalAgentItemEventReport); len(events) != 1 ||
+		events[0].Actor != store.PersonalAgentActorFoundry || events[0].Detail.DeliveredTo != store.PersonalAgentItemReportHome {
+		t.Fatalf("the reminder in the item's timeline = %+v", events)
+	}
+	if unread, err := f.db.AssistantHomeUnread(ctx, agent.ID); err != nil || !unread.Unread {
+		t.Fatalf("home unread after Foundry's notices = %+v (%v)", unread, err)
+	}
+}

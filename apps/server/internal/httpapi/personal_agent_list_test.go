@@ -77,7 +77,7 @@ func TestAssistantKeepsThePersonsList(t *testing.T) {
 	}
 	later := time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)
 	reminded, note, failed := update("update", map[string]any{"id": wechat.ID, "at": later, "remind": true, "quote": "下班再搞"})
-	if failed || reminded.At != later || !reminded.Remind || !strings.Contains(note, "Foundry will post the reminder in Needs you") {
+	if failed || reminded.At != later || !reminded.Remind || !strings.Contains(note, "Foundry will post the reminder to the person itself") {
 		t.Fatalf("a reminder: %+v %s", reminded, note)
 	}
 
@@ -202,32 +202,54 @@ func TestRemindersAndTheDailyDigestReachTheLatestConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Reminders and daily digests surface in Needs you instead of injecting
-	// into the assistant's home conversation (DEV-357).
-	if err := f.server.assistant.SendReminders(ctx, time.Now()); err != nil {
-		t.Fatal(err)
+	// Reminders and daily digests are Foundry's own messages where the person
+	// asked (PA-37; the item came from nowhere in particular: the home), not
+	// turns of the assistant's home conversation (DEV-357) nor Needs you rows.
+	foundryReports := func(notice string) []store.PersonalAgentReport {
+		t.Helper()
+		reports, err := f.db.ListPersonalAgentReports(ctx, agent.ID, store.PersonalAgentItemReportHome, "", 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []store.PersonalAgentReport
+		for _, report := range reports {
+			if report.Event.Actor == store.PersonalAgentActorFoundry && report.Event.Detail.Notice == notice {
+				out = append(out, report)
+			}
+		}
+		return out
 	}
-	quiet()
-	pending, err := f.db.ListVisiblePendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", 50)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var reminders []store.PendingItem
-	for _, p := range pending {
-		if p.Source == store.PendingSourceReminder {
-			reminders = append(reminders, p)
+	noNeedsYou := func(source string) {
+		t.Helper()
+		pending, err := f.db.ListVisiblePendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range pending {
+			if p.Source == source {
+				t.Fatalf("a %s went to Needs you: %+v", source, p)
+			}
 		}
 	}
-	if len(reminders) != 1 || reminders[0].WaitItemID != item.ID ||
-		!strings.Contains(reminders[0].Excerpt, `"Reply on WeChat"`) || !strings.Contains(reminders[0].Excerpt, "after work") {
-		t.Fatalf("reminder pending items = %+v", reminders)
-	}
 	if err := f.server.assistant.SendReminders(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	quiet()
+	reminders := foundryReports(store.PersonalAgentReportNoticeReminder)
+	if len(reminders) != 1 || reminders[0].Event.ItemID != item.ID || reminders[0].ItemTitle != "Reply on WeChat" ||
+		!strings.Contains(reminders[0].Event.Detail.Note, `"Reply on WeChat"`) || !strings.Contains(reminders[0].Event.Detail.Note, "after work") {
+		t.Fatalf("reminder reports = %+v", reminders)
+	}
+	noNeedsYou(store.PendingSourceReminder)
+	if err := f.server.assistant.SendReminders(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	quiet()
+	if reminders := foundryReports(store.PersonalAgentReportNoticeReminder); len(reminders) != 1 {
+		t.Fatalf("a reminder went out twice: %+v", reminders)
+	}
 
-	// The digest: on, in its window; once a day, also in Needs you.
+	// The digest: on, in its window; once a day, about no item.
 	agent, _ = f.db.GetPersonalAgent(ctx, f.aliceID)
 	agent.Settings.DailyDigest, agent.Settings.DailyDigestTime = true, time.Now().UTC().Add(-time.Minute).Format("15:04")
 	if _, err := f.db.SavePersonalAgentSettings(ctx, agent.ID, agent.Settings); err != nil {
@@ -237,23 +259,19 @@ func TestRemindersAndTheDailyDigestReachTheLatestConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	quiet()
-	pending, err = f.db.ListVisiblePendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", 50)
-	if err != nil {
-		t.Fatal(err)
+	digests := foundryReports(store.PersonalAgentReportNoticeDigest)
+	if len(digests) != 1 || digests[0].Event.ItemID != "" || digests[0].ItemTitle != "" ||
+		!strings.Contains(digests[0].Event.Detail.Note, "Reply on WeChat (after work)") {
+		t.Fatalf("digest reports = %+v", digests)
 	}
-	var digests []store.PendingItem
-	for _, p := range pending {
-		if p.Source == store.PendingSourceDigest {
-			digests = append(digests, p)
-		}
-	}
-	if len(digests) != 1 || !strings.Contains(digests[0].Title, "Daily digest") || !strings.Contains(digests[0].Excerpt, "Reply on WeChat (after work)") {
-		t.Fatalf("digest pending items = %+v", digests)
-	}
+	noNeedsYou(store.PendingSourceDigest)
 	if err := f.server.assistant.SendDigests(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	quiet()
+	if digests := foundryReports(store.PersonalAgentReportNoticeDigest); len(digests) != 1 {
+		t.Fatalf("a digest went out twice: %+v", digests)
+	}
 
 	// Stopped: the reminder waits, unsent.
 	if _, err := f.db.SetPersonalAgentState(ctx, agent.ID, store.PersonalAgentStopped); err != nil {

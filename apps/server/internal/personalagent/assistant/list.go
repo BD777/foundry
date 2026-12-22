@@ -739,13 +739,14 @@ func itemOriginOf(scope Scope) *store.PersonalAgentItemOrigin {
 	return origin
 }
 
-// reminderNote tells the assistant when Foundry reminds it of the item.
+// reminderNote tells the assistant when Foundry reminds the person of the
+// item (PA-37: Foundry's own message where they asked for it).
 func reminderNote(item store.PersonalAgentListItem, location *time.Location) string {
 	at, err := time.Parse(time.RFC3339, item.At)
 	if err != nil || !item.Remind || item.Status != store.PersonalAgentItemOpen || item.RemindedAt != "" {
 		return ""
 	}
-	return fmt.Sprintf("Foundry will post the reminder in Needs you at %s (%s).",
+	return fmt.Sprintf("Foundry will post the reminder to the person itself at %s (%s).",
 		at.In(location).Format("2006-01-02 15:04"), location.String())
 }
 
@@ -1512,9 +1513,9 @@ func (s *Service) archiveFinishedItems(ctx context.Context, now time.Time) error
 	return errors.Join(failures...)
 }
 
-// SendReminders records each due reminder in Needs you for the person, once,
-// unless the assistant is stopped (it is then not sent). Reminders surface in
-// Needs you instead of interrupting the assistant's home conversation (DEV-357).
+// SendReminders tells the person of each due reminder once, as Foundry's
+// own message where they asked for the item (PA-37), unless the assistant is
+// stopped (it is then not sent). It is no turn of any conversation (DEV-357).
 func (s *Service) SendReminders(ctx context.Context, now time.Time) error {
 	due, err := s.store.DuePersonalAgentReminders(ctx, now.UTC().Format(time.RFC3339))
 	if err != nil {
@@ -1532,22 +1533,9 @@ func (s *Service) SendReminders(ctx context.Context, now time.Time) error {
 		at, _ := time.Parse(time.RFC3339, item.At)
 		text := s.sayList(ctx, agent, "reminder", at.In(location).Format("15:04"), item.Text,
 			cmp.Or(item.When, s.sayList(ctx, agent, "noWhen")))
-		if _, _, err := s.store.RecordPendingItem(ctx, store.PendingItem{
-			UserID:       agent.UserID,
-			AssistantID:  agent.ID,
-			WorkspaceID:  agent.WorkspaceID,
-			Source:       store.PendingSourceReminder,
-			Key:          "reminder:" + item.ID + ":" + item.At,
-			Title:        item.Text,
-			Excerpt:      text,
-			Context:      item.Text,
-			Note:         text,
-			WaitItemID:   item.ID,
-			Handler:      store.PendingHandlerPerson,
-			HandedReason: store.PendingHandedByAssistant,
-			HandedAt:     formatPATime(now),
-		}); err != nil {
-			log.Printf("personal agent %s: record reminder %s in needs you: %v", agent.ID, item.ID, err)
+		// It reaches the person where they asked for the item (PA-37).
+		if _, err := s.noticeToPerson(ctx, agent, item, store.PersonalAgentReportNoticeReminder, "", item.Text, text); err != nil {
+			log.Printf("personal agent %s: deliver reminder %s: %v", agent.ID, item.ID, err)
 		}
 	}
 	return nil
@@ -1558,9 +1546,9 @@ func (s *Service) SendReminders(ctx context.Context, now time.Time) error {
 // the first one goes out the next day.
 const digestWindow = 2 * time.Hour
 
-// SendDigests records each active assistant's daily digest in Needs you once
-// a day at the person's chosen time (DEV-357), rather than injecting into the
-// assistant's home conversation. With nothing on record, nothing is recorded.
+// SendDigests posts each active assistant's daily digest once a day at the
+// person's chosen time to the Assistant home, as Foundry's own message
+// (PA-37), not a home turn. With nothing on record, nothing is posted.
 func (s *Service) SendDigests(ctx context.Context, now time.Time) error {
 	agents, err := s.store.ListPersonalAgents(ctx)
 	if err != nil {
@@ -1597,20 +1585,8 @@ func (s *Service) SendDigests(ctx context.Context, now time.Time) error {
 			continue
 		}
 		title := s.sayList(ctx, agent, "digestTitle", local.Format(time.DateOnly))
-		if _, _, err := s.store.RecordPendingItem(ctx, store.PendingItem{
-			UserID:       agent.UserID,
-			AssistantID:  agent.ID,
-			WorkspaceID:  agent.WorkspaceID,
-			Source:       store.PendingSourceDigest,
-			Key:          "digest:" + agent.ID + ":" + local.Format(time.DateOnly),
-			Title:        title,
-			Excerpt:      facts,
-			Note:         facts,
-			Handler:      store.PendingHandlerPerson,
-			HandedReason: store.PendingHandedByAssistant,
-			HandedAt:     formatPATime(now),
-		}); err != nil {
-			log.Printf("personal agent %s: record daily digest in needs you: %v", agent.ID, err)
+		if _, err := s.noticeToPerson(ctx, agent, store.PersonalAgentListItem{}, store.PersonalAgentReportNoticeDigest, "", title, facts); err != nil {
+			log.Printf("personal agent %s: deliver daily digest: %v", agent.ID, err)
 		}
 	}
 	return nil

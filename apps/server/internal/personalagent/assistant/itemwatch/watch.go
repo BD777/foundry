@@ -47,9 +47,10 @@ type Actions interface {
 	// item conversation for it) and names the session told, "" while the
 	// fact waits on the item.
 	Signal(ctx context.Context, look Look, action item.Action) (string, error)
-	// OpenNeedsYou opens the person's entry for the episode action keys.
-	OpenNeedsYou(ctx context.Context, look Look, action item.Action) error
-	// ResolveNeedsYou resolves the entry of the episode (reason, since).
+	// TellPerson tells the person of the episode action keys, as Foundry.
+	TellPerson(ctx context.Context, look Look, action item.Action) error
+	// ResolveNeedsYou resolves the episode's Needs you entry (reason,
+	// since), one recorded before PA-37.
 	ResolveNeedsYou(ctx context.Context, ref store.PersonalAgentItemRef, reason, since, detail string) error
 	// IdleFact tells the item's follower that its work has not moved.
 	IdleFact(ctx context.Context, look Look) error
@@ -320,11 +321,16 @@ func (w *Watcher) escalate(ctx context.Context, look Look, state store.PersonalA
 		follower = told
 		log.Printf("item watch %s: %s since %s: told %q", ref.ItemID, action.Reason, action.Since, told)
 	case item.ActNeedsYou:
-		if err := w.actions.OpenNeedsYou(ctx, look, action); err != nil {
-			log.Printf("item watch %s: ask the person of %s: %v", ref.ItemID, action.Reason, err)
+		told := follower != "" && !history.SignaledAt.IsZero() && history.Reason == action.Reason
+		if !item.FoundrySpeaks(action.Reason, told) {
+			log.Printf("item watch %s: %s since %s: left to %s, which was told", ref.ItemID, action.Reason, action.Since, follower)
+			break
+		}
+		if err := w.actions.TellPerson(ctx, look, action); err != nil {
+			log.Printf("item watch %s: tell the person of %s: %v", ref.ItemID, action.Reason, err)
 			return
 		}
-		log.Printf("item watch %s: %s since %s: asked the person", ref.ItemID, action.Reason, action.Since)
+		log.Printf("item watch %s: %s since %s: told the person", ref.ItemID, action.Reason, action.Since)
 	}
 	next := history.Apply(action, now)
 	changed := action.Kind != item.ActNone

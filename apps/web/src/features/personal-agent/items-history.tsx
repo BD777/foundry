@@ -297,6 +297,9 @@ export function itemEventLabel(
         ? t("items.event.steeredWith", { words: detail.quote })
         : t("items.event.steered");
     case "report":
+      if (detail.notice === "reminder") return t("items.event.foundryReminder");
+      if (detail.notice === "item_attention")
+        return t("items.event.foundryAttention");
       return detail.deliveredTo === "home"
         ? t("items.event.reportedHome")
         : detail.deliveredTo === "feishu"

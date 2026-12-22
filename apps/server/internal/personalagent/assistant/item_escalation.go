@@ -196,29 +196,32 @@ func (e itemEscalations) IdleFact(ctx context.Context, look itemwatch.Look) erro
 	return nil
 }
 
-func (e itemEscalations) OpenNeedsYou(ctx context.Context, look itemwatch.Look, action item.Action) error {
+// TellPerson tells the person, as Foundry, of an episode the item's own
+// conversation cannot speak to (item.FoundrySpeaks): a report written by
+// Foundry, once per episode, where the person asked for the item (PA-37).
+func (e itemEscalations) TellPerson(ctx context.Context, look itemwatch.Look, action item.Action) error {
 	s := e.s
 	listItem := look.Facts.Item
 	agent, err := s.store.GetAssistant(ctx, look.AssistantID)
 	if err != nil {
 		return err
 	}
-	language := personalagent.LanguageOf(agent.Settings, s.AccountLocale(ctx, agent.UserID))
-	excerpt := itemAttentionWords(language, action.Reason, s.attentionTried(ctx, look.PersonalAgentItemRef, action.Since))
-	key := store.ItemAttentionPendingKey(listItem.ID, action.Reason, action.Since)
-	stored, changed, err := s.store.RecordPendingItem(ctx, store.PendingItem{
-		UserID: agent.UserID, AssistantID: agent.ID, WorkspaceID: cmp.Or(listItem.HomeWorkspaceID, agent.WorkspaceID), SessionID: look.Activity.SessionID,
-		Source: store.PendingSourceItemAttention, Key: key, EventID: key, Rule: action.Reason,
-		Title: textcut.Excerpt(firstLineOf(listItem.Text), 200), Excerpt: excerpt, Context: listItem.Text,
-		WaitItemID: listItem.ID, Handler: store.PendingHandlerPerson,
-	})
+	events, err := s.store.ListPersonalAgentItemEvents(ctx, agent.ID, listItem.ID)
 	if err != nil {
 		return err
 	}
-	if changed && s.channel != nil {
-		s.channel.NoticeAboutItem(ctx, stored)
+	since, _ := parsePATime(action.Since)
+	for _, event := range events {
+		at, _ := parsePATime(event.At)
+		if event.Kind == store.PersonalAgentItemEventReport && event.Detail != nil && event.Detail.Notice == store.PersonalAgentReportNoticeItemAttention &&
+			event.Detail.Reason == action.Reason && !at.Before(since) {
+			return nil
+		}
 	}
-	return nil
+	language := personalagent.LanguageOf(agent.Settings, s.AccountLocale(ctx, agent.UserID))
+	note := itemAttentionWords(language, action.Reason, s.attentionTried(ctx, look.PersonalAgentItemRef, action.Since))
+	_, err = s.noticeToPerson(ctx, agent, listItem, store.PersonalAgentReportNoticeItemAttention, action.Reason, listItem.Text, note)
+	return err
 }
 
 func (e itemEscalations) ResolveNeedsYou(ctx context.Context, ref store.PersonalAgentItemRef, reason, since, detail string) error {
@@ -352,7 +355,7 @@ func (s *Service) attentionTried(ctx context.Context, ref store.PersonalAgentIte
 	return attentionTold
 }
 
-// itemAttentionTexts say, for the person, why an item is in Needs you,
+// itemAttentionTexts say, for the person, why an item needs attention,
 // [Chinese, English]; what was tried (attentionTried) follows each.
 var itemAttentionTexts = map[string][2]string{
 	item.ReasonHolderFailed:       {"跟进这件事的对话上一轮失败了。", "The conversation following this item failed its last turn."},
@@ -367,7 +370,7 @@ var itemAttentionTexts = map[string][2]string{
 	attentionWaiting:              {"还没有会话能接手，已留给下一个跟进它的会话。", "No session could take it up yet; the note waits for the next one that follows it."},
 }
 
-// itemAttentionWords is why an item is in Needs you and what was tried, in
+// itemAttentionWords is why an item needs attention and what was tried, in
 // language.
 func itemAttentionWords(language, reason, tried string) string {
 	index := languageIndex(language)

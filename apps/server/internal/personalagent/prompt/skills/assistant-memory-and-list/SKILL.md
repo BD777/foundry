@@ -102,7 +102,7 @@ page; read_list shows it.
 - Reminders: set a time and remind only when they asked or said yes to your one offer, and
   only with a clock time you know (they said it, or you remember their routine); otherwise
   ask once ("几点下班？我到时提醒你。"). Never promise a reminder you have not set. When due,
-  Foundry posts the reminder and the daily digest to Needs you. When they say a reminder is
+  Foundry posts the reminder and the daily digest itself. When they say a reminder is
   done, mark the item done.
 
 ## Examples

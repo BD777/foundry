@@ -324,7 +324,101 @@ export async function checkItemReports(stack, page, assistant, screenshots) {
       });
     }
   }
+
+  // PA-37: Foundry's own notices are messages of the home too: a reminder
+  // signed with its item (a reply goes to the item), and the daily digest,
+  // about no item (no link, no reply).
+  const reminderId = "pie_web_e2e_foundry_reminder";
+  const digestId = "pie_web_e2e_foundry_digest";
+  const noticeAt = new Date().toISOString();
+  const notices = new DatabaseSync(stack.database);
+  try {
+    notices.exec("PRAGMA busy_timeout=5000");
+    const insert = notices.prepare(
+      `INSERT INTO pa_item_events (id, user_id, assistant_id, item_id, at, actor, kind, detail_json)
+       VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, ?, 'foundry', 'report', ?)`,
+    );
+    insert.run(
+      reminderId,
+      assistant.id,
+      assistant.id,
+      itemId,
+      noticeAt,
+      JSON.stringify({
+        note: `到点提醒（10:00）：“${itemTitle}”（原定时间：今天上午）`,
+        notice: "reminder",
+        deliveredTo: "home",
+      }),
+    );
+    insert.run(
+      digestId,
+      assistant.id,
+      assistant.id,
+      "",
+      noticeAt,
+      JSON.stringify({
+        note: [
+          "进行中的事项（2）：",
+          `- ${itemTitle}`,
+          "- 预订下周的牙医",
+          "",
+          "过去一天结束的事项（1）：",
+          "- 续签护照",
+        ].join("\n"),
+        notice: "digest",
+        deliveredTo: "home",
+      }),
+    );
+  } finally {
+    notices.close();
+  }
+  const listedNotices = await stack.ownerRequest(
+    "GET",
+    `/api/assistants/${assistant.id}/home-reports`,
+  );
+  const byId = new Map(listedNotices.reports.map((entry) => [entry.id, entry]));
+  assert.equal(byId.get(reminderId)?.author, "foundry");
+  assert.equal(byId.get(reminderId)?.notice, "reminder");
+  assert.equal(byId.get(digestId)?.itemId, "", "the digest is about no item");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${stack.base}/assistants/${assistant.id}`);
+    const reminder = page.locator(
+      `[data-item-report="${reminderId}"][data-report-author="foundry"]`,
+    );
+    await waitOrExplain(
+      page,
+      reminder,
+      `the reminder on the home at ${width}px`,
+    );
+    await reminder.getByText("Foundry · Reminder").waitFor();
+    await reminder.getByRole("link", { name: itemTitle }).waitFor();
+    await reminder
+      .getByRole("button", { name: `Reply to the report from ${itemTitle}` })
+      .waitFor();
+    const digest = page.locator(
+      `[data-item-report="${digestId}"][data-report-notice="digest"]`,
+    );
+    await waitOrExplain(page, digest, `the digest on the home at ${width}px`);
+    await digest.getByText("Foundry · Daily digest").waitFor();
+    assert.equal(await digest.getByRole("link").count(), 0, "no item link");
+    assert.equal(
+      await digest.getByRole("button", { name: /^Reply/ }).count(),
+      0,
+      "the digest takes no reply",
+    );
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    assert.ok(overflow <= 1, `no horizontal overflow at ${width}px`);
+    if (screenshots) {
+      await digest.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: join(screenshots, `foundry-notices-home-${width}.png`),
+      });
+    }
+  }
   console.log(
-    "✔ item-reports: a home report shows signed at 1280/390, its reply reaches the item's conversation quoting it, the item shows the report, and a report its own conversation's turn made is a marker that expands, in the item and on the home",
+    "✔ item-reports: a home report shows signed at 1280/390, its reply reaches the item's conversation quoting it, the item shows the report, and a report its own conversation's turn made is a marker that expands, in the item and on the home; Foundry's reminder and daily digest show on the home as Foundry's",
   );
 }

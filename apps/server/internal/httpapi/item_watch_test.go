@@ -61,18 +61,28 @@ func watchAt(server *Server, offset time.Duration) *itemwatch.Watcher {
 	return watch
 }
 
-// attentionEntries are the person's item_attention entries of the item in
-// state.
-func attentionEntries(t *testing.T, f assistantFixture, itemID, state string) []store.PendingItem {
+// attentionReports are what Foundry told the person of the item's
+// attention (PA-37); no item_attention entry opens in Needs you any more.
+func attentionReports(t *testing.T, f assistantFixture, assistantID, itemID string) []store.PersonalAgentItemEvent {
 	t.Helper()
-	items, err := f.server.store.ListPendingItems(context.Background(), f.aliceID, []string{state}, "", -1)
+	ctx := context.Background()
+	items, err := f.server.store.ListPendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", -1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var found []store.PendingItem
 	for _, entry := range items {
-		if entry.Source == store.PendingSourceItemAttention && entry.WaitItemID == itemID {
-			found = append(found, entry)
+		if entry.Source == store.PendingSourceItemAttention {
+			t.Fatalf("an item_attention entry opened: %+v", entry)
+		}
+	}
+	events, err := f.server.store.ListPersonalAgentItemEvents(ctx, assistantID, itemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []store.PersonalAgentItemEvent
+	for _, event := range events {
+		if event.Kind == store.PersonalAgentItemEventReport && event.Detail != nil && event.Detail.Notice == store.PersonalAgentReportNoticeItemAttention {
+			found = append(found, event)
 		}
 	}
 	return found
@@ -98,8 +108,8 @@ func itemActivity(t *testing.T, f assistantFixture, ref store.PersonalAgentItemR
 
 // pai_7cecd814 again: the holder fails. Its follower is told (the fact waits
 // on the item for a new item conversation, the failed holder takes none); no
-// turn follows within NeedsYouAfter, so the person is asked once; the item
-// settling resolves that entry.
+// turn follows within NeedsYouAfter, and a failed turn cannot speak for
+// itself, so Foundry tells the person once, on the home (PA-37).
 func TestItemWatchHolderFailsThenAsksThePersonOnceAndResolves(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
@@ -128,49 +138,43 @@ func TestItemWatchHolderFailsThenAsksThePersonOnceAndResolves(t *testing.T) {
 	if facts := noticeFacts(t, f.server, holder.ID, assistant.ItemAttentionNoticeKind); len(facts) != 0 {
 		t.Fatalf("the failed holder was told: %+v", facts)
 	}
-	if entries := attentionEntries(t, f, listItem.ID, store.PendingOpen); len(entries) != 0 {
-		t.Fatalf("the person was asked before the follower had its chance: %+v", entries)
+	if told := attentionReports(t, f, agent.ID, listItem.ID); len(told) != 0 {
+		t.Fatalf("the person was told before the follower had its chance: %+v", told)
 	}
 
 	watch = watchAt(f.server, item.NeedsYouAfter+time.Second)
 	for range 3 {
 		watch.Look(ctx, []store.PersonalAgentItemRef{ref})
 	}
-	entries := attentionEntries(t, f, listItem.ID, store.PendingOpen)
-	if len(entries) != 1 || entries[0].Handler != store.PendingHandlerPerson || entries[0].Rule != item.ReasonHolderFailed ||
-		!strings.Contains(entries[0].Key, item.ReasonHolderFailed) {
-		t.Fatalf("item_attention entries = %+v, want one for holder_failed", entries)
+	told := attentionReports(t, f, agent.ID, listItem.ID)
+	if len(told) != 1 || told[0].Actor != store.PersonalAgentActorFoundry || told[0].Detail.Reason != item.ReasonHolderFailed ||
+		told[0].Detail.DeliveredTo != store.PersonalAgentItemReportHome || told[0].Detail.Note == "" {
+		t.Fatalf("item_attention reports = %+v (%+v), want one for holder_failed, home", told, told[0].Detail)
 	}
 	if waiting, _ := f.server.store.WaitingPersonalAgentItemSignals(ctx, agent.ID, listItem.ID); len(waiting) != 1 {
 		t.Fatalf("the follower was told again: %+v", waiting)
 	}
 	if activity := itemActivity(t, f, ref); activity.Tier != item.TierAttention || activity.Reason != item.ReasonHolderFailed {
-		t.Fatalf("activity with its item_attention entry open = %+v, want attention (the entry is no request)", activity)
-	}
-	requests, err := f.server.assistant.ItemRequests(ctx, f.aliceID)
-	if err != nil || len(requests[listItem.ID].NeedsYou) != 1 || requests[listItem.ID].ForPerson != 0 {
-		t.Fatalf("item requests = %+v (%v), want the entry listed but not counted as the person's turn", requests[listItem.ID], err)
+		t.Fatalf("activity after the person was told = %+v, want attention (a report is no request)", activity)
 	}
 
 	// A new conversation takes the item and ends its turn well: the item
-	// settles and the entry resolves itself.
+	// settles, and nothing more is said.
 	next := endedSession(t, f, "picked the essays up")
 	if _, _, err := f.server.store.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorSession, agent.ID, listItem.ID, next.ID); err != nil {
 		t.Fatal(err)
 	}
 	watch.Look(ctx, []store.PersonalAgentItemRef{ref})
-	if open := attentionEntries(t, f, listItem.ID, store.PendingOpen); len(open) != 0 {
-		t.Fatalf("entries still open after the item settled: %+v", open)
-	}
-	if resolved := attentionEntries(t, f, listItem.ID, store.PendingSuperseded); len(resolved) != 1 || resolved[0].ResolutionDetail != "item_left_attention" {
-		t.Fatalf("resolved entries = %+v", resolved)
+	if told := attentionReports(t, f, agent.ID, listItem.ID); len(told) != 1 {
+		t.Fatalf("reports after the item settled = %+v", told)
 	}
 }
 
 // An item that says work is under way with nothing running is quiet for
 // item.WorkingIdleAfter, then its follower is told; still so after the
-// follower's turn, the person is asked.
-func TestItemWatchClaimedWorkingIdleTellsThenAsksAfterTheFollowersTurn(t *testing.T) {
+// follower's turn, it is left to that conversation, which reports to the
+// person itself: Foundry says nothing, and tells no one again (PA-37).
+func TestItemWatchClaimedWorkingIdleTellsTheFollowerOnly(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
 	ctx := context.Background()
@@ -216,8 +220,8 @@ func TestItemWatchClaimedWorkingIdleTellsThenAsksAfterTheFollowersTurn(t *testin
 	if activity := itemActivity(t, f, ref); activity.Tier != item.TierRunning {
 		t.Fatalf("activity during the follower's turn = %+v", activity)
 	}
-	if open := attentionEntries(t, f, listItem.ID, store.PendingOpen); len(open) != 0 {
-		t.Fatalf("asked while the follower works: %+v", open)
+	if told := attentionReports(t, f, agent.ID, listItem.ID); len(told) != 0 {
+		t.Fatalf("told while the follower works: %+v", told)
 	}
 	ended, err := f.server.store.CompleteAgentSession(ctx, holder.ID, "Looked at it.", "native-"+holder.ID)
 	if err != nil {
@@ -226,8 +230,9 @@ func TestItemWatchClaimedWorkingIdleTellsThenAsksAfterTheFollowersTurn(t *testin
 	f.server.sessions.Changed(ctx, sessions.Completed, ended)
 	watch.Flush(ctx)
 	watch.Look(ctx, []store.PersonalAgentItemRef{ref})
-	if open := attentionEntries(t, f, listItem.ID, store.PendingOpen); len(open) != 1 || open[0].Rule != item.ReasonClaimedWorkingIdle {
-		t.Fatalf("entries after the follower's turn = %+v, want one claimed_working_idle", open)
+	watch.Look(ctx, []store.PersonalAgentItemRef{ref})
+	if told := attentionReports(t, f, agent.ID, listItem.ID); len(told) != 0 {
+		t.Fatalf("Foundry spoke for a conversation that can: %+v", told)
 	}
 	if facts := noticeFacts(t, f.server, holder.ID, assistant.ItemAttentionNoticeKind); len(facts) != 1 {
 		t.Fatalf("the follower was told again: %+v", facts)
@@ -262,7 +267,7 @@ func TestItemWatchQuietItemsNeverEscalate(t *testing.T) {
 		if waiting, _ := f.server.store.WaitingPersonalAgentItemSignals(ctx, ref.AssistantID, ref.ItemID); len(waiting) != 0 {
 			t.Errorf("quiet item %s got facts: %+v", ref.ItemID, waiting)
 		}
-		if open := attentionEntries(t, f, ref.ItemID, store.PendingOpen); len(open) != 0 {
+		if open := attentionReports(t, f, ref.AssistantID, ref.ItemID); len(open) != 0 {
 			t.Errorf("quiet item %s asked the person: %+v", ref.ItemID, open)
 		}
 	}

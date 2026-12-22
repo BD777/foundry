@@ -172,3 +172,42 @@ test("reports take their place among the messages by time", () => {
     ["a", "2026-12-21T10:00:00Z", "b", "2026-12-21T12:00:00Z"],
   );
 });
+
+test("Foundry's own reports say so and what they are (PA-37)", () => {
+  const [reminder] = itemReportsOf({ id: "pai_1", text: "Call the plumber" }, [
+    {
+      id: "pie_r",
+      kind: "report",
+      actor: "foundry",
+      at: "2026-12-22T09:00:00Z",
+      detail: { note: "Reminder due", notice: "reminder", deliveredTo: "home" },
+    },
+  ]);
+  assert.equal(reminder.author, "foundry");
+  assert.equal(reminder.notice, "reminder");
+  const [itemOwn] = itemReportsOf({ id: "pai_1", text: "t" }, [
+    {
+      id: "pie_i",
+      kind: "report",
+      actor: "assistant",
+      at: "2026-12-22T09:00:00Z",
+      detail: { note: "Done." },
+    },
+  ]);
+  assert.equal(itemOwn.author, undefined);
+  const [digest] = homeReportViews([
+    {
+      id: "pie_d",
+      itemId: "",
+      itemTitle: "",
+      at: "2026-12-22T09:00:00Z",
+      note: "Open: 2",
+      author: "foundry",
+      notice: "digest",
+    },
+  ]);
+  assert.deepEqual(
+    { author: digest.author, notice: digest.notice, itemId: digest.itemId },
+    { author: "foundry", notice: "digest", itemId: "" },
+  );
+});

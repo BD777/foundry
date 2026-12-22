@@ -153,3 +153,25 @@ func TestClaimedWorkingIdleCountsFromTheLatestEndedTurn(t *testing.T) {
 		t.Fatalf("activity after the grace = %+v", activity)
 	}
 }
+
+// PA-37: Foundry speaks for an item only where its conversation cannot.
+func TestFoundrySpeaksOnlyWhereTheConversationCannot(t *testing.T) {
+	for _, c := range []struct {
+		reason string
+		told   bool
+		want   bool
+	}{
+		{ReasonHolderFailed, true, true},
+		{ReasonDeviceOffline, true, true},
+		{ReasonClaimedWorkingIdle, false, true},
+		{ReasonClaimedWorkingIdle, true, false},
+		{ReasonHelperStuck, true, false},
+		{ReasonHelperFailed, true, false},
+		{ReasonDispatchFailed, true, false},
+		{ReasonDispatchCancelled, true, false},
+	} {
+		if got := FoundrySpeaks(c.reason, c.told); got != c.want {
+			t.Errorf("FoundrySpeaks(%s, told %v) = %v, want %v", c.reason, c.told, got, c.want)
+		}
+	}
+}

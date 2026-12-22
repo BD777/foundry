@@ -83,7 +83,26 @@ func closingReport(scope Scope, item store.PersonalAgentListItem, previousPlan *
 
 // reportToPerson records the report, by actor, and delivers it.
 func (s *Service) reportToPerson(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem, actor string, detail store.PersonalAgentItemEventDetail) (store.PersonalAgentItemEvent, error) {
+	return s.deliverReport(ctx, agent, item, actor, item.Text, detail)
+}
+
+// noticeToPerson is what Foundry itself tells the person (PA-37): a reminder
+// fell due, the daily digest (no item), or an item needs attention its own
+// conversation cannot speak to (reason). It is a report written by Foundry,
+// delivered like the item's own but never kept in the item only.
+func (s *Service) noticeToPerson(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem, notice, reason, heading, note string) (store.PersonalAgentItemEvent, error) {
+	return s.deliverReport(ctx, agent, item, store.PersonalAgentActorFoundry, heading,
+		store.PersonalAgentItemEventDetail{Note: note, Notice: notice, Reason: reason})
+}
+
+// deliverReport records a report and delivers it where the person asked:
+// the home (unread mark), the Feishu direct chat, or the item's own
+// conversation; a paired Feishu direct chat gets one post (heading, note).
+func (s *Service) deliverReport(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem, actor, heading string, detail store.PersonalAgentItemEventDetail) (store.PersonalAgentItemEvent, error) {
 	detail.DeliveredTo = s.reportDelivery(ctx, agent, item)
+	if detail.Notice != "" && detail.DeliveredTo == store.PersonalAgentItemReportItem {
+		detail.DeliveredTo = store.PersonalAgentItemReportHome
+	}
 	event, err := s.store.RecordPersonalAgentItemReport(ctx, actor, agent.ID, item.ID, detail)
 	if err != nil {
 		return event, err
@@ -97,8 +116,16 @@ func (s *Service) reportToPerson(ctx context.Context, agent store.PersonalAgent,
 	// One Feishu post per report when the person pairs the direct chat:
 	// the chat the item came from, or the push a web report always had.
 	if agent.Settings.FeishuDirectChat && s.channel != nil {
-		if _, err := s.channel.TellPerson(ctx, agent, item.Text, detail.Note, s.ItemURL(item.ID)); err != nil {
+		link := s.ItemURL(item.ID)
+		if item.ID == "" {
+			link = s.homeURL(agent.ID)
+		}
+		posted, err := s.channel.TellPerson(ctx, agent, heading, detail.Note, link)
+		switch {
+		case err != nil:
 			log.Printf("personal agent %s: post report %s to Feishu: %v", agent.ID, event.ID, err)
+		case posted != "":
+			log.Printf("personal agent %s: report %s posted to Feishu as %s", agent.ID, event.ID, posted)
 		}
 	}
 	return event, nil
@@ -139,6 +166,15 @@ func (s *Service) ItemURL(itemID string) string {
 		return ""
 	}
 	return origin + "/items/" + url.PathEscape(itemID)
+}
+
+// homeURL is the Assistant home on the web, "" without a known origin.
+func (s *Service) homeURL(agentID string) string {
+	origin := strings.TrimRight(s.origin, "/")
+	if origin == "" {
+		return ""
+	}
+	return origin + "/assistants/" + url.PathEscape(agentID)
 }
 
 // HomeReports are the reports delivered to the Assistant home made at or

@@ -7,8 +7,8 @@ import type {
 import type { ItemReportView } from "./item-report-message";
 
 /**
- * Reports (PA-36): what an item's conversation told the person, from the
- * item's report events, each naming where it went and the turn that made it
+ * Reports (PA-36): what an item's conversation (or Foundry, PA-37) told the
+ * person, from the item's report events, each naming where it went and the turn that made it
  * (session and input ids joined by a colon: the id of that turn's input line).
  */
 export function itemReportsOf(
@@ -18,7 +18,8 @@ export function itemReportsOf(
   const reports: ItemReportView[] = [];
   for (const event of events ?? []) {
     if (event.kind !== "report" || !event.detail?.note) continue;
-    const { note, refs, sessionId, inputId, deliveredTo } = event.detail;
+    const { note, refs, sessionId, inputId, deliveredTo, notice } =
+      event.detail;
     reports.push({
       id: event.id,
       itemId: item.id,
@@ -28,6 +29,8 @@ export function itemReportsOf(
       ...(refs?.length ? { refs } : {}),
       ...(deliveredTo ? { deliveredTo } : {}),
       ...(sessionId && inputId ? { turn: `${sessionId}:${inputId}` } : {}),
+      ...(event.actor === "foundry" ? { author: "foundry" as const } : {}),
+      ...(notice ? { notice } : {}),
     });
   }
   return reports;
@@ -48,6 +51,8 @@ export function homeReportViews(
     ...(report.sessionId && report.inputId
       ? { turn: `${report.sessionId}:${report.inputId}` }
       : {}),
+    ...(report.author === "foundry" ? { author: "foundry" as const } : {}),
+    ...(report.notice ? { notice: report.notice } : {}),
   }));
 }
 
