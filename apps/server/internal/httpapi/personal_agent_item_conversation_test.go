@@ -371,8 +371,8 @@ func TestItemConversationDoesNotTakeUnrelatedRemindersOrDigest(t *testing.T) {
 	if err := f.server.assistant.SendDigests(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	// Neither Home nor the item conversation is interrupted; reminders and
-	// digests land in Needs you instead (DEV-357).
+	// Neither Home nor the item conversation is interrupted (DEV-357):
+	// reminders and digests are Foundry's own messages on the home (PA-37).
 	deadline := time.After(150 * time.Millisecond)
 	for done := false; !done; {
 		select {
@@ -384,22 +384,22 @@ func TestItemConversationDoesNotTakeUnrelatedRemindersOrDigest(t *testing.T) {
 			done = true
 		}
 	}
-	pending, err := f.db.ListVisiblePendingItems(ctx, f.aliceID, []string{store.PendingOpen}, "", 50)
+	reports, err := f.db.ListPersonalAgentReports(ctx, agent.ID, store.PersonalAgentItemReportHome, "", 50)
 	if err != nil {
 		t.Fatal(err)
 	}
 	gotItems := map[string]bool{}
 	digests := 0
-	for _, p := range pending {
-		switch p.Source {
-		case store.PendingSourceReminder:
-			gotItems[p.WaitItemID] = true
-		case store.PendingSourceDigest:
+	for _, report := range reports {
+		switch report.Event.Detail.Notice {
+		case store.PersonalAgentReportNoticeReminder:
+			gotItems[report.Event.ItemID] = true
+		case store.PersonalAgentReportNoticeDigest:
 			digests++
 		}
 	}
 	if !gotItems[item.ID] || !gotItems[other.ID] || digests != 1 {
-		t.Fatalf("needs you reminders=%v digests=%d, want items %s & %s and 1 digest", gotItems, digests, item.ID, other.ID)
+		t.Fatalf("home reminders=%v digests=%d, want items %s & %s and 1 digest", gotItems, digests, item.ID, other.ID)
 	}
 }
 

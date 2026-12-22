@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -26,19 +27,12 @@ func (s *Service) planItemReport(scope Scope, agent store.PersonalAgent, item st
 	if scope.Workspace != "" || (scope.ItemID != item.ID && item.HolderSessionID != scope.SessionID) {
 		return write, refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden, "op report is for the conversation that follows item %q", item.ID)
 	}
-	note := strings.TrimSpace(args.Note)
-	if note == "" || utf8.RuneCountInString(note) > store.PersonalAgentItemReportNoteMaxLength {
-		return write, invalid("item.note is required: what the person should know, at most %d characters", store.PersonalAgentItemReportNoteMaxLength)
-	}
-	refs, err := NormalizeRefs("item.refs", args.Refs)
+	detail, err := reportDetail(scope, item, args)
 	if err != nil {
-		return write, invalid("%s", err.Error())
+		return write, err
 	}
-	refs = store.PlaceFileRefs(refs, item.HomeWorkspaceID)
 	write.Apply = func(ctx context.Context) (any, error) {
-		event, err := s.reportToPerson(ctx, agent, item, store.PersonalAgentItemEventDetail{
-			Note: note, Refs: refs, SessionID: scope.SessionID, InputID: scope.Turn.ID,
-		})
+		event, err := s.reportToPerson(ctx, agent, item, store.PersonalAgentActorAssistant, detail)
 		if err != nil {
 			return nil, itemRefusal(err)
 		}
@@ -47,10 +41,119 @@ func (s *Service) planItemReport(scope Scope, agent store.PersonalAgent, item st
 	return write, nil
 }
 
-// reportToPerson records the report and delivers it.
-func (s *Service) reportToPerson(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem, detail store.PersonalAgentItemEventDetail) (store.PersonalAgentItemEvent, error) {
+// reportDetail is the report args name: what the person should know (note)
+// and the documents it points to (refs), from scope's turn.
+func reportDetail(scope Scope, item store.PersonalAgentListItem, args listItemArgs) (store.PersonalAgentItemEventDetail, error) {
+	note := strings.TrimSpace(args.Note)
+	if note == "" || utf8.RuneCountInString(note) > store.PersonalAgentItemReportNoteMaxLength {
+		return store.PersonalAgentItemEventDetail{}, invalid("item.note is required: what the person should know, at most %d characters", store.PersonalAgentItemReportNoteMaxLength)
+	}
+	refs, err := NormalizeRefs("item.refs", args.Refs)
+	if err != nil {
+		return store.PersonalAgentItemEventDetail{}, invalid("%s", err.Error())
+	}
+	return store.PersonalAgentItemEventDetail{Note: note, Refs: store.PlaceFileRefs(refs, item.HomeWorkspaceID),
+		SessionID: scope.SessionID, InputID: scope.Turn.ID}, nil
+}
+
+// deliveryReports are the reports of the deliverables an update moves to
+// delivered (PA-40): each is a result reaching the person, told in its own
+// conclusion (else its text) with its refs, as the item's report.
+func deliveryReports(scope Scope, item store.PersonalAgentListItem, previousPlan *store.PersonalAgentItemPlan) []store.PersonalAgentItemEventDetail {
+	if item.Plan == nil {
+		return nil
+	}
+	before := map[string]string{}
+	if previousPlan != nil {
+		for _, d := range previousPlan.Deliverables {
+			before[d.ID] = string(d.State)
+		}
+	}
+	var reports []store.PersonalAgentItemEventDetail
+	for _, d := range item.Plan.Deliverables {
+		if d.State != store.PersonalAgentItemDeliverableStateDelivered || before[d.ID] == string(store.PersonalAgentItemDeliverableStateDelivered) {
+			continue
+		}
+		note := strings.TrimSpace(cmp.Or(strings.TrimSpace(d.Conclusion), d.Text))
+		if note == "" {
+			continue
+		}
+		reports = append(reports, store.PersonalAgentItemEventDetail{Note: note, Refs: store.PlaceFileRefs(d.Refs, item.HomeWorkspaceID),
+			SessionID: scope.SessionID, InputID: scope.Turn.ID, DeliverableID: d.ID})
+	}
+	return reports
+}
+
+// turnReported says whether the turn of scope already reported on the item
+// in its own words (op report, or a close or review note); a deliverable's
+// report (deliverableId) does not count.
+func (s *Service) turnReported(ctx context.Context, agent store.PersonalAgent, itemID string, scope Scope) bool {
+	if scope.SessionID == "" || scope.Turn.ID == "" {
+		return false
+	}
+	events, err := s.store.ListPersonalAgentItemEvents(ctx, agent.ID, itemID)
+	if err != nil {
+		log.Printf("personal agent %s: read reports of item %s: %v", agent.ID, itemID, err)
+		return false
+	}
+	for _, event := range events {
+		if event.Kind == store.PersonalAgentItemEventReport && event.Detail != nil && event.Detail.DeliverableID == "" &&
+			event.Detail.SessionID == scope.SessionID && event.Detail.InputID == scope.Turn.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// noteOutsideClose refuses item.note on an update that reports nothing.
+const noteOutsideClose = "item.note and item.refs on an update go with status done or plan.progress review; otherwise use op report"
+
+// closingReport is the report an update carries: required when it closes the
+// item as done or moves it into review (results handed to the person), and
+// refused on any other update. Nil when the update reports nothing.
+func closingReport(scope Scope, item store.PersonalAgentListItem, previousPlan *store.PersonalAgentItemPlan, statusChanged bool, args listItemArgs) (*store.PersonalAgentItemEventDetail, error) {
+	closing := statusChanged && item.Status == store.PersonalAgentItemDone
+	toReview := item.Status == store.PersonalAgentItemOpen && item.Plan != nil && item.Plan.Progress == "review" &&
+		(previousPlan == nil || previousPlan.Progress != "review")
+	if !closing && !toReview {
+		if args.Note != "" || len(args.Refs) > 0 {
+			return nil, invalid("%s", noteOutsideClose)
+		}
+		return nil, nil
+	}
+	if strings.TrimSpace(args.Note) == "" {
+		return nil, invalid("item.note is required with status done or plan.progress review: what the person is told of the result, at most %d characters (item.refs optional); Foundry delivers it as the item's report", store.PersonalAgentItemReportNoteMaxLength)
+	}
+	detail, err := reportDetail(scope, item, args)
+	if err != nil {
+		return nil, err
+	}
+	return &detail, nil
+}
+
+// reportToPerson records the report, by actor, and delivers it.
+func (s *Service) reportToPerson(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem, actor string, detail store.PersonalAgentItemEventDetail) (store.PersonalAgentItemEvent, error) {
+	return s.deliverReport(ctx, agent, item, actor, item.Text, detail)
+}
+
+// noticeToPerson is what Foundry itself tells the person (PA-37): a reminder
+// fell due, the daily digest (no item), or an item needs attention its own
+// conversation cannot speak to (reason). It is a report written by Foundry,
+// delivered like the item's own but never kept in the item only.
+func (s *Service) noticeToPerson(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem, notice, reason, heading, note string) (store.PersonalAgentItemEvent, error) {
+	return s.deliverReport(ctx, agent, item, store.PersonalAgentActorFoundry, heading,
+		store.PersonalAgentItemEventDetail{Note: note, Notice: notice, Reason: reason})
+}
+
+// deliverReport records a report and delivers it where the person asked:
+// the home (unread mark), the Feishu direct chat, or the item's own
+// conversation; a paired Feishu direct chat gets one post (heading, note).
+func (s *Service) deliverReport(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem, actor, heading string, detail store.PersonalAgentItemEventDetail) (store.PersonalAgentItemEvent, error) {
 	detail.DeliveredTo = s.reportDelivery(ctx, agent, item)
-	event, err := s.store.RecordPersonalAgentItemReport(ctx, store.PersonalAgentActorAssistant, agent.ID, item.ID, detail)
+	if detail.Notice != "" && detail.DeliveredTo == store.PersonalAgentItemReportItem {
+		detail.DeliveredTo = store.PersonalAgentItemReportHome
+	}
+	event, err := s.store.RecordPersonalAgentItemReport(ctx, actor, agent.ID, item.ID, detail)
 	if err != nil {
 		return event, err
 	}
@@ -60,11 +163,27 @@ func (s *Service) reportToPerson(ctx context.Context, agent store.PersonalAgent,
 			log.Printf("personal agent %s: mark report %s unread at home: %v", agent.ID, event.ID, err)
 		}
 	}
+	if item.ID != "" && actor != store.PersonalAgentActorFoundry {
+		// A report is an answer of the item's conversation too (PA-40),
+		// whatever turn made it: it is always shown in full there. Foundry's
+		// own notices are about the item, not its conversation's answers.
+		if err := s.store.MarkPersonalAgentItemAnswer(ctx, agent.ID, item.ID, event.At); err != nil && !errors.Is(err, store.ErrNotFound) {
+			log.Printf("personal agent %s: mark report %s unread on item %s: %v", agent.ID, event.ID, item.ID, err)
+		}
+	}
 	// One Feishu post per report when the person pairs the direct chat:
 	// the chat the item came from, or the push a web report always had.
 	if agent.Settings.FeishuDirectChat && s.channel != nil {
-		if _, err := s.channel.TellPerson(ctx, agent, item.Text, detail.Note, s.ItemURL(item.ID)); err != nil {
+		link := s.ItemURL(item.ID)
+		if item.ID == "" {
+			link = s.homeURL(agent.ID)
+		}
+		posted, err := s.channel.TellPerson(ctx, agent, heading, detail.Note, link)
+		switch {
+		case err != nil:
 			log.Printf("personal agent %s: post report %s to Feishu: %v", agent.ID, event.ID, err)
+		case posted != "":
+			log.Printf("personal agent %s: report %s posted to Feishu as %s", agent.ID, event.ID, posted)
 		}
 	}
 	return event, nil
@@ -105,6 +224,15 @@ func (s *Service) ItemURL(itemID string) string {
 		return ""
 	}
 	return origin + "/items/" + url.PathEscape(itemID)
+}
+
+// homeURL is the Assistant home on the web, "" without a known origin.
+func (s *Service) homeURL(agentID string) string {
+	origin := strings.TrimRight(s.origin, "/")
+	if origin == "" {
+		return ""
+	}
+	return origin + "/assistants/" + url.PathEscape(agentID)
 }
 
 // HomeReports are the reports delivered to the Assistant home made at or

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -120,29 +121,41 @@ func (s *Store) ListConversationBreaks(ctx context.Context, assistantID string, 
 	return breaks, err
 }
 
-// AgentSessionContextTokens is the size of the session's context after its
-// latest model request or compaction, from the state index; 0 when unknown.
-func (s *Store) AgentSessionContextTokens(ctx context.Context, sessionID string) (int64, error) {
+// AgentSessionContextSize is the session's context after its latest model
+// request or compaction, with its model's window, from the state index
+// (store.SessionContextSize). Zero values when unknown.
+func (s *Store) AgentSessionContextSize(ctx context.Context, sessionID string) (store.AgentSessionContextSize, error) {
+	newest, err := s.newestContextUsage(ctx, sessionID, store.SessionStateContext, store.SessionStateContextWindow)
+	if err != nil || newest == nil {
+		return store.AgentSessionContextSize{}, err
+	}
+	// The newest report may name no window (only reports that do are keyed
+	// context:window): the newest one that does says it.
+	window, err := s.newestContextUsage(ctx, sessionID, store.SessionStateContextWindow)
+	if err != nil {
+		return store.AgentSessionContextSize{}, err
+	}
+	return store.SessionContextSize(newest, window), nil
+}
+
+func (s *Store) newestContextUsage(ctx context.Context, sessionID string, keys ...string) (*store.AgentContextUsage, error) {
+	query := `SELECT ` + sessionEventColumns + ` FROM agent_session_events
+		WHERE session_id = ? AND state_key <> '' AND state_key IN (?` + strings.Repeat(", ?", len(keys)-1) + `) ORDER BY created_at DESC, rowid DESC LIMIT 1`
+	args := []any{sessionID}
+	for _, key := range keys {
+		args = append(args, key)
+	}
 	var row sessionEventRow
-	err := scanSessionEventRow(s.reader().QueryRowContext(ctx, `SELECT `+sessionEventColumns+` FROM agent_session_events
-		WHERE session_id = ? AND state_key <> '' AND state_key IN (?, ?) ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-		sessionID, store.SessionStateContext, store.SessionStateContextWindow), &row)
+	err := scanSessionEventRow(s.reader().QueryRowContext(ctx, query, args...), &row)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+		return nil, nil
 	}
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	event, err := row.decode()
-	if err != nil || event.Metadata == nil || event.Metadata.ContextUsage == nil {
-		return 0, err
+	if err != nil || event.Metadata == nil {
+		return nil, err
 	}
-	usage := event.Metadata.ContextUsage
-	switch {
-	case usage.InputTokens != nil:
-		return *usage.InputTokens, nil
-	case usage.Compaction != nil && usage.Compaction.PostTokens != nil:
-		return *usage.Compaction.PostTokens, nil
-	}
-	return 0, nil
+	return event.Metadata.ContextUsage, nil
 }

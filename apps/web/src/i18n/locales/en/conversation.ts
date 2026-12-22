@@ -391,6 +391,8 @@ export const conversation = {
     waitingOnYou_one: "{{count}} waits on you",
     waitingOnYou_other: "{{count}} wait on you",
     next: "Next: {{next}}",
+    promise:
+      "You'll hear here when it's done, delivered, or needs your decision",
     steeredFailed: "Could not send instruction to the item",
     item: "item",
     openItem: "Open item {{title}}",

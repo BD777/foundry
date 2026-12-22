@@ -317,7 +317,7 @@ func TestLinkedHelpersAreTheItemsHelpers(t *testing.T) {
 		}
 	})
 	for _, sessionID := range []string{linked.ID, linked.ID, task.ID} {
-		if err := db.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, "asst_a", item.ID, sessionID); err != nil {
+		if err := db.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, "asst_a", item.ID, sessionID, false); err != nil {
 			t.Fatal(err)
 		}
 	}

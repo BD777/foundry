@@ -17,7 +17,10 @@ export type TurnHandoffKind =
   | "steer_item"
   // Not a tool call: an item that records this message as its source
   // (DEV-414), under the person's message.
-  | "tracked_item";
+  | "tracked_item"
+  // Not a tool call: a helper of the conversation that works on no item,
+  // running now, under the person's message it came from (PA-40).
+  | "helper_run";
 
 const handoffToolNames = new Set([
   "create_session",
@@ -104,6 +107,16 @@ export interface TurnHandoffView {
   itemWaiting?: number;
   /** How much the tracked item asks of the person now (its activity tier). */
   itemTier?: string;
+  /**
+   * What runs now (PA-40): on a tracked item, what its activity names; on a
+   * helper_run, that helper. Its label, and since when it runs.
+   */
+  running?: { label: string; since?: string };
+  /**
+   * A tracked item whose reports and questions come to this conversation:
+   * its card says the person will hear here (PA-40).
+   */
+  itemPromise?: boolean;
   delivery?: "interrupt" | "turn_end";
   status?: string;
   /**
@@ -245,7 +258,12 @@ export function viewHandoff(
 ): TurnHandoffView {
   let sessionId = handoff.sessionId;
   let title = handoff.title;
-  let status = handoff.status;
+  // A started or messaged session shows its state now, as the host reads it
+  // (PA-40): the status its tool result stated is when the call returned,
+  // and a stale "running" is worse than none.
+  const live =
+    handoff.kind === "create_session" || handoff.kind === "send_message";
+  let status = live ? undefined : handoff.status;
   let workspaceId = handoff.workspaceId;
   let session: TurnHandoffSession | undefined;
   if (sessionId) {

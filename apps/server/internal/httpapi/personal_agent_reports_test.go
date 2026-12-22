@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -153,5 +154,205 @@ func personGet(t *testing.T, f digestFixture, path string, answer any) {
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), answer); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Closing an item as done, or handing its results over for review, carries
+// what the person is told: refused without item.note, delivered as the
+// item's report with it (the same event and delivery as op report).
+func TestClosingAnItemCarriesItsReport(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	tools := itemTools(f)
+
+	if _, err := f.server.assistant.CaptureInbox(ctx, agent, "web", store.PersonalAgentInboxCapture{MessageID: "m-home", Text: "Renew the passport"}); err != nil {
+		t.Fatal(err)
+	}
+	f.server.assistant.DrainInbox(ctx)
+	homeRun := f.daemon.nextChatRun().Session
+	answer, failed := tools.tool(t, tools.mint(t, homeRun.ID), "update_list", map[string]any{"op": "add", "item": map[string]any{
+		"text": "Renew the passport", "owner": "assistant", "quote": "Renew the passport"}})
+	var added struct {
+		Item store.PersonalAgentItem `json:"item"`
+	}
+	if failed || json.Unmarshal([]byte(answer), &added) != nil || added.Item.ID == "" {
+		t.Fatalf("add: %s", answer)
+	}
+	id := added.Item.ID
+	f.daemon.complete(homeRun, "On it.")
+	itemRun := s2ItemRun(t, f, agent, "m-item", "Go ahead", id)
+	token := tools.mint(t, itemRun.ID)
+	update := func(fields map[string]any) (string, bool) {
+		fields["id"] = id
+		return tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": fields})
+	}
+	evidence := func(progress string) map[string]any {
+		return map[string]any{"mode": "record", "progress": progress, "evidence": []map[string]any{{
+			"kind": "url", "ref": "https://example.invalid/passport/1", "summary": "Appointment confirmed",
+			"observedAt": time.Now().UTC().Format(time.RFC3339)}}}
+	}
+
+	for _, refused := range []struct {
+		fields map[string]any
+		want   string
+	}{
+		{map[string]any{"status": "done", "plan": evidence("review")}, "item.note is required with status done or plan.progress review"},
+		{map[string]any{"plan": evidence("review")}, "item.note is required with status done or plan.progress review"},
+		{map[string]any{"plan": evidence("working"), "note": "Started."}, "op report"},
+		{map[string]any{"status": "dropped", "reason": "Not needed", "note": "Dropped."}, "op report"},
+	} {
+		if answer, failed := update(refused.fields); !failed || !strings.Contains(answer, refused.want) {
+			t.Fatalf("update %v = %s (failed %v), want refusal %q", refused.fields, answer, failed, refused.want)
+		}
+	}
+	if events := itemEventsOf(t, f, agent, id, store.PersonalAgentItemEventReport); len(events) != 0 {
+		t.Fatalf("a refused update reported: %+v", events)
+	}
+
+	// Handing it over for review tells the person, as a report would.
+	answer, failed = update(map[string]any{"plan": evidence("review"), "note": "Appointment on Friday 10:00; bring the old passport."})
+	if failed || !strings.Contains(answer, `"deliveredTo": "home"`) {
+		t.Fatalf("review with note = %s (failed %v)", answer, failed)
+	}
+	// Staying in review reports nothing new; closing does, with refs.
+	if answer, failed := update(map[string]any{"summary": "Waiting for Friday"}); failed {
+		t.Fatalf("plain update in review = %s", answer)
+	}
+	answer, failed = update(map[string]any{"status": "done", "note": "Renewed: the new passport arrives in two weeks.",
+		"refs": []map[string]any{{"kind": "url", "ref": "https://example.invalid/passport/receipt", "label": "Receipt"}}})
+	if failed || !strings.Contains(answer, `"deliveredTo": "home"`) || !strings.Contains(answer, `"status": "done"`) {
+		t.Fatalf("close with note = %s (failed %v)", answer, failed)
+	}
+	events := itemEventsOf(t, f, agent, id, store.PersonalAgentItemEventReport)
+	if len(events) != 2 || events[1].Actor != store.PersonalAgentActorAssistant || events[1].Detail.SessionID != itemRun.ID ||
+		len(events[1].Detail.Refs) != 1 || events[1].Detail.DeliveredTo != store.PersonalAgentItemReportHome {
+		t.Fatalf("report events = %+v", events)
+	}
+	reports := homeReports(t, f, "")
+	// The home learns which turn made it, to mark a report its own turn made.
+	if len(reports) != 2 || reports[1].Note != "Renewed: the new passport arrives in two weeks." || reports[1].ItemID != id ||
+		reports[1].SessionID != itemRun.ID || reports[1].InputID != events[1].Detail.InputID {
+		t.Fatalf("home reports = %+v", reports)
+	}
+}
+
+// PA-37: Foundry's own notices are reports it wrote. A reminder of an item
+// from nowhere in particular and the daily digest (about no item) reach the
+// home, marked as Foundry's; an item's own report is the item's.
+func TestFoundryNoticesReachTheHome(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	agent.Settings.Language = "en"
+	agent.Settings.DailyDigest, agent.Settings.DailyDigestTime = true, time.Now().UTC().Add(-time.Minute).Format("15:04")
+	if _, err := f.db.SavePersonalAgentSettings(ctx, agent.ID, agent.Settings); err != nil {
+		t.Fatal(err)
+	}
+	due := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	reminded, err := f.db.AddPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, store.PersonalAgentListItem{
+		AssistantID: agent.ID, UserID: f.aliceID, Text: "Call the plumber", When: "at noon", At: due, Remind: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.server.assistant.SendReminders(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.server.assistant.SendDigests(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	reports := homeReports(t, f, "")
+	if len(reports) != 2 {
+		t.Fatalf("home reports = %+v, want the reminder and the digest", reports)
+	}
+	reminder, digest := reports[0], reports[1]
+	if reminder.Author != store.PersonalAgentHomeReportAuthorFoundry || reminder.Notice != store.PersonalAgentReportNoticeReminder ||
+		reminder.ItemID != reminded.ID || reminder.ItemTitle != "Call the plumber" || !strings.Contains(reminder.Note, "at noon") {
+		t.Fatalf("reminder = %+v", reminder)
+	}
+	if digest.Author != store.PersonalAgentHomeReportAuthorFoundry || digest.Notice != store.PersonalAgentReportNoticeDigest ||
+		digest.ItemID != "" || digest.ItemTitle != "" || !strings.Contains(digest.Note, "Call the plumber") {
+		t.Fatalf("digest = %+v", digest)
+	}
+	if events := itemEventsOf(t, f, agent, reminded.ID, store.PersonalAgentItemEventReport); len(events) != 1 ||
+		events[0].Actor != store.PersonalAgentActorFoundry || events[0].Detail.DeliveredTo != store.PersonalAgentItemReportHome {
+		t.Fatalf("the reminder in the item's timeline = %+v", events)
+	}
+	if unread, err := f.db.AssistantHomeUnread(ctx, agent.ID); err != nil || !unread.Unread {
+		t.Fatalf("home unread after Foundry's notices = %+v (%v)", unread, err)
+	}
+}
+
+// PA-40: a deliverable handed over is a result reaching the person: its
+// conclusion goes out as the item's report, one per delivery, unless the
+// same turn already told them in its own words. A report marks the item's
+// conversation unread.
+func TestDeliveredDeliverableReportsUnlessTheTurnDid(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	tools := itemTools(f)
+	if _, err := f.server.assistant.CaptureInbox(ctx, agent, "web", store.PersonalAgentInboxCapture{MessageID: "m-home", Text: "Draft the budget"}); err != nil {
+		t.Fatal(err)
+	}
+	f.server.assistant.DrainInbox(ctx)
+	homeRun := f.daemon.nextChatRun().Session
+	answer, failed := tools.tool(t, tools.mint(t, homeRun.ID), "update_list", map[string]any{"op": "add", "item": map[string]any{
+		"text": "Draft the budget", "owner": "assistant", "quote": "Draft the budget"}})
+	var added struct {
+		Item store.PersonalAgentItem `json:"item"`
+	}
+	if failed || json.Unmarshal([]byte(answer), &added) != nil || added.Item.ID == "" {
+		t.Fatalf("add: %s", answer)
+	}
+	id := added.Item.ID
+	f.daemon.complete(homeRun, "On it.")
+	itemRun := s2ItemRun(t, f, agent, "m-item", "Go ahead", id)
+	token := tools.mint(t, itemRun.ID)
+	deliverable := func(did, text, state, conclusion string) map[string]any {
+		out := map[string]any{"id": did, "text": text, "doneWhen": text + " exists", "state": state}
+		if conclusion != "" {
+			out["conclusion"] = conclusion
+		}
+		return out
+	}
+	plan := func(deliverables ...map[string]any) map[string]any {
+		return map[string]any{"mode": "execute", "progress": "working", "deliverables": deliverables}
+	}
+	update := func(fields map[string]any) string {
+		t.Helper()
+		fields["id"] = id
+		answer, failed := tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": fields})
+		if failed {
+			t.Fatalf("update %v = %s", fields, answer)
+		}
+		return answer
+	}
+	update(map[string]any{"plan": plan(deliverable("d1", "Draft", "planned", ""), deliverable("d2", "Sheet", "planned", ""))})
+	if events := itemEventsOf(t, f, agent, id, store.PersonalAgentItemEventReport); len(events) != 0 {
+		t.Fatalf("planning reported: %+v", events)
+	}
+	const conclusion = "The draft is in the shared folder: rent and travel are over by 8%."
+	if answer := update(map[string]any{"plan": plan(deliverable("d1", "Draft", "delivered", conclusion), deliverable("d2", "Sheet", "planned", ""))}); !strings.Contains(answer, "deliverableReports") {
+		t.Fatalf("delivery answer = %s", answer)
+	}
+	events := itemEventsOf(t, f, agent, id, store.PersonalAgentItemEventReport)
+	if len(events) != 1 || events[0].Detail.Note != conclusion || events[0].Detail.DeliverableID != "d1" ||
+		events[0].Detail.SessionID != itemRun.ID || events[0].Detail.DeliveredTo != store.PersonalAgentItemReportHome {
+		t.Fatalf("delivery reports = %+v", events)
+	}
+	if answers, err := f.db.PersonalAgentItemAnswers(ctx, agent.ID, []string{id}); err != nil || !answers[id].Unread {
+		t.Fatalf("the report left the item read: %+v (%v)", answers, err)
+	}
+	// The same turn tells the person itself: a later delivery adds nothing.
+	if answer, failed := tools.tool(t, token, "update_list", map[string]any{"op": "report", "item": map[string]any{"id": id, "note": "Both parts are nearly done."}}); failed {
+		t.Fatalf("report = %s", answer)
+	}
+	update(map[string]any{"plan": plan(deliverable("d1", "Draft", "delivered", conclusion), deliverable("d2", "Sheet", "delivered", "The sheet has every line."))})
+	if events := itemEventsOf(t, f, agent, id, store.PersonalAgentItemEventReport); len(events) != 2 {
+		t.Fatalf("reports after the turn reported = %+v, want the delivery and the turn's own", events)
 	}
 }

@@ -44,6 +44,12 @@ func (s *Service) RecordHomeAnswer(ctx context.Context, session store.AgentSessi
 	}
 	if itemID != "" {
 		// An item's own conversation keeps its own unread marker (DEV-419).
+		// A turn a fact started folds into its work log there, so its reply
+		// is no answer to the person (PA-40); what it reported counts as
+		// the report's own answer.
+		if store.IsFactInput(store.SessionInputSourceOf(session.Input)) {
+			return
+		}
 		if err := s.store.MarkPersonalAgentItemAnswer(ctx, agent.ID, itemID, at); err != nil && !errors.Is(err, store.ErrNotFound) {
 			log.Printf("personal agent %s: mark item %s answer: %v", agent.ID, itemID, err)
 		}

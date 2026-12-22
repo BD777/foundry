@@ -12,6 +12,7 @@ import (
 // bundled file changes, not just SKILL.md, for both native runtimes.
 func TestFoundrySkillPackageHasARecordedRevision(t *testing.T) {
 	revisions := map[int]string{
+		58: "0fbacd0e8887b6a69164e3e65e3a21a5e2a05d78c4288b9ecc6bacef3dad0a5a", // DEV-427: a turn the Assistant home sent reports home
 		57: "7f8281d6de5c75a70c503152fa08698f9b328c76d805e25df76c20283f54198c", // DEV-419: a file ref names the workspace that holds it
 		56: "8e6828af3d462e0011a823a07deba212dd5ddfc0b27a6ec0dd99173e8259544c", // DEV-412: optional write summary and group headers on gateway requests
 		55: "d9f03e00d842127d9ee7132313b0345ed78e3e4551e43164a2542645da40cd30", // DEV-375: free-form task labels

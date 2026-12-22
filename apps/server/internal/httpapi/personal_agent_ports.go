@@ -336,7 +336,7 @@ func (c assistantChannel) NoticeAboutItem(ctx context.Context, item store.Pendin
 	c.s.noticeAboutItem(ctx, item)
 }
 
-func (c assistantChannel) TellPerson(ctx context.Context, agent store.PersonalAgent, title, note, link string) (bool, error) {
+func (c assistantChannel) TellPerson(ctx context.Context, agent store.PersonalAgent, title, note, link string) (string, error) {
 	return c.s.feishu.TellPerson(ctx, agent, title, note, link)
 }
 

@@ -11,6 +11,7 @@ import type {
   PersonalAgentHomeReport,
   PersonalAgentItemDeliverableRef,
   PersonalAgentItemReportDelivery,
+  PersonalAgentReportNotice,
 } from "@bd777/foundry-protocol";
 import { QuestionProse } from "../../components/conversation/question-fields";
 import { DocumentRefs } from "../../components/workspace/document-refs";
@@ -20,7 +21,11 @@ import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/field";
 import { itemHref } from "../../lib/in-app-navigation";
 
-/** One report an item's conversation made to the person (PA-36). */
+/**
+ * One report to the person (PA-36): made by an item's conversation, or by
+ * Foundry itself (PA-37: a reminder, an item needing attention, or the daily
+ * digest, which is about no item: itemId "").
+ */
 export interface ItemReportView {
   id: string;
   itemId: string;
@@ -34,13 +39,18 @@ export interface ItemReportView {
   deliveredTo?: PersonalAgentItemReportDelivery;
   /** The turn that made it: its session and input ids, joined by a colon. */
   turn?: string;
+  /** Who wrote it: the item's conversation (absent) or Foundry. */
+  author?: "foundry";
+  /** What Foundry's own report is. */
+  notice?: PersonalAgentReportNotice;
 }
 
 /**
  * A report as a message of the conversation: signed with the item it is
- * about and linking to it, the agent's words clamped, the documents it
- * points to. On the Assistant home it offers a reply that goes to the item's
- * conversation, and says where earlier replies went.
+ * about and linking to it (Foundry's own also say they are Foundry's and
+ * what they are), the words clamped, the documents it points to. On the
+ * Assistant home a report about an item offers a reply that goes to the
+ * item's conversation, and says where earlier replies went.
  */
 export function ItemReportMessage({
   report,
@@ -71,15 +81,28 @@ export function ItemReportMessage({
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
   const replies = report.replies ?? [];
+  const reply = report.itemId ? onReply : undefined;
+  const byFoundry = report.author === "foundry";
+  const noticeLabel =
+    report.notice === "reminder"
+      ? t("report.noticeReminder")
+      : report.notice === "digest"
+        ? t("report.noticeDigest")
+        : report.notice === "item_attention"
+          ? t("report.noticeItemAttention")
+          : "";
+  const foundryLabel = [t("report.foundry"), noticeLabel]
+    .filter(Boolean)
+    .join(" · ");
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
     const text = draft.trim();
-    if (!text || !onReply || busy) return;
+    if (!text || !reply || busy) return;
     setBusy(true);
     setError("");
     try {
-      await onReply(report, text);
+      await reply(report, text);
       setDraft("");
       setReplying(false);
     } catch {
@@ -162,26 +185,22 @@ export function ItemReportMessage({
     );
 
   return (
-    <div className="grid min-w-0 gap-2" data-item-report={report.id}>
+    <div
+      className="grid min-w-0 gap-2"
+      data-item-report={report.id}
+      data-report-author={byFoundry ? "foundry" : "item"}
+      data-report-notice={report.notice}
+    >
       {signed ? (
-        <div className="flex min-w-0 items-baseline gap-1.5 text-xs text-ink-muted">
-          <span className="flex-none">{t("report.from")}</span>
-          <AppLink
-            className="flex min-w-0 items-center gap-1 font-medium text-ink underline-offset-2 hover:text-brand hover:underline"
-            href={itemHref(report.itemId)}
-            title={t("report.openItem", { title: report.itemTitle })}
-          >
-            <span className="min-w-0 truncate">{report.itemTitle}</span>
-            <ArrowRight
-              aria-hidden="true"
-              className="flex-none text-ink-faint"
-              size={12}
-            />
-          </AppLink>
-        </div>
+        <ItemSignature
+          itemId={report.itemId}
+          itemTitle={report.itemTitle}
+          label={byFoundry ? foundryLabel : t("report.from")}
+          separated={byFoundry}
+        />
       ) : (
         <div className="text-xs font-medium text-ink-muted">
-          {t("report.toPerson")}
+          {byFoundry ? foundryLabel : t("report.toPerson")}
         </div>
       )}
       {body}
@@ -206,7 +225,7 @@ export function ItemReportMessage({
           </span>
         </div>
       ) : null}
-      {onReply && !replying ? (
+      {reply && !replying ? (
         <div>
           <Button
             aria-label={t("report.replyTo", { title: report.itemTitle })}
@@ -219,7 +238,7 @@ export function ItemReportMessage({
           </Button>
         </div>
       ) : null}
-      {onReply && replying ? (
+      {reply && replying ? (
         <form
           className="grid min-w-0 gap-2 rounded-md bg-panel-soft p-2"
           onSubmit={(event) => void submit(event)}
@@ -254,6 +273,48 @@ export function ItemReportMessage({
             </Button>
           </div>
         </form>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * What a message from an item on the Assistant home is signed with: what it
+ * is, and the item it comes from, linking to it (a report, PA-36; a
+ * question, PA-40).
+ */
+export function ItemSignature({
+  itemId,
+  itemTitle,
+  label,
+  separated = false,
+}: {
+  itemId?: string;
+  itemTitle: string;
+  label: string;
+  /** A dot between the label and the item (the label is not "from"). */
+  separated?: boolean;
+}) {
+  const { t } = useTranslation("personalAgent");
+  return (
+    <div className="flex min-w-0 items-baseline gap-1.5 text-xs text-ink-muted">
+      <span className="flex-none">{label}</span>
+      {itemId ? (
+        <>
+          {separated ? <span aria-hidden="true">·</span> : null}
+          <AppLink
+            className="flex min-w-0 items-center gap-1 font-medium text-ink underline-offset-2 hover:text-brand hover:underline"
+            href={itemHref(itemId)}
+            title={t("report.openItem", { title: itemTitle })}
+          >
+            <span className="min-w-0 truncate">{itemTitle}</span>
+            <ArrowRight
+              aria-hidden="true"
+              className="flex-none text-ink-faint"
+              size={12}
+            />
+          </AppLink>
+        </>
       ) : null}
     </div>
   );

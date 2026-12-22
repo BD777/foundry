@@ -117,6 +117,13 @@ const (
 	PersonalAgentItemReportItem   = "item"
 )
 
+// What a report Foundry wrote itself is (detail notice, PA-37).
+const (
+	PersonalAgentReportNoticeReminder      = "reminder"
+	PersonalAgentReportNoticeDigest        = "digest"
+	PersonalAgentReportNoticeItemAttention = "item_attention"
+)
+
 // PersonalAgentItemReportNoteMaxLength is the most characters a report says.
 const PersonalAgentItemReportNoteMaxLength = 1000
 

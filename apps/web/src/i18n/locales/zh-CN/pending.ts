@@ -4,6 +4,7 @@ import type { Translation } from "../../translation";
 export const pending: Translation<typeof en> = {
   page: {
     title: "等你处理",
+    seeOnHome: "在助理首页查看",
     intro:
       "所有等你的事都在这一个列表里：你的对话、助理交出去的工作、你的账号和设备。",
     unreadChats: "未读会话",

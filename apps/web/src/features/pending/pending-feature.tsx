@@ -32,6 +32,45 @@ import { Disclosure, DisclosureSummary } from "../../components/ui/disclosure";
 import { FieldHint } from "../../components/ui/field";
 import type { PendingItems } from "./use-pending-items";
 import { PageHeader } from "../../components/ui/page-header";
+import { assistantItems, useLive } from "../../live";
+import { assistantMessageHref } from "../../lib/in-app-navigation";
+import {
+  homeQuestionMessageId,
+  homeQuestions,
+  startedOnHome,
+} from "../../lib/home-questions";
+import type { PendingItem } from "../../api";
+
+/** The person's open items, to know which started on an assistant's home. */
+const openItemsQuery = { view: "open", limit: 200 } as const;
+
+/**
+ * Where a request is asked in its assistant's home conversation (PA-40): an
+ * open question of an item that home started links to it there.
+ */
+function useHomeQuestionHref(
+  enabled: boolean,
+): (entry: PendingItem | undefined) => string | undefined {
+  const { data } = useLive(
+    assistantItems,
+    { query: openItemsQuery },
+    { enabled },
+  );
+  return useMemo(() => {
+    const homes = new Map<string, string>();
+    for (const item of data?.items ?? [])
+      if (item.assistantId && startedOnHome(item))
+        homes.set(item.id, item.assistantId);
+    const ids = new Set(homes.keys());
+    return (entry) =>
+      entry?.itemId && homeQuestions([entry], ids).length
+        ? assistantMessageHref(
+            homes.get(entry.itemId),
+            homeQuestionMessageId(entry.id),
+          )
+        : undefined;
+  }, [data]);
+}
 
 /**
  * The Pending page: what the person's chats and Issues wait for them on,
@@ -52,6 +91,11 @@ export function PendingFeature({
   const [assistantFilter, setAssistantFilter] =
     useState<PendingAssistantFilter>("all");
   const { list } = pending;
+  const homeQuestionHref = useHomeQuestionHref(
+    !unread &&
+      filter === "open" &&
+      Boolean(list?.items.some((item) => item.itemId && item.state === "open")),
+  );
   // A notice's link names its item: the page shows it and scrolls to it once.
   const [focusItemId] = useState(() =>
     pendingFocusItemId(window.location.search),
@@ -230,6 +274,7 @@ export function PendingFeature({
                     <PendingItemCard
                       currentSessionId={group.sessionId}
                       hideItemSource={Boolean(group.itemId)}
+                      homeHref={homeQuestionHref(item)}
                       item={item}
                       onOpenMessage={openPendingItem}
                       pending={pending}

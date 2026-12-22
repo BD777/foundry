@@ -63,6 +63,24 @@ func (e MemorySortRecordKind) Valid() bool {
 	}
 }
 
+// Defines values for PersonalAgentHomeReportAuthor.
+const (
+	PersonalAgentHomeReportAuthorFoundry PersonalAgentHomeReportAuthor = "foundry"
+	PersonalAgentHomeReportAuthorItem    PersonalAgentHomeReportAuthor = "item"
+)
+
+// Valid indicates whether the value is a known member of the PersonalAgentHomeReportAuthor enum.
+func (e PersonalAgentHomeReportAuthor) Valid() bool {
+	switch e {
+	case PersonalAgentHomeReportAuthorFoundry:
+		return true
+	case PersonalAgentHomeReportAuthorItem:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PersonalAgentItemDeliverableState.
 const (
 	PersonalAgentItemDeliverableStateDelivered  PersonalAgentItemDeliverableState = "delivered"
@@ -519,7 +537,7 @@ type PersonalAgentConversationThread struct {
 	Children []AgentSession                                `json:"children,omitempty"`
 }
 
-// PersonalAgentHomeReport One report an item's conversation made to the person that Foundry delivered to the Assistant home (its report event, deliveredTo home), with the item it is signed with and the person's replies to it, each a message in the item's own conversation that quotes it.
+// PersonalAgentHomeReport One report delivered to the Assistant home (its report event, deliveredTo home): made by an item's conversation, or by Foundry itself (author foundry, notice set; the daily digest has no item, so itemId and itemTitle are empty). It comes with the item it is signed with and the person's replies to it, each a message in the item's own conversation that quotes it.
 type PersonalAgentHomeReport struct {
 	// ID The report's item event id.
 	ID     string `json:"id"`
@@ -533,10 +551,22 @@ type PersonalAgentHomeReport struct {
 	Note string                            `json:"note"`
 	Refs []PersonalAgentItemDeliverableRef `json:"refs,omitempty"`
 
-	// SessionID The item conversation's session that made it.
-	SessionID string                         `json:"sessionId,omitempty"`
-	Replies   []PersonalAgentHomeReportReply `json:"replies,omitempty"`
+	// SessionID The session that made it (the item's conversation, or the home's when the home closed the item).
+	SessionID string `json:"sessionId,omitempty"`
+
+	// InputID The input of the turn that made it.
+	InputID string `json:"inputId,omitempty"`
+
+	// Author item (the item's conversation) or foundry.
+	Author PersonalAgentHomeReportAuthor `json:"author,omitempty"`
+
+	// Notice What a report Foundry wrote itself is (PA-37): reminder (an item's reminder fell due), digest (the daily digest; no item) or item_attention (an item needs attention its own conversation cannot speak to: its turn failed, its computer is offline, or no conversation was told).
+	Notice  PersonalAgentReportNotice      `json:"notice,omitempty"`
+	Replies []PersonalAgentHomeReportReply `json:"replies,omitempty"`
 }
+
+// PersonalAgentHomeReportAuthor item (the item's conversation) or foundry.
+type PersonalAgentHomeReportAuthor string
 
 // PersonalAgentHomeReportReply A message of the person's that quotes the report, sent to the item's conversation.
 type PersonalAgentHomeReportReply struct {
@@ -877,14 +907,14 @@ type PersonalAgentItemEvent struct {
 	// Kind The mechanical fact an event records.
 	Kind PersonalAgentItemEventKind `json:"kind"`
 
-	// Detail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title). report is what the item's conversation told the person (note, refs), the session and turn that wrote it (sessionId, inputId) and where it went (deliveredTo).
+	// Detail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title). report is what the item's conversation told the person (note, refs), the session and turn that wrote it (sessionId, inputId) and where it went (deliveredTo); a report Foundry wrote (actor foundry) names what it is (notice) and, for item_attention, why (reason).
 	Detail *PersonalAgentItemEventDetail `json:"detail,omitempty"`
 }
 
 // PersonalAgentItemEventActor Who caused the change an event records. session is a session the person started in a workspace, changing an item whose home is there.
 type PersonalAgentItemEventActor = string
 
-// PersonalAgentItemEventDetail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title). report is what the item's conversation told the person (note, refs), the session and turn that wrote it (sessionId, inputId) and where it went (deliveredTo).
+// PersonalAgentItemEventDetail The small difference an event records; fields absent when they do not apply. A helper event names its session and workspace, a needs_you event its Needs you entry (needsYouId): needs_you_opened what the item waits on the person for (title), needs_you_answered the person's answer in their own words (quote). claimed names the new holder (sessionId) and the holder it replaced (from); released the holder that let go (sessionId); rehomed the home before and after (from, to; empty is the assistant's inbox); decided the person's decision (decision), the words it rests on (quote) and the decided event it replaces (supersedes); dispatch_cancelled and dispatch_failed the step (title, its stepKey), why (reason) and the session it reached, if any (sessionId); steered the person's words the assistant's main conversation passed on with its instruction (quote) and that conversation (sessionId); spawned_item the item this item's conversation started (relatedItemId, title) and spawned_from the item whose conversation started this one (relatedItemId, title). report is what the item's conversation told the person (note, refs), the session and turn that wrote it (sessionId, inputId) and where it went (deliveredTo); a report Foundry wrote (actor foundry) names what it is (notice) and, for item_attention, why (reason).
 type PersonalAgentItemEventDetail struct {
 	RelatedItemID      string                               `json:"relatedItemId,omitempty"`
 	Decision           string                               `json:"decision,omitempty"`
@@ -905,8 +935,11 @@ type PersonalAgentItemEventDetail struct {
 	Refs               []PersonalAgentItemDeliverableRef    `json:"refs,omitempty"`
 	InputID            string                               `json:"inputId,omitempty"`
 
-	// DeliveredTo Where Foundry delivered an item's report, fixed when it was written from the item's origin: home (the person asked on the Assistant home; the report shows in that conversation, signed with the item), feishu (they asked in the Feishu direct chat; it was posted there) or item (anywhere else; it shows in the item's own conversation only). Every report also shows in the item's own conversation.
+	// DeliveredTo Where Foundry delivered an item's report, fixed when it was written from the item's origin: home (the person asked on the Assistant home; the report shows in that conversation, signed with the item), feishu (they asked in the Feishu direct chat; it was posted there) or item (anywhere else; it shows in the item's own conversation only). Every report also shows in the item's own conversation. Foundry's own notices (notice set) never stay in the item only: they go home.
 	DeliveredTo PersonalAgentItemReportDelivery `json:"deliveredTo,omitempty"`
+
+	// Notice What a report Foundry wrote itself is (PA-37): reminder (an item's reminder fell due), digest (the daily digest; no item) or item_attention (an item needs attention its own conversation cannot speak to: its turn failed, its computer is offline, or no conversation was told).
+	Notice PersonalAgentReportNotice `json:"notice,omitempty"`
 }
 
 // PersonalAgentItemEventKind The mechanical fact an event records.
@@ -1054,7 +1087,7 @@ type PersonalAgentItemReportCounts struct {
 	Dropped      int `json:"dropped"`
 }
 
-// PersonalAgentItemReportDelivery Where Foundry delivered an item's report, fixed when it was written from the item's origin: home (the person asked on the Assistant home; the report shows in that conversation, signed with the item), feishu (they asked in the Feishu direct chat; it was posted there) or item (anywhere else; it shows in the item's own conversation only). Every report also shows in the item's own conversation.
+// PersonalAgentItemReportDelivery Where Foundry delivered an item's report, fixed when it was written from the item's origin: home (the person asked on the Assistant home; the report shows in that conversation, signed with the item), feishu (they asked in the Feishu direct chat; it was posted there) or item (anywhere else; it shows in the item's own conversation only). Every report also shows in the item's own conversation. Foundry's own notices (notice set) never stay in the item only: they go home.
 type PersonalAgentItemReportDelivery = string
 
 // PersonalAgentItemReportGroup defines model for PersonalAgentItemReportGroup.
@@ -1071,6 +1104,9 @@ type PersonalAgentItemRouteDecision = PersonalAgentRouteDecision
 
 // PersonalAgentItemStatus An item is open, done or dropped; "in progress" and "waiting" are derived from its helpers and needs_you items, never stored.
 type PersonalAgentItemStatus = string
+
+// PersonalAgentReportNotice What a report Foundry wrote itself is (PA-37): reminder (an item's reminder fell due), digest (the daily digest; no item) or item_attention (an item needs attention its own conversation cannot speak to: its turn failed, its computer is offline, or no conversation was told).
+type PersonalAgentReportNotice = string
 
 // PersonalAgentThreadSessionRef A session of an assistant conversation, named without being read.
 type PersonalAgentThreadSessionRef struct {

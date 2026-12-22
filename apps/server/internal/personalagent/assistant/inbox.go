@@ -406,8 +406,9 @@ func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgen
 		previous.Provider == snapshot.Runtime && previous.Model == snapshot.Model && previousEffort == snapshot.Effort
 	continued := sameRuntime && previous.Status == "completed"
 	// The home conversation goes on in a new session after a quiet spell,
-	// a large context or a requested break (DEV-336); a channel's
-	// conversation was weighed by its runner.
+	// a large context or a requested break (DEV-336); an item's never on
+	// quiet alone (DEV-428); a channel's conversation was weighed by its
+	// runner.
 	var (
 		breakReason string
 		decision    rollover.Decision
@@ -421,7 +422,7 @@ func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgen
 			if err != nil {
 				at = time.Now()
 			}
-			if decision = rollover.Decide(rollover.DefaultIdleMinutes, state, at); decision.New {
+			if decision = rollover.Decide(rollover.IdleMinutes(itemEntry), state, at); decision.New {
 				continued, breakReason = false, decision.Reason
 				s.recordInboxResult(ctx, *previous)
 			}

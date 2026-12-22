@@ -43,7 +43,7 @@ func TestItemDeliverableTrustLifecycle(t *testing.T) {
 	if _, text, failed := f.updateItem(t, verifyToken, "verify", map[string]any{"id": id}); !failed {
 		t.Fatalf("unlinked verifier reached the item writer: %s", text)
 	}
-	if err := f.server.store.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, agent.ID, id, verifier.ID); err != nil {
+	if err := f.server.store.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, agent.ID, id, verifier.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, text, failed := f.updateItem(t, verifyToken, "update", map[string]any{"id": id, "status": "done"}); !failed || !strings.Contains(text, "op verify") {
@@ -195,7 +195,7 @@ func TestItemDeliverableTrustLifecycle(t *testing.T) {
 	if err != nil || len(inbox) != 0 {
 		t.Fatalf("item conversation messages = %+v (%v)", inbox, err)
 	}
-	_, response, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": item.Revision, "status": "done"})
+	_, response, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": item.Revision, "status": "done", "note": "Done."})
 	if !failed || !strings.Contains(response, "item.reason") {
 		t.Fatalf("agent close without the reason = %s", response)
 	}

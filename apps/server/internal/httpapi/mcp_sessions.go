@@ -437,7 +437,7 @@ func (s *Server) sendMessageForMCP(call mcpCall) (string, error) {
 	if prompt := mcpArgString(args, "prompt"); prompt != "" {
 		sender := messageSender(call.actor)
 		if sender != "" && !strings.Contains(prompt, agentQuestionReplyOpen) &&
-			(sender == target.ParentSessionID || sender == s.assistant.SignalTarget(ctx, target, target.ParentSessionID).SessionID) {
+			(sender == target.ParentSessionID || sender == s.assistant.SignalTarget(ctx, target, target.ParentSessionID, true).SessionID) {
 			if question, waiting := s.waitingQuestion(ctx, target); waiting && len(question.Questions) > 1 {
 				return "", &statusError{http.StatusBadRequest, fmt.Errorf("this helper is waiting on a question set; use needs_you answer with all answers in order, or hand_over")}
 			}

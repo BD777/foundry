@@ -1,6 +1,13 @@
 import { useAssistantSkillPicker } from "./use-assistant-skill-picker";
 import { useStableMessages } from "../../components/conversation/stable-messages";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import type {
@@ -11,9 +18,10 @@ import type {
   PersonalAgentItem,
   PersonalAgentItemDetail,
   PersonalAgentProposal,
+  PersonalAgentTask,
   WorkspaceProjection,
 } from "@bd777/foundry-protocol";
-import { ApiError } from "../../api";
+import { ApiError, type PendingItem } from "../../api";
 import { Conversation } from "../../components/conversation/conversation";
 import { ChatTranscriptHistory } from "../../components/conversation/transcript-history";
 import { conversationStoragePrefixes } from "../../components/conversation/conversation-storage";
@@ -47,10 +55,23 @@ import { contextStartOf } from "./conversation-breaks";
 import { deliverableCount, itemConclusionHeadline } from "./items-model";
 import { activityLabel } from "./items-marks";
 import { ProposalCard } from "./proposal-card";
-import { ItemReportMessage, type ItemReportView } from "./item-report-message";
-import { foldFactTurns, personTurns } from "./item-reports";
+import {
+  ItemReportMessage,
+  ItemSignature,
+  type ItemReportView,
+} from "./item-report-message";
+import {
+  helpersByMessage,
+  homeHelperTasks,
+  itemRunning,
+  reportsReachHome,
+  type ItemRunning,
+} from "./home-progress";
+import { homeQuestionMessageId } from "../../lib/home-questions";
+import { afterTurnAt, foldFactTurns, spokenTurns } from "./item-reports";
 import { pathForAppRoute } from "../../lib/routes";
 import { ItemWorkLog } from "./item-work-log";
+import { HelperReportLog, helperRunView } from "./home-helper-rows";
 import type { useAssistantConversation } from "./use-assistant-conversation";
 import {
   AssistantDirectChat,
@@ -98,6 +119,34 @@ type ProposalActions = {
 const noProposals: PersonalAgentProposal[] = [];
 const noMessages: ChatMessageItem[] = [];
 const noReports: ItemReportView[] = [];
+const noTasks: PersonalAgentTask[] = [];
+
+/** What runs on an item, in a line of its card (PA-40). */
+function runningLabel(
+  running: ItemRunning,
+  t: TFunction<"personalAgent">,
+): string {
+  switch (running.kind) {
+    case "holder":
+      return t("home.running.holder");
+    case "dispatching":
+      return t("home.running.dispatching");
+    case "answering":
+      return t("home.running.answering");
+    case "helper":
+      return running.title
+        ? t("home.running.helper", { title: running.title })
+        : t("home.running.helperUntitled");
+  }
+}
+
+/** The extra facts a tracked item's card shows on the Assistant home. */
+export interface TrackedItemDetails {
+  /** What runs on the item now. */
+  running?: (item: PersonalAgentItem) => ItemRunning | undefined;
+  /** The item's reports and questions come to this conversation. */
+  promised?: (item: PersonalAgentItem) => boolean;
+}
 
 /**
  * The items each of the person's messages started (DEV-414): an item records
@@ -108,6 +157,7 @@ export function trackedItemsByMessage(
   items: readonly PersonalAgentItem[],
   openItemId: string | undefined,
   t: TFunction<"personalAgent">,
+  details: TrackedItemDetails = {},
 ): Map<string, TurnHandoffView[]> {
   const byMessage = new Map<string, TurnHandoffView[]>();
   for (const item of items) {
@@ -127,6 +177,8 @@ export function trackedItemsByMessage(
       item.status === "open" ? item.plan?.nextAction?.trim() : undefined;
     const deliverables = deliverableCount(item);
     const waiting = item.needsYou?.length ?? 0;
+    const running = details.running?.(item);
+    const promised = details.promised?.(item) ?? false;
     byMessage.set(key, [
       ...(byMessage.get(key) ?? []),
       {
@@ -147,8 +199,32 @@ export function trackedItemsByMessage(
           : {}),
         ...(waiting ? { itemWaiting: waiting } : {}),
         ...(item.activity?.tier ? { itemTier: item.activity.tier } : {}),
+        ...(running
+          ? {
+              running: {
+                label: runningLabel(running, t),
+                ...(running.since ? { since: running.since } : {}),
+              },
+            }
+          : {}),
+        ...(promised ? { itemPromise: true } : {}),
       },
     ]);
+  }
+  // Items from one message share its origin: the promise is said once, on
+  // the last card that holds it.
+  for (const [key, rows] of byMessage) {
+    const promised = rows.filter((row) => row.itemPromise);
+    const last = promised.at(-1);
+    if (promised.length < 2) continue;
+    byMessage.set(
+      key,
+      rows.map((row) => {
+        if (!row.itemPromise || row === last) return row;
+        const { itemPromise: _said, ...rest } = row;
+        return rest;
+      }),
+    );
   }
   return byMessage;
 }
@@ -226,8 +302,10 @@ export function AssistantConversation({
   onOpenStartedChat,
   onReplyToReport,
   proposalActions,
+  questions,
   readOnly,
   reports = noReports,
+  tasks = noTasks,
   turnOutlineHost,
   workspaces,
 }: {
@@ -259,6 +337,19 @@ export function AssistantConversation({
   reports?: ItemReportView[];
   /** On the home: sends a reply to a report into its item's conversation. */
   onReplyToReport?: (report: ItemReportView, text: string) => Promise<void>;
+  /**
+   * On the home (PA-40): the open questions of the items it started, placed
+   * by their time, each drawn with its answer controls by `render`.
+   */
+  questions?: {
+    entries: readonly PendingItem[];
+    render: (entry: PendingItem) => ReactNode;
+  };
+  /**
+   * On the home: the assistant's helper tasks, for what runs under each
+   * message and the names of the helpers that report (PA-40).
+   */
+  tasks?: readonly PersonalAgentTask[];
   /** Place the transcript outline in a host header. */
   turnOutlineHost?: HTMLElement | null;
   workspaces: WorkspaceProjection[];
@@ -310,14 +401,21 @@ export function AssistantConversation({
       const sessionsById = new Map(
         conversation.knownSessions.map((session) => [session.id, session]),
       );
+      // A helper's state now: its task, as the running rows read it, else
+      // the session the conversation holds (PA-40).
+      const taskStatus = (sessionId: string) =>
+        tasks.find((task) => task.sessionId === sessionId)?.status;
       return viewHandoff(handoff, {
         session: (sessionId) => {
           const session = sessionsById.get(sessionId);
-          return session
+          const status = taskStatus(sessionId) ?? session?.status;
+          return session || status
             ? {
-                title: session.title,
-                workspaceId: session.workspaceId,
-                status: session.status,
+                ...(session?.title ? { title: session.title } : {}),
+                ...(session?.workspaceId
+                  ? { workspaceId: session.workspaceId }
+                  : {}),
+                ...(status ? { status } : {}),
               }
             : undefined;
         },
@@ -340,7 +438,7 @@ export function AssistantConversation({
                 sessionId: child.id,
                 title: child.title,
                 workspaceId: child.workspaceId,
-                status: child.status,
+                status: taskStatus(child.id) ?? child.status,
               }
             : undefined;
         },
@@ -349,7 +447,7 @@ export function AssistantConversation({
         item: (itemId) => knownItems.find((item) => item.id === itemId)?.text,
       });
     },
-    [knownItems, conversation.knownSessions, workspaces],
+    [knownItems, conversation.knownSessions, tasks, workspaces],
   );
   // Files for the next message, uploaded to the assistant's home workspace
   // and carried into its inbox entry, exactly as a chat's composer does.
@@ -406,17 +504,52 @@ export function AssistantConversation({
           firstAt === "" ||
           Date.parse(report.at) >= Date.parse(firstAt)),
     );
+    // An item's open question shows like a report: by its time, once the
+    // conversation it is placed in is read (PA-40).
+    const shownQuestions = itemId
+      ? []
+      : (questions?.entries ?? []).filter(
+          (entry) =>
+            conversation.state === "ready" &&
+            (!moreEarlier ||
+              firstAt === "" ||
+              Date.parse(entry.createdAt) >= Date.parse(firstAt)),
+        );
     const timed: Array<
-      { proposal: PersonalAgentProposal } | { report: ItemReportView }
+      | { proposal: PersonalAgentProposal }
+      | { report: ItemReportView }
+      | { question: PendingItem }
     > = [
       ...shown.map((proposal) => ({ proposal })),
       ...shownReports.map((report) => ({ report })),
+      ...shownQuestions.map((question) => ({ question })),
     ];
     const items: ChatMessageItem[] = [];
     if (itemId && homeMessage)
       items.push(homeSourceRow(assistantId, homeMessage));
-    const trackedItems = trackedItemsByMessage(knownItems, itemId, t);
     const visibleLines = withoutRetiredUpkeepTurns(conversation.lines);
+    // On the home, an item's card says what runs on it and, when its
+    // reports come here, that the person will hear here; the home's own
+    // helpers that work on no item run under the message they came from
+    // (PA-40).
+    const trackedItems = trackedItemsByMessage(
+      knownItems,
+      itemId,
+      t,
+      itemId
+        ? {}
+        : {
+            running: (entry) => itemRunning(entry, tasks),
+            promised: (entry) =>
+              reportsReachHome(entry, visibleLines, conversation.inbox),
+          },
+    );
+    const helperRuns = itemId
+      ? new Map<string, PersonalAgentTask[]>()
+      : helpersByMessage(
+          homeHelperTasks(tasks, conversation.sessionIds),
+          visibleLines,
+        );
     // Where each later part of the conversation began, and why (DEV-336).
     const breakBefore = new Map(
       conversation.breaks
@@ -425,19 +558,58 @@ export function AssistantConversation({
     );
     // In an item's conversation, the turns Foundry facts started fold into a
     // work log; what they reported stays out of it in full. A report made in
-    // a turn the person started is said by its shown reply: a marker (PA-36).
-    const spokenTurns = itemId ? personTurns(visibleLines) : new Set<string>();
-    const units = (
-      itemId
-        ? foldFactTurns(visibleLines)
-        : visibleLines.map((line) => ({ line }))
+    // a turn whose reply is shown here (on the home: the home closed the
+    // item itself) is said by that reply: a marker under it (PA-36).
+    const spoken = spokenTurns(visibleLines, Boolean(itemId));
+    const said = (report: ItemReportView) =>
+      Boolean(report.turn && spoken.has(report.turn));
+    const units = foldFactTurns(
+      visibleLines,
+      itemId ? "turns" : "helperReports",
     ).map((unit) => ({
       unit,
       at: "line" in unit ? unit.line.at : unit.worklog[0]?.at,
     }));
     for (const placed of placeByTime(units, timed, (entry) =>
-      "proposal" in entry ? entry.proposal.createdAt : entry.report.at,
+      "proposal" in entry
+        ? entry.proposal.createdAt
+        : "question" in entry
+          ? entry.question.createdAt
+          : (said(entry.report) &&
+              afterTurnAt(visibleLines, entry.report.turn ?? "")) ||
+            entry.report.at,
     )) {
+      if ("entry" in placed && "question" in placed.entry) {
+        const { question } = placed.entry;
+        if (!questions) continue;
+        const itemTitle =
+          knownItems.find((entry) => entry.id === question.itemId)?.text ??
+          question.itemText ??
+          "";
+        items.push({
+          id: homeQuestionMessageId(question.id),
+          role: "bot",
+          at: question.createdAt,
+          text: (
+            <div
+              className="grid min-w-0 gap-2"
+              data-home-question={question.id}
+            >
+              <ItemSignature
+                itemId={question.itemId}
+                itemTitle={itemTitle}
+                label={t(
+                  question.approval || question.source === "connector_write"
+                    ? "question.approvalFrom"
+                    : "question.from",
+                )}
+              />
+              {questions.render(question)}
+            </div>
+          ),
+        });
+        continue;
+      }
       if ("entry" in placed && "report" in placed.entry) {
         const { report } = placed.entry;
         items.push({
@@ -447,10 +619,12 @@ export function AssistantConversation({
           copyText: report.note,
           text: (
             <ItemReportMessage
-              compact={Boolean(
-                itemId && report.turn && spokenTurns.has(report.turn),
-              )}
-              homeHref={pathForAppRoute({ view: "assistant", assistantId })}
+              compact={said(report)}
+              homeHref={
+                itemId
+                  ? pathForAppRoute({ view: "assistant", assistantId })
+                  : undefined
+              }
               onReply={itemId ? undefined : onReplyToReport}
               report={report}
               signed={!itemId}
@@ -481,7 +655,15 @@ export function AssistantConversation({
           id: `worklog:${unit.worklog[0]!.id}`,
           role: "bot",
           at: unit.worklog.at(-1)?.at,
-          text: <ItemWorkLog lines={unit.worklog} />,
+          text: itemId ? (
+            <ItemWorkLog lines={unit.worklog} />
+          ) : (
+            <HelperReportLog
+              input={unit.worklog[0]!}
+              onOpenStartedChat={onOpenStartedChat}
+              tasks={tasks}
+            />
+          ),
         });
         continue;
       }
@@ -535,7 +717,14 @@ export function AssistantConversation({
         streaming: line.streaming,
         handoffs: withTrackedItems(
           line.handoffs?.map(handoffOf),
-          line.role === "person" ? trackedItems.get(line.id) : undefined,
+          line.role === "person"
+            ? [
+                ...(trackedItems.get(line.id) ?? []),
+                ...(helperRuns.get(line.id) ?? []).map((task) =>
+                  helperRunView(task, t),
+                ),
+              ]
+            : undefined,
         ),
         inputSource: line.inputSource,
         onOpenNoticeSession: onOpenTrackedChat,
@@ -625,6 +814,10 @@ export function AssistantConversation({
     onAnswerProposal,
     reports,
     onReplyToReport,
+    questions,
+    tasks,
+    conversation.sessionIds,
+    onOpenStartedChat,
     t,
   ]);
 

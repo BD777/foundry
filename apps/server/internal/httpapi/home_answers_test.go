@@ -199,6 +199,15 @@ func TestItemConversationAnswerIsUnreadUntilThePersonLooks(t *testing.T) {
 	if got := detail(); got.AnswerUnread {
 		t.Fatalf("the looked-at answer stays unread: %+v", got)
 	}
+	// A turn a fact started (a helper's report) folds into the item's work
+	// log: its reply is no answer to the person (PA-40).
+	fact := finished
+	fact.Input.InputSource = &store.AgentSessionInputSource{Kind: "session", SessionID: "sess_helper"}
+	fact.CompletedAt = time.Now().UTC().Add(time.Second).Format(time.RFC3339Nano)
+	homeAnswerReactions{f.server}.SessionChanged(ctx, sessions.Completed, fact)
+	if got := detail(); got.AnswerUnread {
+		t.Fatalf("a fact turn's reply made the item unread: %+v", got)
+	}
 	// An older answer never moves the marker back; a newer one is unread again.
 	if err := f.db.MarkPersonalAgentItemAnswer(ctx, agent.ID, item.ID, "2020-01-01T00:00:00Z"); err != nil {
 		t.Fatal(err)

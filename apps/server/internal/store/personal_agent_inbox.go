@@ -129,7 +129,7 @@ type PersonalAgentInboxStore interface {
 	ConversationBreakBefore(context.Context, string) (ConversationBreak, error)
 	ConversationBreakAfter(context.Context, string) (ConversationBreak, error)
 	ListConversationBreaks(context.Context, string, int) ([]ConversationBreak, error)
-	AgentSessionContextTokens(context.Context, string) (int64, error)
+	AgentSessionContextSize(context.Context, string) (AgentSessionContextSize, error)
 	AgentSessionConversationTail(context.Context, string) (string, error)
 }
 

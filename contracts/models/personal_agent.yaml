@@ -680,12 +680,26 @@ components:
         the report shows in that conversation, signed with the item), feishu
         (they asked in the Feishu direct chat; it was posted there) or item
         (anywhere else; it shows in the item's own conversation only). Every
-        report also shows in the item's own conversation.
+        report also shows in the item's own conversation. Foundry's own
+        notices (notice set) never stay in the item only: they go home.
       type: string
       enum:
         - home
         - feishu
         - item
+      x-go-type: string
+    PersonalAgentReportNotice:
+      description: >-
+        What a report Foundry wrote itself is (PA-37): reminder (an item's
+        reminder fell due), digest (the daily digest; no item) or
+        item_attention (an item needs attention its own conversation cannot
+        speak to: its turn failed, its computer is offline, or no
+        conversation was told).
+      type: string
+      enum:
+        - reminder
+        - digest
+        - item_attention
       x-go-type: string
     PersonalAgentItemEventDetail:
       description: >-
@@ -705,7 +719,8 @@ components:
         item whose conversation started this one (relatedItemId, title).
         report is what the item's conversation told the person (note, refs),
         the session and turn that wrote it (sessionId, inputId) and where it
-        went (deliveredTo).
+        went (deliveredTo); a report Foundry wrote (actor foundry) names what
+        it is (notice) and, for item_attention, why (reason).
       type: object
       additionalProperties: false
       properties:
@@ -751,6 +766,8 @@ components:
           type: string
         deliveredTo:
           $ref: "#/components/schemas/PersonalAgentItemReportDelivery"
+        notice:
+          $ref: "#/components/schemas/PersonalAgentReportNotice"
     PersonalAgentItemDeliverableChange:
       type: object
       required: [id, kind]
@@ -1660,10 +1677,12 @@ components:
           type: string
     PersonalAgentHomeReport:
       description: >-
-        One report an item's conversation made to the person that Foundry
-        delivered to the Assistant home (its report event, deliveredTo home),
-        with the item it is signed with and the person's replies to it, each
-        a message in the item's own conversation that quotes it.
+        One report delivered to the Assistant home (its report event,
+        deliveredTo home): made by an item's conversation, or by Foundry
+        itself (author foundry, notice set; the daily digest has no item, so
+        itemId and itemTitle are empty). It comes with the item it is signed
+        with and the person's replies to it, each a message in the item's own
+        conversation that quotes it.
       type: object
       required: [id, itemId, itemTitle, at, note]
       additionalProperties: false
@@ -1686,8 +1705,17 @@ components:
           items:
             $ref: "#/components/schemas/PersonalAgentItemDeliverableRef"
         sessionId:
-          description: The item conversation's session that made it.
+          description: The session that made it (the item's conversation, or the home's when the home closed the item).
           type: string
+        inputId:
+          description: The input of the turn that made it.
+          type: string
+        author:
+          description: item (the item's conversation) or foundry.
+          type: string
+          enum: [item, foundry]
+        notice:
+          $ref: "#/components/schemas/PersonalAgentReportNotice"
         replies:
           type: array
           items:

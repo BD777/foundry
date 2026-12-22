@@ -80,7 +80,7 @@ func TestHelpersFollowTheirSessionOntoTheirItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	linkedSession := newSession()
-	if err := db.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, agent.ID, linkedItem.ID, linkedSession.ID); err != nil {
+	if err := db.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, agent.ID, linkedItem.ID, linkedSession.ID, false); err != nil {
 		t.Fatal(err)
 	}
 

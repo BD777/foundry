@@ -45,8 +45,8 @@ func (s *Service) ConversationState(ctx context.Context, session store.AgentSess
 			}
 		}
 	}
-	if tokens, err := s.store.AgentSessionContextTokens(ctx, session.ID); err == nil {
-		state.ContextTokens = tokens
+	if size, err := s.store.AgentSessionContextSize(ctx, session.ID); err == nil {
+		state.ContextTokens, state.ContextWindow = size.Tokens, size.Window
 	}
 	if pending, err := s.store.PendingConversationBreak(ctx, session.ID); err == nil {
 		state.Handoff = pending.Reason

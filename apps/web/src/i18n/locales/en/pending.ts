@@ -2,6 +2,7 @@
 export const pending = {
   page: {
     title: "Needs you",
+    seeOnHome: "See it on the Assistant home",
     intro:
       "Everything that waits for you, in one list: from your chats, the work your assistant handed off, your accounts and devices.",
     unreadChats: "Unread chats",

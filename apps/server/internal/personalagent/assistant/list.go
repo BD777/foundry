@@ -63,8 +63,8 @@ type listItemArgs struct {
 	// Instruction is op steer's: a downward instruction from the assistant's
 	// home conversation into the item's own conversation (DEV-357).
 	Instruction string `json:"instruction,omitempty"`
-	// Note and Refs are op report's: what the item's conversation tells the
-	// person (PA-36).
+	// Note and Refs are what the person is told (PA-36): op report's, and
+	// an update's that closes the item as done or hands it over for review.
 	Note          string                                               `json:"note,omitempty"`
 	Refs          []store.PersonalAgentItemDeliverableRef              `json:"refs,omitempty"`
 	DeliverableID string                                               `json:"deliverableId,omitempty"`
@@ -122,8 +122,8 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		if spec.Op != "steer" && spec.Item.Instruction != "" {
 			return write, invalid("item.instruction belongs to op steer")
 		}
-		if spec.Op != "report" && (spec.Item.Note != "" || len(spec.Item.Refs) > 0) {
-			return write, invalid("item.note and item.refs belong to op report")
+		if spec.Op != "report" && spec.Op != "update" && (spec.Item.Note != "" || len(spec.Item.Refs) > 0) {
+			return write, invalid("item.note and item.refs belong to op report, or to an update that closes the item as done or moves it to review")
 		}
 		if spec.Op != "update" && listItemChangesFields(spec.Item) {
 			return write, invalid("%s takes only item.id and revision; change the fields with update", spec.Op)
@@ -267,6 +267,9 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	if spec.Op == "update" && statusChanged && (item.Status == store.PersonalAgentItemDropped || item.Status == store.PersonalAgentItemOpen) && reason == "" {
 		return write, invalid("item.reason is required when dropping or reopening an item")
 	}
+	if spec.Op == "update" && !listItemChangesFields(spec.Item) && (spec.Item.Note != "" || len(spec.Item.Refs) > 0) {
+		return write, invalid("%s", noteOutsideClose)
+	}
 	if spec.Op == "update" && !listItemChangesFields(spec.Item) {
 		return write, invalid("nothing to change: give the fields to set")
 	}
@@ -311,6 +314,22 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		closing := item.Status == store.PersonalAgentItemDone && (spec.Op == "add" || statusChanged)
 		if err := s.checkDeliveredRefs(ctx, agent, item, previousPlan, closing); err != nil {
 			return write, err
+		}
+	}
+	// Closing an item as done or handing its results over for review is when
+	// a result reaches the person: the same call carries what they are told,
+	// delivered as the item's report.
+	var report *store.PersonalAgentItemEventDetail
+	var deliveries []store.PersonalAgentItemEventDetail
+	if spec.Op == "update" {
+		var err error
+		if report, err = closingReport(scope, item, previousPlan, statusChanged, spec.Item); err != nil {
+			return write, err
+		}
+		// A deliverable handed over is a result too (PA-40); a closing or
+		// review report in the same call already tells it.
+		if report == nil {
+			deliveries = deliveryReports(scope, item, previousPlan)
 		}
 	}
 	write.Apply = func(ctx context.Context) (any, error) {
@@ -358,6 +377,33 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 				return nil, err
 			}
 		}
+		var delivered map[string]any
+		if report != nil && saved.Text != "" {
+			delivered = map[string]any{}
+			event, err := s.reportToPerson(ctx, agent, saved, recordAs, *report)
+			if err != nil {
+				delivered["error"] = "the item was saved but its report was not: " + err.Error()
+			} else {
+				delivered["reportId"], delivered["deliveredTo"] = event.ID, event.Detail.DeliveredTo
+			}
+		}
+		var deliveryReported []map[string]any
+		if len(deliveries) > 0 && saved.Text != "" && s.turnReported(ctx, agent, saved.ID, scope) {
+			// The turn already told the person (op report): that is the
+			// result's report.
+			deliveries = nil
+		}
+		for _, detail := range deliveries {
+			if saved.Text == "" {
+				break
+			}
+			event, err := s.reportToPerson(ctx, agent, saved, recordAs, detail)
+			if err != nil {
+				deliveryReported = append(deliveryReported, map[string]any{"error": "the deliverable was saved but its report was not: " + err.Error()})
+				continue
+			}
+			deliveryReported = append(deliveryReported, map[string]any{"reportId": event.ID, "deliveredTo": event.Detail.DeliveredTo})
+		}
 		if saved.Text == "" {
 			return map[string]string{"status": "already_removed", "id": saved.ID, "note": "The person removed this item. Replaying its original input does not add it again."}, nil
 		}
@@ -378,6 +424,12 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 			}
 		}
 		answer := map[string]any{"status": "applied", "item": saved}
+		if len(deliveryReported) > 0 {
+			answer["deliverableReports"] = deliveryReported
+		}
+		if delivered != nil {
+			answer["report"] = delivered
+		}
 		if note := reminderNote(saved, location); note != "" {
 			answer["note"] = note
 		}
@@ -713,13 +765,14 @@ func itemOriginOf(scope Scope) *store.PersonalAgentItemOrigin {
 	return origin
 }
 
-// reminderNote tells the assistant when Foundry reminds it of the item.
+// reminderNote tells the assistant when Foundry reminds the person of the
+// item (PA-37: Foundry's own message where they asked for it).
 func reminderNote(item store.PersonalAgentListItem, location *time.Location) string {
 	at, err := time.Parse(time.RFC3339, item.At)
 	if err != nil || !item.Remind || item.Status != store.PersonalAgentItemOpen || item.RemindedAt != "" {
 		return ""
 	}
-	return fmt.Sprintf("Foundry will post the reminder in Needs you at %s (%s).",
+	return fmt.Sprintf("Foundry will post the reminder to the person itself at %s (%s).",
 		at.In(location).Format("2006-01-02 15:04"), location.String())
 }
 
@@ -1486,9 +1539,9 @@ func (s *Service) archiveFinishedItems(ctx context.Context, now time.Time) error
 	return errors.Join(failures...)
 }
 
-// SendReminders records each due reminder in Needs you for the person, once,
-// unless the assistant is stopped (it is then not sent). Reminders surface in
-// Needs you instead of interrupting the assistant's home conversation (DEV-357).
+// SendReminders tells the person of each due reminder once, as Foundry's
+// own message where they asked for the item (PA-37), unless the assistant is
+// stopped (it is then not sent). It is no turn of any conversation (DEV-357).
 func (s *Service) SendReminders(ctx context.Context, now time.Time) error {
 	due, err := s.store.DuePersonalAgentReminders(ctx, now.UTC().Format(time.RFC3339))
 	if err != nil {
@@ -1506,22 +1559,9 @@ func (s *Service) SendReminders(ctx context.Context, now time.Time) error {
 		at, _ := time.Parse(time.RFC3339, item.At)
 		text := s.sayList(ctx, agent, "reminder", at.In(location).Format("15:04"), item.Text,
 			cmp.Or(item.When, s.sayList(ctx, agent, "noWhen")))
-		if _, _, err := s.store.RecordPendingItem(ctx, store.PendingItem{
-			UserID:       agent.UserID,
-			AssistantID:  agent.ID,
-			WorkspaceID:  agent.WorkspaceID,
-			Source:       store.PendingSourceReminder,
-			Key:          "reminder:" + item.ID + ":" + item.At,
-			Title:        item.Text,
-			Excerpt:      text,
-			Context:      item.Text,
-			Note:         text,
-			WaitItemID:   item.ID,
-			Handler:      store.PendingHandlerPerson,
-			HandedReason: store.PendingHandedByAssistant,
-			HandedAt:     formatPATime(now),
-		}); err != nil {
-			log.Printf("personal agent %s: record reminder %s in needs you: %v", agent.ID, item.ID, err)
+		// It reaches the person where they asked for the item (PA-37).
+		if _, err := s.noticeToPerson(ctx, agent, item, store.PersonalAgentReportNoticeReminder, "", item.Text, text); err != nil {
+			log.Printf("personal agent %s: deliver reminder %s: %v", agent.ID, item.ID, err)
 		}
 	}
 	return nil
@@ -1532,9 +1572,9 @@ func (s *Service) SendReminders(ctx context.Context, now time.Time) error {
 // the first one goes out the next day.
 const digestWindow = 2 * time.Hour
 
-// SendDigests records each active assistant's daily digest in Needs you once
-// a day at the person's chosen time (DEV-357), rather than injecting into the
-// assistant's home conversation. With nothing on record, nothing is recorded.
+// SendDigests posts each active assistant's daily digest once a day at the
+// person's chosen time to the Assistant home, as Foundry's own message
+// (PA-37), not a home turn. With nothing on record, nothing is posted.
 func (s *Service) SendDigests(ctx context.Context, now time.Time) error {
 	agents, err := s.store.ListPersonalAgents(ctx)
 	if err != nil {
@@ -1571,20 +1611,8 @@ func (s *Service) SendDigests(ctx context.Context, now time.Time) error {
 			continue
 		}
 		title := s.sayList(ctx, agent, "digestTitle", local.Format(time.DateOnly))
-		if _, _, err := s.store.RecordPendingItem(ctx, store.PendingItem{
-			UserID:       agent.UserID,
-			AssistantID:  agent.ID,
-			WorkspaceID:  agent.WorkspaceID,
-			Source:       store.PendingSourceDigest,
-			Key:          "digest:" + agent.ID + ":" + local.Format(time.DateOnly),
-			Title:        title,
-			Excerpt:      facts,
-			Note:         facts,
-			Handler:      store.PendingHandlerPerson,
-			HandedReason: store.PendingHandedByAssistant,
-			HandedAt:     formatPATime(now),
-		}); err != nil {
-			log.Printf("personal agent %s: record daily digest in needs you: %v", agent.ID, err)
+		if _, err := s.noticeToPerson(ctx, agent, store.PersonalAgentListItem{}, store.PersonalAgentReportNoticeDigest, "", title, facts); err != nil {
+			log.Printf("personal agent %s: deliver daily digest: %v", agent.ID, err)
 		}
 	}
 	return nil
@@ -1668,7 +1696,9 @@ func (s *Service) digestItems(ctx context.Context, assistantID, closedSince stri
 // list (send_message itemId). The assistant's helpers are its tasks: the item
 // it leaves and the item it joins follow. A workspace session's helpers (the
 // sessions it created) are tied by a link of their own, which does not make
-// them the assistant's work.
+// them the assistant's work. The message that moves the helper starts or
+// joins its turn: an idle helper joins the item running, and its helper_ended
+// comes when that turn ends, not as it joins (DEV-427).
 func (s *Service) MoveHelper(ctx context.Context, scope Scope, sessionID, itemID string) error {
 	item, err := s.HelperItem(ctx, scope, itemID)
 	if err != nil {
@@ -1678,7 +1708,7 @@ func (s *Service) MoveHelper(ctx context.Context, scope Scope, sessionID, itemID
 		if helper, err := s.store.GetAgentSessionSummary(ctx, sessionID); err != nil || helper.ParentSessionID != scope.SessionID {
 			return invalid("session %s is not one of your helpers: only a session this session created can be tied to an item", sessionID)
 		}
-		return s.store.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, item.AssistantID, item.ID, sessionID)
+		return s.store.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, item.AssistantID, item.ID, sessionID, true)
 	}
 	tasks, err := s.store.ListPersonalAgentTasks(ctx, scope.Agent.ID, nil)
 	if err != nil {
@@ -1686,6 +1716,9 @@ func (s *Service) MoveHelper(ctx context.Context, scope Scope, sessionID, itemID
 	}
 	for _, task := range tasks {
 		if task.SessionID == sessionID {
+			if task.ItemID != itemID && !slices.Contains(store.PersonalAgentTaskUnfinished, task.Status) {
+				task.Status, task.EndedAt, task.StuckSince = store.PersonalAgentTaskRunning, "", ""
+			}
 			return s.setTaskItem(ctx, task, itemID)
 		}
 	}

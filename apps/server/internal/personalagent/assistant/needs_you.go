@@ -152,7 +152,7 @@ func (s *Service) NotifyPendingItem(ctx context.Context, agent store.PersonalAge
 	if item.Source == store.PendingSourceConnectorWrite {
 		notice.Kind = "helper_approval"
 	}
-	target := s.SignalTarget(ctx, session, session.ParentSessionID)
+	target := s.SignalTarget(ctx, session, session.ParentSessionID, true)
 	if target.Queued() {
 		return s.queueNotice(ctx, target, session.ID, store.NoticeKindHelperQuestion, line, "needs_you:"+item.ID, notice)
 	}

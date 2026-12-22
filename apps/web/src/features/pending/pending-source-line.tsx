@@ -1,4 +1,5 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PendingItem } from "../../api";
 import { AppLink } from "../../components/ui/app-link";
@@ -43,7 +44,46 @@ function SourceLink({
   );
 }
 
+/**
+ * Where the request is asked in its assistant's home conversation (PA-40),
+ * on a line of its own under where it came from.
+ */
+function HomeQuestionLink({ href }: { href: string }) {
+  const { t } = useTranslation("pending");
+  return (
+    <AppLink
+      className="flex w-fit min-w-0 items-center gap-1 text-xs leading-snug text-ink-muted underline-offset-2 hover:text-ink hover:underline focus-visible:underline"
+      data-home-question-link=""
+      href={href}
+    >
+      <span className="truncate">{t("page.seeOnHome")}</span>
+      <ArrowRight aria-hidden="true" className="shrink-0" size={12} />
+    </AppLink>
+  );
+}
+
 export function PendingSourceLine({
+  homeHref,
+  ...props
+}: {
+  item: PendingItem;
+  hideItem?: boolean;
+  currentSessionId?: string;
+  questionRequest?: boolean;
+  hideGroupedSource?: boolean;
+  homeHref?: string;
+}) {
+  const line = <SourceLine {...props} />;
+  if (!homeHref) return line;
+  return (
+    <div className="grid min-w-0 gap-0.5">
+      {line}
+      <HomeQuestionLink href={homeHref} />
+    </div>
+  );
+}
+
+function SourceLine({
   item,
   hideItem,
   currentSessionId,
@@ -55,7 +95,7 @@ export function PendingSourceLine({
   currentSessionId?: string;
   questionRequest?: boolean;
   hideGroupedSource?: boolean;
-}) {
+}): ReactNode {
   const { t } = useTranslation("pending");
   const itemId = hideItem ? undefined : item.itemId;
   const sessionId =

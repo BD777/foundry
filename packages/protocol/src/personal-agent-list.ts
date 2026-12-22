@@ -32,6 +32,7 @@ export type {
   PersonalAgentHomeReportReply,
   PersonalAgentHomeReports,
   PersonalAgentItemReportDelivery,
+  PersonalAgentReportNotice,
   PersonalAgentThreadSessionRef,
   PersonalAgentItemOrigin,
   PersonalAgentItemOriginKind,

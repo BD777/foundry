@@ -41,9 +41,11 @@ func (s *Service) QueueItemSignal(ctx context.Context, target SignalTarget, inbo
 // SendWaitingItemSignals puts the signals waiting on target's item in the
 // inbox of the session target names, oldest first, before a newer signal goes
 // there; with none, it starts the item's own conversation for the first one
-// when target allows. It names the session that took them, "" for none.
+// when target allows. It names the session that took them, "" for none. The
+// home that sent a turn (SignalViaSender) takes that turn's signals only: what
+// waits on the item stays for the item's followers (DEV-357).
 func (s *Service) SendWaitingItemSignals(ctx context.Context, target SignalTarget) string {
-	if target.ItemID == "" || (target.SessionID == "" && !target.NeedsItemConversation) {
+	if target.ItemID == "" || target.Via == SignalViaSender || (target.SessionID == "" && !target.NeedsItemConversation) {
 		return ""
 	}
 	signals, err := s.store.WaitingPersonalAgentItemSignals(ctx, target.AssistantID, target.ItemID)

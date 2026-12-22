@@ -65,7 +65,7 @@ func TestWorkspaceSessionRecordsDecisionsAndDeliverables(t *testing.T) {
 		t.Fatalf("a plan with acceptance: %s", text)
 	}
 	moved, text, failed := f.updateItem(t, token, "update", map[string]any{"id": id, "revision": planned.Item.Revision,
-		"plan": map[string]any{"mode": "record", "progress": "review", "nextAction": "check on dev"}, "quote": "reply in group chats"})
+		"plan": map[string]any{"mode": "record", "progress": "review", "nextAction": "check on dev"}, "quote": "reply in group chats", "note": "Ready for you to check on dev."})
 	if failed || moved.Item.Plan == nil || !reflect.DeepEqual(moved.Item.Plan.Deliverables, planned.Item.Plan.Deliverables) || moved.Item.Plan.Outcome == nil || *moved.Item.Plan.Outcome != "Group replies stay quiet" {
 		t.Fatalf("a plan without acceptance kept %s", text)
 	}

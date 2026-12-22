@@ -275,15 +275,16 @@ func (m *WSManager) assistantDirectChat(ctx context.Context, userID, assistantID
 // TellPerson posts one note from the assistant to the person's direct chat
 // with it (DEV-278): the way an item's conversation reports to the person
 // outside its own conversation (PA-36). The card is titled title (the
-// assistant's generic title when empty) and links to link. The person's
-// switch off, or no paired chat, posts nothing and is not an error.
-func (m *WSManager) TellPerson(ctx context.Context, agent store.PersonalAgent, title, note, link string) (bool, error) {
+// assistant's generic title when empty) and links to link; it returns the
+// posted message's id. The person's switch off, or no paired chat, posts
+// nothing ("") and is not an error.
+func (m *WSManager) TellPerson(ctx context.Context, agent store.PersonalAgent, title, note, link string) (string, error) {
 	if !agent.Settings.FeishuDirectChat || strings.TrimSpace(note) == "" {
-		return false, nil
+		return "", nil
 	}
 	app, chatID := m.assistantDirectChat(ctx, agent.UserID, agent.ID)
 	if app == nil {
-		return false, nil
+		return "", nil
 	}
 	language := m.proposalLanguage(ctx, agent.ID, agent.UserID)
 	body := strings.TrimSpace(note)
@@ -293,11 +294,7 @@ func (m *WSManager) TellPerson(ctx context.Context, agent store.PersonalAgent, t
 	if title = strings.TrimSpace(title); title == "" {
 		title = assistantText(language, "noticeTitle")
 	}
-	card := BuildAssistantCard(title, body, "turquoise")
-	if _, err := app.client.SendCard(ctx, chatID, card); err != nil {
-		return false, err
-	}
-	return true, nil
+	return app.client.SendCard(ctx, chatID, BuildAssistantCard(title, body, "turquoise"))
 }
 
 // tellAssistantTurn posts the answer of an assistant turn that Feishu did

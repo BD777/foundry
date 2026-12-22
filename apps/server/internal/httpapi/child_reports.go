@@ -22,8 +22,8 @@ import (
 // child input: the report's id derives from it. A child created with
 // reportBack: false does not report; nor does one whose parent is gone,
 // archived or stopped, unless it works on an item: its reports then go to
-// whoever follows the item, or wait on the item (DEV-324,
-// assistant.SignalTarget). A parent that already read the answer (get_session)
+// the assistant's home that sent the turn, else whoever follows the item, or
+// wait on the item (DEV-324, DEV-427, assistant.SignalTarget). A parent that already read the answer (get_session)
 // has the report settled as read, and a child whose own message to its parent was its
 // final handoff is not reported again. Reports to a parent between turns
 // gather briefly, so children that end together start one parent turn. A
@@ -90,10 +90,11 @@ func (s *Server) childReportTarget(ctx context.Context, child store.AgentSession
 	if back, err := s.store.ChildReportBack(ctx, child.ID); err == nil && !back {
 		return assistant.SignalTarget{}, "reportBack is off"
 	}
-	// A child on an item reports to whoever follows the item; an adopted
-	// task to the conversation that took it over (§7): the assistant may
-	// move homes and keep following the same helper.
-	target := s.assistant.SignalTarget(ctx, child, child.ParentSessionID)
+	// A child on an item reports to the home that sent the turn, else to
+	// whoever follows the item; an adopted task to the conversation that took
+	// it over (§7): the assistant may move homes and keep following the same
+	// helper.
+	target := s.assistant.SignalTarget(ctx, child, child.ParentSessionID, true)
 	if target.ItemID != "" || target.Via == assistant.SignalViaTask {
 		return target, ""
 	}
@@ -115,13 +116,17 @@ func (s *Server) childReportTarget(ctx context.Context, child store.AgentSession
 }
 
 // signalRelation says how the session a child's signal reaches relates to
-// the child: its creator, or a session that follows the child's item.
+// the child: its creator, the home that sent its turn, or a session that
+// follows the child's item.
 func signalRelation(child store.AgentSession, target assistant.SignalTarget) string {
 	if target.TookOver && target.ItemID == "" {
 		return "which an earlier part of this conversation created"
 	}
 	if target.ItemID == "" || (target.SessionID != "" && target.SessionID == child.ParentSessionID) {
 		return "which this session created"
+	}
+	if target.Via == assistant.SignalViaSender {
+		return "to which this conversation sent this turn"
 	}
 	return fmt.Sprintf("which works on item %s that this session follows", target.ItemID)
 }

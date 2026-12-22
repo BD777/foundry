@@ -478,6 +478,19 @@ export const personalAgent = {
     status: {
       ready: "Ready",
       working: "Working",
+      following_one: "Following {{count}}",
+      following_other: "Following {{count}}",
+      followingLabel_one:
+        "Following {{count}} piece of work it handed off. Open the items list",
+      followingLabel_other:
+        "Following {{count}} pieces of work it handed off. Open the items list",
+    },
+    running: {
+      helper: "Running: {{title}}",
+      helperUntitled: "A helper is running",
+      holder: "Its conversation is working",
+      dispatching: "Starting a step",
+      answering: "The assistant is answering its request",
     },
     summary: {
       open: "Open the assistant overview",
@@ -563,7 +576,7 @@ export const personalAgent = {
       historyValue: "Still above; your assistant reads it when it needs to",
       rule: "When it changes",
       ruleValue:
-        "After 4 quiet hours, once the context passes 150k tokens, when your assistant closes a matter, or when you start a new topic, the next message starts a fresh context.",
+        "After 4 quiet hours on the home (an item's conversation does not change on quiet), once the context fills half of the model's window (three quarters for smaller windows), when your assistant closes a matter, or when you start a new topic, the next message starts a fresh context.",
       note: "Your assistant's handoff note",
     },
     newTopic: "New topic",
@@ -613,6 +626,10 @@ export const personalAgent = {
     sentToFeishu: "Sent to Feishu",
     from: "Report from",
     toPerson: "Report to you",
+    foundry: "Foundry",
+    noticeReminder: "Reminder",
+    noticeDigest: "Daily digest",
+    noticeItemAttention: "Needs attention",
     openItem: "Open item: {{title}}",
     showMore: "Show more",
     refs: "Documents",
@@ -631,6 +648,19 @@ export const personalAgent = {
     summary_one: "Worked on {{count}} update",
     summary_other: "Worked on {{count}} updates",
     fact: "Update from Foundry",
+    helper: {
+      finished: "<title>{{title}}</title> finished",
+      failed: "<title>{{title}}</title> failed",
+      canceled: "<title>{{title}}</title> stopped",
+      message: "<title>{{title}}</title> sent a message",
+      untitled: "A helper",
+      view: "View",
+      viewLabel: "View {{title}}",
+    },
+  },
+  question: {
+    from: "Question from",
+    approvalFrom: "Approval request from",
   },
   items: {
     activity: {
@@ -1049,6 +1079,8 @@ export const personalAgent = {
       reportedHome: "Reported to you on the Assistant home",
       reportedFeishu: "Reported to you in Feishu",
       reportedItem: "Reported to you in its conversation",
+      foundryReminder: "Foundry reminded you",
+      foundryAttention: "Foundry told you it needs attention",
       spawnedItem: "Started item <item>{{title}}</item>",
       spawnedFrom: "Started from <item>{{title}}</item>",
     },

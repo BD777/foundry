@@ -427,6 +427,17 @@ export const personalAgent: Translation<typeof en> = {
     status: {
       ready: "就绪",
       working: "处理中",
+      following_one: "在跟进 {{count}} 件",
+      following_other: "在跟进 {{count}} 件",
+      followingLabel_one: "在跟进 {{count}} 件交出去的工作，打开事项列表",
+      followingLabel_other: "在跟进 {{count}} 件交出去的工作，打开事项列表",
+    },
+    running: {
+      helper: "正在运行：{{title}}",
+      helperUntitled: "有一个助手会话正在运行",
+      holder: "事项对话正在处理",
+      dispatching: "正在派出一步",
+      answering: "助理正在回应它的请求",
     },
     summary: {
       open: "打开助理概览",
@@ -511,7 +522,7 @@ export const personalAgent: Translation<typeof en> = {
       historyValue: "仍在上面，助理需要时会自己去读",
       rule: "什么时候换",
       ruleValue:
-        "安静 4 小时、上下文超过 15 万 tokens、助理判断一件事告一段落，或你点了“开新话题”，下一条消息就从新的上下文开始。",
+        "首页安静 4 小时（事项的对话不因安静换）、上下文用到模型窗口的一半（窗口较小时为四分之三）、助理判断一件事告一段落，或你点了“开新话题”，下一条消息就从新的上下文开始。",
       note: "助理的交接说明",
     },
     newTopic: "开新话题",
@@ -560,6 +571,10 @@ export const personalAgent: Translation<typeof en> = {
     sentToFeishu: "已发到飞书",
     from: "来自事项",
     toPerson: "给你的汇报",
+    foundry: "Foundry",
+    noticeReminder: "提醒",
+    noticeDigest: "每日小结",
+    noticeItemAttention: "需要处理",
     openItem: "打开事项：{{title}}",
     showMore: "展开",
     refs: "文档",
@@ -578,6 +593,19 @@ export const personalAgent: Translation<typeof en> = {
     summary_one: "处理了 {{count}} 条进展",
     summary_other: "处理了 {{count}} 条进展",
     fact: "来自 Foundry 的进展",
+    helper: {
+      finished: "「<title>{{title}}</title>」完成了",
+      failed: "「<title>{{title}}</title>」失败了",
+      canceled: "「<title>{{title}}</title>」已停止",
+      message: "「<title>{{title}}</title>」发来消息",
+      untitled: "助手会话",
+      view: "查看",
+      viewLabel: "查看「{{title}}」",
+    },
+  },
+  question: {
+    from: "提问来自事项",
+    approvalFrom: "审批请求来自事项",
   },
   items: {
     activity: {
@@ -970,6 +998,8 @@ export const personalAgent: Translation<typeof en> = {
       reportedHome: "在助理主页向你汇报",
       reportedFeishu: "在飞书向你汇报",
       reportedItem: "在它的对话里向你汇报",
+      foundryReminder: "Foundry 向你发出提醒",
+      foundryAttention: "Foundry 告诉你它需要处理",
       spawnedItem: "开出了事项<item>{{title}}</item>",
       spawnedFrom: "从事项<item>{{title}}</item>开出",
     },

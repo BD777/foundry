@@ -93,9 +93,9 @@ func (s *Server) foundryStartedTurn(ctx context.Context, session store.AgentSess
 }
 
 // sessionAlertRecipient is where an alert goes when it is delivered: for a
-// child on an item, whoever follows the item (assistant.SignalTarget), the
-// alert waiting on the item while no one does; otherwise the recorded
-// initiator.
+// child on an item, the home that sent its turn, else whoever follows the item
+// (assistant.SignalTarget), the alert waiting on the item while no one does;
+// otherwise the recorded initiator.
 func (s *Server) sessionAlertRecipient(ctx context.Context, alert store.SessionAlert, child store.AgentSession) (store.AgentSession, error) {
 	if alert.Code == store.SessionAlertAnswerDeliveryFailed {
 		return s.store.GetAgentSessionSummary(ctx, alert.RecipientSessionID)
@@ -105,7 +105,7 @@ func (s *Server) sessionAlertRecipient(ctx context.Context, alert store.SessionA
 	if s.foundryStartedTurn(ctx, child) {
 		return store.AgentSession{}, sessionalerts.ErrDeliveryDropped
 	}
-	target := s.assistant.SignalTarget(ctx, child, alert.RecipientSessionID)
+	target := s.assistant.SignalTarget(ctx, child, alert.RecipientSessionID, true)
 	if target.ItemID == "" {
 		return s.store.GetAgentSessionSummary(ctx, alert.RecipientSessionID)
 	}

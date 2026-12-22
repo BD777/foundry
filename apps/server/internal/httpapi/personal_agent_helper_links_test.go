@@ -61,7 +61,7 @@ func TestHelperLinksFollowTheItemAndSurvivePlanUpdates(t *testing.T) {
 
 	// A plan update that does not mention the helper keeps its link.
 	if text, failed := f.tool(t, token, "update_list", map[string]any{"op": "update", "item": map[string]any{
-		"id": first.ID, "quote": "我下午要去给大家捋一下现在Atlas的流程", "plan": map[string]any{"mode": "execute", "progress": "review", "workspaceId": "ws_alice", "nextAction": "read the deploy log"}}}); failed {
+		"id": first.ID, "quote": "我下午要去给大家捋一下现在Atlas的流程", "plan": map[string]any{"mode": "execute", "progress": "review", "workspaceId": "ws_alice", "nextAction": "read the deploy log"}, "note": "The deploy log is ready to read."}}); failed {
 		t.Fatalf("plan update: %s", text)
 	}
 	if got := helperRefs(first.ID, helper.ID); got != 1 {

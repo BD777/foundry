@@ -45,12 +45,19 @@ import {
   useLive,
 } from "../../live";
 import { capturePersonalAgentInbox } from "../../api/personal-agent";
+import type { PendingItem } from "../../api";
 import {
   annotatedPromptText,
   sentAnnotation,
   type ConversationAnnotation,
 } from "../../components/conversation/annotations";
 import { homeReportViews } from "./item-reports";
+import { followingCount } from "./home-progress";
+import {
+  homeQuestionMessageId,
+  homeQuestions,
+  startedOnHome,
+} from "../../lib/home-questions";
 import { reportQuote, type ItemReportView } from "./item-report-message";
 import {
   answerableProposal,
@@ -166,7 +173,6 @@ function AssistantHomeReady({
     agent.workspaceId,
     agent.formerWorkspaceIds,
   );
-  const focus = useHomeMessageFocus(conversation);
   // The items a handoff can name: those the shown sessions started (read by
   // message from the Server, PA-22), the open ones and those updated today.
   const sourceSession = useMemo(
@@ -186,6 +192,48 @@ function AssistantHomeReady({
     ],
     [startedItems.data, assistant.openItems.value, assistant.todayItems.value],
   );
+  // Delegated work the home follows while it is not itself working (PA-40):
+  // its running items and its own running helpers that work on no item.
+  const following = followingCount({
+    items: knownItems,
+    tasks: assistant.tasks,
+    homeSessionIds: conversation.sessionIds,
+  });
+  // The open questions of the items the home started, asked where the
+  // person asked for the item (PA-40), answered with the Needs you card.
+  const renderRequest = needsYou?.renderRequest;
+  const homeSessionIds = conversation.sessionIds;
+  const questions = useMemo(() => {
+    if (!renderRequest) return undefined;
+    const started = new Set(
+      knownItems
+        .filter(
+          (item) =>
+            (item.assistantId ?? agent.id) === agent.id && startedOnHome(item),
+        )
+        .map((item) => item.id),
+    );
+    return {
+      entries: homeQuestions(needsYou?.items ?? [], started),
+      // Asked by the home itself: the card does not name the home.
+      render: (entry: PendingItem) =>
+        renderRequest(
+          entry,
+          null,
+          Boolean(entry.sessionId && homeSessionIds.has(entry.sessionId)),
+        ),
+    };
+  }, [agent.id, homeSessionIds, knownItems, needsYou?.items, renderRequest]);
+  const placedQuestions = useMemo(
+    () =>
+      new Set(
+        (questions?.entries ?? []).map((entry) =>
+          homeQuestionMessageId(entry.id),
+        ),
+      ),
+    [questions],
+  );
+  const focus = useHomeMessageFocus(conversation, placedQuestions);
   // What items reported to the person here (PA-36); a reply goes to the
   // item's conversation, quoting the report like a chat quote.
   const homeReports = useLive(assistantHomeReports, { assistantId: agent.id });
@@ -379,17 +427,39 @@ function AssistantHomeReady({
               }
             />
           </h1>
-          <Badge
-            tone={
-              stopped ? "warn" : conversation.working ? "online" : "neutral"
-            }
-          >
-            {stopped
-              ? t("home.stopped.title")
-              : conversation.working
-                ? t("home.status.working")
-                : t("home.status.ready")}
-          </Badge>
+          {!stopped && !conversation.working && following > 0 ? (
+            <Button
+              aria-label={t("home.status.followingLabel", {
+                count: following,
+              })}
+              className="h-auto gap-0.5 rounded-full px-0.5 py-0.5"
+              data-home-following={following}
+              onClick={() => onEvent({ type: "items.open" })}
+              size="compact"
+              variant="ghost"
+            >
+              <Badge tone="slate">
+                {t("home.status.following", { count: following })}
+              </Badge>
+              <ChevronRight
+                aria-hidden="true"
+                className="flex-none text-ink-muted"
+                size={14}
+              />
+            </Button>
+          ) : (
+            <Badge
+              tone={
+                stopped ? "warn" : conversation.working ? "online" : "neutral"
+              }
+            >
+              {stopped
+                ? t("home.stopped.title")
+                : conversation.working
+                  ? t("home.status.working")
+                  : t("home.status.ready")}
+            </Badge>
+          )}
           <Button
             className="ml-auto"
             onClick={() => onEvent({ type: "settings.open" })}
@@ -506,7 +576,9 @@ function AssistantHomeReady({
           onMessageFocused={focus.onMessageFocused}
           onOpenStartedChat={onOpenStartedChat}
           onReplyToReport={replyToReport}
+          questions={questions}
           reports={reports}
+          tasks={assistant.tasks}
           proposalActions={{
             proposals: assistant.proposals,
             onAnswer: assistant.answer,

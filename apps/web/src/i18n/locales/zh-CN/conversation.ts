@@ -380,6 +380,7 @@ export const conversation: Translation<typeof en> = {
     waitingOnYou_one: "{{count}} 项等你处理",
     waitingOnYou_other: "{{count}} 项等你处理",
     next: "下一步：{{next}}",
+    promise: "做完、交付或需要你决定时，会在这里告诉你",
     steeredFailed: "没能把指令发给该事项",
     item: "事项",
     openItem: "打开事项 {{title}}",

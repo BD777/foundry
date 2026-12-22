@@ -24,7 +24,15 @@ import {
 export interface NeedsYouRequests {
   count: number;
   items: readonly PendingItem[];
-  renderRequest?: (item: PendingItem, trigger: HTMLElement | null) => ReactNode;
+  /**
+   * A request's card; `inConversation` when the conversation that asked it
+   * shows it (PA-40).
+   */
+  renderRequest?: (
+    item: PendingItem,
+    trigger: HTMLElement | null,
+    inConversation?: boolean,
+  ) => ReactNode;
 }
 
 /** The titles the entry lists under its count: the newest three. */

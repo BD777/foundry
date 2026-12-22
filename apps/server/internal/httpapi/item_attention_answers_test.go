@@ -18,8 +18,8 @@ import (
 // session following the item, or start the item's own conversation when its
 // holder failed, and the entry closes as answered.
 
-// openAttentionEntry records the item_attention entry the item watch opens
-// for an episode (itemEscalations.OpenNeedsYou).
+// openAttentionEntry records an item_attention entry as the item watch
+// opened them before PA-37; such entries stay answerable.
 func openAttentionEntry(t *testing.T, db interface {
 	RecordPendingItem(context.Context, store.PendingItem) (store.PendingItem, bool, error)
 }, userID string, listItem store.PersonalAgentListItem, reason, sessionID string) store.PendingItem {
