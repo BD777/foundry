@@ -576,7 +576,7 @@ export const personalAgent = {
       historyValue: "Still above; your assistant reads it when it needs to",
       rule: "When it changes",
       ruleValue:
-        "After 4 quiet hours, once the context passes 150k tokens, when your assistant closes a matter, or when you start a new topic, the next message starts a fresh context.",
+        "After 4 quiet hours on the home (an item's conversation does not change on quiet), once the context fills half of the model's window (three quarters for smaller windows), when your assistant closes a matter, or when you start a new topic, the next message starts a fresh context.",
       note: "Your assistant's handoff note",
     },
     newTopic: "New topic",

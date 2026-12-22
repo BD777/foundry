@@ -68,15 +68,31 @@ func TestAssistantHomeConversationStartsFreshAtItsBreaks(t *testing.T) {
 	}
 	finish(second, "记下了，下周三提醒你。")
 
-	// A context past the limit starts the next part too.
-	tokens := int64(rollover.MaxContextTokens + 1)
-	if err := f.db.AppendAgentSessionEvent(ctx, store.AgentSessionEvent{
-		ID: "evt_context_full", SessionID: second.Session.ID, Level: "info", Label: store.ProcessLabelModelRequestUsage,
-		At:       time.Now().UTC().Format(time.RFC3339Nano),
-		Metadata: &store.AgentSessionEventMetadata{ContextUsage: &store.AgentContextUsage{InputTokens: &tokens}},
-	}); err != nil {
-		t.Fatal(err)
+	// A context past the limit for its model's window starts the next part
+	// (DEV-428): 173K of a 1M window goes on, 500K of it does not. The
+	// newest report names no window; the one before it does.
+	report := func(id string, tokens, window int64) {
+		usage := &store.AgentContextUsage{InputTokens: &tokens, Model: "claude-opus-5-6",
+			ConfiguredWindow: &store.ConfiguredContextWindow{Tokens: 1_000_000, Source: "official"}}
+		if window > 0 {
+			usage.ContextWindow = &window
+		}
+		if err := f.db.AppendAgentSessionEvent(ctx, store.AgentSessionEvent{
+			ID: id, SessionID: second.Session.ID, Level: "info", Label: store.ProcessLabelModelRequestUsage,
+			At:       time.Now().UTC().Format(time.RFC3339Nano),
+			Metadata: &store.AgentSessionEventMetadata{ContextUsage: usage},
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	report("evt_context_window", 120_000, 1_000_000)
+	report("evt_context_173k", 173_397, 0)
+	same := say("m4a", "顺便看看这个月的开销")
+	if same.Session.ID != second.Session.ID {
+		t.Fatal("173K of a 1M window started a new session")
+	}
+	finish(same, "这个月的开销看过了。")
+	report("evt_context_full", 500_000, 0)
 	third := say("m4", "再帮我看看下个月的开销")
 	if third.Session.ID == second.Session.ID {
 		t.Fatal("a full context did not start a new session")
@@ -108,7 +124,7 @@ func TestAssistantHomeConversationStartsFreshAtItsBreaks(t *testing.T) {
 	if b := got[second.Session.ID]; b.SessionID != first.Session.ID || b.Reason != rollover.Assistant || b.Note == "" {
 		t.Fatalf("assistant break = %+v", b)
 	}
-	if b := got[third.Session.ID]; b.SessionID != second.Session.ID || b.Reason != rollover.ContextFull || b.ContextTokens != tokens {
+	if b := got[third.Session.ID]; b.SessionID != second.Session.ID || b.Reason != rollover.ContextFull || b.ContextTokens != 500_000 {
 		t.Fatalf("context break = %+v", b)
 	}
 	if b := got[fourth.Session.ID]; b.SessionID != third.Session.ID || b.Reason != rollover.Person {

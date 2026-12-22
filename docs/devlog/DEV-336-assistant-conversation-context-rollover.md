@@ -11,7 +11,7 @@
 
 ## 方案与实现
 
-**一条规则，两处使用**（`apps/server/internal/personalagent/rollover`）：上一会话还在跑时不换（消息等它）；有人要求换（助理或本人）就换；上下文达到 150k tokens 就换（有帮手在跑也换，帮手的汇报会转到接手的会话）；安静 4 小时且没有在跑的帮手、没有等本人的事项就换。消息渠道的 `DecideRollover` 改用同一规则（`channels.SessionState` 即 `rollover.Session`），飞书单聊因此也有 150k 上限与助理主动换。
+**一条规则，两处使用**（`apps/server/internal/personalagent/rollover`）：上一会话还在跑时不换（消息等它）；有人要求换（助理或本人）就换；上下文达到 150k tokens 就换（2026-12-22 起按模型窗口：见 [DEV-428](DEV-428-context-limit-by-window.md)；有帮手在跑也换，帮手的汇报会转到接手的会话）；安静 4 小时且没有在跑的帮手、没有等本人的事项就换。消息渠道的 `DecideRollover` 改用同一规则（`channels.SessionState` 即 `rollover.Session`），飞书单聊因此也有 150k 上限与助理主动换。
 
 - **首页投递**（`inbox.go`）：按规则决定续写还是新建；换模型记 `model_changed`，上一段失败 / 取消记 `restarted`。每次换都记一行 `pa_conversation_breaks`（上一段会话、下一段会话、原因、安静时长、上一段大小、交接说明），在新会话派发**之前**写入，保证它的第一次运行就带上文件。
 - **上下文大小**：`AgentSessionContextTokens` 读状态索引里最新的 context / context:window 记录（压缩后取 `postTokens`）。
@@ -33,7 +33,7 @@
 ## 限制
 
 - 消息渠道（飞书单聊、群）用同一规则换会话，但换点不进 `pa_conversation_breaks`、新会话没有 `previous-conversation.md`；渠道通知里本来就写着上一段会话 id。
-- 4 小时、150k 是常量，不在设置里。
+- 4 小时、150k 是常量，不在设置里。（150k 已由 [DEV-428](DEV-428-context-limit-by-window.md) 改为按模型窗口计算。）
 - 规则只在下一条消息到达时判断；一个不再说话的会话不会被主动结束。
 - 分类器误拦本身改不了；这里只保证一段内容不会跟着对话无限期留下去。
 

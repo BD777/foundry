@@ -212,3 +212,38 @@ func previewURLs(text string) []string {
 func hasPreviewURL(detail string) bool {
 	return len(previewURLs(detail)) > 0
 }
+
+// AgentSessionContextSize is a session's context after its latest model
+// request, and its model's window; 0 when unknown.
+type AgentSessionContextSize struct {
+	Tokens int64
+	Window int64
+}
+
+// SessionContextSize reads a session's context size from its newest context
+// report and the newest report that named the model's window (DEV-428). The
+// window is the runtime's own for the newest report's model; a window
+// reported for another model does not count, and the window Foundry
+// configured stands in until the runtime names one.
+func SessionContextSize(newest, window *AgentContextUsage) AgentSessionContextSize {
+	var size AgentSessionContextSize
+	if newest == nil {
+		return size
+	}
+	switch {
+	case newest.InputTokens != nil:
+		size.Tokens = *newest.InputTokens
+	case newest.Compaction != nil && newest.Compaction.PostTokens != nil:
+		size.Tokens = *newest.Compaction.PostTokens
+	}
+	switch {
+	case newest.ContextWindow != nil && *newest.ContextWindow > 0:
+		size.Window = *newest.ContextWindow
+	case window != nil && window.ContextWindow != nil && *window.ContextWindow > 0 &&
+		(newest.Model == "" || window.Model == newest.Model):
+		size.Window = *window.ContextWindow
+	case newest.ConfiguredWindow != nil && newest.ConfiguredWindow.Tokens > 0:
+		size.Window = newest.ConfiguredWindow.Tokens
+	}
+	return size
+}
