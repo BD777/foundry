@@ -26,19 +26,12 @@ func (s *Service) planItemReport(scope Scope, agent store.PersonalAgent, item st
 	if scope.Workspace != "" || (scope.ItemID != item.ID && item.HolderSessionID != scope.SessionID) {
 		return write, refuse(store.PersonalAgentRefusalNotAllowed, http.StatusForbidden, "op report is for the conversation that follows item %q", item.ID)
 	}
-	note := strings.TrimSpace(args.Note)
-	if note == "" || utf8.RuneCountInString(note) > store.PersonalAgentItemReportNoteMaxLength {
-		return write, invalid("item.note is required: what the person should know, at most %d characters", store.PersonalAgentItemReportNoteMaxLength)
-	}
-	refs, err := NormalizeRefs("item.refs", args.Refs)
+	detail, err := reportDetail(scope, item, args)
 	if err != nil {
-		return write, invalid("%s", err.Error())
+		return write, err
 	}
-	refs = store.PlaceFileRefs(refs, item.HomeWorkspaceID)
 	write.Apply = func(ctx context.Context) (any, error) {
-		event, err := s.reportToPerson(ctx, agent, item, store.PersonalAgentItemEventDetail{
-			Note: note, Refs: refs, SessionID: scope.SessionID, InputID: scope.Turn.ID,
-		})
+		event, err := s.reportToPerson(ctx, agent, item, store.PersonalAgentActorAssistant, detail)
 		if err != nil {
 			return nil, itemRefusal(err)
 		}
@@ -47,10 +40,51 @@ func (s *Service) planItemReport(scope Scope, agent store.PersonalAgent, item st
 	return write, nil
 }
 
-// reportToPerson records the report and delivers it.
-func (s *Service) reportToPerson(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem, detail store.PersonalAgentItemEventDetail) (store.PersonalAgentItemEvent, error) {
+// reportDetail is the report args name: what the person should know (note)
+// and the documents it points to (refs), from scope's turn.
+func reportDetail(scope Scope, item store.PersonalAgentListItem, args listItemArgs) (store.PersonalAgentItemEventDetail, error) {
+	note := strings.TrimSpace(args.Note)
+	if note == "" || utf8.RuneCountInString(note) > store.PersonalAgentItemReportNoteMaxLength {
+		return store.PersonalAgentItemEventDetail{}, invalid("item.note is required: what the person should know, at most %d characters", store.PersonalAgentItemReportNoteMaxLength)
+	}
+	refs, err := NormalizeRefs("item.refs", args.Refs)
+	if err != nil {
+		return store.PersonalAgentItemEventDetail{}, invalid("%s", err.Error())
+	}
+	return store.PersonalAgentItemEventDetail{Note: note, Refs: store.PlaceFileRefs(refs, item.HomeWorkspaceID),
+		SessionID: scope.SessionID, InputID: scope.Turn.ID}, nil
+}
+
+// noteOutsideClose refuses item.note on an update that reports nothing.
+const noteOutsideClose = "item.note and item.refs on an update go with status done or plan.progress review; otherwise use op report"
+
+// closingReport is the report an update carries: required when it closes the
+// item as done or moves it into review (results handed to the person), and
+// refused on any other update. Nil when the update reports nothing.
+func closingReport(scope Scope, item store.PersonalAgentListItem, previousPlan *store.PersonalAgentItemPlan, statusChanged bool, args listItemArgs) (*store.PersonalAgentItemEventDetail, error) {
+	closing := statusChanged && item.Status == store.PersonalAgentItemDone
+	toReview := item.Status == store.PersonalAgentItemOpen && item.Plan != nil && item.Plan.Progress == "review" &&
+		(previousPlan == nil || previousPlan.Progress != "review")
+	if !closing && !toReview {
+		if args.Note != "" || len(args.Refs) > 0 {
+			return nil, invalid("%s", noteOutsideClose)
+		}
+		return nil, nil
+	}
+	if strings.TrimSpace(args.Note) == "" {
+		return nil, invalid("item.note is required with status done or plan.progress review: what the person is told of the result, at most %d characters (item.refs optional); Foundry delivers it as the item's report", store.PersonalAgentItemReportNoteMaxLength)
+	}
+	detail, err := reportDetail(scope, item, args)
+	if err != nil {
+		return nil, err
+	}
+	return &detail, nil
+}
+
+// reportToPerson records the report, by actor, and delivers it.
+func (s *Service) reportToPerson(ctx context.Context, agent store.PersonalAgent, item store.PersonalAgentListItem, actor string, detail store.PersonalAgentItemEventDetail) (store.PersonalAgentItemEvent, error) {
 	detail.DeliveredTo = s.reportDelivery(ctx, agent, item)
-	event, err := s.store.RecordPersonalAgentItemReport(ctx, store.PersonalAgentActorAssistant, agent.ID, item.ID, detail)
+	event, err := s.store.RecordPersonalAgentItemReport(ctx, actor, agent.ID, item.ID, detail)
 	if err != nil {
 		return event, err
 	}

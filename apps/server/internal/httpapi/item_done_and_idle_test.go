@@ -57,7 +57,7 @@ func TestItemDoneOpensNoNoticeAndLegacyNoticeStillResolves(t *testing.T) {
 	}
 	conclusion := "Limen only accepts setup-token; no separate 1-year license code is needed."
 	if _, answer, failed := f.updateItem(t, f.mint(t, holder.ID), "update", map[string]any{
-		"id": item.ID, "revision": current.Revision, "status": store.PersonalAgentItemDone, "summary": conclusion,
+		"id": item.ID, "revision": current.Revision, "status": store.PersonalAgentItemDone, "summary": conclusion, "note": conclusion,
 		"plan": map[string]any{"mode": "execute", "progress": "review",
 			"evidence": []map[string]any{{"kind": "session", "ref": helper.ID, "summary": conclusion, "observedAt": time.Now().UTC().Format(time.RFC3339)}}},
 	}); failed {

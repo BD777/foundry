@@ -48,7 +48,7 @@ import { deliverableCount, itemConclusionHeadline } from "./items-model";
 import { activityLabel } from "./items-marks";
 import { ProposalCard } from "./proposal-card";
 import { ItemReportMessage, type ItemReportView } from "./item-report-message";
-import { foldFactTurns, personTurns } from "./item-reports";
+import { afterTurnAt, foldFactTurns, spokenTurns } from "./item-reports";
 import { pathForAppRoute } from "../../lib/routes";
 import { ItemWorkLog } from "./item-work-log";
 import type { useAssistantConversation } from "./use-assistant-conversation";
@@ -425,8 +425,11 @@ export function AssistantConversation({
     );
     // In an item's conversation, the turns Foundry facts started fold into a
     // work log; what they reported stays out of it in full. A report made in
-    // a turn the person started is said by its shown reply: a marker (PA-36).
-    const spokenTurns = itemId ? personTurns(visibleLines) : new Set<string>();
+    // a turn whose reply is shown here (on the home: the home closed the
+    // item itself) is said by that reply: a marker under it (PA-36).
+    const spoken = spokenTurns(visibleLines, Boolean(itemId));
+    const said = (report: ItemReportView) =>
+      Boolean(report.turn && spoken.has(report.turn));
     const units = (
       itemId
         ? foldFactTurns(visibleLines)
@@ -436,7 +439,11 @@ export function AssistantConversation({
       at: "line" in unit ? unit.line.at : unit.worklog[0]?.at,
     }));
     for (const placed of placeByTime(units, timed, (entry) =>
-      "proposal" in entry ? entry.proposal.createdAt : entry.report.at,
+      "proposal" in entry
+        ? entry.proposal.createdAt
+        : (said(entry.report) &&
+            afterTurnAt(visibleLines, entry.report.turn ?? "")) ||
+          entry.report.at,
     )) {
       if ("entry" in placed && "report" in placed.entry) {
         const { report } = placed.entry;
@@ -447,10 +454,12 @@ export function AssistantConversation({
           copyText: report.note,
           text: (
             <ItemReportMessage
-              compact={Boolean(
-                itemId && report.turn && spokenTurns.has(report.turn),
-              )}
-              homeHref={pathForAppRoute({ view: "assistant", assistantId })}
+              compact={said(report)}
+              homeHref={
+                itemId
+                  ? pathForAppRoute({ view: "assistant", assistantId })
+                  : undefined
+              }
               onReply={itemId ? undefined : onReplyToReport}
               report={report}
               signed={!itemId}

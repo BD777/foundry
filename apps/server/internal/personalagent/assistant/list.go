@@ -63,8 +63,8 @@ type listItemArgs struct {
 	// Instruction is op steer's: a downward instruction from the assistant's
 	// home conversation into the item's own conversation (DEV-357).
 	Instruction string `json:"instruction,omitempty"`
-	// Note and Refs are op report's: what the item's conversation tells the
-	// person (PA-36).
+	// Note and Refs are what the person is told (PA-36): op report's, and
+	// an update's that closes the item as done or hands it over for review.
 	Note          string                                               `json:"note,omitempty"`
 	Refs          []store.PersonalAgentItemDeliverableRef              `json:"refs,omitempty"`
 	DeliverableID string                                               `json:"deliverableId,omitempty"`
@@ -122,8 +122,8 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 		if spec.Op != "steer" && spec.Item.Instruction != "" {
 			return write, invalid("item.instruction belongs to op steer")
 		}
-		if spec.Op != "report" && (spec.Item.Note != "" || len(spec.Item.Refs) > 0) {
-			return write, invalid("item.note and item.refs belong to op report")
+		if spec.Op != "report" && spec.Op != "update" && (spec.Item.Note != "" || len(spec.Item.Refs) > 0) {
+			return write, invalid("item.note and item.refs belong to op report, or to an update that closes the item as done or moves it to review")
 		}
 		if spec.Op != "update" && listItemChangesFields(spec.Item) {
 			return write, invalid("%s takes only item.id and revision; change the fields with update", spec.Op)
@@ -267,6 +267,9 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	if spec.Op == "update" && statusChanged && (item.Status == store.PersonalAgentItemDropped || item.Status == store.PersonalAgentItemOpen) && reason == "" {
 		return write, invalid("item.reason is required when dropping or reopening an item")
 	}
+	if spec.Op == "update" && !listItemChangesFields(spec.Item) && (spec.Item.Note != "" || len(spec.Item.Refs) > 0) {
+		return write, invalid("%s", noteOutsideClose)
+	}
 	if spec.Op == "update" && !listItemChangesFields(spec.Item) {
 		return write, invalid("nothing to change: give the fields to set")
 	}
@@ -310,6 +313,16 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	if spec.Op == "add" || spec.Op == "update" {
 		closing := item.Status == store.PersonalAgentItemDone && (spec.Op == "add" || statusChanged)
 		if err := s.checkDeliveredRefs(ctx, agent, item, previousPlan, closing); err != nil {
+			return write, err
+		}
+	}
+	// Closing an item as done or handing its results over for review is when
+	// a result reaches the person: the same call carries what they are told,
+	// delivered as the item's report.
+	var report *store.PersonalAgentItemEventDetail
+	if spec.Op == "update" {
+		var err error
+		if report, err = closingReport(scope, item, previousPlan, statusChanged, spec.Item); err != nil {
 			return write, err
 		}
 	}
@@ -358,6 +371,16 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 				return nil, err
 			}
 		}
+		var delivered map[string]any
+		if report != nil && saved.Text != "" {
+			delivered = map[string]any{}
+			event, err := s.reportToPerson(ctx, agent, saved, recordAs, *report)
+			if err != nil {
+				delivered["error"] = "the item was saved but its report was not: " + err.Error()
+			} else {
+				delivered["reportId"], delivered["deliveredTo"] = event.ID, event.Detail.DeliveredTo
+			}
+		}
 		if saved.Text == "" {
 			return map[string]string{"status": "already_removed", "id": saved.ID, "note": "The person removed this item. Replaying its original input does not add it again."}, nil
 		}
@@ -378,6 +401,9 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 			}
 		}
 		answer := map[string]any{"status": "applied", "item": saved}
+		if delivered != nil {
+			answer["report"] = delivered
+		}
 		if note := reminderNote(saved, location); note != "" {
 			answer["note"] = note
 		}

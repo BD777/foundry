@@ -12,7 +12,8 @@ const {
   homeReportViews,
   isFactInput,
   itemReportsOf,
-  personTurns,
+  afterTurnAt,
+  spokenTurns,
 } = await import("../src/features/personal-agent/item-reports.ts");
 const { placeByTime } =
   await import("../src/features/personal-agent/assistant-model.ts");
@@ -69,7 +70,12 @@ test("consecutive fact turns fold into one work log; person turns stay", () => {
       "s:a5",
     ],
   );
-  assert.deepEqual([...personTurns(lines)], ["s:1", "s:4"]);
+  assert.deepEqual([...spokenTurns(lines, true)], ["s:1", "s:4"]);
+  // The home folds nothing: every turn's reply is shown there.
+  assert.deepEqual(
+    [...spokenTurns(lines, false)],
+    ["s:0", "s:1", "s:2", "s:3", "s:4", "s:5"],
+  );
 });
 
 test("an item's report events become its reports and name their turns", () => {
@@ -112,6 +118,42 @@ test("an item's report events become its reports and name their turns", () => {
       },
     ])[0].replies,
     [{ inboxId: "pin_1", at: "2026-12-21T10:05:00Z" }],
+  );
+});
+
+test("a marker sits under the turn that made its report", () => {
+  const lines = [
+    person("h:1", undefined, { at: "2026-12-22T06:44:00Z" }),
+    answer("h:a1", { at: "2026-12-22T06:44:10Z" }),
+    person("h:2", undefined, { at: "2026-12-22T06:50:00Z" }),
+    answer("h:a2", { at: "2026-12-22T06:50:05Z" }),
+  ];
+  assert.equal(afterTurnAt(lines, "h:1"), "2026-12-22T06:49:59.999Z");
+  assert.equal(afterTurnAt(lines, "h:2"), "9999-12-31T23:59:59.999Z");
+  assert.equal(afterTurnAt(lines, "h:9"), "");
+  // Made mid-turn, before its reply was written: still placed after it.
+  const placed = placeByTime(
+    lines,
+    [{ at: "2026-12-22T06:44:05Z", turn: "h:1" }],
+    (entry) => afterTurnAt(lines, entry.turn) || entry.at,
+  );
+  assert.deepEqual(
+    placed.map((unit) => ("entry" in unit ? "report" : unit.line.id)),
+    ["h:1", "h:a1", "report", "h:2", "h:a2"],
+  );
+  assert.equal(
+    homeReportViews([
+      {
+        id: "pie_2",
+        itemId: "pai_2",
+        itemTitle: "t",
+        at: "2026-12-22T06:44:05Z",
+        note: "n",
+        sessionId: "sess_h",
+        inputId: "in_h",
+      },
+    ])[0].turn,
+    "sess_h:in_h",
   );
 });
 

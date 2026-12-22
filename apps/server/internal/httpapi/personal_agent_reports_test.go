@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
@@ -153,5 +154,86 @@ func personGet(t *testing.T, f digestFixture, path string, answer any) {
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), answer); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Closing an item as done, or handing its results over for review, carries
+// what the person is told: refused without item.note, delivered as the
+// item's report with it (the same event and delivery as op report).
+func TestClosingAnItemCarriesItsReport(t *testing.T) {
+	t.Parallel()
+	f := newDigestFixture(t)
+	ctx := context.Background()
+	agent := defaultAssistantOf(t, f.server, f.aliceID)
+	tools := itemTools(f)
+
+	if _, err := f.server.assistant.CaptureInbox(ctx, agent, "web", store.PersonalAgentInboxCapture{MessageID: "m-home", Text: "Renew the passport"}); err != nil {
+		t.Fatal(err)
+	}
+	f.server.assistant.DrainInbox(ctx)
+	homeRun := f.daemon.nextChatRun().Session
+	answer, failed := tools.tool(t, tools.mint(t, homeRun.ID), "update_list", map[string]any{"op": "add", "item": map[string]any{
+		"text": "Renew the passport", "owner": "assistant", "quote": "Renew the passport"}})
+	var added struct {
+		Item store.PersonalAgentItem `json:"item"`
+	}
+	if failed || json.Unmarshal([]byte(answer), &added) != nil || added.Item.ID == "" {
+		t.Fatalf("add: %s", answer)
+	}
+	id := added.Item.ID
+	f.daemon.complete(homeRun, "On it.")
+	itemRun := s2ItemRun(t, f, agent, "m-item", "Go ahead", id)
+	token := tools.mint(t, itemRun.ID)
+	update := func(fields map[string]any) (string, bool) {
+		fields["id"] = id
+		return tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": fields})
+	}
+	evidence := func(progress string) map[string]any {
+		return map[string]any{"mode": "record", "progress": progress, "evidence": []map[string]any{{
+			"kind": "url", "ref": "https://example.invalid/passport/1", "summary": "Appointment confirmed",
+			"observedAt": time.Now().UTC().Format(time.RFC3339)}}}
+	}
+
+	for _, refused := range []struct {
+		fields map[string]any
+		want   string
+	}{
+		{map[string]any{"status": "done", "plan": evidence("review")}, "item.note is required with status done or plan.progress review"},
+		{map[string]any{"plan": evidence("review")}, "item.note is required with status done or plan.progress review"},
+		{map[string]any{"plan": evidence("working"), "note": "Started."}, "op report"},
+		{map[string]any{"status": "dropped", "reason": "Not needed", "note": "Dropped."}, "op report"},
+	} {
+		if answer, failed := update(refused.fields); !failed || !strings.Contains(answer, refused.want) {
+			t.Fatalf("update %v = %s (failed %v), want refusal %q", refused.fields, answer, failed, refused.want)
+		}
+	}
+	if events := itemEventsOf(t, f, agent, id, store.PersonalAgentItemEventReport); len(events) != 0 {
+		t.Fatalf("a refused update reported: %+v", events)
+	}
+
+	// Handing it over for review tells the person, as a report would.
+	answer, failed = update(map[string]any{"plan": evidence("review"), "note": "Appointment on Friday 10:00; bring the old passport."})
+	if failed || !strings.Contains(answer, `"deliveredTo": "home"`) {
+		t.Fatalf("review with note = %s (failed %v)", answer, failed)
+	}
+	// Staying in review reports nothing new; closing does, with refs.
+	if answer, failed := update(map[string]any{"summary": "Waiting for Friday"}); failed {
+		t.Fatalf("plain update in review = %s", answer)
+	}
+	answer, failed = update(map[string]any{"status": "done", "note": "Renewed: the new passport arrives in two weeks.",
+		"refs": []map[string]any{{"kind": "url", "ref": "https://example.invalid/passport/receipt", "label": "Receipt"}}})
+	if failed || !strings.Contains(answer, `"deliveredTo": "home"`) || !strings.Contains(answer, `"status": "done"`) {
+		t.Fatalf("close with note = %s (failed %v)", answer, failed)
+	}
+	events := itemEventsOf(t, f, agent, id, store.PersonalAgentItemEventReport)
+	if len(events) != 2 || events[1].Actor != store.PersonalAgentActorAssistant || events[1].Detail.SessionID != itemRun.ID ||
+		len(events[1].Detail.Refs) != 1 || events[1].Detail.DeliveredTo != store.PersonalAgentItemReportHome {
+		t.Fatalf("report events = %+v", events)
+	}
+	reports := homeReports(t, f, "")
+	// The home learns which turn made it, to mark a report its own turn made.
+	if len(reports) != 2 || reports[1].Note != "Renewed: the new passport arrives in two weeks." || reports[1].ItemID != id ||
+		reports[1].SessionID != itemRun.ID || reports[1].InputID != events[1].Detail.InputID {
+		t.Fatalf("home reports = %+v", reports)
 	}
 }

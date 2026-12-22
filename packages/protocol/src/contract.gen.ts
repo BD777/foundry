@@ -4084,8 +4084,10 @@ interface components {
       at: string;
       note: string;
       refs?: components["schemas"]["PersonalAgentItemDeliverableRef"][];
-      /** @description The item conversation's session that made it. */
+      /** @description The session that made it (the item's conversation, or the home's when the home closed the item). */
       sessionId?: string;
+      /** @description The input of the turn that made it. */
+      inputId?: string;
       replies?: components["schemas"]["PersonalAgentHomeReportReply"][];
     };
     /** @description A message of the person's that quotes the report, sent to the item's conversation. */

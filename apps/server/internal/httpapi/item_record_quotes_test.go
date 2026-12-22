@@ -157,7 +157,7 @@ func TestDeliveredRefsMustResolve(t *testing.T) {
 	token := tools.mint(t, run.ID)
 	deliver := func(refs ...map[string]any) (string, bool) {
 		return tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": map[string]any{
-			"id": item.ID, "plan": map[string]any{"mode": "execute", "progress": "review", "deliverables": []any{map[string]any{
+			"id": item.ID, "note": "The appendix is in the handbook.", "plan": map[string]any{"mode": "execute", "progress": "review", "deliverables": []any{map[string]any{
 				"id": "d1", "text": "Handbook appendix", "doneWhen": "- the appendix is in the handbook", "state": "delivered", "refs": refs}}}}})
 	}
 	f.daemon.missing.Store("docs/missing.md", true)
@@ -185,7 +185,7 @@ func TestDeliveredRefsMustResolve(t *testing.T) {
 		t.Fatalf("delivering with resolvable refs: %s", answer)
 	}
 	closeDone := func() (string, bool) {
-		return tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": map[string]any{"id": item.ID, "status": "done"}})
+		return tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": map[string]any{"id": item.ID, "status": "done", "note": "Done: the appendix is in."}})
 	}
 	f.daemon.missing.Store("docs/handbook.md", true)
 	if answer, failed := closeDone(); !failed || !strings.Contains(answer, "docs/handbook.md") {
@@ -241,8 +241,12 @@ func TestUncheckedDeliveryOnlyThePersonAccepts(t *testing.T) {
 		if state != "delivered" {
 			deliverable["note"] = "writing"
 		}
-		return tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": map[string]any{
-			"id": item.ID, "plan": map[string]any{"mode": "execute", "progress": "review", "deliverables": []any{deliverable}}}})
+		fields := map[string]any{"id": item.ID, "plan": map[string]any{"mode": "execute", "progress": "review", "deliverables": []any{deliverable}}}
+		// Moving into review carries the report; staying there carries none.
+		if current, err := f.db.GetPersonalAgentItem(ctx, agent.ID, item.ID); err == nil && (current.Plan == nil || current.Plan.Progress != "review") {
+			fields["note"] = "The report is ready for you to review."
+		}
+		return tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": fields})
 	}
 	d1 := func() store.PersonalAgentItemDeliverable {
 		t.Helper()
@@ -334,7 +338,7 @@ func TestUncheckedDeliveryOnlyThePersonAccepts(t *testing.T) {
 		t.Fatal("an unchecked delivery was accepted twice")
 	}
 	// What the person let through is not checked again when the item closes.
-	if answer, failed := tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": map[string]any{"id": item.ID, "status": "done"}}); failed {
+	if answer, failed := tools.tool(t, token, "update_list", map[string]any{"op": "update", "item": map[string]any{"id": item.ID, "status": "done", "note": "Done: the report is accepted."}}); failed {
 		t.Fatalf("closing done after the person's acceptance: %s", answer)
 	}
 }

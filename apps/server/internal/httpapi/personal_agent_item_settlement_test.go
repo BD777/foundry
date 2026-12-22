@@ -57,7 +57,7 @@ func TestAssistantSettlesItemsWithoutAQuote(t *testing.T) {
 	if reply, failed := f.tool(t, f.token, "needs_you", map[string]any{"op": "resolve", "itemId": asked.Asked.ID}); failed {
 		t.Fatalf("withdraw the request: %s", reply)
 	}
-	saved, reply, failed := update(map[string]any{"status": "done", "plan": evidence})
+	saved, reply, failed := update(map[string]any{"status": "done", "plan": evidence, "note": "The release check passed."})
 	if failed || saved.Item.Status != store.PersonalAgentItemDone || saved.Item.ClosedAt == "" || len(saved.Item.Plan.Evidence) != 1 {
 		t.Fatalf("complete with evidence and no quote: %s", reply)
 	}

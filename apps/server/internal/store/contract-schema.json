@@ -7865,7 +7865,11 @@
           "items": { "$ref": "#/$defs/PersonalAgentItemDeliverableRef" }
         },
         "sessionId": {
-          "description": "The item conversation's session that made it.",
+          "description": "The session that made it (the item's conversation, or the home's when the home closed the item).",
+          "type": "string"
+        },
+        "inputId": {
+          "description": "The input of the turn that made it.",
           "type": "string"
         },
         "replies": {

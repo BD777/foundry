@@ -533,9 +533,12 @@ type PersonalAgentHomeReport struct {
 	Note string                            `json:"note"`
 	Refs []PersonalAgentItemDeliverableRef `json:"refs,omitempty"`
 
-	// SessionID The item conversation's session that made it.
-	SessionID string                         `json:"sessionId,omitempty"`
-	Replies   []PersonalAgentHomeReportReply `json:"replies,omitempty"`
+	// SessionID The session that made it (the item's conversation, or the home's when the home closed the item).
+	SessionID string `json:"sessionId,omitempty"`
+
+	// InputID The input of the turn that made it.
+	InputID string                         `json:"inputId,omitempty"`
+	Replies []PersonalAgentHomeReportReply `json:"replies,omitempty"`
 }
 
 // PersonalAgentHomeReportReply A message of the person's that quotes the report, sent to the item's conversation.

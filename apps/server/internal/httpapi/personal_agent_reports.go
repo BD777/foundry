@@ -76,7 +76,7 @@ func (s *Server) handleAssistantHomeReports(w http.ResponseWriter, r *http.Reque
 		view := store.PersonalAgentHomeReport{ID: event.ID, ItemID: event.ItemID, ItemTitle: report.ItemTitle, At: event.At,
 			Replies: replies[event.ID]}
 		if detail != nil {
-			view.Note, view.Refs, view.SessionID = detail.Note, detail.Refs, detail.SessionID
+			view.Note, view.Refs, view.SessionID, view.InputID = detail.Note, detail.Refs, detail.SessionID, detail.InputID
 		}
 		out.Reports = append(out.Reports, view)
 	}

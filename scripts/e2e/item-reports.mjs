@@ -242,7 +242,89 @@ export async function checkItemReports(stack, page, assistant, screenshots) {
     await page.screenshot({
       path: join(screenshots, "item-report-item-marker.png"),
     });
+
+  // A report the home made itself (it closed the item in the person's own
+  // turn) is said by that turn's reply on the home: a marker there too.
+  const homeAsk = "这件事你直接结项吧。";
+  await stack.ownerRequest("POST", `/api/assistants/${assistant.id}/inbox`, {
+    messageId: "web-e2e-home-closes-item",
+    text: homeAsk,
+  });
+  let homeTurn;
+  for (let attempt = 0; attempt < 60 && !homeTurn; attempt += 1) {
+    const entries = await stack.ownerRequest(
+      "GET",
+      `/api/assistants/${assistant.id}/inbox?limit=20`,
+    );
+    const entry = (
+      Array.isArray(entries) ? entries : (entries.entries ?? [])
+    ).find((candidate) => candidate.text === homeAsk);
+    if (entry?.sessionId && entry?.inputId) homeTurn = entry;
+    else await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.ok(homeTurn, "the home message ran as a home turn");
+  const homeMarkedId = "pie_web_e2e_report_home_marked";
+  const homeNote = "已结项：B 家合同已签，归档在共享盘。";
+  const homeMarked = new DatabaseSync(stack.database);
+  try {
+    homeMarked.exec("PRAGMA busy_timeout=5000");
+    homeMarked
+      .prepare(
+        `INSERT INTO pa_item_events (id, user_id, assistant_id, item_id, at, actor, kind, detail_json)
+         VALUES (?, (SELECT owner_user_id FROM assistants WHERE id = ?), ?, ?, ?, 'assistant', 'report', ?)`,
+      )
+      .run(
+        homeMarkedId,
+        assistant.id,
+        assistant.id,
+        itemId,
+        new Date().toISOString(),
+        JSON.stringify({
+          note: homeNote,
+          deliveredTo: "home",
+          sessionId: homeTurn.sessionId,
+          inputId: homeTurn.inputId,
+        }),
+      );
+  } finally {
+    homeMarked.close();
+  }
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${stack.base}/assistants/${assistant.id}`);
+    const homeMarker = page.locator(
+      `[data-item-report="${homeMarkedId}"][data-report-compact]`,
+    );
+    await waitOrExplain(
+      page,
+      homeMarker,
+      `the home's own report as a marker at ${width}px`,
+    );
+    assert.equal(
+      await homeMarker.getByText(homeNote).count(),
+      0,
+      "the home marker does not repeat the reply",
+    );
+    assert.equal(
+      await homeMarker.getByRole("link", { name: /Assistant home/ }).count(),
+      0,
+      "the home marker does not point at the home",
+    );
+    assert.equal(
+      await page
+        .locator(`[data-item-report="${reportId}"]:not([data-report-compact])`)
+        .count(),
+      1,
+      "the item conversation's report stays in full on the home",
+    );
+    if (screenshots) {
+      await homeMarker.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: join(screenshots, `item-report-home-marker-${width}.png`),
+      });
+    }
+  }
   console.log(
-    "✔ item-reports: a home report shows signed at 1280/390, its reply reaches the item's conversation quoting it, the item shows the report, and a person turn's report is a marker that expands",
+    "✔ item-reports: a home report shows signed at 1280/390, its reply reaches the item's conversation quoting it, the item shows the report, and a report its own conversation's turn made is a marker that expands, in the item and on the home",
   );
 }

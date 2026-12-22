@@ -45,6 +45,9 @@ export function homeReportViews(
     note: report.note,
     ...(report.refs?.length ? { refs: report.refs } : {}),
     ...(report.replies?.length ? { replies: report.replies } : {}),
+    ...(report.sessionId && report.inputId
+      ? { turn: `${report.sessionId}:${report.inputId}` }
+      : {}),
   }));
 }
 
@@ -114,15 +117,40 @@ export function foldFactTurns<T extends FoldableLine>(
 }
 
 /**
- * The turns of an item's conversation the person started: their replies are
- * shown, so a report such a turn made is already said there (PA-36).
+ * The turns whose replies a conversation shows, by the id of their input
+ * line: a report one of them made is already said there, so it is a marker
+ * under that turn (PA-36). An item's conversation folds the turns Foundry's
+ * facts started, so only the person's count; the home shows every turn.
  */
-export function personTurns(lines: readonly FoldableLine[]): Set<string> {
+export function spokenTurns(
+  lines: readonly FoldableLine[],
+  foldsFacts: boolean,
+): Set<string> {
   return new Set(
     lines
       .filter(
-        (line) => line.role === "person" && !isFactInput(line.inputSource),
+        (line) =>
+          line.role === "person" &&
+          !(foldsFacts && isFactInput(line.inputSource)),
       )
       .map((line) => line.id),
   );
+}
+
+/**
+ * Where a marker of a report made in turn is placed: just before the next
+ * turn's input, so it sits under that turn's reply; past the last line when
+ * the turn is the latest. "" when the turn is not shown.
+ */
+export function afterTurnAt(
+  lines: readonly (FoldableLine & { at?: string })[],
+  turn: string,
+): string {
+  const start = lines.findIndex((line) => line.id === turn);
+  if (start < 0) return "";
+  const next = lines.slice(start + 1).find((line) => line.role === "person");
+  const at = Date.parse(next?.at ?? "");
+  return Number.isFinite(at)
+    ? new Date(at - 1).toISOString()
+    : "9999-12-31T23:59:59.999Z";
 }
