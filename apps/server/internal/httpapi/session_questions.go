@@ -56,9 +56,9 @@ func questionRouting(responsible assistant.Responsibility) (string, string) {
 
 // relayChildQuestion puts a question a child raised in its responsible
 // party's inbox at once, whatever its delivery: a question the person holds
-// in their own chat is not relayed. A child on an item asks whoever follows
-// the item (assistant.SignalTarget), and its question waits on the item while
-// no one does. A stopped assistant keeps the question until it resumes
+// in their own chat is not relayed. A child on an item asks the home that
+// sent its turn, else whoever follows the item (assistant.SignalTarget), and
+// its question waits on the item while no one does. A stopped assistant keeps the question until it resumes
 // (relayHelperQuestionsOnResume).
 func (s *Server) relayChildQuestion(ctx context.Context, event store.AgentSessionEvent) {
 	message := event.Message
@@ -74,7 +74,7 @@ func (s *Server) relayChildQuestion(ctx context.Context, event store.AgentSessio
 	if to != questionsToParent {
 		return
 	}
-	target := s.assistant.SignalTarget(ctx, child, parentID)
+	target := s.assistant.SignalTarget(ctx, child, parentID, true)
 	if target.SessionID == "" && !target.Queued() {
 		log.Printf("session question kept in its chat: session=%s message=%s reason=%q", child.ID, message.ID, "no live parent answers it")
 		return
@@ -246,9 +246,9 @@ func (s *Server) answerWaitingQuestion(ctx context.Context, sender string, child
 	if sender == "" || text == "" || strings.Contains(text, agentQuestionReplyOpen) {
 		return prompt
 	}
-	// Its creator answers, or the session its questions reach (a holder of
-	// its item, the assistant's conversation).
-	if sender != child.ParentSessionID && sender != s.assistant.SignalTarget(ctx, child, child.ParentSessionID).SessionID {
+	// Its creator answers, or the session its questions reach (the home that
+	// sent its turn, a holder of its item, the assistant's conversation).
+	if sender != child.ParentSessionID && sender != s.assistant.SignalTarget(ctx, child, child.ParentSessionID, true).SessionID {
 		return prompt
 	}
 	message, waiting := s.waitingQuestion(ctx, child)

@@ -1696,7 +1696,9 @@ func (s *Service) digestItems(ctx context.Context, assistantID, closedSince stri
 // list (send_message itemId). The assistant's helpers are its tasks: the item
 // it leaves and the item it joins follow. A workspace session's helpers (the
 // sessions it created) are tied by a link of their own, which does not make
-// them the assistant's work.
+// them the assistant's work. The message that moves the helper starts or
+// joins its turn: an idle helper joins the item running, and its helper_ended
+// comes when that turn ends, not as it joins (DEV-427).
 func (s *Service) MoveHelper(ctx context.Context, scope Scope, sessionID, itemID string) error {
 	item, err := s.HelperItem(ctx, scope, itemID)
 	if err != nil {
@@ -1706,7 +1708,7 @@ func (s *Service) MoveHelper(ctx context.Context, scope Scope, sessionID, itemID
 		if helper, err := s.store.GetAgentSessionSummary(ctx, sessionID); err != nil || helper.ParentSessionID != scope.SessionID {
 			return invalid("session %s is not one of your helpers: only a session this session created can be tied to an item", sessionID)
 		}
-		return s.store.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, item.AssistantID, item.ID, sessionID)
+		return s.store.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, item.AssistantID, item.ID, sessionID, true)
 	}
 	tasks, err := s.store.ListPersonalAgentTasks(ctx, scope.Agent.ID, nil)
 	if err != nil {
@@ -1714,6 +1716,9 @@ func (s *Service) MoveHelper(ctx context.Context, scope Scope, sessionID, itemID
 	}
 	for _, task := range tasks {
 		if task.SessionID == sessionID {
+			if task.ItemID != itemID && !slices.Contains(store.PersonalAgentTaskUnfinished, task.Status) {
+				task.Status, task.EndedAt, task.StuckSince = store.PersonalAgentTaskRunning, "", ""
+			}
 			return s.setTaskItem(ctx, task, itemID)
 		}
 	}

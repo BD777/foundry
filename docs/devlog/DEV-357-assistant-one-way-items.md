@@ -28,6 +28,7 @@
   - 新增 `isHomeConversation`、`liveItemFollower` 与 `itemOwnConversation`（`conversationItemID` 同步沿 `ConversationBreakBefore` 回溯）；事项信号（帮手回报、闲置事实、操作排队通知）永不认领、回退或唤醒助理首页会话，也不再向首页发送移交通知。
   - 当开放事项没有活跃非首页 holder（含旧版挂在首页会话上的遗留事项）时，信号泵经 `StartItemSignalSession` 按助理**当前最新模型配置**自动起该事项自己的只读独立对话并完成 `HolderSessionID` 移交；`claimPersonalAgentItem` 同步更新 `pa_item_signals.merge_key` 避免接手本身重触发 24 小时闲置事实。
   - 助理首页会话调用 `update_list op="claim"` 被拒绝并引导改用 `op="steer"`。
+  - 后续（2026-12-22，PA-41）：首页自己发给帮手的那一轮（`create_session` / `send_message`，带不带 `itemId`），汇报和该轮的提问回首页，不再送到事项；事项一侧发出的轮次和巡检事实仍不唤醒首页。见 [DEV-427](DEV-427-report-to-sender.md)。
 - **向下指挥原语**（`update_list op="steer"`）：
   - 在 `update_list` 新增 `op: "steer"` 与 `item.instruction`（≤4000 字，支持可选 `item.quote` 原话校验），由助理主对话单向把指令投递进目标开放事项的独立对话（`InputSource.Kind = "session_message"`），返回 `itemLink` 且不抢占 `Holder`。
   - 同步更新 `mcp_tools.json`、`assistant-memory-and-list/SKILL.md` 及提示词版本 `2026-12-05.1`。

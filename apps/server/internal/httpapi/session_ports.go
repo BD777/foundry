@@ -95,7 +95,7 @@ func (p sessionPolicy) RecordAssistantTask(ctx context.Context, agent store.Pers
 }
 
 func (p sessionPolicy) LinkItemHelper(ctx context.Context, assistantID, itemID string, session store.AgentSession) {
-	if err := p.s.store.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, assistantID, itemID, session.ID); err != nil {
+	if err := p.s.store.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorSession, assistantID, itemID, session.ID, false); err != nil {
 		log.Printf("session %s: tie to item %s: %v", session.ID, itemID, err)
 	}
 }

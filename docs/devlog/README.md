@@ -1,5 +1,7 @@
 # Foundry Devlog
 
+2026-12-22 Server / Skill：[DEV-427 帮手汇报回到发出那一轮的对话](DEV-427-report-to-sender.md)（PA-41）。首页发给帮手的一轮（带不带 `itemId`），汇报、提问和审批只回首页的当前部分，不再按事项转给 holder；事项对话、它派出的帮手、空闲 / 异常事实和插话仍不会唤醒首页（DEV-357）。已空闲的帮手被挂到事项上时记为运行中，不再在同一时刻记开始和结束。dev427（Server `3ea919f4ab02`、Web `69cd0d7fa451b32b`，含 DEV-426 交接行实时状态）已发布，e2e-alice 真实闭环通过，待本人验收。
+
 2026-12-22 Server / Web：[DEV-426 助理的可预期性](DEV-426-assistant-predictability.md)（PA-40）。首页在委派的事项或自己的帮手在跑时显示「在跟进 N 件」，事项卡和消息下显示在跑的帮手和用时；交付物变为 delivered 时作为事项汇报送达（同一次调用或同一轮已汇报则不补）；首页开的事项的提问出现在首页对话里，「等你处理」可回链；首页帮手的汇报输入折成一行，回复照常；只在汇报确实回首页时写「做完、交付或需要你决定时，会在这里告诉你」；事实触发轮的回复不再置未读。dev426（Server `ecd2e3d216a1`、Web `4260490a09037a73`）已发布，e2e-alice 真实闭环通过，待本人验收。
 
 2026-12-22 Protocol / Server / Web / Prompt：[DEV-425 提醒、每日小结和事项异常回到对话里](DEV-425-notices-in-conversation.md)（PA-37）。三类 Foundry 通知改为 Foundry 署名的汇报，走 DEV-424 的同一条送达路径（首页或飞书单聊，不会只留在事项里），不再写进「等你处理」；`item_attention` 只在事项的对话自己说不了话时发（`holder_failed`、`device_offline`、没有会话被告知）。dev425 和 dev425b 已发布，待本人验收。

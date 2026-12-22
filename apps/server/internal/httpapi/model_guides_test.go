@@ -254,7 +254,7 @@ func TestModelGuideEvidenceFollowsPersistedItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorAssistant, assistant.ID, item.ID, target.ID); err != nil {
+	if err := f.db.LinkPersonalAgentItemHelper(ctx, store.PersonalAgentActorAssistant, assistant.ID, item.ID, target.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := f.db.ClaimPersonalAgentItem(ctx, store.PersonalAgentActorAssistant, assistant.ID, item.ID, writer.ID); err != nil {

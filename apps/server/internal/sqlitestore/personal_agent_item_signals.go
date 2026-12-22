@@ -45,7 +45,7 @@ var itemSignalSchema = []string{
 	`CREATE INDEX IF NOT EXISTS idx_pa_item_signals_waiting ON pa_item_signals (assistant_id, item_id, sent_at, created_at)`,
 }
 
-func (s *Store) LinkPersonalAgentItemHelper(ctx context.Context, actor, assistantID, itemID, sessionID string) error {
+func (s *Store) LinkPersonalAgentItemHelper(ctx context.Context, actor, assistantID, itemID, sessionID string, starting bool) error {
 	if err := checkActor(actor); err != nil {
 		return err
 	}
@@ -70,6 +70,10 @@ func (s *Store) LinkPersonalAgentItemHelper(ctx context.Context, actor, assistan
 		switch {
 		case err == nil:
 			next.Status = store.PersonalAgentTaskStatusOf(status)
+			if starting && helperFinished(next.Status) {
+				// Its next turn starts with the message that ties it.
+				next.Status = store.PersonalAgentTaskRunning
+			}
 		case !errors.Is(err, sql.ErrNoRows):
 			return fmt.Errorf("link item helper: read session: %w", err)
 		}

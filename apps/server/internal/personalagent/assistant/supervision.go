@@ -183,7 +183,7 @@ func (s *Service) noticeTask(ctx context.Context, agent store.PersonalAgent, tas
 	case task.StuckSince != "":
 		notice.Kind = "helper_stuck"
 	}
-	target := s.SignalTarget(ctx, session, task.ConversationSessionID)
+	target := s.SignalTarget(ctx, session, task.ConversationSessionID, false)
 	if target.Queued() {
 		s.queueNotice(ctx, target, session.ID, store.NoticeKindSupervision, line, "supervision:"+session.ID, notice)
 		return

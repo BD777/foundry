@@ -62,8 +62,10 @@ type PersonalAgentItemSignalStore interface {
 	// in a workspace created to an item (create_session or send_message
 	// itemId), recording helper_started on the item it joins for actor. The
 	// assistant's own helpers are tied through their task (pa_tasks.item_id)
-	// instead, which also counts them as its work.
-	LinkPersonalAgentItemHelper(ctx context.Context, actor, assistantID, itemID, sessionID string) error
+	// instead, which also counts them as its work. starting: a message that
+	// starts its next turn ties it (send_message itemId), so it joins running
+	// even if its last turn ended, and helper_ended waits for that turn's end.
+	LinkPersonalAgentItemHelper(ctx context.Context, actor, assistantID, itemID, sessionID string, starting bool) error
 	// PersonalAgentItemOfHelper is the item a helper is tied to by
 	// LinkPersonalAgentItemHelper; ErrNotFound for none.
 	PersonalAgentItemOfHelper(ctx context.Context, sessionID string) (PersonalAgentItemRef, error)

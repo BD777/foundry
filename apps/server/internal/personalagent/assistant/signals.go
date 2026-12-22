@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -11,16 +12,24 @@ import (
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
 )
 
-// Signals by item (DEV-324, DEV-357). Every signal a session sends the side
-// that sent it work (the report of an ended turn, a relayed question, an alert,
-// a supervision fact) goes where SignalTarget says.
+// Signals by item (DEV-324, DEV-357, DEV-427). Every signal a session sends
+// the side that sent it work (the report of an ended turn, a relayed question,
+// an alert, a supervision fact) goes where SignalTarget says.
 //
 // Control between the assistant's home conversation and items is strictly
 // one-way (DEV-357): the home can create and steer items, while an item's
-// signals never fall back to or wake the assistant's home conversation.
+// signals never fall back to or wake the assistant's home conversation. A
+// turn the home itself sent is the home's, not the item's: itemId ties the
+// helper to the item (its timeline, helpers and activity), it does not
+// readdress the answer the home asked for (DEV-427).
 // A session tied to an item (its task's item, or a workspace session's helper
 // link) reports to whoever follows the item, in this order:
 //
+//  0. for a signal of its current turn (its report, or a question, approval
+//     or alert raised in it), the current part of the assistant's home
+//     conversation that sent that turn (turnSenderHome), while live (not
+//     archived, canceled, failed or deleted); that home alone, and it takes
+//     none of the signals waiting on the item;
 //  1. the item's holder (its own item conversation or a workspace session),
 //     while live (not archived, canceled or failed, never the assistant's
 //     home);
@@ -32,9 +41,14 @@ import (
 //     claims the item.
 //
 // A session tied to no item keeps the rule of its signal, but for step 2.
+// Facts of no turn (supervision's idle and stuck facts) skip step 0, as do
+// turns the item's conversation, a workspace session, the person, a timer or
+// another helper started: the home is never woken by those.
 
 // Steps of SignalTarget, in SignalTarget.Via.
 const (
+	// SignalViaSender: the assistant's home that sent the turn (step 0).
+	SignalViaSender           = "sender"
 	SignalViaHolder           = "holder"
 	SignalViaTask             = "task"
 	SignalViaFollower         = "follower"
@@ -70,11 +84,18 @@ func (t SignalTarget) Queued() bool { return t.SessionID == "" && t.ItemID != ""
 
 // SignalTarget is where a signal of session goes; follower is the session
 // the signal's own rule names (step 3), which the caller checks itself when
-// the session works on no item.
-func (s *Service) SignalTarget(ctx context.Context, session store.AgentSession, follower string) SignalTarget {
+// the session works on no item. ofTurn says the signal is of the session's
+// current turn (session.Input: its report, or a question, approval or alert
+// raised in it), which step 0 may route to the home that sent that turn.
+func (s *Service) SignalTarget(ctx context.Context, session store.AgentSession, follower string, ofTurn bool) SignalTarget {
 	_, task, isTask := s.TaskOf(ctx, session)
 	ref := s.helperItem(ctx, session.ID, task)
 	item, onItem := s.liveItem(ctx, ref)
+	if onItem && ofTurn {
+		if home, sender := s.turnSenderHome(ctx, item.AssistantID, session); home != "" {
+			return SignalTarget{SessionID: home, Via: SignalViaSender, AssistantID: item.AssistantID, ItemID: item.ID, TookOver: home != sender}
+		}
+	}
 	if !onItem {
 		target := SignalTarget{}
 		switch {
@@ -113,6 +134,41 @@ func (s *Service) SignalTarget(ctx context.Context, session store.AgentSession, 
 		target.NeedsItemConversation = true
 	}
 	return target
+}
+
+// turnSenderHome is the live current part of the assistant's home
+// conversation that sent session's current turn (step 0), and the part that
+// sent it; "" when the person, a timer, Foundry or any other session (the
+// item's conversation, a workspace session, another helper) sent it, or when
+// that home is archived, stopped, failed or deleted.
+//
+// A turn's sender is its input's recorded sentBySessionId: the session whose
+// message started the turn (create_session's first message, send_message),
+// for a turn of several held messages the first of them (as
+// sessions.TurnInitiator reads it). Messages steered into the running turn do
+// not change it: a steer never readdresses the turn's report.
+func (s *Service) turnSenderHome(ctx context.Context, assistantID string, session store.AgentSession) (string, string) {
+	sender := strings.TrimSpace(session.Input.SentBySessionID)
+	if sender == "" || sender == session.ID || assistantID == "" {
+		return "", ""
+	}
+	agent, err := s.store.GetAssistant(ctx, assistantID)
+	if err != nil {
+		return "", ""
+	}
+	sent, err := s.store.GetAgentSessionSummary(ctx, sender)
+	if err != nil || !s.isHomeConversation(ctx, agent, sent) {
+		return "", ""
+	}
+	home := s.CurrentPart(ctx, sender)
+	if home == session.ID {
+		return "", ""
+	}
+	current, err := s.store.GetAgentSessionSummary(ctx, home)
+	if err != nil || current.ArchivedAt != "" || current.Status == "canceled" || current.Status == "failed" {
+		return "", ""
+	}
+	return home, sender
 }
 
 // ItemOfHelper names the item a helper works on through an assistant task or

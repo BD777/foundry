@@ -139,9 +139,9 @@ func TestItemHelperReportWaitsForTheNextHolder(t *testing.T) {
 	}
 }
 
-// A helper the assistant handed an item reports to the item's live holder
-// (here a workspace session that claimed it), not to the conversation that
-// handed it off; the holder's plain answer to its question is the answer.
+// A helper the assistant's home handed an item reports the turns the home
+// sent to the home (DEV-427), and the turns the item's live holder (here a
+// workspace session that claimed it) sent to that holder, each alone.
 func TestItemHelperReportsToTheLiveHolder(t *testing.T) {
 	t.Parallel()
 	f := newAssistantFixture(t)
@@ -159,18 +159,29 @@ func TestItemHelperReportsToTheLiveHolder(t *testing.T) {
 		t.Fatalf("claim: %s", text)
 	}
 
+	endTurn(t, f.server, helper.ID, "The deploy started.")
+	if got := reportsFrom(t, f.server, f.conversation.ID, helper.ID); len(got) != 1 || !strings.Contains(got[0].Prompt, "deploy started") {
+		t.Fatalf("the home's reports of the turn it sent = %+v", got)
+	}
+	if got := reportsFrom(t, f.server, holder.ID, helper.ID); len(got) != 0 {
+		t.Fatalf("the holder got %d reports of the home's turn", len(got))
+	}
+
+	if _, err := f.server.store.SendAgentSessionInput(ctx, helper.ID, store.SendAgentSessionInput{Prompt: "is it green?", SentBySessionID: holder.ID}); err != nil {
+		t.Fatal(err)
+	}
 	endTurn(t, f.server, helper.ID, "The deploy is green.")
 	if got := reportsFrom(t, f.server, holder.ID, helper.ID); len(got) != 1 || !strings.Contains(got[0].Prompt, "deploy is green") {
 		t.Fatalf("the holder's reports = %+v", got)
 	}
-	if got := reportsFrom(t, f.server, f.conversation.ID, helper.ID); len(got) != 0 {
-		t.Fatalf("the handing conversation still got %d reports", len(got))
+	if got := reportsFrom(t, f.server, f.conversation.ID, helper.ID); len(got) != 1 {
+		t.Fatalf("the home got %d reports, want only the one of its own turn", len(got))
 	}
 	child, err := f.server.store.GetAgentSessionSummary(ctx, helper.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if target := f.server.assistant.SignalTarget(ctx, child, child.ParentSessionID); target.SessionID != holder.ID {
+	if target := f.server.assistant.SignalTarget(ctx, child, child.ParentSessionID, true); target.SessionID != holder.ID {
 		t.Fatalf("signal target = %+v, want the holder", target)
 	}
 }

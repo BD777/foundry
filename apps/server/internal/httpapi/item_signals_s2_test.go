@@ -100,7 +100,7 @@ func TestItemSignalsFollowTheHolderIntoTheBreakNextPart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if target := f.server.assistant.SignalTarget(ctx, child, ""); target.SessionID != next.ID || target.Via != assistant.SignalViaHolder || !target.TookOver {
+	if target := f.server.assistant.SignalTarget(ctx, child, "", true); target.SessionID != next.ID || target.Via != assistant.SignalViaHolder || !target.TookOver {
 		t.Fatalf("signal target = %+v, want the holder's next part %s", target, next.ID)
 	}
 	ref := store.PersonalAgentItemRef{AssistantID: agent.ID, ItemID: item.ID}
@@ -109,9 +109,10 @@ func TestItemSignalsFollowTheHolderIntoTheBreakNextPart(t *testing.T) {
 	}
 }
 
-// With no non-home holder, an item's signal never falls back to the home
-// conversation (DEV-357): it queues on the item with NeedsItemConversation set
-// so the item's own conversation takes it, never polluting Home.
+// With no non-home holder, an item's signal of no turn the home sent (here a
+// supervision fact) never falls back to the home conversation (DEV-357): it
+// queues on the item with NeedsItemConversation set so the item's own
+// conversation takes it, never polluting Home.
 func TestItemSignalWithoutHolderSkipsItemConversations(t *testing.T) {
 	t.Parallel()
 	f := newDigestFixture(t)
@@ -126,7 +127,7 @@ func TestItemSignalWithoutHolderSkipsItemConversations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := f.server.assistant.SignalTarget(ctx, child, "")
+	target := f.server.assistant.SignalTarget(ctx, child, "", false)
 	if target.SessionID != "" || !target.Queued() || !target.NeedsItemConversation {
 		t.Fatalf("signal target = %+v, want queued with NeedsItemConversation (never home %s)", target, home.ID)
 	}

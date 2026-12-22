@@ -55,8 +55,8 @@ under `$FOUNDRY_WORKSPACE/.foundry/attachments/` and write
   with `refs`; a file ref names the workspace holding it (`workspaceId`,
   default the item's home).
 - `dispatch_item` starts or continues a helper for an item. Helpers linked by
-  `itemId` can work across workspaces and report to the item's holder. Reports wait on the item when
-  it has no reachable holder.
+  `itemId` can work across workspaces; turns the Assistant home sent report
+  home, others to the item's holder or wait on it.
 - The person's Assistant runs in a private workspace with planning and
   workspace tools and receives reports from its helpers. Device removal
   through `remove_device` requires the person's confirmation.

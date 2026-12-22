@@ -1387,7 +1387,7 @@
         },
         "itemId": {
           "type": "string",
-          "description": "Open person list item this helper works on; reports route to its holder."
+          "description": "Open person list item; turns report to its holder unless home sent them."
         },
         "reportBack": {
           "type": "boolean",
