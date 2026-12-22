@@ -6,6 +6,8 @@ import { chatHref, itemHref } from "../../lib/in-app-navigation";
 import { AppLink } from "../ui/app-link";
 import { Button } from "../ui/button";
 import { Disclosure, DisclosureSummary } from "../ui/disclosure";
+import { Spinner } from "../ui/loading";
+import { ProcessElapsed } from "./process-elapsed";
 import type { TurnHandoffKind, TurnHandoffView } from "./turn-handoffs";
 
 type Translate = ReturnType<typeof useTranslation<"conversation">>["t"];
@@ -22,6 +24,7 @@ function failureLabel(kind: TurnHandoffKind, t: Translate): string {
     case "steer_item":
       return t("handoff.steeredFailed");
     case "tracked_item":
+    case "helper_run":
       return t("handoff.item");
   }
 }
@@ -120,6 +123,52 @@ function TrackedItemLink({ handoff }: { handoff: TurnHandoffView }) {
 }
 
 /**
+ * What runs now (PA-40): a turning ring, what it is in a line (cut with an
+ * ellipsis, whole in the tooltip; a link to the session when it opens one),
+ * and how long it has run, ticking on the page's one clock.
+ */
+function RunningRow({
+  href,
+  running,
+}: {
+  href?: string;
+  running: NonNullable<TurnHandoffView["running"]>;
+}) {
+  const label = href ? (
+    <a
+      className="min-w-0 truncate underline-offset-2 hover:text-brand hover:underline"
+      href={href}
+      rel="noreferrer"
+      target="_blank"
+      title={running.label}
+    >
+      {running.label}
+    </a>
+  ) : (
+    <span className="min-w-0 truncate" title={running.label}>
+      {running.label}
+    </span>
+  );
+  return (
+    <span
+      className="flex min-w-0 items-center gap-1.5 text-ink-muted"
+      data-running-row=""
+    >
+      <Spinner className="text-ink-faint" size={12} />
+      {label}
+      {running.since ? (
+        <>
+          <span aria-hidden="true" className="flex-none text-ink-faint">
+            ·
+          </span>
+          <ProcessElapsed startedAt={running.since} />
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+/**
  * The live card of an item a message started (PA-36): its activity in the
  * item's own words, the next step its conversation wrote, deliverables, what
  * waits on the person, and its conclusion once done. A projection of the
@@ -176,6 +225,12 @@ function TrackedItemCard({ handoff }: { handoff: TurnHandoffView }) {
           {t("handoff.next", { next: handoff.itemProgress })}
         </span>
       ) : null}
+      {handoff.running ? <RunningRow running={handoff.running} /> : null}
+      {handoff.itemPromise ? (
+        <span className="text-ink-faint" data-item-promise="">
+          {t("handoff.promise")}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -201,6 +256,18 @@ function HandoffRow({ handoff }: { handoff: TurnHandoffView }) {
   }
   if (handoff.kind === "tracked_item" && handoff.itemId) {
     return <TrackedItemCard handoff={handoff} />;
+  }
+  if (handoff.kind === "helper_run" && handoff.running) {
+    return (
+      <RunningRow
+        href={
+          handoff.sessionId
+            ? chatHref(handoff.sessionId, handoff.workspaceId)
+            : undefined
+        }
+        running={handoff.running}
+      />
+    );
   }
   if (handoff.kind === "steer_item") {
     const label = handoff.itemTitle ?? handoff.title ?? t("handoff.item");

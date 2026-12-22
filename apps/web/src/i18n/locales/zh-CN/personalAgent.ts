@@ -427,6 +427,17 @@ export const personalAgent: Translation<typeof en> = {
     status: {
       ready: "就绪",
       working: "处理中",
+      following_one: "在跟进 {{count}} 件",
+      following_other: "在跟进 {{count}} 件",
+      followingLabel_one: "在跟进 {{count}} 件交出去的工作，打开事项列表",
+      followingLabel_other: "在跟进 {{count}} 件交出去的工作，打开事项列表",
+    },
+    running: {
+      helper: "正在运行：{{title}}",
+      helperUntitled: "有一个助手会话正在运行",
+      holder: "事项对话正在处理",
+      dispatching: "正在派出一步",
+      answering: "助理正在回应它的请求",
     },
     summary: {
       open: "打开助理概览",
@@ -582,6 +593,19 @@ export const personalAgent: Translation<typeof en> = {
     summary_one: "处理了 {{count}} 条进展",
     summary_other: "处理了 {{count}} 条进展",
     fact: "来自 Foundry 的进展",
+    helper: {
+      finished: "「<title>{{title}}</title>」完成了",
+      failed: "「<title>{{title}}</title>」失败了",
+      canceled: "「<title>{{title}}</title>」已停止",
+      message: "「<title>{{title}}</title>」发来消息",
+      untitled: "助手会话",
+      view: "查看",
+      viewLabel: "查看「{{title}}」",
+    },
+  },
+  question: {
+    from: "提问来自事项",
+    approvalFrom: "审批请求来自事项",
   },
   items: {
     activity: {

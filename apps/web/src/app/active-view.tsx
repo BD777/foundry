@@ -247,8 +247,9 @@ export function ActiveView({
               pending.list && {
                 count: pending.list.open,
                 items: requestCards.map(({ item }) => item),
-                renderRequest: (item, trigger) => (
+                renderRequest: (item, trigger, inConversation) => (
                   <PendingItemCard
+                    askedHere={inConversation}
                     drafts={pendingDrafts}
                     item={item}
                     onOpenMessage={(entry) => {

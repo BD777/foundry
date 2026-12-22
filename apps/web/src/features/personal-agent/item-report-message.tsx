@@ -192,28 +192,12 @@ export function ItemReportMessage({
       data-report-notice={report.notice}
     >
       {signed ? (
-        <div className="flex min-w-0 items-baseline gap-1.5 text-xs text-ink-muted">
-          <span className="flex-none">
-            {byFoundry ? foundryLabel : t("report.from")}
-          </span>
-          {report.itemId ? (
-            <>
-              {byFoundry ? <span aria-hidden="true">·</span> : null}
-              <AppLink
-                className="flex min-w-0 items-center gap-1 font-medium text-ink underline-offset-2 hover:text-brand hover:underline"
-                href={itemHref(report.itemId)}
-                title={t("report.openItem", { title: report.itemTitle })}
-              >
-                <span className="min-w-0 truncate">{report.itemTitle}</span>
-                <ArrowRight
-                  aria-hidden="true"
-                  className="flex-none text-ink-faint"
-                  size={12}
-                />
-              </AppLink>
-            </>
-          ) : null}
-        </div>
+        <ItemSignature
+          itemId={report.itemId}
+          itemTitle={report.itemTitle}
+          label={byFoundry ? foundryLabel : t("report.from")}
+          separated={byFoundry}
+        />
       ) : (
         <div className="text-xs font-medium text-ink-muted">
           {byFoundry ? foundryLabel : t("report.toPerson")}
@@ -289,6 +273,48 @@ export function ItemReportMessage({
             </Button>
           </div>
         </form>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * What a message from an item on the Assistant home is signed with: what it
+ * is, and the item it comes from, linking to it (a report, PA-36; a
+ * question, PA-40).
+ */
+export function ItemSignature({
+  itemId,
+  itemTitle,
+  label,
+  separated = false,
+}: {
+  itemId?: string;
+  itemTitle: string;
+  label: string;
+  /** A dot between the label and the item (the label is not "from"). */
+  separated?: boolean;
+}) {
+  const { t } = useTranslation("personalAgent");
+  return (
+    <div className="flex min-w-0 items-baseline gap-1.5 text-xs text-ink-muted">
+      <span className="flex-none">{label}</span>
+      {itemId ? (
+        <>
+          {separated ? <span aria-hidden="true">·</span> : null}
+          <AppLink
+            className="flex min-w-0 items-center gap-1 font-medium text-ink underline-offset-2 hover:text-brand hover:underline"
+            href={itemHref(itemId)}
+            title={t("report.openItem", { title: itemTitle })}
+          >
+            <span className="min-w-0 truncate">{itemTitle}</span>
+            <ArrowRight
+              aria-hidden="true"
+              className="flex-none text-ink-faint"
+              size={12}
+            />
+          </AppLink>
+        </>
       ) : null}
     </div>
   );

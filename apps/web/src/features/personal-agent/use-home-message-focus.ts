@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { readPageQuery, replacePageQuery } from "../../lib/page-query";
 import type { useAssistantConversation } from "./use-assistant-conversation";
 
+const noPlaced: ReadonlySet<string> = new Set();
+
 /** How long a shown part may take to read before a link gives up on it. */
 const focusWaitMs = 10_000;
 /**
@@ -10,12 +12,18 @@ const focusWaitMs = 10_000;
  */
 const settleMs = 600;
 
+/** The prefix of a home message that is an item's open question (PA-40). */
+const questionPrefix = "pending:";
+
 /**
  * A link to one message of the home conversation (`?message=<session>:<input>`,
  * DEV-414): the home reads back to it — older pages of its session when that
  * session is read (seekMessage), or earlier sessions until its session is —
  * then the transcript scrolls to it once the conversation has settled. A
- * message the conversation does not hold ends the link's request.
+ * message the conversation does not hold ends the link's request. An item's
+ * question shown there (`?message=pending:<entry>`, PA-40) is found among
+ * `placed`, the ids of the messages placed by time; it waits for the
+ * requests to be read, then gives up.
  */
 export function useHomeMessageFocus(
   conversation: Pick<
@@ -27,6 +35,7 @@ export function useHomeMessageFocus(
     | "history"
     | "seekMessage"
   >,
+  placed: ReadonlySet<string> = noPlaced,
 ) {
   const [focusMessageId, setFocusMessageId] = useState(() =>
     readPageQuery("message"),
@@ -43,8 +52,12 @@ export function useHomeMessageFocus(
 
   const { state, lines, sessionIds, shownSessionIds, history, seekMessage } =
     conversation;
+  const question = focusMessageId.startsWith(questionPrefix);
   const found = Boolean(
-    focusMessageId && lines.some((line) => line.id === focusMessageId),
+    focusMessageId &&
+    (question
+      ? placed.has(focusMessageId)
+      : lines.some((line) => line.id === focusMessageId)),
   );
   const split = focusMessageId.indexOf(":");
   const sessionId = split < 0 ? "" : focusMessageId.slice(0, split);
@@ -63,8 +76,8 @@ export function useHomeMessageFocus(
       onMessageFocused();
       return;
     }
-    if (shown) {
-      if (olderPages && !missing) {
+    if (question || shown) {
+      if (!question && olderPages && !missing) {
         seekMessage(messageId);
         return;
       }
@@ -87,6 +100,7 @@ export function useHomeMessageFocus(
     missing,
     olderPages,
     onMessageFocused,
+    question,
     seekMessage,
     sessionId,
     sessionIds,

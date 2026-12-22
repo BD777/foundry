@@ -149,6 +149,17 @@ func (session AgentSession) AcceptsWorkspaceReview(sender string, source *AgentS
 		})
 }
 
+// IsFactInput says whether a turn's input is a fact rather than the person
+// (PA-40; the Web's isFactInput): anything another session, a schedule, a
+// channel or Foundry started, except a notice that relays the person's own
+// words. An input with no source is the person's.
+func IsFactInput(source *AgentSessionInputSource) bool {
+	if source == nil || source.Kind == "person" {
+		return false
+	}
+	return source.Kind != "foundry_notice" || (source.NoticeKind != NoticeKindQuestionAnswer && source.NoticeKind != NoticeKindDecisionNote)
+}
+
 func SessionInputSourceOf(input SessionInput) *AgentSessionInputSource {
 	if input.InputSource != nil {
 		return input.InputSource

@@ -478,6 +478,19 @@ export const personalAgent = {
     status: {
       ready: "Ready",
       working: "Working",
+      following_one: "Following {{count}}",
+      following_other: "Following {{count}}",
+      followingLabel_one:
+        "Following {{count}} piece of work it handed off. Open the items list",
+      followingLabel_other:
+        "Following {{count}} pieces of work it handed off. Open the items list",
+    },
+    running: {
+      helper: "Running: {{title}}",
+      helperUntitled: "A helper is running",
+      holder: "Its conversation is working",
+      dispatching: "Starting a step",
+      answering: "The assistant is answering its request",
     },
     summary: {
       open: "Open the assistant overview",
@@ -635,6 +648,19 @@ export const personalAgent = {
     summary_one: "Worked on {{count}} update",
     summary_other: "Worked on {{count}} updates",
     fact: "Update from Foundry",
+    helper: {
+      finished: "<title>{{title}}</title> finished",
+      failed: "<title>{{title}}</title> failed",
+      canceled: "<title>{{title}}</title> stopped",
+      message: "<title>{{title}}</title> sent a message",
+      untitled: "A helper",
+      view: "View",
+      viewLabel: "View {{title}}",
+    },
+  },
+  question: {
+    from: "Question from",
+    approvalFrom: "Approval request from",
   },
   items: {
     activity: {

@@ -229,3 +229,64 @@ test("item_done pending card groups under assistant, shows conclusion, opens ite
     await sideView.unmount();
   }
 });
+
+test("items from one message say the promise once, on the last card that holds it", () => {
+  const from = (id) => ({
+    id,
+    text: `Item ${id}`,
+    owner: "assistant",
+    status: "open",
+    helpers: [],
+    sourceSessionId: "sess_home",
+    sourceInputId: "in_1",
+  });
+  const byMessage = trackedItemsByMessage(
+    [from("pai_a"), from("pai_b"), from("pai_c")],
+    undefined,
+    i18n.getFixedT("en", "personalAgent"),
+    { promised: (item) => item.id !== "pai_c" },
+  );
+  const rows = byMessage.get("sess_home:in_1");
+  assert.deepEqual(
+    rows.map((row) => Boolean(row.itemPromise)),
+    [false, true, false],
+  );
+});
+
+test("a started helper's row shows its state now, not the one its tool result stated", async () => {
+  const { viewHandoff } =
+    await import("../src/components/conversation/turn-handoffs.ts");
+  // The create_session result said "running" when the call returned.
+  const handoff = {
+    id: "call_1",
+    kind: "create_session",
+    sessionId: "sess_helper",
+    title: "DEV-426 统计文件数",
+    status: "running",
+  };
+  const rows = (status) => [
+    viewHandoff(handoff, {
+      session: () => (status ? { status } : undefined),
+    }),
+  ];
+  const view = await dom.mount(
+    createElement(TurnHandoffRows, { handoffs: rows("running") }),
+  );
+  try {
+    assert.match(view.container.textContent, /· running/);
+    // The helper ends: the same row says so without a reload.
+    await view.rerender(
+      createElement(TurnHandoffRows, { handoffs: rows("completed") }),
+    );
+    assert.match(view.container.textContent, /· completed/);
+    assert.doesNotMatch(view.container.textContent, /running/);
+    // Its state cannot be read: no status, never the stale "running".
+    await view.rerender(
+      createElement(TurnHandoffRows, { handoffs: rows(undefined) }),
+    );
+    assert.match(view.container.textContent, /DEV-426 统计文件数/);
+    assert.doesNotMatch(view.container.textContent, /running|completed/);
+  } finally {
+    await view.unmount();
+  }
+});

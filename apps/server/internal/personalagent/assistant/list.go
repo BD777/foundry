@@ -320,10 +320,16 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 	// a result reaches the person: the same call carries what they are told,
 	// delivered as the item's report.
 	var report *store.PersonalAgentItemEventDetail
+	var deliveries []store.PersonalAgentItemEventDetail
 	if spec.Op == "update" {
 		var err error
 		if report, err = closingReport(scope, item, previousPlan, statusChanged, spec.Item); err != nil {
 			return write, err
+		}
+		// A deliverable handed over is a result too (PA-40); a closing or
+		// review report in the same call already tells it.
+		if report == nil {
+			deliveries = deliveryReports(scope, item, previousPlan)
 		}
 	}
 	write.Apply = func(ctx context.Context) (any, error) {
@@ -381,6 +387,23 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 				delivered["reportId"], delivered["deliveredTo"] = event.ID, event.Detail.DeliveredTo
 			}
 		}
+		var deliveryReported []map[string]any
+		if len(deliveries) > 0 && saved.Text != "" && s.turnReported(ctx, agent, saved.ID, scope) {
+			// The turn already told the person (op report): that is the
+			// result's report.
+			deliveries = nil
+		}
+		for _, detail := range deliveries {
+			if saved.Text == "" {
+				break
+			}
+			event, err := s.reportToPerson(ctx, agent, saved, recordAs, detail)
+			if err != nil {
+				deliveryReported = append(deliveryReported, map[string]any{"error": "the deliverable was saved but its report was not: " + err.Error()})
+				continue
+			}
+			deliveryReported = append(deliveryReported, map[string]any{"reportId": event.ID, "deliveredTo": event.Detail.DeliveredTo})
+		}
 		if saved.Text == "" {
 			return map[string]string{"status": "already_removed", "id": saved.ID, "note": "The person removed this item. Replaying its original input does not add it again."}, nil
 		}
@@ -401,6 +424,9 @@ func (s *Service) planUpdateList(ctx context.Context, scope Scope, args map[stri
 			}
 		}
 		answer := map[string]any{"status": "applied", "item": saved}
+		if len(deliveryReported) > 0 {
+			answer["deliverableReports"] = deliveryReported
+		}
 		if delivered != nil {
 			answer["report"] = delivered
 		}

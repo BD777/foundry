@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -53,6 +54,55 @@ func reportDetail(scope Scope, item store.PersonalAgentListItem, args listItemAr
 	}
 	return store.PersonalAgentItemEventDetail{Note: note, Refs: store.PlaceFileRefs(refs, item.HomeWorkspaceID),
 		SessionID: scope.SessionID, InputID: scope.Turn.ID}, nil
+}
+
+// deliveryReports are the reports of the deliverables an update moves to
+// delivered (PA-40): each is a result reaching the person, told in its own
+// conclusion (else its text) with its refs, as the item's report.
+func deliveryReports(scope Scope, item store.PersonalAgentListItem, previousPlan *store.PersonalAgentItemPlan) []store.PersonalAgentItemEventDetail {
+	if item.Plan == nil {
+		return nil
+	}
+	before := map[string]string{}
+	if previousPlan != nil {
+		for _, d := range previousPlan.Deliverables {
+			before[d.ID] = string(d.State)
+		}
+	}
+	var reports []store.PersonalAgentItemEventDetail
+	for _, d := range item.Plan.Deliverables {
+		if d.State != store.PersonalAgentItemDeliverableStateDelivered || before[d.ID] == string(store.PersonalAgentItemDeliverableStateDelivered) {
+			continue
+		}
+		note := strings.TrimSpace(cmp.Or(strings.TrimSpace(d.Conclusion), d.Text))
+		if note == "" {
+			continue
+		}
+		reports = append(reports, store.PersonalAgentItemEventDetail{Note: note, Refs: store.PlaceFileRefs(d.Refs, item.HomeWorkspaceID),
+			SessionID: scope.SessionID, InputID: scope.Turn.ID, DeliverableID: d.ID})
+	}
+	return reports
+}
+
+// turnReported says whether the turn of scope already reported on the item
+// in its own words (op report, or a close or review note); a deliverable's
+// report (deliverableId) does not count.
+func (s *Service) turnReported(ctx context.Context, agent store.PersonalAgent, itemID string, scope Scope) bool {
+	if scope.SessionID == "" || scope.Turn.ID == "" {
+		return false
+	}
+	events, err := s.store.ListPersonalAgentItemEvents(ctx, agent.ID, itemID)
+	if err != nil {
+		log.Printf("personal agent %s: read reports of item %s: %v", agent.ID, itemID, err)
+		return false
+	}
+	for _, event := range events {
+		if event.Kind == store.PersonalAgentItemEventReport && event.Detail != nil && event.Detail.DeliverableID == "" &&
+			event.Detail.SessionID == scope.SessionID && event.Detail.InputID == scope.Turn.ID {
+			return true
+		}
+	}
+	return false
 }
 
 // noteOutsideClose refuses item.note on an update that reports nothing.
@@ -111,6 +161,14 @@ func (s *Service) deliverReport(ctx context.Context, agent store.PersonalAgent, 
 		// The home's unread mark (DEV-278) counts the report as an answer.
 		if err := s.store.MarkAssistantHomeAnswer(ctx, agent.ID, event.At); err != nil {
 			log.Printf("personal agent %s: mark report %s unread at home: %v", agent.ID, event.ID, err)
+		}
+	}
+	if item.ID != "" && actor != store.PersonalAgentActorFoundry {
+		// A report is an answer of the item's conversation too (PA-40),
+		// whatever turn made it: it is always shown in full there. Foundry's
+		// own notices are about the item, not its conversation's answers.
+		if err := s.store.MarkPersonalAgentItemAnswer(ctx, agent.ID, item.ID, event.At); err != nil && !errors.Is(err, store.ErrNotFound) {
+			log.Printf("personal agent %s: mark report %s unread on item %s: %v", agent.ID, event.ID, item.ID, err)
 		}
 	}
 	// One Feishu post per report when the person pairs the direct chat:

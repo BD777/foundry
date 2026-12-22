@@ -84,14 +84,31 @@ interface FoldableLine {
 }
 
 /**
- * An item's conversation with its fact turns folded (PA-36): each run of
- * consecutive turns started by a Foundry fact becomes one work log; what
- * such a turn reported stays outside it, as its only visible output. The
- * person's turns stay as they are, and so does a turn still being written.
+ * Whether a turn's input is a helper session's report or message to the
+ * conversation (child_report, session): a fact that names its session.
+ */
+export function isHelperReportInput(
+  source: AgentSessionInputSource | undefined,
+): source is AgentSessionInputSource & { sessionId: string } {
+  return (
+    (source?.kind === "child_report" || source?.kind === "session") &&
+    Boolean(source.sessionId)
+  );
+}
+
+/**
+ * A conversation with its fact turns folded. An item's conversation (PA-36,
+ * "turns"): each run of consecutive turns started by a Foundry fact becomes
+ * one work log; what such a turn reported stays outside it, as its only
+ * visible output. The Assistant home ("helperReports", PA-40): only the input
+ * of a turn a helper's report started folds, into a work log of its own,
+ * even while the reply is written; the reply stays as it is. The person's
+ * turns stay as they are, and so does an item's turn still being written.
  * Decided from the input's structured source only.
  */
 export function foldFactTurns<T extends FoldableLine>(
   lines: readonly T[],
+  fold: "turns" | "helperReports" = "turns",
 ): Array<{ line: T } | { worklog: T[] }> {
   const turns: T[][] = [];
   for (const line of lines) {
@@ -102,11 +119,18 @@ export function foldFactTurns<T extends FoldableLine>(
   let log: T[] | undefined;
   for (const turn of turns) {
     const input = turn[0]!;
+    const opens = input.role === "person" && !input.startsConversation;
+    if (fold === "helperReports") {
+      if (opens && isHelperReportInput(input.inputSource)) {
+        out.push({ worklog: [input] });
+        for (const line of turn.slice(1)) out.push({ line });
+      } else for (const line of turn) out.push({ line });
+      continue;
+    }
     const folds =
-      input.role === "person" &&
+      opens &&
       isFactInput(input.inputSource) &&
-      !turn.some((line) => line.streaming) &&
-      !input.startsConversation;
+      !turn.some((line) => line.streaming);
     if (folds) {
       if (log) log.push(...turn);
       else {

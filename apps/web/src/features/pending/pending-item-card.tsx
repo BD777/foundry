@@ -122,6 +122,8 @@ export function PendingItemCard({
   where = "page",
   currentSessionId,
   hideItemSource,
+  homeHref,
+  askedHere = false,
   readOnly = false,
   showOrigin = false,
   questionSet,
@@ -140,6 +142,10 @@ export function PendingItemCard({
   where?: "page" | "chat" | "item";
   currentSessionId?: string;
   hideItemSource?: boolean;
+  /** Where the request is asked on its assistant's home (PA-40). */
+  homeHref?: string;
+  /** Shown in the conversation that asked it: its source is not repeated. */
+  askedHere?: boolean;
   drafts?: PendingDrafts;
   /** Shown, not acted on: an item the person's assistant handles. */
   readOnly?: boolean;
@@ -183,9 +189,10 @@ export function PendingItemCard({
   );
   const sourceLine = (
     <PendingSourceLine
-      currentSessionId={currentSessionId}
-      hideGroupedSource={where === "page"}
-      hideItem={hideItemSource || where === "item"}
+      currentSessionId={askedHere ? item.sessionId : currentSessionId}
+      hideGroupedSource={where === "page" || askedHere}
+      hideItem={hideItemSource || askedHere || where === "item"}
+      homeHref={homeHref}
       item={item}
       questionRequest={grouped}
     />
