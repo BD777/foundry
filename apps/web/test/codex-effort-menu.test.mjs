@@ -12,7 +12,7 @@ const {
   supportedAntigravityEffort,
 } = await import("../src/lib/agent-effort.ts");
 const { mergeModelOptionLists } = await import("../src/lib/model-options.ts");
-const { describeModelAndEffort } =
+const { compactModelLabel, describeModelAndEffort } =
   await import("../src/components/agent-runtime/agent-runtime-labels.ts");
 
 // Shaped as the Worker reports Codex 0.163.0's model/list for the account.
@@ -186,4 +186,40 @@ test("Antigravity offers per-model ACP efforts (Neon vs Carbon vs Orchestrator) 
   assert.equal(supportedAntigravityEffort(carbon, "xhigh"), undefined);
   assert.equal(supportedAntigravityEffort(orchestrator, "high"), undefined);
   assert.equal(supportedAntigravityEffort(undefined, "xhigh"), "xhigh");
+});
+
+test("compactModelLabel formats Claude versioned ids and aliases cleanly", () => {
+  assert.equal(
+    compactModelLabel({ id: "claude-opus-5-6" }, "claude-opus-5-6"),
+    "Opus 5.6",
+  );
+  assert.equal(
+    compactModelLabel({ id: "claude-sonnet-5-6" }, "claude-sonnet-5-6"),
+    "Sonnet 5.6",
+  );
+  assert.equal(
+    compactModelLabel({ id: "claude-haiku-5-5" }, "claude-haiku-5-5"),
+    "Haiku 5.5",
+  );
+  assert.equal(
+    compactModelLabel({ id: "claude-fable-5-2" }, "claude-fable-5-2"),
+    "Fable 5.2",
+  );
+  assert.equal(
+    compactModelLabel(undefined, "claude-sonnet-4-5-20250929"),
+    "Sonnet 4.5",
+  );
+  assert.equal(
+    compactModelLabel(undefined, "claude-3-5-haiku-20241022"),
+    "Haiku 3.5",
+  );
+  assert.equal(
+    compactModelLabel(undefined, "claude-opus-5-6[1m]"),
+    "Opus 5.6 [1m]",
+  );
+  assert.equal(compactModelLabel({ id: "opus" }, "opus"), "Opus");
+  assert.equal(
+    compactModelLabel({ id: "gpt-5.6-sol" }, "gpt-5.6-sol"),
+    "5.6 Sol",
+  );
 });

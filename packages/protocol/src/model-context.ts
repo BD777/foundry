@@ -29,6 +29,7 @@ const claudeWindows: Readonly<Record<string, number>> = {
   "claude-sonnet-4-6": 200_000,
   "claude-sonnet-5": 1_000_000,
   "claude-sonnet-5-5": 1_000_000,
+  "claude-sonnet-5-6": 1_000_000,
   "claude-opus-4-0": 200_000,
   "claude-opus-4-1": 200_000,
   "claude-opus-4-5": 200_000,
@@ -37,6 +38,7 @@ const claudeWindows: Readonly<Record<string, number>> = {
   "claude-opus-4-8": 1_000_000,
   "claude-opus-5": 1_000_000,
   "claude-opus-5-5": 1_000_000,
+  "claude-opus-5-6": 1_000_000,
   "claude-fable-5": 1_000_000,
   "claude-fable-5-1": 1_000_000,
   // Not in 2.1.295's table; Claude Code 2.1.323 catalogs it at 1M.

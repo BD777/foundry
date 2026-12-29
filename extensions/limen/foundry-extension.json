@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "limen",
   "name": "Limen",
-  "version": "0.2.2",
+  "version": "0.2.4",
   "protocol": 1,
   "migrationSource": {
     "git": "https://github.com/BD777/foundry.git",
@@ -188,8 +188,13 @@
           ],
           "id": "limen_{/name}",
           "label": "Limen · {/name}",
-          "model": "sonnet",
-          "models": ["sonnet", "opus", "haiku", "claude-fable-5-2"],
+          "model": "claude-sonnet-5-6",
+          "models": [
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
+            "claude-haiku-5-5",
+            "claude-fable-5-2"
+          ],
           "session": {
             "command": "bun",
             "args": [
