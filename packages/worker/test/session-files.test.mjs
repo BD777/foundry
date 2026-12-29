@@ -432,6 +432,22 @@ test("line suffixes, unique names, and refusals", async (t) => {
   assert.deepEqual(entry.inputIds, ["in_1", "in_2"]);
 });
 
+test("a percent-encoded link target names the decoded file", async (t) => {
+  const f = fixture(t);
+  writeFileSync(join(f.workspace, "主会话经验.md"), "notes\n");
+  const target = encodeURI("主会话经验.md");
+  const references = await f
+    .turn("in_1")
+    .finish(`[主会话经验](${target}) and [broken](%E4%B8.md).`);
+  assert.deepEqual(references, [
+    {
+      text: target,
+      path: join(f.workspace, "主会话经验.md"),
+      kind: "file",
+    },
+  ]);
+});
+
 test("files under the workspace's attachments are outputs; Foundry's own state is not", async (t) => {
   const f = fixture(t);
   await gitWorkspace(f.workspace);

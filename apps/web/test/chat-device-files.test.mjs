@@ -116,3 +116,41 @@ test("only the device's owner gets links outside the workspace", async () => {
       ),
   );
 });
+
+test("a percent-encoded link opens the decoded file", async () => {
+  const encoded = encodeURI("/home/u/.claude/memory/主会话经验.md");
+  const workspaceTarget = encodeURI("docs/快照.md");
+  const opened = [];
+  await render(
+    {
+      deviceFiles: true,
+      fileRoot: "/home/u/ws",
+      fileReferences: [
+        {
+          text: workspaceTarget,
+          path: "/home/u/ws/docs/快照.md",
+          kind: "file",
+        },
+      ],
+      onOpenFileReference: (reference) => opened.push(reference),
+    },
+    `[快照](${workspaceTarget}) and [主会话经验](${encoded}).`,
+    async (container) => {
+      const buttons = [
+        ...container.querySelectorAll(".fdy-chat-file-reference"),
+      ];
+      assert.deepEqual(
+        buttons.map((button) => button.textContent),
+        ["快照", "主会话经验"],
+      );
+      for (const button of buttons) await act(async () => button.click());
+    },
+  );
+  assert.deepEqual(
+    opened.map((reference) => [reference.path, Boolean(reference.device)]),
+    [
+      ["/home/u/ws/docs/快照.md", false],
+      ["/home/u/.claude/memory/主会话经验.md", true],
+    ],
+  );
+});
