@@ -23,6 +23,28 @@ export type EffectiveClaudePermission = Exclude<
   "default"
 >;
 
+const claudeModelIdPattern =
+  /^claude-(?:(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?|(\d+)(?:-(\d{1,2}))?-(opus|sonnet|haiku))(?:-\d{8})?(\[1m\])?$/i;
+const claudeFamilyAliasPattern = /^(opus|sonnet|haiku|fable|mythos)(\[1m\])?$/i;
+
+function formatClaudeModelLabel(label: string): string | undefined {
+  const idMatch = claudeModelIdPattern.exec(label);
+  if (idMatch) {
+    const family = (idMatch[1] ?? idMatch[6]!).toLowerCase();
+    const major = idMatch[2] ?? idMatch[4]!;
+    const minor = idMatch[3] ?? idMatch[5];
+    const suffix = idMatch[7] ? ` ${idMatch[7]}` : "";
+    return `${family[0]!.toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ""}${suffix}`;
+  }
+  const aliasMatch = claudeFamilyAliasPattern.exec(label);
+  if (aliasMatch) {
+    const family = aliasMatch[1]!.toLowerCase();
+    const suffix = aliasMatch[2] ? ` ${aliasMatch[2]}` : "";
+    return `${family[0]!.toUpperCase()}${family.slice(1)}${suffix}`;
+  }
+  return undefined;
+}
+
 export function compactModelLabel(
   model: AgentModelOption | undefined,
   value: string,
@@ -30,6 +52,10 @@ export function compactModelLabel(
   const label = model?.label ?? value;
   if (!label) {
     return i18n.t("agents:controls.model");
+  }
+  const claude = formatClaudeModelLabel(label.trim());
+  if (claude) {
+    return claude;
   }
   return label
     .replace(/^gpt-/i, "")

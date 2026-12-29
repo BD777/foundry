@@ -2,18 +2,28 @@ package store
 
 import "time"
 
-// ClaudeRecurringTimerMaxAge is how long a recurring timer lives; Claude
-// Code then deletes it.
+// ClaudeRecurringTimerMaxAge is how long a recurring timer lives when Claude
+// Code did not say (before 2.1.330); a later one reports its own limit.
 const ClaudeRecurringTimerMaxAge = 7 * 24 * time.Hour
 
-// Expired reports whether the timer ended by `now`: a recurring one a week
-// after it was first seen.
-func (timer AgentSessionScheduledTimer) Expired(now time.Time) bool {
-	if !timer.Recurring {
-		return false
+// RecurringTimerExpiry is when Claude Code ends a recurring timer first seen
+// at firstSeenAt with the age limit it reported (nil when it reported none);
+// false for one that never ends or is not known to have been seen.
+func RecurringTimerExpiry(firstSeenAt string, maxAgeMs *int64) (time.Time, bool) {
+	seen, err := time.Parse(time.RFC3339Nano, firstSeenAt)
+	if err != nil {
+		return time.Time{}, false
 	}
-	seen, err := time.Parse(time.RFC3339Nano, timer.FirstSeenAt)
-	return err == nil && !now.Before(seen.Add(ClaudeRecurringTimerMaxAge))
+	if maxAgeMs == nil {
+		return seen.Add(ClaudeRecurringTimerMaxAge), true
+	}
+	return seen.Add(time.Duration(*maxAgeMs) * time.Millisecond), *maxAgeMs > 0
+}
+
+// Expired reports whether the timer ended by `now`, at its age limit.
+func (timer AgentSessionScheduledTimer) Expired(now time.Time) bool {
+	expiry, ends := RecurringTimerExpiry(timer.FirstSeenAt, timer.MaxAgeMs)
+	return timer.Recurring && ends && !now.Before(expiry)
 }
 
 // OneTimeTimerGrace is how long past its fire time a one-time timer may
@@ -92,7 +102,7 @@ func SessionScheduleFromSnapshot(previous *AgentSessionSchedule, tasks []AgentSc
 		}
 		schedule.Timers = append(schedule.Timers, AgentSessionScheduledTimer{
 			ID: task.ID, Kind: task.Kind, Schedule: task.Schedule, Recurring: task.Recurring, TimeZone: task.TimeZone, NextFireAt: task.NextFireAt,
-			FirstSeenAt: firstSeenAt,
+			FirstSeenAt: firstSeenAt, MaxAgeMs: task.MaxAgeMs,
 		})
 	}
 	return schedule

@@ -155,6 +155,10 @@ const (
 // which would post plain text, is no destination.
 func (s *Server) noticeDecision(ctx context.Context, item store.PendingItem, bot noticeBotLookup) (route personnotice.Route, earns bool, skip string) {
 	kind, ok := personNoticeKind(item)
+	// A private chat sends no notice anywhere (store.AgentSession.Private).
+	if _, private := s.privateSessions.Owner(item.SessionID); private {
+		return personnotice.Route{}, false, ""
+	}
 	if !ok || item.State != store.PendingOpen || store.PendingHandledBy(item) != store.PendingHandlerPerson {
 		return personnotice.Route{}, false, ""
 	}

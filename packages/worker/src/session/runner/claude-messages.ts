@@ -9,6 +9,7 @@ import { appendLine } from "../../platform/line-log.js";
 import { ClaudeStreamLog } from "./claude-stream-log.js";
 import {
   processLabels,
+  type AgentContextUsage,
   type AgentSessionEvent,
   type AgentSessionEventMetadata,
   type AgentSessionTimerFireTask,
@@ -656,6 +657,42 @@ function reportClaudeCompactSummary(
   setTimeout(look, compactSummaryAttemptsMs[attempt++]).unref?.();
 }
 
+function reportClaudeContext(
+  runtime: ActiveClaudeRuntime,
+  contextUsage: AgentContextUsage,
+): void {
+  emitForClaudeRuntime(runtime, {
+    label: processLabels.modelRequestUsage,
+    detail: contextUsage.model ?? "",
+    metadata: { contextUsage },
+  });
+}
+
+/**
+ * Asks Claude where it compacts by itself. Not awaited: the answer comes over
+ * the stream this message was read from. A CLI that does not say, or a process
+ * that ends meanwhile, leaves the point unknown.
+ */
+function askClaudeCompactionPoint(
+  runtime: ActiveClaudeRuntime,
+  message: unknown,
+): void {
+  if (!runtime.query?.getContextUsage) return;
+  const model = runtime.context?.compactionPointToAsk(message);
+  if (!model) return;
+  void runtime.query.getContextUsage({ detail: "summary" }).then(
+    (answer) => {
+      const contextUsage = runtime.context?.observeCompactionPoint(
+        model,
+        answer,
+      );
+      if (contextUsage && !runtime.closed)
+        reportClaudeContext(runtime, contextUsage);
+    },
+    () => undefined,
+  );
+}
+
 // The message log of each live process: its stream state and where it last
 // wrote, for the blocks still streaming when the process ends.
 const streamLogs = new WeakMap<
@@ -719,12 +756,8 @@ async function routeActiveClaudeMessage(
   // Background work outlives turns: every message is observed.
   runtime.background?.observe(message);
   const contextUsage = runtime.context?.observe(message);
-  if (contextUsage)
-    emitForClaudeRuntime(runtime, {
-      label: processLabels.modelRequestUsage,
-      detail: contextUsage.model ?? "",
-      metadata: { contextUsage },
-    });
+  if (contextUsage) reportClaudeContext(runtime, contextUsage);
+  askClaudeCompactionPoint(runtime, message);
   if (contextUsage?.compaction)
     reportClaudeCompactSummary(
       runtime,

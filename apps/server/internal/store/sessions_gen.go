@@ -113,6 +113,9 @@ type AgentContextUsage struct {
 	// ContextWindow The model's context window, once the runtime has reported it.
 	ContextWindow *int64 `json:"contextWindow,omitempty"`
 
+	// CompactAt `compactAt` is the size at which the runtime compacts the context on its own, once it has reported it. Claude Code compacts well before the window of most 1M models is full.
+	CompactAt *int64 `json:"compactAt,omitempty"`
+
 	// Model The model that served the request.
 	Model string `json:"model,omitempty"`
 
@@ -147,6 +150,9 @@ type AgentScheduledTask struct {
 
 	// NextFireAt When Claude Code fires it next (ISO 8601), its id's offset included, as of the snapshot; readers recompute it from `schedule` (in `timeZone`) as time passes. For a one-time timer with `timeZone` it is the time it fires.
 	NextFireAt string `json:"nextFireAt,omitempty"`
+
+	// MaxAgeMs `maxAgeMs` is the age at which Claude Code ends the recurring timer, as CronCreate reported it when it made the timer; 0 means never. Absent on timers of a Claude Code that did not report it (before 2.1.330), which end after seven days.
+	MaxAgeMs *int64 `json:"maxAgeMs,omitempty"`
 
 	// CreatedBy `createdBy` is the Claude tool that made the timer, when the device saw the call: Claude Code brings a CronCreate job back when it resumes the session, but not a ScheduleWakeup (dynamic /loop) wakeup, which the device delivers itself once it is due and no process holds it.
 	CreatedBy string `json:"createdBy,omitempty"`
@@ -198,6 +204,9 @@ type AgentSession struct {
 	// WorkspaceAccess `workspaceAccess` read: the session's workspace is read-only for its agent and every command it runs, kept so by the worker's sandbox (a message channel's session, DEV-203); its temporary files go to a scratch directory outside the workspace. Absent: the session writes its workspace as usual.
 	WorkspaceAccess string `json:"workspaceAccess,omitempty"`
 
+	// Private `private` marks a privacy-mode chat its person started: it runs with workspaceAccess read in the worker's sandbox, Foundry's write tools and connector writes are withheld, no other session, summary, index or notice sees it, and the person's Done deletes it for good on the Server and the device (session_purges). Absent: an ordinary session.
+	Private bool `json:"private,omitempty"`
+
 	// ChannelOrigin The channel turn a session belongs to, for the session list (DEV-234): enough to mark the row and group its chat by source conversation.
 	ChannelOrigin *MessageChannelOriginSummary `json:"channelOrigin,omitempty"`
 
@@ -228,7 +237,7 @@ type AgentSession struct {
 	CodexReasoningEffort CodexReasoningEffort `json:"codexReasoningEffort,omitempty"`
 	CodexSandboxMode     CodexSandboxMode     `json:"codexSandboxMode,omitempty"`
 
-	// CodexApprovalPolicy Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request.
+	// CodexApprovalPolicy Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request. `on-request` asks the person; `auto-review` is on-request with Codex's own reviewer deciding in the person's place (its approvalsReviewer, auto_review).
 	CodexApprovalPolicy CodexApprovalPolicy `json:"codexApprovalPolicy,omitempty"`
 	CodexSpeed          CodexSpeed          `json:"codexSpeed,omitempty"`
 	Status              RunStatus           `json:"status"`
@@ -263,8 +272,11 @@ type AgentSession struct {
 	ActivityAt     string `json:"activityAt,omitempty"`
 	CompletedAt    string `json:"completedAt,omitempty"`
 	AnswerRevision string `json:"answerRevision,omitempty"`
-	CreatedLabel   string `json:"createdLabel"`
-	UpdatedLabel   string `json:"updatedLabel"`
+
+	// BackgroundWaitSince `backgroundWaitSince` is set while a running turn only waits: its agent has answered, and background work it started (commands, subagents) keeps the turn open for the session that created this one. A person reads it as an answered chat whose background work goes on, and a message goes in at once. Cleared as the agent continues or the turn ends.
+	BackgroundWaitSince string `json:"backgroundWaitSince,omitempty"`
+	CreatedLabel        string `json:"createdLabel"`
+	UpdatedLabel        string `json:"updatedLabel"`
 
 	// Scheduled `scheduled` is set while the agent holds timers that will wake the session; the store keeps it from the session's timer snapshots.
 	Scheduled *AgentSessionSchedule `json:"scheduled,omitempty"`
@@ -470,8 +482,11 @@ type AgentSessionScheduledTimer struct {
 	TimeZone   string `json:"timeZone,omitempty"`
 	NextFireAt string `json:"nextFireAt,omitempty"`
 
-	// FirstSeenAt `firstSeenAt` is when a snapshot first listed the timer: a recurring one ends ClaudeRecurringTimerMaxAge later.
+	// FirstSeenAt `firstSeenAt` is when a snapshot first listed the timer: a recurring one ends `maxAgeMs` later.
 	FirstSeenAt string `json:"firstSeenAt,omitempty"`
+
+	// MaxAgeMs `maxAgeMs` is the timer's age limit, as on AgentScheduledTask.
+	MaxAgeMs *int64 `json:"maxAgeMs,omitempty"`
 }
 
 // AgentSessionTimerFire One automatic, timer-driven turn that ran without a Foundry turn open.

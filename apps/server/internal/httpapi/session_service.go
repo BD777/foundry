@@ -30,6 +30,12 @@ func (s *Server) resolveNewSession(ctx context.Context, actor Actor, input *stor
 	assistantScope, assistantErr := s.paScope(ctx, actor)
 	isAssistant := assistantErr == nil
 	input.CreatedByUserID = actor.AccountID()
+	if input.Private {
+		if err := privateStartRefusal(actor, isAssistant, *input); err != nil {
+			return startResolution{}, err
+		}
+		input.WorkspaceAccess = store.SessionWorkspaceAccessRead
+	}
 	if actor.Agent() {
 		if strings.TrimSpace(input.NativeSessionID) != "" {
 			return startResolution{}, &statusError{http.StatusBadRequest, errors.New("nativeSessionId is not accepted from a session: continue a Foundry session with its messages endpoint or fork it with forkSessionId")}
@@ -40,6 +46,13 @@ func (s *Server) resolveNewSession(ctx context.Context, actor Actor, input *stor
 		}
 		input.ParentSessionID = actor.Identity.SessionID
 		input.Source = store.SessionSourceAgent
+	}
+	// A private chat has no children: one would read and write outside it.
+	if _, private := s.privateSessions.Owner(strings.TrimSpace(input.ParentSessionID)); private {
+		if s.privateActor(actor) {
+			return startResolution{}, &statusError{http.StatusForbidden, errors.New("a private chat starts no other sessions")}
+		}
+		return startResolution{}, &statusError{http.StatusBadRequest, store.ErrSessionParentNotFound}
 	}
 	if input.Verification {
 		input.Source = store.SessionSourceVerification
@@ -70,6 +83,11 @@ func (s *Server) resolveNewSession(ctx context.Context, actor Actor, input *stor
 		}
 		if err := workspaceRefusal(scope, input.WorkspaceID, store.WorkspaceRoleMember); err != nil {
 			return startResolution{}, err
+		}
+		if input.Private {
+			if err := s.privateWorkspaceRefusal(ctx, input.WorkspaceID); err != nil {
+				return startResolution{}, err
+			}
 		}
 	}
 	taskType, err := store.NormalizeModelTaskType(input.TaskType)
@@ -160,6 +178,10 @@ func (s *Server) applySessionFork(ctx context.Context, input *store.CreateAgentS
 	target, err := s.store.GetAgentSessionSummary(ctx, strings.TrimSpace(input.ForkSessionID))
 	if err != nil || !s.canReadSession(ctx, actor, target) {
 		return &statusError{http.StatusNotFound, fmt.Errorf("fork source session not found")}
+	}
+	// A private chat's history never leaves it.
+	if target.Private {
+		return &statusError{http.StatusConflict, errors.New("a private chat cannot be forked or handed off")}
 	}
 	// The store gives the fork its own native session, copied from the
 	// source's; it runs on the source's agent so that copy is on its device.

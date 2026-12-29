@@ -256,6 +256,21 @@
       ],
       "unevaluatedProperties": false
     },
+    "ChatDoneResult": {
+      "description": "The answer to a person's Done on a private chat (POST /api/chats/{id}/done). The Server has already deleted the session and everything it owns; `devicePending` says its device has not yet confirmed removing the session's local files (it is offline or the removal failed), which happens when the device next connects.",
+      "type": "object",
+      "required": ["sessionId", "devicePending"],
+      "properties": {
+        "sessionId": { "type": "string" },
+        "devicePending": { "type": "boolean" }
+      }
+    },
+    "SessionPurgeSummary": {
+      "description": "How many of the caller's own deleted private sessions in a workspace still wait for their device to remove their local files (GET /api/workspaces/{id}/session-purges; any viewer of the workspace may ask and learns only of their own). Holds no title or content.",
+      "type": "object",
+      "required": ["pending"],
+      "properties": { "pending": { "type": "integer" } }
+    },
     "ChatArchive": {
       "description": "Archive state is separate from execution status and never deletes history.",
       "type": "object",
@@ -8384,9 +8399,9 @@
       "enum": ["read-only", "workspace-write", "danger-full-access"]
     },
     "CodexApprovalPolicy": {
-      "description": "Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request.",
+      "description": "Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request. `on-request` asks the person; `auto-review` is on-request with Codex's own reviewer deciding in the person's place (its approvalsReviewer, auto_review).",
       "type": "string",
-      "enum": ["untrusted", "on-request", "never"]
+      "enum": ["untrusted", "on-request", "auto-review", "never"]
     },
     "ProfileOrigin": {
       "description": "`device` profiles are discovered by a daemon on one machine and cannot move.\n`server` profiles are control-plane records usable on any device they are\nenabled for.",
@@ -9064,6 +9079,10 @@
           "description": "The model's context window, once the runtime has reported it.",
           "type": "integer"
         },
+        "compactAt": {
+          "description": "`compactAt` is the size at which the runtime compacts the context on its own, once it has reported it. Claude Code compacts well before the window of most 1M models is full.",
+          "type": "integer"
+        },
         "model": {
           "description": "The model that served the request.",
           "type": "string"
@@ -9496,6 +9515,10 @@
           "description": "When Claude Code fires it next (ISO 8601), its id's offset included, as of the snapshot; readers recompute it from `schedule` (in `timeZone`) as time passes. For a one-time timer with `timeZone` it is the time it fires.",
           "type": "string"
         },
+        "maxAgeMs": {
+          "description": "`maxAgeMs` is the age at which Claude Code ends the recurring timer, as CronCreate reported it when it made the timer; 0 means never. Absent on timers of a Claude Code that did not report it (before 2.1.330), which end after seven days.",
+          "type": "integer"
+        },
         "createdBy": {
           "description": "`createdBy` is the Claude tool that made the timer, when the device saw the call: Claude Code brings a CronCreate job back when it resumes the session, but not a ScheduleWakeup (dynamic /loop) wakeup, which the device delivers itself once it is due and no process holds it.",
           "type": "string",
@@ -9535,8 +9558,12 @@
         },
         "nextFireAt": { "type": "string" },
         "firstSeenAt": {
-          "description": "`firstSeenAt` is when a snapshot first listed the timer: a recurring one ends ClaudeRecurringTimerMaxAge later.",
+          "description": "`firstSeenAt` is when a snapshot first listed the timer: a recurring one ends `maxAgeMs` later.",
           "type": "string"
+        },
+        "maxAgeMs": {
+          "description": "`maxAgeMs` is the timer's age limit, as on AgentScheduledTask.",
+          "type": "integer"
         }
       }
     },
@@ -10065,6 +10092,10 @@
               "type": "string",
               "enum": ["read"]
             },
+            "private": {
+              "description": "`private` marks a privacy-mode chat its person started: it runs with workspaceAccess read in the worker's sandbox, Foundry's write tools and connector writes are withheld, no other session, summary, index or notice sees it, and the person's Done deletes it for good on the Server and the device (session_purges). Absent: an ordinary session.",
+              "type": "boolean"
+            },
             "channelOrigin": {
               "description": "`channelOrigin` describes the message channel turn the session belongs to (DEV-234): its channel, source conversation, segment and latest message. Set only on a message channel's sessions.",
               "$ref": "#/$defs/MessageChannelOriginSummary"
@@ -10144,6 +10175,10 @@
             },
             "completedAt": { "type": "string" },
             "answerRevision": { "type": "string" },
+            "backgroundWaitSince": {
+              "description": "`backgroundWaitSince` is set while a running turn only waits: its agent has answered, and background work it started (commands, subagents) keeps the turn open for the session that created this one. A person reads it as an answered chat whose background work goes on, and a message goes in at once. Cleared as the agent continues or the turn ends.",
+              "type": "string"
+            },
             "createdLabel": { "type": "string" },
             "updatedLabel": { "type": "string" },
             "scheduled": {

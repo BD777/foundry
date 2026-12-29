@@ -528,13 +528,13 @@ export function agentSessionStatusLabel(session: AgentSession): string {
   if (session.status === "queued") {
     return i18n.t("chat:session.status.queued");
   }
-  if (session.status === "running") {
+  if (session.status === "running" && !session.backgroundWaitSince) {
     return i18n.t("chat:session.status.streaming");
   }
   if (agentSessionTerminalError(session)) {
     return i18n.t("chat:session.status.failed");
   }
-  if (session.status === "completed") {
+  if (session.status === "completed" || session.backgroundWaitSince) {
     return i18n.t("chat:session.status.completed");
   }
   if (session.status === "failed") {

@@ -29,6 +29,9 @@ import {
 } from "../dist/platform/provider-proxy.js";
 import { nativeSignIn } from "../dist/harness/native/native-sign-in.js";
 import {
+  antigravityCatalogProblem,
+  antigravityHealth,
+  clearAntigravityHealth,
   inspectAntigravity,
   readAntigravityCatalog,
   readAntigravityOfficialSkills,
@@ -235,7 +238,14 @@ esac
     `#!/usr/bin/env node
 const args = process.argv.slice(2);
 if (args[0] === "--version") console.log("1.5.15");
-else if (args[0] === "models") console.log("available");
+else if (args[0] === "models") {
+  const problem = ${JSON.stringify(join(root, "models-problem"))};
+  if (require("node:fs").existsSync(problem)) {
+    console.error("Fetching available models...\\n\\u001b[31mError: " + require("node:fs").readFileSync(problem, "utf8") + "\\u001b[0m");
+    process.exit(1);
+  }
+  console.log("available");
+}
 else if (args[0] === "usage") console.log(JSON.stringify({
   command: {
     name: "usage",
@@ -395,6 +405,33 @@ else if (args.at(-1) === "--login") {
         ["gemini-5h", 40, 300],
         ["gemini-weekly", 25, 10080],
       ],
+    );
+    // Any chat's account check has every login read again. A working one
+    // stays usable meanwhile: the composer sends nothing to an unavailable one.
+    clearAntigravityHealth();
+    assert.equal(antigravityHealth(id).status, "healthy");
+    // What agy itself says about the account is what the person reads.
+    writeFileSync(
+      join(root, "models-problem"),
+      "Eligibility check failed: This account is not eligible for Antigravity.",
+    );
+    const ineligible = await inspectAntigravity(id);
+    assert.equal(ineligible.status, "unavailable");
+    assert.equal(
+      ineligible.message,
+      "Antigravity: Eligibility check failed: This account is not eligible for Antigravity.",
+    );
+    clearAntigravityHealth();
+    assert.match(antigravityHealth(id).statusDetail, /^Checking/);
+    for (let i = 0; i < 200; i++) {
+      if (!/^Checking/.test(antigravityHealth(id).statusDetail)) break;
+      await new Promise((done) => setTimeout(done, 25));
+    }
+    assert.match(antigravityHealth(id).statusDetail, /not eligible/);
+    assert.match(antigravityCatalogProblem("", true), /did not answer in time/);
+    assert.match(
+      antigravityCatalogProblem("panic", false),
+      /could not read the model catalog/,
     );
     await step("sign_out");
     assert.throws(() => requireAntigravityLogin(id), /Sign in/);

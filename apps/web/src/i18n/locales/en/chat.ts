@@ -207,6 +207,8 @@ export const chat = {
     timerCount_other: "{{count}} timers",
     agentCount_one: "{{count}} agent",
     agentCount_other: "{{count}} agents",
+    taskCount_one: "{{count}} background task",
+    taskCount_other: "{{count}} background tasks",
     openPanel: "{{work}}: open the context panel",
     pauseAll: "Pause schedules",
     stopAll: "Stop controllable work ({{count}})",
@@ -352,6 +354,24 @@ export const chat = {
     nextSessionHint: "The conversation's next message starts a new session.",
     nextSessionDone: "The conversation's next message starts a new session.",
     nextSessionFailed: "Could not set a new session",
+  },
+  childChats: {
+    title: "Sub-sessions",
+    quiet: "{{count}} earlier",
+    openAlone: "Open on its own",
+    close: "Close the sub-session",
+    switch: "Switch sub-session, now {{title}}",
+    othersWaiting: "{{count}} more need you",
+    loadFailed: "The sub-session could not be opened",
+    state: {
+      needs_you: "Needs you",
+      failed: "Failed",
+      asking: "Waiting for an answer",
+      running: "Running",
+      unread: "New answer",
+      waiting_device: "Waiting for its device",
+      idle: "Nothing new",
+    },
   },
   waitingChildren: {
     tab: "Waiting {{count}}",
@@ -616,6 +636,35 @@ export const chat = {
     messageMissing:
       "That message is no longer in this chat. It may have been deleted or compacted away.",
   },
+  privateChat: {
+    unavailable: {
+      workerUpdate: "Update {{device}}'s Worker to start private chats.",
+      windows: "Private chats aren't supported on Windows.",
+      sandboxNotReady:
+        "{{device}}'s sandbox isn't ready: private chats need macOS, or Linux with bubblewrap.",
+      offline:
+        "{{device}} is offline: private chats start only while it's connected.",
+    },
+    noGroups: "Private chats stay out of groups",
+    note: "Private chat: the workspace is read-only for it, other agents, summaries and the Assistant don't see it, and Done deletes it for good.",
+    label: "Private chat",
+    done: "Done",
+    doneMenu: "Done and delete…",
+    confirmTitle: "Finish and delete this private chat?",
+    confirmBody:
+      "“{{title}}” and everything in it are deleted for good, on the server and on its device. This can't be undone.",
+    confirmRunning: "It is still working: it will be stopped first.",
+    confirm: "Delete for good",
+    busy: "Deleting…",
+    failed: "Could not delete the private chat",
+    deleted: "Private chat deleted",
+    deletedDevicePending:
+      "Private chat deleted. Its files on the device will be removed when the device reconnects.",
+    purgesPending_one:
+      "{{count}} deleted private chat waits for its device to remove its files",
+    purgesPending_other:
+      "{{count}} deleted private chats wait for their device to remove their files",
+  },
   onlyMine: {
     label: "Only my conversation",
     hidden_one: "Only my conversation · {{count}} turn hidden",
@@ -793,6 +842,8 @@ export const chat = {
       unknown: "—",
       contextHint:
         "The input of the session's latest model request, cache included, against its model's context window. Select for session details.",
+      contextCompactHint:
+        "The input of the session's latest model request, cache included, against the size at which the agent compacts it. Select for session details.",
       contextWindowPending:
         "The context window shows after this session's next turn on an updated worker. Select for session details.",
       contextMeter: "Context used",
@@ -800,6 +851,9 @@ export const chat = {
       full: "Context full; the agent compacts it or the next request may fail.",
       model: "Model",
       modelValue: "{{model}} · {{effort}}",
+      autoCompaction: "Auto-compaction",
+      compactAt: "At {{at}}",
+      compactAtOfWindow: "At {{at}} · model window {{window}}",
       window: "Context window",
       windowValue: "{{window}} · {{source}}",
       windowAdjusted:

@@ -25,6 +25,7 @@ const codexSandboxes: CodexSandboxMode[] = [
 const codexApprovals: CodexApprovalPolicy[] = [
   "untrusted",
   "on-request",
+  "auto-review",
   "never",
 ];
 const codexSpeeds: CodexSpeed[] = ["standard", "fast"];

@@ -7,10 +7,16 @@ export const calls = [];
 export const refused = new Set();
 /** Prompt text the fake Claude takes but never answers: its turn stays open. */
 export const held = new Set();
+/**
+ * What a running fake Claude can change: nothing until `supported`. `refuse`
+ * names the controls it refuses, with the reason. A call's `log` holds its
+ * controls and prompts in the order they reached it.
+ */
+export const controls = { supported: false, refuse: {} };
 let fresh = 0;
 
 export function query({ prompt, options }) {
-  const call = { sdk: "claude", options, prompts: [] };
+  const call = { sdk: "claude", options, prompts: [], log: [] };
   calls.push(call);
   const session = options.forkSession
     ? options.sessionId
@@ -18,6 +24,7 @@ export function query({ prompt, options }) {
   const stream = (async function* () {
     for await (const message of prompt) {
       call.prompts.push(message.message.content);
+      call.log.push(["prompt", message.message.content]);
       if (refused.has(options.resume)) {
         yield {
           type: "result",
@@ -52,6 +59,13 @@ export function query({ prompt, options }) {
     call.mcpServers = servers;
     return { added: Object.keys(servers), removed: [], errors: {} };
   };
+  if (controls.supported)
+    for (const name of ["setModel", "applyFlagSettings", "setPermissionMode"])
+      stream[name] = async (value) => {
+        call.log.push([name, value]);
+        if (controls.refuse[name]) throw new Error(controls.refuse[name]);
+        return name === "setPermissionMode" ? { mode: value } : undefined;
+      };
   return stream;
 }
 

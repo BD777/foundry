@@ -24,6 +24,7 @@ import {
   claudeOneShotFireAt,
   claudeTimerNextFire,
   cronTimeZone,
+  recurringTimerMaxAgeMs,
   type AgentScheduledTask,
 } from "@bd777/foundry-protocol";
 import { postJSON } from "../../transport/server-http.js";
@@ -63,8 +64,8 @@ export interface TimerRevivalInput {
   now: number;
 }
 
-/** Claude Code's age limit of a recurring timer (recurringMaxAgeMs). */
-export const claudeTimerMaxAgeMs = 7 * 24 * 60 * 60_000;
+/** A timer missed for longer than this is not caught up. */
+export const timerCatchUpLimitMs = 7 * 24 * 60 * 60_000;
 
 function time(value: string | undefined): number | undefined {
   const parsed = value ? Date.parse(value) : NaN;
@@ -107,10 +108,9 @@ export function planTimerRevival(
   const { task, held, orphan, startedAt, now } = input;
   if (held && !orphan) return { action: "native" };
   const heldAt = time(input.heldAt) ?? startedAt;
-  // Claude Code ends a recurring timer a week after it was made, and a
-  // timer missed for longer than that is not caught up.
+  // Claude Code ends a recurring timer at its age limit.
   const seenAt = time(input.seenAt) ?? heldAt;
-  if (task.recurring && now - seenAt >= claudeTimerMaxAgeMs)
+  if (task.recurring && now - seenAt >= recurringTimerMaxAgeMs(task))
     return { action: "done" };
   const firedAt = time(input.fired?.at);
   // A recurring timer is due from its last fire, or from when a process
@@ -122,7 +122,7 @@ export function planTimerRevival(
   if (input.fired && (time(input.fired.dueAt) === due || !task.recurring))
     return { action: "done" };
   if (due > now) return { action: "wait", at: due };
-  if (now - due >= claudeTimerMaxAgeMs) return { action: "done" };
+  if (now - due >= timerCatchUpLimitMs) return { action: "done" };
   // Late when its time passed before anything here could deliver it: this
   // worker started after it, or no process held it since before it.
   return { action: "fire", dueAt, catchUp: due < Math.max(startedAt, heldAt) };

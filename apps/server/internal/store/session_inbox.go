@@ -22,9 +22,13 @@ const (
 	// DeliveryTurnEnd waits for the turn to end and starts the next with
 	// every such message, unless the turn runs past the flush limit.
 	DeliveryTurnEnd = "turn_end"
+	// DeliveryNextTurn never starts a turn: it joins the running one at its
+	// next boundary, or goes with whatever else starts the next. Foundry's
+	// own: a sender cannot ask for it.
+	DeliveryNextTurn = "next_turn"
 )
 
-// ValidDelivery reports whether delivery is one of the three.
+// ValidDelivery reports whether delivery is one a sender can ask for.
 func ValidDelivery(delivery string) bool {
 	return delivery == DeliveryInterrupt || delivery == DeliveryBoundary || delivery == DeliveryTurnEnd
 }

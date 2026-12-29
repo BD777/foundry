@@ -45,6 +45,13 @@ func (h *DaemonHub) withSteerSender(ctx context.Context, event store.AgentSessio
 		metadata = *event.Metadata
 	}
 	metadata.SentBySessionID = sender
+	// A child's report says so structurally, as the one that starts a turn
+	// does: its text is written for the model.
+	if item, found, err := h.store.SessionInboxItem(ctx, event.SessionID, inputID); err != nil {
+		log.Printf("read source of steered message %s: %v", event.ID, err)
+	} else if found && item.InputSource != nil && item.InputSource.Kind == "child_report" {
+		metadata.InputSource = item.InputSource
+	}
 	event.Metadata = &metadata
 	return event
 }
@@ -95,7 +102,7 @@ func (s *Server) handleGetSessionLinks(w http.ResponseWriter, r *http.Request) {
 			writeResult(w, nil, err)
 			return
 		}
-		if workspaceRefusal(scope, session.WorkspaceID, store.WorkspaceRoleViewer) != nil {
+		if workspaceRefusal(scope, session.WorkspaceID, store.WorkspaceRoleViewer) != nil || privateHiddenFrom(actorFromContext(r.Context()), session) {
 			result.Missing = append(result.Missing, id)
 			continue
 		}

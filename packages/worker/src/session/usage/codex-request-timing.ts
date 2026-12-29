@@ -9,6 +9,8 @@ const toolItemTypes = new Set([
   "fileChange",
   "mcpToolCall",
   "webSearch",
+  "imageGeneration",
+  "sleep",
 ]);
 
 export function estimatedTimingReliable(

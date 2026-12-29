@@ -2,6 +2,7 @@ import type {
   ArchiveChatsInput as ChatArchiveInput,
   ArchiveChatsResult as ChatArchiveResult,
   AgentSession,
+  ChatDoneResult,
   ChatAttachment,
   ChatLayout,
   ChatQueue,
@@ -10,6 +11,7 @@ import type {
   EditChatQueueItemInput,
   TranscriptMessage,
   EnqueueChatMessageInput,
+  SessionPurgeSummary,
 } from "@bd777/foundry-protocol";
 import type { UploadChatAttachmentsInput } from "../api-types";
 import { apiBaseUrl } from "../lib/api-base-url";
@@ -365,4 +367,24 @@ export async function getArchivedChatCount(
     options,
   );
   return answer.count;
+}
+
+/**
+ * The person's Done on a private chat (a chat or session id): the server
+ * stops it if it runs, deletes it for good and asks its device to remove
+ * the session's files (`devicePending` until the device confirms).
+ */
+export function finishPrivateChat(id: string): Promise<ChatDoneResult> {
+  return request("POST", `/api/chats/${encodeURIComponent(id)}/done`);
+}
+
+/** Deleted private chats of a workspace whose device has not removed their files yet. */
+export function getSessionPurges(
+  workspaceId: string,
+  options: RequestOptions = {},
+): Promise<SessionPurgeSummary> {
+  return sharedGetJSON(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/session-purges`,
+    options,
+  );
 }

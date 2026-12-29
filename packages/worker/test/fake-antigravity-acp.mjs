@@ -37,8 +37,62 @@ const update = (text) =>
       },
     },
   });
+// A message of the conversation's step n, as agy names it. A model's step is
+// in the transcript as a PLANNER_RESPONSE; a failure's own message is not.
+const say = (step, text, by = "model") => {
+  if (by === "model") {
+    const logs = join(
+      process.argv[geminiFlagIndex + 1],
+      "antigravity-cli",
+      "brain",
+      sessionId,
+      ".system_generated",
+      "logs",
+    );
+    mkdirSync(logs, { recursive: true });
+    appendFileSync(
+      join(logs, "transcript.jsonl"),
+      JSON.stringify({
+        step_index: step,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        content: text,
+      }) + "\n",
+    );
+  }
+  send({
+    method: "session/update",
+    params: {
+      sessionId,
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text },
+        messageId: `step-${step}`,
+      },
+    },
+  });
+};
+const tool = (status) =>
+  send({
+    method: "session/update",
+    params: {
+      sessionId,
+      update: {
+        sessionUpdate:
+          status === "completed" ? "tool_call_update" : "tool_call",
+        toolCallId: "steered_tool",
+        title: "sleep 10",
+        kind: "execute",
+        status,
+      },
+    },
+  });
 let prompt;
 let expectReady;
+// Takes a prompt sent while a turn runs, as agy 1.6.5 does (DEV-431): the
+// prompt before it is answered at once, and the new one when the turn ends.
+let steered;
 for await (const line of createInterface({ input: process.stdin })) {
   const { method, id, params, result } = JSON.parse(line);
   if (method) appendFileSync("acp-methods", method + "\n");
@@ -49,12 +103,26 @@ for await (const line of createInterface({ input: process.stdin })) {
       agentCapabilities: {
         promptCapabilities: { image: true },
         loadSession: true,
-        sessionCapabilities: existsSync("load-only") ? {} : { resume: {} },
+        sessionCapabilities: existsSync("load-only")
+          ? {}
+          : { resume: {}, ...(existsSync("no-fork") ? {} : { fork: {} }) },
       },
     });
   } else if (
-    ["session/new", "session/resume", "session/load"].includes(method)
+    ["session/new", "session/resume", "session/load", "session/fork"].includes(
+      method,
+    )
   ) {
+    if (method === "session/fork" && params.sessionId !== "acp-source") {
+      send({
+        id,
+        error: {
+          code: -32002,
+          message: `Session not found: ${params.sessionId}`,
+        },
+      });
+      continue;
+    }
     assert.deepEqual(
       Object.keys(params).sort(),
       method === "session/new"
@@ -93,7 +161,8 @@ for await (const line of createInterface({ input: process.stdin })) {
         : "";
       setTimeout(() => writeFileSync(marker, content), wait);
     }
-    if (method !== "session/new") assert.equal(params.sessionId, sessionId);
+    if (method !== "session/new" && method !== "session/fork")
+      assert.equal(params.sessionId, sessionId);
     reply(id, {
       sessionId,
       modes: { currentModeId: "default" },
@@ -113,9 +182,58 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (method === "session/prompt") {
     assert.equal(params.sessionId, sessionId);
     if (expectReady) assert.ok(existsSync(expectReady), "ready before prompt");
+    if (steered) {
+      steered(id, params.prompt.map((block) => block.text).join(" + "));
+      continue;
+    }
     prompt = id;
     if (params.prompt[0].text === "wait") update("waiting");
-    else if (params.prompt[0].text === "bypass-perm") {
+    else if (params.prompt[0].text === "steer-tool") {
+      say(1, "working");
+      tool("in_progress");
+      steered = (next, text) => {
+        reply(prompt, {
+          stopReason: "end_turn",
+          usage: { inputTokens: 100, outputTokens: 10 },
+        });
+        tool("completed");
+        say(4, `read ${text}`);
+        reply(next, {
+          stopReason: "end_turn",
+          usage: { inputTokens: 200, outputTokens: 20 },
+        });
+      };
+    } else if (params.prompt[0].text === "steer-text") {
+      say(1, "1 2");
+      steered = (next, text) => {
+        reply(prompt, { stopReason: "end_turn" });
+        say(1, " 3");
+        say(3, `\n\nread ${text}`);
+        reply(next, { stopReason: "end_turn" });
+      };
+    } else if (params.prompt[0].text === "steer-refused") {
+      say(1, "working");
+      steered = (next) => {
+        send({
+          id: next,
+          error: {
+            code: -32600,
+            message: `Can't add this prompt to session ${sessionId}: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again`,
+          },
+        });
+        say(3, "finished alone");
+        reply(prompt, { stopReason: "end_turn" });
+      };
+    } else if (params.prompt[0].text === "steer-hold") {
+      say(1, "working");
+      steered = (next) => {
+        reply(prompt, { stopReason: "end_turn" });
+        prompt = next;
+      };
+    } else if (params.prompt[0].text === "unread") {
+      say(6, params.prompt.map((block) => block.text).join(" + "));
+      reply(id, { stopReason: "end_turn" });
+    } else if (params.prompt[0].text === "bypass-perm") {
       send({
         id: 74,
         method: "session/request_permission",
@@ -439,6 +557,10 @@ for await (const line of createInterface({ input: process.stdin })) {
           update(chunk);
           continue;
         }
+        if (chunk.step !== undefined) {
+          say(chunk.step, chunk.text, chunk.by);
+          continue;
+        }
         const toolCallId = `tool_${calls}_${index}`;
         send({
           method: "session/update",
@@ -521,6 +643,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     });
     update("bypass-approved");
     reply(prompt, { stopReason: "end_turn" });
-  } else if (method === "session/cancel")
+  } else if (method === "session/cancel") {
+    steered = undefined;
     reply(prompt, { stopReason: "cancelled" });
+  }
 }

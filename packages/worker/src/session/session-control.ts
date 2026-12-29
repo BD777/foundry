@@ -8,8 +8,10 @@ import type {
   ChatAttachment,
   SessionInputAnnotation,
   SteerDelivery,
+  TurnChoices,
 } from "@bd777/foundry-protocol";
-import { dispatchKey } from "./session-state.js";
+import { processLabels } from "@bd777/foundry-protocol";
+import { dispatchKey, type SessionEventEmitter } from "./session-state.js";
 
 export { ControlOutcomeUnknownError } from "../harness/agent-runtime/control-error.js";
 import { ControlOutcomeUnknownError } from "../harness/agent-runtime/control-error.js";
@@ -40,6 +42,40 @@ export interface SteerOptions {
   boundaryLimitMs?: number;
   /** The answer passages the message annotates; its text carries their wrapper. */
   annotations?: SessionInputAnnotation[];
+  /** The run choices the person changed with the message (DEV-430). */
+  choices?: TurnChoices;
+}
+
+/**
+ * A steer target that gives the turn the choices a message brings before the
+ * message itself, so the request that reads it runs with them. `take`
+ * applies them and returns those that wait for the next turn, which the
+ * person is told of; the message goes in either way.
+ */
+export function takingChoices(
+  target: ActiveSessionSteerTarget,
+  take: (choices: TurnChoices) => Promise<string[]> | string[],
+  emit: SessionEventEmitter,
+): ActiveSessionSteerTarget {
+  return {
+    ...target,
+    steer: async (message, attachments, steerId, sentBySessionId, options) => {
+      const waiting = options?.choices ? await take(options.choices) : [];
+      await target.steer(
+        message,
+        attachments,
+        steerId,
+        sentBySessionId,
+        options,
+      );
+      if (waiting.length > 0)
+        void emit(
+          processLabels.notice,
+          `Not applied to this turn: ${waiting.join("; ")}. The next turn starts with them.`,
+          "warning",
+        ).catch(() => {});
+    },
+  };
 }
 
 /**

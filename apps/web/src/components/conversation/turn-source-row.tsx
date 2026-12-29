@@ -7,7 +7,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type {
   AgentBackgroundTaskOutput,
@@ -29,6 +29,7 @@ import { CodeBlock, codeBlockActionClass } from "../ui/code-block";
 import { LoadingState } from "../ui/loading";
 import { AnnotatedText } from "./annotation-reference";
 import { MarkdownContent } from "./markdown-content";
+import { markdownPreview } from "./markdown-preview";
 import { RelayedMessage } from "./relayed-message";
 import {
   continuationTitle,
@@ -41,6 +42,7 @@ import type {
   ConversationBackgroundTask,
 } from "./conversation-types";
 import { MetaLine } from "../ui/meta-line";
+import { TraceChevron } from "../ui/trace";
 
 const sourceIcons: Partial<Record<TurnSource["kind"], LucideIcon>> = {
   session: MessagesSquare,
@@ -158,8 +160,21 @@ function SourceLabel({
             onOpenSession={onOpenSession}
           />
         );
-      if (source.notices && source.notices.length > 1)
-        return <span>{t("turnSource.notices.inbox_batch")}</span>;
+      if (source.notices && source.notices.length > 1) {
+        const names = [
+          ...new Set(source.notices.flatMap(({ title }) => title || [])),
+        ];
+        return (
+          <MetaLine as="span" separatorClassName="font-normal">
+            <span>{t("turnSource.notices.inbox_batch")}</span>
+            {names.length ? (
+              <span className="font-normal text-ink-muted">
+                {names.join(t("turnSource.nameSeparator"))}
+              </span>
+            ) : null}
+          </MetaLine>
+        );
+      }
       return <span>{t("turnSource.notice")}</span>;
     case "automatic":
       return (
@@ -673,9 +688,11 @@ function SourceDetails({ source }: { source: TurnSource }) {
  */
 export function TurnSourceRow({
   message,
+  onToggleTurn,
   source,
 }: {
   message: ChatMessageItem;
+  onToggleTurn?: (inputId: string) => void;
   source: TurnSource;
 }) {
   if (source.relay)
@@ -707,14 +724,58 @@ export function TurnSourceRow({
       </div>
     );
 
-  return <SystemSourceRow message={message} source={source} />;
+  return (
+    <SystemSourceRow
+      message={message}
+      onToggleTurn={onToggleTurn}
+      source={source}
+    />
+  );
+}
+
+/** Opens or closes a compact turn, named for what it does. */
+function CompactTurnToggle({
+  onToggle,
+  opened,
+}: {
+  onToggle: () => void;
+  opened: boolean;
+}) {
+  const { t } = useTranslation("conversation");
+  return (
+    <Button
+      aria-expanded={opened}
+      className="group/trace -my-1 ml-auto h-6 flex-none gap-1 px-1.5 text-xs text-ink-muted"
+      onClick={onToggle}
+      size="sm"
+      variant="ghost"
+    >
+      {t(opened ? "turnSource.closeTurn" : "turnSource.openTurn")}
+      <TraceChevron size={13} />
+    </Button>
+  );
+}
+
+/** The start of what a compact turn answered, two lines at most. */
+function CompactTurnAnswer({ answer }: { answer: string }) {
+  const { t } = useTranslation("conversation");
+  const preview = useMemo(() => markdownPreview(answer), [answer]);
+  return (
+    <p className="line-clamp-2 min-w-0 text-sm leading-[1.5] text-ink [overflow-wrap:anywhere]">
+      {preview?.kind === "text"
+        ? preview.text
+        : t("turnSource.turnWithoutText")}
+    </p>
+  );
 }
 
 function SystemSourceRow({
   message,
+  onToggleTurn,
   source,
 }: {
   message: ChatMessageItem;
+  onToggleTurn?: (inputId: string) => void;
   source: TurnSource;
 }) {
   const { t } = useTranslation("conversation");
@@ -743,6 +804,8 @@ function SystemSourceRow({
   const [open, setOpen] = useState(false);
   const when = message.at ? new Date(message.at) : undefined;
   const validWhen = when && !Number.isNaN(when.getTime()) ? when : undefined;
+  const { compactTurn } = message;
+  const closed = Boolean(compactTurn && !compactTurn.opened);
   return (
     <section
       className="fdy-chat-turn-source flex min-w-0 items-start gap-2.5 rounded-lg bg-panel-soft px-3 py-2 text-sm"
@@ -773,8 +836,17 @@ function SystemSourceRow({
               {clockTime(validWhen, { date: "2-digit", hour12: false })}
             </time>
           ) : null}
+          {compactTurn && onToggleTurn ? (
+            <CompactTurnToggle
+              onToggle={() => onToggleTurn(message.id)}
+              opened={compactTurn.opened}
+            />
+          ) : null}
         </div>
-        {!continuation && text ? (
+        {closed && compactTurn ? (
+          <CompactTurnAnswer answer={compactTurn.answer} />
+        ) : null}
+        {!closed && !continuation && text ? (
           reportSession && message.at && reportCut(text) ? (
             <ReportBody
               at={message.at}
@@ -786,7 +858,7 @@ function SystemSourceRow({
             <SourceBody markdown={markdownBody} text={text} />
           )
         ) : null}
-        {source.notices?.map((entry, index, entries) =>
+        {(closed ? undefined : source.notices)?.map((entry, index, entries) =>
           entries.length > 1 || entry.body ? (
             <div className="grid min-w-0 gap-1" key={index}>
               {entries.length > 1 ? (

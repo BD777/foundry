@@ -252,7 +252,7 @@ export async function checkItemSidebar(stack, page, assistant, screenshots) {
   const holderRow = article.getByRole("link").filter({
     has: page.getByText("Following session", { exact: true }),
   });
-  await holderRow.getByText(/Idle · opus High/).waitFor();
+  await holderRow.getByText(/Idle · Opus High/).waitFor();
   const review = needsYou.getByRole("button", { name: /^Review NDB/ });
   await review.press("Enter");
   const needsDialog = page.getByRole("dialog", { name: "Needs you" });

@@ -244,7 +244,7 @@ export class HostExecutions {
       request.message,
       request.attachments,
       request.sentBySessionId,
-      request.delivery || request.annotations?.length
+      request.delivery || request.annotations?.length || request.choices
         ? {
             ...(request.delivery
               ? {
@@ -255,6 +255,7 @@ export class HostExecutions {
             ...(request.annotations?.length
               ? { annotations: request.annotations }
               : {}),
+            ...(request.choices ? { choices: request.choices } : {}),
           }
         : undefined,
     );

@@ -108,10 +108,13 @@ export function ChatDetailSplitPane({
     [setDetailWidth],
   );
 
+  // Too narrow for both, the detail takes the conversation's place. The rule
+  // reaches this pane's own first child only: the detail may hold a whole
+  // chat with a pane of its own.
   return (
     <div
       className={cn(
-        "fdy-chat-thread-layout group/layout relative grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] data-[detail-open=true]:grid-cols-[minmax(0,1fr)_9px_clamp(360px,var(--fdy-chat-detail-width),min(72%,920px))] data-[detail-open=true]:@max-[840px]/chat-thread:grid-cols-[minmax(0,1fr)] data-[resizing=true]:select-none",
+        "fdy-chat-thread-layout group/layout relative grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)] data-[detail-open=true]:grid-cols-[minmax(0,1fr)_9px_clamp(360px,var(--fdy-chat-detail-width),min(72%,920px))] data-[detail-open=true]:@max-[840px]/chat-thread:grid-cols-[minmax(0,1fr)] data-[detail-open=true]:@max-[840px]/chat-thread:[&>:first-child]:hidden data-[resizing=true]:select-none",
         detailSize === "reading"
           ? "data-[detail-open=true]:[--fdy-chat-detail-width:min(60%,680px)]"
           : "data-[detail-open=true]:[--fdy-chat-detail-width:min(44%,680px)]",

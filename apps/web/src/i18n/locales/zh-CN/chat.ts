@@ -199,6 +199,8 @@ export const chat: Translation<typeof en> = {
     timerCount_other: "{{count}} 项定时任务",
     agentCount_one: "{{count}} 个 Agent",
     agentCount_other: "{{count}} 个 Agent",
+    taskCount_one: "{{count}} 项后台任务",
+    taskCount_other: "{{count}} 项后台任务",
     openPanel: "{{work}}：打开上下文面板",
     pauseAll: "暂停全部定时",
     stopAll: "停止可控制工作（{{count}}）",
@@ -339,6 +341,24 @@ export const chat: Translation<typeof en> = {
     nextSessionHint: "这条会话的下一条消息会开启新会话。",
     nextSessionDone: "下一条消息会开启新会话。",
     nextSessionFailed: "无法设置新会话",
+  },
+  childChats: {
+    title: "子会话",
+    quiet: "更早的 {{count}} 个",
+    openAlone: "单独打开",
+    close: "关闭旁边的子会话",
+    switch: "切换子会话，当前是 {{title}}",
+    othersWaiting: "另有 {{count}} 个等你",
+    loadFailed: "子会话打开失败",
+    state: {
+      needs_you: "等你",
+      failed: "出错了",
+      asking: "在等回答",
+      running: "在跑",
+      unread: "有新结果",
+      waiting_device: "等设备上线",
+      idle: "没有新消息",
+    },
   },
   waitingChildren: {
     tab: "等待 {{count}}",
@@ -578,6 +598,32 @@ export const chat: Translation<typeof en> = {
     start: "对话开始",
     messageMissing: "这条消息已不在此对话中，可能已被删除或压缩。",
   },
+  privateChat: {
+    unavailable: {
+      workerUpdate: "更新 {{device}} 的 Worker 后才能开始隐私对话。",
+      windows: "Windows 不支持隐私对话。",
+      sandboxNotReady:
+        "{{device}} 的沙箱未就绪：隐私对话需要 macOS，或安装了 bubblewrap 的 Linux。",
+      offline: "{{device}} 已离线：设备连接时才能开始隐私对话。",
+    },
+    noGroups: "隐私对话不能放入分组",
+    note: "隐私对话：工作区对它只读，其他 Agent、摘要和助理都看不到它，点「完成」后永久删除。",
+    label: "隐私对话",
+    done: "完成",
+    doneMenu: "完成并删除…",
+    confirmTitle: "结束并删除这个隐私对话？",
+    confirmBody:
+      "「{{title}}」及其全部内容将从服务器和设备上永久删除，无法恢复。",
+    confirmRunning: "它仍在运行，会先停止。",
+    confirm: "永久删除",
+    busy: "正在删除…",
+    failed: "无法删除隐私对话",
+    deleted: "隐私对话已删除",
+    deletedDevicePending:
+      "隐私对话已删除。设备重新连接后会删除它在设备上的文件。",
+    purgesPending_one: "{{count}} 个已删除的隐私对话等待设备删除本地文件",
+    purgesPending_other: "{{count}} 个已删除的隐私对话等待设备删除本地文件",
+  },
   onlyMine: {
     label: "只看我的对话",
     hidden_one: "只看我的对话 · 已隐藏 {{count}} 个回合",
@@ -746,6 +792,8 @@ export const chat: Translation<typeof en> = {
       unknown: "—",
       contextHint:
         "会话最近一次模型请求的输入（含缓存）占模型上下文窗口的多少。点击查看会话详情。",
+      contextCompactHint:
+        "会话最近一次模型请求的输入（含缓存）离 agent 自动压缩还有多远。点击查看会话详情。",
       contextWindowPending:
         "上下文窗口会在本会话下一轮（由已更新的 Worker 运行）后显示。点击查看会话详情。",
       contextMeter: "已用上下文",
@@ -753,6 +801,9 @@ export const chat: Translation<typeof en> = {
       full: "上下文已满，agent 会压缩上下文，否则下一次请求可能失败。",
       model: "模型",
       modelValue: "{{model}} · {{effort}}",
+      autoCompaction: "自动压缩",
+      compactAt: "到 {{at}} 时",
+      compactAtOfWindow: "到 {{at}} 时 · 模型窗口 {{window}}",
       window: "上下文窗口",
       windowValue: "{{window}} · {{source}}",
       windowAdjusted:

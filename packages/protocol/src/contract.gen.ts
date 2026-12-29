@@ -129,6 +129,15 @@ interface components {
         status?: components["schemas"]["RunStatus"];
         readonly: boolean;
       };
+    /** @description The answer to a person's Done on a private chat (POST /api/chats/{id}/done). The Server has already deleted the session and everything it owns; `devicePending` says its device has not yet confirmed removing the session's local files (it is offline or the removal failed), which happens when the device next connects. */
+    ChatDoneResult: {
+      sessionId: string;
+      devicePending: boolean;
+    };
+    /** @description How many of the caller's own deleted private sessions in a workspace still wait for their device to remove their local files (GET /api/workspaces/{id}/session-purges; any viewer of the workspace may ask and learns only of their own). Holds no title or content. */
+    SessionPurgeSummary: {
+      pending: number;
+    };
     /** @description Archive state is separate from execution status and never deletes history. */
     ChatArchive: {
       archivedByLabel?: string;
@@ -4391,10 +4400,10 @@ interface components {
     /** @enum {string} */
     CodexSandboxMode: "read-only" | "workspace-write" | "danger-full-access";
     /**
-     * @description Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request.
+     * @description Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request. `on-request` asks the person; `auto-review` is on-request with Codex's own reviewer deciding in the person's place (its approvalsReviewer, auto_review).
      * @enum {string}
      */
-    CodexApprovalPolicy: "untrusted" | "on-request" | "never";
+    CodexApprovalPolicy: "untrusted" | "on-request" | "auto-review" | "never";
     /**
      * @description `device` profiles are discovered by a daemon on one machine and cannot move.
      *     `server` profiles are control-plane records usable on any device they are
@@ -4800,6 +4809,11 @@ interface components {
        * @description The model's context window, once the runtime has reported it.
        */
       contextWindow?: number;
+      /**
+       * Format: int64
+       * @description `compactAt` is the size at which the runtime compacts the context on its own, once it has reported it. Claude Code compacts well before the window of most 1M models is full.
+       */
+      compactAt?: number;
       /** @description The model that served the request. */
       model?: string;
       /** @description Present when the runtime compacted the context. */
@@ -5082,6 +5096,11 @@ interface components {
       /** @description When Claude Code fires it next (ISO 8601), its id's offset included, as of the snapshot; readers recompute it from `schedule` (in `timeZone`) as time passes. For a one-time timer with `timeZone` it is the time it fires. */
       nextFireAt?: string;
       /**
+       * Format: int64
+       * @description `maxAgeMs` is the age at which Claude Code ends the recurring timer, as CronCreate reported it when it made the timer; 0 means never. Absent on timers of a Claude Code that did not report it (before 2.1.330), which end after seven days.
+       */
+      maxAgeMs?: number;
+      /**
        * @description `createdBy` is the Claude tool that made the timer, when the device saw the call: Claude Code brings a CronCreate job back when it resumes the session, but not a ScheduleWakeup (dynamic /loop) wakeup, which the device delivers itself once it is due and no process holds it.
        * @enum {string}
        */
@@ -5102,8 +5121,13 @@ interface components {
       /** @description `timeZone` is the agent process's zone, as on AgentScheduledTask. */
       timeZone?: string;
       nextFireAt?: string;
-      /** @description `firstSeenAt` is when a snapshot first listed the timer: a recurring one ends ClaudeRecurringTimerMaxAge later. */
+      /** @description `firstSeenAt` is when a snapshot first listed the timer: a recurring one ends `maxAgeMs` later. */
       firstSeenAt?: string;
+      /**
+       * Format: int64
+       * @description `maxAgeMs` is the timer's age limit, as on AgentScheduledTask.
+       */
+      maxAgeMs?: number;
     };
     /** @description A background task whose end a continuation followed (DEV-249): the public fields a turn-source row names. Its command and output stay in the member-only output read, so events never carry them. */
     AgentSessionTimerFireTask: {
@@ -5420,6 +5444,8 @@ interface components {
        * @enum {string}
        */
       workspaceAccess?: "read";
+      /** @description `private` marks a privacy-mode chat its person started: it runs with workspaceAccess read in the worker's sandbox, Foundry's write tools and connector writes are withheld, no other session, summary, index or notice sees it, and the person's Done deletes it for good on the Server and the device (session_purges). Absent: an ordinary session. */
+      private?: boolean;
       /** @description `channelOrigin` describes the message channel turn the session belongs to (DEV-234): its channel, source conversation, segment and latest message. Set only on a message channel's sessions. */
       channelOrigin?: components["schemas"]["MessageChannelOriginSummary"];
       /** @description `parentSessionId` records orchestration lineage: the agent session that created this one. Empty for human/browser chats. It is a record for display and limits, never a source of permission. */
@@ -5470,6 +5496,8 @@ interface components {
       activityAt?: string;
       completedAt?: string;
       answerRevision?: string;
+      /** @description `backgroundWaitSince` is set while a running turn only waits: its agent has answered, and background work it started (commands, subagents) keeps the turn open for the session that created this one. A person reads it as an answered chat whose background work goes on, and a message goes in at once. Cleared as the agent continues or the turn ends. */
+      backgroundWaitSince?: string;
       createdLabel: string;
       updatedLabel: string;
       /** @description `scheduled` is set while the agent holds timers that will wake the session; the store keeps it from the session's timer snapshots. */
@@ -5969,6 +5997,8 @@ export type AssistantFileMove = components["schemas"]["AssistantFileMove"];
 export type AssistantInstructionsDefault =
   components["schemas"]["AssistantInstructionsDefault"];
 export type ChatThread = components["schemas"]["ChatThread"];
+export type ChatDoneResult = components["schemas"]["ChatDoneResult"];
+export type SessionPurgeSummary = components["schemas"]["SessionPurgeSummary"];
 export type ChatArchive = components["schemas"]["ChatArchive"];
 export type NativeArchiveItem = components["schemas"]["NativeArchiveItem"];
 export type NativeArchiveDesired =

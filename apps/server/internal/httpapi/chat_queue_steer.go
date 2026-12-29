@@ -295,7 +295,7 @@ func (s *Server) placeChatSteers(ctx context.Context, ref store.ChatQueueRef, tr
 	}
 	now := time.Now()
 	for _, item := range held {
-		if !caps.SupportsDelivery(item.Delivery) {
+		if !caps.SupportsDelivery(item.Delivery) || s.startsNextTurn(item, session) {
 			s.waitForTurnEnd(ctx, ref, item.ID)
 			continue
 		}
@@ -308,9 +308,17 @@ func (s *Server) placeChatSteers(ctx context.Context, ref store.ChatQueueRef, tr
 		if !due {
 			continue
 		}
-		steered, err := s.steerChatQueueItem(ctx, ref.WorkspaceID, ref.ChatID, item.ID, store.DeliveryInterrupt)
+		delivery := store.DeliveryInterrupt
+		if caps.Steer.NativeBoundary {
+			// There an interrupt cancels the running tools; only the person's does.
+			delivery = item.Delivery
+		}
+		steered, err := s.steerChatQueueItem(ctx, ref.WorkspaceID, ref.ChatID, item.ID, delivery)
 		if err == nil {
 			s.chats.queueChanged(steered)
+			continue
+		}
+		if errors.Is(err, errSwitchWaitsForTurn) {
 			continue
 		}
 		if errors.Is(err, errRuntimeNotSteerable) {

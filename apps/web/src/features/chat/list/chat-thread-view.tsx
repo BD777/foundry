@@ -49,6 +49,7 @@ import {
   CHAT_LIST_MAX_WIDTH,
 } from "./chat-list-width";
 import { Skeleton, Spinner } from "../../../components/ui/loading";
+import { sessionPurges, useLive } from "../../../live";
 import { cn } from "../../../lib/cn";
 import { dropLineClass, dropTargetClass } from "./chat-list-styles";
 
@@ -61,6 +62,7 @@ export const ChatSidebar = memo(function ChatSidebar({
   onNewChat,
   onChatsDeleted,
   onArchive,
+  onFinishPrivateChat,
   archiveCount = 0,
   readOnly = false,
   newChatDisabledReason,
@@ -88,6 +90,11 @@ export const ChatSidebar = memo(function ChatSidebar({
   chats: ChatListItem[];
   onNewChat: () => void;
   onChatsDeleted?: (chatIds: string[]) => Promise<void>;
+  /** A private chat's Done, from its row's menu. */
+  onFinishPrivateChat?: (
+    chat: ChatListItem,
+    returnFocusTo: HTMLElement | null,
+  ) => void;
   /** Viewers browse chats but cannot start, rename, move or group them. */
   readOnly?: boolean;
   /** Why no chat can be started now, said under the list's header. */
@@ -118,6 +125,13 @@ export const ChatSidebar = memo(function ChatSidebar({
   const reading = Boolean(workspaceId) && !channelWorkspace && !layout.error;
   const firstLoad = reading && !layout.loaded;
   const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set());
+  // Deleted private chats whose device has not removed their files yet.
+  const purges = useLive(
+    sessionPurges,
+    { workspaceId },
+    { enabled: Boolean(workspaceId) },
+  );
+  const pendingPurges = purges.data?.pending ?? 0;
   const groupState = useMemo(
     () => layoutGroupState(layout.layout, layout.collapsed),
     [layout.layout, layout.collapsed],
@@ -196,7 +210,14 @@ export const ChatSidebar = memo(function ChatSidebar({
     layout.change((current) => moveChat(current, chatId, target, ids));
     if (target.groupId) layout.expand(target.groupId);
   };
-  const drag = useChatListDrag(editable && !editingGroupId, move);
+  // The server keeps private chats out of groups: they move only ungrouped.
+  const drag = useChatListDrag(
+    editable && !editingGroupId,
+    move,
+    (chatId, target) =>
+      !target.groupId ||
+      !sorted.some((chat) => chat.id === chatId && chat.private),
+  );
   const createGroup = (chatId?: string) => {
     if (!editable) return;
     const id = crypto.randomUUID();
@@ -255,6 +276,11 @@ export const ChatSidebar = memo(function ChatSidebar({
                   archiveOpener.current = opener;
                   setArchiveInput({ chatIds: [chat.id] });
                 }
+              : undefined
+          }
+          onFinishPrivate={
+            chat.private && onFinishPrivateChat
+              ? (opener) => onFinishPrivateChat(chat, opener)
               : undefined
           }
           readOnly={readOnly}
@@ -530,6 +556,14 @@ export const ChatSidebar = memo(function ChatSidebar({
           </>
         )}
       </ScrollArea>
+      {pendingPurges > 0 ? (
+        <p
+          className="fdy-chat-purges-pending mx-4 mt-2 text-2xs leading-normal text-ink-faint"
+          role="status"
+        >
+          {t("privateChat.purgesPending", { count: pendingPurges })}
+        </p>
+      ) : null}
       <Button
         variant="ghost"
         className="m-2 flex-wrap items-center rounded-md active:scale-100"

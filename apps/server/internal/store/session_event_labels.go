@@ -53,6 +53,15 @@ const (
 	ProcessLabelUpdatedPlan            = "Updated plan"
 	ProcessLabelProcessingStep         = "Processing step"
 	ProcessLabelProcessedStep          = "Processed step"
+	ProcessLabelRunningHook            = "Running hook"
+	ProcessLabelSleeping               = "Sleeping"
+	ProcessLabelSlept                  = "Slept"
+	ProcessLabelGeneratingImage        = "Generating image"
+	ProcessLabelGeneratedImage         = "Generated image"
+	ProcessLabelReviewingApproval      = "Automatic review in progress"
+	ProcessLabelReviewApproved         = "Approved by automatic review"
+	ProcessLabelReviewDenied           = "Denied by automatic review"
+	ProcessLabelReviewUndecided        = "Automatic review ended without a decision"
 	ProcessLabelCommentary             = "Commentary"
 	ProcessLabelWaitingBackgroundTasks = "Waiting for background tasks"
 	ProcessLabelWaitingForSlot         = "Waiting for a slot"
@@ -71,28 +80,39 @@ const (
 // CompletedProcessLabels maps an in-progress label to the label its step
 // takes once done.
 var CompletedProcessLabels = map[string]string{
-	ProcessLabelThinking:       ProcessLabelThought,
-	ProcessLabelUsingTool:      ProcessLabelUsedTool,
-	ProcessLabelSearching:      ProcessLabelSearched,
-	ProcessLabelRunningCommand: ProcessLabelRanCommand,
-	ProcessLabelEditingFile:    ProcessLabelEditedFile,
-	ProcessLabelProcessingStep: ProcessLabelProcessedStep,
-	ProcessLabelWaitingForSlot: ProcessLabelWaitedForSlot,
+	ProcessLabelThinking:        ProcessLabelThought,
+	ProcessLabelUsingTool:       ProcessLabelUsedTool,
+	ProcessLabelSearching:       ProcessLabelSearched,
+	ProcessLabelRunningCommand:  ProcessLabelRanCommand,
+	ProcessLabelEditingFile:     ProcessLabelEditedFile,
+	ProcessLabelProcessingStep:  ProcessLabelProcessedStep,
+	ProcessLabelSleeping:        ProcessLabelSlept,
+	ProcessLabelGeneratingImage: ProcessLabelGeneratedImage,
+	ProcessLabelWaitingForSlot:  ProcessLabelWaitedForSlot,
+}
+
+// ContinuesTurnLabels are the events with which an agent whose turn only
+// waited for background work (AgentSession.BackgroundWaitSince) goes on: it
+// asks the model again, or took a message.
+var ContinuesTurnLabels = map[string]bool{
+	ProcessLabelRequestingModel: true,
+	EventLabelSteeredIntoTurn:   true,
 }
 
 // TranscriptHiddenProcessLabels are the labels of events the transcript
 // never shows as steps (transcriptHiddenProcessLabelKeys).
 var TranscriptHiddenProcessLabels = map[string]bool{
-	ProcessLabelStartingSubtask:     true,
-	ProcessLabelSubtaskRunning:      true,
-	ProcessLabelSubtaskCompleted:    true,
-	ProcessLabelSubtaskFailed:       true,
-	ProcessLabelTimerSync:           true,
-	ProcessLabelGoalSync:            true,
-	ProcessLabelBackgroundTasksSync: true,
-	ProcessLabelRecordedFile:        true,
-	ProcessLabelModelRequestUsage:   true,
-	ProcessLabelLoadedWorkspace:     true,
+	ProcessLabelStartingSubtask:        true,
+	ProcessLabelSubtaskRunning:         true,
+	ProcessLabelSubtaskCompleted:       true,
+	ProcessLabelSubtaskFailed:          true,
+	ProcessLabelTimerSync:              true,
+	ProcessLabelGoalSync:               true,
+	ProcessLabelBackgroundTasksSync:    true,
+	ProcessLabelWaitingBackgroundTasks: true,
+	ProcessLabelRecordedFile:           true,
+	ProcessLabelModelRequestUsage:      true,
+	ProcessLabelLoadedWorkspace:        true,
 }
 
 // HeartbeatProcessLabels are the status heartbeats the transcript shows
@@ -100,6 +120,7 @@ var TranscriptHiddenProcessLabels = map[string]bool{
 var HeartbeatProcessLabels = map[string]bool{
 	ProcessLabelRequestingModel:   true,
 	ProcessLabelCompactingContext: true,
+	ProcessLabelRunningHook:       true,
 }
 
 // IsTurnEndLabel reports a turn-end event's label (isTurnEndLabel).

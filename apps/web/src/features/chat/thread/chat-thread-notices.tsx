@@ -4,6 +4,8 @@ import {
   CircleAlert,
   Clock,
   LoaderCircle,
+  Lock,
+  SquareTerminal,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,27 +25,31 @@ type ChatSchedule = NonNullable<ChatSurfaceProps["schedule"]>;
 type ChatScheduleWakes = ChatSurfaceProps["scheduleWakes"];
 
 /**
- * How many timers and agents the chat's work list holds, above the input;
- * it opens the context panel, which lists them.
+ * How many timers and agents the chat's work list holds, and the background
+ * tasks an agent that answered still runs, above the input; it opens the
+ * context panel, which lists them.
  */
 export function ChatWorkCountNote({
   timers,
   agents,
+  tasks = 0,
   onOpen,
 }: {
   timers: number;
   agents: number;
+  tasks?: number;
   onOpen: () => void;
 }) {
   const { t } = useTranslation("chat");
-  if (!timers && !agents) return null;
+  if (!timers && !agents && !tasks) return null;
   const text = [
     timers ? t("work.timerCount", { count: timers }) : "",
     agents ? t("work.agentCount", { count: agents }) : "",
+    tasks ? t("work.taskCount", { count: tasks }) : "",
   ]
     .filter(Boolean)
     .join(" · ");
-  const Icon = timers ? Clock : Bot;
+  const Icon = timers ? Clock : agents ? Bot : SquareTerminal;
   return (
     <Button
       aria-label={t("work.openPanel", { work: text })}
@@ -143,6 +149,17 @@ export function ChatDeviceNote({
       }
       tone={onCancel ? "info" : "warning"}
     />
+  );
+}
+
+/** The line above the input of a new chat that will start private. */
+export function ChatPrivateNote() {
+  const { t } = useTranslation("chat");
+  return (
+    <p className="fdy-chat-private-note mb-1 flex max-w-full items-start gap-2 px-1 text-xs leading-normal text-ink-muted">
+      <Lock aria-hidden="true" className="mt-0.5 flex-none" size={14} />
+      <span className="min-w-0">{t("privateChat.note")}</span>
+    </p>
   );
 }
 

@@ -167,6 +167,7 @@ func (s *Server) listSessionsForMCP(call mcpCall) (string, error) {
 			query.WorkspaceID = parent.WorkspaceID
 		}
 	}
+	query.PrivateViewer = privateViewer(actor)
 	page, err := s.store.ListSessionPage(ctx, query)
 	if errors.Is(err, store.ErrSessionListCursor) {
 		return "", &statusError{http.StatusBadRequest, errors.New("unknown cursor: pass the nextCursor a previous list_sessions call returned")}
@@ -239,7 +240,7 @@ func (s *Server) listGroupSessionsForMCP(call mcpCall) (string, error) {
 			sessionIDs = append(sessionIDs, position.ChatID)
 		}
 	}
-	page, err := s.store.ListSessionPage(ctx, store.SessionListQuery{WorkspaceID: workspace, IDs: sessionIDs, Archived: "include"})
+	page, err := s.store.ListSessionPage(ctx, store.SessionListQuery{WorkspaceID: workspace, IDs: sessionIDs, Archived: "include", PrivateViewer: privateViewer(call.actor)})
 	if err != nil {
 		return "", err
 	}
@@ -357,7 +358,7 @@ func (s *Server) messageTarget(ctx context.Context, actor Actor, raw string) (st
 		caller, err := s.store.GetAgentSessionRecord(ctx, actor.Identity.SessionID)
 		if err == nil && caller.ParentSessionID != "" && inspectedID(raw) == caller.ParentSessionID {
 			parent, err := s.store.GetAgentSessionRecord(ctx, caller.ParentSessionID)
-			if errors.Is(err, store.ErrNotFound) {
+			if errors.Is(err, store.ErrNotFound) || (err == nil && privateHiddenFrom(actor, parent)) {
 				return store.AgentSession{}, inspectNotFound(caller.ParentSessionID)
 			}
 			if err != nil {

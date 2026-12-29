@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -57,6 +58,25 @@ func (s *Store) SaveChatLayout(ctx context.Context, input store.SaveChatLayoutIn
 			if foreign {
 				return store.ErrInvalidChatLayout
 			}
+		}
+		// A private chat never joins a group: deleting or archiving a group
+		// acts on its chats, and a private chat ends only by its person's Done.
+		currentGroup := make(map[string]string, len(current.Positions))
+		for _, position := range current.Positions {
+			currentGroup[position.ChatID] = position.GroupID
+		}
+		var regrouped []string
+		for _, position := range input.Layout.Positions {
+			if position.GroupID != "" && position.GroupID != currentGroup[position.ChatID] {
+				regrouped = append(regrouped, position.ChatID)
+			}
+		}
+		private, err := tx.privateChatIDs(ctx, input.WorkspaceID, regrouped)
+		if err != nil {
+			return err
+		}
+		if len(private) > 0 {
+			return fmt.Errorf("%w: a private chat is not put in a group", store.ErrInvalidChatLayout)
 		}
 		result = input.Layout
 		result.Revision = current.Revision + 1

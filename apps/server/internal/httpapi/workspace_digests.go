@@ -186,6 +186,10 @@ func (d digestSources) Collect(ctx context.Context, access workspacedigest.Acces
 	excluded := map[string]bool{}
 	kept := source.Sessions[:0]
 	for _, session := range source.Sessions {
+		// A private chat is in no summary (store.AgentSession.Private).
+		if session.Private {
+			continue
+		}
 		if inputs[session.Input.ID] {
 			excluded[session.ID] = true
 			if session.NativeSessionID != "" {

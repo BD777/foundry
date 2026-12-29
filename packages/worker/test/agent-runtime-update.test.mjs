@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { updateAgentRuntime } from "../dist/harness/agent-runtime/update-controller.js";
+import {
+  IncompatibleRuntimeError,
+  incompatibleTargetCooldownMs,
+  updateAgentRuntime,
+} from "../dist/harness/agent-runtime/update-controller.js";
 import {
   acquireRuntime,
   setRuntimeOwnerProvider,
@@ -200,4 +204,74 @@ test("known Claude processes do not block Codex updates and unknown owners stay 
     "codex",
   );
   assert.equal(processRuntime(["/custom/opaque-agent"]), undefined);
+});
+
+test("a refused version is tried again only after the cooldown; a newer one at once", async () => {
+  let now = 1_000_000;
+  let state;
+  let target = "2.1.353";
+  let sdkTarget = "0.3.354";
+  let updateCalls = 0;
+  let inspectCalls = 0;
+
+  const deps = {
+    now: () => now,
+    read: () => state,
+    write: (_id, next) => (state = { ...next }),
+    maintain: async () => () => {},
+    busy: () => false,
+  };
+  const adapter = {
+    id: "claude",
+    inspect: async () => {
+      inspectCalls++;
+      return {
+        current: "2.1.352",
+        target,
+        sdkTarget,
+        needed: true,
+      };
+    },
+    update: async (plan) => {
+      updateCalls++;
+      if (plan.target === "2.1.353") {
+        throw new IncompatibleRuntimeError(
+          "Claude Code 2.1.353 rejected by Limen (422).",
+        );
+      }
+    },
+  };
+
+  // Initial discovery tries 2.1.353 once and records it as incompatible.
+  await updateAgentRuntime(adapter, deps);
+  assert.equal(updateCalls, 1);
+  assert.equal(state.state, "failed");
+  assert.equal(state.current, "2.1.352");
+  assert.equal(state.incompatibleTarget, "2.1.353");
+  assert.match(state.detail, /422/);
+
+  // Next 6h+ check: still 2.1.353 -> inspects registry, skips update/probe.
+  now += 7 * 60 * 60_000;
+  await updateAgentRuntime(adapter, deps);
+  assert.equal(inspectCalls, 2);
+  assert.equal(updateCalls, 1, "same incompatible target is skipped");
+  assert.equal(state.state, "failed");
+  assert.equal(state.incompatibleTarget, "2.1.353");
+
+  // Once the cooldown elapses, the same target is retried once.
+  now += incompatibleTargetCooldownMs;
+  await updateAgentRuntime(adapter, deps);
+  assert.equal(updateCalls, 2, "retried once after cooldown");
+  assert.equal(state.state, "failed");
+
+  // When a newer target appears on the next 6h+ check, it runs and activates.
+  target = "2.1.354";
+  sdkTarget = "0.3.355";
+  now += 7 * 60 * 60_000;
+  await updateAgentRuntime(adapter, deps);
+  assert.equal(updateCalls, 3);
+  assert.equal(state.state, "current");
+  assert.equal(state.current, "2.1.354");
+  assert.equal(state.incompatibleTarget, undefined);
+  assert.equal(state.incompatibleUntil, undefined);
 });

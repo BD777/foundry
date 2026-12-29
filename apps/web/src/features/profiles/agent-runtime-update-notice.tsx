@@ -2,6 +2,7 @@ import type { NativeCli } from "@bd777/foundry-protocol";
 import { useTranslation } from "react-i18next";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { ClampedText } from "../../components/ui/clamped-text";
 
 /** Updates are managed by the worker; the user need not open a terminal. */
 export function AgentRuntimeUpdateNotice({
@@ -72,6 +73,11 @@ export function AgentRuntimeUpdateNotice({
               : state === "failed"
                 ? t("runtimeUpdates.failedHint")
                 : t("runtimeUpdates.automaticHint")}
+      {cli.generation && state === "failed" && cli.update?.detail ? (
+        <ClampedText clamp={3} className="mt-1" size="xs">
+          {cli.update.detail}
+        </ClampedText>
+      ) : null}
     </Alert>
   );
 }

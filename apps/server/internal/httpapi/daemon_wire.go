@@ -12,6 +12,8 @@ import (
 const (
 	wsNativeArchiveType            = "native_archive"
 	wsNativeArchiveResultType      = "native_archive_result"
+	wsSessionPurgeType             = "session_purge"
+	wsSessionPurgeResultType       = "session_purge_result"
 	wsServiceTunnelOpenType        = "service_tunnel_open"
 	wsContextPatchType             = "context_patch"
 	wsContextPatchedType           = "context_patched"
@@ -492,6 +494,9 @@ type wsSteerSessionPayload struct {
 	// boundary message waits.
 	Delivery        string `json:"delivery,omitempty"`
 	BoundaryLimitMs int64  `json:"boundaryLimitMs,omitempty"`
+	// Choices are the run choices the message changes, applied to the
+	// running turn where its runtime can (DEV-430).
+	Choices *store.SessionChoices `json:"choices,omitempty"`
 }
 
 type wsSessionSteeredPayload struct {

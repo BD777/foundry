@@ -17,11 +17,13 @@ import type {
   ObservedAccountUsage,
 } from "@bd777/foundry-protocol";
 import type { RuntimeKind } from "../../components/agent-runtime/runtime-mark";
+import type { ComposerPrivateMode } from "../../components/agent-runtime/agent-runtime-controls";
 import type { SlashSuggestion } from "../../components/ui/slash-menu";
 import type {
   ChatContextCardData,
   ChatRunningBackgroundWork,
 } from "./chat-types";
+import type { ChildChat } from "./context/child-chats";
 import type { ChatListStatus } from "./list/chat-list-state";
 import type { ChatTimerFire } from "./chat-types";
 import type { ChatUpdateTime } from "./chat-time";
@@ -57,10 +59,14 @@ export interface ChatListItem {
   waitingChildCount?: number;
   foundrySessionId: string;
   nativeSessionId?: string;
+  /** A private chat: a lock on its row, and Done instead of Archive. */
+  private?: boolean;
   renaming?: boolean;
   onRename: (title: string) => Promise<void>;
   onAutoRename: () => Promise<void>;
   onMarkUnread: () => void;
+  /** Its latest answer was seen outside its own page (beside another chat). */
+  onRead?: () => void;
   onNotify: (message: string, tone?: ToastTone) => void;
 }
 
@@ -97,11 +103,31 @@ export interface ChatThreadNotice {
   action?: { label: string; onSelect: () => void; showsList?: boolean };
 }
 
+/** What a chat open beside another knows of the chat that hosts it. */
+export interface ChatSideHost {
+  sessionId: string;
+  title: string;
+  /** Every child of the hosting chat, this one too, in the list's order. */
+  children: readonly ChildChat[];
+  onClose: () => void;
+  onOpenAlone: () => void;
+  onSelect: (child: ChildChat) => void;
+}
+
 export interface ChatSurfaceProps {
   workspaceChatRead?: { sessionId: string; revision: string };
   tracking?: { sessionId: string; title: string };
-  /** A source conversation hosted by another page, with no chat navigation. */
-  embedded?: { messageId?: string };
+  /**
+   * A conversation hosted by something else, with no chat navigation: a
+   * source conversation in a dialog, or (`side`) a child session beside the
+   * chat that started it.
+   */
+  embedded?: { messageId?: string; side?: ChatSideHost };
+  /**
+   * Shows a child session beside this chat. Without it the chat's children
+   * are links in its work list.
+   */
+  renderSideChat?: (host: ChatSideHost) => ReactNode;
   archiveCount?: number;
   onArchive?: (input: {
     chatIds?: string[];
@@ -117,6 +143,18 @@ export interface ChatSurfaceProps {
     onUndo: () => Promise<void>;
   };
   onChatsDeleted?: (chatIds: string[]) => Promise<void>;
+  /** A new chat may start private (the composer's toggle). */
+  privateDraft?: ComposerPrivateMode;
+  /**
+   * The open chat is private: its header says so and, with `onDone`,
+   * offers to finish and delete it.
+   */
+  privateChat?: { onDone?: () => void };
+  /** Finishes and deletes a private chat from its row's menu. */
+  onFinishPrivateChat?: (
+    chat: ChatListItem,
+    returnFocusTo: HTMLElement | null,
+  ) => void;
   workspaceId: string;
   /** Why the caller may only read this workspace's chats. */
   readOnlyReason?: string;

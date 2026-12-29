@@ -46,6 +46,15 @@ var chineseProcessLabels = map[string]string{
 	store.ProcessLabelRecordedFile:           "已记录文件",
 	store.ProcessLabelContextCompacted:       "原生会话已压缩上下文。",
 	store.ProcessLabelTranscriptTailUnloaded: "本地会话较大，当前仅载入前段记录，后续内容尚未载入。",
+	store.ProcessLabelRunningHook:            "正在运行 Hook",
+	store.ProcessLabelSleeping:               "休眠中",
+	store.ProcessLabelSlept:                  "已休眠",
+	store.ProcessLabelGeneratingImage:        "正在生成图片",
+	store.ProcessLabelGeneratedImage:         "已生成图片",
+	store.ProcessLabelReviewingApproval:      "自动审核中",
+	store.ProcessLabelReviewApproved:         "自动审核已批准",
+	store.ProcessLabelReviewDenied:           "自动审核已拒绝",
+	store.ProcessLabelReviewUndecided:        "自动审核未得出结论",
 }
 
 // cardProcessLabel is a worker label as a Feishu card shows it.

@@ -26,6 +26,8 @@ type queueDaemon struct {
 	tokens  []string // each run's session token
 	steered []wsSteerSessionPayload
 	goals   []wsSessionGoalControlPayload
+	// refusal, when set, answers every steer: the device did not take it.
+	refusal string
 	writeMu sync.Mutex
 }
 
@@ -75,8 +77,12 @@ func connectQueueDaemon(t *testing.T, serverURL, deviceID, workspaceID, provider
 				if err := json.Unmarshal(envelope.Payload, &payload); err == nil {
 					daemon.mu.Lock()
 					daemon.steered = append(daemon.steered, payload)
+					answer := map[string]any{"sessionId": payload.SessionID}
+					if daemon.refusal != "" {
+						answer["error"] = daemon.refusal
+					}
 					daemon.mu.Unlock()
-					daemon.write(envelope.ID, wsSessionSteeredType, map[string]any{"sessionId": payload.SessionID})
+					daemon.write(envelope.ID, wsSessionSteeredType, answer)
 				}
 			case wsControlSessionGoalType:
 				var payload wsSessionGoalControlPayload

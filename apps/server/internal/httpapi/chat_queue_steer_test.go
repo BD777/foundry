@@ -34,7 +34,7 @@ func (d *queueDaemon) toolEvent(sessionID, callID, status string) {
 // next with it.
 func TestChatQueueDeliveryModes(t *testing.T) {
 	t.Parallel()
-	for _, provider := range []string{"claude", "codex"} {
+	for _, provider := range []string{"claude", "codex", "antigravity"} {
 		t.Run(provider, func(t *testing.T) {
 			backing := newEmptyTestStore(t)
 			ctx := context.Background()
@@ -95,8 +95,8 @@ func TestChatQueueDeliveryModes(t *testing.T) {
 			if provider == "codex" && waited < chatBoundarySettle-100*time.Millisecond {
 				t.Fatalf("codex steered %v after the tool started, before it settled", waited)
 			}
-			if provider == "claude" && waited > chatBoundarySettle {
-				t.Fatalf("claude steered %v after the tool started", waited)
+			if provider != "codex" && waited > chatBoundarySettle {
+				t.Fatalf("%s steered %v after the tool started", provider, waited)
 			}
 			daemon.toolEvent(session.ID, "call_1", "completed")
 
@@ -111,6 +111,18 @@ func TestChatQueueDeliveryModes(t *testing.T) {
 			waitForTest(t, "the interrupt message to go in", func() bool {
 				return len(daemon.steeredTexts()) == 2
 			})
+			// Antigravity holds a boundary message itself; an interrupt there
+			// cancels what runs, so only the person's is one.
+			boundaryAs := store.DeliveryInterrupt
+			if provider == "antigravity" {
+				boundaryAs = store.DeliveryBoundary
+			}
+			daemon.mu.Lock()
+			deliveries := []string{daemon.steered[0].Delivery, daemon.steered[1].Delivery}
+			daemon.mu.Unlock()
+			if deliveries[0] != boundaryAs || deliveries[1] != store.DeliveryInterrupt {
+				t.Fatalf("deliveries = %v", deliveries)
+			}
 
 			// A boundary message whose turn ends first starts the next turn,
 			// ahead of one queued before it for the turn's end.

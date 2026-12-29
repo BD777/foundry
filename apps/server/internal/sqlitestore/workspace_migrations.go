@@ -408,6 +408,7 @@ var workspaceMigrationKeptColumns = map[string]string{
 	"feishu_gateway_grants.device_id":     "not carried: a Feishu grant of a session on the source device",
 	"resource_leases.holder_device_id":    "not carried: a device resource lease; preflight refuses running sessions, so none is held for work",
 	"resource_waits.device_id":            "not carried: waits of sessions, which preflight requires to have ended",
+	"session_purges.device_id":            "kept: a purged session's files are on the device that ran it, which still owes their removal",
 	// Device-wide: not the workspace's.
 	"agent_profiles.device_id":                     "the device's own accounts",
 	"deleted_workspaces.device_id":                 "a deletion from that device, kept for its folder",

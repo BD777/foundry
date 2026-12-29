@@ -153,6 +153,7 @@ export function Conversation(
           messages={messages}
           onlyMine={props.onlyMine}
           onHiddenTurnsChange={props.onHiddenTurnsChange}
+          childSessionIds={props.childSessionIds}
           onAnswerQuestion={props.readOnly ? undefined : onAnswerQuestion}
           threadKey={props.threadKey}
           turnOutlineHost={props.turnOutlineHost}

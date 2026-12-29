@@ -384,9 +384,6 @@ func (s *Store) createAgentSession(ctx context.Context, input store.CreateAgentS
 	if err != nil {
 		return store.AgentSession{}, "", err
 	}
-	if err := session.CheckSubscriptionChat(); err != nil {
-		return store.AgentSession{}, "", err
-	}
 	if err := s.saveAgentSession(ctx, session, now, now); err != nil {
 		return store.AgentSession{}, "", err
 	}
@@ -586,6 +583,7 @@ func (start sessionStart) record(id string, inputID string, now time.Time) store
 		ParentSessionID:           start.parent.ID,
 		IssueID:                   start.issueID,
 		WorkspaceAccess:           input.WorkspaceAccess,
+		Private:                   input.Private,
 		Model:                     strings.TrimSpace(input.Model),
 		WorkerGroupID:             strings.TrimSpace(input.WorkerGroupID),
 		DispatchID:                inputID,
@@ -899,23 +897,7 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 			}
 			session = next
 		}
-		if model := strings.TrimSpace(input.Model); model != "" {
-			session.Model = model
-			if !tx.workerGroupHoldsMember(ctx, session.WorkerGroupID, session.Provider, session.ProfileID, model) {
-				session.WorkerGroupID = ""
-			}
-		}
-		for target, value := range map[*string]string{
-			&session.AntigravityEffort:         input.AntigravityEffort,
-			&session.AntigravityPermissionMode: input.AntigravityPermissionMode,
-			&session.ClaudeEffort:              input.ClaudeEffort, &session.ClaudePermissionMode: input.ClaudePermissionMode,
-			&session.CodexReasoningEffort: input.CodexReasoningEffort, &session.CodexSandboxMode: input.CodexSandboxMode,
-			&session.CodexApprovalPolicy: input.CodexApprovalPolicy, &session.CodexSpeed: input.CodexSpeed,
-		} {
-			if value = strings.TrimSpace(value); value != "" && session.Source != store.SessionSourceVerification {
-				*target = value
-			}
-		}
+		tx.takeSessionChoices(ctx, &session, input.Choices())
 		now := time.Now().UTC()
 		inputID, err := tx.sessionInputID(ctx, input.InputID)
 		if err != nil {
@@ -936,9 +918,6 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 			SentBySessionID:       strings.TrimSpace(input.SentBySessionID),
 			ChannelOrigin:         input.ChannelOrigin,
 			InputSource:           input.InputSourceOf(),
-		}
-		if err := session.CheckSubscriptionChat(); err != nil {
-			return err
 		}
 		session.DispatchID = inputID
 		// What the native session missed is the server's to tell, never the
@@ -964,6 +943,117 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 		return nil
 	})
 	return result, err
+}
+
+// takeSessionChoices makes choices the session's own. A model its worker
+// group does not hold takes the session out of the group.
+func (s *Store) takeSessionChoices(ctx context.Context, session *store.AgentSession, choices store.SessionChoices) {
+	if model := strings.TrimSpace(choices.Model); model != "" {
+		session.Model = model
+		if !s.workerGroupHoldsMember(ctx, session.WorkerGroupID, session.Provider, session.ProfileID, model) {
+			session.WorkerGroupID = ""
+		}
+	}
+	for target, value := range map[*string]string{
+		&session.AntigravityEffort:         choices.AntigravityEffort,
+		&session.AntigravityPermissionMode: choices.AntigravityPermissionMode,
+		&session.ClaudeEffort:              choices.ClaudeEffort, &session.ClaudePermissionMode: choices.ClaudePermissionMode,
+		&session.CodexReasoningEffort: choices.CodexReasoningEffort, &session.CodexSandboxMode: choices.CodexSandboxMode,
+		&session.CodexApprovalPolicy: choices.CodexApprovalPolicy, &session.CodexSpeed: choices.CodexSpeed,
+	} {
+		if value = strings.TrimSpace(value); value != "" && session.Source != store.SessionSourceVerification {
+			*target = value
+		}
+	}
+}
+
+func (s *Store) SaveSessionChoices(ctx context.Context, sessionID string, choices store.SessionChoices) (store.AgentSession, bool, error) {
+	var result store.AgentSession
+	changed := false
+	err := s.withTx(ctx, func(tx *Store) error {
+		session, err := tx.GetAgentSessionRecord(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		result = session
+		choices := choices.ChangedFrom(session)
+		if choices == (store.SessionChoices{}) {
+			return nil
+		}
+		tx.takeSessionChoices(ctx, &session, choices)
+		if err := tx.saveAgentSession(ctx, session, time.Time{}, time.Now().UTC()); err != nil {
+			return err
+		}
+		result, changed = session, true
+		return nil
+	})
+	return result, changed, err
+}
+
+func (s *Store) SetSessionBackgroundWait(ctx context.Context, sessionID, since string) (store.AgentSession, bool, error) {
+	// Asked at every model request: one that changes nothing takes no write.
+	var recorded string
+	err := s.reader().QueryRowContext(ctx, `SELECT COALESCE(json_extract(payload_json, '$.backgroundWaitSince'), '') FROM agent_sessions WHERE id = ?`, sessionID).Scan(&recorded)
+	if err != nil {
+		return store.AgentSession{}, false, fmt.Errorf("read a session's background wait: %w", err)
+	}
+	if since == "" && recorded == "" {
+		return store.AgentSession{}, false, nil
+	}
+	var session store.AgentSession
+	changed := false
+	err = s.withTx(ctx, func(tx *Store) error {
+		var err error
+		if session, err = tx.GetAgentSessionRecord(ctx, sessionID); err != nil {
+			return err
+		}
+		if session.Status != "running" || (session.BackgroundWaitSince == "") == (since == "") {
+			return nil
+		}
+		session.BackgroundWaitSince = since
+		if since != "" {
+			session.AnswerRevision = session.ID + ":" + since
+		}
+		changed = true
+		return tx.saveAgentSession(ctx, session, time.Time{}, time.Now().UTC())
+	})
+	return session, changed && err == nil, err
+}
+
+// backgroundWaitEventWindow is how many of a session's newest events tell
+// whether it waits: only its subagents' reports follow the wait.
+const backgroundWaitEventWindow = 400
+
+func (s *Store) UnrecordedBackgroundWaits(ctx context.Context) (map[string]string, error) {
+	rows, err := s.reader().QueryContext(ctx, `SELECT session_id, label, created_at FROM (
+			SELECT events.session_id, json_extract(events.payload_json, '$.label') AS label, events.created_at,
+				ROW_NUMBER() OVER (PARTITION BY events.session_id ORDER BY events.created_at DESC, events.id DESC) AS position
+			FROM agent_sessions AS sessions JOIN agent_session_events AS events ON events.session_id = sessions.id
+			WHERE sessions.status = 'running' AND sessions.provider = 'claude'
+				AND COALESCE(json_extract(sessions.payload_json, '$.backgroundWaitSince'), '') = ''
+				AND events.created_at >= COALESCE(json_extract(sessions.payload_json, '$.startedAt'), ''))
+		WHERE position <= ? ORDER BY session_id, position`, backgroundWaitEventWindow)
+	if err != nil {
+		return nil, fmt.Errorf("list sessions waiting for background work: %w", err)
+	}
+	defer rows.Close()
+	waits, decided := map[string]string{}, map[string]bool{}
+	for rows.Next() {
+		var sessionID, label, at string
+		if err := rows.Scan(&sessionID, &label, &at); err != nil {
+			return nil, fmt.Errorf("read a session waiting for background work: %w", err)
+		}
+		if decided[sessionID] {
+			continue
+		}
+		if waiting := label == store.ProcessLabelWaitingBackgroundTasks; waiting || store.ContinuesTurnLabels[label] {
+			decided[sessionID] = true
+			if waiting {
+				waits[sessionID] = at
+			}
+		}
+	}
+	return waits, rows.Err()
 }
 
 func isTerminalAgentSession(status string) bool {
@@ -1216,7 +1306,9 @@ func (s *Store) completeAgentSession(ctx context.Context, id string, response st
 	}
 	session.CompletedAt = formatTime(now)
 	session.UpdatedLabel = "completed"
-	if session.Response != "" {
+	// A turn that only waited for background work ends with the answer its
+	// readers already had.
+	if session.Response != "" && (session.BackgroundWaitSince == "" || session.AnswerRevision == "") {
 		session.AnswerRevision = session.ID + ":" + session.CompletedAt
 	}
 	if session.Source == store.SessionSourceNaming && strings.TrimSpace(session.GroupNameTarget) == "" {

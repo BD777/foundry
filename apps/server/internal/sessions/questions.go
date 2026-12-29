@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"time"
@@ -14,6 +15,20 @@ const QuestionReplyOpen = "<send_user_message_question_reply>"
 
 const QuestionReplyClose = "</send_user_message_question_reply>"
 
+// LiteralText is text Codex must not read a skill or plugin mention in: as
+// JSON it escapes `$` and `@`, as Codex's own apps do (0.180), and parses
+// back to the same text. Only the answer can invoke something.
+type LiteralText string
+
+func (text LiteralText) MarshalJSON() ([]byte, error) {
+	encoded, err := json.Marshal(string(text))
+	if err != nil {
+		return nil, err
+	}
+	encoded = bytes.ReplaceAll(encoded, []byte("$"), []byte(`\u0024`))
+	return bytes.ReplaceAll(encoded, []byte("@"), []byte(`\u0040`)), nil
+}
+
 // FoundryAnswerPrompt normalizes old queued answers before delivery. Native
 // runners only interpret their reply envelope for their own prompts.
 func FoundryAnswerPrompt(prompt string, source *store.AgentSessionInputSource) string {
@@ -26,8 +41,8 @@ func FoundryAnswerPrompt(prompt string, source *store.AgentSessionInputSource) s
 	}
 	body, after, closed := strings.Cut(body, QuestionReplyClose)
 	var replies []struct {
-		Question string `json:"question"`
-		Answer   string `json:"answer"`
+		Question LiteralText `json:"question"`
+		Answer   string      `json:"answer"`
 	}
 	if closed && json.Unmarshal([]byte(body), &replies) == nil && len(replies) > 0 {
 		// JSON escaping keeps literal native reply markers out of the message.

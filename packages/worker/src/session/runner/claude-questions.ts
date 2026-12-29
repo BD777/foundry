@@ -381,6 +381,11 @@ export class ClaudeQuestionGate {
     return Promise.resolve(deniedWithoutApprover(tool, options));
   };
 
+  /** An approved plan continues in `mode` from now on. */
+  continuePlansIn(mode: string): void {
+    this.host.afterPlan = mode;
+  }
+
   /** Whether a question waits for its answer. */
   get waits(): boolean {
     return this.waiting.size > 0;

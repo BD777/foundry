@@ -223,7 +223,7 @@ function nativeHome(
  * The session's Foundry conversation before this turn, read from the server
  * with the session's own token; undefined when it cannot be read.
  */
-async function foundryConversation(
+export async function foundryConversation(
   session: AgentSession,
 ): Promise<string | undefined> {
   const tools = foundryToolsEndpoint(session);

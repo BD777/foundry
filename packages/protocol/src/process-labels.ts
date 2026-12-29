@@ -31,6 +31,15 @@ export const processLabels = {
   updatedPlan: "Updated plan",
   processingStep: "Processing step",
   processedStep: "Processed step",
+  runningHook: "Running hook",
+  sleeping: "Sleeping",
+  slept: "Slept",
+  generatingImage: "Generating image",
+  generatedImage: "Generated image",
+  reviewingApproval: "Automatic review in progress",
+  reviewApproved: "Approved by automatic review",
+  reviewDenied: "Denied by automatic review",
+  reviewUndecided: "Automatic review ended without a decision",
   commentary: "Commentary",
   waitingBackgroundTasks: "Waiting for background tasks",
   waitingForSlot: "Waiting for a slot",
@@ -81,6 +90,8 @@ export const completedProcessLabelKeys: Partial<
   runningCommand: "ranCommand",
   editingFile: "editedFile",
   processingStep: "processedStep",
+  sleeping: "slept",
+  generatingImage: "generatedImage",
   waitingForSlot: "waitedForSlot",
 };
 
@@ -99,6 +110,7 @@ export const transcriptHiddenProcessLabelKeys = [
   "timerSync",
   "goalSync",
   "backgroundTasksSync",
+  "waitingBackgroundTasks",
   "recordedFile",
   "modelRequestUsage",
   "loadedWorkspace",
@@ -112,6 +124,7 @@ export const transcriptHiddenProcessLabelKeys = [
 export const heartbeatProcessLabelKeys = [
   "requestingModel",
   "compactingContext",
+  "runningHook",
 ] as const satisfies readonly ProcessLabelKey[];
 
 /**

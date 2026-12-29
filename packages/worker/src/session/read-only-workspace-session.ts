@@ -5,12 +5,20 @@
 // and its temporary directory live in a private directory beside the
 // workspace's other execution state.
 
+import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { AgentSession } from "@bd777/foundry-protocol";
 import {
   ExecutionStore,
   identifier,
 } from "../candidate-store/execution-storage.js";
+import {
+  adoptPrivateAttachments,
+  isPrivateSession,
+  privateAttachmentsDirectory,
+  privateAttachmentsEnv,
+  readOnlySessionsRoot,
+} from "./private-session.js";
 import { withSessionConnectors } from "../connectors/index.js";
 import { sandboxReady } from "../sandbox/index.js";
 import { withManagedTools } from "../skills/managed-tools.js";
@@ -29,9 +37,7 @@ export function readOnlySessionDirectory(
   store = new ExecutionStore(),
 ): string {
   return resolve(
-    store.executionRoot,
-    identifier(workspaceId),
-    "read-only-sessions",
+    readOnlySessionsRoot(workspaceId, store),
     identifier(sessionId),
   );
 }
@@ -63,6 +69,15 @@ export function readOnlySessionExecution(
   ready = sandboxReady("readonly_agent"),
   platform = process.platform,
 ): { cwd: string; stateRoot: string; sandbox: WorkspaceSandbox } {
+  if (isPrivateSession(session))
+    return privateSessionExecution(
+      session,
+      workspacePath,
+      ambient,
+      store,
+      ready,
+      platform,
+    );
   if (!ready)
     throw new Error(
       platform === "win32"
@@ -74,24 +89,85 @@ export function readOnlySessionExecution(
     workspacePath,
     ambient,
     "read-only-session.sb",
-    // The agent process runs apart from the worker, which holds the
-    // session's connectors and pinned tools: hand them over as its
-    // environment.
-    (env) => {
-      const withConnectors = withSessionConnectors(env, session.id);
-      return {
-        ...withConnectors,
-        PATH: withManagedTools(
-          withConnectors.PATH,
-          sessionToolsFolder(session.id),
-        ),
-      };
-    },
+    (env) => withSessionTools(env, session.id),
     // It works on other people's messages: the person's own files (their
     // CLI logins, ~/.ssh, browser data) stay out of its reach. Its tools
     // and connectors come from Foundry's folders and its scratch home.
     "hidden",
   );
+}
+
+/**
+ * The agent process runs apart from the worker, which holds the session's
+ * connectors and pinned tools: hand them over as its environment.
+ */
+function withSessionTools(
+  env: NodeJS.ProcessEnv,
+  sessionId: string,
+): NodeJS.ProcessEnv {
+  const withConnectors = withSessionConnectors(env, sessionId);
+  return {
+    ...withConnectors,
+    PATH: withManagedTools(withConnectors.PATH, sessionToolsFolder(sessionId)),
+  };
+}
+
+/**
+ * How a person's private chat runs: as a read-only workspace session, with
+ * the person's own files readable (it is their own chat, as a verifier's
+ * are), and everything it leaves (its runtime's home, records, temporary
+ * files, credentials copies and attachments) inside its private directory,
+ * which the person's Done removes (session-purge.ts). It never runs
+ * unsandboxed, and not on Windows, where Foundry has no such sandbox.
+ */
+function privateSessionExecution(
+  session: AgentSession,
+  workspacePath: string,
+  ambient: SessionAmbientEnv,
+  store: ExecutionStore,
+  ready: boolean,
+  platform: NodeJS.Platform,
+): { cwd: string; stateRoot: string; sandbox: WorkspaceSandbox } {
+  if (platform === "win32" || !ready)
+    throw new Error(
+      platform === "win32"
+        ? "Private chats need Foundry isolation, which is unavailable on Windows. Start it on a macOS or Linux device."
+        : "Private chats need Foundry isolation, and this device cannot sandbox one (on Linux it needs bubblewrap with user namespaces); the message was not run.",
+    );
+  const attachments = privateAttachmentsDirectory(
+    session.workspaceId,
+    session.id,
+    store,
+  );
+  const frames = resolve(attachments, "frames");
+  const execution = readOnlyWorkspaceExecution(
+    readOnlySessionDirectory(session.workspaceId, session.id, store),
+    workspacePath,
+    ambient,
+    "private-session.sb",
+    (env) => ({
+      ...withSessionTools(env, session.id),
+      [privateAttachmentsEnv]: attachments,
+    }),
+    "readable",
+  );
+  mkdirSync(frames, { recursive: true, mode: 0o700 });
+  const { profile } = execution.sandbox;
+  return {
+    ...execution,
+    sandbox: {
+      ...execution.sandbox,
+      profile: {
+        ...profile,
+        // The files it was sent are its to read; its tools' frames are the
+        // only ones it writes there.
+        protectedReadRoots: [...profile.protectedReadRoots, attachments],
+        writeRoots: [...profile.writeRoots, frames],
+      },
+      adoptAttachments: (files) =>
+        adoptPrivateAttachments(files, workspacePath, attachments),
+    },
+  };
 }
 
 /**

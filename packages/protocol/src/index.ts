@@ -11,6 +11,7 @@ export {
   claudeOneShotFireAt,
   claudeRecurringFireAfter,
   claudeRecurringTimerMaxAgeMs,
+  recurringTimerMaxAgeMs,
   claudeTimerNextFire,
   cronTimeZone,
   cronWallTime,

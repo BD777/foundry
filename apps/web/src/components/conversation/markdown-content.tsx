@@ -391,9 +391,10 @@ function fileLinkComponents(
   const byText = new Map(
     references.map((reference) => [reference.text, reference]),
   );
+  const deviceReference = (text: string) =>
+    deviceFiles ? devicePathReference(text, root) : undefined;
   const referenceFor = (text: string) =>
-    byText.get(text) ??
-    (deviceFiles ? devicePathReference(text, root) : undefined);
+    byText.get(text) ?? deviceReference(text);
   return {
     ...markdownComponents,
     inlineCode: ({ children, node: _node, ...props }) => {
@@ -412,9 +413,13 @@ function fileLinkComponents(
         nodeProperty(node, "dataFoundryId") !== undefined ||
         (root !== undefined && isAppHref(root));
       const target = relativeLinkTarget(node) ?? root ?? href;
+      // A link target is a URL: its path is the percent-decoded one.
+      const decoded = target ? decodedHref(target) : undefined;
       const reference =
-        target && !app
-          ? (referenceFor(target) ?? referenceFor(decodedHref(target)))
+        target && decoded && !app
+          ? (byText.get(target) ??
+            byText.get(decoded) ??
+            deviceReference(decoded))
           : undefined;
       if (!reference)
         return (

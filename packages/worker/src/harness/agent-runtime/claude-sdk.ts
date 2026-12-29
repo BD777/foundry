@@ -20,8 +20,15 @@ export function claudeQueryStartFailed(error: unknown): boolean {
     typeof error === "object" && error !== null && startFailures.has(error)
   );
 }
-export async function loadClaudeSdk(): Promise<any> {
-  const entry = runtimeDescriptor("claude")?.sdkEntry;
+/**
+ * The updater passes a build that is not active yet, and holds the gate every
+ * other query waits for.
+ */
+export async function loadClaudeSdk({
+  sdkEntry,
+  runtimeGateHeld,
+}: { sdkEntry?: string; runtimeGateHeld?: boolean } = {}): Promise<any> {
+  const entry = sdkEntry ?? runtimeDescriptor("claude")?.sdkEntry;
   const sdk = await import(
     entry ? pathToFileURL(entry).href : claudeSdkPackage
   );
@@ -57,7 +64,8 @@ export async function loadClaudeSdk(): Promise<any> {
 
       const ready = (async () => {
         try {
-          release = await acquireRuntime("claude", abort.signal);
+          if (!runtimeGateHeld)
+            release = await acquireRuntime("claude", abort.signal);
           if (closed) {
             await finish();
             throw new Error("Claude query closed before starting.");

@@ -3,7 +3,8 @@
  * with (rules in protocol model-context.ts), and how each CLI is told:
  *
  * - Claude Code 2.1.295 takes `CLAUDE_CODE_MAX_CONTEXT_TOKENS` as the window
- *   of a model it does not recognize (otherwise it assumes 200K). For a model
+ *   of a model it does not recognize (otherwise it assumes 1M since 2.1.323,
+ *   200K before). For a model
  *   in its own catalog the variable is ignored and the catalog window holds;
  *   a model whose 1M window is an opt-in runs at 1M when named `<model>[1m]`
  *   (the CLI then sends the plain name plus the `context-1m-2025-08-07` beta).
@@ -125,16 +126,7 @@ export async function resolveSessionContextWindow(
     return tokens ? { model: id, tokens, source: "official" } : undefined;
   }
   // A native login or a connector's connection (Limen) keeps the window
-  // Claude Code gives a model it knows. A model it runs at 1M only as
-  // `<model>[1m]` gets its official window, so the run is named that way.
-  if (profile.runtime === "claude" && !appliesTo(profile)) {
-    const tokens = officialContextWindow(id);
-    return tokens !== undefined &&
-      tokens >= 1_000_000 &&
-      claudeOneMillionOptIn(id)
-      ? { model: id, tokens, source: "official" }
-      : undefined;
-  }
+  // Claude Code gives the model.
   if (!appliesTo(profile)) return undefined;
   const setting = profile.contextWindows?.[id];
   let endpoint: number | undefined;

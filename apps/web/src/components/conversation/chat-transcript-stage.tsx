@@ -45,9 +45,12 @@ import {
   chatFirstRowsShift,
   estimateChatMessageHeight,
 } from "./chat-virtualization";
+import { chatViewportIsAtLatest } from "./chat-scroll-follow";
 import type { ChatScrollFollowController } from "./use-chat-scroll-follow";
 import { useChatPrependAnchor } from "./use-chat-prepend-anchor";
 import { useChatTurnNavigation } from "./use-chat-turn-navigation";
+
+const noOpenedTurns: ReadonlySet<string> = new Set();
 
 const CHAT_INITIAL_LOCATION = {
   align: "end" as const,
@@ -98,6 +101,7 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
   onHiddenTurnsChange,
   answerAnnotations,
   onAnswerQuestion,
+  childSessionIds,
   onEditMessage,
   onImagePreview,
   scrollController,
@@ -119,6 +123,8 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
   onlyMine?: boolean;
   /** How many turns the person did not start are hidden now. */
   onHiddenTurnsChange?: (count: number) => void;
+  /** Child sessions of the conversation: their turns show compactly. */
+  childSessionIds?: ReadonlySet<string>;
   /**
    * The composer's annotations on finished answers. A new one gets the answer's
    * turn number as the navigator counts it.
@@ -167,11 +173,34 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
       onReachHistoryStart?.();
   }, [atHistoryStart, onReachHistoryStart, readingHistory, showScrollToLatest]);
   const renderedRef = useRef<readonly ListItem<ChatMessageItem>[]>([]);
-  // Every turn stays inline under its own source row; "only my conversation"
-  // hides the turns the person did not start.
+  // Every turn stays in place under its own source row: "only my
+  // conversation" hides the ones the person did not start, and those a child
+  // session started are compact until the person opens them.
+  const [openedTurns, setOpenedTurns] = useState<{
+    threadKey: string;
+    ids: ReadonlySet<string>;
+  }>({ threadKey, ids: noOpenedTurns });
+  const opened =
+    openedTurns.threadKey === threadKey ? openedTurns.ids : noOpenedTurns;
+  const toggleTurn = useCallback(
+    (inputId: string, open?: boolean): void =>
+      setOpenedTurns((current) => {
+        const ids = new Set(
+          current.threadKey === threadKey ? current.ids : noOpenedTurns,
+        );
+        if (open ?? !ids.has(inputId)) ids.add(inputId);
+        else ids.delete(inputId);
+        return { threadKey, ids };
+      }),
+    [threadKey],
+  );
   const visible = useMemo(
-    () => visibleSessionTurns(messages, { onlyMine }),
-    [messages, onlyMine],
+    () =>
+      visibleSessionTurns(messages, {
+        onlyMine,
+        childTurns: childSessionIds && { sessionIds: childSessionIds, opened },
+      }),
+    [childSessionIds, messages, onlyMine, opened],
   );
   const rows = visible.rows;
   useEffect(() => {
@@ -252,6 +281,27 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
     },
     [navigateTo, releasePrependAnchor],
   );
+  // A turn unfolds below its row, which stays where it is as long as the
+  // transcript does not go on following the latest message.
+  const toggleTurnInPlace = useCallback(
+    (inputId: string): void => {
+      readHistory();
+      releasePrependAnchor();
+      toggleTurn(inputId);
+    },
+    [readHistory, releasePrependAnchor, toggleTurn],
+  );
+  // Closed again, or short enough to fit, the transcript shows its latest
+  // message anyway: it goes back to following it.
+  const { followLatest } = scrollController;
+  useEffect(() => {
+    if (opened === noOpenedTurns) return;
+    const timer = window.setTimeout(() => {
+      const viewport = viewportRef.current;
+      if (viewport && chatViewportIsAtLatest(viewport)) followLatest("auto");
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [followLatest, opened, viewportRef]);
   // A link to a message scrolls to it once the transcript holds it, and
   // marks it for a moment so the eye finds it.
   const [focusedId, setFocusedId] = useState("");
@@ -261,6 +311,13 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
       chatMessageNamed(message, focusMessageId);
     const messageIndex = rows.findIndex(named);
     if (messageIndex < 0) {
+      // Inside a closed compact turn: it opens, and the next pass scrolls.
+      const inside = messages.find(named);
+      const inputId = inside && visible.compactInputOf.get(inside.id);
+      if (inputId) {
+        toggleTurn(inputId, true);
+        return;
+      }
       // Hidden by "only my conversation": the person turns the filter off.
       // One not loaded yet keeps the request while the host reads back to
       // it, or says it is gone.
@@ -274,7 +331,15 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
     );
     setFocusedId(row.id);
     onMessageFocused?.();
-  }, [focusMessageId, messages, navigateToTurn, onMessageFocused, rows]);
+  }, [
+    focusMessageId,
+    messages,
+    navigateToTurn,
+    onMessageFocused,
+    rows,
+    toggleTurn,
+    visible.compactInputOf,
+  ]);
   useEffect(() => {
     if (!focusedId) return;
     const timer = window.setTimeout(() => setFocusedId(""), 2400);
@@ -304,6 +369,7 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
           onAnswerQuestion={onAnswerQuestion}
           onEditMessage={onEditMessage}
           onImagePreview={onImagePreview}
+          onToggleTurn={toggleTurnInPlace}
         />
       </div>
     ),
@@ -315,6 +381,7 @@ export const ChatTranscriptStage = memo(function ChatTranscriptStage({
       onAnswerQuestion,
       onEditMessage,
       onImagePreview,
+      toggleTurnInPlace,
     ],
   );
 

@@ -60,19 +60,46 @@ export function codexSandboxMode(
   );
 }
 
-export function codexApprovalPolicy(
+type CodexApprovalChoice = NonNullable<
+  AgentProfileProjection["codexApprovalPolicy"]
+>;
+
+function codexApprovalChoice(
   session: AgentSession,
   profile: AgentProfileLocalConfig,
-): NonNullable<AgentProfileProjection["codexApprovalPolicy"]> {
+): CodexApprovalChoice {
   if (isUtilitySession(session) || isClarificationSession(session))
     return "never";
-  const policy: string =
+  const choice: string =
     session.codexApprovalPolicy ?? profile.codexApprovalPolicy ?? "never";
   // Codex 0.167 refuses on-failure; profiles and sessions saved before it
   // was dropped from the choices still hold it.
-  return policy === "on-failure"
+  return choice === "on-failure"
     ? "on-request"
-    : (policy as NonNullable<AgentProfileProjection["codexApprovalPolicy"]>);
+    : (choice as CodexApprovalChoice);
+}
+
+/** Codex's own policy for the choice: automatic review is on-request too. */
+export function codexApprovalPolicy(
+  session: AgentSession,
+  profile: AgentProfileLocalConfig,
+): Exclude<CodexApprovalChoice, "auto-review"> {
+  const choice = codexApprovalChoice(session, profile);
+  return choice === "auto-review" ? "on-request" : choice;
+}
+
+/**
+ * Who decides what Codex asks to approve. From 0.180 Codex defaults to its
+ * own reviewer for on-request in a writable workspace, so the reviewer is
+ * always named where Codex may ask: a person who chose to confirm is asked.
+ */
+export function codexApprovalsReviewer(
+  session: AgentSession,
+  profile: AgentProfileLocalConfig,
+): "user" | "auto_review" | undefined {
+  const choice = codexApprovalChoice(session, profile);
+  if (choice === "never") return undefined;
+  return choice === "auto-review" ? "auto_review" : "user";
 }
 
 export function codexReasoningEffort(

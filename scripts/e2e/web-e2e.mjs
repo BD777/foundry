@@ -22,6 +22,12 @@
 //      under 150 ms; a first visit paints from the row, one windowed read;
 //      the Assistant home likewise (one windowed read of a 90-part home,
 //      back to it with no transcript read) (scripts/e2e/item-switch.mjs)
+//   private-chat: the composer's Private toggle starts a read-only chat with a
+//      lock; Done deletes it on the Server and the device, leaving no trace
+//      (scripts/e2e/private-chat.mjs)
+//   child-chats: a chat's child sessions listed and opened beside it, their
+//      reports compact in place, and a question asked there answered without
+//      waking the chat (scripts/e2e/child-chats.mjs)
 //   4. request-budget (opt-in, --only-request-budget): idle Chats / Pending / Assistant pages stay inside
 //      request and byte budgets on a heavy seeded workspace (scripts/e2e/request-budget.mjs)
 //
@@ -41,6 +47,8 @@ import { checkItemActivity } from "./item-activity.mjs";
 import { checkItemSpawn } from "./item-spawn.mjs";
 import { checkItemSwitch } from "./item-switch.mjs";
 import { checkItemStar } from "./item-star.mjs";
+import { checkChildChats } from "./child-chats.mjs";
+import { checkPrivateChat } from "./private-chat.mjs";
 import { checkRequestBudget } from "./request-budget.mjs";
 
 const { values } = parseArgs({
@@ -61,6 +69,8 @@ const { values } = parseArgs({
     "only-item-switch": { type: "boolean" },
     "only-item-activity": { type: "boolean" },
     "only-item-star": { type: "boolean" },
+    "only-private-chat": { type: "boolean" },
+    "only-child-chats": { type: "boolean" },
   },
 });
 
@@ -1172,6 +1182,40 @@ async function runSuite(stack, playwright) {
       await context.close();
       return;
     }
+    if (values["only-child-chats"]) {
+      const workspaces = await stack.request("GET", "/api/workspaces");
+      const project = workspaces.find(({ id }) => id !== assistant.workspaceId);
+      check(project, "child chats need a project workspace");
+      await checkChildChats(
+        stack,
+        page,
+        project,
+        process.env.WEB_E2E_SCREENSHOTS,
+      );
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
+    if (values["only-private-chat"]) {
+      const workspaces = await stack.request("GET", "/api/workspaces");
+      const project = workspaces.find(({ id }) => id !== assistant.workspaceId);
+      check(project, "private chat needs a project workspace");
+      await checkPrivateChat(
+        stack,
+        page,
+        project,
+        process.env.WEB_E2E_SCREENSHOTS,
+      );
+      check(
+        pageErrors.length === 0,
+        `uncaught browser page errors: ${pageErrors.join("; ")}`,
+      );
+      await context.close();
+      return;
+    }
     if (values["only-item-star"]) {
       await checkItemStar(
         stack,
@@ -1342,6 +1386,18 @@ async function runSuite(stack, playwright) {
     );
     console.log(
       "✔ chat-roundtrip: two-turn browser chat resumed native session and rendered QUARTZ-88",
+    );
+    await checkPrivateChat(
+      stack,
+      page,
+      project,
+      process.env.WEB_E2E_SCREENSHOTS,
+    );
+    await checkChildChats(
+      stack,
+      page,
+      project,
+      process.env.WEB_E2E_SCREENSHOTS,
     );
 
     await checkInlineItemWait(stack, page, assistant);

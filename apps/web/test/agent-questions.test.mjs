@@ -66,6 +66,17 @@ test("the reply uses Codex's envelope and reads back", () => {
       reason: "",
     },
   ]);
+  // Codex reads $name and @name as invocations: only the answer's stay raw.
+  const mention = agentQuestionReplyText(
+    "call_$1",
+    [{ title: "Use $prompt or @scope/pkg?" }],
+    ["No, use $other"],
+  );
+  assert.equal(mention.match(/[$@]/g).length, 1);
+  assert.match(mention, /"answer":"No, use \$other"/);
+  const [read] = parseAgentQuestionReply(mention);
+  assert.equal(read.itemId, "call_$1");
+  assert.equal(read.question, "Use $prompt or @scope/pkg?");
   assert.equal(parseAgentQuestionReply("plain text"), undefined);
   assert.equal(
     parseAgentQuestionReply(

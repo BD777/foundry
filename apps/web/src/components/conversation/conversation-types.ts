@@ -42,6 +42,8 @@ export interface ConversationProps {
   attention?: ReactNode;
   /** How many turns the person did not start are hidden now. */
   onHiddenTurnsChange?: (count: number) => void;
+  /** Child sessions of this conversation: their turns show compactly. */
+  childSessionIds?: ReadonlySet<string>;
   composer: ConversationComposer;
   active?: boolean;
   activeExecutionId?: string;
@@ -161,12 +163,13 @@ export interface ConversationFileActions {
 /**
  * `true` once accepted; "replied" completes a conversational turn without
  * awaiting an execution; "queue" when a turn started meanwhile, so the
- * message waits for it in the queue; `{ threadKey }` when the accepted
+ * message waits for it in the queue; "next_step" when a turn that answered is
+ * still open, so the message enters it; `{ threadKey }` when the accepted
  * message gave the conversation a new key (a new chat's session, an adopted
  * native chat).
  */
 export type ConversationSendOutcome =
-  boolean | "replied" | "queue" | { threadKey: string };
+  boolean | "replied" | "queue" | "next_step" | { threadKey: string };
 
 export interface QueuedDraft {
   id: string;
@@ -361,6 +364,11 @@ export interface ChatMessageItem {
   };
   /** Who or what started this input's turn, from the server (DEV-246). */
   inputSource?: AgentSessionInputSource;
+  /**
+   * On the input of a turn a child session started: the turn shows as one
+   * row with the start of `answer` until the person opens it.
+   */
+  compactTurn?: { answer: string; opened: boolean };
   /** A user message steered into a running turn, not a turn's input. */
   steered?: boolean;
   /**

@@ -74,6 +74,15 @@ export const conversation = {
     updatedPlan: "Updated the plan",
     processingStep: "Processing a step",
     processedStep: "Processed a step",
+    runningHook: "Running a hook",
+    sleeping: "Sleeping",
+    slept: "Slept",
+    generatingImage: "Generating an image",
+    generatedImage: "Generated an image",
+    reviewingApproval: "Automatic review in progress",
+    reviewApproved: "Approved by automatic review",
+    reviewDenied: "Denied by automatic review",
+    reviewUndecided: "Automatic review ended without a decision",
     commentary: "Progress",
     waitingForSlot: "Waiting for a slot",
     waitedForSlot: "Waited for a slot",
@@ -266,6 +275,10 @@ export const conversation = {
     reasoning: "Reasoning",
   },
   turnSource: {
+    nameSeparator: ", ",
+    openTurn: "Show turn",
+    closeTurn: "Hide turn",
+    turnWithoutText: "This turn has no text answer.",
     fullReport: "Show full report",
     hideFullReport: "Hide full report",
     fullReportLoading: "Loading the full report…",
@@ -506,7 +519,7 @@ export const conversation = {
       codex:
         "Delivered · Codex reads it when {{tool}} returns (running {{elapsed}})",
       antigravity:
-        "Delivered · Antigravity interrupts {{tool}} to read it (running {{elapsed}})",
+        "Delivered · Antigravity reads it in its next step ({{tool}} running {{elapsed}})",
     },
     waitingToolMore: {
       claude:
@@ -514,13 +527,12 @@ export const conversation = {
       codex:
         "Delivered · Codex reads it when {{tool}} and {{count}} more return (running {{elapsed}})",
       antigravity:
-        "Delivered · Antigravity interrupts {{tool}} and {{count}} more to read it (running {{elapsed}})",
+        "Delivered · Antigravity reads it in its next step ({{tool}} and {{count}} more running {{elapsed}})",
     },
     waitingStep: {
       claude: "Delivered · Claude reads it after its current step",
       codex: "Delivered · Codex reads it in its next step",
-      antigravity:
-        "Delivered · Antigravity interrupts the current turn to read it",
+      antigravity: "Delivered · Antigravity reads it in its next step",
     },
     read: "{{agent}} read it at {{time}}",
     command: "the command",

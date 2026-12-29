@@ -41,6 +41,7 @@ function sameContext(
     !left.compaction &&
     left.inputTokens === right.inputTokens &&
     left.contextWindow === right.contextWindow &&
+    left.compactAt === right.compactAt &&
     left.model === right.model
   );
 }
@@ -61,11 +62,14 @@ export class ClaudeContextTracker {
   private reported?: AgentContextUsage;
   private costTotal?: number;
   private readonly costs = new WeakMap<object, number>();
-  private readonly configured?: ConfiguredContextWindow;
+  /** The window Foundry set for the session's model, if it set one. */
+  configured?: ConfiguredContextWindow;
+  /** Where Claude compacts by itself, as it last said, and for which model. */
+  private compaction?: { model: string; at?: number };
+  private askedCompactionOf?: string;
 
   constructor(options: {
     resumed: boolean;
-    /** The window Foundry set for the session's model, if it set one. */
     configured?: ConfiguredContextWindow;
   }) {
     this.costTotal = options.resumed ? undefined : 0;
@@ -125,6 +129,43 @@ export class ClaudeContextTracker {
     return this.report({ inputTokens: last.inputTokens, ...this.window() });
   }
 
+  /**
+   * The model to ask Claude's compaction point of (getContextUsage), if it is
+   * time to: as a model first answers, and after every turn, since the point
+   * follows settings and what Anthropic rolls out. Never before the first
+   * request: until then Claude names the point of an untuned window.
+   */
+  compactionPointToAsk(message: unknown): string | undefined {
+    const ended = optionalRecord(message)?.type === "result";
+    if (!this.model || (!ended && this.askedCompactionOf === this.model))
+      return undefined;
+    this.askedCompactionOf = this.model;
+    return this.model;
+  }
+
+  /** Takes Claude's answer for `model`; the context to report if it changed. */
+  observeCompactionPoint(
+    model: string,
+    answer: unknown,
+  ): AgentContextUsage | undefined {
+    const usage = optionalRecord(answer);
+    if (!usage) return undefined;
+    this.compaction = {
+      model,
+      ...(usage.isAutoCompactEnabled === false
+        ? {}
+        : { at: count(usage.autoCompactThreshold) }),
+    };
+    const last = this.reported;
+    if (!last || last.compaction || last.model !== model) return undefined;
+    return this.report({
+      ...(last.inputTokens === undefined
+        ? {}
+        : { inputTokens: last.inputTokens }),
+      ...this.window(),
+    });
+  }
+
   /** What a result observed earlier cost, when known. */
   costOf(message: unknown): number | undefined {
     const value = optionalRecord(message);
@@ -143,12 +184,18 @@ export class ClaudeContextTracker {
     this.costTotal = total;
   }
 
-  private window(): Pick<AgentContextUsage, "contextWindow" | "model"> {
+  private window(): Pick<
+    AgentContextUsage,
+    "contextWindow" | "compactAt" | "model"
+  > {
     const window = this.model
       ? claudeContextWindows.get(this.model)
       : undefined;
+    const compactAt =
+      this.compaction?.model === this.model ? this.compaction?.at : undefined;
     return {
       ...(window ? { contextWindow: window } : {}),
+      ...(compactAt ? { compactAt } : {}),
       ...(this.model ? { model: this.model } : {}),
     };
   }

@@ -505,6 +505,13 @@ export class ExecutionHostFleet {
   cancel(sessionId: string, inputId?: string): Promise<SessionCancelOutcome> {
     return this.slotFor(sessionId, inputId).client.cancel(sessionId, inputId);
   }
+  /** Drops the session's held turns on every host (client.ts dropHeld). */
+  dropHeld(sessionId: string): number {
+    let dropped = 0;
+    for (const slot of this.slots.values())
+      dropped += slot.client.dropHeld(sessionId);
+    return dropped;
+  }
   stopBackground(sessionId: string, taskId: string): Promise<void> {
     return this.slotFor(sessionId).client.stopBackground(sessionId, taskId);
   }

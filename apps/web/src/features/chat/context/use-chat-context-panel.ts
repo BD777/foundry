@@ -31,15 +31,19 @@ type ContextPanelInput = Pick<
  * The chat's context panel and the detail it opens: whether it shows, which
  * rows it reveals or filters to, and the notes and file links that open it.
  */
-export function useChatContextPanel({
-  agentActive,
-  backgroundWork: runningWork,
-  contextCard,
-  onContextPanelVisibleChange,
-  schedule: heldSchedule,
-  threadKey,
-  workspaceId,
-}: ContextPanelInput) {
+export function useChatContextPanel(
+  {
+    agentActive,
+    backgroundWork: runningWork,
+    contextCard,
+    onContextPanelVisibleChange,
+    schedule: heldSchedule,
+    threadKey,
+    workspaceId,
+  }: ContextPanelInput,
+  /** Wide screens show it as a rail; false: only as a card on request. */
+  rail = true,
+) {
   const [open, setOpen] = useState(false);
   const detail = useChatContextDetail(threadKey);
   // An answer's "N files" chip shows only its turn's files.
@@ -209,7 +213,7 @@ export function useChatContextPanel({
   // Wide screens show the panel beside the chat; narrow ones on request.
   const widePanel = useMediaQuery(contextRailQuery);
   const panelVisible = Boolean(
-    contextCard && !detail.selection && (widePanel || open),
+    contextCard && !detail.selection && ((rail && widePanel) || open),
   );
   useEffect(() => {
     onContextPanelVisibleChange?.(panelVisible);

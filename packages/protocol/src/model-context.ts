@@ -29,6 +29,7 @@ const claudeWindows: Readonly<Record<string, number>> = {
   "claude-sonnet-4-6": 200_000,
   "claude-sonnet-5": 1_000_000,
   "claude-sonnet-5-5": 1_000_000,
+  "claude-sonnet-5-6": 1_000_000,
   "claude-opus-4-0": 200_000,
   "claude-opus-4-1": 200_000,
   "claude-opus-4-5": 200_000,
@@ -37,6 +38,7 @@ const claudeWindows: Readonly<Record<string, number>> = {
   "claude-opus-4-8": 1_000_000,
   "claude-opus-5": 1_000_000,
   "claude-opus-5-5": 1_000_000,
+  "claude-opus-5-6": 1_000_000,
   "claude-fable-5": 1_000_000,
   "claude-fable-5-1": 1_000_000,
   // Not in 2.1.295's table; Claude Code 2.1.323 catalogs it at 1M.
@@ -92,18 +94,16 @@ function canonicalModelId(model: string): string {
  * Claude models whose 1M window Claude Code 2.1.295 runs only as an opt-in
  * (`supports_1m_beta` without `native_1m` in its model table): named
  * `<model>[1m]`, the CLI sends the plain name with the `context-1m-2025-08-07`
- * beta and counts a 1M window.
+ * beta and counts a 1M window. Later models never belong here: they run at 1M
+ * under their own name, also one newer than the CLI (since 2.1.323), and the
+ * suffix makes the CLI refuse a switch to them on an account it cannot confirm
+ * 1M for (DEV-430).
  */
 const claudeOneMillionOptIns = new Set([
   "claude-sonnet-4-0",
   "claude-sonnet-4-5",
   "claude-sonnet-4-6",
   "claude-opus-4-6",
-  // 1M models newer than the stable Claude Code Foundry runs. 2.1.311 counts
-  // claude-fable-5-2 as 200K and ignores CLAUDE_CODE_MAX_CONTEXT_TOKENS for
-  // it; named claude-fable-5-2[1m] it runs 1M (checked through the Limen
-  // gateway, 2026-11-13).
-  "claude-fable-5-2",
 ]);
 
 /** The Claude Code catalog id a Claude model name stands for. */

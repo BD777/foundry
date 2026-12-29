@@ -111,6 +111,31 @@ test("PostToolUse CronCreate publishes a snapshot and CronDelete clears it", asy
   assert.deepEqual(events[1].metadata.timerSnapshot, []);
 });
 
+test("a timer keeps the age limit CronCreate reported, which Claude's later lists leave out", async () => {
+  const { events, tracker: timerTracker } = makeTracker();
+  const hooks = timerTracker.hooks();
+  const monthMs = 30 * 24 * 60 * 60_000;
+  await hooks.PostToolUse[0].hooks[0]({
+    tool_name: "CronCreate",
+    tool_input: { cron: "*/5 * * * *", prompt: "ping", recurring: true },
+    tool_response: { id: "job_1", recurring: true, maxAgeMs: monthMs },
+  });
+  assert.equal(events[0].metadata.timerSnapshot[0].maxAgeMs, monthMs);
+  await hooks.Stop[0].hooks[0]({
+    session_crons: [
+      { id: "job_1", schedule: "*/5 * * * *", recurring: true, prompt: "ping" },
+      { id: "old", schedule: "0 9 * * *", recurring: true, prompt: "daily" },
+    ],
+  });
+  assert.deepEqual(
+    timerTracker.snapshot().map((task) => [task.id, task.maxAgeMs]),
+    [
+      ["job_1", monthMs],
+      ["old", undefined],
+    ],
+  );
+});
+
 test("subagent timer tool calls are ignored", async () => {
   const { events, tracker: timerTracker } = makeTracker();
   await timerTracker.hooks().PostToolUse[0].hooks[0]({

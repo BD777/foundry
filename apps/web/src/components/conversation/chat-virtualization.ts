@@ -75,6 +75,10 @@ export function estimateChatMessageHeight(
   if (message.kind === "boundary" && !message.continuation) {
     return 43;
   }
+  // One label line and up to two lines of the answer, row spacing included.
+  if (message.compactTurn && !message.compactTurn.opened) {
+    return 104;
+  }
   if (message.kind === "process") {
     return 56;
   }

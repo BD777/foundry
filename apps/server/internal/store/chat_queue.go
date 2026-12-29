@@ -35,8 +35,9 @@ type ChatQueueStore interface {
 	SettleChatQueueItemUnconfirmed(ctx context.Context, itemID, message string) (ChatQueue, error)
 	// SettleRecordedChatQueueItem marks a waiting or failed message sent to
 	// sessionID, whose transcript shows it arrived after all (a steer its
-	// device applied late). It reports whether the message was settled.
-	SettleRecordedChatQueueItem(ctx context.Context, itemID, sessionID string) (ChatQueue, bool, error)
+	// device applied late). It returns the message as it was, and whether it
+	// was settled.
+	SettleRecordedChatQueueItem(ctx context.Context, itemID, sessionID string) (ChatQueueItem, ChatQueue, bool, error)
 	// ChatQueueInputSession is the session that recorded the message as an
 	// input, if any: the evidence a dispatch reached its session.
 	ChatQueueInputSession(ctx context.Context, itemID string) (string, bool, error)

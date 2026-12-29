@@ -120,6 +120,7 @@ func run(ctx context.Context, deps dependencies) error {
 		}
 	}
 	api.RecoverChatQueues(ctx)
+	api.RecoverBackgroundWaits(ctx)
 	if !cfg.Options.Integrations.On() {
 		deps.logf("integrations are off (%s=off): no Feishu bot connections, Connectors logins, refreshes or keep-alive, or skill repository checks", integrations.Env)
 	}

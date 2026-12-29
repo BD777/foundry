@@ -37,6 +37,7 @@ type AgentSessionPanelUsage struct {
 	Model              string                       `json:"model,omitempty"`
 	UsedTokens         *int64                       `json:"usedTokens,omitempty"`
 	ContextWindow      *int64                       `json:"contextWindow,omitempty"`
+	CompactAt          *int64                       `json:"compactAt,omitempty"`
 	Configured         *ConfiguredContextWindow     `json:"configured,omitempty"`
 	Turns              int                          `json:"turns"`
 	Totals             AgentSessionPanelTotals      `json:"totals"`
@@ -257,6 +258,14 @@ func deriveUsage(events []AgentSessionEvent) AgentSessionPanelUsage {
 		usage.UsedTokens = context.InputTokens
 	} else {
 		usage.UsedTokens = requestTokens
+	}
+	// A report made before the runtime said where it compacts takes what the
+	// newest report of the same model said.
+	if context != nil {
+		usage.CompactAt = context.CompactAt
+		if usage.CompactAt == nil && window != nil && window.Model == context.Model {
+			usage.CompactAt = window.CompactAt
+		}
 	}
 	// A report made before its model's window was known takes the one a
 	// later report of the same model named; before the runtime names a

@@ -11,6 +11,8 @@ const toolItemTypes = new Set([
   "fileChange",
   "mcpToolCall",
   "webSearch",
+  "imageGeneration",
+  "sleep",
 ]);
 const outputDeltaMethods = new Set([
   "item/agentMessage/delta",

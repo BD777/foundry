@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"sync"
@@ -55,6 +56,8 @@ type Backend interface {
 	store.QueuedAgentSessionStore
 	store.SessionEventRecorder
 	store.SessionInputSenderStore
+	store.SessionChoicesStore
+	store.SessionBackgroundWaitStore
 	store.SessionInputCompletionStore
 	store.SessionEventWindowStore
 	store.SessionUserMessageStore
@@ -155,7 +158,10 @@ type Server struct {
 	projections      projectionCache
 	idempotencyLocks keylock.Locks
 	titles           *chatTitleService
-	hub              *DaemonHub
+	// privateSessions knows the private chats and their people
+	// (private_sessions.go).
+	privateSessions *sessions.PrivateSessions
+	hub             *DaemonHub
 	// deviceRemovals wakes the purge of removed devices (device_removal.go).
 	deviceRemovals deviceRemovals
 	// externalSetups: the last setup state devices answered (external_connection_setup.go).
@@ -201,6 +207,9 @@ type Server struct {
 	// workChildStops are the child sessions a device poll is stopping
 	// (stopWorkChildren), so that another poll does not stop them again.
 	workChildStops sync.Map
+	// decidingWrites holds the item keys of connector writes whose answer is
+	// being carried out (reconcileConnectorWritePending leaves them alone).
+	decidingWrites sync.Map
 	// projectFiles coalesces rewrites of assistants' project files
 	// (queueAssistantProjectFiles).
 	projectFiles struct {
@@ -307,6 +316,7 @@ type (
 		layoutChanged(workspaceID string, layout store.ChatLayout)
 		queueChanged(queue store.ChatQueue)
 		announceQueue(ctx context.Context, workspaceID, chatID string)
+		layoutStale(workspaceID string)
 	}
 	deviceNotifier interface {
 		changed(ctx context.Context, deviceID string) bool
@@ -329,16 +339,20 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	sessionEvents := sessions.NewEvents(stream)
 	issueEvents := issues.NewEvents(stream)
 	chats := newChatListEvents(stream, store, data)
+	chats.private = sessionEvents.Private
+	sessionWork := newSessionWorkChanges(stream)
+	sessionWork.private = sessionEvents.Private
 	server := &Server{
 		dispatchTiming:            dispatchtiming.New(8192),
 		stream:                    stream,
 		projections:               projectionCache{causes: stream.TakeRevisionCauses},
 		sessions:                  sessionEvents,
+		privateSessions:           sessionEvents.Private,
 		issues:                    issueEvents,
 		chats:                     chats,
 		dataChanges:               data,
 		accountChanges:            newAccountChanges(stream),
-		sessionWorkChanges:        newSessionWorkChanges(stream),
+		sessionWorkChanges:        sessionWork,
 		options:                   options,
 		usagePriceSource:          usagestats.DefaultPriceSourceURL,
 		startedAt:                 time.Now().UTC(),
@@ -409,6 +423,7 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	server.hub.responsibleFor = server.assistant.ResponsibleFor
 	server.hub.settleIssueSession = server.issueService.Settle
 	server.hub.awaitSessionStart = server.sessionService.AwaitStart
+	server.hub.privateSessions = sessionEvents.Private
 	server.hub.inboxConsumed = server.sessionService.ObserveInboxConsumed
 	server.hub.questionSettled = server.observeQuestionSettled
 	server.hub.retrySessionFailure = server.sessionRetries.Failed
@@ -477,10 +492,11 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 			pendingReactions{server}, workspaceDigestReactions{server}, waitingChildReactions{server},
 			homeAnswerReactions{server}, server.issueService.Observer(),
 		}),
-		// An event added to its transcript: its Feishu card, the chat's
+		// An event added to its transcript: whether its turn only waits for
+		// background work, which the next ones read, its Feishu card, the chat's
 		// queued messages, its inbox, pending items, a child's question to
 		// its parent, what its work list imports.
-		Events: []sessions.EventObserver{feishuReactions{server.feishu}, chatQueueReactions{server}, sessionAlertReactions{server}, inbox, pendingReactions{server}, childQuestionReactions{server}, workSourceReactions{server}},
+		Events: []sessions.EventObserver{backgroundWaitReactions{server}, feishuReactions{server.feishu}, chatQueueReactions{server}, sessionAlertReactions{server}, inbox, pendingReactions{server}, childQuestionReactions{server}, workSourceReactions{server}},
 		// A device's report that it ended, once the device was answered:
 		// naming what it answered.
 		Ends: []sessions.EndObserver{server.titles},
@@ -488,6 +504,9 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 	issueEvents.Observe(feishuReactions{server.feishu}, pendingReactions{server}, workspaceDigestReactions{server})
 	server.observeWorkspaceDigests()
 	server.trackDevicePresence()
+	if err := server.loadPrivateSessions(context.Background(), privateSessionLoadRetries); err != nil {
+		panic(fmt.Sprintf("load private sessions: %v: not serving, since private chats could not be kept private", err))
+	}
 	return server
 }
 
@@ -531,7 +550,7 @@ func (s *Server) Routes() http.Handler {
 	if s.options.WebDistDir != "" {
 		mux.Handle("GET /{path...}", s.serveWeb(s.options.WebDistDir))
 	}
-	return s.drain.track(s.withServicePreview(withSlowRequestLog(withCORS(s.options.AllowedOrigin, s.withAuthentication(withReadMemo(onlyAgentRoutes(mux, agentRoutes)))))))
+	return s.drain.track(s.withServicePreview(withSlowRequestLog(withCORS(s.options.AllowedOrigin, s.withAuthentication(withReadMemo(onlyAgentRoutes(mux, agentRoutes, s.privateActor)))))))
 }
 
 func (s *Server) handleOptions(w http.ResponseWriter, _ *http.Request) {

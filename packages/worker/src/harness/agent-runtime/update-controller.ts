@@ -8,6 +8,18 @@ import {
 import { redactSecrets } from "../../platform/secret-redaction.js";
 import { exponentialBackoffMs } from "../../platform/backoff.js";
 
+export const incompatibleTargetCooldownMs = 24 * 60 * 60_000;
+
+/**
+ * A build that something this device relies on refuses, such as a gateway
+ * that answers 422 to versions it has not verified. The active runtime stays,
+ * and each try costs an install and a model request, so the same version waits
+ * for the cooldown; a newer one is tried at once.
+ */
+export class IncompatibleRuntimeError extends Error {
+  override name = "IncompatibleRuntimeError";
+}
+
 export interface UpdatePlan {
   current: string;
   target: string;
@@ -96,10 +108,13 @@ export async function updateAgentRuntime(
     }
   };
   let release: (() => void) | undefined;
+  let plan: UpdatePlan | undefined;
+  let nextCheckAt =
+    deps.now() + 6 * 60 * 60_000 + Math.floor(Math.random() * 300_000);
   try {
     save({ detail: undefined });
-    const plan = await adapter.inspect();
-    const nextCheckAt =
+    plan = await adapter.inspect();
+    nextCheckAt =
       deps.now() + 6 * 60 * 60_000 + Math.floor(Math.random() * 300_000);
     if (!plan) {
       save({
@@ -124,6 +139,8 @@ export async function updateAgentRuntime(
         state: "current",
         detail: undefined,
         failureCount: 0,
+        incompatibleTarget: undefined,
+        incompatibleUntil: undefined,
         nextCheckAt,
       });
       // Installs left by earlier releases go once nothing runs on this runtime.
@@ -131,6 +148,13 @@ export async function updateAgentRuntime(
         release = await deps.maintain(adapter.id);
         if (release && !deps.busy()) prune(adapter);
       }
+      return;
+    }
+    if (
+      previous?.incompatibleTarget === plan.target &&
+      (previous.incompatibleUntil ?? 0) > deps.now()
+    ) {
+      save({ state: "failed", detail: previous.detail, nextCheckAt });
       return;
     }
     release = await deps.maintain(adapter.id);
@@ -165,21 +189,32 @@ export async function updateAgentRuntime(
       failureCount: 0,
       current: plan.target,
       detail: undefined,
+      incompatibleTarget: undefined,
+      incompatibleUntil: undefined,
       nextCheckAt,
     });
     prune(adapter);
   } catch (error) {
+    const refused = error instanceof IncompatibleRuntimeError;
     save({
       state: "failed",
-      detail: redactSecrets(String(error)).slice(0, 1000),
+      detail: redactSecrets(refused ? error.message : String(error)).slice(
+        0,
+        1000,
+      ),
       failureCount: (previous?.failureCount ?? 0) + 1,
-      nextCheckAt:
-        deps.now() +
-        exponentialBackoffMs(
-          previous?.failureCount ?? 0,
-          30 * 60_000,
-          6 * 60 * 60_000,
-        ),
+      incompatibleTarget: refused ? plan?.target : undefined,
+      incompatibleUntil: refused
+        ? deps.now() + incompatibleTargetCooldownMs
+        : undefined,
+      nextCheckAt: refused
+        ? nextCheckAt
+        : deps.now() +
+          exponentialBackoffMs(
+            previous?.failureCount ?? 0,
+            30 * 60_000,
+            6 * 60 * 60_000,
+          ),
     });
   } finally {
     release?.();

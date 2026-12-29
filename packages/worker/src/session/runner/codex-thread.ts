@@ -21,6 +21,7 @@ import {
 } from "./active-runtimes.js";
 import {
   codexApprovalPolicy,
+  codexApprovalsReviewer,
   codexProfileConfig,
   codexReasoningEffort,
   codexSandboxMode,
@@ -59,6 +60,7 @@ export async function openCodexThread(
         ? session.id
         : undefined,
     approvalPolicy: codexApprovalPolicy(session, profile),
+    approvalsReviewer: codexApprovalsReviewer(session, profile),
     model: session.model?.trim() || profile.model?.trim() || undefined,
     modelReasoningEffort: codexReasoningEffort(session, profile),
     modelSpeed: codexSpeed(session, profile),

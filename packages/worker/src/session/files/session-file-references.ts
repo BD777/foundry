@@ -184,6 +184,15 @@ export function answerBlocks(answer: string): ReferenceBlock[] {
   return blocks;
 }
 
+/** A link target as a path: Markdown writers percent-encode non-ASCII names. */
+function decodedLinkTarget(target: string): string {
+  try {
+    return decodeURI(target);
+  } catch {
+    return target;
+  }
+}
+
 function lineTokens(line: string): ReferenceToken[] {
   const tokens: Array<ReferenceToken & { index: number }> = [];
   let rest = line;
@@ -195,7 +204,7 @@ function lineTokens(line: string): ReferenceToken[] {
   }
   for (const match of rest.matchAll(markdownLink)) {
     const text = match[1]!;
-    const path = candidatePath(text);
+    const path = candidatePath(decodedLinkTarget(text));
     if (path) tokens.push({ text, path, source: "link", index: match.index });
     rest = rest.replace(match[0], " ".repeat(match[0].length));
   }

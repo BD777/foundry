@@ -8,6 +8,7 @@ export const agents = {
     xhigh: "Extra high",
     max: "Max",
     ultra: "Ultra",
+    persistent: "Persistent",
   },
   antigravityPermission: {
     bypassPermissions: "Bypass permissions",
@@ -72,11 +73,13 @@ export const agents = {
   codexApproval: {
     untrusted: "Untrusted",
     "on-request": "On request",
+    "auto-review": "Automatic review",
     never: "Never",
   },
   codexApprovalSummary: {
     untrusted: "Untrusted mode",
     "on-request": "Confirm when the agent asks",
+    "auto-review": "Codex's reviewer approves or denies for you",
     never: "Never ask for confirmation",
   },
   codexSpeed: {
@@ -89,6 +92,13 @@ export const agents = {
   },
   controls: {
     permissions: "Permissions",
+    readOnlyWorkspace: "Read-only",
+    readOnlyWorkspaceHint:
+      "This chat's workspace is read-only: its sandbox refuses every write, whatever the runtime's permission mode.",
+    privateMode: "Private",
+    privateOnHint:
+      "Private chat on: the workspace is read-only for it and Done deletes it for good. Click to start an ordinary chat.",
+    privateOffHint: "Start this chat in private mode",
     permissionsTrigger: "Permissions: {{label}}",
     claudePermission: "Claude Code permission",
     codexPermissions: "Codex permissions",

@@ -36,7 +36,10 @@ import { useFoldOpen } from "../../../components/finished-fold";
 import { SubagentSection } from "./chat-context-subagents";
 import { TimerRow } from "./chat-context-timers";
 import { GoalSection } from "./chat-context-goal";
+import { ChildChatsSection } from "./chat-context-children";
 import { hasSessionWork, SessionWorkSection } from "./chat-context-work";
+import type { ChildChat } from "./child-chats";
+import { cn } from "../../../lib/cn";
 import type { SessionWorkController } from "./use-session-work";
 import type {
   ChatContextCardData,
@@ -170,9 +173,12 @@ export const ChatContextCard = memo(function ChatContextCard({
   work,
   canControl = false,
   chatKey,
+  childChats,
   data,
+  floating = false,
   onClearTurnFilter,
   onClose,
+  onOpenChildChat,
   onRetrySubagents,
   onSelect,
   reveal,
@@ -186,7 +192,15 @@ export const ChatContextCard = memo(function ChatContextCard({
   canControl?: boolean;
   /** The open chat: which sections it unfolded is remembered by this key. */
   chatKey?: string;
+  /**
+   * The sessions this chat started, listed first and opened beside it;
+   * undefined keeps them as links among its agents.
+   */
+  childChats?: readonly ChildChat[];
+  onOpenChildChat?: (child: ChildChat) => void;
   data: ChatContextCardData;
+  /** Always a card over the chat, as on a narrow screen. */
+  floating?: boolean;
   onClearTurnFilter?: () => void;
   onClose?: () => void;
   /** Refreshing the subagents failed; offered as a retry beside them. */
@@ -204,10 +218,11 @@ export const ChatContextCard = memo(function ChatContextCard({
   );
   // What is running (work, subagents, background commands) reads apart from
   // what the chat produced or opened (files, screen, previews, sources).
+  const childSessionsApart = Boolean(childChats && onOpenChildChat);
   const showWork =
     work !== undefined &&
     Boolean(work.list || work.error) &&
-    hasSessionWork(work);
+    hasSessionWork(work, childSessionsApart);
   const showTimers = !work?.list && data.timers.length > 0;
   const showSubagents = !work?.list && data.subagents.length > 0;
   const hasActivity =
@@ -218,13 +233,20 @@ export const ChatContextCard = memo(function ChatContextCard({
     data.background.length > 0;
   return (
     <ContextCard
-      className="max-[1360px]:max-h-full max-[1360px]:overflow-y-auto max-[1360px]:[&>section:first-of-type]:pr-13.5"
+      className={cn(
+        "max-[1360px]:max-h-full max-[1360px]:overflow-y-auto max-[1360px]:[&>section:first-of-type]:pr-13.5",
+        floating &&
+          "max-h-full overflow-y-auto [&>section:first-of-type]:pr-13.5",
+      )}
       aria-label={t("contextCard.label")}
     >
       {onClose ? (
         <Button
           aria-label={t("contextCard.hide")}
-          className="hidden max-[1360px]:absolute max-[1360px]:top-3 max-[1360px]:right-3 max-[1360px]:z-1 max-[1360px]:inline-flex max-[1360px]:size-7 max-[1360px]:bg-control-ghost-hover max-[1360px]:text-ink-muted"
+          className={cn(
+            "absolute top-3 right-3 z-1 size-7 bg-control-ghost-hover text-ink-muted",
+            !floating && "hidden max-[1360px]:inline-flex",
+          )}
           onClick={onClose}
           size="icon"
           variant="ghost"
@@ -238,6 +260,17 @@ export const ChatContextCard = memo(function ChatContextCard({
           onOpenChange={setStatusOpen}
           open={statusOpen}
           status={data.status}
+        />
+      ) : null}
+
+      {work && childChats && onOpenChildChat ? (
+        <ChildChatsSection
+          canControl={canControl}
+          chatKey={chatKey}
+          childChats={childChats}
+          controller={work}
+          onOpen={onOpenChildChat}
+          reveal={reveal}
         />
       ) : null}
 
@@ -259,6 +292,7 @@ export const ChatContextCard = memo(function ChatContextCard({
             <SessionWorkSection
               controller={work}
               canControl={canControl}
+              childSessionsApart={childSessionsApart}
               onInspect={(item) => {
                 const source = [...data.subagents, ...data.timers].find(
                   (row) =>

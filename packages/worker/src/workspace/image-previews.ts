@@ -8,6 +8,7 @@ import {
   readAttachmentImageChunk,
 } from "./workspace-attachments.js";
 import { SingleFlight } from "../platform/single-flight.js";
+import { realpathThroughMissing, within } from "../platform/paths.js";
 
 export type ImageVariant = "preview" | "placeholder";
 export const imagePreviewBudget = 40 * 1024;
@@ -206,6 +207,27 @@ async function render(
     running--;
     waiting.shift()?.();
   }
+}
+
+/**
+ * Drops the previews made of images inside `directory` (a removed one), and
+ * their failures. Previews are kept by real path (readAttachmentImageChunk),
+ * so the directory is compared by its real path too (/tmp is /private/tmp
+ * on macOS).
+ */
+export function forgetImagePreviewsUnder(directory: string): number {
+  const real = realpathThroughMissing(directory);
+  const inside = (key: string) => within(real, key.slice(0, key.indexOf("\0")));
+  let dropped = 0;
+  for (const [key, preview] of [...cache]) {
+    if (!inside(key)) continue;
+    cache.delete(key);
+    cacheBytes -= preview.data.length;
+    dropped++;
+  }
+  for (const key of [...failedUntil.keys()])
+    if (inside(key)) failedUntil.delete(key);
+  return dropped;
 }
 
 export async function readAttachmentPreviewChunk(

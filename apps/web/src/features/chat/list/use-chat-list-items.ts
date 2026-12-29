@@ -8,15 +8,15 @@ import {
   type DeviceProjection,
 } from "@bd777/foundry-protocol";
 import { deviceAwaitedBy } from "../../../lib/device-wait";
-import { isSessionLive } from "../../../lib/session-status";
+import { isSessionLive, isSessionWorking } from "../../../lib/session-status";
 import { chatUpdateTime, latestChatTime } from "../chat-time";
 import {
-  activeThreadSession,
   agentSessionTerminalError,
   chatStartedByLabel,
   latestThreadSession,
 } from "../thread/chat-model";
 import { liveThreadSchedule } from "../context/chat-schedule-model";
+import { isPrivateThread } from "../session/private-chat";
 import {
   channelSessionMeta,
   channelSessionTitle,
@@ -44,6 +44,7 @@ import {
  */
 export function useChatListItems({
   active,
+  marksTab = true,
   nativeChats,
   devices,
   namedSessions,
@@ -57,6 +58,8 @@ export function useChatListItems({
   workspaceId,
 }: {
   active: boolean;
+  /** The selected chat's unread answer marks the browser tab. */
+  marksTab?: boolean;
   /** The workspace's native chats, in list order. */
   nativeChats: readonly ChatThread[];
   /** Names the offline device a chat's queued session waits for. */
@@ -116,7 +119,9 @@ export function useChatListItems({
       ? agentSessionTerminalError(latest)
       : undefined;
     const answer = threadAnswerRevision(thread.sessions);
+    const privateChat = isPrivateThread(thread.sessions);
     const chat =
+      !privateChat &&
       latest?.source === "chat" &&
       viewerId &&
       latest.createdByUserId === viewerId &&
@@ -147,6 +152,7 @@ export function useChatListItems({
         readState.read(thread.id, answer);
         onSelectChat(thread.id);
       },
+      onRead: () => readState.read(thread.id, answer),
       runtime: latest?.provider ?? thread.sessions[0]?.provider,
       selected: thread.id === selectedThread?.id,
       title: channelTitle ?? title,
@@ -163,7 +169,7 @@ export function useChatListItems({
       status: awaitedDevice
         ? ("waiting" as const)
         : chatListStatus(
-            Boolean(activeThreadSession(thread)),
+            thread.sessions.some(isSessionWorking),
             Boolean(terminalError || latest?.status === "failed"),
             unread,
             latest?.status === "blocked",
@@ -184,6 +190,7 @@ export function useChatListItems({
       waitingChildCount: latest?.waitingChildCount ?? 0,
       foundrySessionId: latest?.id ?? thread.id,
       nativeSessionId: latest?.nativeSessionId,
+      private: privateChat || undefined,
     };
   });
   // The server lists only native chats no Foundry session owns.
@@ -218,6 +225,6 @@ export function useChatListItems({
     [...sessionChats, ...nativeChatRows],
     threads.map((thread) => threadAnswerRevision(thread.sessions)).join("\n"),
   );
-  useUnreadTabMarker(chats, selectedId);
+  useUnreadTabMarker(chats, marksTab ? selectedId : "");
   return { chats, titles: titleState.titles };
 }

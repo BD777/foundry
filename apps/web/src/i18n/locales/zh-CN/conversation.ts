@@ -73,6 +73,15 @@ export const conversation: Translation<typeof en> = {
     updatedPlan: "更新计划",
     processingStep: "正在处理步骤",
     processedStep: "已处理步骤",
+    runningHook: "正在运行 Hook",
+    sleeping: "休眠中",
+    slept: "已休眠",
+    generatingImage: "正在生成图片",
+    generatedImage: "已生成图片",
+    reviewingApproval: "自动审核中",
+    reviewApproved: "自动审核已批准",
+    reviewDenied: "自动审核已拒绝",
+    reviewUndecided: "自动审核未得出结论",
     commentary: "过程",
     waitingForSlot: "等待执行名额",
     waitedForSlot: "已等到执行名额",
@@ -257,6 +266,10 @@ export const conversation: Translation<typeof en> = {
     reasoning: "推理",
   },
   turnSource: {
+    nameSeparator: "、",
+    openTurn: "展开这一轮",
+    closeTurn: "收起",
+    turnWithoutText: "这一轮没有文字回复。",
     fullReport: "展开完整报告",
     hideFullReport: "收起完整报告",
     fullReportLoading: "正在读取完整报告…",
@@ -489,7 +502,7 @@ export const conversation: Translation<typeof en> = {
       claude: "已送达 · Claude 会在 {{tool}} 结束后读取（已运行 {{elapsed}}）",
       codex: "已送达 · Codex 会在 {{tool}} 返回时读取（已运行 {{elapsed}}）",
       antigravity:
-        "已送达 · Antigravity 正在中断 {{tool}} 以读取（已运行 {{elapsed}}）",
+        "已送达 · Antigravity 会在下一步读取（{{tool}} 已运行 {{elapsed}}）",
     },
     waitingToolMore: {
       claude:
@@ -497,12 +510,12 @@ export const conversation: Translation<typeof en> = {
       codex:
         "已送达 · Codex 会在 {{tool}} 等 {{count}} 个调用全部返回时读取（已运行 {{elapsed}}）",
       antigravity:
-        "已送达 · Antigravity 正在中断 {{tool}} 等 {{count}} 个调用以读取（已运行 {{elapsed}}）",
+        "已送达 · Antigravity 会在下一步读取（{{tool}} 等 {{count}} 个调用已运行 {{elapsed}}）",
     },
     waitingStep: {
       claude: "已送达 · Claude 会在当前这一步结束后读取",
       codex: "已送达 · Codex 会在下一步读取",
-      antigravity: "已送达 · Antigravity 正在中断当前回合以读取",
+      antigravity: "已送达 · Antigravity 会在下一步读取",
     },
     read: "{{agent}} 已于 {{time}} 读取",
     command: "命令",

@@ -97,6 +97,35 @@ test("a size without a window, and the session's model when no report names one"
   assert.equal(status.turns, 0);
 });
 
+test("the meter fills up to where the agent compacts, and warns before it", async () => {
+  const { contextLevel, contextSummary, statusRows } =
+    await import("../src/features/chat/context/chat-session-status.tsx");
+  const usage = (usedTokens, extra = { compactAt: 367_000 }) =>
+    chatSessionStatus(
+      withPanel(session([]), { usage: { ...twoTurns, usedTokens, ...extra } }),
+    );
+  const status = usage(182_000);
+  assert.equal(status.context.compactAt, 367_000);
+  assert.equal(contextSummary(status.context), "182K / 367K · 50%");
+  assert.equal(
+    statusRows(status).find((row) => row.id === "compact-at").value,
+    "At 367K · model window 1M",
+  );
+  assert.equal(contextLevel(status.context), "normal");
+  assert.equal(contextLevel(usage(300_000).context), "high");
+  // About to compact is not out of room.
+  assert.equal(contextLevel(usage(366_000).context), "high");
+  assert.equal(contextLevel(usage(960_000).context), "full");
+  // A runtime that does not say keeps the model's window.
+  const silent = usage(300_000, {});
+  assert.equal(contextSummary(silent.context), "300K / 1M · 30%");
+  assert.equal(contextLevel(silent.context), "normal");
+  assert.equal(
+    statusRows(silent).some((row) => row.id === "compact-at"),
+    false,
+  );
+});
+
 /** Renders into a happy-dom document; `body` runs with the container. */
 async function withDom(render, body) {
   const window = new Window();

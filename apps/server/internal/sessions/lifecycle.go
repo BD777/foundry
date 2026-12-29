@@ -286,6 +286,9 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 	if session.ArchivedAt != "" {
 		return store.AgentSession{}, store.ErrSessionArchived
 	}
+	if err := s.policy.PurgingSession(session.ID); err != nil {
+		return store.AgentSession{}, &Refusal{http.StatusConflict, err}
+	}
 	if session, _, err = s.policy.Reconcile(underWork(ctx), session); err != nil {
 		return store.AgentSession{}, err
 	}
@@ -337,12 +340,17 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 		if input.Delivery == store.DeliveryBoundary {
 			steer.BoundaryLimitMs = InboxBoundaryLimitMs
 		}
+		if choices := input.TurnChoices.ChangedFrom(session); choices != (store.SessionChoices{}) {
+			steer.Choices = &choices
+		}
 		if err := s.devices.Steer(steerCtx, session, steer); err != nil {
 			return store.AgentSession{}, &Refusal{cmp.Or(DeviceErrorStatus(err), http.StatusConflict), err}
 		}
+		s.KeepTurnChoices(ctx, session.ID, input.TurnChoices)
 		session, err = s.store.GetAgentSessionRecord(ctx, session.ID)
 		return session, err
 	}
+	input.StartTurnWith(input.TurnChoices)
 	if session.Provider == "antigravity" && nativeQuestionReply(message) {
 		return store.AgentSession{}, &Refusal{http.StatusConflict, errors.New("this permission request is no longer waiting for an answer")}
 	}
@@ -382,6 +390,25 @@ func (s *Service) Send(ctx context.Context, sessionID string, input store.SendAg
 		return dispatched, &Refusal{http.StatusConflict, err}
 	}
 	return dispatched, nil
+}
+
+// KeepTurnChoices saves the choices of a message its device steered into
+// the running turn: every later turn runs with them, also one no person's
+// message starts (a timer's, a child's report). The message is delivered
+// whatever becomes of them.
+func (s *Service) KeepTurnChoices(ctx context.Context, sessionID string, choices store.SessionChoices) {
+	if choices == (store.SessionChoices{}) {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	session, changed, err := s.store.SaveSessionChoices(ctx, sessionID, choices)
+	if err != nil {
+		log.Printf("session %s: keep the choices of a steered message: %v", sessionID, err)
+		return
+	}
+	if changed {
+		s.events.Changed(ctx, Configured, session)
+	}
 }
 
 // takesControl reports whether the session itself takes a message or a

@@ -61,6 +61,8 @@ export interface AgentSessionPanelUsage {
   /** The newest model request's whole input. */
   usedTokens?: number;
   contextWindow?: number;
+  /** Where the runtime compacts by itself, once it has said. */
+  compactAt?: number;
   configured?: ConfiguredContextWindow;
   /** Turns that reported usage, and what they used together. */
   turns: number;

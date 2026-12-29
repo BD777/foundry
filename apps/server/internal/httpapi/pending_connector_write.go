@@ -24,6 +24,8 @@ import (
 // says what would be written where, and allow/decline answers the proposal.
 // Allowing makes Foundry replay the recorded request itself.
 
+var errWriteAnswered = errors.New("this write was already answered")
+
 // connectorWritePendingKey names one proposal's item.
 func connectorWritePendingKey(proposalID string) string {
 	return "connector_write:" + proposalID
@@ -82,6 +84,11 @@ func (s *Server) reconcileConnectorWritePending(ctx context.Context, userID stri
 	}
 	for key := range openKeys {
 		if current[key] {
+			continue
+		}
+		// Its proposal left "pending" because the write is being sent now; the
+		// answer closes the item with what became of it.
+		if _, deciding := s.decidingWrites.Load(key); deciding {
 			continue
 		}
 		resolved, err := s.store.ResolvePendingItems(ctx, store.PendingResolution{
@@ -365,6 +372,10 @@ func (s *Server) resolveConnectorWrite(call mcpCall, scope assistant.Scope, item
 	default:
 		return "", &statusError{http.StatusBadRequest, fmt.Errorf("a connector write is resolved with answer \"Approve\" and personQuote, which allows it, or with reason, which declines it")}
 	}
+	if _, deciding := s.decidingWrites.LoadOrStore(item.Key, true); deciding {
+		return "", &statusError{http.StatusConflict, errWriteAnswered}
+	}
+	defer s.decidingWrites.Delete(item.Key)
 	proposal, err := s.assistant.DecideProposal(ctx, scope.Agent, item.ConnectorWrite.ProposalID, allow, store.PersonalAgentViaAssistant)
 	if err != nil {
 		return "", err
@@ -411,7 +422,7 @@ func (s *Server) handleDecidePendingItem(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if item.State != store.PendingOpen {
-		writeError(w, http.StatusConflict, "this write was already answered")
+		writeError(w, http.StatusConflict, errWriteAnswered.Error())
 		return
 	}
 	agent, err := s.store.GetAssistant(ctx, item.AssistantID)
@@ -419,6 +430,11 @@ func (s *Server) handleDecidePendingItem(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusNotFound, "the assistant this write belongs to was not found")
 		return
 	}
+	if _, deciding := s.decidingWrites.LoadOrStore(item.Key, true); deciding {
+		writeError(w, http.StatusConflict, errWriteAnswered.Error())
+		return
+	}
+	defer s.decidingWrites.Delete(item.Key)
 	proposal, err := s.assistant.DecideProposal(ctx, agent, item.ConnectorWrite.ProposalID, *input.Allow, store.PersonalAgentViaWeb)
 	if err != nil {
 		writeResult(w, proposal, err)

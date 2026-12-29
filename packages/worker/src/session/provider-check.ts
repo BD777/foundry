@@ -1,10 +1,15 @@
 import { readAntigravityCatalog } from "../harness/native/antigravity-inspection.js";
-import { selectedExternalConnection } from "../harness/external-connection.js";
+import {
+  externalConnectionAvailable,
+  selectedExternalConnection,
+} from "../harness/external-connection.js";
 import {
   registeredExternalConnection,
   withExternalCheck,
 } from "../harness/external-connection-registry.js";
+import type { ClaudeBuildCandidate } from "../harness/agent-runtime/adapters.js";
 import { loadClaudeSdk } from "../harness/agent-runtime/claude-sdk.js";
+import { IncompatibleRuntimeError } from "../harness/agent-runtime/update-controller.js";
 /**
  * Whether a provider found in the device's agent configuration really works.
  * Seeing an endpoint in a config file says nothing about it answering, so
@@ -27,6 +32,7 @@ import {
   resolveCodexCommand,
 } from "../harness/native/native-cli.js";
 import {
+  configuredAgentProfiles,
   profileConfigFromDefinition,
   profileID,
   profileRuntimeEnvironment,
@@ -47,12 +53,14 @@ import {
   codexSessionEnvironment,
 } from "./runner/codex-options.js";
 import { resolveProviderProxyEnv } from "../platform/provider-proxy.js";
+import { claudeAgentResultError } from "./runner/sdk-messages.js";
 import { sessionEnvironment } from "./session-ambient.js";
 import { acquireClaudeSettings } from "./session-launch-options.js";
 import { errorMessage } from "../platform/utils.js";
 import { redactTranscriptText } from "../platform/secret-redaction.js";
 
 const checkTimeoutMs = 120_000;
+const compatibilityTimeoutMs = 60_000;
 const prompt = "Reply with the single word OK.";
 
 function checkErrorMessage(error: unknown): string {
@@ -140,13 +148,21 @@ async function runClaudeTurn(
   profile: AgentProfileLocalConfig,
   directory: string,
   signal: AbortSignal,
+  build: {
+    executable?: string;
+    sdkEntry?: string;
+    runtimeGateHeld?: boolean;
+  } = {},
 ): Promise<void> {
-  const packageName = "@anthropic-ai/claude-agent-sdk";
-  const sdk = (await loadClaudeSdk()) as {
+  const sdk = (await loadClaudeSdk(build)) as {
     query: (input: {
       prompt: string;
       options: Record<string, unknown>;
-    }) => AsyncIterable<{ type?: string; subtype?: string; result?: string }>;
+    }) => AsyncIterable<{
+      type?: string;
+      subtype?: string;
+      result?: string;
+    }>;
   };
   const abortController = new AbortController();
   signal.addEventListener("abort", () => abortController.abort(), {
@@ -158,6 +174,7 @@ async function runClaudeTurn(
     { env: profileRuntimeEnvironment(profile) },
   );
   try {
+    let sawResult = false;
     for await (const message of sdk.query({
       prompt,
       options: {
@@ -168,7 +185,7 @@ async function runClaudeTurn(
           ...(await resolveProviderProxyEnv(profileID(profile))),
         },
         maxTurns: 1,
-        pathToClaudeCodeExecutable: resolveClaudeCommand(),
+        pathToClaudeCodeExecutable: build.executable ?? resolveClaudeCommand(),
         connectionAdapter: selectedExternalConnection(profile),
         permissionMode: "default",
         settings: settings.path,
@@ -176,13 +193,77 @@ async function runClaudeTurn(
         ...(model ? { model } : {}),
       },
     })) {
-      if (message.type === "result" && message.subtype !== "success")
-        throw new Error(
-          message.result || `Claude ended with ${message.subtype}.`,
-        );
+      const resultError = claudeAgentResultError(message);
+      if (resultError) throw resultError;
+      if (message.type === "result") {
+        sawResult = true;
+        if (message.subtype !== "success")
+          throw new Error(
+            message.result || `Claude ended with ${message.subtype}.`,
+          );
+      }
     }
+    if (!sawResult)
+      throw new Error("Claude Agent SDK stream ended before a result message.");
   } finally {
     settings.release();
+  }
+}
+
+/**
+ * Before the updater activates a new Claude Code: one short turn with it
+ * through each external connection this device has. A gateway can refuse a
+ * version it has not verified, which would take every session on it down.
+ * A connection that fails with the current build as well says nothing about
+ * the new one and does not hold the update back. The caller holds the
+ * runtime's maintenance gate.
+ */
+export async function verifyClaudeExternalConnections(
+  candidate: ClaudeBuildCandidate,
+  profiles: AgentProfileLocalConfig[] = configuredAgentProfiles(""),
+): Promise<void> {
+  const failure = async (
+    profile: AgentProfileLocalConfig,
+    build: Partial<ClaudeBuildCandidate>,
+  ): Promise<string | undefined> => {
+    const directory = mkdtempSync(join(candidate.scratch, "connection-"));
+    const timeout = AbortSignal.timeout(compatibilityTimeoutMs);
+    try {
+      await runClaudeTurn(
+        externalConnectionAsGiven(profile),
+        directory,
+        timeout,
+        { ...build, runtimeGateHeld: true },
+      );
+      return undefined;
+    } catch (error) {
+      return timeout.aborted
+        ? `No answer within ${compatibilityTimeoutMs / 1000} seconds.`
+        : checkErrorMessage(error);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  };
+  for (const profile of profiles) {
+    if (
+      profile.runtime !== "claude" ||
+      profile.connectionType !== "external" ||
+      profile.connectorProblem ||
+      !externalConnectionAvailable(profile.externalConnection)
+    )
+      continue;
+    const refused = await failure(profile, candidate);
+    if (!refused) continue;
+    const label = profile.label?.trim() || profileID(profile);
+    if (await failure(profile, {})) {
+      console.warn(
+        `${label} answers neither Claude Code ${candidate.version} nor the current build; updating anyway: ${refused}`,
+      );
+      continue;
+    }
+    throw new IncompatibleRuntimeError(
+      `${label} does not work with Claude Code ${candidate.version}, so the current version stays: ${refused}`,
+    );
   }
 }
 

@@ -129,6 +129,7 @@ function fakeServer() {
             text: input.text,
             key,
             settings: input.runSettings,
+            delivery: input.delivery,
           });
           const result = changed();
           keys.set(key, result.queue);
@@ -548,9 +549,23 @@ test("a message that finds a turn already running waits in the queue instead of 
   await wait(0);
   await wait(0);
   assert.deepEqual(
-    server.enqueued.map((entry) => entry.text),
-    ["meant for the next turn"],
+    server.enqueued.map((entry) => [entry.text, entry.delivery]),
+    [["meant for the next turn", undefined]],
   );
   assert.equal(tab.input.draft, "");
   assert.equal(tab.input.error ?? "", "");
+});
+
+test("a message to a turn that answered and is still open enters it at its next step", async (t) => {
+  const server = fakeServer();
+  const tab = await page(t, server).open({ onSend: async () => "next_step" });
+  await tab.type("one more thing");
+  await tab.submit();
+  await wait(0);
+  await wait(0);
+  assert.deepEqual(
+    server.enqueued.map((entry) => [entry.text, entry.delivery]),
+    [["one more thing", "boundary"]],
+  );
+  assert.equal(tab.input.draft, "");
 });

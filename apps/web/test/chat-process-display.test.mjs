@@ -284,6 +284,18 @@ test("counts the lines an edit tool call adds and removes", () => {
     ),
     { added: 2, removed: 0 },
   );
+  // Antigravity's edits (ACP diffs) arrive under the file's path.
+  assert.deepEqual(
+    processToolDiff({
+      ...toolRow("/w/a_b.txt", {
+        file_path: "/w/a_b.txt",
+        old_string: "beta",
+        new_string: "gamma\ndelta",
+      }),
+      title: "File a_b.txt",
+    }),
+    { added: 2, removed: 1 },
+  );
 });
 
 test("a step that edits nothing has no diff", () => {
@@ -295,4 +307,39 @@ test("a step that edits nothing has no diff", () => {
     }),
     undefined,
   );
+});
+
+test("sleeping, hooks and approval reviews read as running, then as their outcome", () => {
+  const step = (title, status, id = "s1") => ({
+    id,
+    callId: id,
+    title,
+    detail: "12 h",
+    status,
+  });
+  const [sleeping] = processDisplayRows([step("Sleeping", "running")], true);
+  assert.equal(sleeping.title, "Sleeping");
+  assert.equal(isProcessRowRunning(sleeping), true);
+  const slept = processDisplayRows(
+    [step("Sleeping", "running"), step("Slept", "completed")],
+    false,
+  );
+  assert.deepEqual(
+    slept.map((row) => row.title),
+    ["Slept"],
+  );
+  const reviewed = processDisplayRows(
+    [
+      step("Automatic review in progress", "running"),
+      step("Denied by automatic review", "completed"),
+    ],
+    true,
+  );
+  assert.deepEqual(
+    reviewed.map((row) => row.title),
+    ["Denied by automatic review"],
+  );
+  // One hook's heartbeats are one step.
+  const hook = { title: "Running hook", detail: "Stop" };
+  assert.equal(processDisplayRows([hook, hook, hook], true).length, 1);
 });

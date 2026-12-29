@@ -1,5 +1,19 @@
 # Foundry Devlog
 
+2026-12-30 Worker / Web：[DEV-435 换用新版 Claude Code 前，先确认 Limen 接受它](DEV-435-claude-update-gate.md)（RT-10）。12-21 Limen 对 2.1.352 回 422，自动更新过的设备都断了 Limen。现在自动更新前经每个外部连接用新版发一次很短的请求：被拒就留在现有版本并写明原因，网关本身不通则照常更新；手动更新不受限。同时解除当时 5 台设备的版本锁定（CanWendeMac-mini 待上线）。已部署（Web `f0b673c6a5116ffb`、Worker `.932…1798559212`），真实 Limen 验证通过，待本人验收。
+
+2026-12-29 Server / Web：[DEV-434 派活的聊天：子会话列在旁边、就地打开、汇报不刷屏](DEV-434-child-chats-beside.md)（PA-49，实验）。派出过子会话的聊天在右侧列出它们，点一行就在旁边打开完整的聊天；子会话发起的一轮收成一行，露出回复开头，原位展开；本人直接在子会话里说的，汇报不再叫醒主会话，随它的下一轮送达（`next_turn`）。已部署 dev（Server `f9f4e17115dc`、Web `3a06b97ade821842`），真实 Claude 会话已验证，待本人试用。
+
+2026-12-29 Protocol / Server / Web：[DEV-433 派出的会话已经答完，却一直显示「等待后台任务」](DEV-433-answered-while-background-runs.md)。由别的会话创建的会话要等后台全部结束才算一轮结束，本人看到的是一直转圈，也没有未读提示；`turn_end` 消息被压满 10 分钟。现在 Server 区分「在干活」和「已答完，只等后台」，后者按已答复显示，消息立即送达；创建者收到汇报的时机不变。首次上线后本人发现：后台做完、Claude 继续干活时页面仍显示空闲，消息停在「下一轮」；原因是页面合并更新时留下了旧标记，已修复并在页面上全程复测。已部署（Server `c98ee0f4f4cd`、Web `73640e8b92d0bf28`），待本人验收。
+
+2026-12-29 Protocol / Server / Worker / Web：[DEV-432 Claude 与 Codex 能力同步](DEV-432-claude-codex-sync.md)（RT-7、RT-8）。对齐 Claude Code 2.1.358 / SDK 0.3.358 与 Codex 0.180.0：上下文按真实压缩点显示、定时任务按原生寿命、换模型有提示；Codex「按请求」始终问本人并新增「自动审核」，支持 persistent 休眠、MCP 进度和图片路径。已部署，界面已在真实浏览器验证；Codex 真实审批因额度用完未验（2027-01-09 恢复）。
+
+2026-12-29 Server / Worker / Web：[DEV-431 Antigravity 同步到 agy 1.6.5](DEV-431-agy-1.6-sync.md)（RT-3、RT-6）。agy 1.6 的失败改成普通句子后会被记成成功，现在按 agy 自己的步骤记录识别；开放原生「下一步时投递」，不再打断正在跑的命令；显示 agy 自己的账号错误和编辑改动；fork 用原生副本。已部署，e2e-alice 真实浏览器验证插话、中断和编辑 diff，待本人验收。
+
+2026-12-29 Protocol / Server / Worker：[DEV-430 运行中切换的模型 / effort / 权限被丢掉](DEV-430-steered-choices.md)。在输入框换了模型再插话，选择只留在排队消息里，会话一直用旧模型，定时等不经输入框的轮次也跟着旧。现在 Claude 在运行中的一轮里原生切换（含上下文窗口），Codex / Antigravity 从下一轮起并写明；选择存到会话；换账号的消息等本轮结束。首次部署后真实浏览器发现 5.6 因 `[1m]` 后缀被 Claude Code 拒绝切换，去掉后缀后当前轮次和定时轮次都切到 Opus 5.6。已部署（Server `9dcdb6208ebd`、Web `c01e1b4a982e99cd`、Worker `.924…1798533246`），待本人验收。
+
+2026-12-29 Worker / Web：[DEV-429 回答里中文文件名的链接打开成了 URL 编码的路径](DEV-429-encoded-link-paths.md)。模型把链接目标百分号编码，Web 的设备文件兜底按原文命中、Worker 校验也不解码；现在链接目标先解码再找文件。dev429（Web `c9b2ee89d686a929`、Worker `.924…1798517049`）已发布，6 台在线设备已更新，e2e-alice 真实浏览器验证工作区内外两种链接均打开中文文件，待本人验收。
+
 2026-12-22 Server / Web：[DEV-428 换上下文按模型窗口算，事项对话不因安静换](DEV-428-context-limit-by-window.md)（PA-45）。上限改为窗口的一半（<512K 为四分之三，未知仍 150K），窗口取会话运行时报告的同一模型窗口，否则用配置窗口；事项对话不再因安静 4 小时换，首页不变。dev428（Server `981043713a8d`、Web `6475f40625824b0b`）已发布，回归通过，待本人验收。
 
 2026-12-22 Server / Skill：[DEV-427 帮手汇报回到发出那一轮的对话](DEV-427-report-to-sender.md)（PA-41）。首页发给帮手的一轮（带不带 `itemId`），汇报、提问和审批只回首页的当前部分，不再按事项转给 holder；事项对话、它派出的帮手、空闲 / 异常事实和插话仍不会唤醒首页（DEV-357）。已空闲的帮手被挂到事项上时记为运行中，不再在同一时刻记开始和结束。dev427（Server `3ea919f4ab02`、Web `69cd0d7fa451b32b`，含 DEV-426 交接行实时状态）已发布，e2e-alice 真实闭环通过，待本人验收。
@@ -9,6 +23,8 @@
 2026-12-22 Protocol / Server / Web / Prompt：[DEV-425 提醒、每日小结和事项异常回到对话里](DEV-425-notices-in-conversation.md)（PA-37）。三类 Foundry 通知改为 Foundry 署名的汇报，走 DEV-424 的同一条送达路径（首页或飞书单聊，不会只留在事项里），不再写进「等你处理」；`item_attention` 只在事项的对话自己说不了话时发（`holder_failed`、`device_offline`、没有会话被告知）。dev425 和 dev425b 已发布，待本人验收。
 
 2026-12-21 Protocol / Server / Web / Prompt：[DEV-424 事项向本人提出处汇报](DEV-424-item-reports.md)（PA-36，含 PA-22）。新增 `update_list op=report`：汇报存为一条事项事件，按本人提出事项的地方送达（首页按时间显示并置未读；飞书单聊发 Bot 卡片；其余只在事项对话），不成为任何会话的输入。`needs_you op=tell` 移除，结项不再生成 `item_done` 卡，旧行仍可读、可关闭。首页事项卡改为实时卡片，按来源会话读取；汇报可直接回复，回复以引用形式进入事项对话；事项对话里未汇报的事实回合折叠。提示词 `2026-12-21.1`，总量变小。事项对话里，本人发起那一轮的汇报显示为可展开的标记，避免同一结论出现两次。dev Server `27652f47f59349b5`、Web `2417b79a4962cbe8` 已发布。封闭 E2E 与 e2e-alice 真实闭环通过，包括首页汇报、回复和二次汇报。待本人验收；飞书送达未做真机验证。
+
+2026-12-19 Protocol / Server / Worker / Web：[DEV-423 隐私模式 Chat：workspace 只读 + 手动 Done 后彻底删除](DEV-423-private-chat.md)（CHAT-40）。新建 chat 可开「隐私模式」：强制只读沙箱、Foundry 写工具与 connector 写被拒、其他会话 / 摘要 / 索引 / 助理 / 通知看不到；本人 Done 后 Server 一个事务硬删（secure_delete + WAL truncate），设备端经 `session_purges` 队列删除私有目录，离线时重连补删。批量检查与 hermetic（ci-worker-restart、web-e2e）全过；已部署 dev（Server `f004703c0936`、Web `9754356a8e1b9634`、Worker `.901`），e2e-alice 真实冒烟 Claude / Antigravity 通过（Codex 额度用尽），合成助理轮通过；PR [#412](https://github.com/BD777/foundry/pull/412)，待合入与本人验收。
 
 2026-12-15 Server / Web / Worker / Protocol：[DEV-422 事项活动状态、模块重整与切换性能](DEV-422-item-activity-and-modules.md)（设计稿，待本人确认）。两个助理事项停摆无人知晓（holder Gemini 400 失败；`dispatch_item` 被自身 `update_list` 以 `intent_changed` 取消）、三处状态打架、事项切换慢。方案：服务端唯一推导 `item.activity` 与升级器、领域规则从存储层/httpapi 收拢到 `personalagent/item`、事项对话复用 Chat 的窗口化 transcript 与共享缓存。Roadmap PA-25–PA-30、RT-5。
 

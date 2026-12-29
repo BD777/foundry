@@ -28,7 +28,7 @@ import {
 } from "../../components/conversation/received-annotations";
 import { runtimeCapabilities } from "../../components/agent-runtime/runtime-registry";
 import { deviceAwaitedBy } from "../../lib/device-wait";
-import { isSessionLive } from "../../lib/session-status";
+import { isSessionWorking } from "../../lib/session-status";
 import { sessionStatus } from "./item-activity";
 import {
   toolHandoffs,
@@ -413,7 +413,7 @@ export function assistantLines(sessions: AgentSession[]): AssistantLine[] {
       };
       if ((answer.text ?? "").trim() !== "") answered = true;
     }
-    if (answer && isSessionLive(session)) answer.streaming = true;
+    if (answer && isSessionWorking(session)) answer.streaming = true;
     flush();
     if (
       !answered &&
@@ -492,7 +492,7 @@ function isRetiredUpkeepInput(source: AgentSessionInputSource | undefined) {
 /** The latest session is answering now. */
 export function assistantWorking(sessions: AgentSession[]): boolean {
   const latest = sessions[sessions.length - 1];
-  return Boolean(latest && isSessionLive(latest));
+  return Boolean(latest && isSessionWorking(latest));
 }
 
 /**
@@ -507,7 +507,7 @@ export function assistantActivity(
 ): { waitingFor: DeviceProjection } | "working" | undefined {
   const awaited = deviceAwaitedBy(latest, devices);
   if (awaited) return { waitingFor: awaited };
-  return latest && isSessionLive(latest) && !lastLineStreaming
+  return latest && isSessionWorking(latest) && !lastLineStreaming
     ? "working"
     : undefined;
 }

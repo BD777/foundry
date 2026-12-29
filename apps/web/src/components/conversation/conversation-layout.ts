@@ -12,7 +12,7 @@
  * conversation's own, including when detail panes resize it.
  */
 export const conversationRoot =
-  "@container/chat-conversation flex min-h-0 min-w-0 flex-1 flex-col group-data-[detail-open=true]/layout:@max-[840px]/chat-thread:hidden";
+  "@container/chat-conversation flex min-h-0 min-w-0 flex-1 flex-col";
 
 /** The gutter, and the rail's marker width and rest scale, per width. */
 export const turnRailVars =

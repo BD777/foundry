@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdtempSync,
+  symlinkSync,
   writeFileSync,
   readFileSync,
   rmSync,
@@ -14,6 +15,7 @@ import { deflateSync } from "node:zlib";
 import {
   readAttachmentPreviewChunk,
   imagePreviewBudget,
+  forgetImagePreviewsUnder,
 } from "../dist/workspace/image-previews.js";
 import { writeAttachmentChunk } from "../dist/workspace/workspace-attachments.js";
 
@@ -287,4 +289,46 @@ test("failed encoders are not launched again for either derivative", async (t) =
     readFileSync(command + ".calls", "utf8").length,
     afterPlaceholder,
   );
+});
+
+test("previews of a removed folder are forgotten when it is named through a link", async (t) => {
+  if (process.platform === "win32") return t.skip("POSIX renderer fixture");
+  const root = mkdtempSync(join(tmpdir(), "fdy-preview-forget-")),
+    oldPath = process.env.PATH;
+  t.after(() => {
+    process.env.PATH = oldPath;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const command = join(root, "ffmpeg");
+  writeFileSync(
+    command,
+    '#!/bin/sh\nprintf x >> "$0.calls"\nprintf preview\n',
+    {
+      mode: 0o700,
+    },
+  );
+  const workspacePath = join(root, "ws");
+  const { path } = writeAttachmentChunk({
+    workspacePath,
+    relativePath: "private/forget.png",
+    offset: 0,
+    data: png(320, 240),
+    final: true,
+  });
+  process.env.PATH = root + delimiter + oldPath;
+  const input = { workspacePath, path, offset: 0, maxBytes: 25 * 1024 * 1024 };
+  const calls = () => readFileSync(command + ".calls", "utf8").length;
+  assert.equal((await readAttachmentPreviewChunk(input, "preview")).size, 7);
+  await readAttachmentPreviewChunk(input, "preview");
+  assert.equal(calls(), 1, "kept in memory");
+  // The purge names the folder by a path whose parent is a link (/tmp is
+  // /private/tmp on macOS); the cache keeps real paths.
+  const link = join(root, "linked");
+  symlinkSync(workspacePath, link);
+  const folder = join(link, ".foundry", "attachments", "private");
+  assert.equal(forgetImagePreviewsUnder(join(link, "elsewhere")), 0);
+  assert.equal(forgetImagePreviewsUnder(folder), 1);
+  assert.equal(forgetImagePreviewsUnder(folder), 0);
+  await readAttachmentPreviewChunk(input, "preview");
+  assert.equal(calls(), 2, "rendered again once forgotten");
 });

@@ -27,6 +27,7 @@ func (s *Server) handleChatGroupMemberSessions(w http.ResponseWriter, r *http.Re
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	items, next, err := s.store.ListChatGroupMemberSessions(ctx, workspaceID, groupID, r.URL.Query().Get("cursor"), limit)
 	if err == nil {
+		items = hidePrivateSessions(privateViewer(actorFromContext(ctx)), items)
 		items = summarizeAgentSessionsForList(s.sessionService.ReconcileAll(ctx, items))
 		items, err = s.withWaitingChildCounts(ctx, items)
 		if err == nil {

@@ -107,7 +107,7 @@ function settleAccepted(
   ctx: ConversationInputContext,
   host: ConversationProps,
   item: QueuedDraft | undefined,
-  outcome: Exclude<ConversationSendOutcome, false | "queue">,
+  outcome: Exclude<ConversationSendOutcome, false | "queue" | "next_step">,
 ) {
   const key = host.threadKey;
   if (item) removeQueued(ctx, item.id, key);
@@ -213,14 +213,20 @@ export async function sendMessage(
             workspaceRef,
           });
       if (!outcome) throw new Error(i18n.t("conversation:errors.notSent"));
-      if (outcome === "queue") {
-        // A turn started meanwhile; the message waits for it to end.
+      if (outcome === "queue" || outcome === "next_step") {
+        // A turn started meanwhile; the message waits for it to end. One that
+        // answered and is still open takes it now, or at its next step if the
+        // agent went on by itself meanwhile.
+        const delivery = defaultDeliveryForRuntime(ctx.runtime);
         if (!item) {
           parkInQueue(ctx, host, {
             id: crypto.randomUUID(),
             text: typed.trim(),
             attachments: [...(host.attachments ?? [])],
             ...(attached.length ? { annotations: [...attached] } : {}),
+            ...(outcome === "next_step" && delivery !== "turn_end"
+              ? { delivery }
+              : {}),
           });
           ctx.annotations.clear(key);
         }

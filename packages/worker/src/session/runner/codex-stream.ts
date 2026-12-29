@@ -26,6 +26,7 @@ import {
   AgentSessionCanceledError,
   registerActiveSessionCancelTarget,
   registerActiveSessionSteerTarget,
+  takingChoices,
 } from "../session-control.js";
 import {
   codexFileWrites,
@@ -44,6 +45,7 @@ import {
 } from "../usage/turn-usage.js";
 import type { CodexTransportLearner } from "./codex-transport.js";
 import { CodexBoundaryHold } from "./codex-boundary.js";
+import type { CodexTurnChoices } from "./codex-choices.js";
 import type {
   ChatAttachment,
   ModelRequestUsage,
@@ -73,6 +75,8 @@ export interface CodexTurnState {
    * thread that took the key meanwhile.
    */
   thread: ActiveCodexThread;
+  /** Takes the choices a message brings into the turn (DEV-430). */
+  choices?: CodexTurnChoices;
   /** How full the thread's context is, from the log Codex keeps of it. */
   context: CodexContextFollower;
   nativeSessionId: string;
@@ -177,76 +181,83 @@ export async function runCodexStreamedTurn(
     }
   };
   const unregisterSteer = thread.steer
-    ? registerActiveSessionSteerTarget(sessionId, {
-        provider: "codex",
-        steer: async (
-          message,
-          attachments = [],
-          steerId,
-          sentBySessionId,
-          options,
-        ) => {
-          thread.observeInput?.(message);
-          // The person's answer to a prompt Codex waits on is that
-          // prompt's answer, not a message of its own. An agent answers
-          // with the reply envelope naming the question (its creator's
-          // answer to a child's question); that envelope reaches Codex as
-          // the person's answer would, without the sender's preface. Any
-          // other agent's message, or one with files, goes to Codex as is.
-          const answersQuestion =
-            attachments.length === 0 &&
-            parseAgentQuestionReply(message) !== undefined;
-          if (
-            attachments.length === 0 &&
-            (!sentBySessionId || answersQuestion) &&
-            thread.answerQuestion?.(message) === true
-          ) {
-            await recordSteer(
+    ? registerActiveSessionSteerTarget(
+        sessionId,
+        takingChoices(
+          {
+            provider: "codex",
+            steer: async (
               message,
-              attachments,
+              attachments = [],
               steerId,
-              options?.annotations,
-            );
-            if (steerId)
-              await state
-                .emit(sessionEventLabels.steerConsumed, steerId, "info")
-                .catch(() => {});
-            return;
-          }
-          const from = answersQuestion ? undefined : sentBySessionId;
-          // No open prompt took this answer (Codex's async questions wait for
-          // none): it is the person's message now. A boundary would hold it
-          // for a tool that may never run, and the turn's end would drop it.
-          if (answersQuestion)
-            void state
-              .emit(
-                processLabels.notice,
-                "An answer to a question no open prompt holds was delivered as a message.",
-                "info",
-              )
-              .catch(() => {});
-          if (options?.delivery !== "boundary" || answersQuestion)
-            return applySteer(
-              message,
-              attachments,
-              steerId,
-              from,
-              options?.annotations,
-            );
-          boundary.hold({
-            steerId,
-            limitMs: options.boundaryLimitMs ?? defaultBoundaryLimitMs,
-            apply: () =>
-              applySteer(
-                message,
-                attachments,
+              sentBySessionId,
+              options,
+            ) => {
+              thread.observeInput?.(message);
+              // The person's answer to a prompt Codex waits on is that
+              // prompt's answer, not a message of its own. An agent answers
+              // with the reply envelope naming the question (its creator's
+              // answer to a child's question); that envelope reaches Codex as
+              // the person's answer would, without the sender's preface. Any
+              // other agent's message, or one with files, goes to Codex as is.
+              const answersQuestion =
+                attachments.length === 0 &&
+                parseAgentQuestionReply(message) !== undefined;
+              if (
+                attachments.length === 0 &&
+                (!sentBySessionId || answersQuestion) &&
+                thread.answerQuestion?.(message) === true
+              ) {
+                await recordSteer(
+                  message,
+                  attachments,
+                  steerId,
+                  options?.annotations,
+                );
+                if (steerId)
+                  await state
+                    .emit(sessionEventLabels.steerConsumed, steerId, "info")
+                    .catch(() => {});
+                return;
+              }
+              const from = answersQuestion ? undefined : sentBySessionId;
+              // No open prompt took this answer (Codex's async questions wait for
+              // none): it is the person's message now. A boundary would hold it
+              // for a tool that may never run, and the turn's end would drop it.
+              if (answersQuestion)
+                void state
+                  .emit(
+                    processLabels.notice,
+                    "An answer to a question no open prompt holds was delivered as a message.",
+                    "info",
+                  )
+                  .catch(() => {});
+              if (options?.delivery !== "boundary" || answersQuestion)
+                return applySteer(
+                  message,
+                  attachments,
+                  steerId,
+                  from,
+                  options?.annotations,
+                );
+              boundary.hold({
                 steerId,
-                from,
-                options?.annotations,
-              ),
-          });
-        },
-      })
+                limitMs: options.boundaryLimitMs ?? defaultBoundaryLimitMs,
+                apply: () =>
+                  applySteer(
+                    message,
+                    attachments,
+                    steerId,
+                    from,
+                    options?.annotations,
+                  ),
+              });
+            },
+          },
+          async (choices) => (await state.choices?.take(choices)) ?? [],
+          state.emit,
+        ),
+      )
     : () => {};
   // Quiet is not failure: Codex bounds its own stream and tools.
   let ceilingError: Error | undefined;
@@ -258,6 +269,7 @@ export async function runCodexStreamedTurn(
         : state.ceilingMs;
   const liveness = new CodexTurnLiveness({
     ...limits,
+    ceilingCountsRest: Boolean(state.ceilingMs),
     ...(state.ceilingMs
       ? { checkIntervalMs: Math.max(50, Math.min(1000, state.ceilingMs / 4)) }
       : {}),

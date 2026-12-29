@@ -22,7 +22,7 @@ func registerTwoRuntimes(t *testing.T, db *Store, workspaceID string) {
 	if err := db.RegisterDaemon(context.Background(), store.DaemonRegistration{
 		Device:    store.DeviceProjection{ID: "dev_" + workspaceID, Label: "Device", Status: "connected", LastSeenLabel: "online"},
 		Workspace: store.WorkspaceProjection{ID: workspaceID, Name: "Workspace", LocalPath: t.TempDir()},
-		Agents:    []store.AgentProjection{agent("agent_claude", "claude"), agent("agent_codex", "codex")},
+		Agents:    []store.AgentProjection{agent("agent_claude", "claude"), agent("agent_codex", "codex"), agent("agent_antigravity", "antigravity")},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -308,6 +308,56 @@ func TestForkGivesTheChildItsOwnNativeSession(t *testing.T) {
 	}
 	if codexChild.NativeSessionID != "" || codexChild.Input.ImportedContext != "User: codex plan\n\nAssistant: codex answer" {
 		t.Fatalf("codex fork = %q, context %q", codexChild.NativeSessionID, codexChild.Input.ImportedContext)
+	}
+}
+
+// Antigravity copies the conversation itself and names the copy: the fork
+// keeps its source until it answers, also across a failed first turn.
+func TestAntigravityForkKeepsItsSourceUntilItAnswers(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestStore(t)
+	registerTwoRuntimes(t, db, "ws_agy_fork")
+	create := func(prompt, forkOf string) store.AgentSession {
+		t.Helper()
+		session, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: "ws_agy_fork", AgentID: "agent_antigravity", Provider: "antigravity", Prompt: prompt, ForkSessionID: forkOf})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+	source := create("plan it", "")
+	if _, err := db.CompleteAgentSession(ctx, source.ID, "the plan", "agy_source"); err != nil {
+		t.Fatal(err)
+	}
+	child := create("try another way", source.ID)
+	if child.NativeSessionID != "" || child.ForkNativeSessionID != "agy_source" || child.Input.ImportedContext != "" {
+		t.Fatalf("child = %q forked from %q, context %q", child.NativeSessionID, child.ForkNativeSessionID, child.Input.ImportedContext)
+	}
+	// What a device that cannot copy it is given instead.
+	conversation, err := db.AgentSessionConversation(ctx, child.ID)
+	if err != nil || conversation != "User: plan it\n\nAssistant: the plan" {
+		t.Fatalf("conversation = %q, %v", conversation, err)
+	}
+	if _, err := db.FailAgentSession(ctx, child.ID, "worker restarted"); err != nil {
+		t.Fatal(err)
+	}
+	retried, err := db.SendAgentSessionInput(ctx, child.ID, store.SendAgentSessionInput{Prompt: "try again"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retried.NativeSessionID != "" || retried.ForkNativeSessionID != "agy_source" {
+		t.Fatalf("retried fork = %q / %q", retried.NativeSessionID, retried.ForkNativeSessionID)
+	}
+	answered, err := db.CompleteAgentSession(ctx, child.ID, "another way", "agy_child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answered.ForkNativeSessionID != "" || answered.NativeSessionID != "agy_child" {
+		t.Fatalf("answered fork = %q / %q", answered.NativeSessionID, answered.ForkNativeSessionID)
+	}
+	if got := ownedNativeIDs(t, db, source.ID); !slices.Equal(got, []string{"antigravity:agy_source"}) {
+		t.Fatalf("source owns %v", got)
 	}
 }
 

@@ -15,6 +15,7 @@ type Store interface {
 	store.SessionAdoptionStore
 	store.QueuedAgentSessionStore
 	store.SessionInputSenderStore
+	store.SessionChoicesStore
 	store.SessionInboxStore
 	store.SessionEventWindowStore
 	store.ChildReportStore
@@ -40,6 +41,10 @@ type Steer struct {
 	// boundary message waits.
 	Delivery        string
 	BoundaryLimitMs int64
+	// Choices are the run choices the message changes (DEV-430). A device
+	// that does not know them leaves them to the next turn, which has them
+	// from the session.
+	Choices *store.SessionChoices
 }
 
 // DeviceLink is how a device is connected, as the start notices read it.
@@ -94,6 +99,9 @@ type Policy interface {
 	// MovingWorkspace refuses work in a workspace moving to another device;
 	// what waits for it keeps waiting.
 	MovingWorkspace(ctx context.Context, workspaceID string) error
+	// PurgingSession refuses a message to a private chat its person's Done
+	// is deleting.
+	PurgingSession(sessionID string) error
 	// RequireVerifierDevice refuses a verifier its device cannot sandbox.
 	RequireVerifierDevice(ctx context.Context, input store.CreateAgentSessionInput) error
 	// AdmitAssistantSession is what a new session owes the person's

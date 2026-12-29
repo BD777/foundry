@@ -17,6 +17,7 @@ import {
   AgentSessionCanceledError,
   registerActiveSessionCancelTarget,
   registerActiveSessionSteerTarget,
+  takingChoices,
   type SessionCancelOutcome,
 } from "../session-control.js";
 import type { SessionTurnFiles } from "../files/session-files.js";
@@ -41,6 +42,7 @@ import {
   closeActiveClaudeRuntime,
   reportClaudeTurnUsage,
 } from "./active-runtimes.js";
+import { ClaudeTurnChoices } from "./claude-choices.js";
 import {
   claudeTurnOperationBounds,
   type ClaudeTurnRun,
@@ -107,19 +109,27 @@ export function registerClaudeTurnControls(
   run: ClaudeTurnRun,
   runtime: ActiveClaudeRuntime,
 ): () => void {
-  const unregisterSteer = registerActiveSessionSteerTarget(run.session.id, {
-    provider: "claude",
-    steer: (message, attachments = [], steerId, sentBySessionId, options) =>
-      steerClaudeTurn(
-        run,
-        runtime,
-        message,
-        attachments,
-        steerId,
-        sentBySessionId,
-        options?.annotations,
-      ),
-  });
+  const choices = new ClaudeTurnChoices(run, runtime);
+  const unregisterSteer = registerActiveSessionSteerTarget(
+    run.session.id,
+    takingChoices(
+      {
+        provider: "claude",
+        steer: (message, attachments = [], steerId, sentBySessionId, options) =>
+          steerClaudeTurn(
+            run,
+            runtime,
+            message,
+            attachments,
+            steerId,
+            sentBySessionId,
+            options?.annotations,
+          ),
+      },
+      (chosen) => choices.take(chosen),
+      run.emit,
+    ),
+  );
   const unregisterCancel = registerActiveSessionCancelTarget(run.session.id, {
     provider: "claude",
     inputId: run.session.input?.id,
@@ -179,6 +189,9 @@ async function steerClaudeTurn(
       parent_tool_use_id: null,
       priority: "next",
       type: "user",
+      // Not typed by the person: in auto mode Claude Code otherwise takes a
+      // message sent into a turn as the person's word.
+      ...(sentBySessionId ? { isSynthetic: true } : {}),
     });
   }
   try {

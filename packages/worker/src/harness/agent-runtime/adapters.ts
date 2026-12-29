@@ -178,6 +178,25 @@ export function checkCodexBuildsWith(check: CodexBuildCheck): void {
   codexBuildCheck = check;
 }
 
+/**
+ * Asks whether the device's gateways accept a new Claude Code (see
+ * `verifyClaudeExternalConnections`). Registered by the composition root so
+ * `harness` does not import `session`.
+ */
+export interface ClaudeBuildCandidate {
+  executable: string;
+  sdkEntry?: string;
+  version: string;
+  scratch: string;
+}
+type ClaudeBuildCheck = (candidate: ClaudeBuildCandidate) => Promise<void>;
+let claudeBuildCheck: ClaudeBuildCheck | undefined;
+export function checkClaudeBuildsWith(
+  check: ClaudeBuildCheck | undefined,
+): void {
+  claudeBuildCheck = check;
+}
+
 export function nativeUpdateAdapter(id: AgentRuntimeId): AgentUpdateAdapter {
   const packageName = runtimePackage(id);
   return {
@@ -377,6 +396,27 @@ finally { q.close(); done(); }
               windowsHide: currentPlatformHost.capabilities.hidesChildWindow,
             },
           );
+        }
+        // A gateway accepts or refuses the CLI version, so a new SDK alone is
+        // not worth a model request. An install the person asked for (no
+        // current version) is not held back.
+        if (
+          id === "claude" &&
+          claudeBuildCheck &&
+          plan.current &&
+          plan.current !== plan.target
+        ) {
+          try {
+            await claudeBuildCheck({
+              executable,
+              sdkEntry,
+              version: plan.target,
+              scratch,
+            });
+          } catch (error) {
+            if (!reuse) currentPlatformHost.removeTree(root);
+            throw error;
+          }
         }
         // Only the immutable descriptor switches; credentials and user config never move.
         activateRuntime(id, {

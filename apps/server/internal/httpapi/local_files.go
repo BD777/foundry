@@ -251,6 +251,11 @@ func (s *Server) handleLocalImageFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A private chat's files and frames are its person's alone.
+	if id, private := s.privateFileSession(workspace, requestedPath); private && s.privateSessionHidden(actorFromContext(r.Context()), id) {
+		writeError(w, http.StatusNotFound, "image not found")
+		return
+	}
 	s.serveAttachmentImage(w, r, workspace, requestedPath)
 }
 

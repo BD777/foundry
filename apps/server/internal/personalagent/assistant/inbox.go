@@ -219,6 +219,7 @@ func (s *Service) deliverInboxFrom(ctx context.Context, entry store.PersonalAgen
 		return
 	}
 	workspaceSessions, err := s.store.ListAgentSessionSummaries(ctx, agent.WorkspaceID)
+	workspaceSessions = store.WithoutPrivate(workspaceSessions)
 	if err != nil {
 		save("waiting", "session_unavailable", "")
 		return

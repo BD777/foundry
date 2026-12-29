@@ -1,6 +1,7 @@
 package store
 
 import (
+	"path"
 	"slices"
 	"strings"
 )
@@ -23,6 +24,13 @@ func DevicePathSeparator(root string) string {
 func JoinDevicePath(root string, elements ...string) string {
 	separator := DevicePathSeparator(root)
 	return strings.TrimRight(root, DevicePathSeparators) + separator + strings.Join(elements, separator)
+}
+
+// CleanDevicePath is a device path with "/" separators, cleaned ("." and
+// ".." steps and repeated separators resolved lexically), for comparing two
+// names of one file.
+func CleanDevicePath(devicePath string) string {
+	return path.Clean(strings.ReplaceAll(devicePath, `\`, "/"))
 }
 
 // InsideDeviceRoot reports whether path names a folder strictly inside

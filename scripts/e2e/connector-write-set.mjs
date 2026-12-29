@@ -234,6 +234,7 @@ export async function checkConnectorWriteSet(
 
   const database2 = new DatabaseSync(stack.database);
   try {
+    database2.exec("PRAGMA busy_timeout=5000");
     const status = Object.fromEntries(
       database2
         .prepare(

@@ -291,7 +291,22 @@ function mergeSessionPayload(
     response: incoming.response || existing.response,
     // A session without one holds no timers any more.
     scheduled: incoming.scheduled,
+    // One without it is at work again (DEV-433).
+    backgroundWaitSince: incoming.backgroundWaitSince,
   };
+}
+
+/**
+ * Whether these live events say that an agent whose turn only waited for
+ * background work goes on (store.ContinuesTurnLabels). The server's own word
+ * follows them; a page that missed it must not show a working agent as idle.
+ */
+export function continuesTurn(events: readonly AgentSessionEvent[]): boolean {
+  return events.some(
+    (event) =>
+      event.label === sessionEventLabels.steeredIntoTurn ||
+      isProcessLabel(event.label, "requestingModel"),
+  );
 }
 
 export function agentSessionNeedsDetails(session: AgentSession): boolean {

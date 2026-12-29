@@ -653,7 +653,7 @@ func (s *Store) listPendingItems(ctx context.Context, userID string, states []st
 			args = append(args, source)
 		}
 		query += ` AND (session_id = '' OR (state = 'open' AND source = ? AND json_extract(payload_json, '$.resolutionReason') = ?) OR EXISTS (SELECT 1 FROM agent_sessions
-			WHERE agent_sessions.id = pending_items.session_id AND ` + visibleAgentSessionSQL + ` AND NOT ` + archivedSessionSQL + `))`
+			WHERE agent_sessions.id = pending_items.session_id AND ` + visibleAgentSessionSQL + ` AND ` + notPrivateAgentSessionSQL + ` AND NOT ` + archivedSessionSQL + `))`
 		args = append(args, store.PendingSourceAssistantQuestion, store.PendingResolutionAnswerFailed)
 	}
 	if source != "" {

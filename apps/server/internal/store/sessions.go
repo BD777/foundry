@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"slices"
 	"strings"
 )
@@ -72,6 +71,10 @@ type SendAgentSessionInput struct {
 	// (DeliveryInterrupt or DeliveryBoundary, DEV-057); empty is the
 	// runtime's own way. Set by the server, never by clients.
 	Delivery string `json:"-"`
+	// TurnChoices are the choices a message brings into the turn it is
+	// steered into; its device applies the changed ones there where the
+	// runtime can, and the session keeps them (DEV-430).
+	TurnChoices SessionChoices `json:"-"`
 	// InputID names the input: a queued message's id, or the id a client
 	// gave its message so a retried send records it once (see
 	// ValidSessionInputID). Empty generates one.
@@ -245,6 +248,9 @@ type CreateAgentSessionInput struct {
 	ChatID string `json:"chatId,omitempty"`
 	// Verification requests a read-only utility verifier session.
 	Verification bool `json:"verification,omitempty"`
+	// Private starts a person's private chat (AgentSession.Private): only a
+	// person may ask, and it runs with WorkspaceAccess read.
+	Private bool `json:"private,omitempty"`
 	// WorkspaceAccess read keeps the workspace read-only for the session
 	// (SessionWorkspaceAccessRead).
 	WorkspaceAccess string `json:"-"`
@@ -294,17 +300,15 @@ func ValidSessionInputID(id string) bool {
 	return true
 }
 
-var ErrSubscriptionChat = errors.New("Antigravity subscriptions run person-authored Chat turns")
-var ErrSubscriptionHistory = errors.New("Antigravity keeps its own conversation history; start a new Chat to change profiles or runtimes, or resume the original Chat")
-
-// CheckSubscriptionChat checks native-runtime invariants that the official CLI
-// itself cannot perform (such as native session forking on Antigravity).
-func (session AgentSession) CheckSubscriptionChat() error {
-	if session.Provider != "antigravity" {
-		return nil
+// WithoutPrivate drops people's private chats (AgentSession.Private) from
+// sessions something other than their person reads: an assistant, a
+// summary, an index.
+func WithoutPrivate(sessions []AgentSession) []AgentSession {
+	kept := sessions[:0:0]
+	for _, session := range sessions {
+		if !session.Private {
+			kept = append(kept, session)
+		}
 	}
-	if session.ForkNativeSessionID != "" {
-		return ErrSubscriptionHistory
-	}
-	return nil
+	return kept
 }

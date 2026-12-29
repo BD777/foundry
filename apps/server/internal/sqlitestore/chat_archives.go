@@ -489,6 +489,14 @@ func (s *Store) ArchiveChatIDs(ctx context.Context, input store.ArchiveChatsInpu
 				ids = append(ids, p.ChatID)
 			}
 		}
+		// A private chat is never archived (its person's Done deletes it):
+		// a group's archive leaves it out, and ArchiveChats moves it out of
+		// the group.
+		private, err := s.privateChatIDs(ctx, input.WorkspaceID, ids)
+		if err != nil {
+			return nil, err
+		}
+		ids = slices.DeleteFunc(ids, func(id string) bool { return private[id] })
 	}
 	// Archiving acts on the chats the folder still holds: an archived member
 	// stays archived, and a position whose chat is gone is not a chat. A
@@ -770,6 +778,24 @@ func (s *Store) ArchiveChats(ctx context.Context, input store.ArchiveChatsInput,
 			return e
 		}
 		changed := false
+		if !restore && input.GroupID != "" {
+			members := []string{}
+			for _, p := range layout.Positions {
+				if p.GroupID == input.GroupID {
+					members = append(members, p.ChatID)
+				}
+			}
+			private, e := tx.privateChatIDs(ctx, input.WorkspaceID, members)
+			if e != nil {
+				return e
+			}
+			for i, p := range layout.Positions {
+				if p.GroupID == input.GroupID && private[p.ChatID] {
+					layout.Positions[i].GroupID = ""
+					changed = true
+				}
+			}
+		}
 		for i, g := range layout.Groups {
 			if !restore && g.ID == input.GroupID {
 				layout.Groups[i].ArchivedAt = now

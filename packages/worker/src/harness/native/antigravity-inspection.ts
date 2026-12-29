@@ -1,6 +1,7 @@
 import { NativeAccountChangedError } from "./native-account-changed.js";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
+import { stripVTControlCharacters } from "node:util";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type {
@@ -11,6 +12,7 @@ import type {
   ProviderHealth,
 } from "@bd777/foundry-protocol";
 import { acquireRuntime } from "../agent-runtime/maintenance.js";
+import { redactSecrets } from "../../platform/secret-redaction.js";
 import { AcpClient } from "../agent-runtime/acp-client.js";
 import {
   antigravityBoundProfile,
@@ -224,10 +226,18 @@ export function antigravityGeneration(profileId: string): string | undefined {
   const binding = antigravityLoginBinding();
   return `${binary}:${profileId}:${binding?.profileId === profileId ? binding.generation : "signed-out"}`;
 }
+/**
+ * Has the login read again. A working one stays usable meanwhile, as Claude's
+ * and Codex's do: any chat's account check clears all three, and an agent
+ * shown as unavailable takes no messages. A login that is gone is seen at
+ * once (offlineHealth).
+ */
 export function clearAntigravityHealth(): void {
   generation++;
   revision++;
-  statusCache.clear();
+  for (const [profileId, entry] of statusCache)
+    if (entry.health.status === "healthy") entry.until = 0;
+    else statusCache.delete(profileId);
 }
 
 function offlineHealth(profileId: string): ProviderHealth | undefined {
@@ -264,6 +274,30 @@ const base = {
   secretStored: "local",
   authMode: "missing",
 } as const;
+
+/**
+ * Why agy could not read the model catalog, in its own words: its last
+ * "Error: …" line on stderr (an ineligible account, a refused permission, a
+ * TLS or network error).
+ */
+export function antigravityCatalogProblem(
+  output: string,
+  timedOut: boolean,
+): string {
+  const error = stripVTControlCharacters(output)
+    .split(/\r?\n/)
+    .map((line) => /^\s*Error:\s*(.+)$/i.exec(line)?.[1]?.trim())
+    .filter(Boolean)
+    .at(-1);
+  if (error) {
+    const reason = redactSecrets(error);
+    return `Antigravity: ${reason.length > 300 ? `${reason.slice(0, 299)}…` : reason}`;
+  }
+  return timedOut
+    ? "Antigravity did not answer in time. Check this device's network."
+    : "Antigravity could not read the model catalog. Check the CLI, network and OS keyring.";
+}
+
 async function checkAntigravityHealth(
   profileId: string,
 ): Promise<ProviderHealth> {
@@ -309,8 +343,10 @@ async function checkAntigravityHealth(
             resolve({
               ...base,
               status: "unavailable",
-              statusDetail:
-                "Antigravity could not read the model catalog. Check the CLI, network and OS keyring.",
+              statusDetail: antigravityCatalogProblem(
+                stderr,
+                err.killed === true,
+              ),
             });
         },
       ),
@@ -332,7 +368,11 @@ export function antigravityHealth(
     void checkAntigravityHealth(profileId)
       .then((health) => {
         if (generation === started) {
-          if (cached?.health.status !== health.status) revision++;
+          if (
+            cached?.health.status !== health.status ||
+            cached.health.statusDetail !== health.statusDetail
+          )
+            revision++;
           statusCache.set(profileId, { until: Date.now() + 60000, health });
         }
       })

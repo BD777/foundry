@@ -262,6 +262,10 @@ func (p *Pipeline) Serve(w http.ResponseWriter, r *http.Request, device Device) 
 	if d == nil {
 		d = p.decide(lease, need)
 	}
+	// A person's private chat only reads (store.AgentSession.Private).
+	if d == nil && need.Write && lease.Session.Private {
+		d = &Denial{Reason: ReasonConnectorRead, Message: "a private chat only reads through its connectors"}
+	}
 	var permissionAccess permission.Access
 	if d == nil && p.Permission != nil {
 		var err error

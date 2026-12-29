@@ -91,7 +91,7 @@ const nativeRegistry: Record<NativeRuntimeId, RuntimeDescriptor> = {
       hasBuiltinSkills: true,
       hasOfficialSkills: true,
       steer: {
-        modes: ["interrupt"],
+        modes: ["boundary", "interrupt"],
         interruptBehavior: "preempt",
         boundarySettleMs: 0,
       },

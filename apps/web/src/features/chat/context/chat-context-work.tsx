@@ -16,6 +16,7 @@ import { WorkStatusIcon } from "../../../components/work/work-status-icon";
 import { chatHref, navigateToChat } from "../../../lib/in-app-navigation";
 import { Button } from "../../../components/ui/button";
 import { Alert } from "../../../components/ui/alert";
+import { childSessionOf } from "./child-chats";
 import type { SessionWorkController } from "./use-session-work";
 import {
   FinishedFold,
@@ -415,7 +416,7 @@ function WorkRow({
     </div>
   );
 }
-function WorkInventoryError({
+export function WorkInventoryError({
   controller,
   canControl,
 }: {
@@ -463,15 +464,21 @@ type WorkSectionProps = {
   canControl: boolean;
   onInspect?: (item: SessionWork) => (() => void) | undefined;
   reveal?: { ids: string[] };
+  /** Child sessions have their own section: they are not listed here. */
+  childSessionsApart?: boolean;
 };
 
 /** One kind's rows and whether its section shows an error or a retry. */
 function workKindState(
   controller: SessionWorkController,
   kind: "schedule" | "agent",
+  childSessionsApart = false,
 ) {
   const items = (controller.list?.items ?? []).filter(
-    (item) => isSidebarWork(item) && item.kind === kind,
+    (item) =>
+      isSidebarWork(item) &&
+      item.kind === kind &&
+      !(childSessionsApart && childSessionOf(item)),
   );
   const ids = new Set(items.map((item) => item.id));
   const error = controller.controlError
@@ -482,11 +489,18 @@ function workKindState(
 }
 
 /** Whether `SessionWorkSection` draws anything for this controller. */
-export function hasSessionWork(controller: SessionWorkController): boolean {
+export function hasSessionWork(
+  controller: SessionWorkController,
+  childSessionsApart?: boolean,
+): boolean {
   if (!controller.list)
     return Boolean(controller.error) || Boolean(controller.retrying);
   return (["schedule", "agent"] as const).some((kind) => {
-    const { items, error, retrying } = workKindState(controller, kind);
+    const { items, error, retrying } = workKindState(
+      controller,
+      kind,
+      childSessionsApart,
+    );
     return items.length > 0 || error || retrying;
   });
 }
@@ -497,12 +511,17 @@ function WorkKindSection({
   canControl,
   onInspect,
   reveal,
+  childSessionsApart,
 }: WorkSectionProps & {
   kind: "schedule" | "agent";
 }) {
   const { t } = useTranslation("chat");
   const list = controller.list!;
-  const { items, ids, error, retrying } = workKindState(controller, kind);
+  const { items, ids, error, retrying } = workKindState(
+    controller,
+    kind,
+    childSessionsApart,
+  );
   const rowRef = useRevealedRow(reveal);
   if (!items.length && !error && !retrying) return null;
   const ended = items.filter(isFinishedWork);

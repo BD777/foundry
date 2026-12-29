@@ -229,6 +229,94 @@ test("an active Claude runtime records the context and the turn's cost", async (
   }
 });
 
+test("Claude is asked where it compacts once a model answers and after each turn, and the context carries it", () => {
+  const model = "claude-context-test-d";
+  const tracker = new ClaudeContextTracker({ resumed: false });
+  const init = { type: "system", subtype: "init" };
+  tracker.observe(init);
+  assert.equal(tracker.compactionPointToAsk(init), undefined);
+  const [start, delta, stop] = request("msg_1", model, {
+    input_tokens: 90_000,
+    output_tokens: 1,
+  });
+  tracker.observe(start);
+  assert.equal(tracker.compactionPointToAsk(start), model);
+  assert.equal(tracker.compactionPointToAsk(delta), undefined, "asked once");
+  tracker.observe(delta);
+  tracker.observe(stop);
+  const answer = { autoCompactThreshold: 367_000, isAutoCompactEnabled: true };
+  assert.deepEqual(tracker.observeCompactionPoint(model, answer), {
+    inputTokens: 90_000,
+    compactAt: 367_000,
+    model,
+  });
+  assert.equal(tracker.observeCompactionPoint(model, answer), undefined);
+  const ended = result(model, 0.1);
+  assert.equal(tracker.observe(ended).compactAt, 367_000);
+  assert.equal(tracker.compactionPointToAsk(ended), model, "and per turn");
+  // Turned off, or another model: no point is claimed.
+  assert.equal(
+    tracker.observeCompactionPoint(model, {
+      autoCompactThreshold: 367_000,
+      isAutoCompactEnabled: false,
+    }).compactAt,
+    undefined,
+  );
+  tracker.observeCompactionPoint(model, answer);
+  const other = "claude-context-test-e";
+  const reports = request("msg_2", other, { input_tokens: 5 })
+    .map((message) => tracker.observe(message))
+    .filter(Boolean);
+  assert.deepEqual(reports, [{ inputTokens: 5, model: other }]);
+});
+
+test("a runtime reports the compaction point its Claude answers, and works with one that cannot", async () => {
+  const model = "claude-context-test-f";
+  const run = async (query) => {
+    const events = [];
+    const runtime = {
+      closed: false,
+      key: "compaction_point",
+      lastUsed: 0,
+      nativeSessionId: "native_context",
+      foundrySessionId: "sess_context",
+      input: { close: () => undefined },
+      query,
+      pending: {
+        emit: async (label, detail, level, metadata) =>
+          events.push({ label, metadata }),
+        finalResult: "",
+        partialResult: "",
+        openTaskIds: new Set(),
+        liveness: { observe: () => [], close: () => undefined },
+      },
+      context: new ClaudeContextTracker({ resumed: false }),
+    };
+    for (const message of request("msg_f", model, {
+      input_tokens: 10,
+      output_tokens: 1,
+    }))
+      await handleActiveClaudeMessage(runtime, message);
+    await new Promise((resolve) => setImmediate(resolve));
+    return events.flatMap((event) => event.metadata?.contextUsage ?? []);
+  };
+  const asked = [];
+  const reports = await run({
+    getContextUsage: async (options) => {
+      asked.push(options);
+      return { autoCompactThreshold: 367_000, isAutoCompactEnabled: true };
+    },
+  });
+  assert.deepEqual(asked, [{ detail: "summary" }]);
+  assert.equal(reports.at(-1).compactAt, 367_000);
+  const unsupported = await run({
+    getContextUsage: async () => {
+      throw new Error("Claude SDK does not support getContextUsage");
+    },
+  });
+  assert.deepEqual(unsupported, [{ inputTokens: 10, model }]);
+});
+
 const tokenCount = (last, total, window = 258_400) =>
   JSON.stringify({
     timestamp: "2026-10-11T08:00:00.000Z",

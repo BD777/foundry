@@ -352,7 +352,7 @@ func TestUnansweredSteerLeavesTheMessageMaybeSent(t *testing.T) {
 	client := queueClient{t: t, server: server, url: live.URL}
 	daemon := connectBacklogDaemon(t, live.URL, []string{session.ID})
 	path := "/api/chats/" + session.ID + "/queue"
-	client.queue(http.MethodPost, path, `{"text":"steer me"}`, "", http.StatusCreated)
+	client.queue(http.MethodPost, path, `{"text":"steer me","runSettings":{"model":"claude-late"}}`, "", http.StatusCreated)
 	queue := client.queue(http.MethodPost, path, `{"text":"after it"}`, "", http.StatusCreated)
 	steerItem, afterItem := queue.Items[0], queue.Items[1]
 
@@ -369,6 +369,18 @@ func TestUnansweredSteerLeavesTheMessageMaybeSent(t *testing.T) {
 		t.Fatalf("message after the unanswered steer = %+v", got)
 	}
 
+	model := func() string {
+		t.Helper()
+		current, err := backing.GetAgentSessionSummary(context.Background(), session.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return current.Model
+	}
+	if got := model(); got != "" {
+		t.Fatalf("a steer the device may not have taken saved model %q", got)
+	}
+
 	// The device applies it late; its transcript event names the message.
 	daemon.send("late_steer", wsSessionEventType, map[string]any{"event": map[string]any{
 		"id": "evt_" + steerItem.ID, "sessionId": session.ID, "label": store.EventLabelSteeredIntoTurn, "detail": "steer me", "level": "info",
@@ -377,6 +389,8 @@ func TestUnansweredSteerLeavesTheMessageMaybeSent(t *testing.T) {
 		current := client.queue(http.MethodGet, path, "", "", http.StatusOK)
 		return len(current.Items) == 1 && current.Items[0].ID == afterItem.ID
 	})
+
+	waitForTest(t, "the session to keep its choices", func() bool { return model() == "claude-late" })
 
 	// The turn ends: the next message goes out, the steered one never does.
 	daemon.send("turn_end", wsSessionCompleteType, map[string]any{
@@ -388,7 +402,7 @@ func TestUnansweredSteerLeavesTheMessageMaybeSent(t *testing.T) {
 	})
 	time.Sleep(100 * time.Millisecond)
 	_, runs := daemon.snapshot()
-	if len(runs) != 1 || runs[0].Input.ID != afterItem.ID {
+	if len(runs) != 1 || runs[0].Input.ID != afterItem.ID || runs[0].Model != "claude-late" {
 		t.Fatalf("inputs sent after the turn = %+v", runs)
 	}
 }

@@ -11,7 +11,7 @@ import {
   agentSessionDisplayEvents,
   shouldDisplayAgentSessionEvent,
 } from "../../../lib/agent-session-events";
-import { isSessionLive } from "../../../lib/session-status";
+import { isSessionWorking } from "../../../lib/session-status";
 import { stripAnnotationWrapper } from "../../../components/conversation/annotations";
 import { shouldDisplayResponseEvent } from "./subagent-response-filter";
 import { settledFileReferences } from "./pending-file-references";
@@ -445,7 +445,7 @@ export function sessionTranscriptEntries(
     if (answer) answer.turnFiles = { turnId: id, count: paths.size };
   }
   const last = entries.at(-1);
-  if (last && isSessionLive(session)) last.streaming = true;
+  if (last && isSessionWorking(session)) last.streaming = true;
   return entries;
 }
 

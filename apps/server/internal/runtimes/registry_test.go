@@ -39,8 +39,11 @@ func TestRegistryContainsAllNativeRuntimes(t *testing.T) {
 	if !Caps("codex").SupportsDelivery("boundary") || !Caps("codex").SupportsDelivery("interrupt") || Caps("codex").Steer.BoundarySettle == 0 {
 		t.Fatal("codex steer capabilities mismatch")
 	}
-	if Caps("antigravity").SupportsDelivery("boundary") || !Caps("antigravity").SupportsDelivery("interrupt") || !Caps("antigravity").SupportsDelivery("turn_end") {
-		t.Fatal("antigravity must honestly support interrupt + turn_end without boundary")
+	if !Caps("antigravity").SupportsDelivery("boundary") || !Caps("antigravity").SupportsDelivery("interrupt") || !Caps("antigravity").Steer.NativeBoundary {
+		t.Fatal("antigravity steer capabilities mismatch")
+	}
+	if Caps("claude").Steer.NativeBoundary || Caps("codex").Steer.NativeBoundary {
+		t.Fatal("the Server times boundary messages for claude and codex")
 	}
 }
 

@@ -353,8 +353,18 @@ func (s *Service) placeInboxItems(ctx context.Context, sessionID string, items [
 				continue
 			}
 			delivery := item.Delivery
+			if delivery == store.DeliveryNextTurn {
+				// Nor does it wake an agent that only waits for background work.
+				if session.BackgroundWaitSince != "" {
+					items[index] = s.holdInboxItemFor(ctx, item, inboxReasonNextTurn)
+					continue
+				}
+				delivery = store.DeliveryBoundary
+			}
 			if delivery == store.DeliveryTurnEnd {
-				if now.Sub(item.CreatedAt) < InboxTurnEndFlush {
+				// An agent that answered and only waits for background work
+				// is between turns in all but name.
+				if session.BackgroundWaitSince == "" && now.Sub(item.CreatedAt) < InboxTurnEndFlush {
 					if item.Reason != "turn_end" {
 						items[index] = s.ChangeInboxItem(ctx, item, store.SessionInboxChange{From: []string{store.InboxHeld}, State: store.InboxHeld, Reason: "turn_end"})
 					}
@@ -437,7 +447,7 @@ func isQuestionAnswer(source *store.AgentSessionInputSource) bool {
 // refused for.
 func holdableReason(reason string) bool {
 	switch reason {
-	case "", "queued", "turn_end", "not_steerable", "device_offline", "device_unconfirmed", inboxReasonSenderTurn, inboxReasonTurnFailed, inboxReasonPersonFirst:
+	case "", "queued", "turn_end", "not_steerable", "device_offline", "device_unconfirmed", inboxReasonSenderTurn, inboxReasonTurnFailed, inboxReasonPersonFirst, inboxReasonNextTurn:
 		return true
 	}
 	return false
@@ -622,6 +632,8 @@ func LogInboxItem(what string, item store.SessionInboxItem) {
 // inboxReactions settles messages from what their session reports
 // and wakes the pump when a session can take held ones.
 type inboxReactions struct{ s *Service }
+
+func (inboxReactions) ObservesPrivateSessions() {}
 
 func (r inboxReactions) SessionChanged(ctx context.Context, change Change, session store.AgentSession) {
 	if change == Started && session.Input.ID != "" {
