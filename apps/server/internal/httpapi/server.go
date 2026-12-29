@@ -207,6 +207,9 @@ type Server struct {
 	// workChildStops are the child sessions a device poll is stopping
 	// (stopWorkChildren), so that another poll does not stop them again.
 	workChildStops sync.Map
+	// decidingWrites holds the item keys of connector writes whose answer is
+	// being carried out (reconcileConnectorWritePending leaves them alone).
+	decidingWrites sync.Map
 	// projectFiles coalesces rewrites of assistants' project files
 	// (queueAssistantProjectFiles).
 	projectFiles struct {

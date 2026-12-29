@@ -438,7 +438,13 @@ func TestAnsweredWriteStaysInTheListWithItsGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.server.assistant.ConnectorReplay = func(context.Context, store.PersonalAgentProposal) (string, error) { return "", nil }
+	// Sending takes a moment, and another client reads the list meanwhile.
+	listedWhileSending := 0
+	f.server.assistant.ConnectorReplay = func(context.Context, store.PersonalAgentProposal) (string, error) {
+		writes, _ := listedWrites(t, f)
+		listedWhileSending = len(writes)
+		return "", nil
+	}
 	proposals := make([]store.PersonalAgentProposal, 3)
 	for index, id := range []string{"1", "2", "3"} {
 		proposals[index] = groupedWriteProposalIn(t, f, agent, session.ID, connectors.ConnectorConfirmationSpec{
@@ -456,8 +462,8 @@ func TestAnsweredWriteStaysInTheListWithItsGroup(t *testing.T) {
 	// Tab A answers one write; a fresh read still lists all three.
 	decideWriteItem(t, f, pendingItemOfProposal(t, f, proposals[1].ID), true)
 	writes, open = listedWrites(t, f)
-	if len(writes) != 3 || open != 2 {
-		t.Fatalf("after one answer: %d writes, open %d, want 3 and 2", len(writes), open)
+	if len(writes) != 3 || open != 2 || listedWhileSending != 3 {
+		t.Fatalf("after one answer: %d writes, open %d, %d while it was sent; want 3, 2 and 3", len(writes), open, listedWhileSending)
 	}
 	answered := writes[pendingItemOfProposal(t, f, proposals[1].ID).ID]
 	if answered.State != store.PendingDone || answered.Answer != store.PersonalAgentProposalApplied || answered.ConnectorWrite == nil || !answered.ConnectorWrite.GroupHeld {
