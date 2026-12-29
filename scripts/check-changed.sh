@@ -283,6 +283,10 @@ if [ $web_src_changed -eq 1 ]; then
   add "audit:ui" "apps/web UI audits" "cd apps/web && node scripts/run-audits.mjs"
 fi
 
+# Every protocol label needs a Chinese one on the Feishu cards.
+if has '^packages/protocol/src/process-labels\.ts$'; then
+  add "go test" "feishu process labels" "$go_test_cmd ./internal/feishu -run ProcessLabel" heavy
+fi
 if has '^packages/protocol/src/' || has '^apps/server/internal/(store|httpapi)/'; then
   add "audit:contract" scripts "node scripts/audit-contract.mjs"
 fi
