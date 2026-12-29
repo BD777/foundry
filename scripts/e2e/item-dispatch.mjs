@@ -40,6 +40,7 @@ export async function checkItemDispatch(stack, page, assistant) {
   };
   const database = new DatabaseSync(stack.database);
   try {
+    database.exec("PRAGMA busy_timeout=5000");
     database
       .prepare(
         `INSERT INTO pa_items
