@@ -1114,6 +1114,9 @@ func (s *Store) attachAgentSessionEvents(ctx context.Context, session *store.Age
 
 func (s *Store) saveAgentSession(ctx context.Context, value store.AgentSession, createdAt time.Time, updatedAt time.Time) error {
 	value.Events = nil
+	if value.Status != "running" {
+		value.BackgroundWaitSince = ""
+	}
 	if createdAt.IsZero() {
 		createdAt = updatedAt
 	}

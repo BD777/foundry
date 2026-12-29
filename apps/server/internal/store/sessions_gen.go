@@ -272,8 +272,11 @@ type AgentSession struct {
 	ActivityAt     string `json:"activityAt,omitempty"`
 	CompletedAt    string `json:"completedAt,omitempty"`
 	AnswerRevision string `json:"answerRevision,omitempty"`
-	CreatedLabel   string `json:"createdLabel"`
-	UpdatedLabel   string `json:"updatedLabel"`
+
+	// BackgroundWaitSince `backgroundWaitSince` is set while a running turn only waits: its agent has answered, and background work it started (commands, subagents) keeps the turn open for the session that created this one. A person reads it as an answered chat whose background work goes on, and a message goes in at once. Cleared as the agent continues or the turn ends.
+	BackgroundWaitSince string `json:"backgroundWaitSince,omitempty"`
+	CreatedLabel        string `json:"createdLabel"`
+	UpdatedLabel        string `json:"updatedLabel"`
 
 	// Scheduled `scheduled` is set while the agent holds timers that will wake the session; the store keeps it from the session's timer snapshots.
 	Scheduled *AgentSessionSchedule `json:"scheduled,omitempty"`

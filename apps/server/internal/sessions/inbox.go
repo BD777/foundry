@@ -354,7 +354,9 @@ func (s *Service) placeInboxItems(ctx context.Context, sessionID string, items [
 			}
 			delivery := item.Delivery
 			if delivery == store.DeliveryTurnEnd {
-				if now.Sub(item.CreatedAt) < InboxTurnEndFlush {
+				// An agent that answered and only waits for background work
+				// is between turns in all but name.
+				if session.BackgroundWaitSince == "" && now.Sub(item.CreatedAt) < InboxTurnEndFlush {
 					if item.Reason != "turn_end" {
 						items[index] = s.ChangeInboxItem(ctx, item, store.SessionInboxChange{From: []string{store.InboxHeld}, State: store.InboxHeld, Reason: "turn_end"})
 					}

@@ -167,6 +167,7 @@ func (s *Server) handleEnqueueChatMessage(w http.ResponseWriter, r *http.Request
 	s.writeChatQueueResult(w, r, workspaceID, chatID, queue, err, http.StatusCreated)
 	if err == nil {
 		s.kickChatQueue(workspaceID, chatID)
+		s.kickAnsweredTurn(workspaceID, chatID)
 		if delivery, _ := store.ChatQueueDelivery(input.Delivery); delivery != "" {
 			ref := store.ChatQueueRef{WorkspaceID: workspaceID, ChatID: chatID}
 			s.chatSteers.arm(ref)
@@ -269,6 +270,7 @@ func (s *Server) handleRetryChatQueueItem(w http.ResponseWriter, r *http.Request
 	s.writeChatQueueResult(w, r, workspaceID, chatID, queue, err, http.StatusOK)
 	if err == nil {
 		s.kickChatQueue(workspaceID, chatID)
+		s.kickAnsweredTurn(workspaceID, chatID)
 	}
 }
 
@@ -443,6 +445,7 @@ func (s *Server) kickPendingChatQueues(ctx context.Context) {
 	}
 	for _, ref := range refs {
 		s.kickChatQueue(ref.WorkspaceID, ref.ChatID)
+		s.kickAnsweredTurn(ref.WorkspaceID, ref.ChatID)
 	}
 }
 
@@ -523,23 +526,30 @@ func (s *Server) dispatchChatQueue(ctx context.Context, workspaceID, chatID stri
 	}
 }
 
-// dispatchNextChatQueueItem reports whether the queue changed under it.
-func (s *Server) dispatchNextChatQueueItem(ctx context.Context, workspaceID, chatID string) bool {
-	queue, err := s.store.ChatQueue(ctx, workspaceID, chatID)
-	if err != nil || len(queue.Items) == 0 {
-		return false
-	}
-	next := queue.Items[0]
-	if next.State != store.ChatQueueStateQueued {
-		// Being sent, or failed: the queue waits for the person.
-		return false
+// nextChatQueueItem is the message to send next, if one waits: none while
+// the first is being sent, or failed and the queue waits for the person.
+func nextChatQueueItem(queue store.ChatQueue) (store.ChatQueueItem, bool) {
+	if len(queue.Items) == 0 || queue.Items[0].State != store.ChatQueueStateQueued {
+		return store.ChatQueueItem{}, false
 	}
 	// A message meant for the turn that ended goes first (DEV-082).
 	for _, item := range queue.Items {
 		if item.State == store.ChatQueueStateQueued && item.Delivery != "" {
-			next = item
-			break
+			return item, true
 		}
+	}
+	return queue.Items[0], true
+}
+
+// dispatchNextChatQueueItem reports whether the queue changed under it.
+func (s *Server) dispatchNextChatQueueItem(ctx context.Context, workspaceID, chatID string) bool {
+	queue, err := s.store.ChatQueue(ctx, workspaceID, chatID)
+	if err != nil {
+		return false
+	}
+	next, waits := nextChatQueueItem(queue)
+	if !waits {
+		return false
 	}
 	session, found, active, err := s.store.ChatQueueSession(ctx, workspaceID, chatID)
 	if err != nil || active || (found && s.privateSessions.Purging(session.ID)) {

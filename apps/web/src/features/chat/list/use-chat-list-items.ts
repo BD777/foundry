@@ -8,10 +8,9 @@ import {
   type DeviceProjection,
 } from "@bd777/foundry-protocol";
 import { deviceAwaitedBy } from "../../../lib/device-wait";
-import { isSessionLive } from "../../../lib/session-status";
+import { isSessionLive, isSessionWorking } from "../../../lib/session-status";
 import { chatUpdateTime, latestChatTime } from "../chat-time";
 import {
-  activeThreadSession,
   agentSessionTerminalError,
   chatStartedByLabel,
   latestThreadSession,
@@ -166,7 +165,7 @@ export function useChatListItems({
       status: awaitedDevice
         ? ("waiting" as const)
         : chatListStatus(
-            Boolean(activeThreadSession(thread)),
+            thread.sessions.some(isSessionWorking),
             Boolean(terminalError || latest?.status === "failed"),
             unread,
             latest?.status === "blocked",

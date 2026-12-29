@@ -199,6 +199,8 @@ export const chat: Translation<typeof en> = {
     timerCount_other: "{{count}} 项定时任务",
     agentCount_one: "{{count}} 个 Agent",
     agentCount_other: "{{count}} 个 Agent",
+    taskCount_one: "{{count}} 项后台任务",
+    taskCount_other: "{{count}} 项后台任务",
     openPanel: "{{work}}：打开上下文面板",
     pauseAll: "暂停全部定时",
     stopAll: "停止可控制工作（{{count}}）",

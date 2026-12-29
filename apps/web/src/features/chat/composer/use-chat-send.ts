@@ -187,6 +187,9 @@ export function useChatSend({
 
     try {
       setSubmitting(true);
+      // It answered and only waits for its background work: the turn is open
+      // still, and the server hands the message to it at once.
+      if (activeSession?.backgroundWaitSince) return "next_step";
       if (activeSession) {
         await notify(
           i18n.t("chat:notices.stillResponding", {

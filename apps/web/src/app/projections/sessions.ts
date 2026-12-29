@@ -10,6 +10,7 @@ import type { FoundryData } from "../../api-types";
 import { appendAgentEvents } from "../../lib/agent-event-log";
 import {
   isMatchingResponseStreamEvent,
+  continuesTurn,
   mergeLoadedAgentSession,
 } from "../../lib/agent-session-events";
 import {
@@ -81,6 +82,9 @@ function applyAgentSessionEvents(
         session.status === "queued" || session.status === "running"
           ? "running"
           : session.updatedLabel,
+      ...(session.backgroundWaitSince && continuesTurn(incoming)
+        ? { backgroundWaitSince: undefined }
+        : {}),
       ...(snapshot
         ? {
             scheduled: sessionScheduleFromSnapshot(

@@ -57,6 +57,7 @@ type Backend interface {
 	store.SessionEventRecorder
 	store.SessionInputSenderStore
 	store.SessionChoicesStore
+	store.SessionBackgroundWaitStore
 	store.SessionInputCompletionStore
 	store.SessionEventWindowStore
 	store.SessionUserMessageStore
@@ -488,10 +489,11 @@ func NewServerWithOptions(store Backend, options ServerOptions) *Server {
 			pendingReactions{server}, workspaceDigestReactions{server}, waitingChildReactions{server},
 			homeAnswerReactions{server}, server.issueService.Observer(),
 		}),
-		// An event added to its transcript: its Feishu card, the chat's
+		// An event added to its transcript: whether its turn only waits for
+		// background work, which the next ones read, its Feishu card, the chat's
 		// queued messages, its inbox, pending items, a child's question to
 		// its parent, what its work list imports.
-		Events: []sessions.EventObserver{feishuReactions{server.feishu}, chatQueueReactions{server}, sessionAlertReactions{server}, inbox, pendingReactions{server}, childQuestionReactions{server}, workSourceReactions{server}},
+		Events: []sessions.EventObserver{backgroundWaitReactions{server}, feishuReactions{server.feishu}, chatQueueReactions{server}, sessionAlertReactions{server}, inbox, pendingReactions{server}, childQuestionReactions{server}, workSourceReactions{server}},
 		// A device's report that it ended, once the device was answered:
 		// naming what it answered.
 		Ends: []sessions.EndObserver{server.titles},

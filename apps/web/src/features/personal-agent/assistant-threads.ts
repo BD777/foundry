@@ -3,6 +3,7 @@ import type { AgentSession } from "@bd777/foundry-protocol";
 import type { ConversationThreadRef, WindowedAgentSession } from "../../api";
 import type { TranscriptLoaderMemory } from "../../components/conversation/transcript-loader";
 import {
+  continuesTurn,
   mergeAgentSessionEvent,
   mergeLoadedAgentSession,
 } from "../../lib/agent-session-events";
@@ -139,6 +140,9 @@ function follow() {
       const sessions = new Map(thread.sessions);
       sessions.set(held.id, {
         ...held,
+        ...(held.backgroundWaitSince && continuesTurn([event])
+          ? { backgroundWaitSince: undefined }
+          : {}),
         events: mergeAgentSessionEvent(held.events, event),
       });
       write(key, { ...thread, sessions });

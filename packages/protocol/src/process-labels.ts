@@ -110,6 +110,7 @@ export const transcriptHiddenProcessLabelKeys = [
   "timerSync",
   "goalSync",
   "backgroundTasksSync",
+  "waitingBackgroundTasks",
   "recordedFile",
   "modelRequestUsage",
   "loadedWorkspace",

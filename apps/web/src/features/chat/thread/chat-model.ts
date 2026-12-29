@@ -12,7 +12,7 @@ import {
 } from "../../../lib/process-labels";
 import { deviceAwaitedBy } from "../../../lib/device-wait";
 import { formatCompactDuration } from "../../../lib/format";
-import { isSessionLive } from "../../../lib/session-status";
+import { isSessionLive, isSessionWorking } from "../../../lib/session-status";
 import {
   agentSessionHasStreamedResponse,
   agentSessionMessageText,
@@ -312,7 +312,10 @@ function chatMessagesForSession(
   // Queued for an offline device, nothing runs: the transcript ends with
   // what it waits for, never a running timer.
   const awaitedDevice = deviceAwaitedBy(session, context.devices ?? []);
-  const turnLive = sessionActive && !pendingInput && !awaitedDevice;
+  // Answered, with only its background work going on: the transcript ends
+  // with the answer.
+  const working = isSessionWorking(session);
+  const turnLive = working && !pendingInput && !awaitedDevice;
   const turnStartedAt = turnLive ? currentTurnStartedAt(session) : undefined;
   const hasLiveResponse = agentSessionHasStreamedResponse(session);
   const duration = agentSessionDurationLabel(session);
@@ -479,7 +482,7 @@ function chatMessagesForSession(
       }),
     });
   } else if (
-    sessionActive &&
+    working &&
     !terminalError &&
     segments.length > 0 &&
     (latest?.role === "user" || latest?.kind === "boundary")
@@ -505,7 +508,7 @@ function chatMessagesForSession(
       role: "bot",
       runtime: session.provider,
       statusLabel: agentSessionStatusLabel(session),
-      streaming: sessionActive && !hasLiveResponse,
+      streaming: working && !hasLiveResponse,
       text: agentSessionMessageText(session, context),
     });
   }

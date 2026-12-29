@@ -161,12 +161,13 @@ export interface ConversationFileActions {
 /**
  * `true` once accepted; "replied" completes a conversational turn without
  * awaiting an execution; "queue" when a turn started meanwhile, so the
- * message waits for it in the queue; `{ threadKey }` when the accepted
+ * message waits for it in the queue; "next_step" when a turn that answered is
+ * still open, so the message enters it; `{ threadKey }` when the accepted
  * message gave the conversation a new key (a new chat's session, an adopted
  * native chat).
  */
 export type ConversationSendOutcome =
-  boolean | "replied" | "queue" | { threadKey: string };
+  boolean | "replied" | "queue" | "next_step" | { threadKey: string };
 
 export interface QueuedDraft {
   id: string;

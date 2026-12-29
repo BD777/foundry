@@ -91,19 +91,28 @@ var CompletedProcessLabels = map[string]string{
 	ProcessLabelWaitingForSlot:  ProcessLabelWaitedForSlot,
 }
 
+// ContinuesTurnLabels are the events with which an agent whose turn only
+// waited for background work (AgentSession.BackgroundWaitSince) goes on: it
+// asks the model again, or took a message.
+var ContinuesTurnLabels = map[string]bool{
+	ProcessLabelRequestingModel: true,
+	EventLabelSteeredIntoTurn:   true,
+}
+
 // TranscriptHiddenProcessLabels are the labels of events the transcript
 // never shows as steps (transcriptHiddenProcessLabelKeys).
 var TranscriptHiddenProcessLabels = map[string]bool{
-	ProcessLabelStartingSubtask:     true,
-	ProcessLabelSubtaskRunning:      true,
-	ProcessLabelSubtaskCompleted:    true,
-	ProcessLabelSubtaskFailed:       true,
-	ProcessLabelTimerSync:           true,
-	ProcessLabelGoalSync:            true,
-	ProcessLabelBackgroundTasksSync: true,
-	ProcessLabelRecordedFile:        true,
-	ProcessLabelModelRequestUsage:   true,
-	ProcessLabelLoadedWorkspace:     true,
+	ProcessLabelStartingSubtask:        true,
+	ProcessLabelSubtaskRunning:         true,
+	ProcessLabelSubtaskCompleted:       true,
+	ProcessLabelSubtaskFailed:          true,
+	ProcessLabelTimerSync:              true,
+	ProcessLabelGoalSync:               true,
+	ProcessLabelBackgroundTasksSync:    true,
+	ProcessLabelWaitingBackgroundTasks: true,
+	ProcessLabelRecordedFile:           true,
+	ProcessLabelModelRequestUsage:      true,
+	ProcessLabelLoadedWorkspace:        true,
 }
 
 // HeartbeatProcessLabels are the status heartbeats the transcript shows

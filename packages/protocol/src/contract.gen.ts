@@ -5496,6 +5496,8 @@ interface components {
       activityAt?: string;
       completedAt?: string;
       answerRevision?: string;
+      /** @description `backgroundWaitSince` is set while a running turn only waits: its agent has answered, and background work it started (commands, subagents) keeps the turn open for the session that created this one. A person reads it as an answered chat whose background work goes on, and a message goes in at once. Cleared as the agent continues or the turn ends. */
+      backgroundWaitSince?: string;
       createdLabel: string;
       updatedLabel: string;
       /** @description `scheduled` is set while the agent holds timers that will wake the session; the store keeps it from the session's timer snapshots. */

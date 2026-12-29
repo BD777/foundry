@@ -207,6 +207,8 @@ export const chat = {
     timerCount_other: "{{count}} timers",
     agentCount_one: "{{count}} agent",
     agentCount_other: "{{count}} agents",
+    taskCount_one: "{{count}} background task",
+    taskCount_other: "{{count}} background tasks",
     openPanel: "{{work}}: open the context panel",
     pauseAll: "Pause schedules",
     stopAll: "Stop controllable work ({{count}})",

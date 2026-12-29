@@ -85,7 +85,7 @@ import { workspaceDenial } from "../../lib/workspace-access";
 import { migrationPauseReason } from "../../components/workspace/workspace-migration";
 import { issuesEnabled } from "../../lib/feature-flags";
 import { deviceAwaitedBy } from "../../lib/device-wait";
-import { isSessionLive } from "../../lib/session-status";
+import { isSessionLive, isSessionWorking } from "../../lib/session-status";
 import { isPrivateThread, usePrivateDraft } from "./session/private-chat";
 import { usePrivateChatActions } from "./session/private-chat-done";
 import { chatHandoffLookups } from "./session/handoff-lookups";
@@ -499,7 +499,8 @@ export function useChatFeature({
   );
   const viewMessages = projection.messages;
   usePruneDeliveredOutbox(outbox, projection.delivered);
-  const agentActive = Boolean(activeSession);
+  // Answered, with only background work going on, it reads as an idle chat.
+  const agentActive = Boolean(activeSession && isSessionWorking(activeSession));
   // The sessions the chats name: those that started them, those that sent
   // the open chat a message, and those a turn handed work to (DEV-250); the
   // list names those it holds.

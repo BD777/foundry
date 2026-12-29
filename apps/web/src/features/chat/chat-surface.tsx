@@ -155,10 +155,15 @@ export function ChatSurface(props: ChatSurfaceProps) {
   const continuing = Boolean(
     panel.backgroundNote && props.backgroundWork?.continuation,
   );
+  // Commands count once the agent answered: until then they are its turn's.
+  const backgroundTasks = props.agentActive
+    ? 0
+    : (props.backgroundWork?.taskIds.length ?? 0);
   const workNotice =
-    workCounts.timers || workCounts.agents ? (
+    workCounts.timers || workCounts.agents || backgroundTasks ? (
       <ChatWorkCountNote
         agents={workCounts.agents}
+        tasks={backgroundTasks}
         onOpen={panel.toggle}
         timers={workCounts.timers}
       />

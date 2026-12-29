@@ -47,8 +47,9 @@ const (
 	// Completed: it ended, however (completed, failed or canceled).
 	Completed
 	// Configured: a message a running turn took changed the model or other
-	// choices of the session's turns. On the wire it replaces the session as
-	// a named native session does.
+	// choices of the session's turns, or the turn started or stopped only
+	// waiting for background work. On the wire it replaces the session as a
+	// named native session does.
 	Configured
 )
 

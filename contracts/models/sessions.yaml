@@ -1665,6 +1665,13 @@ components:
               type: string
             answerRevision:
               type: string
+            backgroundWaitSince:
+              description:
+                "`backgroundWaitSince` is set while a running turn only waits: its agent has answered, and
+                background work it started (commands, subagents) keeps the turn open for the session that
+                created this one. A person reads it as an answered chat whose background work goes on, and
+                a message goes in at once. Cleared as the agent continues or the turn ends."
+              type: string
             createdLabel:
               type: string
             updatedLabel:

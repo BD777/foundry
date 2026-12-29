@@ -49,6 +49,19 @@ type SessionChoicesStore interface {
 	SaveSessionChoices(ctx context.Context, sessionID string, choices SessionChoices) (session AgentSession, changed bool, err error)
 }
 
+// SessionBackgroundWaitStore keeps whether a running turn only waits for its
+// agent's background work (AgentSession.BackgroundWaitSince).
+type SessionBackgroundWaitStore interface {
+	// SetSessionBackgroundWait records that the running session answered at
+	// since and only waits, or, with "", that it goes on. A wait makes the
+	// answer so far one the person has not read. changed reports whether
+	// either was news.
+	SetSessionBackgroundWait(ctx context.Context, sessionID, since string) (session AgentSession, changed bool, err error)
+	// UnrecordedBackgroundWaits lists the running sessions that only wait
+	// although nothing recorded it, with when they answered.
+	UnrecordedBackgroundWaits(ctx context.Context) (map[string]string, error)
+}
+
 // Choices are the message's own choices.
 func (input SendAgentSessionInput) Choices() SessionChoices {
 	return SessionChoices{
