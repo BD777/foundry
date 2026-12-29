@@ -36,7 +36,7 @@ func TestCanceledReadsDoNotHideCommittedSessionsOrLeases(t *testing.T) {
 		columns[i] = fmt.Sprintf("payload_json AS v%d", i)
 	}
 	query := "SELECT " + strings.Join(columns, ",") + " FROM agent_sessions WHERE id=?"
-	for i := 1; i <= 5000; i++ {
+	for i := 1; i <= canceledReads; i++ {
 		timed, cancel := context.WithTimeout(ctx, time.Duration(20+i%160)*time.Microsecond)
 		rows, err := db.reader().QueryContext(timed, query, seed.ID)
 		if rows != nil {
