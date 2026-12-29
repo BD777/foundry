@@ -222,6 +222,8 @@ function messagesEqual(left: ChatMessageItem, right: ChatMessageItem): boolean {
       left.inputSource?.pendingItemId === right.inputSource?.pendingItemId &&
       left.inputSource?.answers === right.inputSource?.answers &&
       left.inputSource?.notices === right.inputSource?.notices &&
+      left.compactTurn?.answer === right.compactTurn?.answer &&
+      left.compactTurn?.opened === right.compactTurn?.opened &&
       left.onOpenNoticeSession === right.onOpenNoticeSession &&
       left.trackedChat?.title === right.trackedChat?.title &&
       left.trackedChat?.href === right.trackedChat?.href &&
@@ -301,6 +303,7 @@ export const ChatMessageRow = memo(
     onAnswerQuestion,
     onEditMessage,
     onImagePreview,
+    onToggleTurn,
   }: {
     /** A turn runs now: an answer to a question goes into it. */
     active?: boolean;
@@ -313,6 +316,8 @@ export const ChatMessageRow = memo(
     ) => Promise<string | undefined>;
     onEditMessage?: (text: string) => void;
     onImagePreview?: (image: ParsedImageTag) => void;
+    /** Opens or closes a compact turn. */
+    onToggleTurn?: (inputId: string) => void;
   }) {
     const { t } = useTranslation(["conversation", "common"]);
     const user = message.role === "user";
@@ -320,7 +325,13 @@ export const ChatMessageRow = memo(
     // with a dedicated rendering for relayed answers and channel messages.
     const source = turnSource(message);
     if (source && source.kind !== "channel") {
-      return <TurnSourceRow message={message} source={source} />;
+      return (
+        <TurnSourceRow
+          message={message}
+          onToggleTurn={onToggleTurn}
+          source={source}
+        />
+      );
     }
     const messageTime = message.at ? new Date(message.at) : undefined;
     const validMessageTime =
@@ -693,6 +704,7 @@ export const ChatMessageRow = memo(
     left.fileActions === right.fileActions &&
     left.onEditMessage === right.onEditMessage &&
     left.onImagePreview === right.onImagePreview &&
+    left.onToggleTurn === right.onToggleTurn &&
     left.answerAnnotations === right.answerAnnotations,
 );
 

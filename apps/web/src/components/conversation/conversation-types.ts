@@ -42,6 +42,8 @@ export interface ConversationProps {
   attention?: ReactNode;
   /** How many turns the person did not start are hidden now. */
   onHiddenTurnsChange?: (count: number) => void;
+  /** Child sessions of this conversation: their turns show compactly. */
+  childSessionIds?: ReadonlySet<string>;
   composer: ConversationComposer;
   active?: boolean;
   activeExecutionId?: string;
@@ -362,6 +364,11 @@ export interface ChatMessageItem {
   };
   /** Who or what started this input's turn, from the server (DEV-246). */
   inputSource?: AgentSessionInputSource;
+  /**
+   * On the input of a turn a child session started: the turn shows as one
+   * row with the start of `answer` until the person opens it.
+   */
+  compactTurn?: { answer: string; opened: boolean };
   /** A user message steered into a running turn, not a turn's input. */
   steered?: boolean;
   /**

@@ -23,6 +23,7 @@ import type {
   ChatContextCardData,
   ChatRunningBackgroundWork,
 } from "./chat-types";
+import type { ChildChat } from "./context/child-chats";
 import type { ChatListStatus } from "./list/chat-list-state";
 import type { ChatTimerFire } from "./chat-types";
 import type { ChatUpdateTime } from "./chat-time";
@@ -64,6 +65,8 @@ export interface ChatListItem {
   onRename: (title: string) => Promise<void>;
   onAutoRename: () => Promise<void>;
   onMarkUnread: () => void;
+  /** Its latest answer was seen outside its own page (beside another chat). */
+  onRead?: () => void;
   onNotify: (message: string, tone?: ToastTone) => void;
 }
 
@@ -100,11 +103,31 @@ export interface ChatThreadNotice {
   action?: { label: string; onSelect: () => void; showsList?: boolean };
 }
 
+/** What a chat open beside another knows of the chat that hosts it. */
+export interface ChatSideHost {
+  sessionId: string;
+  title: string;
+  /** Every child of the hosting chat, this one too, in the list's order. */
+  children: readonly ChildChat[];
+  onClose: () => void;
+  onOpenAlone: () => void;
+  onSelect: (child: ChildChat) => void;
+}
+
 export interface ChatSurfaceProps {
   workspaceChatRead?: { sessionId: string; revision: string };
   tracking?: { sessionId: string; title: string };
-  /** A source conversation hosted by another page, with no chat navigation. */
-  embedded?: { messageId?: string };
+  /**
+   * A conversation hosted by something else, with no chat navigation: a
+   * source conversation in a dialog, or (`side`) a child session beside the
+   * chat that started it.
+   */
+  embedded?: { messageId?: string; side?: ChatSideHost };
+  /**
+   * Shows a child session beside this chat. Without it the chat's children
+   * are links in its work list.
+   */
+  renderSideChat?: (host: ChatSideHost) => ReactNode;
   archiveCount?: number;
   onArchive?: (input: {
     chatIds?: string[];

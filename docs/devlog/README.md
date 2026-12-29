@@ -1,5 +1,7 @@
 # Foundry Devlog
 
+2026-12-29 Server / Web：[DEV-434 派活的聊天：子会话列在旁边、就地打开、汇报不刷屏](DEV-434-child-chats-beside.md)（PA-49，实验）。派出过子会话的聊天在右侧列出它们，点一行就在旁边打开完整的聊天；子会话发起的一轮收成一行，露出回复开头，原位展开；本人直接在子会话里说的，汇报不再叫醒主会话，随它的下一轮送达（`next_turn`）。已部署 dev（Server `f9f4e17115dc`、Web `3a06b97ade821842`），真实 Claude 会话已验证，待本人试用。
+
 2026-12-29 Protocol / Server / Web：[DEV-433 派出的会话已经答完，却一直显示「等待后台任务」](DEV-433-answered-while-background-runs.md)。由别的会话创建的会话要等后台全部结束才算一轮结束，本人看到的是一直转圈，也没有未读提示；`turn_end` 消息被压满 10 分钟。现在 Server 区分「在干活」和「已答完，只等后台」，后者按已答复显示，消息立即送达；创建者收到汇报的时机不变。首次上线后本人发现：后台做完、Claude 继续干活时页面仍显示空闲，消息停在「下一轮」；原因是页面合并更新时留下了旧标记，已修复并在页面上全程复测。已部署（Server `c98ee0f4f4cd`、Web `73640e8b92d0bf28`），待本人验收。
 
 2026-12-29 Protocol / Server / Worker / Web：[DEV-432 Claude 与 Codex 能力同步](DEV-432-claude-codex-sync.md)（RT-7、RT-8）。对齐 Claude Code 2.1.358 / SDK 0.3.358 与 Codex 0.180.0：上下文按真实压缩点显示、定时任务按原生寿命、换模型有提示；Codex「按请求」始终问本人并新增「自动审核」，支持 persistent 休眠、MCP 进度和图片路径。已部署，界面已在真实浏览器验证；Codex 真实审批因额度用完未验（2027-01-09 恢复）。

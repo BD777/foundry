@@ -353,6 +353,14 @@ func (s *Service) placeInboxItems(ctx context.Context, sessionID string, items [
 				continue
 			}
 			delivery := item.Delivery
+			if delivery == store.DeliveryNextTurn {
+				// Nor does it wake an agent that only waits for background work.
+				if session.BackgroundWaitSince != "" {
+					items[index] = s.holdInboxItemFor(ctx, item, inboxReasonNextTurn)
+					continue
+				}
+				delivery = store.DeliveryBoundary
+			}
 			if delivery == store.DeliveryTurnEnd {
 				// An agent that answered and only waits for background work
 				// is between turns in all but name.
@@ -439,7 +447,7 @@ func isQuestionAnswer(source *store.AgentSessionInputSource) bool {
 // refused for.
 func holdableReason(reason string) bool {
 	switch reason {
-	case "", "queued", "turn_end", "not_steerable", "device_offline", "device_unconfirmed", inboxReasonSenderTurn, inboxReasonTurnFailed, inboxReasonPersonFirst:
+	case "", "queued", "turn_end", "not_steerable", "device_offline", "device_unconfirmed", inboxReasonSenderTurn, inboxReasonTurnFailed, inboxReasonPersonFirst, inboxReasonNextTurn:
 		return true
 	}
 	return false

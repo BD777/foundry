@@ -430,3 +430,148 @@ test("the transcript marks a child report and another session's input, so rows t
   assert.equal(turnSource(session).kind, "session");
   assert.equal(turnSource(mine), undefined);
 });
+
+const report = (id, childId, answerText) => ({
+  id,
+  role: "user",
+  text: `Foundry report: session ${childId}`,
+  at: at(),
+  inputSource: {
+    kind: "child_report",
+    sessionId: childId,
+    title: `${childId} title`,
+    status: "completed",
+    response: answerText ?? id,
+  },
+});
+const compact = (messages, { opened = [], children = ["sess_a"] } = {}) =>
+  visibleSessionTurns(messages, {
+    childTurns: { sessionIds: new Set(children), opened: new Set(opened) },
+  });
+
+test("a turn a child session started shows as one row with its answer", () => {
+  const messages = [
+    person("p1"),
+    answer("a1"),
+    report("r1", "sess_a"),
+    { ...answer("r1-steps"), kind: "process" },
+    answer("r1-draft"),
+    answer("r1-answer"),
+    fromSession("m1", "sess_a"),
+    answer("m1-answer"),
+    person("p2"),
+    answer("a2"),
+  ];
+  const { rows, compactInputOf } = compact(messages);
+  assert.deepEqual(ids(rows), ["p1", "a1", "r1", "m1", "p2", "a2"]);
+  assert.deepEqual(rows[2].compactTurn, { answer: "r1-answer", opened: false });
+  // A link to a hidden message knows the turn that opens it.
+  assert.equal(compactInputOf.get("r1-draft"), "r1");
+  assert.equal(compactInputOf.get("a1"), undefined);
+
+  const opened = compact(messages, { opened: ["r1"] });
+  assert.deepEqual(ids(opened.rows), [
+    "p1",
+    "a1",
+    "r1",
+    "r1-steps",
+    "r1-draft",
+    "r1-answer",
+    "m1",
+    "p2",
+    "a2",
+  ]);
+  assert.equal(opened.rows[2].compactTurn.opened, true);
+});
+
+test("child reports Foundry delivered together are one compact turn", () => {
+  const batch = (...notices) => [
+    {
+      id: "b1",
+      role: "user",
+      text: "Foundry held 2 messages",
+      at: at(),
+      inputSource: {
+        kind: "foundry_notice",
+        noticeKind: "inbox_batch",
+        notices,
+      },
+    },
+    answer("b1-answer"),
+    person("p2"),
+    answer("a2"),
+  ];
+  const reported = { kind: "report_completed", sessionId: "sess_a" };
+  const said = (sessionId) => ({ kind: "session_message", sessionId });
+  assert.deepEqual(ids(compact(batch(reported, said("sess_a"))).rows), [
+    "b1",
+    "p2",
+    "a2",
+  ]);
+  const mixed = batch(reported, said("sess_b"));
+  assert.equal(compact(mixed).rows, mixed);
+  const reminded = batch(reported, { kind: "reminder" });
+  assert.equal(compact(reminded).rows, reminded);
+});
+
+test("turns the person needs in full are never compact", () => {
+  const last = [
+    person("p1"),
+    answer("a1"),
+    report("r1", "sess_a"),
+    answer("x"),
+  ];
+  assert.equal(compact(last).rows, last, "the latest turn");
+
+  const followed = (turn) => [...turn, person("p2"), answer("a2")];
+  const cases = {
+    "the person spoke in it": [
+      report("r1", "sess_a"),
+      person("s1", "s1", { steered: true }),
+      answer("x"),
+    ],
+    "a question waits": [
+      report("r1", "sess_a"),
+      answer("x", { questions: [{}], questionState: "waiting" }),
+    ],
+    "it failed": [report("r1", "sess_a"), { ...answer("x"), kind: "failure" }],
+    "another session's message": [fromSession("m1", "sess_b"), answer("x")],
+    "background work ended": [continued("b1", "background"), answer("x")],
+    "a timer": [continued("t1", "scheduled", "patrol"), answer("x")],
+  };
+  for (const [name, turn] of Object.entries(cases)) {
+    const messages = followed(turn);
+    assert.equal(compact(messages).rows, messages, name);
+  }
+});
+
+test("without child turns every turn stays inline, and only-mine still hides", () => {
+  const messages = [report("r1", "sess_a"), answer("x"), person("p1")];
+  assert.equal(visibleSessionTurns(messages).rows, messages);
+  const mine = visibleSessionTurns(messages, {
+    onlyMine: true,
+    childTurns: { sessionIds: new Set(["sess_a"]), opened: new Set() },
+  });
+  assert.deepEqual(ids(mine.rows), ["p1"]);
+  assert.equal(mine.hiddenTurns, 1);
+});
+
+test("a report steered into a running turn is a source row, not a bubble", () => {
+  const steered = { ...report("r1", "sess_a", "暖色"), steered: true };
+  assert.equal(turnSource(steered)?.kind, "report");
+  assert.equal(sourceBody(steered), "暖色");
+  // One stored before its source was structured still names its sender only.
+  const legacy = {
+    ...person("r2", "Foundry report: session sess_a finished a turn"),
+    steered: true,
+    sentBy: child("sess_a"),
+  };
+  assert.equal(turnSource(legacy)?.kind, "report");
+  assert.equal(sourceBody(legacy), "");
+  // What a person or another session steers in keeps its bubble.
+  assert.equal(turnSource(person("p", "p", { steered: true })), undefined);
+  assert.equal(
+    turnSource(fromSession("m", "sess_b", "m", { steered: true })),
+    undefined,
+  );
+});

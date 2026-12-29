@@ -3,7 +3,11 @@ import { useMediaQuery } from "./use-media-query";
 import { useOpenedWorkspaceChat } from "./list/use-workspace-chat-reads";
 import { Alert } from "../../components/ui/alert";
 import { ChatArchiveFeedback } from "./archive/chat-archive-feedback";
+import { childChats } from "./context/child-chats";
 import { sidebarWorkCounts } from "./context/chat-work-state";
+import { SideChatHeader } from "./side-chat-header";
+import { useSideChat } from "./use-side-chat";
+import { useStableValue } from "./use-stable-value";
 import { ChatItemTracking } from "../../components/conversation/chat-item-tracking";
 import { ChatThreadHeader } from "./chat-thread-header";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -63,6 +67,12 @@ const contextRailClass = cn(
   "max-[1360px]:data-[open=true]:opacity-100 max-[1360px]:data-[open=true]:pointer-events-auto max-[1360px]:data-[open=true]:[transition-delay:0s]",
 );
 
+/** Beside another chat there is no room for a rail: always the card over the thread. */
+const sideContextRailClass = cn(
+  "absolute top-3 right-3 bottom-3 z-8 min-h-0 w-[min(320px,calc(100%-24px))] min-w-0",
+  "data-[open=false]:hidden",
+);
+
 /** Chat navigation and inspector only; Conversation owns the complete interaction. */
 export function ChatSurface(props: ChatSurfaceProps) {
   const {
@@ -76,6 +86,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
     threadKey,
   } = props;
   const { t } = useTranslation("chat");
+  const side = embedded?.side;
   // Narrow screens show one pane at a time: the list, or the open chat.
   const [narrowPane, setNarrowPane] = useState<"list" | "thread">(
     props.selectedChatId ? "thread" : "list",
@@ -141,7 +152,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
   ]);
   const [previewImage, setPreviewImage] = useState<ParsedImageTag>();
   const [draftResetKey, setDraftResetKey] = useState(0);
-  const panel = useChatContextPanel(props);
+  const panel = useChatContextPanel(props, !side);
   const { detail } = panel;
   const work = useSessionWork(contextCard?.status?.sessionId);
   const workCounts = sidebarWorkCounts(work.list?.items ?? []);
@@ -149,7 +160,6 @@ export function ChatSurface(props: ChatSurfaceProps) {
     () => waitingChildWorkIds(work.list?.items ?? []),
     [work.list],
   );
-  const waitingChildCount = props.waitingChildCount ?? 0;
   // The agent continues on its own after background work: its note shows
   // even where the session's work list would stand alone.
   const continuing = Boolean(
@@ -168,7 +178,30 @@ export function ChatSurface(props: ChatSurfaceProps) {
         timers={workCounts.timers}
       />
     ) : undefined;
+  // The sessions this chat started: listed in its panel, opened beside it,
+  // and the turns they start are compact in its transcript.
+  const children = useMemo(
+    () => childChats(work.list?.items ?? [], listChats),
+    [listChats, work.list],
+  );
+  const childSessionIds = useStableValue(
+    useMemo(
+      () => new Set(children.map((child) => child.sessionId)),
+      [children],
+    ),
+    children
+      .map((child) => child.sessionId)
+      .sort()
+      .join("\n"),
+  );
+  // The list is live; the session's own count is as old as its last read.
+  const waitingChildCount =
+    props.renderSideChat && work.list
+      ? children.filter((child) => child.active).length
+      : (props.waitingChildCount ?? 0);
+  const sideChat = useSideChat({ children, chats: listChats, threadKey });
   useChatDocumentTitle(
+    !side,
     !threadKey.endsWith(":new") && typeof chatTitle === "string"
       ? chatTitle
       : "",
@@ -279,29 +312,40 @@ export function ChatSurface(props: ChatSurfaceProps) {
               : "max-sidebar:group-data-[narrow-pane=list]/chat:hidden"
           }
         >
-          <ChatThreadHeader
-            tracking={
-              props.tracking ? (
-                <ChatItemTracking
-                  key={props.tracking.sessionId}
-                  {...props.tracking}
-                />
-              ) : undefined
-            }
-            goal={contextCard?.goal}
-            privateChat={props.privateChat}
-            hiddenTurns={hiddenTurns}
-            onlyMine={onlyMine}
-            onOnlyMineChange={setOnlyMine}
-            contextOpen={contextCard ? panel.open : undefined}
-            onBack={embedded ? undefined : showList}
-            onRevealWaitingChildren={
-              contextCard ? () => panel.revealRows(waitingChildIds) : undefined
-            }
-            onToggleContext={panel.toggle}
-            title={chatTitle}
-            waitingChildCount={waitingChildCount}
-          />
+          {side ? (
+            <SideChatHeader
+              contextOpen={contextCard ? panel.open : undefined}
+              host={side}
+              onToggleContext={panel.toggle}
+              title={chatTitle}
+            />
+          ) : (
+            <ChatThreadHeader
+              tracking={
+                props.tracking ? (
+                  <ChatItemTracking
+                    key={props.tracking.sessionId}
+                    {...props.tracking}
+                  />
+                ) : undefined
+              }
+              goal={contextCard?.goal}
+              privateChat={props.privateChat}
+              hiddenTurns={hiddenTurns}
+              onlyMine={onlyMine}
+              onOnlyMineChange={setOnlyMine}
+              contextOpen={contextCard ? panel.open : undefined}
+              onBack={embedded ? undefined : showList}
+              onRevealWaitingChildren={
+                contextCard
+                  ? () => panel.revealRows(waitingChildIds)
+                  : undefined
+              }
+              onToggleContext={panel.toggle}
+              title={chatTitle}
+              waitingChildCount={waitingChildCount}
+            />
+          )}
           <ChatDetailSplitPane
             detail={
               panel.liveSelection ? (
@@ -321,9 +365,22 @@ export function ChatSurface(props: ChatSurfaceProps) {
                   selection={panel.liveSelection}
                   transcript={detail.transcript}
                 />
+              ) : sideChat.child && props.renderSideChat ? (
+                props.renderSideChat({
+                  children,
+                  onClose: sideChat.close,
+                  onOpenAlone: sideChat.openAlone,
+                  onSelect: sideChat.open,
+                  sessionId: sideChat.child.sessionId,
+                  title: sideChat.child.title,
+                })
               ) : undefined
             }
-            detailLabel={detail.selection?.label ?? t("detail.label")}
+            detailLabel={
+              detail.selection?.label ??
+              sideChat.child?.title ??
+              t("detail.label")
+            }
           >
             <Conversation
               focusMessageId={focusMessageId}
@@ -335,6 +392,7 @@ export function ChatSurface(props: ChatSurfaceProps) {
               messages={props.messages}
               onlyMine={onlyMine}
               onHiddenTurnsChange={setHiddenTurns}
+              childSessionIds={childSessionIds}
               attention={props.threadAttention}
               active={props.agentActive}
               activeExecutionId={props.agentActiveSessionId}
@@ -381,12 +439,15 @@ export function ChatSurface(props: ChatSurfaceProps) {
               composer={chatComposer(props)}
             />
 
-            {contextCard && !detail.selection ? (
+            {contextCard && !detail.selection && !sideChat.child ? (
               <div
-                className={contextRailClass}
+                className={side ? sideContextRailClass : contextRailClass}
                 data-open={panel.open ? "true" : "false"}
               >
                 <ChatContextCard
+                  childChats={props.renderSideChat ? children : undefined}
+                  onOpenChildChat={sideChat.open}
+                  floating={Boolean(side)}
                   accountUsage={props.accountUsage}
                   observedAccountUsage={props.observedAccountUsage}
                   usageCompletion={props.usageCompletion}

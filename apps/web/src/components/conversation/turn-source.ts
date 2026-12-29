@@ -274,16 +274,15 @@ function structuredSource(
  * it existed.
  */
 export function turnSource(message: ChatMessageItem): TurnSource | undefined {
-  // A Foundry notice steered into a running turn is still a system row.
-  if (
-    !isTurnInput(message) &&
-    !(
-      plainUserMessage(message) &&
-      message.inputSource?.kind === "foundry_notice"
-    )
-  )
-    return undefined;
-  return inputSourceOf(message);
+  if (isTurnInput(message)) return inputSourceOf(message);
+  if (!plainUserMessage(message)) return undefined;
+  // A Foundry notice or a child's report steered into a running turn is
+  // still a system row, never a bubble that reads as the person's.
+  const source = inputSourceOf(message);
+  return message.inputSource?.kind === "foundry_notice" ||
+    source?.kind === "report"
+    ? source
+    : undefined;
 }
 
 /**

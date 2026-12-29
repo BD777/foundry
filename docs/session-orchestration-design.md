@@ -323,7 +323,7 @@ verifier 的只读沙箱）；`references/diagnosing.md` 只解释错误和状�
 ④ Worker 执行：注入 FOUNDRY_SERVER_URL/SESSION_ID/WORKSPACE_ID/SESSION_TOKEN
 ⑤ 子 Agent 经注入的 foundry MCP（或 stdio 桥）以 Bearer 调用 /api/mcp
 ⑥ Server 鉴权中间件：token → Actor → agentRouteAllowed + Policy → 既有 handler
-⑦ SSE 回推 agent_session_*；子会话回合结束的回报进编排者收件箱并开始其下一轮（DEV-090）
+⑦ SSE 回推 agent_session_*；子会话回合结束的回报进编排者收件箱并开始其下一轮（DEV-090）；本人直接在子会话里发起的回合不叫醒编排者，回报随它的下一轮送达（DEV-434）
 ⑧ 终态事务：状态落库；token 在最后一次使用 24 小时后失效（4.2）；children 不受影响
 ```
 

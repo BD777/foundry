@@ -121,7 +121,7 @@ func (s *Store) AdmitSessionInboxItem(ctx context.Context, item store.SessionInb
 	if item.SessionID == "" || item.InputID == "" || strings.TrimSpace(item.SenderSessionID) == "" {
 		return store.SessionInboxAdmission{}, errors.New("session, input and sender are required")
 	}
-	if !store.ValidDelivery(item.RequestedDelivery) {
+	if !store.ValidDelivery(item.RequestedDelivery) && item.RequestedDelivery != store.DeliveryNextTurn {
 		return store.SessionInboxAdmission{}, fmt.Errorf("unknown delivery %q", item.RequestedDelivery)
 	}
 	now := rules.Now.UTC()

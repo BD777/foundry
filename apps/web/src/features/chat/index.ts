@@ -1,5 +1,5 @@
 export * from "./thread/chat-model";
-export type { ChatMessageItem } from "./chat-surface-types";
+export type { ChatMessageItem, ChatSideHost } from "./chat-surface-types";
 export { preloadChatSurface } from "./lazy-chat-surface";
 export { sessionTranscriptItems } from "./thread/chat-message-items";
 export {

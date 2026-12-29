@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/foundry-dev/foundry/apps/server/internal/personalagent"
 	"github.com/foundry-dev/foundry/apps/server/internal/personalagent/assistant"
 	"github.com/foundry-dev/foundry/apps/server/internal/sessions"
 	"github.com/foundry-dev/foundry/apps/server/internal/store"
@@ -30,16 +31,24 @@ import (
 // turn that ends while the parent's newer message to the child waits is not
 // reported alone: the turn that message starts reports it along with its own.
 // A turn the child's own schedule or wake-up started is not reported: the
-// child messages its parent from it when there is news.
+// child messages its parent from it when there is news. A turn the person
+// started in the child themselves is theirs already: its report starts no
+// parent turn and goes with the parent's next one (store.DeliveryNextTurn).
 
 const (
 	// childReportAnswerLimit is how much of the answer a report carries.
 	childReportAnswerLimit = 1500
+	// childReportAskedLimit is how much of the person's own message a report
+	// of a turn they started carries.
+	childReportAskedLimit = 500
 	// childReportReadReason settles a report its parent read elsewhere.
 	childReportReadReason = "read_by_parent"
 	// childReportSupersededReason settles a report its parent's newer
 	// message outdates; the child's next report carries it.
 	childReportSupersededReason = "superseded"
+	// childReportReplacedReason settles a waiting report of a turn the person
+	// started, when a later one of theirs takes its place.
+	childReportReplacedReason = "replaced_by_newer"
 	// supersededReportLimit is how much of each outdated report the next
 	// one carries, and supersededReportCount how many.
 	supersededReportLimit = 600
@@ -153,13 +162,101 @@ func (s *Server) childReport(ctx context.Context, child store.AgentSession) (ite
 	if child.Input.TimerFire != nil && !s.childTookParentMessage(ctx, child, target) {
 		return item, target, "a timer started the turn"
 	}
+	delivery, asked := store.DeliveryTurnEnd, ""
+	if s.personStartedTurn(ctx, child, target) {
+		delivery, asked = store.DeliveryNextTurn, personAsked(child.Input)
+	}
 	return store.SessionInboxItem{
 		SessionID: target.SessionID, InputID: childReportInputID(child), SenderSessionID: child.ID,
-		Prompt: s.childReportText(ctx, child, target), RequestedDelivery: store.DeliveryTurnEnd,
+		Prompt: s.childReportText(ctx, child, target, asked), RequestedDelivery: delivery,
 		// The report's structure travels with it (DEV-246): its row names the
 		// child and shows its final answer, without reading the report prose.
 		InputSource: childReportSource(child, true),
 	}, target, ""
+}
+
+// personAsked is what the person wrote to the child to start its turn: the
+// answer that follows makes no sense to the parent without it.
+func personAsked(input store.SessionInput) string {
+	words, _ := personalagent.PersonWords(input)
+	var parts []string
+	for _, annotation := range input.Annotations {
+		if comment := strings.TrimSpace(annotation.Comment); comment != "" {
+			parts = append(parts, fmt.Sprintf("On %q: %s", textcut.Excerpt(annotation.SelectedText, 80), comment))
+		}
+	}
+	if len(input.Annotations) > 0 {
+		// The prompt repeats the annotations in the wrapper its model reads.
+		if _, request, wrapped := strings.Cut(words, "</response-annotations>"); wrapped {
+			words = strings.TrimPrefix(strings.TrimSpace(request), "## My request:")
+		}
+	}
+	if words = strings.TrimSpace(words); words != "" {
+		parts = append(parts, words)
+	}
+	return textcut.Excerpt(strings.Join(parts, "\n"), childReportAskedLimit)
+}
+
+// personStartedTurn reports whether the child's turn is an exchange between
+// the person and the child alone: the person started it, no message of the
+// parent's reached it, and the parent already has a completed turn for what
+// it asked. An assistant follows its helpers by its own rules.
+func (s *Server) personStartedTurn(ctx context.Context, child store.AgentSession, target assistant.SignalTarget) bool {
+	if target.SessionID == "" || target.ItemID != "" {
+		return false
+	}
+	if source := store.SessionInputSourceOf(child.Input); source == nil || source.Kind != "person" {
+		return false
+	}
+	if parent, err := s.store.GetAgentSessionSummary(ctx, target.SessionID); err != nil || parent.Role != "" {
+		return false
+	}
+	if s.childTookParentMessage(ctx, child, target) {
+		return false
+	}
+	created, err := time.Parse(time.RFC3339Nano, child.CreatedAt)
+	if err != nil {
+		return false
+	}
+	items, err := s.store.SessionInboxItems(ctx, target.SessionID, created, 500)
+	if err != nil {
+		return false
+	}
+	for _, item := range items {
+		if isReportOf(item, child.ID) && item.RequestedDelivery != store.DeliveryNextTurn {
+			return item.InputSource != nil && item.InputSource.Status == "completed"
+		}
+	}
+	return false
+}
+
+func isReportOf(item store.SessionInboxItem, childID string) bool {
+	return item.SenderSessionID == childID && strings.HasPrefix(item.Prompt, sessions.ChildReportPrefix)
+}
+
+// replaceWaitingReports settles the reports of the person's earlier turns in
+// the child that still wait for the parent's next turn, and returns how many
+// turns the report reportID stands for besides its own.
+func (s *Server) replaceWaitingReports(ctx context.Context, child store.AgentSession, recipientID, reportID string) int {
+	items, err := s.store.SessionInboxItems(ctx, recipientID, time.Now().Add(-24*time.Hour), 500)
+	if err != nil {
+		return 0
+	}
+	replaced := 0
+	for _, item := range items {
+		if !isReportOf(item, child.ID) || item.InputID == reportID {
+			continue
+		}
+		waiting := item.RequestedDelivery == store.DeliveryNextTurn && item.State == store.InboxHeld
+		if !waiting && item.Reason != childReportReplacedReason {
+			break
+		}
+		if waiting {
+			s.sessionService.SettleInboxItem(ctx, item, childReportReplacedReason)
+		}
+		replaced++
+	}
+	return replaced
 }
 
 // childReportSource is the structured source of a child's report: who
@@ -179,11 +276,15 @@ func childReportSource(child store.AgentSession, answer bool) *store.AgentSessio
 
 // childReportText is a compact handoff of the child's turn: its answer and
 // the facts Foundry logged of it (childTurnFacts).
-func (s *Server) childReportText(ctx context.Context, child store.AgentSession, target assistant.SignalTarget) string {
+// asked is what the person wrote when they started the turn themselves.
+func (s *Server) childReportText(ctx context.Context, child store.AgentSession, target assistant.SignalTarget, asked string) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "%s session %s (%q), %s, finished a turn: %s.\n", sessions.ChildReportPrefix, child.ID, child.Title, signalRelation(child, target), child.Status)
 	if link := s.assistant.SessionURL(child); link != "" {
 		fmt.Fprintf(&builder, "Link: %s\n", link)
+	}
+	if asked != "" {
+		fmt.Fprintf(&builder, "\nThe person started this turn themselves, in that session. They wrote:\n%s\n", asked)
 	}
 	if failure := strings.TrimSpace(child.Error); failure != "" {
 		fmt.Fprintf(&builder, "Error: %s\n", textcut.Excerpt(failure, 300))
@@ -229,6 +330,11 @@ func (s *Server) reportChildTurn(ctx context.Context, child store.AgentSession) 
 		return
 	}
 	item.Prompt += s.supersededChildReports(ctx, child, target.SessionID, item.InputID)
+	if item.RequestedDelivery == store.DeliveryNextTurn {
+		if earlier := s.replaceWaitingReports(ctx, child, target.SessionID, item.InputID); earlier > 0 {
+			item.Prompt += fmt.Sprintf("Earlier turns they started there since your last turn: %d; read_context on %s has them.\n", earlier, child.ID)
+		}
+	}
 	s.admitChildSignal(ctx, child, target, item)
 }
 
@@ -407,7 +513,7 @@ func (s *Server) supersededChildReports(ctx context.Context, child store.AgentSe
 	}
 	var outdated []store.SessionInboxItem
 	for _, item := range items {
-		if item.SenderSessionID != child.ID || item.InputID == reportID || !strings.HasPrefix(item.Prompt, sessions.ChildReportPrefix) {
+		if !isReportOf(item, child.ID) || item.InputID == reportID || item.Reason == childReportReplacedReason {
 			continue
 		}
 		if item.Reason != childReportSupersededReason {

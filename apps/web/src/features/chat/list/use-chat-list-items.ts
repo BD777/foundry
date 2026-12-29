@@ -44,6 +44,7 @@ import {
  */
 export function useChatListItems({
   active,
+  marksTab = true,
   nativeChats,
   devices,
   namedSessions,
@@ -57,6 +58,8 @@ export function useChatListItems({
   workspaceId,
 }: {
   active: boolean;
+  /** The selected chat's unread answer marks the browser tab. */
+  marksTab?: boolean;
   /** The workspace's native chats, in list order. */
   nativeChats: readonly ChatThread[];
   /** Names the offline device a chat's queued session waits for. */
@@ -149,6 +152,7 @@ export function useChatListItems({
         readState.read(thread.id, answer);
         onSelectChat(thread.id);
       },
+      onRead: () => readState.read(thread.id, answer),
       runtime: latest?.provider ?? thread.sessions[0]?.provider,
       selected: thread.id === selectedThread?.id,
       title: channelTitle ?? title,
@@ -221,6 +225,6 @@ export function useChatListItems({
     [...sessionChats, ...nativeChatRows],
     threads.map((thread) => threadAnswerRevision(thread.sessions)).join("\n"),
   );
-  useUnreadTabMarker(chats, selectedId);
+  useUnreadTabMarker(chats, marksTab ? selectedId : "");
   return { chats, titles: titleState.titles };
 }

@@ -33,7 +33,6 @@ import {
   composerSlashItems,
   type ComposerSlashSkills,
 } from "../../components/conversation/composer-slash";
-import { shortUnavailableReason } from "../../lib/agent-picker";
 import { chatComposerChoices, chatSortValue } from "./thread/chat-model";
 import {
   chatHasQueue,
@@ -81,6 +80,7 @@ import { useChatListItems } from "./list/use-chat-list-items";
 import { receivedAnnotations } from "../../components/conversation/received-annotations";
 import { useChatAttachments } from "../../components/conversation/use-chat-attachments";
 import { useChatSend } from "./composer/use-chat-send";
+import { chatSendDisabledReason } from "./composer/chat-send-disabled-reason";
 import { workspaceDenial } from "../../lib/workspace-access";
 import { migrationPauseReason } from "../../components/workspace/workspace-migration";
 import { issuesEnabled } from "../../lib/feature-flags";
@@ -117,6 +117,8 @@ export interface UseChatFeatureInput {
   active: boolean;
   archivedView?: boolean;
   embedded?: ChatSurfaceProps["embedded"];
+  /** Shows a child session beside the open chat, from the shell's data. */
+  renderSideChat?: ChatSurfaceProps["renderSideChat"];
   agents: AgentProjection[];
   nativeChats: ChatThread[];
   /** The workspace's device, named while it is offline. */
@@ -170,6 +172,7 @@ export function useChatFeature({
   workspace,
   workspaces,
   pendingCounts,
+  renderSideChat,
   threadAttention,
   viewerId,
 }: UseChatFeatureInput): ReactElement {
@@ -592,8 +595,11 @@ export function useChatFeature({
   const selectedId = selectedThread?.id ?? selectedChat?.id ?? "";
   const selectionRef = useRef({ workspaceId, selectedId });
   selectionRef.current = { workspaceId, selectedId };
+  // Beside another chat, that chat's list keeps the titles and what was read.
+  const side = embedded?.side;
   const list = useChatListItems({
-    active,
+    active: active && !side,
+    marksTab: !side,
     nativeChats: sortedNativeChats,
     devices,
     namedSessions,
@@ -794,6 +800,7 @@ export function useChatFeature({
             : undefined
         }
         embedded={embedded}
+        renderSideChat={renderSideChat}
         tracking={
           active &&
           !embedded &&
@@ -873,6 +880,7 @@ export function useChatFeature({
         attachments={attachments.attachments}
         chats={sidebarChats}
         chatTitle={
+          side?.title ||
           list.titles[selectedId]?.title ||
           selectedThread?.title ||
           selectedChat?.title ||
@@ -969,25 +977,12 @@ export function useChatFeature({
         }
         newChatDisabledReason={pausedReason}
         sendDisabledReason={
-          pausedReason
-            ? pausedReason
-            : !deviceOnline
-              ? undefined // ChatDeviceNote already explains the offline device.
-              : !selectedAgent
-                ? selectedAgentMissing
-                  ? i18n.t("agents:picker.chatAgentGone")
-                  : undefined
-                : selectedAgent.status === "healthy"
-                  ? undefined
-                  : selectedAgent.status === "unavailable" &&
-                      selectedAgent.statusDetail
-                    ? i18n.t("agents:picker.unavailableBecause", {
-                        reason: selectedAgent.statusDetail,
-                      })
-                    : shortUnavailableReason(
-                        selectedAgent.status,
-                        selectedAgent.statusDetail,
-                      )
+          pausedReason ||
+          chatSendDisabledReason({
+            agent: selectedAgent,
+            agentMissing: selectedAgentMissing,
+            deviceOnline,
+          })
         }
         sending={chatSend.submitting}
         threadKey={conversationThreadKey}

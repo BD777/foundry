@@ -266,6 +266,10 @@ export const conversation: Translation<typeof en> = {
     reasoning: "推理",
   },
   turnSource: {
+    nameSeparator: "、",
+    openTurn: "展开这一轮",
+    closeTurn: "收起",
+    turnWithoutText: "这一轮没有文字回复。",
     fullReport: "展开完整报告",
     hideFullReport: "收起完整报告",
     fullReportLoading: "正在读取完整报告…",

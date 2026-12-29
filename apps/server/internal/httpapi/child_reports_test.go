@@ -735,3 +735,162 @@ func TestChildReportGoesToThePartThatTookTheConversationOver(t *testing.T) {
 		t.Fatalf("the later part's report = %+v", report)
 	}
 }
+
+// personSays starts the child's next turn with the person's own message.
+func (f *childReportFixture) personSays(prompt string) {
+	f.t.Helper()
+	ctx := context.Background()
+	if _, err := f.db.SendAgentSessionInput(ctx, f.child.ID, store.SendAgentSessionInput{Prompt: prompt}); err != nil {
+		f.t.Fatalf("send the person's message: %v", err)
+	}
+	if _, err := f.db.StartAgentSession(ctx, f.child.ID); err != nil {
+		f.t.Fatalf("start the person's turn: %v", err)
+	}
+}
+
+// A turn the person starts in a child is theirs already: its report starts
+// no turn of the parent's, and goes with the next one something else starts.
+func TestChildReportOfThePersonsTurnWaitsForTheParentsNextTurn(t *testing.T) {
+	ctx := context.Background()
+	gather := sessions.ChildReportGather
+	t.Cleanup(func() { sessions.ChildReportGather = gather })
+	sessions.ChildReportGather = 0
+	f := newChildReportFixture(t)
+	if _, err := f.db.CompleteAgentSession(ctx, f.parent.ID, "waiting for the child", "native-parent"); err != nil {
+		t.Fatal(err)
+	}
+	f.finish("The build passes.")
+	f.server.sessionService.PumpInbox(ctx)
+	asked := f.reports()
+	if len(asked) != 1 || asked[0].DeliveredAs != "turn" {
+		t.Fatalf("report of the parent's own request = %+v, want a parent turn", asked)
+	}
+	if _, err := f.db.StartAgentSession(ctx, f.parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.CompleteAgentSession(ctx, f.parent.ID, "The build passes.", "native-parent"); err != nil {
+		t.Fatal(err)
+	}
+
+	f.personSays("which tests ran?")
+	f.finish("All 212.")
+	f.personSays("and how long?")
+	f.finish("Four minutes.")
+	f.server.sessionService.PumpInbox(ctx)
+	reports := f.reports()
+	if len(reports) != 3 {
+		t.Fatalf("reports = %d, want one per turn", len(reports))
+	}
+	latest, earlier := reports[0], reports[1]
+	if latest.Delivery != store.DeliveryNextTurn || latest.State != store.InboxHeld ||
+		!strings.Contains(latest.Prompt, "Four minutes.") || !strings.Contains(latest.Prompt, "The person started this turn themselves, in that session. They wrote:\nand how long?\n") ||
+		!strings.Contains(latest.Prompt, "since your last turn: 1;") {
+		t.Fatalf("the person's latest turn = %+v, want it held for the next turn, naming the one before", latest)
+	}
+	if earlier.State != store.InboxConsumed || earlier.Reason != childReportReplacedReason {
+		t.Fatalf("the person's earlier turn = %+v, want it replaced", earlier)
+	}
+	idle, err := f.db.GetAgentSessionRecord(ctx, f.parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idle.Status != "completed" || idle.Input.ID != asked[0].DeliveredInputID {
+		t.Fatalf("parent = %s on %s, want it left alone", idle.Status, idle.Input.ID)
+	}
+
+	// Another child's report starts the parent's turn; this one goes along.
+	first := f.child
+	second, err := f.db.CreateAgentSession(ctx, store.CreateAgentSessionInput{
+		WorkspaceID: "ws_lineage", AgentID: "agent_lineage", Provider: "claude",
+		Prompt: "lint", Title: "Lint", Source: "agent", ParentSessionID: f.parent.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.child = second
+	f.finish("Lint is clean.")
+	f.server.sessionService.PumpInbox(ctx)
+	lint := f.reports()
+	f.child = first
+	taken := f.reports()[0]
+	if taken.State != store.InboxDelivered || taken.DeliveredInputID == "" || taken.DeliveredInputID != lint[0].DeliveredInputID {
+		t.Fatalf("reports = %+v and %+v, want one parent turn with both", taken, lint)
+	}
+}
+
+// What the parent asked for is still its to hear of: a turn the person
+// restarts after it failed reports as any other, and so does one the
+// parent's message reached.
+func TestChildReportOfThePersonsTurnStillAnswersTheParent(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	t.Run("a retry of the failed request", func(t *testing.T) {
+		t.Parallel()
+		f := newChildReportFixture(t)
+		if _, err := f.db.StartAgentSession(ctx, f.child.ID); err != nil {
+			t.Fatal(err)
+		}
+		failed, err := f.db.FailAgentSession(ctx, f.child.ID, "the network dropped")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.child = failed
+		childReportReactions{f.server}.SessionChanged(ctx, sessions.Completed, sessions.Slim(failed))
+		f.personSays("try again")
+		f.finish("The build passes.")
+		reports := f.reports()
+		if len(reports) != 2 || reports[0].Delivery != store.DeliveryTurnEnd {
+			t.Fatalf("reports = %+v, want the retry reported at once", reports)
+		}
+	})
+	t.Run("the parent's message steered in", func(t *testing.T) {
+		t.Parallel()
+		f := newChildReportFixture(t)
+		f.finish("The build passes.")
+		f.personSays("look at the warnings")
+		admission, err := f.db.AdmitSessionInboxItem(ctx, store.SessionInboxItem{
+			SessionID: f.child.ID, InputID: "3c1e5e0a-5f0f-4c62-9a45-2f6f0e9b7d11", SenderSessionID: f.parent.ID,
+			Prompt: "Also check the artifacts.", RequestedDelivery: store.DeliveryBoundary,
+		}, store.SessionInboxRules{Now: time.Now().UTC()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := f.db.ChangeSessionInboxItem(ctx, f.child.ID, admission.Item.InputID, store.SessionInboxChange{
+			From: []string{store.InboxHeld}, State: store.InboxDelivered, DeliveredAs: "steer",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		f.finish("Two warnings; the artifacts are fine.")
+		reports := f.reports()
+		if len(reports) != 2 || reports[0].Delivery != store.DeliveryTurnEnd {
+			t.Fatalf("reports = %+v, want the turn reported at once", reports)
+		}
+	})
+}
+
+// The parent reads what the person asked, not the wrapper annotations put
+// around it for the child's model; and a report steered into its turn is
+// labeled as one.
+func TestReportOfThePersonsTurnSaysWhatTheyAsked(t *testing.T) {
+	t.Parallel()
+	asked := personAsked(store.SessionInput{
+		Prompt:      "# Response annotations:\nEach item…\n<response-annotations>\n[{\"text\":\"160\"}]\n</response-annotations>\n\n## My request:\nand the backup?",
+		Annotations: []store.SessionInputAnnotation{{ID: "a1", SelectedText: "160 MB/s", Comment: "too low?"}, {ID: "a2", SelectedText: "unremarked"}},
+	})
+	if want := "On \"160 MB/s\": too low?\nand the backup?"; asked != want {
+		t.Fatalf("asked = %q, want %q", asked, want)
+	}
+
+	f := newChildReportFixture(t)
+	ctx := context.Background()
+	f.finish("The build passes.")
+	report := f.reports()[0]
+	input := store.SendAgentSessionInput{InputID: report.InputID, Prompt: report.Prompt, SentBySessionID: f.child.ID}
+	if err := f.server.sessionService.RecordSteerSender(ctx, f.parent.ID, &input); err != nil {
+		t.Fatal(err)
+	}
+	event := f.server.hub.withSteerSender(ctx, store.AgentSessionEvent{ID: "evt_" + report.InputID, SessionID: f.parent.ID, Label: store.EventLabelSteeredIntoTurn, Detail: report.Prompt, Level: "info"})
+	if event.Metadata == nil || event.Metadata.InputSource == nil || event.Metadata.InputSource.Kind != "child_report" || event.Metadata.InputSource.Response != "The build passes." {
+		t.Fatalf("steered report = %+v, want its structured source", event.Metadata)
+	}
+}

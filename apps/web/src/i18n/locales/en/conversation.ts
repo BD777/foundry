@@ -275,6 +275,10 @@ export const conversation = {
     reasoning: "Reasoning",
   },
   turnSource: {
+    nameSeparator: ", ",
+    openTurn: "Show turn",
+    closeTurn: "Hide turn",
+    turnWithoutText: "This turn has no text answer.",
     fullReport: "Show full report",
     hideFullReport: "Hide full report",
     fullReportLoading: "Loading the full report…",

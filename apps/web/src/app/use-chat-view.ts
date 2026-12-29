@@ -1,6 +1,10 @@
 import type { ToastTone } from "../components/ui/toast";
 import { createElement, useMemo, type ReactElement } from "react";
-import { useChatFeature, type ChatFeatureEvent } from "../features/chat";
+import {
+  useChatFeature,
+  type ChatFeatureEvent,
+  type ChatSideHost,
+} from "../features/chat";
 import { PendingChatBar, useHeldOpenPendingItems } from "../features/pending";
 import { workspaceComposerSkills } from "../components/conversation/composer-slash";
 import {
@@ -8,6 +12,8 @@ import {
   withoutSessions,
   withSessionDetails,
 } from "./loaded-foundry-data";
+import { EmbeddedChat } from "./embedded-chat";
+import { i18n } from "../i18n";
 import type { AppLocation } from "./use-app-location";
 import type { CurrentWorkspace } from "./use-current-workspace";
 import type { WorkspaceData } from "./use-workspace-data";
@@ -91,6 +97,20 @@ export function useChatView({
       ? createElement(PendingChatBar, { sessionId: selectedChatId })
       : undefined;
 
+  const renderSideChat = (side: ChatSideHost) =>
+    createElement(EmbeddedChat, {
+      data,
+      key: side.sessionId,
+      loadFailedTitle: i18n.t("chat:childChats.loadFailed"),
+      notify: setNotice,
+      sessionId: side.sessionId,
+      side,
+      threadAttention: pendingCounts?.[side.sessionId]
+        ? createElement(PendingChatBar, { sessionId: side.sessionId })
+        : undefined,
+      viewerId,
+    });
+
   return useChatFeature({
     active: activeView === "chats",
     archivedView: chatView === "archived",
@@ -110,6 +130,7 @@ export function useChatView({
     workspaceId: data.workspace.id,
     workspaces: data.workspaces,
     pendingCounts,
+    renderSideChat,
     threadAttention,
     viewerId,
   });

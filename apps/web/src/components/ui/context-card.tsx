@@ -311,17 +311,26 @@ export function ContextAvatar({
   );
 }
 
-/** A row's title with a quieter line under it. */
+/** A row's title, one line unless `wrap` gives it two, with a quieter line under it. */
 export function ContextRowCopy({
   detail,
   title,
+  wrap = false,
 }: {
   detail?: ReactNode;
   title: ReactNode;
+  wrap?: boolean;
 }) {
   return (
     <span className="grid min-w-0 flex-1 gap-0.5">
-      <strong className="truncate text-sm leading-[1.3] font-semibold text-ink">
+      <strong
+        className={cn(
+          "text-sm leading-[1.3] font-semibold text-ink",
+          wrap
+            ? "line-clamp-2 text-pretty whitespace-normal wrap-anywhere"
+            : "truncate",
+        )}
+      >
         {title}
       </strong>
       {detail ? (

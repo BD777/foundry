@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +29,9 @@ import (
 // other sessions wait for it, so the person's message starts the next turn
 // and theirs follow. A question's answer is the person's words and does not
 // wait.
+//
+// A next_turn message (store.DeliveryNextTurn) never starts a turn alone: it
+// waits for the session's next one, at most inboxNextTurnKeep.
 
 const (
 	// inboxReasonSenderTurn: a child's turn_end message to its idle parent
@@ -42,7 +46,12 @@ const (
 	// inboxReasonPersonFirst: the person's own message for the idle
 	// session waits to be delivered; this one follows it.
 	inboxReasonPersonFirst = "person_first"
-	failedTurnRetryMax     = 30 * time.Minute
+	// inboxReasonNextTurn: a next_turn message waits for the idle session's
+	// next turn.
+	inboxReasonNextTurn = "next_turn"
+	// inboxNextTurnKeep is how long one waits before nobody needs it.
+	inboxNextTurnKeep  = 7 * 24 * time.Hour
+	failedTurnRetryMax = 30 * time.Minute
 	// failedTurnRetryMaxAttempts bounds automatic failed-turn retries so a
 	// broken session does not wake forever every 30 minutes (DEV-357).
 	failedTurnRetryMaxAttempts = 5
@@ -135,7 +144,28 @@ func (s *Service) withoutWaitingInboxItems(ctx context.Context, session store.Ag
 		}
 		ready = append(ready, index)
 	}
-	return ready
+	return s.withoutNextTurnAlone(ctx, items, ready, now)
+}
+
+// withoutNextTurnAlone returns ready, or nothing when only next_turn
+// messages are: those wait for a turn something else starts.
+func (s *Service) withoutNextTurnAlone(ctx context.Context, items []store.SessionInboxItem, ready []int, now time.Time) []int {
+	if slices.ContainsFunc(ready, func(index int) bool { return items[index].Delivery != store.DeliveryNextTurn }) {
+		return ready
+	}
+	for _, index := range ready {
+		change := store.SessionInboxChange{
+			From:  []string{store.InboxHeld, store.InboxAccepted, store.InboxUnknown},
+			State: store.InboxHeld, Reason: inboxReasonNextTurn,
+		}
+		if now.Sub(items[index].CreatedAt) >= inboxNextTurnKeep {
+			change.State, change.Reason = store.InboxFailed, "the session took no turn in time"
+		} else if items[index].State == change.State && items[index].Reason == change.Reason {
+			continue
+		}
+		items[index] = s.ChangeInboxItem(ctx, items[index], change)
+	}
+	return nil
 }
 
 // SetPersonFirst has waiting say whether the person's own message for an
