@@ -1,6 +1,7 @@
 import "./fixtures/native-test-homes.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { profileRuntimeEnvironment } from "../dist/harness/profiles.js";
 import { sessionEnvironment } from "../dist/session/session-ambient.js";
 import { setLoginShellPathReaderForTests } from "../dist/session/login-path.js";
 import { servicePath } from "../dist/platform/path-list.js";
@@ -115,4 +116,22 @@ test("a device-owned compatible profile does not inherit unrelated credentials",
     });
     assert.equal(env.OPENAI_API_KEY, undefined);
   });
+});
+
+test("every Claude run may continue a session another account started", () => {
+  for (const connectionType of [
+    "local_login",
+    "anthropic_compatible",
+    "external",
+  ])
+    assert.equal(
+      profileRuntimeEnvironment({
+        id: "gw",
+        runtime: "claude",
+        label: "Claude",
+        connectionType,
+      }).CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG,
+      "1",
+      connectionType,
+    );
 });

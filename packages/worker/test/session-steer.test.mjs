@@ -25,7 +25,8 @@ process.env.FOUNDRY_CLAUDE_BIN = cli;
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 register("./fixtures/fake-steer-sdk-hooks.mjs", import.meta.url);
-const { received } = await import("./fixtures/fake-steer-sdk.mjs");
+const { received, receivedMessages } =
+  await import("./fixtures/fake-steer-sdk.mjs");
 const { closeAllActiveRuntimes } =
   await import("../dist/session/runner/active-runtimes.js");
 const { runClaudeWorkspaceSession } =
@@ -268,6 +269,17 @@ test("inter-session inputs and Claude steers name the authenticated sender witho
     text,
   );
   assert.equal(userMessageText(text), text);
+});
+
+test("only a relayed Claude steer is marked as not typed by the person", async () => {
+  const steer = async (sender) => {
+    const { session, finished } = await openTurn();
+    await steerActiveSessionOnce(session.id, randomUUID(), "Go on", [], sender);
+    await finished;
+    return receivedMessages.at(-1);
+  };
+  assert.equal((await steer("sess_other_agent")).isSynthetic, true);
+  assert.equal("isSynthetic" in (await steer()), false);
 });
 
 test("Codex active steer carries sender identity and preserves image input and transcript", async () => {

@@ -635,6 +635,10 @@ const activeProcessLabels: ProcessLabelKey[] = [
   "runningCommand",
   "editingFile",
   "processingStep",
+  "runningHook",
+  "sleeping",
+  "generatingImage",
+  "reviewingApproval",
 ];
 const finishedProcessLabels: ProcessLabelKey[] = [
   "usedTool",
@@ -642,6 +646,11 @@ const finishedProcessLabels: ProcessLabelKey[] = [
   "ranCommand",
   "editedFile",
   "processedStep",
+  "slept",
+  "generatedImage",
+  "reviewApproved",
+  "reviewDenied",
+  "reviewUndecided",
   "loadedWorkspace",
 ];
 

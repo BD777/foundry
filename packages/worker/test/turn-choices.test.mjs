@@ -414,6 +414,11 @@ test("a Codex turn keeps its settings: the choices wait, and the thread's later 
     "effort low → medium",
   ]);
   assert.deepEqual(updates[1], { modelReasoningEffort: "medium" });
+
+  // Codex's policy is on-request for both; who reviews is what changes.
+  assert.deepEqual(await choices.take({ codexApprovalPolicy: "auto-review" }), [
+    "approvals on-request → auto-review",
+  ]);
 });
 
 test("a thread that refuses its settings, or a smaller endpoint window, leaves them to Foundry's next turn", async (t) => {

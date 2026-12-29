@@ -109,6 +109,8 @@ export function isProcessRowRunning(row: ProcessDisplayItem): boolean {
       row.title,
       "requestingModel",
       "compactingContext",
+      "runningHook",
+      "reviewingApproval",
       "rateLimited",
       "waitingBackgroundTasks",
     )

@@ -32,6 +32,8 @@ const clientRequests = [
   "thread/queue/list",
   "thread/backgroundTerminals/list",
   "thread/backgroundTerminals/terminate",
+  "config/mcpServer/reload",
+  "mcpServerStatus/list",
   "turn/start",
   "turn/steer",
   "thread/settings/update",
@@ -54,6 +56,9 @@ const serverNotifications = [
   "item/plan/delta",
   "item/reasoning/summaryTextDelta",
   "item/reasoning/textDelta",
+  "item/mcpToolCall/progress",
+  "item/autoApprovalReview/started",
+  "item/autoApprovalReview/completed",
   "thread/tokenUsage/updated",
   "thread/compacted",
   "thread/goal/updated",
@@ -98,6 +103,13 @@ const contractEnum = (name) =>
   ]?.enum ?? [];
 /** The approval policies Foundry offers (contracts: CodexApprovalPolicy). */
 const offeredApprovalPolicies = contractEnum("CodexApprovalPolicy");
+/** Automatic review is on-request with another reviewer (codex-options.ts). */
+const approvalReviewers = ["user", "auto_review"];
+/** Item types Foundry shows by name, with the fields it reads. */
+const shownItems = {
+  sleep: ["durationMs"],
+  imageGeneration: ["savedPath", "revisedPrompt", "failure"],
+};
 /** The goal statuses a session goal carries (AgentSessionGoalStatus). */
 const sessionGoalStatuses = contractEnum("AgentSessionGoalStatus");
 /** Goal states that keep a thread's app-server (codexNativeActivityBusy). */
@@ -159,6 +171,7 @@ test("the contract names the approval policies and goal statuses checked below",
   assert.deepEqual(offeredApprovalPolicies, [
     "untrusted",
     "on-request",
+    "auto-review",
     "never",
   ]);
   assert.ok(sessionGoalStatuses.includes("paused"));
@@ -267,10 +280,38 @@ test(
       (variant) => variant.enum ?? [],
     );
     assert.deepEqual(
-      offeredApprovalPolicies.filter((policy) => !approvals.includes(policy)),
+      offeredApprovalPolicies.filter(
+        (policy) => policy !== "auto-review" && !approvals.includes(policy),
+      ),
       [],
       `${version}: approval policies`,
     );
+    const reviewers = [
+      ...(definitions.ApprovalsReviewer?.enum ?? []),
+      ...(definitions.ApprovalsReviewer?.oneOf ?? []).flatMap(
+        (variant) => variant.enum ?? [],
+      ),
+    ];
+    assert.deepEqual(
+      approvalReviewers.filter((reviewer) => !reviewers.includes(reviewer)),
+      [],
+      `${version}: approval reviewers`,
+    );
+    for (const params of ["ThreadStartParams", "ThreadResumeParams"])
+      assert.ok(
+        definitions[params]?.properties?.approvalsReviewer,
+        `${version}: ${params} names the reviewer`,
+      );
+    for (const [type, fields] of Object.entries(shownItems)) {
+      const item = (definitions.ThreadItem?.oneOf ?? []).find((variant) =>
+        variant.properties?.type?.enum?.includes(type),
+      );
+      assert.deepEqual(
+        fields.filter((field) => !item?.properties?.[field]),
+        [],
+        `${version}: ${type} item`,
+      );
+    }
     assert.deepEqual(
       definitions.ThreadBackgroundTerminal?.required?.slice().sort(),
       ["command", "cwd", "itemId", "processId"],

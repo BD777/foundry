@@ -822,6 +822,8 @@ export const chat = {
       unknown: "—",
       contextHint:
         "The input of the session's latest model request, cache included, against its model's context window. Select for session details.",
+      contextCompactHint:
+        "The input of the session's latest model request, cache included, against the size at which the agent compacts it. Select for session details.",
       contextWindowPending:
         "The context window shows after this session's next turn on an updated worker. Select for session details.",
       contextMeter: "Context used",
@@ -829,6 +831,9 @@ export const chat = {
       full: "Context full; the agent compacts it or the next request may fail.",
       model: "Model",
       modelValue: "{{model}} · {{effort}}",
+      autoCompaction: "Auto-compaction",
+      compactAt: "At {{at}}",
+      compactAtOfWindow: "At {{at}} · model window {{window}}",
       window: "Context window",
       windowValue: "{{window}} · {{source}}",
       windowAdjusted:

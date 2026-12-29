@@ -222,8 +222,18 @@ const claudeTimerJitter = {
   cacheTtlMs: 5 * 60_000,
 };
 
-/** Recurring timers live this long; Claude Code then deletes them. */
+/**
+ * How long a recurring timer lives when Claude Code did not say: the limit
+ * before 2.1.330, which such timers keep. A later one reports its own limit
+ * as it makes the timer (30 days by default).
+ */
 export const claudeRecurringTimerMaxAgeMs = 7 * 24 * 60 * 60_000;
+
+/** The age at which Claude Code ends a recurring timer; Infinity for never. */
+export function recurringTimerMaxAgeMs(timer: { maxAgeMs?: number }): number {
+  if (timer.maxAgeMs === undefined) return claudeRecurringTimerMaxAgeMs;
+  return timer.maxAgeMs > 0 ? timer.maxAgeMs : Number.POSITIVE_INFINITY;
+}
 
 function claudeTimerFraction(id: string): number {
   const value = Number.parseInt(id.slice(0, 8), 16) / 4294967296;

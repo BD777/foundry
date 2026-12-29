@@ -1357,7 +1357,7 @@
         },
         "codexApprovalPolicy": {
           "type": "string",
-          "enum": ["untrusted", "on-request", "never"]
+          "enum": ["untrusted", "on-request", "auto-review", "never"]
         },
         "codexSpeed": {
           "type": "string"

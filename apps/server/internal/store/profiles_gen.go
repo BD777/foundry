@@ -255,7 +255,7 @@ type AgentProfileProjection struct {
 	CodexReasoningEffort CodexReasoningEffort `json:"codexReasoningEffort,omitempty"`
 	CodexSandboxMode     CodexSandboxMode     `json:"codexSandboxMode,omitempty"`
 
-	// CodexApprovalPolicy Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request.
+	// CodexApprovalPolicy Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request. `on-request` asks the person; `auto-review` is on-request with Codex's own reviewer deciding in the person's place (its approvalsReviewer, auto_review).
 	CodexApprovalPolicy CodexApprovalPolicy `json:"codexApprovalPolicy,omitempty"`
 	CodexSpeed          CodexSpeed          `json:"codexSpeed,omitempty"`
 	BaseURL             string              `json:"baseUrl,omitempty"`
@@ -317,7 +317,7 @@ type ClaudeEffort = string
 // ClaudePermissionMode defines model for ClaudePermissionMode.
 type ClaudePermissionMode = string
 
-// CodexApprovalPolicy Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request.
+// CodexApprovalPolicy Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request. `on-request` asks the person; `auto-review` is on-request with Codex's own reviewer deciding in the person's place (its approvalsReviewer, auto_review).
 type CodexApprovalPolicy = string
 
 // CodexReasoningEffort A reasoning effort the Codex model advertises. Codex types it as an open, non-empty string, so the values a model accepts come from its catalog (reasoningEfforts of AgentModelOption), not from this schema.
@@ -634,7 +634,7 @@ type ProfileDefinition struct {
 	CodexReasoningEffort CodexReasoningEffort `json:"codexReasoningEffort,omitempty"`
 	CodexSandboxMode     CodexSandboxMode     `json:"codexSandboxMode,omitempty"`
 
-	// CodexApprovalPolicy Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request.
+	// CodexApprovalPolicy Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts on-failure; a profile or session that still holds it runs as on-request. `on-request` asks the person; `auto-review` is on-request with Codex's own reviewer deciding in the person's place (its approvalsReviewer, auto_review).
 	CodexApprovalPolicy CodexApprovalPolicy `json:"codexApprovalPolicy,omitempty"`
 	CodexSpeed          CodexSpeed          `json:"codexSpeed,omitempty"`
 

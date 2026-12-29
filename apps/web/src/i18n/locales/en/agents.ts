@@ -8,6 +8,7 @@ export const agents = {
     xhigh: "Extra high",
     max: "Max",
     ultra: "Ultra",
+    persistent: "Persistent",
   },
   antigravityPermission: {
     bypassPermissions: "Bypass permissions",
@@ -72,11 +73,13 @@ export const agents = {
   codexApproval: {
     untrusted: "Untrusted",
     "on-request": "On request",
+    "auto-review": "Automatic review",
     never: "Never",
   },
   codexApprovalSummary: {
     untrusted: "Untrusted mode",
     "on-request": "Confirm when the agent asks",
+    "auto-review": "Codex's reviewer approves or denies for you",
     never: "Never ask for confirmation",
   },
   codexSpeed: {

@@ -189,6 +189,9 @@ async function steerClaudeTurn(
       parent_tool_use_id: null,
       priority: "next",
       type: "user",
+      // Not typed by the person: in auto mode Claude Code otherwise takes a
+      // message sent into a turn as the person's word.
+      ...(sentBySessionId ? { isSynthetic: true } : {}),
     });
   }
   try {

@@ -846,6 +846,9 @@ export function profileRuntimeEnvironment(
   const env: Record<string, string> = { ...(profile.env ?? {}) };
   if (profile.runtime === "claude") {
     env.DISABLE_AUTOUPDATER = "1";
+    // Continuing a chat on another account is the person's choice, made in
+    // Foundry; Claude Code (2.1.341) otherwise stops a headless run there.
+    env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG = "1";
     // Foundry picks the account, endpoint and model. The person's settings
     // load natively, but may not route the session elsewhere (host mode).
     if (!profile.command?.trim())

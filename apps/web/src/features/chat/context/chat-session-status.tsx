@@ -18,29 +18,46 @@ import type { ChatSessionStatus } from "../chat-types";
 import { navigateToChatMessage } from "../../../lib/in-app-navigation";
 import { clockTime } from "../../../lib/time-format";
 
-/** How full the context is: "high" from 80%, "full" from 95%. */
+/**
+ * What the context fills up to: the size at which the runtime compacts it, or
+ * the model's window when the runtime has not said.
+ */
+function contextLimit(
+  context: ChatSessionStatus["context"],
+): number | undefined {
+  const { compactAt, contextWindow } = context;
+  if (!compactAt) return contextWindow;
+  return contextWindow ? Math.min(compactAt, contextWindow) : compactAt;
+}
+
+/**
+ * How full the context is: "high" from 80% of its limit, "full" from 95% of
+ * the model's window. A runtime about to compact is not out of room.
+ */
 export function contextLevel(
   context: ChatSessionStatus["context"],
 ): "unknown" | "normal" | "high" | "full" {
   const { usedTokens, contextWindow } = context;
-  if (usedTokens === undefined || !contextWindow) return "unknown";
-  const share = usedTokens / contextWindow;
-  return share >= 0.95 ? "full" : share >= 0.8 ? "high" : "normal";
+  const limit = contextLimit(context);
+  if (usedTokens === undefined || !limit) return "unknown";
+  if (usedTokens / (contextWindow ?? limit) >= 0.95) return "full";
+  return usedTokens / limit >= 0.8 ? "high" : "normal";
 }
 
 /** "182K / 1M · 18%"; a part not reported yet reads "—". */
 export function contextSummary(context: ChatSessionStatus["context"]): string {
-  const { usedTokens, contextWindow } = context;
+  const { usedTokens } = context;
+  const limit = contextLimit(context);
   const unknown = i18n.t("chat:contextCard.status.unknown");
   const used =
     usedTokens === undefined ? unknown : formatTokenCount(usedTokens);
-  const window = contextWindow ? formatTokenCount(contextWindow) : unknown;
-  if (usedTokens === undefined || !contextWindow)
+  const window = limit ? formatTokenCount(limit) : unknown;
+  if (usedTokens === undefined || !limit)
     return i18n.t("chat:contextCard.status.contextUsed", { used, window });
   const percent = new Intl.NumberFormat(i18n.language, {
     maximumFractionDigits: 0,
     style: "percent",
-  }).format(usedTokens / contextWindow);
+  }).format(usedTokens / limit);
   return i18n.t("chat:contextCard.status.contextValue", {
     used,
     window,
@@ -70,6 +87,21 @@ function windowValue(
         configured: formatTokenCount(configured.tokens),
         source,
       });
+}
+
+/** Where the runtime compacts by itself, when that is before its window. */
+function compactionValue(
+  context: ChatSessionStatus["context"],
+): string | undefined {
+  const { compactAt, contextWindow } = context;
+  if (!compactAt) return undefined;
+  const at = formatTokenCount(compactAt);
+  return contextWindow && contextWindow > compactAt
+    ? i18n.t("chat:contextCard.status.compactAtOfWindow", {
+        at,
+        window: formatTokenCount(contextWindow),
+      })
+    : i18n.t("chat:contextCard.status.compactAt", { at });
 }
 
 function formatCost(usd: number): string {
@@ -143,6 +175,11 @@ export function statusRows(status: ChatSessionStatus): StatusRow[] {
       id: "window",
       label: t("chat:contextCard.status.window"),
       value: windowValue(status.context),
+    },
+    {
+      id: "compact-at",
+      label: t("chat:contextCard.status.autoCompaction"),
+      value: compactionValue(status.context),
     },
     {
       id: "account",
@@ -271,8 +308,13 @@ export function ChatSessionStatusLine({
   const { t } = useTranslation("chat");
   const id = useId();
   const level = contextLevel(status.context);
-  const { usedTokens, contextWindow } = status.context;
+  const { usedTokens, compactAt } = status.context;
+  const limit = contextLimit(status.context);
   const tone = level === "high" || level === "full" ? levelTone[level] : null;
+  let hint: "contextHint" | "contextCompactHint" | "contextWindowPending" =
+    "contextWindowPending";
+  if (compactAt) hint = "contextCompactHint";
+  else if (limit) hint = "contextHint";
   let warning: ReactNode = null;
   if (tone)
     warning = (
@@ -293,14 +335,7 @@ export function ChatSessionStatusLine({
       className="fdy-chat-status grid gap-2 py-3.5"
       data-level={level}
     >
-      <Tooltip
-        variant="hint"
-        content={t(
-          contextWindow
-            ? "contextCard.status.contextHint"
-            : "contextCard.status.contextWindowPending",
-        )}
-      >
+      <Tooltip variant="hint" content={t(`contextCard.status.${hint}`)}>
         <Button
           aria-controls={open ? id : undefined}
           aria-expanded={open}
@@ -329,15 +364,15 @@ export function ChatSessionStatusLine({
           </span>
         </Button>
       </Tooltip>
-      {contextWindow ? (
+      {limit ? (
         <ProgressMeter
           aria-label={t("contextCard.status.contextMeter")}
           className={cn(
             "mx-1.5 w-[calc(100%-12px)] rounded-full [&::-moz-progress-bar]:rounded-full [&::-webkit-progress-value]:rounded-full",
             tone?.fill,
           )}
-          max={contextWindow}
-          value={Math.min(usedTokens ?? 0, contextWindow)}
+          max={limit}
+          value={Math.min(usedTokens ?? 0, limit)}
         />
       ) : null}
       {warning}

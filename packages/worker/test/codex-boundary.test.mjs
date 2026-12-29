@@ -47,6 +47,21 @@ test("a held message enters while a tool runs, not while the model generates", a
   hold.close();
 });
 
+test("a held message wakes a sleeping turn instead of waiting out its limit", async () => {
+  const applied = [];
+  const hold = new CodexBoundaryHold(() => {}, 20);
+  hold.observe({ type: "item.started", item: { id: "s1", type: "sleep" } });
+  hold.hold({
+    steerId: "a",
+    limitMs: 15 * 60_000,
+    apply: async () => applied.push("a"),
+  });
+  await wait(40);
+  await hold.settled();
+  assert.deepEqual(applied, ["a"]);
+  hold.close();
+});
+
 test("a tool that ends before its response settles opens the boundary at its end", async () => {
   const applied = [];
   const hold = new CodexBoundaryHold(() => {}, 10_000);

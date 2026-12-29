@@ -1,5 +1,7 @@
 # Foundry Devlog
 
+2026-12-29 Protocol / Server / Worker / Web：[DEV-432 Claude 与 Codex 能力同步](DEV-432-claude-codex-sync.md)（RT-7、RT-8）。对齐 Claude Code 2.1.358 / SDK 0.3.358 与 Codex 0.180.0：上下文按真实压缩点显示、定时任务按原生寿命、换模型有提示；Codex「按请求」始终问本人并新增「自动审核」，支持 persistent 休眠、MCP 进度和图片路径。已部署，界面已在真实浏览器验证；Codex 真实审批因额度用完未验（2027-01-09 恢复）。
+
 2026-12-29 Protocol / Server / Worker：[DEV-430 运行中切换的模型 / effort / 权限被丢掉](DEV-430-steered-choices.md)。在输入框换了模型再插话，选择只留在排队消息里，会话一直用旧模型，定时等不经输入框的轮次也跟着旧。现在 Claude 在运行中的一轮里原生切换（含上下文窗口），Codex / Antigravity 从下一轮起并写明；选择存到会话；换账号的消息等本轮结束。首次部署后真实浏览器发现 5.6 因 `[1m]` 后缀被 Claude Code 拒绝切换，去掉后缀后当前轮次和定时轮次都切到 Opus 5.6。已部署（Server `9dcdb6208ebd`、Web `c01e1b4a982e99cd`、Worker `.924…1798533246`），待本人验收。
 
 2026-12-29 Server / Worker / Web：[DEV-431 Antigravity 同步到 agy 1.6.5](DEV-431-agy-1.6-sync.md)（RT-3、RT-6）。agy 1.6 的失败改成普通句子后会被记成成功，现在按 agy 自己的步骤记录识别；开放原生「下一步时投递」，不再打断正在跑的命令；显示 agy 自己的账号错误和编辑改动；fork 用原生副本。已部署，e2e-alice 真实浏览器验证插话、中断和编辑 diff，待本人验收。

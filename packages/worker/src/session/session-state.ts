@@ -98,6 +98,8 @@ export interface ClaudeSDKQuery {
   reconnectMcpServer?: (serverName: string) => Promise<void>;
   /** Stops a background task; Claude reads a "stopped" notification. */
   stopTask?: (taskId: string) => Promise<void>;
+  /** How full the context is; "summary" estimates locally, with no API call. */
+  getContextUsage?: (options: { detail: "summary" }) => Promise<unknown>;
   /** The model of every request from the next one on. */
   setModel?: (model?: string) => Promise<void>;
   setPermissionMode?: (mode: string) => Promise<{ mode?: string } | undefined>;

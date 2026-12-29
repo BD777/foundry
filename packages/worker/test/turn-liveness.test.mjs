@@ -391,6 +391,54 @@ test("a Codex command in flight is not a silent model stream", () => {
   }
 });
 
+test("a sleeping Codex turn is not overdue, and its sleep does not count towards the ceiling", () => {
+  const time = clock();
+  const notices = [];
+  const failures = [];
+  const open = (options) =>
+    new CodexTurnLiveness({
+      quietNoticeMs: 10 * minute,
+      graceMs: 2 * minute,
+      ceilingMs: 12 * 60 * minute,
+      checkIntervalMs: 1e9,
+      now: time.now,
+      onNotice: (notice) => notices.push(notice),
+      onFailure: (failure) => failures.push(failure),
+      ...options,
+    });
+  const persistent = open();
+  const budgeted = open({ ceilingCountsRest: true });
+  const start = (id, type) => ({ type: "item.started", item: { id, type } });
+  try {
+    for (const liveness of [persistent, budgeted]) {
+      liveness.observe({ type: "turn.started" });
+      liveness.observe(start("s1", "sleep"));
+    }
+    time.advance(13 * 60 * minute);
+    persistent.check();
+    assert.deepEqual([notices, failures], [[], []]);
+    budgeted.check();
+    assert.equal(failures.length, 1, "a set budget is wall-clock time");
+    persistent.observe({
+      type: "item.completed",
+      item: { id: "s1", type: "sleep" },
+    });
+    // A command beside a sleep is work: only resting time is left out.
+    persistent.observe(start("c1", "command_execution"));
+    persistent.observe(start("s2", "sleep"));
+    time.advance(11 * 60 * minute);
+    persistent.check();
+    assert.equal(failures.length, 1);
+    time.advance(60 * minute);
+    persistent.check();
+    assert.equal(failures.length, 2);
+    assert.equal(failures[1].kind, "ceiling");
+  } finally {
+    persistent.close();
+    budgeted.close();
+  }
+});
+
 // --- In the runner ---------------------------------------------------------
 
 function fixture(directory, { waitForBackgroundTasks = false } = {}) {

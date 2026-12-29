@@ -10,6 +10,7 @@ export const agents: Translation<typeof en> = {
     xhigh: "极高",
     max: "最高",
     ultra: "终极",
+    persistent: "持续",
   },
   antigravityPermission: {
     bypassPermissions: "绕过权限",
@@ -73,11 +74,13 @@ export const agents: Translation<typeof en> = {
   codexApproval: {
     untrusted: "不可信",
     "on-request": "按请求",
+    "auto-review": "自动审核",
     never: "从不",
   },
   codexApprovalSummary: {
     untrusted: "不可信模式",
     "on-request": "按请求确认",
+    "auto-review": "由 Codex 的审核代你批准或拒绝",
     never: "不请求确认",
   },
   codexSpeed: {

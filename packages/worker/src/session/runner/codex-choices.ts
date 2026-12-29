@@ -11,6 +11,7 @@ import {
 } from "../session-state.js";
 import {
   codexApprovalPolicy,
+  codexApprovalsReviewer,
   codexReasoningEffort,
   codexSandboxMode,
   codexSpeed,
@@ -64,7 +65,12 @@ export class CodexTurnChoices {
       modelSpeed: changed("speed", (of) => codexSpeed(of, profile)),
     };
     changed("sandbox", (of) => codexSandboxMode(of, profile));
-    changed("approvals", (of) => codexApprovalPolicy(of, profile));
+    // Automatic review is on-request with another reviewer.
+    changed("approvals", (of) =>
+      codexApprovalsReviewer(of, profile) === "auto_review"
+        ? "auto-review"
+        : codexApprovalPolicy(of, profile),
+    );
     if (settings.model && (await this.needsSmallerWindow(settings.model)))
       settings.model = undefined;
     await this.updateLaterTurns(settings);

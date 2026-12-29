@@ -250,7 +250,8 @@ the last message decides nothing.
   "sign-in or first response"). The error includes the end of Claude Code's
   stderr.
 - **Ceiling.** `FOUNDRY_TURN_MAX_DURATION_MS` (12 h, `0` turns it off) is the
-  last-resort limit per turn.
+  last-resort limit per turn. Time in which a Codex turn only sleeps does not
+  count, unless the turn was given a budget of its own.
 - **A delivered answer stands.** A turn that waits for background work
   (`waitsForBackgroundWork`) keeps Claude's answer; if a stop, the process
   ending or a new runtime ends it before that work settles, the turn completes

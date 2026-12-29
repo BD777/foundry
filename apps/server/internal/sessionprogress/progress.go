@@ -359,6 +359,7 @@ var callStarts = map[string]bool{
 	store.ProcessLabelRunningCommand: true,
 	store.ProcessLabelSearching:      true,
 	store.ProcessLabelEditingFile:    true,
+	store.ProcessLabelSleeping:       true,
 }
 
 var callEnds = map[string]func(store.AgentSessionEvent) bool{
@@ -366,6 +367,7 @@ var callEnds = map[string]func(store.AgentSessionEvent) bool{
 	store.ProcessLabelToolFailed: func(store.AgentSessionEvent) bool { return true },
 	store.ProcessLabelRanCommand: func(event store.AgentSessionEvent) bool { return event.Level == "error" },
 	store.ProcessLabelSearched:   nil,
+	store.ProcessLabelSlept:      nil,
 	store.ProcessLabelEditedFile: func(event store.AgentSessionEvent) bool { return event.Level == "error" },
 }
 

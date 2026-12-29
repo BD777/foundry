@@ -36,8 +36,8 @@ func Timer(session store.AgentSession, timer store.SessionKeptTimer) store.Sessi
 	w := Base(session, "schedule", nativeSource(session), timer.ID, strings.SplitN(timer.Prompt, "\n", 2)[0])
 	w.CreatedAt = timer.FirstSeenAt
 	w.Spec = store.WorkSpec{Schedule: timer.Schedule, Recurring: timer.Recurring, Prompt: timer.Prompt, NativeSessionID: session.NativeSessionID, Target: "continue_thread"}
-	if first, err := time.Parse(time.RFC3339Nano, timer.FirstSeenAt); err == nil && timer.Recurring {
-		w.Spec.ExpiresAt = first.Add(store.ClaudeRecurringTimerMaxAge).Format(time.RFC3339Nano)
+	if expiry, ends := store.RecurringTimerExpiry(timer.FirstSeenAt, timer.MaxAgeMs); ends && timer.Recurring {
+		w.Spec.ExpiresAt = expiry.Format(time.RFC3339Nano)
 	}
 	w.Management = "observed"
 	w.Native = NativeInfo(session, timer.ID, "transcript timer snapshot")

@@ -12,6 +12,7 @@ import {
 import { claudeNarrationMessage } from "./claude-narration.js";
 import { backgroundExitCode } from "../tasks/agent-background-tasks.js";
 import { record as jsonRecord } from "../../platform/json-values.js";
+import { durationText } from "../../platform/duration.js";
 import { redactTranscriptValue } from "../../platform/secret-redaction.js";
 import type {
   AgentSessionEvent,
@@ -370,11 +371,21 @@ export function claudeProcessEvent(
     return claudeAssistantProcessEvents(record)[0];
   }
   if (record.type === "tool_progress") {
-    const name = sdkString(record.tool_name) || "tool";
+    const name = [
+      sdkString(record.tool_name) || "tool",
+      sdkString(record.description),
+    ]
+      .filter(Boolean)
+      .join(" · ");
     const elapsed =
       typeof record.elapsed_time_seconds === "number"
         ? ` · ${Math.round(record.elapsed_time_seconds)}s`
         : "";
+    // While a turn waits on slow hooks Claude reports them the same way: the
+    // name is the hook's event, and no tool call has this id. Repeats of one
+    // hook read the same, so the transcript shows them once.
+    if (sdkString(record.tool_use_id).startsWith("hook-"))
+      return { label: processLabels.runningHook, detail: name };
     return { label: processLabels.usingTool, detail: `${name}${elapsed}` };
   }
   if (record.type === "tool_use_summary") {
@@ -527,6 +538,12 @@ export function claudeSystemProcessEvent(
         label: processLabels.notice,
         detail: sdkString(record.text) || "Claude notification.",
       };
+    case "model_refusal_fallback":
+      return {
+        label: processLabels.notice,
+        detail: claudeModelSwitchNotice(record),
+        level: "warning",
+      };
     case "informational":
       return {
         label: processLabels.notice,
@@ -536,6 +553,22 @@ export function claudeSystemProcessEvent(
     default:
       return undefined;
   }
+}
+
+/**
+ * Claude's safeguards moved the request to another model. For the main
+ * conversation the switch lasts; for a subagent or a side question only that
+ * answer came from it. "revert" and "sticky" are no longer sent.
+ */
+function claudeModelSwitchNotice(record: Record<string, unknown>): string {
+  const from = sdkString(record.original_model) || "The model";
+  const to = sdkString(record.fallback_model) || "another model";
+  const switched =
+    record.scope === "local"
+      ? `${from} declined one request of a subagent or side question; ${to} answered it. This chat stays on its model.`
+      : `${from} declined this request, so Claude Code continues this chat on ${to}.`;
+  const why = sdkString(record.api_refusal_explanation);
+  return why ? `${switched}\n\n${why}` : switched;
 }
 
 export function claudeAssistantProcessEvent(
@@ -859,6 +892,24 @@ function sdkProcessEventDetail(event: unknown): ClaudeProcessEvent | undefined {
         detail: sdkToolCallDetail(itemRecord, done),
         level: itemRecord.status === "failed" ? "error" : "info",
       };
+    case "sleep":
+      return {
+        label: done ? processLabels.slept : processLabels.sleeping,
+        detail:
+          typeof itemRecord.durationMs === "number"
+            ? durationText(itemRecord.durationMs)
+            : "",
+      };
+    case "imageGeneration":
+      return {
+        label: done
+          ? processLabels.generatedImage
+          : processLabels.generatingImage,
+        detail: codexImageDetail(itemRecord),
+        level: itemRecord.failure ? "error" : "info",
+      };
+    case "approvalReview":
+      return codexApprovalReviewEvent(itemRecord, done);
     case "file_change":
       return {
         label: done ? processLabels.editedFile : processLabels.editingFile,
@@ -886,6 +937,82 @@ function sdkProcessEventDetail(event: unknown): ClaudeProcessEvent | undefined {
   }
 }
 
+/** Where Codex saved the image, and what it was asked to draw. */
+function codexImageDetail(item: Record<string, unknown>): string {
+  const failure = jsonRecord(item.failure);
+  return [
+    sdkString(item.savedPath),
+    failure.type === "usageLimitExceeded"
+      ? "The image generation limit of this account is used up."
+      : sdkString(failure.type),
+    sdkString(item.revisedPrompt),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** What Codex asked to do, in one line where it has one. */
+function codexReviewedAction(value: unknown): string {
+  const action = jsonRecord(value);
+  switch (action.type) {
+    case "command":
+      return sdkString(action.command);
+    case "execve":
+      return Array.isArray(action.argv)
+        ? action.argv.map(String).join(" ")
+        : sdkString(action.program);
+    case "writeStdin":
+      return sdkString(action.stdin);
+    case "applyPatch":
+      return Array.isArray(action.files) ? action.files.join("\n") : "";
+    case "networkAccess":
+      return sdkString(action.target) || sdkString(action.host);
+    case "mcpToolCall":
+      return `${sdkString(action.server)}.${sdkString(action.toolName)}`;
+    case "requestPermissions":
+      return sdkString(action.reason);
+    default:
+      return "";
+  }
+}
+
+function codexApprovalReviewEvent(
+  item: Record<string, unknown>,
+  done: boolean,
+): ClaudeProcessEvent {
+  const approved = item.outcome === "approved";
+  const denied = item.outcome === "denied";
+  return {
+    label: !done
+      ? processLabels.reviewingApproval
+      : approved
+        ? processLabels.reviewApproved
+        : denied
+          ? processLabels.reviewDenied
+          : processLabels.reviewUndecided,
+    detail: truncateForEvent(
+      [
+        codexReviewedAction(item.action),
+        sdkString(item.rationale),
+        sdkString(item.riskLevel) && `Risk: ${sdkString(item.riskLevel)}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    ),
+    level: done && !approved ? "warning" : "info",
+  };
+}
+
+/** Item types the transcript shows as tool calls. */
+const codexToolItemTypes = new Set([
+  "command_execution",
+  "mcp_tool_call",
+  "web_search",
+  "file_change",
+  "sleep",
+  "imageGeneration",
+]);
+
 /** Keep protocol semantics alongside the existing human-readable details. */
 export function sdkProcessEvent(
   event: unknown,
@@ -905,12 +1032,7 @@ export function sdkProcessEvent(
       kind:
         type === "reasoning"
           ? "reasoning"
-          : [
-                "command_execution",
-                "mcp_tool_call",
-                "web_search",
-                "file_change",
-              ].includes(type)
+          : codexToolItemTypes.has(type)
             ? "tool"
             : "status",
       title: detail.label,
@@ -918,7 +1040,7 @@ export function sdkProcessEvent(
       callId:
         type !== "reasoning" ? sdkString(item.id) || undefined : undefined,
       status:
-        item.status === "failed"
+        item.status === "failed" || item.failure
           ? "failed"
           : envelope.type === "item.completed"
             ? "completed"
@@ -955,7 +1077,12 @@ export function sdkToolCallDetail(
 ): string {
   const server = sdkString(item.server) || "mcp";
   const tool = sdkString(item.tool) || "tool";
-  const parts = [`${server}.${tool}`];
+  const progress = includeResult ? "" : sdkString(item.progress);
+  const parts = [
+    progress
+      ? `${server}.${tool} · ${progress.replace(/\s+/g, " ").slice(0, 200)}`
+      : `${server}.${tool}`,
+  ];
   if (hasMeaningfulToolPayload(item.arguments)) {
     parts.push(
       `Arguments\n\n\`\`\`json\n${truncateForEvent(safeJSONString(item.arguments), 1600)}\n\`\`\``,

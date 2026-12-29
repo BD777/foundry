@@ -36,6 +36,33 @@ export function nativeQuestionItemId(messageId: string): string {
   return messageId.split("/").at(-1) ?? messageId;
 }
 
+/**
+ * Codex reads `$name` and `@name` anywhere in a message as a skill or plugin
+ * the person invokes. As its own apps do since 0.180, the question's text and
+ * id carry them as JSON escapes: they parse back to the same text, and only
+ * the person's answer can invoke something.
+ */
+function literalJSON(value: string): string {
+  return JSON.stringify(value)
+    .replaceAll("$", "\\u0024")
+    .replaceAll("@", "\\u0040");
+}
+
+/** One entry of a reply: the question it names, then what answers it. */
+function replyEntry(
+  itemId: string,
+  index: number,
+  question: string,
+  answer: Record<string, unknown>,
+): string {
+  const rest = JSON.stringify(answer).slice(1);
+  return `{"questionItemId":${literalJSON(questionItemId(itemId, index))},"question":${literalJSON(question)},${rest}`;
+}
+
+function replyText(entries: string[]): string {
+  return `${replyOpen}\n[${entries.join(",")}]\n${replyClose}\n`;
+}
+
 function questionItemId(itemId: string, index: number): string {
   return JSON.stringify(["request_user_input_async", itemId, index]);
 }
@@ -51,15 +78,13 @@ export function agentQuestionReplyText(
     const answer = answers[index]?.trim();
     return answer
       ? [
-          {
-            questionItemId: questionItemId(itemId, indexes?.[index] ?? index),
-            question: question.title,
+          replyEntry(itemId, indexes?.[index] ?? index, question.title, {
             answer,
-          },
+          }),
         ]
       : [];
   });
-  return `${replyOpen}\n${JSON.stringify(entries)}\n${replyClose}\n`;
+  return replyText(entries);
 }
 
 /**
@@ -73,13 +98,9 @@ export function agentQuestionNoAnswerText(
   question: string,
   reason: string,
 ): string {
-  const entry = {
-    questionItemId: questionItemId(itemId, 0),
-    question,
-    noAnswer: true,
-    reason,
-  };
-  return `${replyOpen}\n${JSON.stringify([entry])}\n${replyClose}\n`;
+  return replyText([
+    replyEntry(itemId, 0, question, { noAnswer: true, reason }),
+  ]);
 }
 
 /** The answers a user message carries, if it is an answer. */

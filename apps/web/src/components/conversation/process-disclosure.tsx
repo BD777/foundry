@@ -1,8 +1,11 @@
 import {
   ArrowRight,
   FileText,
+  ImageIcon,
+  Moon,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Terminal,
   Zap,
 } from "lucide-react";
@@ -81,6 +84,14 @@ const processLabelIcons: Partial<Record<ProcessLabelKey, typeof Zap>> = {
   usingTool: Terminal,
   usedTool: Terminal,
   toolFailed: Terminal,
+  sleeping: Moon,
+  slept: Moon,
+  generatingImage: ImageIcon,
+  generatedImage: ImageIcon,
+  reviewingApproval: ShieldCheck,
+  reviewApproved: ShieldCheck,
+  reviewDenied: ShieldAlert,
+  reviewUndecided: ShieldAlert,
   permissionDenied: ShieldAlert,
 };
 

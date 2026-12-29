@@ -323,6 +323,8 @@ export interface ChatSessionStatus {
   context: {
     usedTokens?: number;
     contextWindow?: number;
+    /** Where the runtime compacts by itself, once it has said. */
+    compactAt?: number;
     /** The window Foundry set for the model, and where it came from. */
     configured?: ConfiguredContextWindow;
   };

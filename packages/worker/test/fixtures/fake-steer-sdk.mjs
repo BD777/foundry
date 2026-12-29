@@ -3,12 +3,17 @@
 // steered in; then it answers. It records what each message said and never
 // contacts a provider.
 export const received = [];
+/** The same messages whole, as the SDK got them. */
+export const receivedMessages = [];
 
 export function query({ prompt }) {
   const input = prompt[Symbol.asyncIterator]();
   const read = async () => {
     const next = await input.next();
-    if (!next.done) received.push(next.value.message.content);
+    if (!next.done) {
+      received.push(next.value.message.content);
+      receivedMessages.push(next.value);
+    }
     return !next.done;
   };
   return (async function* () {

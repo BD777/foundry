@@ -8,8 +8,11 @@
  * server starts the next turn with it.
  */
 
-/** Item types during which the model waits on a tool, not generating. */
-const toolItemTypes = new Set([
+/**
+ * Item types during which the model waits on a tool, not generating. A sleep
+ * is one: Codex wakes early for a message steered into it.
+ */
+export const codexWaitItemTypes = new Set([
   "command_execution",
   "file_change",
   "mcp_tool_call",
@@ -17,6 +20,7 @@ const toolItemTypes = new Set([
   "dynamicToolCall",
   "collabAgentToolCall",
   "imageGeneration",
+  "sleep",
 ]);
 
 /** How long a tool runs before its response has surely finished streaming. */
@@ -64,7 +68,11 @@ export class CodexBoundaryHold {
       item?: { id?: unknown; type?: unknown };
     };
     const item = record.item;
-    if (!item || typeof item.type !== "string" || !toolItemTypes.has(item.type))
+    if (
+      !item ||
+      typeof item.type !== "string" ||
+      !codexWaitItemTypes.has(item.type)
+    )
       return;
     const id = String(item.id ?? "");
     if (record.type === "item.started") {

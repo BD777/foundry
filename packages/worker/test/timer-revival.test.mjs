@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { claudeRecurringTimerMaxAgeMs } from "@bd777/foundry-protocol";
 import { SessionTimers } from "../dist/session/tasks/session-timers.js";
 import {
   TimerRevival,
   catchUpPrompt,
-  claudeTimerMaxAgeMs,
   planTimerRevival,
 } from "../dist/session/tasks/timer-revival.js";
 
@@ -154,7 +154,7 @@ test("a CronCreate one-time job is due at its schedule's first time after it was
 });
 
 test("a timer past Claude Code's age limit is not caught up", () => {
-  const old = start - claudeTimerMaxAgeMs - minute;
+  const old = start - claudeRecurringTimerMaxAgeMs - minute;
   assert.deepEqual(
     planTimerRevival({
       task: inspection,
@@ -282,4 +282,24 @@ test("a gone session's timers are dropped", async () => {
   });
   await run.deliveries.sweep();
   assert.deepEqual(run.timers.kept(), []);
+});
+
+test("a recurring timer is delivered up to the age limit Claude Code reported for it", () => {
+  const day = 24 * 60 * minute;
+  const action = (days, maxAgeMs) =>
+    planTimerRevival({
+      task: { ...inspection, ...(maxAgeMs === undefined ? {} : { maxAgeMs }) },
+      held: false,
+      orphan: false,
+      heldAt: new Date(start - 40 * minute).toISOString(),
+      seenAt: new Date(start - days * day).toISOString(),
+      startedAt: start - 60 * minute,
+      now: start,
+    }).action;
+  // Made before 2.1.330, which reported none: a week.
+  assert.equal(action(6), "fire");
+  assert.equal(action(8), "done");
+  assert.equal(action(8, 30 * day), "fire");
+  assert.equal(action(31, 30 * day), "done");
+  assert.equal(action(400, 0), "fire", "0 never ends");
 });

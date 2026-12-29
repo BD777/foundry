@@ -14,10 +14,14 @@
  * Two bounds still fail a turn: a freshly started process that never
  * reaches the model (a startup hang), and an absolute ceiling per turn.
  */
+import { durationText as livenessDuration } from "../../platform/duration.js";
+import { codexWaitItemTypes } from "./codex-boundary.js";
 import {
   claudeToolUseDetail,
   isForwardedClaudeSubagentMessage,
 } from "./sdk-messages.js";
+
+export { livenessDuration };
 
 export type TurnOperationKind = "tool" | "model" | "compaction";
 
@@ -38,6 +42,8 @@ export interface TurnOperation {
   /** The setting the bound comes from, named in the notice. */
   boundSource?: string;
   overdueNoticed?: boolean;
+  /** The agent asked to do nothing for a while (Codex's sleep). */
+  rest?: boolean;
 }
 
 export type TurnLivenessNotice =
@@ -62,6 +68,13 @@ export interface TurnLivenessOptions {
   firstResponseTimeoutMs?: number;
   /** Last-resort ceiling per turn; 0 turns it off. */
   ceilingMs: number;
+  /**
+   * Whether time in which the agent only rests counts towards the ceiling.
+   * It does not by default: the ceiling stops a turn that runs away, and a
+   * persistent Codex turn sleeps for hours by design. A budget someone set
+   * for the turn is wall-clock time.
+   */
+  ceilingCountsRest?: boolean;
   /** Added to an operation's own bound before it looks stuck. */
   graceMs: number;
   /** Work beyond the turn's own operations: background tasks, timers. */
@@ -115,6 +128,8 @@ export class TurnLiveness {
   private readonly startedAt: number;
   private lastActivityAt: number;
   private quietNoticed = false;
+  private restingSince: number | undefined;
+  private restedMs = 0;
   private startupPhase: TurnStartupPhase | undefined;
   private phaseStartedAt: number;
   private closed = false;
@@ -166,6 +181,7 @@ export class TurnLiveness {
       startedAt: operation.startedAt ?? now,
       activeAt: now,
     });
+    this.trackRest();
   }
 
   /** Progress on an operation restarts its bound. */
@@ -179,12 +195,35 @@ export class TurnLiveness {
   end(id: string): TurnOperation | undefined {
     const operation = this.operations.get(id);
     this.operations.delete(id);
+    this.trackRest();
     return operation;
   }
 
   endAll(kind?: TurnOperationKind): void {
     for (const [id, operation] of this.operations)
       if (!kind || operation.kind === kind) this.operations.delete(id);
+    this.trackRest();
+  }
+
+  /** Notes when the turn starts and stops doing nothing but resting. */
+  private trackRest(): void {
+    const resting =
+      this.operations.size > 0 &&
+      this.inFlight().every((operation) => operation.rest);
+    if (resting) this.restingSince ??= this.now();
+    else if (this.restingSince !== undefined) {
+      this.restedMs += this.now() - this.restingSince;
+      this.restingSince = undefined;
+    }
+  }
+
+  /** How long the turn has run, as its ceiling counts it. */
+  private countedMs(now: number): number {
+    const elapsed = now - this.startedAt;
+    if (this.options.ceilingCountsRest) return elapsed;
+    const resting =
+      this.restingSince === undefined ? 0 : now - this.restingSince;
+    return elapsed - this.restedMs - resting;
   }
 
   inFlight(): TurnOperation[] {
@@ -225,7 +264,7 @@ export class TurnLiveness {
     }
     if (
       this.options.ceilingMs > 0 &&
-      now - this.startedAt >= this.options.ceilingMs
+      this.countedMs(now) >= this.options.ceilingMs
     ) {
       this.close();
       this.options.onFailure({
@@ -257,14 +296,6 @@ export class TurnLiveness {
       });
     }
   }
-}
-
-/** A minute-or-second rendering for notices. */
-export function livenessDuration(ms: number): string {
-  if (ms < minute) return `${Math.max(1, Math.round(ms / 1000))} s`;
-  const minutes = Math.round(ms / minute);
-  if (minutes < 120) return `${minutes} min`;
-  return `${Math.round(minutes / 60)} h`;
 }
 
 /** What a liveness notice tells the person. */
@@ -527,13 +558,6 @@ export class ClaudeTurnLiveness extends TurnLiveness {
  */
 export const codexStreamIdleTimeoutMs = 300_000;
 
-const codexToolItemTypes = new Set([
-  "command_execution",
-  "mcp_tool_call",
-  "web_search",
-  "file_change",
-]);
-
 /**
  * Liveness of one Codex turn, read from its thread events. While a tool item
  * runs the model waits on it; otherwise the turn waits on the model stream.
@@ -567,7 +591,7 @@ export class CodexTurnLiveness extends TurnLiveness {
         if (
           item &&
           typeof item.id === "string" &&
-          codexToolItemTypes.has(String(item.type))
+          codexWaitItemTypes.has(String(item.type))
         ) {
           this.end("model");
           this.begin({
@@ -579,6 +603,7 @@ export class CodexTurnLiveness extends TurnLiveness {
                 : item.type === "mcp_tool_call"
                   ? `${String(item.server ?? "MCP")} ${String(item.tool ?? "tool")}`
                   : String(item.type),
+            ...(item.type === "sleep" ? { rest: true } : {}),
           });
         } else {
           this.progress("model");

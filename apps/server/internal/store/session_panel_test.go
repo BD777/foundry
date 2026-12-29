@@ -197,6 +197,15 @@ func TestPanelUsageReadsTheNewestReports(t *testing.T) {
 	if *other.ContextWindow != 1000000 {
 		t.Fatalf("window = %d; want the configured one", *other.ContextWindow)
 	}
+	// Where the runtime compacts is kept the same way, by model.
+	compacting := context("evt_compacting", 100, 1000000, "opus", false)
+	compacting.Metadata.ContextUsage.CompactAt = int64p(367000)
+	for model, want := range map[string]int64{"opus": 367000, "sonnet": 0} {
+		usage := DeriveSessionPanel(AgentSession{ID: "sess_1"}, []AgentSessionEvent{compacting, context("evt_newest", 300, 0, model, false)}).Usage
+		if got := usage.CompactAt; (got == nil) != (want == 0) || got != nil && *got != want {
+			t.Fatalf("%s compacts at %v, want %d", model, got, want)
+		}
+	}
 	requests := DeriveSessionPanel(AgentSession{ID: "sess_1"}, []AgentSessionEvent{panelEvent("evt_request", "2026-11-03T10:00:00Z", ProcessLabelModelRequestUsage,
 		&AgentSessionEventMetadata{RequestUsage: &ModelRequestUsage{RequestID: "req", InputTokens: 42}})}).Usage
 	if requests.UsedTokens == nil || *requests.UsedTokens != 42 || requests.ContextWindow != nil {

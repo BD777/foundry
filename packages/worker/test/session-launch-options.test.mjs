@@ -346,7 +346,7 @@ test("an Issue's clarification runs only the read tools its role allows", async 
     await import("../dist/session/session-ambient.js");
   const { claudePermissionMode } =
     await import("../dist/session/runner/claude-options.js");
-  const { codexSandboxMode, codexApprovalPolicy } =
+  const { codexSandboxMode, codexApprovalPolicy, codexApprovalsReviewer } =
     await import("../dist/session/runner/codex-options.js");
   const clarification = {
     ...session,
@@ -413,6 +413,25 @@ test("an Issue's clarification runs only the read tools its role allows", async 
       ),
       "on-request",
     );
+    // Codex 0.180 reviews on-request by itself unless told who decides.
+    const reviewer = (choice) =>
+      codexApprovalsReviewer(
+        { ...session, codexApprovalPolicy: choice },
+        profile,
+      );
+    assert.equal(reviewer("on-request"), "user");
+    assert.equal(reviewer("untrusted"), "user");
+    assert.equal(reviewer("on-failure"), "user");
+    assert.equal(reviewer("auto-review"), "auto_review");
+    assert.equal(reviewer("never"), undefined);
+    assert.equal(
+      codexApprovalPolicy(
+        { ...session, codexApprovalPolicy: "auto-review" },
+        profile,
+      ),
+      "on-request",
+    );
+    assert.equal(codexApprovalsReviewer(clarification, profile), undefined);
   } finally {
     unregister();
   }

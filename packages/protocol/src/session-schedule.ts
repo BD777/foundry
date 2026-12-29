@@ -1,4 +1,4 @@
-import { claudeRecurringTimerMaxAgeMs } from "./cron.js";
+import { recurringTimerMaxAgeMs } from "./cron.js";
 import type {
   AgentScheduledTask,
   AgentSessionSchedule,
@@ -31,11 +31,12 @@ export function sessionScheduleFromSnapshot(
       ...(task.timeZone ? { timeZone: task.timeZone } : {}),
       ...(task.nextFireAt ? { nextFireAt: task.nextFireAt } : {}),
       firstSeenAt: seen.get(task.id) || at,
+      ...(task.maxAgeMs === undefined ? {} : { maxAgeMs: task.maxAgeMs }),
     })),
   };
 }
 
-/** Whether a recurring timer ended: Claude Code deletes it after a week. */
+/** Whether a recurring timer ended: Claude Code deletes it at its age limit. */
 export function sessionScheduledTimerExpired(
   timer: AgentSessionScheduledTimer,
   now: Date = new Date(),
@@ -44,7 +45,7 @@ export function sessionScheduledTimerExpired(
   const seen = Date.parse(timer.firstSeenAt);
   return (
     Number.isFinite(seen) &&
-    now.getTime() >= seen + claudeRecurringTimerMaxAgeMs
+    now.getTime() >= seen + recurringTimerMaxAgeMs(timer)
   );
 }
 
@@ -65,7 +66,7 @@ export const oneTimeTimerUnzonedGraceMs = 2 * 24 * 60 * 60_000;
 
 /**
  * Whether the session's agent no longer holds the timer, as far as its
- * schedule shows: a recurring one a week after it was first seen
+ * schedule shows: a recurring one at its age limit
  * (sessionScheduledTimerExpired), a one-time one some time after it fired
  * (its `nextFireAt`, or when it was first seen). Readers showing whether a
  * session waits on a timer use this; the device still delivers a timer

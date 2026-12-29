@@ -50,3 +50,30 @@ func TestSessionScheduleKeepsTimerZone(t *testing.T) {
 		t.Fatalf("schedule = %+v", schedule)
 	}
 }
+
+// A recurring timer ends at the age limit Claude Code reported as it made
+// it: a week when it reported none (before 2.1.330), never for 0. The
+// schedule keeps the limit from the snapshot.
+func TestRecurringTimerEndsAtItsReportedAge(t *testing.T) {
+	now := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
+	day := int64(24 * time.Hour / time.Millisecond)
+	month, never := 30*day, int64(0)
+	for _, check := range []struct {
+		name  string
+		limit *int64
+		days  int
+		ended bool
+	}{
+		{"unreported, sixth day", nil, 6, false},
+		{"unreported, eighth day", nil, 8, true},
+		{"a month, eighth day", &month, 8, false},
+		{"a month, day 31", &month, 31, true},
+		{"never", &never, 400, false},
+	} {
+		first := now.AddDate(0, 0, -check.days).Format(time.RFC3339Nano)
+		schedule := SessionScheduleFromSnapshot(nil, []AgentScheduledTask{{ID: "cron", Kind: "cron", Schedule: "0 9 * * *", Recurring: true, MaxAgeMs: check.limit}}, first)
+		if got := schedule.Timers[0].Ended(now); got != check.ended {
+			t.Errorf("%s: ended = %v, want %v", check.name, got, check.ended)
+		}
+	}
+}

@@ -110,8 +110,29 @@ export function appServerItem(item: any): Record<string, unknown> {
           })),
         }
       : {}),
+    // The image itself, in base64; the saved file is what Foundry shows.
+    ...(item.type === "imageGeneration" ? { result: undefined } : {}),
   };
 }
+
+/**
+ * An automatic approval review as a transcript item: it starts and ends as
+ * Codex's own items do. A person who chose automatic review sees what was
+ * decided for them, and why.
+ */
+export function codexApprovalReviewItem(params: any): Record<string, unknown> {
+  return {
+    id: `approval_review_${params.reviewId}`,
+    type: "approvalReview",
+    outcome: params.review?.status,
+    riskLevel: params.review?.riskLevel,
+    rationale: params.review?.rationale,
+    action: params.action,
+  };
+}
+
+/** At most one progress report of an MCP call in this time is shown. */
+const mcpProgressIntervalMs = 1_000;
 
 export function appServerInput(input: unknown): unknown[] {
   return (
@@ -843,6 +864,7 @@ export class CodexAppServerThread implements CodexSDKThread {
     let summedUsage = { ...emptyCodexTokenUsage };
     let requestSequence = 0;
     const items = new Map<string, any>();
+    const mcpProgressAt = new Map<string, number>();
     // Codex 0.164 neither compacts nor retries after the endpoint refuses a
     // request as too long, and its next turns skip pre-turn compaction too
     // (the refusal leaves its active-context estimate near zero). Compact
@@ -1011,6 +1033,28 @@ export class CodexAppServerThread implements CodexSDKThread {
           type: method === "item/started" ? "item.started" : "item.completed",
           item,
         });
+      }
+      if (
+        method === "item/autoApprovalReview/started" ||
+        method === "item/autoApprovalReview/completed"
+      )
+        queue.push({
+          type: method.endsWith("started") ? "item.started" : "item.completed",
+          item: codexApprovalReviewItem(params),
+        });
+      if (method === "item/mcpToolCall/progress") {
+        const item = items.get(params.itemId);
+        const now = Date.now();
+        if (
+          item &&
+          now - (mcpProgressAt.get(params.itemId) ?? 0) >= mcpProgressIntervalMs
+        ) {
+          mcpProgressAt.set(params.itemId, now);
+          queue.push({
+            type: "item.updated",
+            item: { ...item, progress: params.message },
+          });
+        }
       }
       if (method === "item/agentMessage/delta") {
         const item = items.get(params.itemId) ?? {
@@ -1204,6 +1248,9 @@ export class CodexAppServerThread implements CodexSDKThread {
       cwd: this.options.workingDirectory,
       model: this.options.model,
       approvalPolicy: this.options.approvalPolicy,
+      ...(this.options.approvalsReviewer
+        ? { approvalsReviewer: this.options.approvalsReviewer }
+        : {}),
       sandbox: this.options.sandboxMode,
       config: this.config,
       ...(this.options.ephemeral ? { ephemeral: true } : {}),

@@ -353,6 +353,7 @@ export function chatSessionStatus(
         ? { usedTokens: usage.usedTokens }
         : {}),
       ...(usage?.contextWindow ? { contextWindow: usage.contextWindow } : {}),
+      ...(usage?.compactAt ? { compactAt: usage.compactAt } : {}),
       ...(usage?.configured ? { configured: usage.configured } : {}),
     },
     turns: usage?.turns ?? 0,

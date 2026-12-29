@@ -772,6 +772,8 @@ export const chat: Translation<typeof en> = {
       unknown: "—",
       contextHint:
         "会话最近一次模型请求的输入（含缓存）占模型上下文窗口的多少。点击查看会话详情。",
+      contextCompactHint:
+        "会话最近一次模型请求的输入（含缓存）离 agent 自动压缩还有多远。点击查看会话详情。",
       contextWindowPending:
         "上下文窗口会在本会话下一轮（由已更新的 Worker 运行）后显示。点击查看会话详情。",
       contextMeter: "已用上下文",
@@ -779,6 +781,9 @@ export const chat: Translation<typeof en> = {
       full: "上下文已满，agent 会压缩上下文，否则下一次请求可能失败。",
       model: "模型",
       modelValue: "{{model}} · {{effort}}",
+      autoCompaction: "自动压缩",
+      compactAt: "到 {{at}} 时",
+      compactAtOfWindow: "到 {{at}} 时 · 模型窗口 {{window}}",
       window: "上下文窗口",
       windowValue: "{{window}} · {{source}}",
       windowAdjusted:

@@ -516,11 +516,14 @@ components:
     CodexApprovalPolicy:
       description:
         "Codex's approval policy (app-server AskForApproval). Codex 0.167 no longer accepts
-        on-failure; a profile or session that still holds it runs as on-request."
+        on-failure; a profile or session that still holds it runs as on-request. `on-request`
+        asks the person; `auto-review` is on-request with Codex's own reviewer deciding in the
+        person's place (its approvalsReviewer, auto_review)."
       type: string
       enum:
         - untrusted
         - on-request
+        - auto-review
         - never
       x-go-type: string
     ProfileOrigin:

@@ -269,6 +269,7 @@ export async function runCodexStreamedTurn(
         : state.ceilingMs;
   const liveness = new CodexTurnLiveness({
     ...limits,
+    ceilingCountsRest: Boolean(state.ceilingMs),
     ...(state.ceilingMs
       ? { checkIntervalMs: Math.max(50, Math.min(1000, state.ceilingMs / 4)) }
       : {}),

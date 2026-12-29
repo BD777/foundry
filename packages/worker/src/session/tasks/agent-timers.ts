@@ -198,6 +198,14 @@ const steerBacklogLimit = 16;
 
 type TimerTool = NonNullable<AgentScheduledTask["createdBy"]>;
 
+/** What only the call that made a timer tells; Claude's lists leave it out. */
+interface TimerOrigin {
+  createdBy?: TimerTool;
+  fireAt?: string;
+  /** The age at which Claude Code ends a recurring timer; 0 for never. */
+  maxAgeMs?: number;
+}
+
 /**
  * The time zone Claude's cron fields are in: Claude Code applies its
  * settings' `env` over its process environment, and reads times in that
@@ -256,7 +264,7 @@ function toScheduledTask(
   },
   now: Date,
   timeZone: string,
-  origin: { createdBy?: TimerTool; fireAt?: string } = {},
+  origin: TimerOrigin = {},
 ): AgentScheduledTask {
   const next =
     origin.fireAt ??
@@ -276,6 +284,7 @@ function toScheduledTask(
     recurring: raw.recurring,
     schedule: raw.schedule,
     timeZone,
+    ...(origin.maxAgeMs === undefined ? {} : { maxAgeMs: origin.maxAgeMs }),
     ...(origin.createdBy ? { createdBy: origin.createdBy } : {}),
   };
 }
@@ -494,7 +503,12 @@ export class ClaudeTimerTracker {
       if (id && cron) {
         this.upsert(
           { id, prompt, recurring, schedule: cron },
-          { createdBy: "CronCreate" },
+          {
+            createdBy: "CronCreate",
+            ...(recurring && typeof response.maxAgeMs === "number"
+              ? { maxAgeMs: response.maxAgeMs }
+              : {}),
+          },
         );
       }
     } else if (toolName === "CronDelete") {
@@ -568,7 +582,7 @@ export class ClaudeTimerTracker {
       recurring: boolean;
       schedule: string;
     },
-    origin: { createdBy?: TimerTool; fireAt?: string },
+    origin: TimerOrigin,
   ): void {
     const now = new Date();
     this.tasks.set(raw.id, toScheduledTask(raw, now, this.timeZone, origin));
@@ -630,7 +644,7 @@ export class ClaudeTimerTracker {
     prompt: string,
     schedule: string,
     recurring: boolean,
-  ): { createdBy?: TimerTool; fireAt?: string } {
+  ): TimerOrigin {
     const known = this.tasks.get(id);
     if (known?.createdBy)
       return {
@@ -638,6 +652,7 @@ export class ClaudeTimerTracker {
         ...(known.createdBy === "ScheduleWakeup" && known.nextFireAt
           ? { fireAt: known.nextFireAt }
           : {}),
+        ...(known.maxAgeMs === undefined ? {} : { maxAgeMs: known.maxAgeMs }),
       };
     if (recurring) return {};
     for (const task of this.tasks.values())

@@ -270,29 +270,45 @@ func agentQuestionReplyText(itemID, question, answer string) string {
 }
 
 func agentQuestionReplyAt(itemID string, index int, question, answer string) string {
+	reply, _ := questionReplyText([]questionReplyEntry{{ID: questionReplyID(itemID, index), Question: sessions.LiteralText(question), Answer: answer}})
+	return reply
+}
+
+// questionReplyEntry is one question's entry in the reply envelope.
+type questionReplyEntry struct {
+	ID       sessions.LiteralText `json:"questionItemId"`
+	Question sessions.LiteralText `json:"question"`
+	Answer   string               `json:"answer,omitempty"`
+	NoAnswer bool                 `json:"noAnswer,omitempty"`
+	Reason   string               `json:"reason,omitempty"`
+}
+
+func questionReplyID(itemID string, index int) sessions.LiteralText {
 	target, _ := json.Marshal([]any{"request_user_input_async", nativeQuestionID(itemID), index})
-	entries, _ := json.Marshal([]map[string]string{{"questionItemId": string(target), "question": question, "answer": answer}})
-	return agentQuestionReplyOpen + "\n" + string(entries) + "\n" + agentQuestionReplyClose + "\n"
+	return sessions.LiteralText(target)
+}
+
+func questionReplyText(entries []questionReplyEntry) (string, error) {
+	raw, err := json.Marshal(entries)
+	if err != nil {
+		return "", fmt.Errorf("encode the question reply: %w", err)
+	}
+	return agentQuestionReplyOpen + "\n" + string(raw) + "\n" + agentQuestionReplyClose + "\n", nil
 }
 
 func questionSetReply(itemID string, questions []store.AgentQuestion, answers []string, offset int) (string, error) {
 	if len(questions) == 0 || len(answers) != len(questions) {
 		return "", fmt.Errorf("supply one answer per question in order (%d expected)", len(questions))
 	}
-	entries := make([]map[string]string, len(questions))
+	entries := make([]questionReplyEntry, len(questions))
 	for i, q := range questions {
 		answer := strings.TrimSpace(answers[i])
 		if answer == "" || utf8.RuneCountInString(answer) > 2000 {
 			return "", fmt.Errorf("answers[%d] must have 1–2000 characters", i)
 		}
-		target, _ := json.Marshal([]any{"request_user_input_async", nativeQuestionID(itemID), offset + i})
-		entries[i] = map[string]string{"questionItemId": string(target), "question": q.Title, "answer": answer}
+		entries[i] = questionReplyEntry{ID: questionReplyID(itemID, offset+i), Question: sessions.LiteralText(q.Title), Answer: answer}
 	}
-	data, err := json.Marshal(entries)
-	if err != nil {
-		return "", err
-	}
-	return agentQuestionReplyOpen + "\n" + string(data) + "\n" + agentQuestionReplyClose + "\n", nil
+	return questionReplyText(entries)
 }
 
 // questionRef is one question of a helper's item: the item of its message and
@@ -308,19 +324,13 @@ type questionRef struct {
 // noAnswer with the reason. The Worker applies it at once, as it does an
 // answer, and the helper reads that its question will not be answered.
 func agentQuestionNoAnswerText(reason string, questions []questionRef) (string, error) {
-	entries := make([]map[string]any, 0, len(questions))
+	entries := make([]questionReplyEntry, 0, len(questions))
 	for _, question := range questions {
-		target, err := json.Marshal([]any{"request_user_input_async", nativeQuestionID(question.itemID), question.index})
-		if err != nil {
-			return "", fmt.Errorf("encode question %s: %w", question.itemID, err)
-		}
-		entries = append(entries, map[string]any{"questionItemId": string(target), "question": question.question, "noAnswer": true, "reason": reason})
+		entries = append(entries, questionReplyEntry{
+			ID: questionReplyID(question.itemID, question.index), Question: sessions.LiteralText(question.question), NoAnswer: true, Reason: reason,
+		})
 	}
-	raw, err := json.Marshal(entries)
-	if err != nil {
-		return "", fmt.Errorf("encode the no-answer reply: %w", err)
-	}
-	return agentQuestionReplyOpen + "\n" + string(raw) + "\n" + agentQuestionReplyClose + "\n", nil
+	return questionReplyText(entries)
 }
 
 // childQuestionReactions relays a child's question to its parent as soon
