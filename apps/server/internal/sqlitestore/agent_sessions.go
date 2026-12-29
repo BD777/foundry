@@ -384,9 +384,6 @@ func (s *Store) createAgentSession(ctx context.Context, input store.CreateAgentS
 	if err != nil {
 		return store.AgentSession{}, "", err
 	}
-	if err := session.CheckSubscriptionChat(); err != nil {
-		return store.AgentSession{}, "", err
-	}
 	if err := s.saveAgentSession(ctx, session, now, now); err != nil {
 		return store.AgentSession{}, "", err
 	}
@@ -937,9 +934,6 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 			SentBySessionID:       strings.TrimSpace(input.SentBySessionID),
 			ChannelOrigin:         input.ChannelOrigin,
 			InputSource:           input.InputSourceOf(),
-		}
-		if err := session.CheckSubscriptionChat(); err != nil {
-			return err
 		}
 		session.DispatchID = inputID
 		// What the native session missed is the server's to tell, never the

@@ -556,6 +556,9 @@ export function availableDaemonCapabilities(): string[] {
     // session_purge: removes a deleted private chat's files. A worker whose
     // sandbox stopped working still removes the chats it ran before.
     "session_purge",
+    // antigravity_fork: a forked Antigravity chat starts from agy's own copy
+    // of the source conversation (session/fork).
+    "antigravity_fork",
     // workspace_file_write: write_file replaces one text file in a
     // workspace (the person's edits of a channel workspace's AGENTS.md).
     "workspace_file_write",

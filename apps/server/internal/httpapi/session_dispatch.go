@@ -178,8 +178,12 @@ func (c *daemonConnection) sessionLaunchSpec(ctx context.Context, session store.
 	if session.Private && c.hub.privateSessions.Purging(session.ID) {
 		return wsRunSessionPayload{}, errSessionPurging
 	}
-	if err := session.CheckSubscriptionChat(); err != nil {
-		return wsRunSessionPayload{}, err
+	if session.Provider == "antigravity" && session.ForkNativeSessionID != "" && !c.hasCapability(store.DaemonCapabilityAntigravityFork) {
+		conversation, err := c.hub.store.AgentSessionConversation(ctx, session.ID)
+		if err != nil {
+			return wsRunSessionPayload{}, fmt.Errorf("read the conversation to fork: %w", err)
+		}
+		session.ForkNativeSessionID, session.Input.ImportedContext = "", conversation
 	}
 	endProfile := sessions.StartPreparation(ctx, "prep.profile_account")
 	if err := c.hub.store.BindNativeAccount(ctx, session); err != nil {

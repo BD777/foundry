@@ -238,8 +238,9 @@ func (s *Store) bindNativeSession(ctx context.Context, session *store.AgentSessi
 // forkNativeSession starts the session from a copy of another session's
 // native history: nativeID, or the source's current native session on this
 // runtime. Claude forks natively into an id assigned here, so the copy is
-// claimed before it exists; Codex's SDK cannot fork, so its new thread
-// starts from the source's Foundry conversation instead.
+// claimed before it exists; Antigravity names its copy itself, claimed once
+// the device reports it. Codex's SDK cannot fork, so its new thread starts
+// from the source's Foundry conversation instead.
 func (s *Store) forkNativeSession(ctx context.Context, session *store.AgentSession, sourceID, nativeID string) error {
 	source, err := s.GetAgentSessionSummary(ctx, sourceID)
 	if err != nil {
@@ -257,6 +258,10 @@ func (s *Store) forkNativeSession(ctx context.Context, session *store.AgentSessi
 	if nativeID != "" && session.Provider == "claude" {
 		session.ForkNativeSessionID = nativeID
 		return s.attachNativeSession(ctx, session, uuid.NewString(), "")
+	}
+	if nativeID != "" && session.Provider == "antigravity" {
+		session.ForkNativeSessionID = nativeID
+		return nil
 	}
 	conversation, err := s.sessionConversation(ctx, source.ID, "", "", true)
 	if err != nil {
@@ -437,13 +442,26 @@ func (s *Store) AgentSessionNativeSessions(ctx context.Context, sessionID string
 }
 
 // AgentSessionConversation is the session's conversation before its current
-// input, for a native session that has to start over without its history.
+// input, for a native session that has to start over without its history. A
+// fork that has not answered yet begins with its source's conversation.
 func (s *Store) AgentSessionConversation(ctx context.Context, sessionID string) (string, error) {
 	session, err := s.GetAgentSessionSummary(ctx, sessionID)
 	if err != nil {
 		return "", err
 	}
-	return s.sessionConversation(ctx, session.ID, "", session.Input.ID, true)
+	conversation, err := s.sessionConversation(ctx, session.ID, "", session.Input.ID, true)
+	if err != nil || session.ForkNativeSessionID == "" {
+		return conversation, err
+	}
+	sourceID, err := s.nativeSessionOwner(ctx, session.Provider, session.ForkNativeSessionID)
+	if err != nil || sourceID == "" {
+		return conversation, err
+	}
+	source, err := s.sessionConversation(ctx, sourceID, "", "", true)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(source + "\n\n" + conversation), nil
 }
 
 // AgentSessionConversationTail is the end of the session's conversation,

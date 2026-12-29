@@ -284,6 +284,18 @@ test("counts the lines an edit tool call adds and removes", () => {
     ),
     { added: 2, removed: 0 },
   );
+  // Antigravity's edits (ACP diffs) arrive under the file's path.
+  assert.deepEqual(
+    processToolDiff({
+      ...toolRow("/w/a_b.txt", {
+        file_path: "/w/a_b.txt",
+        old_string: "beta",
+        new_string: "gamma\ndelta",
+      }),
+      title: "File a_b.txt",
+    }),
+    { added: 2, removed: 1 },
+  );
 });
 
 test("a step that edits nothing has no diff", () => {

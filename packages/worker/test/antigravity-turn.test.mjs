@@ -18,7 +18,10 @@ import {
 } from "../dist/harness/native/antigravity.js";
 import { registerSessionAmbientEnv } from "../dist/session/session-ambient.js";
 import { runWorkspaceSession } from "../dist/session/workspace.js";
-import { runAntigravityWorkspaceSession } from "../dist/session/runner/antigravity-turn.js";
+import {
+  acpDiffText,
+  runAntigravityWorkspaceSession,
+} from "../dist/session/runner/antigravity-turn.js";
 import {
   steerActiveSession,
   cancelActiveSession,
@@ -357,8 +360,8 @@ test(
     assert.equal((await run()).response, "new output");
     assert.deepEqual(chunks, ["new output"]);
 
-    // Interrupt steer: boundary is honestly refused; interrupt cancels the
-    // in-flight prompt and continues on the same warm ACP session.
+    // Interrupt steer: cancels the in-flight prompt and continues on the same
+    // warm ACP session.
     await rm(join(cwd, "scenario"));
     await rm(join(cwd, "load-only"));
     session.input = { id: "inp_steer", prompt: "wait-steer" };
@@ -374,12 +377,6 @@ test(
       async emit(label, detail) {
         steeredEvents.push([label, detail]);
         if (detail === "started-slow") {
-          await assert.rejects(
-            steerActiveSession(session.id, "later", [], "st_b", undefined, {
-              delivery: "boundary",
-            }),
-            /at-next-step/i,
-          );
           await steerActiveSession(
             session.id,
             "redirect now",
@@ -479,4 +476,245 @@ test("waits for Foundry MCP on new and resumed turns, reconnects once, and warns
       [...opens, "session/prompt"],
     );
   }
+});
+
+/** A signed-in profile running the fake agy in a workspace of its own. */
+async function fakeAgyChat(t, sessionId) {
+  const cwd = await mkdtemp(join(tmpdir(), "agy-dev431-"));
+  const oldToolsRoot = process.env.FOUNDRY_TOOLS_ROOT;
+  process.env.FOUNDRY_TOOLS_ROOT = join(cwd, "tools");
+  t.after(async () => {
+    if (oldToolsRoot === undefined) delete process.env.FOUNDRY_TOOLS_ROOT;
+    else process.env.FOUNDRY_TOOLS_ROOT = oldToolsRoot;
+    await rm(cwd, { recursive: true, force: true });
+  });
+  const bin = join(antigravityBinDir(), "agy");
+  await mkdir(antigravityBinDir(), { recursive: true });
+  await copyFile(new URL("./fake-antigravity-acp.mjs", import.meta.url), bin);
+  await chmod(bin, 0o700);
+  const profile = {
+    id: `agy_${sessionId.replaceAll("-", "_")}`,
+    runtime: "antigravity",
+    connectionType: "local_login",
+  };
+  bindAntigravityProfile(profile.id);
+  const session = {
+    id: sessionId,
+    provider: "antigravity",
+    model: "chosen-model",
+    source: "chat",
+  };
+  t.after(
+    registerSessionAmbientEnv(session.id, {
+      serverURL: "http://localhost",
+      sessionToken: "synthetic-token",
+      workspaceID: "test-workspace",
+    }),
+  );
+  /** Runs one turn; onText sees each answer text as it streams. */
+  const run = async (prompt, onText = () => {}) => {
+    session.input = { id: `in_${prompt}`, prompt };
+    const events = [];
+    const messages = new Map();
+    const result = await runAntigravityWorkspaceSession(
+      cwd,
+      session,
+      profile,
+      async (label, detail, level, _metadata, message) => {
+        events.push([label, detail, level]);
+        if (message?.kind === "assistant") {
+          messages.set(message.id, message.text);
+          onText(message.text);
+        }
+      },
+      async () => {},
+      () => {},
+      undefined,
+      1,
+    );
+    return { result, events, messages: [...messages.values()] };
+  };
+  const methods = async () =>
+    (await readFile(join(cwd, "acp-methods"), "utf8")).trim().split("\n");
+  return { cwd, session, run, methods };
+}
+
+test("a message steered at the next step joins the running turn", async (t) => {
+  const { session, run, methods } = await fakeAgyChat(t, "agy-steer");
+  const steer = (text, id, delivery = "boundary") =>
+    steerActiveSession(session.id, text, [], id, undefined, { delivery });
+  /** Steers once, when the answer first shows `text`; never inside the emit. */
+  const when = (text, act) => {
+    let steering;
+    return {
+      onText: (shown) => {
+        if (shown === text) steering ??= act();
+      },
+      settled: () => steering,
+    };
+  };
+
+  // While a tool runs: nothing is canceled, and the usage covers both prompts.
+  let step = when("working", () => steer("also this", "st_tool"));
+  let turn = await run("steer-tool", step.onText);
+  await step.settled();
+  assert.equal(turn.result.response, "read also this");
+  assert.deepEqual(turn.messages, ["working", "read also this"]);
+  assert.ok(!(await methods()).includes("session/cancel"));
+  assert.ok(
+    turn.events.some(
+      ([label, detail]) =>
+        label === "Steered into active turn" && detail === "also this",
+    ),
+  );
+  assert.deepEqual(
+    turn.events.filter(([label]) => label === "Steered message read"),
+    [["Steered message read", "st_tool", "info"]],
+  );
+
+  // While text streams: the running answer finishes, and the reply to the
+  // message is an answer of its own.
+  step = when("1 2", () => steer("stop", "st_text"));
+  turn = await run("steer-text", step.onText);
+  await step.settled();
+  assert.deepEqual(turn.messages, ["1 2 3", "\n\nread stop"]);
+  assert.equal(turn.result.response, "\n\nread stop");
+
+  // agy refuses it: the message stays with the server, the turn goes on.
+  step = when("working", () =>
+    assert.rejects(steer("later", "st_refused"), {
+      name: "SessionNotSteerableError",
+    }),
+  );
+  turn = await run("steer-refused", step.onText);
+  await step.settled();
+  assert.equal(turn.result.response, "workingfinished alone");
+  assert.ok(
+    !turn.events.some(([label]) => label === "Steered into active turn"),
+  );
+
+  // Stopping the turn after a steer stops the prompt that took it over.
+  step = when("working", async () => {
+    await steer("held", "st_held");
+    await cancelActiveSession(session.id, "in_steer-hold");
+  });
+  await assert.rejects(run("steer-hold", step.onText), /canceled/i);
+  await step.settled();
+
+  // An interrupt drops what the turn had not read, so it is sent along.
+  step = when("working", async () => {
+    await steer("unread", "st_unread");
+    await steer("redirect", "st_redirect", "interrupt");
+  });
+  turn = await run("steer-hold", step.onText);
+  await step.settled();
+  assert.equal(turn.result.response, "unread + redirect");
+  assert.deepEqual(
+    turn.events
+      .filter(([label]) => label === "Steered message read")
+      .map(([, detail]) => detail),
+    ["st_unread", "st_redirect"],
+  );
+});
+
+test("agy's own closing message is a failure; the model's ⚠ line is not", async (t) => {
+  const { cwd, run } = await fakeAgyChat(t, "agy-failures");
+  const timedOut =
+    "\n⚠ The request timed out waiting for a response from the server. Please try again.\n";
+  const network =
+    "\n⚠ There was a network issue connecting to the server, please try again.\n";
+  let step = 0;
+  const agy = (text) => ({ step: ++step, text, by: "agy" });
+  const model = (text) => ({ step: ++step, text });
+  for (const [attempts, expected] of [
+    [[[model("done\n⚠ This is only a note.")]], "done\n⚠ This is only a note."],
+    [
+      [[model("⚠ The request timed out in your test, not here.")]],
+      "⚠ The request timed out in your test, not here.",
+    ],
+    [[[agy(timedOut)], [model("ok")]], "ok"],
+    [[[model("partial"), agy(network)], [model("ok")]], "ok"],
+    [
+      [
+        [
+          agy(
+            "\n⚠ Unable to establish a secure connection due to a TLS certificate error. Check your network proxy or system certificate settings.\n",
+          ),
+        ],
+      ],
+      /^Error: Antigravity error: ⚠ Unable to establish a secure connection/,
+    ],
+    [
+      [[agy("\n⚠ This account is not eligible for Antigravity.\n")]],
+      /^Error: Antigravity error: ⚠ This account is not eligible/,
+    ],
+    [
+      [[agy("\n⚠ You have exhausted your quota on this model.\n")]],
+      /quota exhausted for profile/,
+    ],
+  ]) {
+    await writeFile(join(cwd, "scenario"), JSON.stringify(attempts));
+    await writeFile(join(cwd, "attempts"), "");
+    if (typeof expected === "string")
+      assert.equal((await run("same input")).result.response, expected);
+    else await assert.rejects(run("same input"), expected);
+    assert.equal(
+      (await readFile(join(cwd, "attempts"), "utf8")).length,
+      attempts.length,
+    );
+  }
+});
+
+test("a fork starts from agy's copy, or from Foundry's conversation without one", async (t) => {
+  const { cwd, session, run, methods } = await fakeAgyChat(t, "agy-fork");
+  await writeFile(join(cwd, "scenario"), JSON.stringify([["ok"]]));
+  const opens = async () =>
+    (await methods()).filter((method) =>
+      /^session\/(?:new|fork|resume)$/.test(method),
+    );
+  for (const [source, expected, warned] of [
+    ["acp-source", ["session/fork"], false],
+    ["acp-gone", ["session/fork", "session/new"], true],
+  ]) {
+    await writeFile(join(cwd, "acp-methods"), "");
+    await writeFile(join(cwd, "attempts"), "");
+    session.forkNativeSessionId = source;
+    const { result, events } = await run("same input");
+    assert.equal(result.nativeSessionId, "acp-native-1");
+    assert.deepEqual(await opens(), expected);
+    assert.equal(
+      events.some(([label]) => label === "Started a new native session"),
+      warned,
+    );
+  }
+  // Once it has its own conversation, a fork resumes that one.
+  await writeFile(join(cwd, "acp-methods"), "");
+  await writeFile(join(cwd, "attempts"), "");
+  session.nativeSessionId = "acp-native-1";
+  await run("same input");
+  assert.deepEqual(await opens(), ["session/resume"]);
+});
+
+test("an ACP diff is recorded as the replaced lines or the new file", () => {
+  const input = (text) => JSON.parse(/```json\n([\s\S]*)\n```$/.exec(text)[1]);
+  assert.deepEqual(
+    input(
+      acpDiffText({
+        type: "diff",
+        path: "/w/a.txt",
+        oldText: "one\nbeta\nthree\n",
+        newText: "one\ngamma\nthree\n",
+      }),
+    ),
+    { file_path: "/w/a.txt", old_string: "beta", new_string: "gamma" },
+  );
+  assert.deepEqual(
+    input(acpDiffText({ type: "diff", path: "/w/b.txt", newText: "new\n" })),
+    { file_path: "/w/b.txt", content: "new\n" },
+  );
+  assert.equal(
+    acpDiffText({ type: "diff", path: "/w/c", newText: "x".repeat(30_000) }),
+    "/w/c",
+  );
+  assert.equal(acpDiffText({ content: { text: "plain" } }), undefined);
 });

@@ -19,6 +19,11 @@ const DaemonCapabilityPrivateSessions = "private_sessions"
 // has the handler, whether or not its sandbox runs private chats.
 const DaemonCapabilitySessionPurge = "session_purge"
 
+// DaemonCapabilityAntigravityFork: the worker starts a forked Antigravity
+// session from agy's own copy of the source conversation. An older one is
+// given the conversation as text.
+const DaemonCapabilityAntigravityFork = "antigravity_fork"
+
 // DaemonCapabilityNativeSignIn: the worker signs Claude Code or Codex in to
 // its subscription through the CLI on the device (native_sign_in).
 const DaemonCapabilityNativeSignIn = "native_sign_in"

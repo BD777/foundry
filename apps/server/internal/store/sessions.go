@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"slices"
 	"strings"
 )
@@ -295,21 +294,6 @@ func ValidSessionInputID(id string) bool {
 		}
 	}
 	return true
-}
-
-var ErrSubscriptionChat = errors.New("Antigravity subscriptions run person-authored Chat turns")
-var ErrSubscriptionHistory = errors.New("Antigravity keeps its own conversation history; start a new Chat to change profiles or runtimes, or resume the original Chat")
-
-// CheckSubscriptionChat checks native-runtime invariants that the official CLI
-// itself cannot perform (such as native session forking on Antigravity).
-func (session AgentSession) CheckSubscriptionChat() error {
-	if session.Provider != "antigravity" {
-		return nil
-	}
-	if session.ForkNativeSessionID != "" {
-		return ErrSubscriptionHistory
-	}
-	return nil
 }
 
 // WithoutPrivate drops people's private chats (AgentSession.Private) from

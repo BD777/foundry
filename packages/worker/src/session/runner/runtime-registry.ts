@@ -263,7 +263,7 @@ const runners: Record<NativeRuntimeId, SessionRuntimeRunner> = {
     listSubagentDigests: listAntigravitySubagentDigests,
     readSubagentTranscript: readAntigravitySubagentTranscript,
     steer: {
-      modes: ["interrupt"],
+      modes: ["boundary", "interrupt"],
       interruptBehavior: "preempt",
       boundarySettleMs: 0,
     },

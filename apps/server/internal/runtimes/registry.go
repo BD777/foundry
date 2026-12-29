@@ -22,6 +22,10 @@ type SteerCapabilities struct {
 	// BoundarySettle is how long a tool must run before a "boundary" steer
 	// fires so the preceding response finishes streaming cleanly.
 	BoundarySettle time.Duration
+	// NativeBoundary: the runtime itself holds a message for its next model
+	// request, so a boundary message is handed over as one. The others take
+	// every mid-turn message at once ("interrupt"), timed by the Server.
+	NativeBoundary bool
 }
 
 // Capabilities describes what Foundry may do with a native runtime.
@@ -223,8 +227,9 @@ func init() {
 			AllowServerRetry:        true,
 			AllowBackgroundTasks:    false,
 			Steer: SteerCapabilities{
-				Modes:             []string{"interrupt"},
+				Modes:             []string{"boundary", "interrupt"},
 				InterruptBehavior: "preempt",
+				NativeBoundary:    true,
 			},
 			AllowNativeChatSync: true,
 			GoalControl:         "command",

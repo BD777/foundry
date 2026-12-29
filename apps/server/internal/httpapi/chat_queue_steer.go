@@ -308,7 +308,12 @@ func (s *Server) placeChatSteers(ctx context.Context, ref store.ChatQueueRef, tr
 		if !due {
 			continue
 		}
-		steered, err := s.steerChatQueueItem(ctx, ref.WorkspaceID, ref.ChatID, item.ID, store.DeliveryInterrupt)
+		delivery := store.DeliveryInterrupt
+		if caps.Steer.NativeBoundary {
+			// There an interrupt cancels the running tools; only the person's does.
+			delivery = item.Delivery
+		}
+		steered, err := s.steerChatQueueItem(ctx, ref.WorkspaceID, ref.ChatID, item.ID, delivery)
 		if err == nil {
 			s.chats.queueChanged(steered)
 			continue

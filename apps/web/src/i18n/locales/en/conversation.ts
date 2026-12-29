@@ -506,7 +506,7 @@ export const conversation = {
       codex:
         "Delivered · Codex reads it when {{tool}} returns (running {{elapsed}})",
       antigravity:
-        "Delivered · Antigravity interrupts {{tool}} to read it (running {{elapsed}})",
+        "Delivered · Antigravity reads it in its next step ({{tool}} running {{elapsed}})",
     },
     waitingToolMore: {
       claude:
@@ -514,13 +514,12 @@ export const conversation = {
       codex:
         "Delivered · Codex reads it when {{tool}} and {{count}} more return (running {{elapsed}})",
       antigravity:
-        "Delivered · Antigravity interrupts {{tool}} and {{count}} more to read it (running {{elapsed}})",
+        "Delivered · Antigravity reads it in its next step ({{tool}} and {{count}} more running {{elapsed}})",
     },
     waitingStep: {
       claude: "Delivered · Claude reads it after its current step",
       codex: "Delivered · Codex reads it in its next step",
-      antigravity:
-        "Delivered · Antigravity interrupts the current turn to read it",
+      antigravity: "Delivered · Antigravity reads it in its next step",
     },
     read: "{{agent}} read it at {{time}}",
     command: "the command",

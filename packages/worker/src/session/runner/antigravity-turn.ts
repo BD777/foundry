@@ -43,10 +43,12 @@ import {
   withoutSessionToken,
 } from "../session-ambient.js";
 import { currentInput, userMessageText } from "../session-prompt.js";
+import { foundryConversation } from "../chat/native-session.js";
 import { SessionTurnFiles } from "../files/session-files.js";
 import { executionSessionsRoot } from "../session-artifacts.js";
 import {
   AgentSessionCanceledError,
+  ControlOutcomeUnknownError,
   SessionNotSteerableError,
   registerActiveSessionCancelTarget,
   registerActiveSessionSteerTarget,
@@ -83,14 +85,67 @@ function isInvokeSubagentTool(title: string | undefined): boolean {
   return Boolean(title && /\binvoke_subagent\b/i.test(title));
 }
 
+interface AcpToolContent {
+  type?: string;
+  content?: { text?: string };
+  text?: string;
+  path?: string;
+  oldText?: string | null;
+  newText?: string;
+}
+
+/** The largest edit whose texts a tool message carries, as JSON. */
+const acpDiffLimit = 24_000;
+
+/**
+ * An ACP diff (a file's text before and after) in the recorded-input shape
+ * the chat reads other runtimes' edits from: the replaced lines, or a new
+ * file's content. Lines both ends share are left out, so an edit in a large
+ * file stays small; one that is still too large names only its file.
+ */
+export function acpDiffText(part: AcpToolContent): string | undefined {
+  if (part.type !== "diff" || typeof part.newText !== "string") return;
+  const file_path = part.path ?? "";
+  const fenced = (input: Record<string, string>) =>
+    `${file_path}\n\n\`\`\`json\n${JSON.stringify(input, null, 2)}\n\`\`\``;
+  let input: Record<string, string>;
+  if (typeof part.oldText === "string") {
+    const before = part.oldText.split("\n");
+    const after = part.newText.split("\n");
+    let start = 0;
+    while (
+      start < before.length &&
+      start < after.length &&
+      before[start] === after[start]
+    )
+      start++;
+    let end = 0;
+    while (
+      end < before.length - start &&
+      end < after.length - start &&
+      before[before.length - 1 - end] === after[after.length - 1 - end]
+    )
+      end++;
+    input = {
+      file_path,
+      old_string: before.slice(start, before.length - end).join("\n"),
+      new_string: after.slice(start, after.length - end).join("\n"),
+    };
+  } else {
+    input = { file_path, content: part.newText };
+  }
+  const text = fenced(input);
+  return text.length > acpDiffLimit ? file_path : text;
+}
+
 function extractAcpToolText(update: {
-  content?: Array<{ content?: { text?: string }; text?: string }>;
+  content?: AcpToolContent[];
   rawOutput?: unknown;
 }): { displayText: string; resultText: string } {
   const displayText =
     update.content
       ?.flatMap((part) => {
-        const text = part.content?.text ?? part.text;
+        const text = acpDiffText(part) ?? part.content?.text ?? part.text;
         return text ? [text] : [];
       })
       .join("\n") ?? "";
@@ -256,6 +311,8 @@ async function buildPromptBlocks(
   return blocks;
 }
 
+type PromptBlocks = Awaited<ReturnType<typeof buildPromptBlocks>>;
+
 async function promptBlocks(
   session: AgentSession,
   capabilities: Record<string, boolean> = {},
@@ -263,8 +320,6 @@ async function promptBlocks(
   return buildPromptBlocks(currentInput(session), capabilities);
 }
 
-// agy can finish a prompt successfully at the RPC layer while reporting a
-// provider failure in its last assistant message.
 /** agy meters Gemini models and the other vendors' models (Claude, GPT) as
  * separate allowances, so a quota failure names the one the turn used. */
 function quotaPool(model: string | undefined): string {
@@ -340,14 +395,26 @@ const retryLimits: Record<RetryClass, number> = {
   invalidArgument: 1,
 };
 
-/** `streamedOutput`: the model had already streamed text or tool calls in
- * this attempt before the warning arrived. */
+/**
+ * The failure a prompt ended with. agy answers such a prompt `end_turn` and
+ * says what happened in a last message of its own, "⚠ <reason>".
+ *
+ * `author` is who wrote that message (terminalMessageAuthor): the model may
+ * end an answer with a ⚠ line too, and that is no failure. agy's own line is
+ * one whatever it says. Unknown (an agy that names no message), only a line
+ * with a status code or a network error counts.
+ *
+ * `streamedOutput`: the model had already streamed text or tool calls in
+ * this attempt before the warning arrived.
+ */
 function terminalFailure(
   text: string,
   profile: string,
   model?: string,
   streamedOutput = false,
+  author?: "agy" | "model",
 ): { reason: string; retry?: RetryClass } | undefined {
+  if (author === "model") return;
   const end = text.trimEnd();
   const lineStart = end.lastIndexOf("\n") + 1;
   const native = end.slice(lineStart).trim();
@@ -360,13 +427,21 @@ function terminalFailure(
     return { reason: "Antigravity region: " + native };
   if (!warning) return;
   const status = /\(code (\d+)\)/i.exec(native);
+  const ownLine = author === "agy";
   const network =
     /\b(?:NETWORK[ _]ERROR|FETCH FAILED|ECONNRESET|ETIMEDOUT|UNAVAILABLE|DEADLINE_EXCEEDED)\b/i.test(
       native,
-    );
-  if (!status && !network) return;
+    ) ||
+    // agy 1.6 words these as sentences: "There was a network issue connecting
+    // to the server", "The request timed out waiting for a response".
+    (ownLine && /\bnetwork issue\b|\btimed out\b/i.test(native));
+  if (!status && !network && !ownLine) return;
   const code = Number(status?.[1]);
-  if (code === 429 || /\bRESOURCE_EXHAUSTED\b/i.test(native)) {
+  if (
+    code === 429 ||
+    /\bRESOURCE_EXHAUSTED\b/i.test(native) ||
+    (ownLine && !status && /\bquota\b|exhausted your capacity/i.test(native))
+  ) {
     const reset =
       /\b(?:resets?|available again|try again)\s+(?:in|at|after)\s+[^()\n]+/i.exec(
         native,
@@ -399,7 +474,13 @@ function terminalFailure(
   return {
     reason:
       "Antigravity " +
-      (auth ? "auth" : transient ? "transient service error" : "API error") +
+      (auth
+        ? "auth"
+        : transient
+          ? "transient service error"
+          : status
+            ? "API error"
+            : "error") +
       ": " +
       native,
     retry:
@@ -435,6 +516,69 @@ async function readAntigravityTranscript(
   }
 }
 
+/** How often agy's transcript is read again for a step it does not list. */
+const authorAttempts = 6;
+
+/**
+ * Who wrote the message `step-<n>`. agy numbers a conversation's messages by
+ * the step that produced them, and its transcript lists that step as a
+ * PLANNER_RESPONSE when a model answered. A failure's own message has no such
+ * step (checked with agy 1.6.5: refused, hanging and mid-answer failures).
+ * undefined when agy names no step or its transcript cannot be read.
+ */
+async function terminalMessageAuthor(
+  messageId: string | undefined,
+  readTranscript: () => Promise<string>,
+): Promise<"agy" | "model" | undefined> {
+  const step = Number(/^step-(\d+)$/.exec(messageId ?? "")?.[1] ?? NaN);
+  if (!Number.isInteger(step)) return;
+  for (let attempt = 0; ; attempt++) {
+    const transcript = await readTranscript();
+    if (!transcript) return;
+    let last = -1;
+    for (const line of transcript.split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        const entry = JSON.parse(line) as {
+          step_index?: number;
+          type?: string;
+        };
+        if (typeof entry.step_index !== "number") continue;
+        last = Math.max(last, entry.step_index);
+        if (entry.step_index === step && entry.type === "PLANNER_RESPONSE")
+          return "model";
+      } catch {
+        // A line still being written.
+      }
+    }
+    // The model's own step may reach the file a moment after its message: a
+    // good answer read too early must not become a failed turn.
+    if (last > step || attempt >= authorAttempts) return "agy";
+    await delay(300);
+  }
+}
+
+/** What agy answers a prompt it cannot add to the turn now: one that waits
+ * for the person. The running prompt goes on. */
+const promptNotAdded =
+  /waiting for a permission or question answer|can't add this prompt/i;
+
+/** How long agy may take to answer whether it took a steered prompt; it does
+ * within a second. */
+const steerAcceptMs = 15_000;
+
+function addAcpUsage(total: unknown, next: unknown): unknown {
+  if (!total || typeof total !== "object") return next;
+  if (!next || typeof next !== "object") return total;
+  const sum: Record<string, unknown> = { ...total };
+  for (const [key, value] of Object.entries(next))
+    sum[key] =
+      typeof value === "number" && typeof sum[key] === "number"
+        ? (sum[key] as number) + value
+        : value;
+  return sum;
+}
+
 export async function runAntigravityWorkspaceSession(
   cwd: string,
   session: AgentSession,
@@ -446,8 +590,6 @@ export async function runAntigravityWorkspaceSession(
   mcpReadinessSeconds = foundryMcpReadinessSeconds,
 ) {
   const input = currentInput(session);
-  if (session.forkNativeSessionId)
-    throw new Error("This Antigravity CLI does not advertise session forking.");
   const trace = dispatchTiming();
   if (profile.command || profile.connectionType !== "local_login")
     throw new Error(
@@ -814,6 +956,21 @@ export async function runAntigravityWorkspaceSession(
     let foundryReadOnlyTools = new Set<string>();
     let mcpServerNames: string[] = [];
     let terminalText = "";
+    let terminalMessageId: string | undefined;
+    // The agy message the last chunk belonged to ("step-<n>").
+    let lastMessageId: string | undefined;
+    // Messages steered into the turn that the model has not read yet: each is
+    // read by the first model response after the one it arrived during.
+    let unreadSteers: Array<{
+      blocks: PromptBlocks;
+      inputId?: string;
+      during?: string;
+    }> = [];
+    const steersRead = async (steers: typeof unreadSteers) => {
+      unreadSteers = unreadSteers.filter((entry) => !steers.includes(entry));
+      for (const { inputId: id } of steers)
+        if (id) await emit(sessionEventLabels.steerConsumed, id, "info");
+    };
     // Whether this attempt streamed model output, and whether it had when
     // the last native warning started.
     let attemptOutput = false;
@@ -829,6 +986,19 @@ export async function runAntigravityWorkspaceSession(
             kind === "agent_thought_chunk"
           ) {
             if (firstTokenAt === undefined) firstTokenAt = Date.now();
+            if (update.messageId && update.messageId !== lastMessageId) {
+              const messageId = String(update.messageId);
+              const read = unreadSteers.filter(
+                (entry) => entry.during && entry.during !== messageId,
+              );
+              for (const entry of unreadSteers) entry.during ??= messageId;
+              lastMessageId = messageId;
+              if (read.length) {
+                // The answer to a steered message stands below it in the chat.
+                streamKind = "";
+                await steersRead(read);
+              }
+            }
             if (update.content?.type !== "text") {
               attemptOutput = true;
               return;
@@ -850,6 +1020,7 @@ export async function runAntigravityWorkspaceSession(
                 outputBeforeWarning = attemptOutput;
               }
               terminalText += update.content.text;
+              terminalMessageId = update.messageId;
               response = streamText;
             }
             attemptOutput = true;
@@ -1160,9 +1331,111 @@ export async function runAntigravityWorkspaceSession(
     let acp = await connect();
     let promptCapabilities: Record<string, boolean> = {};
     const pendingSteers: Array<{
-      blocks: Record<string, string>[];
+      blocks: PromptBlocks;
       inputId?: string;
     }> = [];
+    // The turn's latest session/prompt. agy adds a prompt sent while a turn
+    // runs to that turn, for the model's next request: the prompt before it
+    // is answered at once and the new one is answered when the turn ends.
+    let activePrompt: Promise<Record<string, unknown>> | undefined;
+    const submitPrompt = (blocks: PromptBlocks) => {
+      const previous = activePrompt;
+      const sent: Promise<Record<string, unknown>> = acp
+        .request("session/prompt", { sessionId: nativeId, prompt: blocks })
+        .catch((error) => {
+          // Refused before anyone waits on it: the turn goes on without it.
+          if (activePrompt === sent && promptNotAdded.test(String(error)))
+            activePrompt = previous;
+          throw error;
+        });
+      activePrompt = sent;
+      return { previous, sent };
+    };
+    /** The end of the turn: the answer to the last prompt it took. */
+    const turnResult = async () => {
+      let usage: unknown;
+      const counted = new Set<Promise<unknown>>();
+      for (;;) {
+        const current = activePrompt!;
+        let result: Record<string, unknown> | undefined;
+        try {
+          result = await current;
+        } catch (error) {
+          if (activePrompt === current) throw error;
+        }
+        if (result && !counted.has(current))
+          usage = addAcpUsage(usage, result.usage);
+        counted.add(current);
+        if (result && activePrompt === current) {
+          // From here on a message waits for the next turn.
+          prompting = false;
+          return usage ? { ...result, usage } : result;
+        }
+      }
+    };
+    /**
+     * What to send after an interrupt: its messages, after any the canceled
+     * turn had been given but not read (canceling drops those).
+     */
+    const takePendingSteers = async (): Promise<PromptBlocks> => {
+      const steers = [...unreadSteers, ...pendingSteers.splice(0)];
+      await steersRead(steers);
+      return steers.flatMap((entry) => entry.blocks);
+    };
+    let steering: Promise<unknown> = Promise.resolve();
+    /** Adds a message to the running turn, once agy says it took it. */
+    const steerIntoTurn = (blocks: PromptBlocks, steerInputId?: string) => {
+      const run = steering.then(async () => {
+        // agy takes no prompt while the turn waits for the person's answer.
+        if (
+          cancel.signal.aborted ||
+          !prompting ||
+          !activePrompt ||
+          answers.size
+        )
+          throw new SessionNotSteerableError();
+        const entry = {
+          blocks,
+          inputId: steerInputId,
+          during: lastMessageId,
+        };
+        const { previous, sent } = submitPrompt(blocks);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            previous!.then(
+              () => undefined,
+              () => sent,
+            ),
+            sent,
+            new Promise((_, reject) => {
+              timer = setTimeout(
+                () =>
+                  reject(
+                    new ControlOutcomeUnknownError(
+                      "Antigravity did not say whether it took the message. Check the chat before sending it again.",
+                    ),
+                  ),
+                steerAcceptMs,
+              );
+              timer.unref();
+            }),
+          ]);
+        } catch (error) {
+          sent.catch(() => undefined);
+          if (promptNotAdded.test(String(error)))
+            throw new SessionNotSteerableError();
+          throw error;
+        } finally {
+          clearTimeout(timer);
+        }
+        unreadSteers.push(entry);
+        // A turn sent again after a provider failure carries all it was told.
+        prompt = [...(prompt ?? []), ...blocks];
+      });
+      steering = run.catch(() => undefined);
+      return run;
+    };
     stopCancel = registerActiveSessionCancelTarget(session.id, {
       provider: session.provider,
       inputId,
@@ -1210,14 +1483,6 @@ export async function runAntigravityWorkspaceSession(
             return;
           }
         }
-        // Native agent first: agy ACP v1 has no non-destructive mid-turn steer
-        // RPC, so only "interrupt" (session/cancel + warm follow-up prompt) is
-        // supported; "boundary" is honestly refused.
-        if (options?.delivery === "boundary") {
-          throw new SessionNotSteerableError(
-            "Antigravity does not support at-next-step steering; use interrupt or next turn.",
-          );
-        }
         if (cancel.signal.aborted || !prompting || !nativeId) {
           throw new SessionNotSteerableError();
         }
@@ -1234,6 +1499,10 @@ export async function runAntigravityWorkspaceSession(
           },
           promptCapabilities,
         );
+        // Only an interrupt cancels what agy is doing (its tools, subagents and
+        // background tasks with it) and starts over with the message.
+        const interrupts = options?.delivery === "interrupt";
+        if (!interrupts) await steerIntoTurn(blocks, steerInputId);
         await emit(
           sessionEventLabels.steeredIntoTurn,
           trimmed,
@@ -1252,6 +1521,7 @@ export async function runAntigravityWorkspaceSession(
             : undefined,
           steerInputId ? sessionInputEventId(steerInputId) : undefined,
         );
+        if (!interrupts) return;
         pendingSteers.push({ blocks, inputId: steerInputId });
         if (prompting && !cancel.signal.aborted) {
           acp.notify("session/cancel", { sessionId: nativeId });
@@ -1271,13 +1541,43 @@ export async function runAntigravityWorkspaceSession(
       transient: 0,
       invalidArgument: 0,
     };
-    let prompt: Awaited<ReturnType<typeof promptBlocks>> | undefined;
+    let prompt: PromptBlocks | undefined;
     let baselineStepIndex = -1;
     let lastAcpResult: Record<string, unknown> = {};
     let acpReady = false;
     let mcpRetried = false;
     let mcpWarned = false;
     let sessionCapabilities: Record<string, unknown> | undefined;
+    // A fork starts as agy's own copy of the source conversation. Without that
+    // copy it starts from the conversation Foundry keeps of the source.
+    let forkedConversation: string | undefined;
+    const forkSource = async (setup: { cwd: string; mcpServers: never[] }) => {
+      const source = session.forkNativeSessionId?.trim();
+      if (!source) return;
+      let missing = "This Antigravity version cannot fork a conversation";
+      if (sessionCapabilities?.fork) {
+        try {
+          return await acp.request("session/fork", {
+            ...setup,
+            sessionId: source,
+          });
+        } catch (error) {
+          if (!/session not found/i.test(String(error))) throw error;
+          missing = "This device no longer has the conversation to fork";
+        }
+      }
+      forkedConversation = await foundryConversation(session);
+      await emit(
+        "Started a new native session",
+        `${missing}; ${
+          forkedConversation === undefined
+            ? "the Foundry conversation could not be read, so it starts without it."
+            : "it was given the Foundry conversation."
+        }`,
+        "warning",
+      );
+      return undefined;
+    };
     for (;;) {
       if (!acpReady) {
         const initStart = trace ? performance.now() : undefined;
@@ -1288,14 +1588,15 @@ export async function runAntigravityWorkspaceSession(
           trace.nativeVersion = agentInfo.version;
         promptCapabilities = agentCapabilities.promptCapabilities ?? {};
         sessionCapabilities = agentCapabilities.sessionCapabilities;
-        const setup = { cwd, mcpServers: [] };
+        const setup = { cwd, mcpServers: [] as never[] };
         const mcpDeadline = performance.now() + mcpReadinessSeconds * 1000;
         const opened = nativeId
           ? await acp.request(
               sessionCapabilities?.resume ? "session/resume" : "session/load",
               { ...setup, sessionId: nativeId },
             )
-          : await acp.request("session/new", setup);
+          : ((await forkSource(setup)) ??
+            (await acp.request("session/new", setup)));
         trace?.mark("native.init", {}, initStart);
         nativeId ||= opened.sessionId;
         if (!nativeId)
@@ -1477,7 +1778,15 @@ export async function runAntigravityWorkspaceSession(
         acpReady = true;
       }
       if (!prompt) await files.snapshotWorkTree();
-      prompt ??= await promptBlocks(session, promptCapabilities);
+      prompt ??= await promptBlocks(
+        forkedConversation === undefined
+          ? session
+          : {
+              ...session,
+              input: { ...input, importedContext: forkedConversation },
+            },
+        promptCapabilities,
+      );
       promptSentAt = Date.now();
       firstTokenAt = undefined;
       runningToolIds.clear();
@@ -1488,10 +1797,9 @@ export async function runAntigravityWorkspaceSession(
       let result: Record<string, unknown> | undefined;
       try {
         trace?.mark("native.prompt_submit");
-        result = await acp.request("session/prompt", {
-          sessionId: nativeId,
-          prompt,
-        });
+        activePrompt = undefined;
+        submitPrompt(prompt);
+        result = await turnResult();
       } catch (error) {
         prompting = false;
         clearTimeout(steerCancelDeadline);
@@ -1500,17 +1808,7 @@ export async function runAntigravityWorkspaceSession(
         if (!cancel.signal.aborted && pendingSteers.length > 0) {
           // Fallback close while cancelling for an interrupt steer: reconnect
           // warm via session/resume and immediately run the steered prompt.
-          const drained = pendingSteers.splice(0, pendingSteers.length);
-          prompt = drained.flatMap((entry) => entry.blocks);
-          for (const entry of drained) {
-            if (entry.inputId) {
-              await emit(
-                sessionEventLabels.steerConsumed,
-                entry.inputId,
-                "info",
-              );
-            }
-          }
+          prompt = await takePendingSteers();
           acp.close();
           acp = await connect();
           acpReady = false;
@@ -1531,13 +1829,7 @@ export async function runAntigravityWorkspaceSession(
       lastAcpResult = result;
       if (cancel.signal.aborted) throw new AgentSessionCanceledError();
       if (pendingSteers.length > 0) {
-        const drained = pendingSteers.splice(0, pendingSteers.length);
-        prompt = drained.flatMap((entry) => entry.blocks);
-        for (const entry of drained) {
-          if (entry.inputId) {
-            await emit(sessionEventLabels.steerConsumed, entry.inputId, "info");
-          }
-        }
+        prompt = await takePendingSteers();
         streamKind = "";
         response = "";
         terminalText = "";
@@ -1553,8 +1845,16 @@ export async function runAntigravityWorkspaceSession(
         profile.label || resolvedProfileId,
         session.model || profile.model,
         outputBeforeWarning,
+        /(?:^|\n)\s*(?:⚠|User location)[^\n]*\s*$/i.test(terminalText)
+          ? await terminalMessageAuthor(terminalMessageId, () =>
+              readAntigravityTranscript(resolvedProfileId, nativeId),
+            )
+          : undefined,
       );
-      if (!failure) break;
+      if (!failure) {
+        await steersRead(unreadSteers);
+        break;
+      }
       const retry = failure.retry;
       if (!retry || !sessionCapabilities?.resume)
         throw new Error(failure.reason);

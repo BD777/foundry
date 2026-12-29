@@ -489,7 +489,7 @@ export const conversation: Translation<typeof en> = {
       claude: "已送达 · Claude 会在 {{tool}} 结束后读取（已运行 {{elapsed}}）",
       codex: "已送达 · Codex 会在 {{tool}} 返回时读取（已运行 {{elapsed}}）",
       antigravity:
-        "已送达 · Antigravity 正在中断 {{tool}} 以读取（已运行 {{elapsed}}）",
+        "已送达 · Antigravity 会在下一步读取（{{tool}} 已运行 {{elapsed}}）",
     },
     waitingToolMore: {
       claude:
@@ -497,12 +497,12 @@ export const conversation: Translation<typeof en> = {
       codex:
         "已送达 · Codex 会在 {{tool}} 等 {{count}} 个调用全部返回时读取（已运行 {{elapsed}}）",
       antigravity:
-        "已送达 · Antigravity 正在中断 {{tool}} 等 {{count}} 个调用以读取（已运行 {{elapsed}}）",
+        "已送达 · Antigravity 会在下一步读取（{{tool}} 等 {{count}} 个调用已运行 {{elapsed}}）",
     },
     waitingStep: {
       claude: "已送达 · Claude 会在当前这一步结束后读取",
       codex: "已送达 · Codex 会在下一步读取",
-      antigravity: "已送达 · Antigravity 正在中断当前回合以读取",
+      antigravity: "已送达 · Antigravity 会在下一步读取",
     },
     read: "{{agent}} 已于 {{time}} 读取",
     command: "命令",
