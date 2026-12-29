@@ -182,14 +182,14 @@ func TestChatQueueMaybeSentMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	queue, settled, err := db.SettleRecordedChatQueueItem(ctx, item.ID, "sess_took_it")
+	_, queue, settled, err := db.SettleRecordedChatQueueItem(ctx, item.ID, "sess_took_it")
 	if err != nil || !settled {
 		t.Fatalf("settled=%v err=%v", settled, err)
 	}
 	if !sameStrings(queueTexts(queue), []string{"after it"}) {
 		t.Fatalf("queue after the late steer = %v", queueTexts(queue))
 	}
-	if _, settled, err := db.SettleRecordedChatQueueItem(ctx, item.ID, "sess_took_it"); err != nil || settled {
+	if _, _, settled, err := db.SettleRecordedChatQueueItem(ctx, item.ID, "sess_took_it"); err != nil || settled {
 		t.Fatalf("settling a sent message again settled=%v err=%v", settled, err)
 	}
 }

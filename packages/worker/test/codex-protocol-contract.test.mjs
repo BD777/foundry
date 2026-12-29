@@ -34,6 +34,7 @@ const clientRequests = [
   "thread/backgroundTerminals/terminate",
   "turn/start",
   "turn/steer",
+  "thread/settings/update",
   "turn/interrupt",
 ];
 /** Of those, the ones Codex serves only to clients opting into experimentalApi. */
@@ -41,6 +42,7 @@ const experimentalRequests = [
   "thread/queue/list",
   "thread/backgroundTerminals/list",
   "thread/backgroundTerminals/terminate",
+  "thread/settings/update",
 ];
 /** Notifications Foundry reads. */
 const serverNotifications = [

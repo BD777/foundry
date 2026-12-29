@@ -71,6 +71,10 @@ type SendAgentSessionInput struct {
 	// (DeliveryInterrupt or DeliveryBoundary, DEV-057); empty is the
 	// runtime's own way. Set by the server, never by clients.
 	Delivery string `json:"-"`
+	// TurnChoices are the choices a message brings into the turn it is
+	// steered into; its device applies the changed ones there where the
+	// runtime can, and the session keeps them (DEV-430).
+	TurnChoices SessionChoices `json:"-"`
 	// InputID names the input: a queued message's id, or the id a client
 	// gave its message so a retried send records it once (see
 	// ValidSessionInputID). Empty generates one.

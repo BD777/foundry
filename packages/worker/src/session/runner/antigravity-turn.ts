@@ -18,6 +18,7 @@ import {
   type ChatAttachment,
   type SessionInputAnnotation,
   type TranscriptMessage,
+  type TurnChoices,
 } from "@bd777/foundry-protocol";
 import { AcpClient } from "../../harness/agent-runtime/acp-client.js";
 import { acquireRuntime } from "../../harness/agent-runtime/maintenance.js";
@@ -52,6 +53,7 @@ import {
   SessionNotSteerableError,
   registerActiveSessionCancelTarget,
   registerActiveSessionSteerTarget,
+  takingChoices,
 } from "../session-control.js";
 import type { SessionEventEmitter } from "../session-state.js";
 import {
@@ -579,6 +581,44 @@ function addAcpUsage(total: unknown, next: unknown): unknown {
   return sum;
 }
 
+/** What a turn runs with: the session's choice, else its profile's. */
+function antigravityRunChoices(
+  session: TurnChoices,
+  profile: AgentProfileLocalConfig,
+) {
+  return {
+    model: session.model || profile.model || "",
+    effort: session.antigravityEffort || profile.antigravityEffort || "",
+    "permission mode":
+      session.antigravityPermissionMode ||
+      profile.antigravityPermissionMode ||
+      "bypassPermissions",
+  };
+}
+
+/**
+ * The choices a message brings that the running turn does not have. agy sets
+ * them as the native session opens, so they wait for the next turn. Naming
+ * what the turn already runs with is no change.
+ */
+export function antigravityWaitingChoices(
+  session: TurnChoices,
+  profile: AgentProfileLocalConfig,
+  choices: TurnChoices,
+): string[] {
+  const from = antigravityRunChoices(session, profile);
+  const chosen = Object.fromEntries(
+    Object.entries(choices).filter(([, value]) => value),
+  );
+  const to = antigravityRunChoices({ ...session, ...chosen }, profile);
+  return (Object.keys(from) as (keyof typeof from)[])
+    .filter((label) => from[label] !== to[label])
+    .map(
+      (label) =>
+        `${label} ${from[label] || "default"} → ${to[label] || "default"}`,
+    );
+}
+
 export async function runAntigravityWorkspaceSession(
   cwd: string,
   session: AgentSession,
@@ -939,10 +979,9 @@ export async function runAntigravityWorkspaceSession(
       geminiDir,
       baseEnv: withoutSessionToken(sessionEnvironment(cwd, profile, session)),
     });
-    const permission =
-      session.antigravityPermissionMode ||
-      profile.antigravityPermissionMode ||
-      "bypassPermissions";
+    const permission = antigravityRunChoices(session, profile)[
+      "permission mode"
+    ];
     const bypass = permission === "bypassPermissions";
     if (bypass) invocation.args.push("--dangerously-skip-permissions");
     // Set once the turn may have changed something outside the conversation
@@ -1448,93 +1487,106 @@ export async function runAntigravityWorkspaceSession(
         cancelDeadline.unref();
       },
     });
-    stopSteer = registerActiveSessionSteerTarget(session.id, {
-      provider: session.provider,
-      async steer(text, attachments, steerInputId, sender, options) {
-        if (!sender && !attachments?.length) {
-          const replies = parseAgentQuestionReply(text) ?? [];
-          // Group replies by itemId so multi-question cards settle in one reply.
-          const grouped = new Map<string, string[]>();
-          for (const reply of replies) {
-            const list = grouped.get(reply.itemId) ?? [];
-            const idx = Math.max(0, reply.index);
-            list[idx] = reply.noAnswer ? "" : reply.answer;
-            grouped.set(reply.itemId, list);
-          }
-          for (const [itemId, replyAnswers] of grouped) {
-            const waiting = answers.take(itemId);
-            if (!waiting) continue;
-            try {
-              await emit(
-                sessionEventLabels.steeredIntoTurn,
-                text,
-                "info",
-                undefined,
-                undefined,
-                steerInputId ? sessionInputEventId(steerInputId) : undefined,
-              );
-            } catch (error) {
-              waiting.reject(
-                new Error("Could not record the question answer."),
-              );
-              throw error;
-            }
-            waiting.resolve(replyAnswers);
-            return;
-          }
-        }
-        if (cancel.signal.aborted || !prompting || !nativeId) {
-          throw new SessionNotSteerableError();
-        }
-        const trimmed = text.trim();
-        if (!trimmed && !attachments?.length && !options?.annotations?.length) {
-          throw new Error("Steer message is required.");
-        }
-        const blocks = await buildPromptBlocks(
-          {
-            prompt: trimmed,
-            attachments,
-            sentBySessionId: sender,
-            annotations: options?.annotations,
-          },
-          promptCapabilities,
-        );
-        // Only an interrupt cancels what agy is doing (its tools, subagents and
-        // background tasks with it) and starts over with the message.
-        const interrupts = options?.delivery === "interrupt";
-        if (!interrupts) await steerIntoTurn(blocks, steerInputId);
-        await emit(
-          sessionEventLabels.steeredIntoTurn,
-          trimmed,
-          "info",
-          undefined,
-          attachments?.length || options?.annotations?.length
-            ? {
-                id: `steer_${randomUUID()}`,
-                kind: "user",
-                text: trimmed,
-                ...(attachments?.length ? { attachments } : {}),
-                ...(options?.annotations?.length
-                  ? { annotations: options.annotations }
-                  : {}),
+    stopSteer = registerActiveSessionSteerTarget(
+      session.id,
+      takingChoices(
+        {
+          provider: session.provider,
+          async steer(text, attachments, steerInputId, sender, options) {
+            if (!sender && !attachments?.length) {
+              const replies = parseAgentQuestionReply(text) ?? [];
+              // Group replies by itemId so multi-question cards settle in one reply.
+              const grouped = new Map<string, string[]>();
+              for (const reply of replies) {
+                const list = grouped.get(reply.itemId) ?? [];
+                const idx = Math.max(0, reply.index);
+                list[idx] = reply.noAnswer ? "" : reply.answer;
+                grouped.set(reply.itemId, list);
               }
-            : undefined,
-          steerInputId ? sessionInputEventId(steerInputId) : undefined,
-        );
-        if (!interrupts) return;
-        pendingSteers.push({ blocks, inputId: steerInputId });
-        if (prompting && !cancel.signal.aborted) {
-          acp.notify("session/cancel", { sessionId: nativeId });
-          clearTimeout(steerCancelDeadline);
-          steerCancelDeadline = setTimeout(() => {
-            if (pendingSteers.length > 0 && !cancel.signal.aborted) {
-              acp.close();
+              for (const [itemId, replyAnswers] of grouped) {
+                const waiting = answers.take(itemId);
+                if (!waiting) continue;
+                try {
+                  await emit(
+                    sessionEventLabels.steeredIntoTurn,
+                    text,
+                    "info",
+                    undefined,
+                    undefined,
+                    steerInputId
+                      ? sessionInputEventId(steerInputId)
+                      : undefined,
+                  );
+                } catch (error) {
+                  waiting.reject(
+                    new Error("Could not record the question answer."),
+                  );
+                  throw error;
+                }
+                waiting.resolve(replyAnswers);
+                return;
+              }
             }
-          }, 1500);
-          steerCancelDeadline.unref();
-        }
-      },
-    });
+            if (cancel.signal.aborted || !prompting || !nativeId) {
+              throw new SessionNotSteerableError();
+            }
+            const trimmed = text.trim();
+            if (
+              !trimmed &&
+              !attachments?.length &&
+              !options?.annotations?.length
+            ) {
+              throw new Error("Steer message is required.");
+            }
+            const blocks = await buildPromptBlocks(
+              {
+                prompt: trimmed,
+                attachments,
+                sentBySessionId: sender,
+                annotations: options?.annotations,
+              },
+              promptCapabilities,
+            );
+            // Only an interrupt cancels what agy is doing (its tools, subagents and
+            // background tasks with it) and starts over with the message.
+            const interrupts = options?.delivery === "interrupt";
+            if (!interrupts) await steerIntoTurn(blocks, steerInputId);
+            await emit(
+              sessionEventLabels.steeredIntoTurn,
+              trimmed,
+              "info",
+              undefined,
+              attachments?.length || options?.annotations?.length
+                ? {
+                    id: `steer_${randomUUID()}`,
+                    kind: "user",
+                    text: trimmed,
+                    ...(attachments?.length ? { attachments } : {}),
+                    ...(options?.annotations?.length
+                      ? { annotations: options.annotations }
+                      : {}),
+                  }
+                : undefined,
+              steerInputId ? sessionInputEventId(steerInputId) : undefined,
+            );
+            if (!interrupts) return;
+            pendingSteers.push({ blocks, inputId: steerInputId });
+            if (prompting && !cancel.signal.aborted) {
+              acp.notify("session/cancel", { sessionId: nativeId });
+              clearTimeout(steerCancelDeadline);
+              steerCancelDeadline = setTimeout(() => {
+                if (pendingSteers.length > 0 && !cancel.signal.aborted) {
+                  acp.close();
+                }
+              }, 1500);
+              steerCancelDeadline.unref();
+            }
+          },
+        },
+        (choices) => antigravityWaitingChoices(session, profile, choices),
+        emit,
+      ),
+    );
     await emitSetup();
     const retries: Record<RetryClass, number> = {
       auth: 0,

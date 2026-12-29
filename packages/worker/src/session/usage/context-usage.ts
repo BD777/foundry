@@ -61,11 +61,11 @@ export class ClaudeContextTracker {
   private reported?: AgentContextUsage;
   private costTotal?: number;
   private readonly costs = new WeakMap<object, number>();
-  private readonly configured?: ConfiguredContextWindow;
+  /** The window Foundry set for the session's model, if it set one. */
+  configured?: ConfiguredContextWindow;
 
   constructor(options: {
     resumed: boolean;
-    /** The window Foundry set for the session's model, if it set one. */
     configured?: ConfiguredContextWindow;
   }) {
     this.costTotal = options.resumed ? undefined : 0;

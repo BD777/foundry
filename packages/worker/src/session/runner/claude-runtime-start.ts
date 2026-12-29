@@ -33,7 +33,6 @@ import {
 } from "../../session-work/supervisor.js";
 import {
   busyClaudeWriter,
-  claudeLaunchChanges,
   claudeRuntimeLaunch,
   cleanupActiveClaudeRuntimes,
   claudeRuntimeIsBusy,
@@ -51,6 +50,7 @@ import {
   emitForClaudeRuntime,
   startActiveClaudePump,
 } from "./claude-messages.js";
+import { applyClaudeChoices, claudeRuntimeChoices } from "./claude-choices.js";
 import { ClaudeQuestionGate, sessionQuestionsTo } from "./claude-questions.js";
 import { claudePermissionModeAfterPlan } from "./claude-options.js";
 import {
@@ -107,10 +107,10 @@ export async function acquireClaudeRuntime(
 /**
  * A turn whose runtime key changed while the process holding its native
  * session still runs background work, timers or a turn of its own: the
- * message goes to that process, which keeps its work, and the person is
- * told which of their choices wait for it (DEV-072). The next turn after
- * that work ends starts a process with the new configuration. Another
- * account cannot use the process, so a switch waits for the person.
+ * message goes to that process, which keeps its work and takes the person's
+ * new choices (claude-choices.ts). What it cannot take they are told of
+ * (DEV-072): the next turn after that work ends starts a process with it.
+ * Another account cannot use the process, so a switch waits for the person.
  */
 async function continueOnBusyClaudeRuntime(
   run: ClaudeTurnRun,
@@ -125,16 +125,18 @@ async function continueOnBusyClaudeRuntime(
     protectActiveWork: true,
   });
   await reuseClaudeRuntime(run, busy);
-  const changes = claudeLaunchChanges(busy.launch, next);
+  const waiting = await applyClaudeChoices(busy, run);
   const kept =
     "Claude is still running this session's background work, so this message continues in the same Claude process.";
-  await run.emit(
-    processLabels.notice,
-    changes.length
-      ? `${kept} Not applied yet: ${changes.join("; ")}. They apply from the first message after that work ends; to apply them now, stop the background task and send again.`
-      : `${kept} The session's updated setup applies from the first message after that work ends.`,
-    changes.length ? "warning" : "info",
-  );
+  // With the choices taken and nothing else changed, it is this turn's own.
+  if (waiting.length || busy.key !== run.runtimeKey)
+    await run.emit(
+      processLabels.notice,
+      waiting.length
+        ? `${kept} Not applied yet: ${waiting.map(({ text }) => text).join("; ")}. They apply from the first message after that work ends; to apply them now, stop the background task and send again.`
+        : `${kept} The session's updated setup applies from the first message after that work ends.`,
+      waiting.length ? "warning" : "info",
+    );
   logClaudeRuntime(
     "kept for its own work",
     busy,
@@ -153,7 +155,7 @@ async function startClaudeRuntime(
     foundrySessionId: run.session.id,
     input: new AsyncInputQueue<unknown>(),
     key: run.runtimeKey,
-    launch: claudeRuntimeLaunch(run.profile, options),
+    ...claudeRuntimeChoices(run),
     lastUsed: Date.now(),
     nativeSessionId: run.requestedNativeSessionId,
     workspacePath: run.workspacePath,

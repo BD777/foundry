@@ -56,6 +56,7 @@ type Backend interface {
 	store.QueuedAgentSessionStore
 	store.SessionEventRecorder
 	store.SessionInputSenderStore
+	store.SessionChoicesStore
 	store.SessionInputCompletionStore
 	store.SessionEventWindowStore
 	store.SessionUserMessageStore

@@ -87,11 +87,13 @@ test("Claude models whose 1M window is an opt-in are named from Claude Code's ta
     "claude-sonnet-4-5-20250929",
     "us.anthropic.claude-sonnet-4-20250514-v1:0",
     "claude-opus-4-6",
-    // Newer than the stable Claude Code's own catalog.
-    "claude-fable-5-2",
   ])
     assert.equal(claudeOneMillionOptIn(model), true, model);
   for (const model of [
+    // 1M under their own name, also before Claude Code catalogs them.
+    "claude-fable-5-2",
+    "claude-opus-5-6",
+    "claude-sonnet-5-6",
     "claude-opus-4-8",
     "claude-sonnet-5",
     "claude-haiku-4-5",

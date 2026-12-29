@@ -391,7 +391,9 @@ if(r.method==='turn/interrupt')reply({});});`,
   await second.run(workspace, payload);
   assert.equal(readFileSync(count, "utf8"), "start\n");
   phase("busy upgrade deferred");
-  await second.steer("sess_host_test", "steer-1", "finish", []);
+  await second.steer("sess_host_test", "steer-1", "finish", [], undefined, {
+    choices: { codexSandboxMode: "read-only" },
+  });
   await until(() => received.some((e) => e.type === "session_completed"));
   phase("native completed");
   assert.equal(
@@ -399,6 +401,12 @@ if(r.method==='turn/interrupt')reply({});});`,
     "survived",
   );
   assert.ok(received.some((e) => e.type === "session_started"));
+  assert.ok(
+    received.some((e) =>
+      /^Not applied to this turn: sandbox /.test(e.payload?.event?.detail),
+    ),
+    "the message's choices reached the turn through the host",
+  );
   await second.refresh();
   assert.deepEqual(registry2.activeSessionIds(), []);
   if (managed) {

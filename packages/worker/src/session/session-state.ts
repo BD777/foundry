@@ -98,6 +98,11 @@ export interface ClaudeSDKQuery {
   reconnectMcpServer?: (serverName: string) => Promise<void>;
   /** Stops a background task; Claude reads a "stopped" notification. */
   stopTask?: (taskId: string) => Promise<void>;
+  /** The model of every request from the next one on. */
+  setModel?: (model?: string) => Promise<void>;
+  setPermissionMode?: (mode: string) => Promise<{ mode?: string } | undefined>;
+  /** Merges settings into the flag layer (`--settings`), key by key. */
+  applyFlagSettings?: (settings: Record<string, unknown>) => Promise<void>;
   [Symbol.asyncIterator](): AsyncIterator<unknown>;
 }
 
@@ -197,8 +202,16 @@ export interface ActiveClaudeRuntime {
   foundrySessionId: string;
   input: AsyncInputQueue<unknown>;
   key: string;
-  /** What the process was started with, to name what a newer key changes. */
+  /** The choices the process runs with, to name what a newer key changes. */
   launch?: ClaudeRuntimeLaunch;
+  /** Its key without those choices (claudeSetupKey). */
+  setup?: string;
+  /** The environment its flag settings carry, without credentials. */
+  settingsEnvironment?: Record<string, string>;
+  /** Started so that it may bypass permissions; Claude Code refuses otherwise. */
+  mayBypass?: boolean;
+  /** The latest change of its choices; the next one waits for it. */
+  choosing?: Promise<unknown>;
   lastUsed: number;
   nativeSessionId: string;
   pending?: ActiveClaudeTurn;
@@ -250,10 +263,19 @@ export const activeClaudeRuntimes = new Map<string, ActiveClaudeRuntime>();
 
 // --- Codex active thread ---
 
+/** What a Codex thread can change for its later turns. */
+export interface CodexTurnSettings {
+  model?: string;
+  modelReasoningEffort?: string;
+  modelSpeed?: string;
+}
+
 export interface CodexSDKThread {
   /** The app-server process-group leader while one is open. */
   pid?: () => number | undefined;
   steer?: (input: unknown, inputId?: string) => Promise<void>;
+  /** Changes the turns after the running one. */
+  updateLaterTurns?: (settings: CodexTurnSettings) => Promise<void>;
   /** Takes the person's answer to a prompt that waits (codex-questions.ts). */
   answerQuestion?: (message: string) => boolean;
   /** Notes a message to the session (a relayed approval it grants). */

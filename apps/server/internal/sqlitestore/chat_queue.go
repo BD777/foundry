@@ -433,13 +433,13 @@ func (s *Store) SettleChatQueueItem(ctx context.Context, itemID, state, sessionI
 	})
 }
 
-func (s *Store) SettleRecordedChatQueueItem(ctx context.Context, itemID, sessionID string) (store.ChatQueue, bool, error) {
+func (s *Store) SettleRecordedChatQueueItem(ctx context.Context, itemID, sessionID string) (store.ChatQueueItem, store.ChatQueue, bool, error) {
 	row, err := s.chatQueueRow(ctx, itemID)
 	if err != nil {
-		return store.ChatQueue{}, false, err
+		return store.ChatQueueItem{}, store.ChatQueue{}, false, err
 	}
 	if row.item.State != store.ChatQueueStateQueued && row.item.State != store.ChatQueueStateFailed {
-		return store.ChatQueue{}, false, nil
+		return row.item, store.ChatQueue{}, false, nil
 	}
 	settled := false
 	queue, err := s.changeChatQueue(ctx, row.workspaceID, row.item.ChatID, func(tx *Store, now string) error {
@@ -453,9 +453,9 @@ func (s *Store) SettleRecordedChatQueueItem(ctx context.Context, itemID, session
 		return err
 	})
 	if err != nil {
-		return store.ChatQueue{}, false, err
+		return row.item, store.ChatQueue{}, false, err
 	}
-	return queue, settled, nil
+	return row.item, queue, settled, nil
 }
 
 func (s *Store) SettleChatQueueItemUnconfirmed(ctx context.Context, itemID, message string) (store.ChatQueue, error) {
@@ -494,6 +494,19 @@ func (s *Store) RecoverChatQueueDispatches(ctx context.Context) ([]store.ChatQue
 		state := store.ChatQueueStateQueued
 		if sent {
 			state = store.ChatQueueStateSent
+			// The server stopped between the steer and keeping its choices;
+			// the session has those of a message that started a turn.
+			row, err := s.chatQueueRow(ctx, id)
+			if err != nil {
+				return queues, err
+			}
+			session, err := s.GetAgentSessionRecord(ctx, sessionID)
+			if err == nil {
+				_, _, err = s.SaveSessionChoices(ctx, sessionID, row.item.RunSettings.ChoicesIn(session))
+			}
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return queues, err
+			}
 		}
 		queue, err := s.SettleChatQueueItem(ctx, id, state, sessionID, "")
 		if err != nil {

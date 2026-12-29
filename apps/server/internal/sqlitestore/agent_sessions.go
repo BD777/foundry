@@ -897,23 +897,7 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 			}
 			session = next
 		}
-		if model := strings.TrimSpace(input.Model); model != "" {
-			session.Model = model
-			if !tx.workerGroupHoldsMember(ctx, session.WorkerGroupID, session.Provider, session.ProfileID, model) {
-				session.WorkerGroupID = ""
-			}
-		}
-		for target, value := range map[*string]string{
-			&session.AntigravityEffort:         input.AntigravityEffort,
-			&session.AntigravityPermissionMode: input.AntigravityPermissionMode,
-			&session.ClaudeEffort:              input.ClaudeEffort, &session.ClaudePermissionMode: input.ClaudePermissionMode,
-			&session.CodexReasoningEffort: input.CodexReasoningEffort, &session.CodexSandboxMode: input.CodexSandboxMode,
-			&session.CodexApprovalPolicy: input.CodexApprovalPolicy, &session.CodexSpeed: input.CodexSpeed,
-		} {
-			if value = strings.TrimSpace(value); value != "" && session.Source != store.SessionSourceVerification {
-				*target = value
-			}
-		}
+		tx.takeSessionChoices(ctx, &session, input.Choices())
 		now := time.Now().UTC()
 		inputID, err := tx.sessionInputID(ctx, input.InputID)
 		if err != nil {
@@ -959,6 +943,51 @@ func (s *Store) SendAgentSessionInput(ctx context.Context, sessionID string, inp
 		return nil
 	})
 	return result, err
+}
+
+// takeSessionChoices makes choices the session's own. A model its worker
+// group does not hold takes the session out of the group.
+func (s *Store) takeSessionChoices(ctx context.Context, session *store.AgentSession, choices store.SessionChoices) {
+	if model := strings.TrimSpace(choices.Model); model != "" {
+		session.Model = model
+		if !s.workerGroupHoldsMember(ctx, session.WorkerGroupID, session.Provider, session.ProfileID, model) {
+			session.WorkerGroupID = ""
+		}
+	}
+	for target, value := range map[*string]string{
+		&session.AntigravityEffort:         choices.AntigravityEffort,
+		&session.AntigravityPermissionMode: choices.AntigravityPermissionMode,
+		&session.ClaudeEffort:              choices.ClaudeEffort, &session.ClaudePermissionMode: choices.ClaudePermissionMode,
+		&session.CodexReasoningEffort: choices.CodexReasoningEffort, &session.CodexSandboxMode: choices.CodexSandboxMode,
+		&session.CodexApprovalPolicy: choices.CodexApprovalPolicy, &session.CodexSpeed: choices.CodexSpeed,
+	} {
+		if value = strings.TrimSpace(value); value != "" && session.Source != store.SessionSourceVerification {
+			*target = value
+		}
+	}
+}
+
+func (s *Store) SaveSessionChoices(ctx context.Context, sessionID string, choices store.SessionChoices) (store.AgentSession, bool, error) {
+	var result store.AgentSession
+	changed := false
+	err := s.withTx(ctx, func(tx *Store) error {
+		session, err := tx.GetAgentSessionRecord(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		result = session
+		choices := choices.ChangedFrom(session)
+		if choices == (store.SessionChoices{}) {
+			return nil
+		}
+		tx.takeSessionChoices(ctx, &session, choices)
+		if err := tx.saveAgentSession(ctx, session, time.Time{}, time.Now().UTC()); err != nil {
+			return err
+		}
+		result, changed = session, true
+		return nil
+	})
+	return result, changed, err
 }
 
 func isTerminalAgentSession(status string) bool {

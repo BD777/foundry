@@ -916,6 +916,7 @@ export class ExecutionHostClient {
       ...(options?.annotations?.length
         ? { annotations: options.annotations }
         : {}),
+      ...(options?.choices ? { choices: options.choices } : {}),
     });
   }
   async cancel(

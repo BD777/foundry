@@ -326,6 +326,19 @@ func (e *chatSteerRefusal) Error() string { return e.message }
 // errRuntimeNotSteerable: only Claude and Codex take a message mid-turn.
 var errRuntimeNotSteerable = &chatSteerRefusal{http.StatusConflict, "this runtime cannot be steered; send the message when the turn ends"}
 
+// errSwitchWaitsForTurn: a turn runs on one account, so a message for
+// another starts the next turn there (DEV-430).
+var errSwitchWaitsForTurn = &chatSteerRefusal{http.StatusConflict, "this message switches the chat to another account, so it is sent when the turn ends"}
+
+// startsNextTurn reports whether a queued message can only start a turn of
+// its own: it chose another account or runtime than the running turn's. An
+// answer still enters the turn that asked; the composer keeps the choice
+// for the person's next message.
+func (s *Server) startsNextTurn(item store.ChatQueueItem, session store.AgentSession) bool {
+	return item.RunSettings.NamesAnotherAccount(session) && !s.chatSteers.waitsOnQuestion(session.ID) &&
+		!strings.HasPrefix(strings.TrimSpace(item.Text), sessions.QuestionReplyOpen)
+}
+
 // steerChatQueueItem moves a queued message into the chat's active turn and
 // settles it: sent, queued again, or (the device did not answer) maybe sent.
 // delivery, when set, is when it enters the turn (store.DeliveryBoundary).
@@ -340,6 +353,16 @@ func (s *Server) steerChatQueueItem(ctx context.Context, workspaceID, chatID, it
 	if !runtimes.Caps(session.Provider).SupportsDelivery(delivery) {
 		return store.ChatQueue{}, errRuntimeNotSteerable
 	}
+	waiting, err := s.store.ChatQueue(ctx, workspaceID, chatID)
+	if err != nil {
+		return store.ChatQueue{}, err
+	}
+	for _, item := range waiting.Items {
+		if item.ID == itemID && s.startsNextTurn(item, session) {
+			s.waitForTurnEnd(ctx, store.ChatQueueRef{WorkspaceID: workspaceID, ChatID: chatID}, itemID)
+			return store.ChatQueue{}, errSwitchWaitsForTurn
+		}
+	}
 	item, queue, err := s.store.ClaimChatQueueItem(ctx, workspaceID, chatID, itemID, false)
 	if err != nil {
 		return queue, err
@@ -352,11 +375,14 @@ func (s *Server) steerChatQueueItem(ctx context.Context, workspaceID, chatID, it
 	settleCtx := context.WithoutCancel(ctx)
 	// Already in a session's transcript (a steer its device applied after
 	// its answer came too late): sent, not steered a second time.
+	choices := item.RunSettings.ChoicesIn(session)
 	if recordedBy, recorded, err := s.store.ChatQueueInputSession(settleCtx, item.ID); err == nil && recorded {
+		s.sessionService.KeepTurnChoices(settleCtx, recordedBy, choices)
 		return s.store.SettleChatQueueItem(settleCtx, item.ID, store.ChatQueueStateSent, recordedBy, "")
 	}
 	_, steerErr := s.sessionService.Send(ctx, session.ID, store.SendAgentSessionInput{
 		Prompt: item.Text, Attachments: item.Attachments, Annotations: item.Annotations, InputID: item.ID, Delivery: delivery,
+		TurnChoices: choices,
 	}, nil)
 	if steerErr == nil {
 		return s.store.SettleChatQueueItem(settleCtx, item.ID, store.ChatQueueStateSent, session.ID, "")
@@ -368,6 +394,7 @@ func (s *Server) steerChatQueueItem(ctx context.Context, workspaceID, chatID, it
 		// transcript may already show the message (the event came, the
 		// answer is late): then it was steered.
 		if recordedBy, recorded, err := s.store.ChatQueueInputSession(settleCtx, item.ID); err == nil && recorded {
+			s.sessionService.KeepTurnChoices(settleCtx, recordedBy, choices)
 			return s.store.SettleChatQueueItem(settleCtx, item.ID, store.ChatQueueStateSent, recordedBy, "")
 		}
 		// Otherwise it may still apply it. Queued again, the message would
@@ -378,7 +405,8 @@ func (s *Server) steerChatQueueItem(ctx context.Context, workspaceID, chatID, it
 		settled, err = s.store.SettleChatQueueItemUnconfirmed(settleCtx, item.ID, unanswered.summary())
 		// The event may have landed between the check and the settle.
 		if recordedBy, recorded, recordErr := s.store.ChatQueueInputSession(settleCtx, item.ID); err == nil && recordErr == nil && recorded {
-			if confirmed, confirmedNow, confirmErr := s.store.SettleRecordedChatQueueItem(settleCtx, item.ID, recordedBy); confirmErr == nil && confirmedNow {
+			if _, confirmed, confirmedNow, confirmErr := s.store.SettleRecordedChatQueueItem(settleCtx, item.ID, recordedBy); confirmErr == nil && confirmedNow {
+				s.sessionService.KeepTurnChoices(settleCtx, recordedBy, choices)
 				settled = confirmed
 			}
 		}
@@ -449,7 +477,7 @@ func (s *Server) onSteerRecorded(event store.AgentSessionEvent) {
 	}
 	s.chatQueueKicks.Go(func() {
 		ctx := context.Background()
-		queue, settled, err := s.store.SettleRecordedChatQueueItem(ctx, itemID, event.SessionID)
+		item, queue, settled, err := s.store.SettleRecordedChatQueueItem(ctx, itemID, event.SessionID)
 		if err != nil {
 			if !errors.Is(err, store.ErrNotFound) {
 				log.Printf("settle steered message %s: %v", itemID, err)
@@ -457,6 +485,11 @@ func (s *Server) onSteerRecorded(event store.AgentSessionEvent) {
 			return
 		}
 		if settled {
+			if session, err := s.store.GetAgentSessionSummary(ctx, event.SessionID); err == nil {
+				s.sessionService.KeepTurnChoices(ctx, session.ID, item.RunSettings.ChoicesIn(session))
+			} else {
+				log.Printf("session %s: keep the choices of a steered message: %v", event.SessionID, err)
+			}
 			s.chats.queueChanged(queue)
 			s.kickChatQueue(queue.WorkspaceID, queue.ChatID)
 		}

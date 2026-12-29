@@ -1108,9 +1108,30 @@ export interface SteerSessionPayload {
   delivery?: SteerDelivery;
   /** The longest a boundary message waits before it steers in anyway. */
   boundaryLimitMs?: number;
+  choices?: TurnChoices;
 }
 
 export type SteerDelivery = "interrupt" | "boundary";
+
+/**
+ * The run choices a message changes as it enters a running turn (DEV-430).
+ * The runtime applies them there where it can. The server keeps them on the
+ * session as well, so the next turn has every one of them.
+ */
+export type TurnChoices = Partial<
+  Pick<
+    AgentSession,
+    | "model"
+    | "antigravityEffort"
+    | "antigravityPermissionMode"
+    | "claudeEffort"
+    | "claudePermissionMode"
+    | "codexReasoningEffort"
+    | "codexSandboxMode"
+    | "codexApprovalPolicy"
+    | "codexSpeed"
+  >
+>;
 
 /** cancel_session */
 export interface CancelSessionPayload {

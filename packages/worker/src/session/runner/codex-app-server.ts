@@ -26,6 +26,7 @@ import {
   emitOutOfBandSessionEvent,
   reportNativeOwnTurn,
   type CodexSDKThread,
+  type CodexTurnSettings,
 } from "../session-state.js";
 import {
   backgroundTurnEvent,
@@ -552,6 +553,27 @@ export class CodexAppServerThread implements CodexSDKThread {
       input: appServerInput(input),
       ...(inputId ? { clientUserMessageId: inputId } : {}),
     });
+  }
+
+  /**
+   * The settings of the turns after the running one, also those Codex starts
+   * on its own for a goal or a queued input. A running turn keeps its own:
+   * Codex 0.180 changes them (turn/settings/update) only behind a feature
+   * still under development and off.
+   */
+  async updateLaterTurns(settings: CodexTurnSettings): Promise<void> {
+    if (!this.connection)
+      throw new Error("Codex is not accepting input for an active turn.");
+    const { model, modelReasoningEffort: effort, modelSpeed } = settings;
+    await this.connection.client.request("thread/settings/update", {
+      threadId: this.id,
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
+      ...(modelSpeed
+        ? { serviceTier: modelSpeed === "fast" ? "fast" : null }
+        : {}),
+    });
+    Object.assign(this.options, settings);
   }
 
   async run(): Promise<never> {

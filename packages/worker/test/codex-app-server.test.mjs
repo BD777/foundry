@@ -72,6 +72,7 @@ notify('thread/tokenUsage/updated',{tokenUsage:{last:{inputTokens:200,cachedInpu
 notify('turn/completed',{turn:{id:'turn-timeline',status:'completed'}});return;}
 if(r.method==='turn/start'){if(process.env.MODE==='refresh-required'&&!refreshed)return send({id:r.id,error:{message:'stale catalog reached execution'}});if(process.env.MODE.startsWith('compact')){notify('turn/started',{turn:{id:'turn-1'}});reply({turn:{id:'turn-1'}});notify('thread/compacted',{});setTimeout(()=>notify('turn/completed',{turn:{id:'turn-1',status:'completed'}}),50);return;}notify('item/started',{item:{id:'user',type:'userMessage',content:[{text:'internal execution prompt'}]}});notify('turn/started',{turn:{id:'turn-1'}});reply({turn:{id:'turn-1'}});notify('item/started',{turnId:'turn-1',item:{id:'msg',type:'agentMessage',text:'',phase:'commentary'}});notify('item/agentMessage/delta',{turnId:'turn-1',itemId:'msg',delta:'Working'});return;}
 if(r.method==='turn/steer'){if(process.env.MODE==='compact-pending'){notify('turn/completed',{turn:{id:'turn-1',status:'completed'}});return;}if(r.params.input[0].text==='no acknowledgement')return;if(r.params.expectedTurnId!=='turn-1')return send({id:r.id,error:{message:'wrong turn'}});if(process.env.MODE==='crash')return process.exit(1);reply({turnId:'turn-1'});notify('item/completed',{turnId:'turn-1',item:{id:'answer',type:'agentMessage',text:r.params.input[0].text,phase:'final_answer'}});notify('thread/tokenUsage/updated',{tokenUsage:{last:{inputTokens:42,cachedInputTokens:2,outputTokens:8}}});notify('turn/completed',{turn:{id:'turn-1',status:'completed'}});return;}
+if(r.method==='thread/settings/update'){if(process.env.MODE==='settings-refused')return send({id:r.id,error:{message:'unknown model'}});reply({});notify('item/completed',{turnId:'turn-1',item:{id:'answer',type:'agentMessage',text:JSON.stringify(r.params),phase:'final_answer'}});return notify('turn/completed',{turn:{id:'turn-1',status:'completed'}});}
 if(r.method==='turn/interrupt'){reply({});notify('turn/completed',{turn:{id:'turn-1',status:'interrupted'}});}
 });`,
     { mode: 0o700 },
@@ -158,6 +159,42 @@ test("same native owner steers the exact turn, retaining phases and usage", asyn
   });
   assert.equal(seen.at(-1).timing.timingEstimated, true);
   await assert.rejects(thread.steer("late"), /not accepting/);
+});
+
+test("the model, effort and speed of a thread's later turns change while one runs (DEV-430)", async (t) => {
+  const thread = fixture(t, "normal", { modelReasoningEffort: "high" });
+  await assert.rejects(
+    thread.updateLaterTurns({ model: "early" }),
+    /not accepting/,
+  );
+  const { events } = await thread.runStreamed("start");
+  await thread.updateLaterTurns({
+    model: "gpt-b",
+    modelReasoningEffort: "low",
+    modelSpeed: "standard",
+  });
+  const seen = [];
+  for await (const event of events) seen.push(event);
+  assert.deepEqual(
+    JSON.parse(seen.find((event) => event.item?.id === "answer").item.text),
+    {
+      threadId: "native",
+      model: "gpt-b",
+      effort: "low",
+      serviceTier: null,
+    },
+  );
+
+  const refusing = fixture(t, "settings-refused");
+  const turn = await refusing.runStreamed("start");
+  await assert.rejects(
+    refusing.updateLaterTurns({ model: "gpt-b" }),
+    /unknown model/,
+  );
+  await refusing.steer("done");
+  for await (const _event of turn.events) {
+    // Drain the turn so its process closes before the test ends.
+  }
 });
 
 test("a turn sums every token usage update and emits three request records", async (t) => {

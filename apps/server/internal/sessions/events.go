@@ -46,6 +46,10 @@ const (
 	NativeSessionID
 	// Completed: it ended, however (completed, failed or canceled).
 	Completed
+	// Configured: a message a running turn took changed the model or other
+	// choices of the session's turns. On the wire it replaces the session as
+	// a named native session does.
+	Configured
 )
 
 // Event is the message viewers are told the change with.
@@ -57,7 +61,7 @@ func (c Change) Event() eventstream.Kind[store.AgentSession] {
 		return sessionBlockedEvent
 	case Resumed:
 		return sessionResumedEvent
-	case NativeSessionID:
+	case NativeSessionID, Configured:
 		return sessionNativeSessionIDEvent
 	case Completed:
 		return sessionCompletedEvent

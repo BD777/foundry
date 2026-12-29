@@ -34,6 +34,7 @@ import {
   streamsCodexEvents,
   type CodexTurnState,
 } from "./codex-stream.js";
+import { CodexTurnChoices } from "./codex-choices.js";
 import { openCodexThread } from "./codex-thread.js";
 import {
   CodexTransportLearner,
@@ -149,6 +150,7 @@ async function runCodexTurn(
         : {}),
       eventsPath,
       thread,
+      choices: new CodexTurnChoices(session, profile, thread),
       context: new CodexContextFollower(
         [nativeExecutionHome("codex", env)],
         configuredWindow(profile.contextWindow),

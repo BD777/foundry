@@ -1,7 +1,7 @@
 import { sessionConnectorEnvironment } from "../../connectors/index.js";
 import { privateConfigurationVersion } from "../../harness/agent-runtime/private-identity.js";
 import { nativeCli } from "../../harness/native/native-cli.js";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import {
   processLabels,
@@ -9,6 +9,7 @@ import {
   type AgentProjection,
   type AgentSession,
   sessionEventLabels,
+  withoutOneMillionSuffix,
 } from "@bd777/foundry-protocol";
 import {
   backgroundTaskOutputLocation,
@@ -117,16 +118,15 @@ export function activeRuntimeKey(
   // Where a context window was learned (an endpoint's catalog, the official
   // table, a default) is a report, not process configuration: a catalog read
   // that fails once must not make the same window a different process.
-  const window = profile.contextWindow;
+  const { model, contextWindow: window, ...connection } = profile;
   const identity = JSON.stringify({
     configurationVersion: privateConfigurationVersion({
       options: stableOptions,
-      profile: window
-        ? {
-            ...profile,
-            contextWindow: { model: window.model, tokens: window.tokens },
-          }
-        : profile,
+      profile: {
+        ...connection,
+        model,
+        contextWindow: window && { model: window.model, tokens: window.tokens },
+      },
       runtimeEnvironment,
     }),
     runtimeGeneration: nativeCli(provider).generation,
@@ -251,22 +251,46 @@ export function claudeRuntimeLaunch(
   };
 }
 
-/** The person's choices a process started with `from` would not apply. */
+/** A choice a process does not run with yet: which, and as the person reads it. */
+export interface ClaudeLaunchChange {
+  field: "model" | "effort" | "permissionMode";
+  text: string;
+}
+
+/** The person's choices in `to` that a process running with `from` does not have. */
 export function claudeLaunchChanges(
   from: ClaudeRuntimeLaunch | undefined,
   to: ClaudeRuntimeLaunch,
-): string[] {
+): ClaudeLaunchChange[] {
   if (!from) return [];
-  const changes: string[] = [];
-  const name = (value: string) => value || "default";
-  for (const [field, label] of [
-    ["model", "model"],
-    ["effort", "effort"],
-    ["permissionMode", "permission mode"],
-  ] as const)
-    if (from[field] !== to[field])
-      changes.push(`${label} ${name(from[field])} → ${name(to[field])}`);
-  return changes;
+  const name = (value: string) => withoutOneMillionSuffix(value) || "default";
+  return (
+    [
+      ["model", "model"],
+      ["effort", "effort"],
+      ["permissionMode", "permission mode"],
+    ] as const
+  )
+    .filter(([field]) => from[field] !== to[field])
+    .map(([field, label]) => ({
+      field,
+      text: `${label} ${name(from[field])} → ${name(to[field])}`,
+    }));
+}
+
+/**
+ * Names a running process by what it runs with now, once its choices
+ * changed: a turn with exactly that reuses it, any other starts anew.
+ */
+export function rekeyClaudeRuntime(
+  runtime: ActiveClaudeRuntime,
+  key: string,
+): void {
+  if (runtime.closed || activeClaudeRuntimes.get(runtime.key) !== runtime)
+    return;
+  activeClaudeRuntimes.delete(runtime.key);
+  runtime.key = activeClaudeRuntimes.has(key) ? randomUUID() : key;
+  activeClaudeRuntimes.set(runtime.key, runtime);
 }
 
 /**

@@ -86,7 +86,8 @@ function onSteerSession(envelope: ProtocolEnvelope, ctx: DaemonContext) {
   const options: SteerOptions | undefined =
     payload?.delivery === "interrupt" ||
     payload?.delivery === "boundary" ||
-    payload?.annotations?.length
+    payload?.annotations?.length ||
+    payload?.choices
       ? {
           ...(payload?.delivery === "interrupt" ||
           payload?.delivery === "boundary"
@@ -98,6 +99,7 @@ function onSteerSession(envelope: ProtocolEnvelope, ctx: DaemonContext) {
           ...(payload?.annotations?.length
             ? { annotations: payload.annotations }
             : {}),
+          ...(payload?.choices ? { choices: payload.choices } : {}),
         }
       : undefined;
   return reply(
