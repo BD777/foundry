@@ -42,6 +42,9 @@ export interface RuntimeUpdateState {
   detail?: string;
   nextCheckAt?: number;
   failureCount?: number;
+  /** Worker-local: a refused version, not tried again until this time. */
+  incompatibleTarget?: string;
+  incompatibleUntil?: number;
   /**
    * Worker-local: this state belongs to an install the person started, so it
    * is reported even while the runtime is still missing.

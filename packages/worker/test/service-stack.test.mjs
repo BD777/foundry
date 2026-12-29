@@ -302,3 +302,31 @@ test("the service PATH keeps no Foundry session folders", () => {
     else process.env.PATH = saved;
   }
 });
+
+test("FOUNDRY_AGENT_AUTO_UPDATE is preserved across service reinstalls", () => {
+  const saved = process.env.FOUNDRY_AGENT_AUTO_UPDATE;
+  delete process.env.FOUNDRY_AGENT_AUTO_UPDATE;
+  try {
+    assert.equal(
+      serviceEnvironment(
+        { FOUNDRY_AGENT_AUTO_UPDATE: "0" },
+        { fromShell: false },
+      ).FOUNDRY_AGENT_AUTO_UPDATE,
+      "0",
+    );
+    assert.equal(
+      serviceEnvironment({ FOUNDRY_AGENT_AUTO_UPDATE: "0" })
+        .FOUNDRY_AGENT_AUTO_UPDATE,
+      "0",
+    );
+    process.env.FOUNDRY_AGENT_AUTO_UPDATE = "0";
+    assert.equal(serviceEnvironment({}).FOUNDRY_AGENT_AUTO_UPDATE, "0");
+    assert.equal(
+      serviceEnvironment({}, { fromShell: false }).FOUNDRY_AGENT_AUTO_UPDATE,
+      undefined,
+    );
+  } finally {
+    if (saved === undefined) delete process.env.FOUNDRY_AGENT_AUTO_UPDATE;
+    else process.env.FOUNDRY_AGENT_AUTO_UPDATE = saved;
+  }
+});

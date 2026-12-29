@@ -42,6 +42,8 @@ Codex 与 Claude 底层接口不同有必要保留；Foundry 上层统一行为�
 
 `provider-check.ts` 的现有后台推理检查不能成为更新验证步骤。更新仅使用版本、协议和元数据检查；自动推理探测退出自动调度。只有用户明确发起的兼容测试或正常会话才产生模型请求，并且走统一 adapter。
 
+例外（本人 2026-12-29 同意，[DEV-435](../devlog/DEV-435-claude-update-gate.md)）：自动换用新版 Claude Code 之前，经每个外部连接（如 Limen）发一次很短的真实请求。网关是否接受某个版本，没有元数据可查。
+
 ### Claude：保留 SDK，统一其入口
 
 `runner/claude-launch.ts`、`session/claude.ts`、`native-inspection.ts`、`provider-check.ts` 目前分别使用 SDK。抽出共同的 SDK loader、executable resolver、进程登记、错误分类和生命周期控制；各场景保留不同的政策参数。

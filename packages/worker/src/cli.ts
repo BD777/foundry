@@ -27,10 +27,15 @@ import {
   uninstallCommand,
   updateCommand,
 } from "./install/worker-install.js";
-import { checkCodexBuildsWith } from "./harness/agent-runtime/adapters.js";
+import {
+  checkClaudeBuildsWith,
+  checkCodexBuildsWith,
+} from "./harness/agent-runtime/adapters.js";
+import { verifyClaudeExternalConnections } from "./session/provider-check.js";
 import { verifyCodexCompatibility } from "./session/runner/codex-compatibility.js";
 
 checkCodexBuildsWith(verifyCodexCompatibility);
+checkClaudeBuildsWith(verifyClaudeExternalConnections);
 
 const VERSION = ownPackage().version;
 
