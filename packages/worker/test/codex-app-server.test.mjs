@@ -56,6 +56,8 @@ at(150,()=>notify('thread/tokenUsage/updated',{tokenUsage:{last:{inputTokens:10,
 at(220,()=>notify('thread/tokenUsage/updated',{tokenUsage:{last:{inputTokens:20,cachedInputTokens:6,outputTokens:6,totalTokens:26},total:{inputTokens:30,cachedInputTokens:9,outputTokens:10,totalTokens:40}}}));
 at(260,()=>{notify('item/completed',{turnId:'turn-late',item:{id:'answer',type:'agentMessage',text:'finished',phase:'final_answer'}});notify('turn/completed',{turn:{id:'turn-late',status:'completed'}});});return;}
 if(r.method==='turn/start'&&process.env.MODE==='terminal-ws-405'){notify('turn/started',{turn:{id:'turn-1'}});reply({turn:{id:'turn-1'}});return notify('turn/completed',{turn:{id:'turn-1',status:'failed',error:{message:'unexpected status 405 Method Not Allowed: Method Not Allowed, url: wss://tokenhub.example/v1/responses',codexErrorInfo:{httpConnectionFailed:{httpStatusCode:405}}}}});}
+if(r.method==='turn/start'&&process.env.MODE==='woken-sleep'){notify('turn/started',{turn:{id:'t'}});const item={id:'nap',type:'sleep',durationMs:1200000};
+notify('item/started',{turnId:'t',item,startedAtMs:5000});notify('item/completed',{turnId:'t',item,completedAtMs:65000});notify('turn/completed',{turn:{id:'t',status:'completed'}});send({id:r.id,result:{turn:{id:'t'}}});return;}
 if(r.method==='turn/start'&&process.env.MODE==='usage-timeline'){const base=Date.now();notify('turn/started',{turn:{id:'turn-timeline',startedAtMs:base}});reply({turn:{id:'turn-timeline'}});
 notify('item/started',{turnId:'turn-timeline',item:{id:'reasoning-1',type:'reasoning',startedAtMs:base+2000}});
 notify('item/completed',{turnId:'turn-timeline',item:{id:'reasoning-1',type:'reasoning',completedAtMs:base+4000}});
@@ -261,6 +263,18 @@ test("a delayed token usage update keeps tokens without inventing timing", async
     output_tokens: 10,
     reasoning_output_tokens: 0,
   });
+});
+
+test("a sleep ended early reports the time it took, not the time asked for", async (t) => {
+  const { events } = await fixture(t, "woken-sleep").runStreamed("wait");
+  const naps = [];
+  for await (const event of events)
+    if (event.item?.type === "sleep")
+      naps.push([event.type, event.item.durationMs]);
+  assert.deepEqual(naps, [
+    ["item.started", 1_200_000],
+    ["item.completed", 60_000],
+  ]);
 });
 
 test("a replayed item timeline gives usage updates their response time", async (t) => {

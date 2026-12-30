@@ -6,7 +6,7 @@
 
 2026-12-29 Protocol / Server / Web：[DEV-433 派出的会话已经答完，却一直显示「等待后台任务」](DEV-433-answered-while-background-runs.md)。由别的会话创建的会话要等后台全部结束才算一轮结束，本人看到的是一直转圈，也没有未读提示；`turn_end` 消息被压满 10 分钟。现在 Server 区分「在干活」和「已答完，只等后台」，后者按已答复显示，消息立即送达；创建者收到汇报的时机不变。首次上线后本人发现：后台做完、Claude 继续干活时页面仍显示空闲，消息停在「下一轮」；原因是页面合并更新时留下了旧标记，已修复并在页面上全程复测。已部署（Server `c98ee0f4f4cd`、Web `73640e8b92d0bf28`），待本人验收。
 
-2026-12-29 Protocol / Server / Worker / Web：[DEV-432 Claude 与 Codex 能力同步](DEV-432-claude-codex-sync.md)（RT-7、RT-8）。对齐 Claude Code 2.1.358 / SDK 0.3.358 与 Codex 0.180.0：上下文按真实压缩点显示、定时任务按原生寿命、换模型有提示；Codex「按请求」始终问本人并新增「自动审核」，支持 persistent 休眠、MCP 进度和图片路径。已部署，界面已在真实浏览器验证；Codex 真实审批因额度用完未验（2027-01-09 恢复）。
+2026-12-29 Protocol / Server / Worker / Web：[DEV-432 Claude 与 Codex 能力同步](DEV-432-claude-codex-sync.md)（RT-7、RT-8）。对齐 Claude Code 2.1.358 / SDK 0.3.358 与 Codex 0.180.0：上下文按真实压缩点显示、定时任务按原生寿命、换模型有提示；Codex「按请求」始终问本人并新增「自动审核」，支持 persistent 休眠、MCP 进度和图片路径。已部署，界面已在真实浏览器验证；2026-12-30 用其他 provider 补验了 Codex 真实审批和休眠，并修好第三方 provider 上自动审核每条都被拒的问题（Worker `.938…1798601527`）。
 
 2026-12-29 Server / Worker / Web：[DEV-431 Antigravity 同步到 agy 1.6.5](DEV-431-agy-1.6-sync.md)（RT-3、RT-6）。agy 1.6 的失败改成普通句子后会被记成成功，现在按 agy 自己的步骤记录识别；开放原生「下一步时投递」，不再打断正在跑的命令；显示 agy 自己的账号错误和编辑改动；fork 用原生副本。已部署，e2e-alice 真实浏览器验证插话、中断和编辑 diff，待本人验收。
 
