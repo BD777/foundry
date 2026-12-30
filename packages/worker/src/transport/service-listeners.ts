@@ -6,7 +6,7 @@ import type { ServiceListener } from "@bd777/foundry-protocol";
 import { isProtectedHTTPPort } from "../platform/protected-http-ports.js";
 import { within } from "../platform/paths.js";
 
-const maxListeners = 128;
+const maxListeners = 1024;
 const interpreters = /^(node|nodejs|bun|deno|python[0-9.]*|ruby|php|perl)$/;
 
 /** Ports a registered tunnel could reach: it dials 127.0.0.1, so a listener
@@ -217,6 +217,7 @@ const tlsSeen = new Map<number, { pid: number; tls: boolean }>();
 export async function listServiceListeners(
   workspacePath: string,
   excluded: number[] = [],
+  limit = maxListeners,
 ): Promise<ServiceListener[]> {
   let root = workspacePath;
   try {
@@ -226,25 +227,28 @@ export async function listServiceListeners(
   }
   const found =
     process.platform === "linux" ? linuxListeners() : await lsofListeners();
-  const listeners: ServiceListener[] = [];
-  for (const [port, owner] of [...found].sort((a, b) => a[0] - b[0])) {
-    if (
-      port < 1024 ||
-      excluded.includes(port) ||
-      isProtectedHTTPPort(port) ||
-      listeners.length >= maxListeners
+  const listeners = [...found]
+    .filter(
+      ([port]) =>
+        port >= 1024 && !excluded.includes(port) && !isProtectedHTTPPort(port),
     )
-      continue;
-    const inWorkspace = Boolean(owner?.cwd) && within(root, owner!.cwd!);
-    listeners.push({
-      port,
-      // Names only for this workspace's own processes: nothing about the
-      // rest of the device leaves it.
-      ...(inWorkspace && owner?.process ? { process: owner.process } : {}),
-      ...(owner?.debugger ? { debugger: true } : {}),
-      inWorkspace,
-    });
-  }
+    .map(([port, owner]): ServiceListener => {
+      const inWorkspace = Boolean(owner?.cwd) && within(root, owner!.cwd!);
+      return {
+        port,
+        // Names only for this workspace's own processes: nothing about the
+        // rest of the device leaves it.
+        ...(inWorkspace && owner?.process ? { process: owner.process } : {}),
+        ...(owner?.debugger ? { debugger: true } : {}),
+        inWorkspace,
+      };
+    })
+    // The workspace's own ports come first, so the limit drops others.
+    .sort(
+      (a, b) =>
+        Number(b.inWorkspace) - Number(a.inWorkspace) || a.port - b.port,
+    )
+    .slice(0, limit);
   await Promise.all(
     listeners
       .filter((l) => l.inWorkspace && !l.debugger)
