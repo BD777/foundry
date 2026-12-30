@@ -202,6 +202,8 @@ async function loadBundledCatalog(
   });
 }
 
+const codexReviewer = "codex-auto-review";
+
 /**
  * Keep the installed CLI's instructions and capabilities. Relay aliases of a
  * known model use that model's definition; opaque ids use a conservative native
@@ -245,7 +247,15 @@ export function codexCatalogWithWindow(
     // Let the CLI derive its normal compact threshold from the new window.
     auto_compact_token_limit: null,
   };
-  return { models: [selected, ...models.filter((row) => row.slug !== id)] };
+  // The endpoint does not serve Codex's own approval reviewer: with it listed,
+  // every automatic review fails and denies the command. Without it, Codex
+  // reviews with the session's model.
+  return {
+    models: [
+      selected,
+      ...models.filter((row) => row.slug !== id && row.slug !== codexReviewer),
+    ],
+  };
 }
 
 /**

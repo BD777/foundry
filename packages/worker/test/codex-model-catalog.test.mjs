@@ -100,6 +100,22 @@ test("relay aliases retain native capabilities and get both window bounds", () =
   assert.equal(exact.models[0].max_context_window, 400000);
 });
 
+test("Codex's own approval reviewer is not offered on another endpoint", () => {
+  const { models } = codexCatalogWithWindow(
+    {
+      models: [
+        ...bundled.models,
+        { ...nativeModel, slug: "codex-auto-review", visibility: "hide" },
+      ],
+    },
+    window,
+  );
+  assert.deepEqual(
+    models.map((row) => row.slug),
+    [window.model, ...bundled.models.map((row) => row.slug)],
+  );
+});
+
 test("opaque model ids get a native prompt without optional provider capabilities", () => {
   const { models } = codexCatalogWithWindow(bundled, {
     ...window,

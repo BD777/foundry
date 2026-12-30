@@ -1028,6 +1028,15 @@ export class CodexAppServerThread implements CodexSDKThread {
           return;
         }
         const item = appServerItem(params.item);
+        // A sleep names the time asked for; new input can end it early.
+        if (params.item.type === "sleep") {
+          if (method === "item/started") item.startedAtMs = params.startedAtMs;
+          else {
+            const startedAtMs = items.get(params.item.id)?.startedAtMs;
+            if (startedAtMs)
+              item.durationMs = params.completedAtMs - startedAtMs;
+          }
+        }
         items.set(params.item.id, item);
         queue.push({
           type: method === "item/started" ? "item.started" : "item.completed",

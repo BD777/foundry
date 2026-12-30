@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -113,6 +115,41 @@ test(
       rmSync(workspace, { recursive: true, force: true });
       rmSync(elsewhere, { recursive: true, force: true });
     }
+  },
+);
+
+test(
+  "a device's many other ports do not push out the workspace's own",
+  { skip: process.platform !== "linux" && "Linux /proc scan" },
+  async (t) => {
+    const others = await Promise.all(
+      Array.from({ length: 40 }, async () => {
+        const server = createServer().listen(0, "127.0.0.1");
+        await once(server, "listening");
+        return server;
+      }),
+    );
+    const workspace = realpathSync(
+      mkdtempSync(join(tmpdir(), "listeners-many-")),
+    );
+    const child = spawn(
+      process.execPath,
+      [
+        "-e",
+        "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>console.log(s.address().port))",
+      ],
+      { cwd: workspace, stdio: ["ignore", "pipe", "inherit"] },
+    );
+    t.after(() => {
+      child.kill();
+      for (const server of others) server.close();
+      rmSync(workspace, { recursive: true, force: true });
+    });
+    const [line] = await once(child.stdout, "data");
+    const listeners = await listServiceListeners(workspace, [], 10);
+    assert.equal(listeners.length, 10);
+    assert.equal(listeners[0].port, Number(line));
+    assert.equal(listeners[0].inWorkspace, true);
   },
 );
 
