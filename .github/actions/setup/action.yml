@@ -25,7 +25,9 @@ runs:
     - name: Set up Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: 22
+        # 22.24.0 drops new TLS connections made through a proxy at random
+        # (nodejs/node#68144); back to 22 once that is fixed (WS-16).
+        node-version: 22.23.5
         cache: pnpm
 
     - name: Set up Go
