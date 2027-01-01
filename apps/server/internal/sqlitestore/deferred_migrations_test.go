@@ -269,6 +269,16 @@ func TestDeferredMigrationsWaitForAQuietWriter(t *testing.T) {
 	}
 }
 
+// buildServerDeferred runs the server's own deferred steps, so that a test
+// that times its extra steps waits for those alone, however many the server
+// has.
+func buildServerDeferred(t *testing.T, db *Store) {
+	t.Helper()
+	if err := db.runDeferred(context.Background(), deferredMigrations); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // With every deferred index built, as on a server that ran them before,
 // nothing waits for the writer to be quiet.
 func TestBuiltDeferredIndexesAreNotPending(t *testing.T) {
@@ -312,9 +322,13 @@ func TestLargeDeferredStepsWaitForALongQuietWriter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	buildServerDeferred(t, db)
 	pending, err := db.pendingDeferred(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(pending) != 2 {
+		t.Fatalf("pending %v; want the test's two steps", pending)
 	}
 	for _, step := range pending {
 		if step.name == "idx_large_rows_n" && step.rows != 200 {
