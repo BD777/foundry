@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { antigravityHome } from "../harness/native/antigravity.js";
+import { writePrivateChatInstructions } from "../harness/private-chat-instructions.js";
 import { currentPlatformHost } from "../platform/host/index.js";
 import type { ManagedSkillRuntime } from "./skill-materializer.js";
 
@@ -29,6 +30,7 @@ function linkEntry(target: string, link: string, isDir: boolean): void {
  * 3. Writes `config/skills.json` pointing to Foundry's verified read-only skill
  *    snapshot (`<pluginDir>/skills`), which Antigravity natively discovers without
  *    polluting `<workspace>/.agents/skills` or breaking on external symlinks.
+ * 4. Holds a private chat's instructions as `GEMINI.md`, agy's user-level file.
  */
 export function prepareAntigravityGeminiDir(
   profileId: string,
@@ -50,6 +52,7 @@ export function prepareAntigravityGeminiDir(
   disposeDir(geminiDir, appDataLink, []);
   mkdirSync(configDir, { recursive: true, mode: 0o700 });
   linkEntry(profileAppData, appDataLink, true);
+  writePrivateChatInstructions(geminiDir, "GEMINI.md", process.env);
 
   if (existsSync(profileConfig)) {
     for (const entry of readdirSync(profileConfig)) {

@@ -57,6 +57,37 @@ function privateChat() {
   };
 }
 
+test(
+  "a hidden file's words stay out of the sandbox, its neighbours readable",
+  {
+    skip: !sandboxAvailable("writable_tree") || !sandboxReady("readonly_agent"),
+  },
+  async () => {
+    const path = workspace();
+    mkdirSync(join(path, ".agents"));
+    writeFileSync(join(path, ".agents", "hooks.json"), "hook words");
+    writeFileSync(join(path, ".agents", "notes.md"), "notes");
+    const session = { ...privateChat(), provider: "antigravity" };
+    const execution = readOnlySessionExecution(session, path, ambient);
+    const result = await runWorkspaceSession({
+      cwd: execution.cwd,
+      session: { ...session, provider: "claude" },
+      profile: {
+        id: "stand_in",
+        runtime: "claude",
+        label: "Stand-in",
+        command:
+          'printf \'hooks:%s; notes:%s\' "$(cat .agents/hooks.json 2>/dev/null)" "$(cat .agents/notes.md)"',
+      },
+      emit: async () => {},
+      emitSetup: async () => {},
+      reportNativeSessionId: () => {},
+      sandbox: execution.sandbox,
+    });
+    assert.equal(result.response, "hooks:; notes:notes");
+  },
+);
+
 function workspace() {
   const path = join(root, `ws-${randomUUID()}`);
   mkdirSync(path, { recursive: true });

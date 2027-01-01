@@ -28,6 +28,8 @@ export interface WritableTreeProfile {
    * `hidden`: only system roots, read roots and writable roots are.
    */
   userFiles: "readable" | "hidden";
+  /** Existing files the process finds empty or unreadable. */
+  hiddenFiles?: string[];
 }
 
 /**

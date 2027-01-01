@@ -20,6 +20,8 @@ import {
   readOnlySessionsRoot,
 } from "./private-session.js";
 import { withSessionConnectors } from "../connectors/index.js";
+import { antigravityHookFiles } from "../harness/native/antigravity.js";
+import { privateChatEnv } from "../harness/private-chat-instructions.js";
 import { sandboxReady } from "../sandbox/index.js";
 import { withManagedTools } from "../skills/managed-tools.js";
 import { sessionToolsFolder } from "../skills/session-tools.js";
@@ -148,6 +150,7 @@ function privateSessionExecution(
     (env) => ({
       ...withSessionTools(env, session.id),
       [privateAttachmentsEnv]: attachments,
+      [privateChatEnv]: "1",
     }),
     "readable",
   );
@@ -163,6 +166,12 @@ function privateSessionExecution(
         // only ones it writes there.
         protectedReadRoots: [...profile.protectedReadRoots, attachments],
         writeRoots: [...profile.writeRoots, frames],
+        // Claude and Codex are told to run no workspace hooks
+        // (session-roles.ts); agy has no such switch.
+        hiddenFiles:
+          session.provider === "antigravity"
+            ? antigravityHookFiles(workspacePath)
+            : [],
       },
       adoptAttachments: (files) =>
         adoptPrivateAttachments(files, workspacePath, attachments),

@@ -32,11 +32,13 @@ import {
   realpathSync,
   rmSync,
 } from "node:fs";
+import { userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AgentSession } from "@bd777/foundry-protocol";
 import { foundryStatePath } from "../platform/state-root.js";
 import { writeJSON } from "../platform/storage.js";
 import type { AgentProfileLocalConfig } from "../harness/profiles.js";
+import { privateChatEnv } from "../harness/private-chat-instructions.js";
 import { profileRuntimeEnvironment } from "../harness/profiles.js";
 import {
   foundryTokenEnvName,
@@ -208,10 +210,17 @@ const agentsMdPluginIds = [agentsMdPluginId, "agents-md@builtin"];
 export function nativeInstructionFileSettings(
   workspacePath: string,
   env: NodeJS.ProcessEnv,
+  personHome = userInfo().homedir,
 ): Record<string, unknown> {
   const configDir = env.CLAUDE_CONFIG_DIR?.trim();
   if (!configDir) return {};
-  const own = existingRealPath(join(configDir, "CLAUDE.md"));
+  // A private chat's own CLAUDE.md is Foundry's (private-chat-instructions.ts)
+  // and its HOME its scratch: the person's file is the one in their real home.
+  const own = existingRealPath(
+    env[privateChatEnv] === "1"
+      ? join(personHome, ".claude", "CLAUDE.md")
+      : join(configDir, "CLAUDE.md"),
+  );
   if (!own || personChoseInstructionFiles(configDir)) return {};
   let ownOnPath = false;
   for (let dir = resolve(workspacePath); ; dir = dirname(dir)) {

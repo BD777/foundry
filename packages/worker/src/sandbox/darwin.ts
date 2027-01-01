@@ -140,6 +140,9 @@ export function seatbeltWritableTreePolicy(
     ...[...profile.readOnlyDirectories, ...profile.readOnlyPaths].map(
       (path) => `(deny file-write* (subpath ${quote(canonical(path))}))`,
     ),
+    ...(profile.hiddenFiles ?? []).map(
+      (path) => `(deny file-read-data (literal ${quote(canonical(path))}))`,
+    ),
   ].join("\n");
   return rules;
 }

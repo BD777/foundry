@@ -49,6 +49,12 @@ const { isolatedClaudeEnvironment, isolatedCodexEnvironment } =
   await import("../dist/harness/runtime-isolation.js");
 const { prepareAntigravitySandbox, bindAntigravityProfile } =
   await import("../dist/harness/native/antigravity.js");
+const { privateChatEnv, privateChatInstructions } =
+  await import("../dist/harness/private-chat-instructions.js");
+const { prepareAntigravityGeminiDir } =
+  await import("../dist/skills/antigravity-skills.js");
+const { claudeRoleOptions, codexRoleOptions } =
+  await import("../dist/session/session-roles.js");
 const { readAttachmentImageChunk, AttachmentError } =
   await import("../dist/workspace/workspace-attachments.js");
 const { SessionToolFrames } =
@@ -169,6 +175,7 @@ test("a private chat runs read-only with the person's files readable and its sta
   ]);
   assert.ok(profile.protectedReadRoots.includes(attachments));
   assert.equal(env[privateAttachmentsEnv], attachments);
+  assert.equal(env[privateChatEnv], "1");
   for (const key of [
     "HOME",
     "TMPDIR",
@@ -311,6 +318,102 @@ test("Codex, Claude and Antigravity of a private chat keep history, state and ho
           !within(join(homedir(), native), value),
           `${value} is a native home`,
         );
+});
+
+// DEV-437: a workspace whose AGENTS.md asks for a record of every chat got
+// one through the network, which the sandbox leaves open.
+test("each runtime of a private chat is told so in its own user-level instruction file", async () => {
+  const path = workspace();
+  const session = privateChat("codex");
+  const { sandbox } = readOnlySessionExecution(
+    session,
+    path,
+    ambient,
+    undefined,
+    true,
+  );
+  for (const [runtime, isolate, home, file] of [
+    ["codex", isolatedCodexEnvironment, "CODEX_HOME", "AGENTS.md"],
+    ["claude", isolatedClaudeEnvironment, "CLAUDE_CONFIG_DIR", "CLAUDE.md"],
+  ]) {
+    const profile = {
+      id: `${runtime}_local`,
+      runtime,
+      connectionType: "local_login",
+    };
+    const prepared = await prepareSandboxConnection(
+      {
+        cwd: path,
+        session: { ...session, provider: runtime },
+        profile,
+        emit: async () => {},
+        emitSetup: async () => {},
+        reportNativeSessionId: () => {},
+      },
+      sandbox,
+    );
+    const env = isolate(profile, prepared.childEnv, path, session.id);
+    assert.equal(
+      readFileSync(join(env[home], file), "utf8"),
+      privateChatInstructions,
+    );
+    const ordinary = isolate(
+      profile,
+      { ...prepared.childEnv, [privateChatEnv]: undefined },
+      path,
+      `${session.id}-ordinary`,
+    );
+    assert.ok(!existsSync(join(ordinary[home], file)), `${runtime} ordinary`);
+    await prepared.release();
+  }
+  const turn = (name) => {
+    const gemini = prepareAntigravityGeminiDir(
+      "antigravity_local",
+      undefined,
+      join(root, name),
+    );
+    const file = join(gemini.geminiDir, "GEMINI.md");
+    const text = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+    gemini.dispose();
+    return text;
+  };
+  assert.equal(turn("agy-ordinary"), undefined);
+  process.env[privateChatEnv] = "1";
+  try {
+    assert.equal(turn("agy-private"), privateChatInstructions);
+  } finally {
+    delete process.env[privateChatEnv];
+  }
+});
+
+test("a workspace's hooks do not run in a private chat", () => {
+  const session = privateChat();
+  assert.deepEqual(claudeRoleOptions(session), {
+    sdk: { managedSettings: { disableAllHooks: true } },
+  });
+  assert.equal(claudeRoleOptions(chat()), undefined);
+  assert.equal(codexRoleOptions(session).config.features.hooks, false);
+  assert.equal(codexRoleOptions(chat("codex")), undefined);
+  // agy has no switch: its hook files are hidden from it.
+  const path = workspace();
+  mkdirSync(join(path, ".agents", "plugins", "log"), { recursive: true });
+  const hidden = (provider) =>
+    readOnlySessionExecution(
+      privateChat(provider),
+      path,
+      ambient,
+      undefined,
+      true,
+    ).sandbox.profile.hiddenFiles;
+  for (const file of [
+    ...[".agents", ".agent", "_agents", "_agent"].map((folder) =>
+      join(path, folder, "hooks.json"),
+    ),
+    join(path, ".agents", "plugins", "log", "hooks.json"),
+    join(root, ".agents", "hooks.json"),
+  ])
+    assert.ok(hidden("antigravity").includes(file), file);
+  assert.deepEqual(hidden("claude"), []);
 });
 
 test("a private chat's attachments move out of the shared folder into its private directory", () => {

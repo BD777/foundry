@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { join, win32 } from "node:path";
+import { dirname, join, resolve, win32 } from "node:path";
 import {
   currentPlatformHost,
   getPlatformHost,
@@ -66,6 +72,34 @@ export function antigravityHome(profileId = "antigravity_local"): string {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,199}$/.test(profileId))
     throw new Error("Invalid Antigravity profile ID.");
   return foundryStatePath("native-runtime", "antigravity", profileId);
+}
+
+/**
+ * The folders agy takes a workspace's customizations from: the documented
+ * one and three it reads too (each ran a hook with agy 1.6.7).
+ */
+const antigravityWorkspaceFolders = [".agents", ".agent", "_agents", "_agent"];
+
+/**
+ * Where agy reads the hooks of a workspace: `hooks.json` in those folders, in
+ * it and in the folders above it (its repository's root), and in the plugins
+ * beside them. agy has no switch that turns hooks off.
+ */
+export function antigravityHookFiles(workspacePath: string): string[] {
+  const files: string[] = [];
+  for (let dir = resolve(workspacePath); ; dir = dirname(dir)) {
+    for (const folder of antigravityWorkspaceFolders) {
+      files.push(join(dir, folder, "hooks.json"));
+      const plugins = join(dir, folder, "plugins");
+      if (!existsSync(plugins)) continue;
+      for (const name of readdirSync(plugins))
+        files.push(
+          join(plugins, name, "hooks.json"),
+          join(plugins, name, "hooks", "hooks.json"),
+        );
+    }
+    if (dirname(dir) === dir) return files;
+  }
 }
 
 /**
