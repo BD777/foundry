@@ -108,3 +108,5 @@ Have an Assistant helper make one POST to `$REPLAY_FIXTURE_BASE/fixture/write` w
 2026-12-29 DEV-434：复用 e2e-alice（密码只由脚本从仓库外文件读取，未输出；验后登出）和常驻的 `dev410-alice-worker.service`。在合成工作区 `ws_68dbe9ca-…` 用 `limen_default` 的 Haiku 5.5 开两组主会话各带两个子会话（`sess_1798555332897753370`、`sess_1798556486678725977`），验后归档。本人账号未读写。
 
 2027-01-01 DEV-436：复用 e2e-alice（密码只由脚本从仓库外文件读取，未输出；验后登出）和常驻的 `dev410-alice-worker.service`。在合成工作区 `ws_68dbe9ca-…` 用 `limen_default` 的 Haiku 5.5 开隐私聊天，各一轮（只答 PONG），随即 Done 彻底删除。本人账号只读查询，未写入。
+
+2027-01-01 DEV-437：复用 e2e-alice（密码只由脚本从仓库外文件读取，未输出；每次验后登出）和常驻的 `dev410-alice-worker.service`（先单独换上新 Worker 包，原件 `worker-run.sh.pre-DEV-437`）。新建合成工作区 `ws_66ae5ac9-…`（`~/e2e-alice-private-trace-test/ws`）和本机假的日志服务、git 远端（回环地址 9418、9419），用 `limen_default` 的 Haiku / Opus 和 `antigravity_local` 跑普通与隐私聊天，验后工作区、目录和假服务已删除。Codex 账号额度用尽至 2027-01-09。本人账号未读写。

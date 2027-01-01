@@ -317,6 +317,9 @@ function writableTree(
   // Connecting needs the socket inode, not write access to its file system.
   for (const path of profile.connectSockets)
     options.push("--ro-bind", path, path);
+  for (const path of profile.hiddenFiles ?? [])
+    if (existsSync(path))
+      options.push("--ro-bind", "/dev/null", canonical(path));
   options.push(...seal([...host.masks, ...temporary.parents]));
   return {
     command: executable,

@@ -79,6 +79,27 @@ test("a project with a CLAUDE.md of its own keeps Claude Code's default", () => 
   }
 });
 
+test("a private chat, whose CLAUDE.md is Foundry's, still reads AGENTS.md under the person's home", () => {
+  const h = personHome();
+  try {
+    rmSync(join(h.config, "CLAUDE.md"));
+    writeFileSync(join(h.config, "CLAUDE.md"), "# This is a private chat\n");
+    const env = { ...h.env, FOUNDRY_PRIVATE_CHAT: "1" };
+    assert.deepEqual(
+      nativeInstructionFileSettings(h.workspace, env, h.home),
+      both,
+    );
+    // Without a person's file nothing keeps AGENTS.md out.
+    rmSync(join(h.home, ".claude", "CLAUDE.md"));
+    assert.deepEqual(
+      nativeInstructionFileSettings(h.workspace, env, h.home),
+      {},
+    );
+  } finally {
+    h.done();
+  }
+});
+
 test("nothing is set where Claude Code already reads AGENTS.md or has no person's file", () => {
   const h = personHome();
   try {

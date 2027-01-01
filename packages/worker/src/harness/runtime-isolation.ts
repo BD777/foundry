@@ -23,6 +23,7 @@ import { foundryStatePath } from "../platform/state-root.js";
 import { writeFileAtomic } from "../platform/storage.js";
 import type { AgentProfileLocalConfig } from "./profiles.js";
 import { privateConfigurationVersion } from "./agent-runtime/private-identity.js";
+import { writePrivateChatInstructions } from "./private-chat-instructions.js";
 import {
   nativeSourcePaths,
   nativeUserHome,
@@ -297,6 +298,7 @@ export function isolatedCodexEnvironment(
       { hardenParent: false, fsync: false },
     );
     linkNativeConfiguration(home, source, codexConfigurationNames);
+    writePrivateChatInstructions(home, "AGENTS.md", env);
     const { FOUNDRY_CODEX_AUTH_SOURCE: _previousAuthSource, ...base } = env;
     return recordPaths(
       {
@@ -386,6 +388,7 @@ export function isolatedClaudeEnvironment(
       ),
       claudeConfigurationNames,
     );
+    writePrivateChatInstructions(home, "CLAUDE.md", env);
     // Copy identity metadata only, never MCP configuration or tokens.
     let account: unknown;
     if (profile.connectionType === "local_login") {

@@ -139,6 +139,10 @@ export function claudeRoleOptions(
         strictMcpConfig: true,
       },
     };
+  if (isPrivateSession(session))
+    // A workspace's hooks see every prompt and answer, and no instruction
+    // reaches them. Foundry's own SDK hooks keep running.
+    return { sdk: { managedSettings: { disableAllHooks: true } } };
   if (!isClarificationSession(session)) return undefined;
   return {
     sdk: {
@@ -195,7 +199,10 @@ export function codexRoleOptions(session: AgentSession):
               // project-root marker means no root above it, so Codex reads
               // the channel's AGENTS.md and not the home's (DEV-251).
               { project_root_markers: [".foundry-channel-root"] }
-            : {},
+            : isPrivateSession(session)
+              ? // As for Claude: a workspace's hooks would see the chat.
+                { features: { hooks: false } }
+              : {},
           thread: { sandboxMode: "danger-full-access" },
         }
       : undefined;
