@@ -92,6 +92,25 @@ var deferredMigrations = []deferredMigration{
 	// parsed every payload of the device, 23k processes and 29 MB on dev:
 	// 2 s on average, 14 s at worst, every other write waiting (CHAT-35).
 	deferredIndex("session_work_device_kind", "session_work", "device_id, "+sessionWorkKindSQL+", thread_id, session_id"),
+	// Deleting a private chat finds what names it by these keys
+	// (sessionPurgeReferences, sessionPurgeChatColumns) while it holds the
+	// writer. Without them one small chat read 150 MB in full, most of it
+	// 218k usage requests, and held dev's writer for 92 s (CHAT-44).
+	deferredIndex("idx_usage_requests_session", "usage_requests", "session_id"),
+	deferredIndex("idx_usage_requests_parent_session", "usage_requests", "parent_session_id"),
+	deferredIndex("idx_usage_turns_parent_session", "usage_turns", "parent_session_id"),
+	deferredIndex("idx_pa_inbox_session", "pa_inbox", "session_id"),
+	deferredIndex("idx_pa_run_snapshots_session", "pa_run_snapshots", "session_id"),
+	deferredIndex("idx_pa_run_controls_session", "pa_run_controls", "session_id"),
+	deferredIndex("idx_pa_actions_session", "pa_actions", "session_id"),
+	deferredIndex("idx_pa_routing_decisions_session", "pa_routing_decisions", "session_id"),
+	deferredIndex("idx_pa_item_signals_sent_session", "pa_item_signals", "sent_session_id"),
+	deferredIndex("idx_chat_archives_key", "chat_archives", "archive_key"),
+	deferredIndex("idx_chat_archives_session", "chat_archives", "archived_by_session"),
+	deferredIndex("idx_chat_archive_events_session", "chat_archive_events", "actor_session"),
+	deferredIndex("idx_chat_titles_chat", "chat_titles", "chat_id"),
+	deferredIndex("idx_chat_queue_revisions_chat", "chat_queue_revisions", "chat_id"),
+	deferredIndex("idx_workspace_term_sources_source", "workspace_term_sources", "source_id"),
 	// Chats stored whole move their transcripts to chat_transcripts, in
 	// short writes (chat_transcripts.go): 132 MB on dev.
 	{name: "chat_transcripts_split", run: func(ctx context.Context, s *Store) error {
@@ -318,12 +337,30 @@ func (s *Store) timing() deferredTiming {
 
 func (s *Store) runDeferred(ctx context.Context, steps []deferredMigration) error {
 	for _, step := range steps {
+		if err := s.readTableAhead(ctx, step.table); err != nil {
+			return fmt.Errorf("deferred migration %s: %w", step.name, err)
+		}
 		started := time.Now()
 		if err := step.run(ctx, s); err != nil {
 			return fmt.Errorf("deferred migration %s: %w", step.name, err)
 		}
 		// The step held the writer's one connection while it ran.
 		log.Printf("deferred migration %s held the writer for %s", step.name, time.Since(started).Round(time.Millisecond))
+	}
+	return nil
+}
+
+// readTableAhead reads the table an index is about to be built over, on the
+// read pool, so that its pages are in the system's cache when the build
+// holds the writer: of two builds over the same 126 MB table on dev the
+// first, cold, held it for 46 s and the second for 1 s (CHAT-14).
+func (s *Store) readTableAhead(ctx context.Context, table string) error {
+	if table == "" {
+		return nil
+	}
+	var rows int64
+	if err := s.reader().QueryRowContext(ctx, `SELECT count(*) FROM `+table+` NOT INDEXED`).Scan(&rows); err != nil {
+		return fmt.Errorf("read %s ahead: %w", table, err)
 	}
 	return nil
 }

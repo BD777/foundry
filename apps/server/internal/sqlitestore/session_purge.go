@@ -58,6 +58,11 @@ func (s *Store) setupSessionPurges(ctx context.Context) error {
 // bound to ?1.
 const purgedSessions = `SELECT value FROM json_each(?1)`
 
+// The purge holds the writer, so each of its statements finds its rows
+// through an index (TestSessionPurgeReadsThroughIndexes): deleting one small
+// chat read 150 MB of tables in full and held dev's writer for 92 s, every
+// other write waiting (CHAT-44).
+
 // sessionReference is a column outside a purged session's own rows that
 // names it. clear empties it (the record stays, as one that never had the
 // session); otherwise the row goes, as it only made sense with the session.
@@ -240,7 +245,7 @@ func (s *Store) purgeAgentSessions(ctx context.Context, sessionID string, option
 		return nil, err
 	}
 	ids := make([]string, 0, len(targets))
-	natives := []string{}
+	natives := []nativeSession{}
 	purged := make([]store.PurgedAgentSession, 0, len(targets))
 	for _, target := range targets {
 		ids = append(ids, target.session.SessionID)
@@ -258,7 +263,7 @@ func (s *Store) purgeAgentSessions(ctx context.Context, sessionID string, option
 	// The native chats they ran, under their own ids.
 	chatIDs := []string{}
 	err = scanRows(ctx, s.conn(), `SELECT id FROM chats WHERE id IN (`+purgedSessions+`)
-		OR (provider <> '' AND native_session_id <> '' AND provider || ':' || native_session_id IN (SELECT value FROM json_each(?2)))`,
+		UNION SELECT id FROM chats WHERE (provider, native_session_id) IN (`+nativeSessions("?2")+`)`,
 		func(rows *sql.Rows) error {
 			var id string
 			if err := rows.Scan(&id); err != nil {
@@ -296,13 +301,15 @@ func (s *Store) purgeAgentSessions(ctx context.Context, sessionID string, option
 		}
 	}
 	// An item held by a purged session goes back to its assistant's inbox.
-	if _, err := s.detachItemsFromDeleted(ctx, string(idsJSON), `SELECT NULL WHERE 0`, purgedSessions); err != nil {
+	if _, err := s.detachItemsFromDeleted(ctx, string(idsJSON), "", purgedSessions); err != nil {
 		return nil, err
 	}
 	for _, reference := range sessionPurgeReferences {
-		statement := `DELETE FROM ` + reference.table + ` WHERE ` + reference.column + ` IN (` + purgedSessions + `)`
+		// <> '' holds for every purged id; it lets a partial index serve.
+		where := reference.column + ` <> '' AND ` + reference.column + ` IN (` + purgedSessions + `)`
+		statement := `DELETE FROM ` + reference.table + ` WHERE ` + where
 		if reference.clear {
-			statement = `UPDATE ` + reference.table + ` SET ` + reference.column + ` = '' WHERE ` + reference.column + ` IN (` + purgedSessions + `)`
+			statement = `UPDATE ` + reference.table + ` SET ` + reference.column + ` = '' WHERE ` + where
 		}
 		if _, err := s.conn().ExecContext(ctx, statement, string(idsJSON)); err != nil {
 			return nil, fmt.Errorf("purge sessions: %s.%s: %w", reference.table, reference.column, err)
@@ -327,7 +334,14 @@ func (s *Store) purgeAgentSessions(ctx context.Context, sessionID string, option
 		default:
 			continue
 		}
-		if _, err := s.conn().ExecContext(ctx, `DELETE FROM `+rows.table+` WHERE `+rows.key+` IN (`+owners+`)`, string(idsJSON)); err != nil {
+		key := rows.key
+		switch key {
+		case sessionRequestOwner:
+			key, owners = "scope", `SELECT '`+sessionRequestScope+`' || value FROM json_each(?1)`
+		case itemSignalOwner:
+			key = "sender_session_id"
+		}
+		if _, err := s.conn().ExecContext(ctx, `DELETE FROM `+rows.table+` WHERE `+key+` IN (`+owners+`)`, string(idsJSON)); err != nil {
 			return nil, fmt.Errorf("purge sessions: %s: %w", rows.table, err)
 		}
 	}
@@ -335,7 +349,7 @@ func (s *Store) purgeAgentSessions(ctx context.Context, sessionID string, option
 	if _, err := s.conn().ExecContext(ctx, `DELETE FROM session_work WHERE thread_id IN (`+purgedSessions+`)`, string(idsJSON)); err != nil {
 		return nil, fmt.Errorf("purge sessions: session work: %w", err)
 	}
-	if _, err := s.conn().ExecContext(ctx, `DELETE FROM native_archive_targets WHERE provider || ':' || native_id IN (SELECT value FROM json_each(?1))`, string(nativesJSON)); err != nil {
+	if _, err := s.conn().ExecContext(ctx, `DELETE FROM native_archive_targets WHERE (provider, native_id) IN (`+nativeSessions("?1")+`)`, string(nativesJSON)); err != nil {
 		return nil, fmt.Errorf("purge sessions: native archive targets: %w", err)
 	}
 	// Their chats: the rows, their transcripts (chats_delete_transcript),
@@ -344,12 +358,19 @@ func (s *Store) purgeAgentSessions(ctx context.Context, sessionID string, option
 		return nil, fmt.Errorf("purge sessions: chats: %w", err)
 	}
 	for _, chat := range sessionPurgeChatColumns {
-		if _, err := s.conn().ExecContext(ctx, `DELETE FROM `+chat.table+` WHERE `+chat.column+` IN (`+purgedSessions+`)`, string(keysJSON)); err != nil {
+		where := chat.column + ` IN (` + purgedSessions + `)`
+		if chat.table == "workspace_terms" {
+			// Thousands of rows per source and no index by source alone:
+			// its sources, deleted next, say which workspace holds them.
+			where = `(workspace_id, source_id) IN (SELECT workspace_id, source_id FROM workspace_term_sources WHERE ` + where + `)`
+		}
+		if _, err := s.conn().ExecContext(ctx, `DELETE FROM `+chat.table+` WHERE `+where, string(keysJSON)); err != nil {
 			return nil, fmt.Errorf("purge sessions: %s: %w", chat.table, err)
 		}
 	}
 	if _, err := s.conn().ExecContext(ctx, `DELETE FROM chat_archives WHERE archive_key IN (
-		SELECT 'id:' || value FROM json_each(?1) UNION ALL SELECT 'native:' || value FROM json_each(?2))`,
+		SELECT 'id:' || value FROM json_each(?1) UNION ALL
+		SELECT 'native:' || json_extract(value, '$.provider') || ':' || json_extract(value, '$.id') FROM json_each(?2))`,
 		string(keysJSON), string(nativesJSON)); err != nil {
 		return nil, fmt.Errorf("purge sessions: chat archives: %w", err)
 	}
@@ -357,12 +378,14 @@ func (s *Store) purgeAgentSessions(ctx context.Context, sessionID string, option
 	// repeat what was asked: the created session with its prompt, a queued
 	// message, a tracking request. Messages sent to a session go with its
 	// owned rows (workspaceOwnedRows); these scopes name it another way.
-	if _, err := s.conn().ExecContext(ctx, `DELETE FROM evidence_requests WHERE
-		(scope = 'agent-sessions/create' AND json_valid(response_json) AND json_extract(response_json, '$.id') IN (SELECT value FROM json_each(?1)))
-		OR scope IN (SELECT 'chat-queue/enqueue:' || value FROM json_each(?2))
-		OR EXISTS (SELECT 1 FROM json_each(?1) WHERE evidence_requests.scope GLOB 'track-chat:*:' || value)`,
-		string(idsJSON), string(keysJSON)); err != nil {
-		return nil, fmt.Errorf("purge sessions: recorded requests: %w", err)
+	for _, requests := range []struct{ where, ids string }{
+		{`scope = 'agent-sessions/create' AND json_valid(response_json) AND json_extract(response_json, '$.id') IN (` + purgedSessions + `)`, string(idsJSON)},
+		{`scope IN (SELECT 'chat-queue/enqueue:' || value FROM json_each(?1))`, string(keysJSON)},
+		{`scope GLOB 'track-chat:*' AND EXISTS (SELECT 1 FROM json_each(?1) WHERE evidence_requests.scope GLOB 'track-chat:*:' || value)`, string(idsJSON)},
+	} {
+		if _, err := s.conn().ExecContext(ctx, `DELETE FROM evidence_requests WHERE `+requests.where, requests.ids); err != nil {
+			return nil, fmt.Errorf("purge sessions: recorded requests: %w", err)
+		}
 	}
 	workspaces := map[string]bool{}
 	for _, session := range purged {
@@ -387,7 +410,7 @@ func (s *Store) purgeAgentSessions(ctx context.Context, sessionID string, option
 		session := target.session
 		markers := []string{"id:" + session.SessionID}
 		for _, native := range target.natives {
-			markers = append(markers, "native:"+native)
+			markers = append(markers, "native:"+native.Provider+":"+native.ID)
 		}
 		if session.SessionID == sessionID {
 			for _, id := range chatIDs {
@@ -480,11 +503,21 @@ func (s *Store) sharedAttachments(ctx context.Context, session store.PurgedAgent
 }
 
 // purgeTarget is one session PurgeAgentSession deletes, with the native
-// sessions it ran as provider:id (a runtime switch may have run several
-// runtimes).
+// sessions it ran (a runtime switch may have run several runtimes).
 type purgeTarget struct {
 	session store.PurgedAgentSession
-	natives []string
+	natives []nativeSession
+}
+
+type nativeSession struct {
+	Provider string `json:"provider"`
+	ID       string `json:"id"`
+}
+
+// nativeSessions is the SQL set of (provider, native id) of a JSON array of
+// nativeSession bound to parameter.
+func nativeSessions(parameter string) string {
+	return `SELECT json_extract(value, '$.provider'), json_extract(value, '$.id') FROM json_each(` + parameter + `)`
 }
 
 // purgeTree is the session and its child sessions, recursively, the session
@@ -496,8 +529,8 @@ func (s *Store) purgeTree(ctx context.Context, sessionID string) ([]purgeTarget,
 		if provider == "" || native == "" {
 			return
 		}
-		if key := provider + ":" + native; !slices.Contains(target.natives, key) {
-			target.natives = append(target.natives, key)
+		if ran := (nativeSession{provider, native}); !slices.Contains(target.natives, ran) {
+			target.natives = append(target.natives, ran)
 		}
 		if !slices.Contains(target.session.NativeSessionIDs, native) {
 			target.session.NativeSessionIDs = append(target.session.NativeSessionIDs, native)

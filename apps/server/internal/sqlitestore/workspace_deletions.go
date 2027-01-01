@@ -156,8 +156,11 @@ type ownedRows struct {
 // requests (evidenceRequest, beginIdempotentRequest) by their scope, and a
 // workspace's bundle selections by theirs.
 const (
+	// sessionRequestScope starts the scope of a message sent to a session,
+	// before the session's id.
+	sessionRequestScope  = `agent-sessions/messages:`
 	issueRequestOwner    = `CASE WHEN scope GLOB 'iss_[0-9]*/*' OR scope GLOB 'ISS-[0-9]*/*' THEN substr(scope, 1, instr(scope, '/') - 1) END`
-	sessionRequestOwner  = `CASE WHEN scope GLOB 'agent-sessions/messages:*' THEN substr(scope, length('agent-sessions/messages:') + 1) END`
+	sessionRequestOwner  = `CASE WHEN scope GLOB '` + sessionRequestScope + `*' THEN substr(scope, length('` + sessionRequestScope + `') + 1) END`
 	workspaceBundleOwner = `CASE WHEN scope IN ('workspace', 'workspace-off') THEN owner_id END`
 	itemSignalOwner      = `NULLIF(sender_session_id, '` + store.PersonalAgentItemSignalSystemSender + `')`
 )

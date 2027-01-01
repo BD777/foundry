@@ -106,3 +106,5 @@ Have an Assistant helper make one POST to `$REPLAY_FIXTURE_BASE/fixture/write` w
 2026-12-19 DEV-423：复用 e2e-alice（密码只由脚本从仓库外文件读取，未输出；验后登出）。常驻的 DEV-148 合成设备 Worker（`dev410-alice-worker.service`，`dev_a870ddf7-…`）更新到 `0.5.7-dev.901.gb0a8203b.local.1797680020`（`package-versions/` 下，`worker-run.sh` 原件留作 `worker-run.sh.pre-DEV-423`）。在合成工作区 `ws_68dbe9ca-…` 各开一个隐私 chat（Claude `limen_default`、Codex `codex_local`、Antigravity `antigravity_local`），验后经 Done 彻底删除；另向默认助理发一条合成收件消息（只答 PONG）。Codex 本机账号额度用尽至 2027-01-09。本人账号未读写。
 
 2026-12-29 DEV-434：复用 e2e-alice（密码只由脚本从仓库外文件读取，未输出；验后登出）和常驻的 `dev410-alice-worker.service`。在合成工作区 `ws_68dbe9ca-…` 用 `limen_default` 的 Haiku 5.5 开两组主会话各带两个子会话（`sess_1798555332897753370`、`sess_1798556486678725977`），验后归档。本人账号未读写。
+
+2027-01-01 DEV-436：复用 e2e-alice（密码只由脚本从仓库外文件读取，未输出；验后登出）和常驻的 `dev410-alice-worker.service`。在合成工作区 `ws_68dbe9ca-…` 用 `limen_default` 的 Haiku 5.5 开隐私聊天，各一轮（只答 PONG），随即 Done 彻底删除。本人账号只读查询，未写入。
