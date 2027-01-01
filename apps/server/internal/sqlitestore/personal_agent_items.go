@@ -632,14 +632,17 @@ func (s *Store) setItemHolder(ctx context.Context, actor string, item store.Pers
 // to the assistant's inbox, each recorded as rehomed by Foundry, and releases
 // the items held by sessions being deleted. workspaces and sessions are SQL
 // sets binding the deleted owner's id to ?1: one workspace when it is
-// deleted, a device's workspaces and sessions when the device is purged. The
-// home is a field a save writes back, so the revision moves: a save read
+// deleted, a device's workspaces and sessions when the device is purged;
+// workspaces is empty when only sessions are deleted. The home is a field a save writes back, so the revision moves: a save read
 // before the deletion cannot restore the deleted home. It answers how many
 // items it changed.
 func (s *Store) detachItemsFromDeleted(ctx context.Context, owner, workspaces, sessions string) (int64, error) {
-	items, err := s.queryItems(ctx, `home_workspace_id IN (`+workspaces+`) ORDER BY rowid`, owner)
-	if err != nil {
-		return 0, fmt.Errorf("find items homed in deleted workspaces: %w", err)
+	var items []store.PersonalAgentListItem
+	if workspaces != "" {
+		var err error
+		if items, err = s.queryItems(ctx, `home_workspace_id IN (`+workspaces+`) ORDER BY rowid`, owner); err != nil {
+			return 0, fmt.Errorf("find items homed in deleted workspaces: %w", err)
+		}
 	}
 	now := paNow()
 	for _, item := range items {

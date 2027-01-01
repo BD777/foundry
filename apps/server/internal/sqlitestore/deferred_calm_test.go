@@ -85,6 +85,7 @@ func TestLargeDeferredStepsGoInTheMaintenanceHours(t *testing.T) {
 	if _, err := db.db.Exec(`WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 200) INSERT INTO maintained_rows SELECT n FROM c`); err != nil {
 		t.Fatal(err)
 	}
+	buildServerDeferred(t, db)
 	finished := make(chan error, 1)
 	go func() { finished <- db.RunDeferredMigrationsWhenQuiet(ctx) }()
 	select {

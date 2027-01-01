@@ -196,6 +196,48 @@ func TestSessionPurgeIsAskedAgainWithBackoffUntilPurged(t *testing.T) {
 	device.quiet(t, 4*longest)
 }
 
+// The device is asked even when the person who pressed Done is gone before
+// it answers, and once: the request used to end with theirs, so the device
+// kept the files until the first retry 30 s later (CHAT-44).
+func TestDoneAsksTheDeviceAfterItsPersonLeft(t *testing.T) {
+	t.Parallel()
+	const retry = 100 * time.Millisecond
+	device := connectPurgeDevice(t, []string{store.DaemonCapabilityPrivateSessions, store.DaemonCapabilitySessionPurge}, func(server *Server) {
+		server.hub.purgeRetryFirst, server.hub.purgeRetryMax = retry, retry
+	})
+	ctx := context.Background()
+	// The hello's own pass over what the device owes ends first.
+	device.server.hub.reconcileSessionPurges("dev_lineage")
+	session := purgedPrivateSession(t, device.db, nil)
+	gone, leave := context.WithCancel(ctx)
+	leave()
+	if device.server.deliverPurgeNow(gone, store.PurgedAgentSession{SessionID: session.ID, WorkspaceID: "ws_lineage", DeviceID: "dev_lineage"}) {
+		t.Fatal("the device's answer was reported before it came")
+	}
+	request := device.next(t, 10*time.Second)
+	if request.payload.SessionID != session.ID {
+		t.Fatalf("session_purge = %+v", request.payload)
+	}
+	// Slow to answer: it is still asked only once.
+	device.quiet(t, 3*retry)
+	device.answer(t, request, true)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		pending, err := device.db.SessionPurgePending(ctx, session.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !pending {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a purge the device finished is still owed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	device.quiet(t, 3*retry)
+}
+
 // A connected device that could not answer session_purge is asked once it
 // registers again with the capability.
 func TestSessionPurgeFollowsAGainedCapability(t *testing.T) {

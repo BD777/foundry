@@ -31,9 +31,11 @@ const (
 	// doneCancelWait bounds how long Done waits for a running turn it
 	// canceled to stop before it deletes.
 	doneCancelWait = 15 * time.Second
-	// doneDeliveryWait bounds how long Done waits for the device's answer;
-	// the purge stays queued past it.
-	doneDeliveryWait = 25 * time.Second
+	// doneDeliveryWait bounds how long Done waits for the device's answer: a
+	// device at rest answers at once, one that still has to stop a process
+	// takes up to 20 s. Done then answers that the device still owes it; the
+	// request to the device goes on.
+	doneDeliveryWait = 3 * time.Second
 	// sessionPurgeCallTimeout bounds one session_purge round trip on
 	// reconnect: the worker may wait ~20 s for a process to stop.
 	sessionPurgeCallTimeout = 45 * time.Second
@@ -262,7 +264,6 @@ func (s *Server) handleChatDone(w http.ResponseWriter, r *http.Request) {
 		}
 		if !s.deliverPurgeNow(ctx, gone) {
 			pending = true
-			s.hub.retrySessionPurgesFor(gone.DeviceID)
 		}
 	}
 	writeJSON(w, http.StatusOK, store.ChatDoneResult{SessionID: session.ID, DevicePending: pending})
@@ -285,22 +286,45 @@ func (s *Server) awaitSessionSettled(ctx context.Context, sessionID string, wait
 	}
 }
 
-// deliverPurgeNow tries the device once, bounded; true when nothing is owed.
+// deliverPurgeNow asks the device and waits up to doneDeliveryWait for its
+// answer; true when nothing is owed. The delivery belongs to the device's
+// connection, not to the request: a person who leaves before the answer, or
+// a device slower than the wait, neither stops nor repeats it.
 func (s *Server) deliverPurgeNow(ctx context.Context, gone store.PurgedAgentSession) bool {
-	pending, err := s.store.SessionPurgePending(ctx, gone.SessionID)
-	if err != nil || !pending {
-		return err == nil
+	if pending, err := s.store.SessionPurgePending(context.WithoutCancel(ctx), gone.SessionID); err == nil && !pending {
+		return true
 	}
 	c := s.hub.connectionFor(gone.DeviceID)
 	if c == nil || !c.answersSessionPurge() {
 		return false
 	}
-	c.sessionPurgeMu.Lock()
-	defer c.sessionPurgeMu.Unlock()
-	return s.hub.deliverSessionPurge(ctx, c, store.SessionPurge{
-		SessionID: gone.SessionID, WorkspaceID: gone.WorkspaceID, DeviceID: gone.DeviceID,
-		CreatedByUserID: gone.CreatedByUserID, Attachments: gone.Attachments,
-	}, doneDeliveryWait)
+	delivered := make(chan bool, 1)
+	if !s.hub.work.Go(func() {
+		c.sessionPurgeMu.Lock()
+		defer c.sessionPurgeMu.Unlock()
+		// A pass over what the device owes may have delivered it meanwhile.
+		pending, err := s.store.SessionPurgePending(c.lifetime, gone.SessionID)
+		done := err == nil && !pending
+		if !done {
+			done = s.hub.deliverSessionPurge(c.lifetime, c, store.SessionPurge{
+				SessionID: gone.SessionID, WorkspaceID: gone.WorkspaceID, DeviceID: gone.DeviceID,
+				CreatedByUserID: gone.CreatedByUserID, Attachments: gone.Attachments,
+			}, sessionPurgeCallTimeout)
+		}
+		if !done {
+			s.hub.retrySessionPurgesFor(gone.DeviceID)
+		}
+		delivered <- done
+	}) {
+		return false
+	}
+	select {
+	case done := <-delivered:
+		return done
+	case <-time.After(doneDeliveryWait):
+	case <-ctx.Done():
+	}
+	return false
 }
 
 // forgetPurgedSession drops what the Server's memory still holds of a

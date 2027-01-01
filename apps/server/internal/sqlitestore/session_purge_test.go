@@ -113,6 +113,85 @@ func TestPurgeAgentSessionLetsGoOfEverySessionColumn(t *testing.T) {
 	}
 }
 
+// statementRecorder runs statements and keeps each with its arguments.
+type statementRecorder struct {
+	dbExecutor
+	statements *[]recordedStatement
+}
+
+type recordedStatement struct {
+	query string
+	args  []any
+}
+
+func (r statementRecorder) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	*r.statements = append(*r.statements, recordedStatement{query, args})
+	return r.dbExecutor.ExecContext(ctx, query, args...)
+}
+
+func (r statementRecorder) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	*r.statements = append(*r.statements, recordedStatement{query, args})
+	return r.dbExecutor.QueryContext(ctx, query, args...)
+}
+
+func (r statementRecorder) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	*r.statements = append(*r.statements, recordedStatement{query, args})
+	return r.dbExecutor.QueryRowContext(ctx, query, args...)
+}
+
+// CHAT-44: deleting a private chat holds the writer, so no statement of it
+// reads a table that grows with use in full: one small chat read 150 MB and
+// held dev's writer for 92 s. The tables listed here are the exceptions.
+func TestSessionPurgeReadsThroughIndexes(t *testing.T) {
+	t.Parallel()
+	allowed := map[string]string{
+		"json_each": "the purged ids",
+		"tree":      "the session and its children",
+		// Their size follows configuration, not use.
+		"workspace_digests": "one row per person and workspace",
+		"model_guides":      "one row per model guide",
+		// The ids are inside a JSON list or payload no index serves.
+		"model_observations":  "session_ids_json, a few hundred notes",
+		"chat_archive_events": "payload_json, one short row per archive action",
+		"issues":              "payload_json",
+	}
+	db := newTestStore(t)
+	ctx := context.Background()
+	registerDeviceWithAgent(t, db, "dev_purge", "ws_purge", "agent_purge")
+	session, err := db.CreateAgentSession(ctx, store.CreateAgentSessionInput{WorkspaceID: "ws_purge", AgentID: "agent_purge", Provider: "claude", Prompt: "private words"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedSessionColumns(t, db, session.ID, SessionPurgeHandledColumns())
+	var statements []recordedStatement
+	if err := db.withTx(ctx, func(tx *Store) error {
+		tx.exec = statementRecorder{tx.exec, &statements}
+		_, err := tx.purgeAgentSessions(ctx, session.ID, store.PurgeAgentSessionOptions{QueueDevicePurge: true})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(statements) < 80 {
+		t.Fatalf("recorded only %d statements of the purge", len(statements))
+	}
+	scan := regexp.MustCompile(`^SCAN (\w+)`)
+	for _, statement := range statements {
+		if err := scanRows(ctx, db.conn(), `EXPLAIN QUERY PLAN `+statement.query, func(rows *sql.Rows) error {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				return err
+			}
+			if match := scan.FindStringSubmatch(detail); match != nil && allowed[match[1]] == "" {
+				t.Errorf("%s:\n\t%s", detail, strings.Join(strings.Fields(statement.query), " "))
+			}
+			return nil
+		}, statement.args...); err != nil {
+			t.Fatalf("explain %s: %v", statement.query, err)
+		}
+	}
+}
+
 // seedSessionColumns inserts into every table with a handled column one
 // row holding sessionID in each of them, the rest seeded as the device
 // removal test seeds them; it returns the tables it seeded.
